@@ -32,4 +32,4 @@
 
 ## 不在本表范围
 
-- `ab_im` 仓储（feature `im`）沿用上游的 `app_id` 谓词与 `TenantTx::run_for_app`，由 f5 负责（`docs/migration/im-legacy-keep.md`）。
+- `ab_im` 仓储（feature `im`）沿用上游的 `app_id` 谓词与 `TenantTx::run_for_app`，由 F5 跟踪。[D10 与依赖说明](../../openspec/changes/f5-im-p2p-runtime/design.md#d10-上游独立账号入口的处理)

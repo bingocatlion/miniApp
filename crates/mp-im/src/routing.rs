@@ -1,5 +1,6 @@
 //! Shared metadata and application scope rules for IM RPC dispatch.
 
+pub mod topic;
 pub mod update_state;
 
 use im_protocol::{

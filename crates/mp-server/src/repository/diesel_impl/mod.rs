@@ -4,8 +4,6 @@
 //! - `sqlite-backend` / `mysql-backend`：使用同一套 Diesel 仓储实现（非 runtime 适配）
 
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod admin_bot_account;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod admin_log;
 #[cfg(feature = "diesel-backend")]
 mod auth_refresh_session;
@@ -17,8 +15,6 @@ mod casbin;
 mod chat_channel;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod contact_request;
 #[cfg(feature = "diesel-backend")]
 pub mod device_binding;
 #[cfg(feature = "diesel-backend")]
@@ -56,8 +52,6 @@ pub(crate) mod group_membership;
 pub mod host_app;
 #[cfg(feature = "diesel-backend")]
 pub mod host_session;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod join_request;
 #[cfg(feature = "diesel-backend")]
 pub mod launch_ticket;
 #[cfg(feature = "diesel-backend")]
@@ -105,8 +99,6 @@ pub mod upload_session;
 mod user;
 
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use admin_bot_account::DieselAdminBotAccountRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use admin_log::DieselAdminLogRepository;
 #[cfg(feature = "diesel-backend")]
 pub use auth_refresh_session::DieselAuthRefreshSessionRepository;
@@ -119,12 +111,10 @@ pub use casbin::DieselCasbinRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use chat_channel::{
     DieselChannelParticipantRepository, DieselChannelRepository, DieselChatParticipantRepository,
-    DieselChatRepository, DieselForumTopicRepository,
+    DieselChatRepository,
 };
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use contact::DieselContactRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use contact_request::DieselContactRequestRepository;
 #[cfg(feature = "im")]
 pub use device_profile::DieselDeviceProfileRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -138,8 +128,6 @@ pub use document::DieselDocumentRepository;
 pub use file::DieselFileRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use group_membership::DieselGroupMembershipRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use join_request::DieselJoinRequestRepository;
 #[cfg(feature = "diesel-backend")]
 pub use menu::DieselMenuRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -215,8 +203,6 @@ mod tests {
         );
         assert!(std::any::type_name::<DieselChannelParticipantRepository>()
             .contains("DieselChannelParticipantRepository"));
-        assert!(std::any::type_name::<DieselForumTopicRepository>()
-            .contains("DieselForumTopicRepository"));
     }
 
     /// 测试文件存储库实现
@@ -232,14 +218,6 @@ mod tests {
     fn test_diesel_document_repository_exists() {
         let type_name = std::any::type_name::<DieselDocumentRepository>();
         assert!(type_name.contains("DieselDocumentRepository"));
-    }
-
-    /// 测试入群申请存储库实现
-    #[cfg(feature = "im")]
-    #[test]
-    fn test_diesel_join_request_repository_exists() {
-        let type_name = std::any::type_name::<DieselJoinRequestRepository>();
-        assert!(type_name.contains("DieselJoinRequestRepository"));
     }
 
     /// 测试消息存储库实现
@@ -287,13 +265,11 @@ mod tests {
         assert!(!std::any::type_name::<DieselChatParticipantRepository>().is_empty());
         assert!(!std::any::type_name::<DieselChannelRepository>().is_empty());
         assert!(!std::any::type_name::<DieselChannelParticipantRepository>().is_empty());
-        assert!(!std::any::type_name::<DieselForumTopicRepository>().is_empty());
         assert!(!std::any::type_name::<DieselFileRepository>().is_empty());
         assert!(!std::any::type_name::<DieselDocumentRepository>().is_empty());
         assert!(!std::any::type_name::<DieselMessageRepository>().is_empty());
         assert!(!std::any::type_name::<DieselModerationKeywordRepository>().is_empty());
         assert!(!std::any::type_name::<DieselReportRepository>().is_empty());
         assert!(!std::any::type_name::<DieselContactRepository>().is_empty());
-        assert!(!std::any::type_name::<DieselJoinRequestRepository>().is_empty());
     }
 }

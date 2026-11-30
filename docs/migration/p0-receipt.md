@@ -25,7 +25,7 @@
 这 25 个失败全部是测试环境与搬迁后路径不匹配，没有产品缺陷（`db4ee43`）：
 
 - **原生 SQL 单元测试（6 个，lib 与 bin 各算一次）：** lib 单元测试启动时会屏蔽 `DATABASE_URL`，这些测试改为通过 `test_support::database_url` 读取；进程重启用例把 URL 显式传给子进程。
-- **共享库上的 im 用例：** dialog 与 updates 用例改用夹具新建的库，库里带 im 迁移，测试应用已绑定租户。其余直接使用共享库的用例需要 `MP_TEST_ENV_MIGRATE=1 MP_TEST_ENV_MIGRATE_IM=1`，见 `im-legacy-keep.md`。
+- **共享库上的 im 用例：** dialog 与 updates 用例改用夹具新建的库，库里带 im 迁移，测试应用已绑定租户。其余直接使用共享库的用例需要 `MP_TEST_ENV_MIGRATE=1 MP_TEST_ENV_MIGRATE_IM=1`。改用 `tests/support/pg_test_db.rs` 的社交仓储用例会自行创建已迁移的隔离库。
 - **读上游路径的静态契约（3 个）：** 改为读本仓库的 `tools/` 与 `repository/im_factory.rs`。p2p mailbox 契约按 ADR-0001 先屏蔽，由 f5 任务 7.1 重建。
 - **顺带修复的两个偶发失败：** BF-20261102-03、BF-20261102-04。
 

@@ -988,42 +988,6 @@ pub struct AdminChannelForumToggleBody {
 
 #[cfg(feature = "im")]
 #[derive(Debug, Deserialize)]
-pub struct AdminJoinRequestQuery {
-    pub channel_id: Option<i64>,
-    pub page: Option<u32>,
-    pub page_size: Option<u32>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminJoinRequestActionBody {
-    pub user_id: i64,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminJoinRequestBatchBody {
-    pub user_ids: Vec<i64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminJoinRequestBatchResult {
-    pub approved: Vec<i64>,
-    pub not_found: Vec<i64>,
-    pub failed: Vec<i64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminJoinRequestBatchRejectResult {
-    pub rejected: Vec<i64>,
-    pub not_found: Vec<i64>,
-    pub failed: Vec<i64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
 pub struct AdminReportQuery {
     pub app_id: Option<i64>,
     pub status: Option<ReportStatus>,
@@ -1099,22 +1063,6 @@ pub struct AdminBotListQuery {
     pub active: Option<bool>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminBotAccountUpsertBody {
-    pub username: String,
-    pub display_name: Option<String>,
-    pub tenant_id: Option<uuid::Uuid>,
-    pub active: Option<bool>,
-    pub capabilities: Option<Vec<String>>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminBotAccountStatusBody {
-    pub active: bool,
 }
 
 #[cfg(feature = "im")]

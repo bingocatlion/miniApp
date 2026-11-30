@@ -815,7 +815,6 @@ impl ProtocolServer {
     /// This method sets up handlers for:
     /// - Updates state (getState / getDifference / getChannelDifference)
     /// - Chat group management (create / addUser / deleteUser / editTitle / editAbout / editAdmin / delete)
-    /// - Channel management (create / join / leave / editAdmin / editBanned / editTitle / delete / toggleSlowMode / toggleForum / toggleAntiSpam / toggleJoinRequest / invite)
     async fn register_default_handlers(&mut self) -> ProtocolResult<()> {
         debug!("Registering default RPC handlers");
 

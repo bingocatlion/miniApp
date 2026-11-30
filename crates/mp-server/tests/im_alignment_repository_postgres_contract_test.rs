@@ -24,15 +24,14 @@ use diesel::{QueryableByName, RunQueryDsl};
 use mp_server::db::DbPool;
 use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
 use mp_server::repository::diesel_impl::{
-    DieselChatParticipantRepository, DieselContactRepository, DieselContactRequestRepository,
-    DieselDialogRepository, DieselGroupMembershipRepository, DieselMessageRepository,
-    DieselMessageVisibilityRepository, DieselTenantAppMappingRepository, DieselUserRepository,
+    DieselChatParticipantRepository, DieselContactRepository, DieselDialogRepository,
+    DieselGroupMembershipRepository, DieselMessageRepository, DieselMessageVisibilityRepository,
+    DieselTenantAppMappingRepository, DieselUserRepository,
 };
 use mp_server::repository::{
-    ChatParticipantRepository, ContactRepository, ContactRequestRepository, ContactSource,
-    ContactState, GroupMembershipRepository, GroupPeer, MessageRepository,
-    MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity, NewUserEntity,
-    ParticipantRole, RepositoryError, TenantAppMappingRepository, UserRepository,
+    ChatParticipantRepository, ContactRepository, GroupMembershipRepository, GroupPeer,
+    MessageRepository, MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity,
+    NewUserEntity, ParticipantRole, RepositoryError, TenantAppMappingRepository, UserRepository,
 };
 use uuid::Uuid;
 
@@ -470,71 +469,41 @@ async fn c06_the_201st_member_cuts_the_chat_over_to_a_megagroup_channel_once() {
 
 // ---------------------------------------------------------------- C09
 
+/// The active contact API reads historical accepted relations and preserves platform mirrors.
 #[tokio::test]
-async fn c09_contact_request_flow_and_read_only_host_mirrors() {
+async fn c09_historical_contact_states_and_read_only_host_mirrors() {
     let pool = pool("c09_contacts");
-    let app_id = mp_server::config::get_default_app_id(); // bound by pg_test_db (default test app)
-    let requests = DieselContactRequestRepository::new(pool.clone());
+    let app_id = mp_server::config::get_default_app_id();
     let contacts = DieselContactRepository::new(pool.clone());
 
-    let pending = requests
-        .request_contact(app_id, 1, 2)
-        .await
-        .expect("request");
-    assert_eq!(
-        (pending.state, pending.source, pending.revision),
-        (ContactState::Requested, ContactSource::Native, 0)
-    );
-    assert!(
-        !contacts.has_contact(1, 2).await.unwrap(),
-        "a pending request is not a contact yet"
-    );
-    let accepted = requests
-        .respond_contact(app_id, 2, 1, true)
-        .await
-        .expect("accept");
-    assert_eq!(
-        (accepted.state, accepted.revision),
-        (ContactState::Accepted, 1)
-    );
-    assert!(
-        contacts.has_contact(1, 2).await.unwrap() && contacts.has_contact(2, 1).await.unwrap(),
-        "both directions"
-    );
-
-    requests
-        .request_contact(app_id, 3, 4)
-        .await
-        .expect("request");
-    let declined = requests
-        .respond_contact(app_id, 4, 3, false)
-        .await
-        .expect("decline");
-    assert_eq!(declined.state, ContactState::Declined);
-    assert!(
-        matches!(
-            requests.respond_contact(app_id, 4, 3, true).await,
-            Err(RepositoryError::NotFound(_))
+    exec(
+        &pool,
+        &format!(
+            "INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id, state, source, revision) \
+             VALUES ({app_id}, 1, 2, 'accepted', 'native', 1), \
+                    ({app_id}, 2, 1, 'accepted', 'native', 1), \
+                    ({app_id}, 3, 4, 'requested', 'native', 0), \
+                    ({app_id}, 3, 7, 'declined', 'native', 1), \
+                    ({app_id}, 5, 6, 'accepted', 'host_mirror', 7)"
         ),
-        "nothing pending"
     );
+    assert!(contacts.has_contact(1, 2).await.unwrap());
+    assert!(contacts.has_contact(2, 1).await.unwrap());
+    assert!(!contacts.has_contact(3, 4).await.unwrap());
+    assert!(!contacts.has_contact(3, 7).await.unwrap());
+    assert!(contacts.has_contact(5, 6).await.unwrap());
 
-    exec(&pool, &format!("INSERT INTO user_contacts (app_id, owner_user_id, contact_user_id, source) VALUES ({app_id}, 5, 6, 'host_mirror')"));
-    assert!(
-        matches!(
-            requests.request_contact(app_id, 5, 6).await,
-            Err(RepositoryError::Validation(_))
-        ),
-        "host mirror read-only"
-    );
     contacts
         .remove_contacts(5, vec![6])
         .await
         .expect("native remove ignores host mirrors");
+    assert!(contacts.has_contact(5, 6).await.unwrap());
     assert_eq!(
         count(
             &pool,
-            "SELECT count(*)::bigint AS n FROM user_contacts WHERE owner_user_id = 5"
+            "SELECT count(*)::bigint AS n FROM user_contacts \
+             WHERE owner_user_id = 5 AND contact_user_id = 6 \
+               AND state = 'accepted' AND source = 'host_mirror' AND revision = 7"
         ),
         1
     );

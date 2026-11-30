@@ -113,16 +113,6 @@ diesel::table! {
 }
 
 diesel::table! {
-    ab_im.channel_join_requests (app_id, channel_id, user_id) {
-        channel_id -> Int8,
-        user_id -> Int8,
-        requested_at -> Timestamptz,
-        app_id -> Int8,
-        tenant_id -> Uuid,
-    }
-}
-
-diesel::table! {
     ab_im.channel_participants (app_id, channel_id, user_id) {
         channel_id -> Int8,
         user_id -> Int8,
@@ -550,26 +540,6 @@ diesel::table! {
         expires_at -> Nullable<Timestamptz>,
         next_message_id -> Int8,
         updated_at -> Timestamptz,
-    }
-}
-
-diesel::table! {
-    ab_im.forum_topics (id) {
-        id -> Int8,
-        channel_id -> Int8,
-        #[max_length = 255]
-        title -> Varchar,
-        icon_color -> Nullable<Int4>,
-        icon_emoji_id -> Nullable<Int8>,
-        creator_id -> Int8,
-        pinned -> Bool,
-        closed -> Bool,
-        message_count -> Int8,
-        last_message_id -> Nullable<Int8>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-        app_id -> Int8,
-        tenant_id -> Uuid,
     }
 }
 
@@ -1020,7 +990,6 @@ diesel::table! {
 
 diesel::joinable!(channel_participants -> channels (channel_id));
 diesel::joinable!(chat_participants -> chats (chat_id));
-diesel::joinable!(forum_topics -> channels (channel_id));
 diesel::joinable!(group_migration -> channels (channel_id));
 diesel::joinable!(group_migration -> chats (chat_id));
 diesel::joinable!(im_message_hidden -> protocol_messages (message_id));

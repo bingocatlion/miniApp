@@ -1,6 +1,5 @@
 #![allow(dead_code)]
 
-use crate::messaging::channel_topic::ChannelTopic;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::models::{MessageTarget, MessageType};
 use crate::repository::chat_channel_traits::{
@@ -8,6 +7,7 @@ use crate::repository::chat_channel_traits::{
 };
 use crate::repository::traits::UserRepository;
 use casbin::CoreApi;
+use mp_im::routing::topic::ChannelTopic;
 use std::sync::Arc;
 
 #[derive(Clone)]

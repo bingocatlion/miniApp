@@ -452,13 +452,10 @@ struct InMemoryChannelState {
     channels: HashMap<i64, crate::repository::chat_channel_entities::ChannelEntity>,
     participants:
         HashMap<(i64, i64), crate::repository::chat_channel_entities::ChannelParticipantEntity>,
-    join_requests: HashMap<(i64, i64), crate::repository::chat_channel_entities::JoinRequestEntity>,
-    topics: HashMap<i64, crate::repository::chat_channel_entities::ForumTopicEntity>,
 }
 
 struct InMemoryChannelStore {
     next_channel_id: AtomicI64,
-    next_topic_id: AtomicI64,
     state: RwLock<InMemoryChannelState>,
 }
 
@@ -466,17 +463,12 @@ impl InMemoryChannelStore {
     fn new() -> Self {
         Self {
             next_channel_id: AtomicI64::new(1),
-            next_topic_id: AtomicI64::new(1),
             state: RwLock::new(InMemoryChannelState::default()),
         }
     }
 
     fn alloc_channel_id(&self) -> i64 {
         self.next_channel_id.fetch_add(1, Ordering::SeqCst)
-    }
-
-    fn alloc_topic_id(&self) -> i64 {
-        self.next_topic_id.fetch_add(1, Ordering::SeqCst)
     }
 }
 
@@ -495,26 +487,6 @@ struct InMemoryChannelParticipantRepository {
 }
 
 impl InMemoryChannelParticipantRepository {
-    fn new(store: Arc<InMemoryChannelStore>) -> Self {
-        Self { store }
-    }
-}
-
-struct InMemoryForumTopicRepository {
-    store: Arc<InMemoryChannelStore>,
-}
-
-impl InMemoryForumTopicRepository {
-    fn new(store: Arc<InMemoryChannelStore>) -> Self {
-        Self { store }
-    }
-}
-
-struct InMemoryJoinRequestRepository {
-    store: Arc<InMemoryChannelStore>,
-}
-
-impl InMemoryJoinRequestRepository {
     fn new(store: Arc<InMemoryChannelStore>) -> Self {
         Self { store }
     }
@@ -1454,234 +1426,6 @@ impl crate::repository::chat_channel_traits::ChannelParticipantRepository
     }
 }
 
-#[async_trait::async_trait]
-impl crate::repository::chat_channel_traits::ForumTopicRepository for InMemoryForumTopicRepository {
-    async fn find_by_id(
-        &self,
-        id: i64,
-    ) -> Result<
-        Option<crate::repository::chat_channel_entities::ForumTopicEntity>,
-        crate::repository::RepositoryError,
-    > {
-        let state = self.store.state.read().await;
-        Ok(state.topics.get(&id).cloned())
-    }
-
-    async fn create(
-        &self,
-        topic: crate::repository::chat_channel_entities::NewForumTopicEntity,
-    ) -> Result<
-        crate::repository::chat_channel_entities::ForumTopicEntity,
-        crate::repository::RepositoryError,
-    > {
-        let mut state = self.store.state.write().await;
-
-        let Some(channel) = state.channels.get(&topic.channel_id) else {
-            return Err(crate::repository::RepositoryError::NotFound(format!(
-                "channel {} not found",
-                topic.channel_id
-            )));
-        };
-
-        if channel.deleted_at.is_some() {
-            return Err(crate::repository::RepositoryError::NotFound(format!(
-                "channel {} not found",
-                topic.channel_id
-            )));
-        }
-
-        let id = self.store.alloc_topic_id();
-        let now = chrono::Utc::now();
-
-        let entity = crate::repository::chat_channel_entities::ForumTopicEntity {
-            id,
-            channel_id: topic.channel_id,
-            title: topic.title,
-            icon_color: topic.icon_color,
-            icon_emoji_id: topic.icon_emoji_id,
-            creator_id: topic.creator_id,
-            pinned: false,
-            closed: false,
-            message_count: 0,
-            last_message_id: None,
-            created_at: now,
-            updated_at: now,
-        };
-
-        state.topics.insert(id, entity.clone());
-        Ok(entity)
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: crate::repository::chat_channel_entities::UpdateForumTopicEntity,
-    ) -> Result<
-        crate::repository::chat_channel_entities::ForumTopicEntity,
-        crate::repository::RepositoryError,
-    > {
-        let mut state = self.store.state.write().await;
-
-        let topic = state.topics.get_mut(&id).ok_or_else(|| {
-            crate::repository::RepositoryError::NotFound(format!("forum topic {} not found", id))
-        })?;
-
-        if let Some(title) = update.title {
-            topic.title = title;
-        }
-        if let Some(icon_color) = update.icon_color {
-            topic.icon_color = Some(icon_color);
-        }
-        if let Some(icon_emoji_id) = update.icon_emoji_id {
-            topic.icon_emoji_id = Some(icon_emoji_id);
-        }
-        if let Some(pinned) = update.pinned {
-            topic.pinned = pinned;
-        }
-        if let Some(closed) = update.closed {
-            topic.closed = closed;
-        }
-
-        topic.updated_at = chrono::Utc::now();
-        Ok(topic.clone())
-    }
-
-    async fn delete(&self, id: i64) -> Result<(), crate::repository::RepositoryError> {
-        let mut state = self.store.state.write().await;
-        let removed = state.topics.remove(&id);
-        if removed.is_none() {
-            return Err(crate::repository::RepositoryError::NotFound(format!(
-                "forum topic {} not found",
-                id
-            )));
-        }
-        Ok(())
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: crate::repository::traits::Pagination,
-    ) -> Result<
-        crate::repository::traits::PagedResult<
-            crate::repository::chat_channel_entities::ForumTopicEntity,
-        >,
-        crate::repository::RepositoryError,
-    > {
-        let state = self.store.state.read().await;
-        let mut items: Vec<_> = state
-            .topics
-            .values()
-            .filter(|topic| topic.channel_id == channel_id)
-            .cloned()
-            .collect();
-        items.sort_by_key(|left| left.id);
-        Ok(paginate_vec(items, pagination))
-    }
-
-    async fn count(&self, channel_id: i64) -> Result<i64, crate::repository::RepositoryError> {
-        let state = self.store.state.read().await;
-        Ok(state
-            .topics
-            .values()
-            .filter(|topic| topic.channel_id == channel_id)
-            .count() as i64)
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::repository::chat_channel_traits::JoinRequestRepository
-    for InMemoryJoinRequestRepository
-{
-    async fn add(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, crate::repository::RepositoryError> {
-        let mut state = self.store.state.write().await;
-        let key = (channel_id, user_id);
-        if state.join_requests.contains_key(&key) {
-            return Ok(false);
-        }
-        state.join_requests.insert(
-            key,
-            crate::repository::chat_channel_entities::JoinRequestEntity {
-                channel_id,
-                user_id,
-                requested_at: chrono::Utc::now(),
-            },
-        );
-        Ok(true)
-    }
-
-    async fn remove(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, crate::repository::RepositoryError> {
-        let mut state = self.store.state.write().await;
-        Ok(state.join_requests.remove(&(channel_id, user_id)).is_some())
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: crate::repository::traits::Pagination,
-    ) -> Result<
-        crate::repository::traits::PagedResult<
-            crate::repository::chat_channel_entities::JoinRequestEntity,
-        >,
-        crate::repository::RepositoryError,
-    > {
-        let state = self.store.state.read().await;
-        let mut rows: Vec<_> = state
-            .join_requests
-            .values()
-            .filter(|request| request.channel_id == channel_id)
-            .cloned()
-            .collect();
-        rows.sort_by(|left, right| {
-            left.requested_at
-                .cmp(&right.requested_at)
-                .then(left.user_id.cmp(&right.user_id))
-        });
-        Ok(paginate_vec(rows, pagination))
-    }
-
-    async fn take_all(
-        &self,
-        channel_id: i64,
-    ) -> Result<Vec<i64>, crate::repository::RepositoryError> {
-        let mut state = self.store.state.write().await;
-        let mut rows: Vec<(i64, chrono::DateTime<chrono::Utc>)> = state
-            .join_requests
-            .iter()
-            .filter_map(|((cid, uid), req)| {
-                if *cid == channel_id {
-                    Some((*uid, req.requested_at))
-                } else {
-                    None
-                }
-            })
-            .collect();
-
-        rows.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(&right.0)));
-
-        state.join_requests.retain(|(cid, _), _| *cid != channel_id);
-
-        Ok(rows.into_iter().map(|(uid, _)| uid).collect())
-    }
-
-    async fn exists(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, crate::repository::RepositoryError> {
-        let state = self.store.state.read().await;
-        Ok(state.join_requests.contains_key(&(channel_id, user_id)))
-    }
-}
-
 /// Comprehensive statistics for the integrated messaging service
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct IntegratedServiceStats {
@@ -1806,7 +1550,6 @@ mod tests {
     use crate::middleware::{
         tenant_status, AuthenticatedUser, TenantContext, SYSTEM_ADMIN_TENANT_ID,
     };
-    use crate::repository::chat_channel_traits::JoinRequestRepository;
     #[cfg(feature = "diesel-backend")]
     use crate::repository::{
         AuthSessionScope, AuthorizationPolicyScope, NewAuthRefreshSessionEntity,
@@ -3451,61 +3194,5 @@ mod tests {
 
         // Handler should be created successfully
         // We can't test much more without actually starting a WebSocket connection
-    }
-
-    #[tokio::test]
-    async fn test_in_memory_join_request_take_all_ordered_by_requested_at() {
-        let store = Arc::new(InMemoryChannelStore::new());
-        let repo = InMemoryJoinRequestRepository::new(store);
-
-        assert!(repo.add(77, 1001).await.unwrap());
-        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-        assert!(repo.add(77, 1002).await.unwrap());
-        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-        assert!(repo.add(77, 1003).await.unwrap());
-
-        let users = repo.take_all(77).await.unwrap();
-        assert_eq!(users, vec![1001, 1002, 1003]);
-
-        let users_after_clear = repo.take_all(77).await.unwrap();
-        assert!(users_after_clear.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_in_memory_join_request_take_all_tie_break_by_user_id() {
-        let store = Arc::new(InMemoryChannelStore::new());
-        let repo = InMemoryJoinRequestRepository::new(store.clone());
-
-        {
-            let mut state = store.state.write().await;
-            let same_time = chrono::Utc::now();
-            state.join_requests.insert(
-                (88, 30),
-                crate::repository::chat_channel_entities::JoinRequestEntity {
-                    channel_id: 88,
-                    user_id: 30,
-                    requested_at: same_time,
-                },
-            );
-            state.join_requests.insert(
-                (88, 10),
-                crate::repository::chat_channel_entities::JoinRequestEntity {
-                    channel_id: 88,
-                    user_id: 10,
-                    requested_at: same_time,
-                },
-            );
-            state.join_requests.insert(
-                (88, 20),
-                crate::repository::chat_channel_entities::JoinRequestEntity {
-                    channel_id: 88,
-                    user_id: 20,
-                    requested_at: same_time,
-                },
-            );
-        }
-
-        let users = repo.take_all(88).await.unwrap();
-        assert_eq!(users, vec![10, 20, 30]);
     }
 }

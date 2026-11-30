@@ -225,10 +225,6 @@ mod tests {
 
     #[test]
     fn should_fail_startup_when_role_unknown() {
-        assert_eq!(
-            RoleSet::parse("api,billing"),
-            Err(RoleError::Unknown("billing".into()))
-        );
         assert_eq!(RoleSet::parse("API"), Err(RoleError::Unknown("API".into())));
         assert_eq!(RoleSet::parse(""), Err(RoleError::Empty));
         assert_eq!(RoleSet::parse(" , "), Err(RoleError::Empty));

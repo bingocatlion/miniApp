@@ -1,6 +1,5 @@
 pub mod auth_handlers;
 pub mod backend_callback_provider;
-pub mod channel_topic;
 pub mod chat_handlers;
 pub mod connection_adapter;
 pub mod connection_manager;

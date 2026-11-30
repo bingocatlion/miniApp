@@ -1068,14 +1068,6 @@ mod tests {
                 "{path} must be a permission resource exactly when feature `im` is enabled"
             );
         }
-        // Retired features must not
-        // be exposed as permission resources.
-        for prefix in ["/api/v1/admin/feed", "/api/v1/admin/billing"] {
-            assert!(
-                !resources.iter().any(|item| item.path.starts_with(prefix)),
-                "removed {prefix} routes must not be exposed as permission resources"
-            );
-        }
         // User decision 2026-10-27: cross-server federation admin routes were removed.
         assert!(
             !resources

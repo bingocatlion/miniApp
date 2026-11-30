@@ -1,6 +1,5 @@
 //! Repository ports for the mp-platform IM extensions of the upstream tables (S4-C06/C07/C09/C14, P2-IM).
 //!
-//! * [`ContactRequestRepository`]: contact request flow on `ab_im.user_contacts` (state/source/revision, D10).
 //! * [`GroupMembershipRepository`]: member interval history (`group_member_period`), member revision and the
 //!   201st-member chat -> channel cutover (`group_migration`, CutoverGroup, D5).
 //! * [`MessageVisibilityRepository`]: per-user message hiding ("delete for me", `im_message_hidden`; user decision
@@ -14,118 +13,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::error::RepositoryError;
-
-/// Contact relation state (`user_contacts.state`, catalog im_contact).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ContactState {
-    /// Requested by the owner, waiting for the contact's answer.
-    Requested,
-    /// Accepted (upstream importContacts rows are accepted).
-    Accepted,
-    /// Declined by the contact.
-    Declined,
-    /// Removed by the owner.
-    Removed,
-}
-
-impl ContactState {
-    /// Stored value of the state.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ContactState::Requested => "requested",
-            ContactState::Accepted => "accepted",
-            ContactState::Declined => "declined",
-            ContactState::Removed => "removed",
-        }
-    }
-
-    /// Parses a stored value; unknown values are a serialization error (no silent fallback).
-    pub fn parse(raw: &str) -> Result<Self, RepositoryError> {
-        match raw {
-            "requested" => Ok(ContactState::Requested),
-            "accepted" => Ok(ContactState::Accepted),
-            "declined" => Ok(ContactState::Declined),
-            "removed" => Ok(ContactState::Removed),
-            other => Err(RepositoryError::Serialization(format!(
-                "unknown contact state {other}"
-            ))),
-        }
-    }
-}
-
-/// Origin of a contact relation (`user_contacts.source`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ContactSource {
-    /// Created by IM APIs.
-    Native,
-    /// Mirrored from a host IM by the server bridge; read-only for native APIs.
-    HostMirror,
-}
-
-impl ContactSource {
-    /// Stored value of the source.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ContactSource::Native => "native",
-            ContactSource::HostMirror => "host_mirror",
-        }
-    }
-
-    /// Parses a stored value.
-    pub fn parse(raw: &str) -> Result<Self, RepositoryError> {
-        match raw {
-            "native" => Ok(ContactSource::Native),
-            "host_mirror" => Ok(ContactSource::HostMirror),
-            other => Err(RepositoryError::Serialization(format!(
-                "unknown contact source {other}"
-            ))),
-        }
-    }
-}
-
-/// One directed contact relation (owner -> contact).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ContactRelation {
-    pub app_id: i64,
-    pub owner_user_id: i64,
-    pub contact_user_id: i64,
-    pub state: ContactState,
-    pub source: ContactSource,
-    /// Bumped on every state change.
-    pub revision: i64,
-}
-
-/// Contact request flow (im.AddContact / im.RespondContact, D10).
-#[async_trait]
-pub trait ContactRequestRepository: Send + Sync {
-    /// `user_id` asks `contact_user_id` to become a contact: the relation becomes `requested` (unchanged when it is
-    /// already requested or accepted). Host-mirror relations are read-only (Validation error).
-    async fn request_contact(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        contact_user_id: i64,
-    ) -> Result<ContactRelation, RepositoryError>;
-
-    /// `user_id` answers the pending request of `requester_user_id`. Accept makes the requester's relation
-    /// `accepted` and adds the reverse accepted relation; decline makes it `declined`. No pending request is
-    /// NotFound.
-    async fn respond_contact(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        requester_user_id: i64,
-        accept: bool,
-    ) -> Result<ContactRelation, RepositoryError>;
-
-    /// Current relation owner -> contact, if any.
-    async fn contact_relation(
-        &self,
-        app_id: i64,
-        owner_user_id: i64,
-        contact_user_id: i64,
-    ) -> Result<Option<ContactRelation>, RepositoryError>;
-}
 
 /// Group conversation addressed by membership operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -24,8 +24,9 @@ use crate::observability::tracing::{
 };
 use im_protocol::{message::UpdateBuilder, protocol::UkUpdates, ProtocolError, ProtocolResult};
 
+use mp_im::routing::topic::ChannelTopic;
+
 use crate::messaging::{
-    channel_topic::ChannelTopic,
     connection_manager::ConnectionManager,
     models::{Message, MessageTarget, MessageType},
     ordering_deduplication::{MessageOrderingManager, OrderingConfig, TransportType},

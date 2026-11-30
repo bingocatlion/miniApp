@@ -153,31 +153,6 @@ pub struct TenantAppMappingFilter {
 }
 
 // ============================================================================
-// Admin Bot Account Entity
-// ============================================================================
-
-/// 管理后台机器人账号实体，供 SQL 与非 SQL 后端共享。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AdminBotAccountEntity {
-    pub id: i64,
-    pub tenant_id: Uuid,
-    pub username: String,
-    pub display_name: Option<String>,
-    pub active: bool,
-    pub capabilities: Vec<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// 管理后台机器人账号查询过滤器。
-#[derive(Debug, Clone, Default)]
-pub struct AdminBotAccountFilter {
-    pub tenant_id: Option<Uuid>,
-    pub keyword: Option<String>,
-    pub active: Option<bool>,
-}
-
-// ============================================================================
 // Auth Refresh Session Entity
 // ============================================================================
 

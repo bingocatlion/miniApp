@@ -414,3 +414,4 @@
 | 2026-11-30 | BF-20261130-22 | 控制台仍展示已退役 IM 功能 | 菜单同步 / 租户导航 | 种子及已保存菜单仍指向退役入口 | 验证新种子、全局及租户导航过滤与旧记录可查 | [详情](docs/bugfix/BugFix-20261130-retired-im-console-menus.md) |
 | 2026-11-30 | BF-20261130-23 | IM RPC 验收仍引用迁移前证据 | Wire2 / RPC 清单 / 可观测性 | 旧方法覆盖不全，验收引用上游路径，TTL 夹具创建旧表 | 恢复平台证据合同，复验退役编号、会话事务及告警 | [详情](docs/bugfix/BugFix-20261130-im-platform-rpc-evidence.md) |
 | 2026-11-30 | BF-20261130-24 | 兼容 IM 仍暴露旧频道和论坛入口 | Wire2 / HTTP / 租户导航 | 旧 registrar、通用注册和兜底仍安装对应方法 | 检查完整退役编号、HTTP 404、已有菜单过滤与保留的消息链路 | [详情](docs/bugfix/BugFix-20261130-retired-im-channel-forum-routes.md) |
+| 2026-11-30 | BF-20261130-25 | 兼容 IM 仍加载退役社交仓储，Scylla 快照重写丢失旧扩展字段 | IM 仓储 / Scylla 共享快照 | 已退役对象仍使用窄类型反序列化 | 旧快照扩展字段、新快照滚动兼容及 PostgreSQL 历史行回归 | [详情](docs/bugfix/BugFix-20261130-retired-im-social-storage.md) |

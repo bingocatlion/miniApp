@@ -5,7 +5,6 @@
 //! 为 ScyllaDB / MongoDB / FoundationDB 提供统一行为语义：
 //! - Chat / ChatParticipant
 //! - Channel / ChannelParticipant
-//! - JoinRequest / ForumTopic
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -19,16 +18,16 @@ use uuid::Uuid;
 use crate::messaging::offline_handler::OfflineMessage;
 use crate::repository::chat_channel_entities::{
     AdminLogEventEntity, ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole,
-    ChatEntity, ChatParticipantEntity, ForumTopicEntity, JoinRequestEntity, NewAdminLogEventEntity,
-    NewChannelEntity, NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
-    NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
-    PrivacyRuleEntity, ReportEntity, ReportFilter, ReportStatus, UpdateChannelEntity,
-    UpdateChatEntity, UpdateForumTopicEntity, UpdateModerationKeywordEntity,
+    ChatEntity, ChatParticipantEntity, NewAdminLogEventEntity, NewChannelEntity,
+    NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
+    NewModerationKeywordEntity, NewReportEntity, ParticipantRole, PrivacyRuleEntity, ReportEntity,
+    ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity,
+    UpdateModerationKeywordEntity,
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
-    ChatParticipantRepository, ChatRepository, ContactRepository, ForumTopicRepository,
-    JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
+    ChatParticipantRepository, ChatRepository, ContactRepository, ModerationKeywordRepository,
+    ReportRepository,
 };
 use crate::repository::dialog_repository::{
     paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
@@ -140,7 +139,6 @@ fn paginate_vec<T: Clone>(mut items: Vec<T>, pagination: Pagination) -> PagedRes
 pub struct PersistedChatChannelState {
     pub next_chat_id: i64,
     pub next_channel_id: i64,
-    pub next_topic_id: i64,
     #[serde(default = "default_next_report_id")]
     pub next_report_id: i64,
     #[serde(default = "default_next_moderation_keyword_id")]
@@ -151,8 +149,6 @@ pub struct PersistedChatChannelState {
     pub chat_participants: HashMap<String, ChatParticipantEntity>,
     pub channels: HashMap<i64, ChannelEntity>,
     pub channel_participants: HashMap<String, ChannelParticipantEntity>,
-    pub join_requests: HashMap<String, JoinRequestEntity>,
-    pub topics: HashMap<i64, ForumTopicEntity>,
     #[serde(default)]
     pub reports: HashMap<i64, ReportEntity>,
     #[serde(default)]
@@ -175,7 +171,7 @@ pub struct PersistedChatChannelState {
     pub admin_logs: HashMap<i64, AdminLogEventEntity>,
     #[serde(default)]
     pub dialogs: HashMap<String, DialogData>,
-    /// Carries retired fields through updates to existing Scylla snapshot rows.
+    /// Carries opaque retired fields through updates to shared Scylla snapshots.
     #[serde(flatten)]
     unknown_fields: HashMap<String, serde_json::Value>,
 }
@@ -185,7 +181,6 @@ impl Default for PersistedChatChannelState {
         Self {
             next_chat_id: 1,
             next_channel_id: 1,
-            next_topic_id: 1,
             next_report_id: 1,
             next_moderation_keyword_id: 1,
             next_admin_log_id: 1,
@@ -193,8 +188,6 @@ impl Default for PersistedChatChannelState {
             chat_participants: HashMap::new(),
             channels: HashMap::new(),
             channel_participants: HashMap::new(),
-            join_requests: HashMap::new(),
-            topics: HashMap::new(),
             reports: HashMap::new(),
             moderation_keywords: HashMap::new(),
             files: HashMap::new(),
@@ -206,7 +199,12 @@ impl Default for PersistedChatChannelState {
             privacy_rules: HashMap::new(),
             admin_logs: HashMap::new(),
             dialogs: HashMap::new(),
-            unknown_fields: HashMap::new(),
+            // Older nodes require these fields when they read a newly created snapshot.
+            unknown_fields: HashMap::from([
+                ("next_topic_id".into(), serde_json::json!(1)),
+                ("join_requests".into(), serde_json::json!({})),
+                ("topics".into(), serde_json::json!({})),
+            ]),
         }
     }
 }
@@ -225,15 +223,6 @@ impl PersistedChatChannelState {
         if self.next_channel_id <= 0 {
             self.next_channel_id = self
                 .channels
-                .keys()
-                .max()
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1);
-        }
-        if self.next_topic_id <= 0 {
-            self.next_topic_id = self
-                .topics
                 .keys()
                 .max()
                 .copied()
@@ -280,13 +269,6 @@ impl PersistedChatChannelState {
         self.normalize_counters();
         let id = self.next_channel_id;
         self.next_channel_id = self.next_channel_id.saturating_add(1);
-        id
-    }
-
-    fn alloc_topic_id(&mut self) -> i64 {
-        self.normalize_counters();
-        let id = self.next_topic_id;
-        self.next_topic_id = self.next_topic_id.saturating_add(1);
         id
     }
 
@@ -351,16 +333,6 @@ pub struct StateBackedChannelParticipantRepository<S: ChatChannelStateStorage> {
 }
 
 #[derive(Clone)]
-pub struct StateBackedJoinRequestRepository<S: ChatChannelStateStorage> {
-    storage: Arc<S>,
-}
-
-#[derive(Clone)]
-pub struct StateBackedForumTopicRepository<S: ChatChannelStateStorage> {
-    storage: Arc<S>,
-}
-
-#[derive(Clone)]
 pub struct StateBackedReportRepository<S: ChatChannelStateStorage> {
     storage: Arc<S>,
 }
@@ -409,18 +381,6 @@ impl<S: ChatChannelStateStorage> StateBackedChannelRepository<S> {
 }
 
 impl<S: ChatChannelStateStorage> StateBackedChannelParticipantRepository<S> {
-    pub fn new(storage: Arc<S>) -> Self {
-        Self { storage }
-    }
-}
-
-impl<S: ChatChannelStateStorage> StateBackedJoinRequestRepository<S> {
-    pub fn new(storage: Arc<S>) -> Self {
-        Self { storage }
-    }
-}
-
-impl<S: ChatChannelStateStorage> StateBackedForumTopicRepository<S> {
     pub fn new(storage: Arc<S>) -> Self {
         Self { storage }
     }
@@ -1974,226 +1934,6 @@ impl<S: ChatChannelStateStorage + 'static> ChannelParticipantRepository
                 .get(&pair_key(channel_id, user_id))
                 .map(|participant| participant.role != ChannelParticipantRole::Banned)
                 .unwrap_or(false))
-        })
-        .await
-    }
-}
-
-#[async_trait]
-impl<S: ChatChannelStateStorage + 'static> JoinRequestRepository
-    for StateBackedJoinRequestRepository<S>
-{
-    async fn add(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let key = pair_key(channel_id, user_id);
-            if state.join_requests.contains_key(&key) {
-                return Ok(false);
-            }
-            state.join_requests.insert(
-                key,
-                JoinRequestEntity {
-                    channel_id,
-                    user_id,
-                    requested_at: Utc::now(),
-                },
-            );
-            Ok(true)
-        })
-        .await
-    }
-
-    async fn remove(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        write_state(&self.storage, |state| {
-            Ok(state
-                .join_requests
-                .remove(&pair_key(channel_id, user_id))
-                .is_some())
-        })
-        .await
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<JoinRequestEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            let mut rows: Vec<JoinRequestEntity> = state
-                .join_requests
-                .values()
-                .filter(|request| request.channel_id == channel_id)
-                .cloned()
-                .collect();
-
-            rows.sort_by(|left, right| {
-                left.requested_at
-                    .cmp(&right.requested_at)
-                    .then(left.user_id.cmp(&right.user_id))
-            });
-
-            Ok(paginate_vec(rows, pagination))
-        })
-        .await
-    }
-
-    async fn take_all(&self, channel_id: i64) -> Result<Vec<i64>, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let mut rows: Vec<(String, JoinRequestEntity)> = state
-                .join_requests
-                .iter()
-                .filter_map(|(key, request)| {
-                    if request.channel_id == channel_id {
-                        Some((key.clone(), request.clone()))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-
-            rows.sort_by(|left, right| {
-                left.1
-                    .requested_at
-                    .cmp(&right.1.requested_at)
-                    .then(left.1.user_id.cmp(&right.1.user_id))
-            });
-
-            for (key, _) in &rows {
-                state.join_requests.remove(key);
-            }
-
-            Ok(rows
-                .into_iter()
-                .map(|(_, request)| request.user_id)
-                .collect())
-        })
-        .await
-    }
-
-    async fn exists(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        read_state(&self.storage, |state| {
-            Ok(state
-                .join_requests
-                .contains_key(&pair_key(channel_id, user_id)))
-        })
-        .await
-    }
-}
-
-#[async_trait]
-impl<S: ChatChannelStateStorage + 'static> ForumTopicRepository
-    for StateBackedForumTopicRepository<S>
-{
-    async fn find_by_id(&self, id: i64) -> Result<Option<ForumTopicEntity>, RepositoryError> {
-        read_state(&self.storage, |state| Ok(state.topics.get(&id).cloned())).await
-    }
-
-    async fn create(
-        &self,
-        topic: NewForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let channel = state.channels.get(&topic.channel_id).ok_or_else(|| {
-                RepositoryError::NotFound(format!("channel {} not found", topic.channel_id))
-            })?;
-            if channel.deleted_at.is_some() {
-                return Err(RepositoryError::NotFound(format!(
-                    "channel {} not found",
-                    topic.channel_id
-                )));
-            }
-
-            let id = state.alloc_topic_id();
-            let now = Utc::now();
-            let entity = ForumTopicEntity {
-                id,
-                channel_id: topic.channel_id,
-                title: topic.title,
-                icon_color: topic.icon_color,
-                icon_emoji_id: topic.icon_emoji_id,
-                creator_id: topic.creator_id,
-                pinned: false,
-                closed: false,
-                message_count: 0,
-                last_message_id: None,
-                created_at: now,
-                updated_at: now,
-            };
-            state.topics.insert(id, entity.clone());
-            Ok(entity)
-        })
-        .await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let topic = state.topics.get_mut(&id).ok_or_else(|| {
-                RepositoryError::NotFound(format!("forum topic {} not found", id))
-            })?;
-
-            if let Some(title) = update.title {
-                topic.title = title;
-            }
-            if let Some(icon_color) = update.icon_color {
-                topic.icon_color = Some(icon_color);
-            }
-            if let Some(icon_emoji_id) = update.icon_emoji_id {
-                topic.icon_emoji_id = Some(icon_emoji_id);
-            }
-            if let Some(pinned) = update.pinned {
-                topic.pinned = pinned;
-            }
-            if let Some(closed) = update.closed {
-                topic.closed = closed;
-            }
-
-            topic.updated_at = Utc::now();
-            Ok(topic.clone())
-        })
-        .await
-    }
-
-    async fn delete(&self, id: i64) -> Result<(), RepositoryError> {
-        write_state(&self.storage, |state| {
-            if state.topics.remove(&id).is_none() {
-                return Err(RepositoryError::NotFound(format!(
-                    "forum topic {} not found",
-                    id
-                )));
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ForumTopicEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            let mut items: Vec<_> = state
-                .topics
-                .values()
-                .filter(|topic| topic.channel_id == channel_id)
-                .cloned()
-                .collect();
-            items.sort_by_key(|left| left.id);
-            Ok(paginate_vec(items, pagination))
-        })
-        .await
-    }
-
-    async fn count(&self, channel_id: i64) -> Result<i64, RepositoryError> {
-        read_state(&self.storage, |state| {
-            Ok(state
-                .topics
-                .values()
-                .filter(|topic| topic.channel_id == channel_id)
-                .count() as i64)
         })
         .await
     }

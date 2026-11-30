@@ -3,8 +3,6 @@
 //! 使用 ScyllaDB/Cassandra 作为后端存储
 
 #[cfg(feature = "im")]
-mod admin_bot_account;
-#[cfg(feature = "im")]
 mod admin_log;
 mod auth_refresh_session;
 mod auth_session_outbox;
@@ -28,10 +26,6 @@ mod dialog;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
 mod file;
-#[cfg(feature = "im")]
-mod forum_topic;
-#[cfg(feature = "im")]
-mod join_request;
 mod menu;
 #[cfg(feature = "im")]
 mod message;
@@ -46,8 +40,6 @@ mod tenant;
 mod tenant_app_mapping;
 mod user;
 
-#[cfg(feature = "im")]
-pub use admin_bot_account::ScyllaAdminBotAccountRepository;
 #[cfg(feature = "im")]
 pub use admin_log::ScyllaAdminLogRepository;
 pub use auth_refresh_session::ScyllaAuthRefreshSessionRepository;
@@ -75,10 +67,6 @@ pub use dialog::ScyllaDialogRepository;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use document::ScyllaDocumentRepository;
 pub use file::ScyllaFileRepository;
-#[cfg(feature = "im")]
-pub use forum_topic::ScyllaForumTopicRepository;
-#[cfg(feature = "im")]
-pub use join_request::ScyllaJoinRequestRepository;
 pub use menu::ScyllaMenuRepository;
 #[cfg(feature = "im")]
 pub use message::ScyllaMessageRepository;
@@ -376,16 +364,12 @@ mod tests {
         let chat_participant = std::any::type_name::<ScyllaChatParticipantRepository>();
         let channel = std::any::type_name::<ScyllaChannelRepository>();
         let channel_participant = std::any::type_name::<ScyllaChannelParticipantRepository>();
-        let forum_topic = std::any::type_name::<ScyllaForumTopicRepository>();
-        let join_request = std::any::type_name::<ScyllaJoinRequestRepository>();
         let message = std::any::type_name::<ScyllaMessageRepository>();
 
         assert!(chat.contains("ScyllaChatRepository"));
         assert!(chat_participant.contains("ScyllaChatParticipantRepository"));
         assert!(channel.contains("ScyllaChannelRepository"));
         assert!(channel_participant.contains("ScyllaChannelParticipantRepository"));
-        assert!(forum_topic.contains("ScyllaForumTopicRepository"));
-        assert!(join_request.contains("ScyllaJoinRequestRepository"));
         assert!(message.contains("ScyllaMessageRepository"));
     }
 }

@@ -1,10 +1,10 @@
-use crate::messaging::channel_topic::ChannelTopic;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::models::{Message, MessageTarget, MessageType};
 use crate::middleware::auth::AuthenticatedSession;
 use crate::services::message_auth::MessageAuthService;
 use actix_web::{post, web, Error, HttpResponse};
 use chrono::Utc;
+use mp_im::routing::topic::ChannelTopic;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;

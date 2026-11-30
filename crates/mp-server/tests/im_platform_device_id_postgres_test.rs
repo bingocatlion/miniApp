@@ -560,10 +560,48 @@ fn retired_social_fields_survive_snapshot_updates() {
         }
     });
     previous["feed_author_follows"] = json!({"23:42": timestamp});
+    previous["next_topic_id"] = json!(17);
+    previous["join_requests"] = json!({
+        "3:9": {
+            "channel_id": 3,
+            "user_id": 9,
+            "requested_at": timestamp,
+            "source": "legacy-approval"
+        }
+    });
+    previous["topics"] = json!({
+        "16": {
+            "id": 16,
+            "channel_id": 3,
+            "title": "Archived topic",
+            "icon_color": null,
+            "icon_emoji_id": null,
+            "creator_id": 9,
+            "pinned": false,
+            "closed": true,
+            "message_count": 1,
+            "last_message_id": 27,
+            "created_at": timestamp,
+            "updated_at": timestamp,
+            "extensions": {"source": "legacy-forum"}
+        }
+    });
     let mut snapshot: PersistedChatChannelState = serde_json::from_value(previous.clone()).unwrap();
     snapshot.next_chat_id += 1;
     previous["next_chat_id"] = json!(snapshot.next_chat_id);
     assert_eq!(to_value(snapshot).unwrap(), previous);
+}
+
+/// A snapshot first written by the new release can still be read during a rolling deployment.
+#[test]
+fn retired_social_fields_have_legacy_defaults_in_new_snapshots() {
+    use mp_server::repository::state_backed_chat_channel::PersistedChatChannelState;
+    use serde_json::{json, to_value};
+
+    let fresh = to_value(PersistedChatChannelState::default()).unwrap();
+    assert_eq!(fresh["next_topic_id"], json!(1));
+    assert_eq!(fresh["join_requests"], json!({}));
+    assert_eq!(fresh["topics"], json!({}));
 }
 
 /// Platform activation rejects both fresh legacy authentication and old shared resume tokens.

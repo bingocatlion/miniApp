@@ -106,20 +106,6 @@ impl DatabaseManager {
         }
     }
 
-    fn observe_join_request_repository(
-        &self,
-        repository: Arc<dyn JoinRequestRepository>,
-    ) -> Arc<dyn JoinRequestRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedJoinRequestRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
     fn observe_report_repository(
         &self,
         repository: Arc<dyn ReportRepository>,
@@ -148,57 +134,11 @@ impl DatabaseManager {
         }
     }
 
-    fn observe_forum_topic_repository(
-        &self,
-        repository: Arc<dyn ForumTopicRepository>,
-    ) -> Arc<dyn ForumTopicRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedForumTopicRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
-    fn observe_admin_bot_account_repository(
-        &self,
-        repository: Arc<dyn AdminBotAccountRepository>,
-    ) -> Arc<dyn AdminBotAccountRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedAdminBotAccountRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
     #[cfg(feature = "scylla-backend")]
     fn scylla_state_storage(&self) -> Arc<scylla_impl::ScyllaChatChannelStateStorage> {
         Arc::new(scylla_impl::ScyllaChatChannelStateStorage::new(
             self.scylla_session.clone().unwrap(),
         ))
-    }
-
-    /// 获取管理后台机器人账号 Repository。
-    pub fn admin_bot_account_repository(&self) -> Arc<dyn AdminBotAccountRepository> {
-        let repository: Arc<dyn AdminBotAccountRepository> = match self.backend {
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => {
-                Arc::new(scylla_impl::ScyllaAdminBotAccountRepository::new(
-                    self.scylla_session.clone().unwrap(),
-                ))
-            }
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => Arc::new(diesel_impl::DieselAdminBotAccountRepository::new(
-                self.diesel_pool.clone().unwrap(),
-            )),
-            _ => panic!("Admin bot account repository backend not supported"),
-        };
-        self.observe_admin_bot_account_repository(repository)
     }
 
     /// Return the native authorization-policy aggregate for the configured
@@ -453,38 +393,6 @@ impl DatabaseManager {
             _ => panic!("Channel participant repository backend not supported"),
         };
         self.observe_channel_participant_repository(repository)
-    }
-
-    /// 获取论坛话题 Repository
-    pub fn forum_topic_repository(&self) -> Arc<dyn ForumTopicRepository> {
-        let repository: Arc<dyn ForumTopicRepository> = match self.backend {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => Arc::new(diesel_impl::DieselForumTopicRepository::new(
-                self.diesel_pool.clone().unwrap(),
-            )),
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => Arc::new(scylla_impl::ScyllaForumTopicRepository::new(
-                self.scylla_session.clone().unwrap(),
-            )),
-            _ => panic!("Forum topic repository backend not supported"),
-        };
-        self.observe_forum_topic_repository(repository)
-    }
-
-    /// 获取频道入群申请 Repository
-    pub fn join_request_repository(&self) -> Arc<dyn JoinRequestRepository> {
-        let repository: Arc<dyn JoinRequestRepository> = match self.backend {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => Arc::new(diesel_impl::DieselJoinRequestRepository::new(
-                self.diesel_pool.clone().unwrap(),
-            )),
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => Arc::new(scylla_impl::ScyllaJoinRequestRepository::new(
-                self.scylla_session.clone().unwrap(),
-            )),
-            _ => panic!("Join request repository backend not supported"),
-        };
-        self.observe_join_request_repository(repository)
     }
 
     /// 获取举报审核 Repository

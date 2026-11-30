@@ -1,4 +1,4 @@
-//! Diesel Chat/Channel/ForumTopic Repository 实现
+//! Diesel Chat/Channel Repository 实现
 
 use std::collections::HashMap;
 
@@ -9,23 +9,21 @@ use diesel::prelude::*;
 use crate::db::{DbConnection, DbPool};
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType, ChatEntity,
-    ChatParticipantEntity, ChatType, ForumTopicEntity, NewChannelEntity,
-    NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity, NewForumTopicEntity,
-    ParticipantRole, UpdateChannelEntity, UpdateForumTopicEntity,
+    ChatParticipantEntity, ChatType, NewChannelEntity, NewChannelParticipantEntity, NewChatEntity,
+    NewChatParticipantEntity, ParticipantRole, UpdateChannelEntity,
 };
 use crate::repository::chat_channel_traits::{
     channel_participant_repository_slow_query_threshold, channel_repository_slow_query_threshold,
     chat_participant_repository_slow_query_threshold, chat_repository_slow_query_threshold,
-    forum_topic_repository_slow_query_threshold, log_channel_participant_repository_slow_operation,
-    log_channel_repository_slow_operation, log_chat_participant_repository_slow_operation,
-    log_chat_repository_slow_operation, log_forum_topic_repository_slow_operation, ChannelFilter,
-    ChannelParticipantRepository, ChannelRepository, ChatFilter, ChatParticipantRepository,
-    ChatRepository, ForumTopicRepository,
+    log_channel_participant_repository_slow_operation, log_channel_repository_slow_operation,
+    log_chat_participant_repository_slow_operation, log_chat_repository_slow_operation,
+    ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
+    ChatParticipantRepository, ChatRepository,
 };
 use crate::repository::diesel_impl::group_membership;
 use crate::repository::GroupPeer;
 use crate::repository::{PagedResult, Pagination, RepositoryError};
-use crate::schema::{channel_participants, channels, chat_participants, chats, forum_topics};
+use crate::schema::{channel_participants, channels, chat_participants, chats};
 
 use super::like_utils::escape_like_contains_pattern;
 
@@ -416,70 +414,6 @@ fn to_channel_participant_entity(
     })
 }
 
-#[allow(dead_code)] // trailing ab_im columns (S4-C02/C06) are read positionally, not all mapped yet
-#[derive(Debug, Clone, Queryable)]
-struct ForumTopicRow {
-    pub id: i64,
-    pub channel_id: i64,
-    pub title: String,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-    pub creator_id: i64,
-    pub pinned: bool,
-    pub closed: bool,
-    pub message_count: i64,
-    pub last_message_id: Option<i64>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    pub app_id: i64,
-    pub tenant_id: uuid::Uuid,
-}
-
-#[derive(Debug, Clone, Insertable)]
-#[diesel(table_name = forum_topics)]
-struct NewForumTopicRow {
-    pub app_id: i64,
-    pub channel_id: i64,
-    pub title: String,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-    pub creator_id: i64,
-    pub pinned: bool,
-    pub closed: bool,
-    pub message_count: i64,
-    pub last_message_id: Option<i64>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[derive(Debug, Clone, AsChangeset, Default)]
-#[diesel(table_name = forum_topics)]
-struct UpdateForumTopicRow {
-    pub title: Option<String>,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-    pub pinned: Option<bool>,
-    pub closed: Option<bool>,
-    pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
-}
-
-fn to_forum_topic_entity(row: ForumTopicRow) -> ForumTopicEntity {
-    ForumTopicEntity {
-        id: row.id,
-        channel_id: row.channel_id,
-        title: row.title,
-        icon_color: row.icon_color,
-        icon_emoji_id: row.icon_emoji_id,
-        creator_id: row.creator_id,
-        pinned: row.pinned,
-        closed: row.closed,
-        message_count: row.message_count,
-        last_message_id: row.last_message_id,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-    }
-}
-
 pub struct DieselChatRepository {
     pool: DbPool,
 }
@@ -579,32 +513,6 @@ impl DieselChannelParticipantRepository {
             op_name,
             started_at.elapsed(),
             channel_participant_repository_slow_query_threshold(),
-        );
-        result
-    }
-}
-
-pub struct DieselForumTopicRepository {
-    pool: DbPool,
-}
-
-impl DieselForumTopicRepository {
-    pub fn new(pool: DbPool) -> Self {
-        Self { pool }
-    }
-
-    async fn observe_slow_query<T>(
-        &self,
-        op_name: &'static str,
-        op: impl std::future::Future<Output = Result<T, RepositoryError>>,
-    ) -> Result<T, RepositoryError> {
-        let started_at = std::time::Instant::now();
-        let result = op.await;
-        log_forum_topic_repository_slow_operation(
-            "diesel",
-            op_name,
-            started_at.elapsed(),
-            forum_topic_repository_slow_query_threshold(),
         );
         result
     }
@@ -3157,203 +3065,6 @@ impl ChannelParticipantRepository for DieselChannelParticipantRepository {
                 .map_err(|error| RepositoryError::Internal(error.to_string()))?
             },
         )
-        .await
-    }
-}
-
-#[async_trait]
-impl ForumTopicRepository for DieselForumTopicRepository {
-    async fn find_by_id(&self, id_value: i64) -> Result<Option<ForumTopicEntity>, RepositoryError> {
-        self.observe_slow_query("forum_topic_repository.diesel.find_by_id", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let row = forum_topics::table
-                    .filter(forum_topics::id.eq(id_value))
-                    .first::<ForumTopicRow>(&mut conn)
-                    .optional()?;
-
-                Ok(row.map(to_forum_topic_entity))
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
-        .await
-    }
-
-    async fn create(
-        &self,
-        topic: NewForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        self.observe_slow_query("forum_topic_repository.diesel.create", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let channel_exists = channels::table
-                    .filter(channels::id.eq(topic.channel_id))
-                    .filter(channels::deleted_at.is_null())
-                    .select(diesel::dsl::count_star().gt(0))
-                    .get_result::<bool>(&mut conn)?;
-
-                if !channel_exists {
-                    return Err(RepositoryError::NotFound(format!(
-                        "channel {} not found",
-                        topic.channel_id
-                    )));
-                }
-
-                let now = Utc::now();
-                let row = NewForumTopicRow {
-                    app_id: crate::config::get_default_app_id(),
-                    channel_id: topic.channel_id,
-                    title: topic.title,
-                    icon_color: topic.icon_color,
-                    icon_emoji_id: topic.icon_emoji_id,
-                    creator_id: topic.creator_id,
-                    pinned: false,
-                    closed: false,
-                    message_count: 0,
-                    last_message_id: None,
-                    created_at: now,
-                    updated_at: now,
-                };
-
-                let inserted = diesel::insert_into(forum_topics::table)
-                    .values(row)
-                    .get_result::<ForumTopicRow>(&mut conn)?;
-
-                Ok(to_forum_topic_entity(inserted))
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
-        .await
-    }
-
-    async fn update(
-        &self,
-        id_value: i64,
-        update: UpdateForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        self.observe_slow_query("forum_topic_repository.diesel.update", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                let update_row = UpdateForumTopicRow {
-                    title: update.title,
-                    icon_color: update.icon_color,
-                    icon_emoji_id: update.icon_emoji_id,
-                    pinned: update.pinned,
-                    closed: update.closed,
-                    updated_at: Some(Utc::now()),
-                };
-
-                let updated =
-                    diesel::update(forum_topics::table.filter(forum_topics::id.eq(id_value)))
-                        .set(update_row)
-                        .get_result::<ForumTopicRow>(&mut conn)
-                        .optional()?;
-
-                match updated {
-                    Some(row) => Ok(to_forum_topic_entity(row)),
-                    None => Err(RepositoryError::NotFound(format!(
-                        "forum topic {} not found",
-                        id_value
-                    ))),
-                }
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
-        .await
-    }
-
-    async fn delete(&self, id_value: i64) -> Result<(), RepositoryError> {
-        self.observe_slow_query("forum_topic_repository.diesel.delete", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let affected =
-                    diesel::delete(forum_topics::table.filter(forum_topics::id.eq(id_value)))
-                        .execute(&mut conn)?;
-                if affected == 0 {
-                    return Err(RepositoryError::NotFound(format!(
-                        "forum topic {} not found",
-                        id_value
-                    )));
-                }
-                Ok(())
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
-        .await
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id_value: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ForumTopicEntity>, RepositoryError> {
-        self.observe_slow_query(
-            "forum_topic_repository.diesel.list_by_channel",
-            async move {
-                let pool = self.pool.clone();
-
-                tokio::task::spawn_blocking(move || {
-                    let mut conn = pool.get()?;
-
-                    let total = forum_topics::table
-                        .filter(forum_topics::channel_id.eq(channel_id_value))
-                        .count()
-                        .get_result::<i64>(&mut conn)?;
-
-                    let (page, page_size, offset) = normalize_pagination(pagination);
-
-                    let rows = forum_topics::table
-                        .filter(forum_topics::channel_id.eq(channel_id_value))
-                        .order(forum_topics::id.asc())
-                        .offset(offset)
-                        .limit(page_size as i64)
-                        .load::<ForumTopicRow>(&mut conn)?;
-
-                    let items = rows.into_iter().map(to_forum_topic_entity).collect();
-
-                    Ok(PagedResult {
-                        items,
-                        total,
-                        page,
-                        page_size,
-                    })
-                })
-                .await
-                .map_err(|e| RepositoryError::Internal(e.to_string()))?
-            },
-        )
-        .await
-    }
-
-    async fn count(&self, channel_id_value: i64) -> Result<i64, RepositoryError> {
-        self.observe_slow_query("forum_topic_repository.diesel.count", async move {
-            let pool = self.pool.clone();
-
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-                let count = forum_topics::table
-                    .filter(forum_topics::channel_id.eq(channel_id_value))
-                    .count()
-                    .get_result::<i64>(&mut conn)?;
-                Ok(count)
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
         .await
     }
 }

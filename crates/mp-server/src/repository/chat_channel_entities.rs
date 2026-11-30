@@ -274,59 +274,6 @@ pub struct NewChannelParticipantEntity {
 }
 
 // ============================================================================
-// Channel Join Request Entity
-// ============================================================================
-
-/// 频道入群申请实体
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct JoinRequestEntity {
-    pub channel_id: i64,
-    pub user_id: i64,
-    pub requested_at: DateTime<Utc>,
-}
-
-// ============================================================================
-// Forum Topic Entity (论坛话题)
-// ============================================================================
-
-/// 论坛话题实体
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ForumTopicEntity {
-    pub id: i64,
-    pub channel_id: i64,
-    pub title: String,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-    pub creator_id: i64,
-    pub pinned: bool,
-    pub closed: bool,
-    pub message_count: i64,
-    pub last_message_id: Option<i64>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// 新建论坛话题
-#[derive(Debug, Clone)]
-pub struct NewForumTopicEntity {
-    pub channel_id: i64,
-    pub title: String,
-    pub creator_id: i64,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-}
-
-/// 更新论坛话题
-#[derive(Debug, Clone, Default)]
-pub struct UpdateForumTopicEntity {
-    pub title: Option<String>,
-    pub icon_color: Option<i32>,
-    pub icon_emoji_id: Option<i64>,
-    pub pinned: Option<bool>,
-    pub closed: Option<bool>,
-}
-
-// ============================================================================
 // Report Entity (举报审核)
 // ============================================================================
 

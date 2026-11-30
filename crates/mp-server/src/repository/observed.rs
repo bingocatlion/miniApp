@@ -29,22 +29,20 @@ use super::{
 use super::{
     chat_channel_entities::{
         ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChatEntity,
-        ChatParticipantEntity, ForumTopicEntity, JoinRequestEntity, NewChannelEntity,
-        NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity, NewForumTopicEntity,
-        NewModerationKeywordEntity, NewReportEntity, ParticipantRole, PrivacyRuleEntity,
-        ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity, UpdateForumTopicEntity,
+        ChatParticipantEntity, NewChannelEntity, NewChannelParticipantEntity, NewChatEntity,
+        NewChatParticipantEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
+        PrivacyRuleEntity, ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity,
         UpdateModerationKeywordEntity,
     },
     chat_channel_traits::{
         ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
-        ChatParticipantRepository, ChatRepository, ContactRepository, ForumTopicRepository,
-        JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
+        ChatParticipantRepository, ChatRepository, ContactRepository, ModerationKeywordRepository,
+        ReportRepository,
     },
     dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead},
-    AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
-    AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery, HistoryDeleteScope,
-    MessageEntity, MessageRepository, ModerationKeywordEntity, NewAdminLogEventEntity,
-    NewMessageEntity, PrivateHistoryQuery, ReportEntity,
+    AdminLogEventEntity, AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery,
+    HistoryDeleteScope, MessageEntity, MessageRepository, ModerationKeywordEntity,
+    NewAdminLogEventEntity, NewMessageEntity, PrivateHistoryQuery, ReportEntity,
 };
 
 pub struct ObservedUserRepository {
@@ -1614,225 +1612,6 @@ impl ChannelParticipantRepository for ObservedChannelParticipantRepository {
     }
 }
 
-#[cfg(feature = "im")]
-pub struct ObservedJoinRequestRepository {
-    inner: Arc<dyn JoinRequestRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedJoinRequestRepository {
-    pub fn new(
-        inner: Arc<dyn JoinRequestRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "join_request",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl JoinRequestRepository for ObservedJoinRequestRepository {
-    async fn add(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        self.observe("write", self.inner.add(channel_id, user_id))
-            .await
-    }
-
-    async fn add_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepositoryError> {
-        self.observe("write", self.inner.add_for_app(app_id, channel_id, user_id))
-            .await
-    }
-
-    async fn remove(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        self.observe("delete", self.inner.remove(channel_id, user_id))
-            .await
-    }
-
-    async fn remove_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepositoryError> {
-        self.observe(
-            "delete",
-            self.inner.remove_for_app(app_id, channel_id, user_id),
-        )
-        .await
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<JoinRequestEntity>, RepositoryError> {
-        self.observe("read", self.inner.list_by_channel(channel_id, pagination))
-            .await
-    }
-
-    async fn list_by_channel_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<JoinRequestEntity>, RepositoryError> {
-        self.observe(
-            "read",
-            self.inner
-                .list_by_channel_for_app(app_id, channel_id, pagination),
-        )
-        .await
-    }
-
-    async fn take_all(&self, channel_id: i64) -> Result<Vec<i64>, RepositoryError> {
-        self.observe("read", self.inner.take_all(channel_id)).await
-    }
-
-    async fn take_all_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-    ) -> Result<Vec<i64>, RepositoryError> {
-        self.observe("read", self.inner.take_all_for_app(app_id, channel_id))
-            .await
-    }
-
-    async fn exists(&self, channel_id: i64, user_id: i64) -> Result<bool, RepositoryError> {
-        self.observe("read", self.inner.exists(channel_id, user_id))
-            .await
-    }
-
-    async fn exists_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepositoryError> {
-        self.observe(
-            "read",
-            self.inner.exists_for_app(app_id, channel_id, user_id),
-        )
-        .await
-    }
-}
-
-#[cfg(feature = "im")]
-pub struct ObservedForumTopicRepository {
-    inner: Arc<dyn ForumTopicRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedForumTopicRepository {
-    pub fn new(
-        inner: Arc<dyn ForumTopicRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "forum_topic",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl ForumTopicRepository for ObservedForumTopicRepository {
-    async fn find_by_id(&self, id: i64) -> Result<Option<ForumTopicEntity>, RepositoryError> {
-        self.observe("read", self.inner.find_by_id(id)).await
-    }
-
-    async fn create(
-        &self,
-        topic: NewForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        self.observe("write", self.inner.create(topic)).await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateForumTopicEntity,
-    ) -> Result<ForumTopicEntity, RepositoryError> {
-        self.observe("update", self.inner.update(id, update)).await
-    }
-
-    async fn delete(&self, id: i64) -> Result<(), RepositoryError> {
-        self.observe("delete", self.inner.delete(id)).await
-    }
-
-    async fn list_by_channel(
-        &self,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ForumTopicEntity>, RepositoryError> {
-        self.observe("read", self.inner.list_by_channel(channel_id, pagination))
-            .await
-    }
-
-    async fn count(&self, channel_id: i64) -> Result<i64, RepositoryError> {
-        self.observe("read", self.inner.count(channel_id)).await
-    }
-}
-
 pub struct ObservedDocumentRepository {
     inner: Arc<dyn DocumentRepository>,
     db_backend: &'static str,
@@ -2280,89 +2059,6 @@ impl AuthRefreshSessionRepository for ObservedAuthRefreshSessionRepository {
         pagination: Pagination,
     ) -> Result<PagedResult<AuthRefreshSessionEntity>, RepositoryError> {
         self.observe("read", self.inner.list(filter, pagination))
-            .await
-    }
-}
-
-#[cfg(feature = "im")]
-pub struct ObservedAdminBotAccountRepository {
-    inner: Arc<dyn AdminBotAccountRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedAdminBotAccountRepository {
-    pub fn new(
-        inner: Arc<dyn AdminBotAccountRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "admin_bot_account",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl AdminBotAccountRepository for ObservedAdminBotAccountRepository {
-    async fn list(
-        &self,
-        filter: AdminBotAccountFilter,
-        pagination: Pagination,
-    ) -> Result<PagedResult<AdminBotAccountEntity>, RepositoryError> {
-        self.observe("read", self.inner.list(filter, pagination))
-            .await
-    }
-
-    async fn upsert(
-        &self,
-        tenant_id: uuid::Uuid,
-        username: String,
-        display_name: Option<String>,
-        active: bool,
-        capabilities: Vec<String>,
-    ) -> Result<AdminBotAccountEntity, RepositoryError> {
-        self.observe(
-            "write",
-            self.inner
-                .upsert(tenant_id, username, display_name, active, capabilities),
-        )
-        .await
-    }
-
-    async fn update_status(
-        &self,
-        id: i64,
-        tenant_id: Option<uuid::Uuid>,
-        active: bool,
-    ) -> Result<Option<AdminBotAccountEntity>, RepositoryError> {
-        self.observe("update", self.inner.update_status(id, tenant_id, active))
             .await
     }
 }
@@ -2836,26 +2532,8 @@ mod tests {
         fail_reads: bool,
     }
 
-    #[cfg(feature = "im")]
-    #[derive(Default)]
-    struct StubJoinRequestRepository {
-        fail_reads: bool,
-    }
-
-    #[cfg(feature = "im")]
-    #[derive(Default)]
-    struct StubForumTopicRepository {
-        fail_reads: bool,
-    }
-
     #[derive(Default)]
     struct StubAuthRefreshSessionRepository {
-        fail_reads: bool,
-    }
-
-    #[cfg(feature = "im")]
-    #[derive(Default)]
-    struct StubAdminBotAccountRepository {
         fail_reads: bool,
     }
 
@@ -3342,38 +3020,6 @@ mod tests {
                 inviter_id: Some(1),
                 joined_at: Utc::now(),
                 banned_until: None,
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    impl StubJoinRequestRepository {
-        fn entity(channel_id: i64, user_id: i64) -> JoinRequestEntity {
-            JoinRequestEntity {
-                channel_id,
-                user_id,
-                requested_at: Utc::now(),
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    impl StubForumTopicRepository {
-        fn entity(id: i64, channel_id: i64) -> ForumTopicEntity {
-            let now = Utc::now();
-            ForumTopicEntity {
-                id,
-                channel_id,
-                title: "Topic".to_string(),
-                icon_color: Some(0x6fb9f0),
-                icon_emoji_id: None,
-                creator_id: 1,
-                pinned: false,
-                closed: false,
-                message_count: 0,
-                last_message_id: None,
-                created_at: now,
-                updated_at: now,
             }
         }
     }
@@ -4108,89 +3754,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "im")]
-    #[async_trait]
-    impl JoinRequestRepository for StubJoinRequestRepository {
-        async fn add(&self, _channel_id: i64, _user_id: i64) -> Result<bool, RepositoryError> {
-            Ok(true)
-        }
-
-        async fn remove(&self, _channel_id: i64, _user_id: i64) -> Result<bool, RepositoryError> {
-            Ok(true)
-        }
-
-        async fn list_by_channel(
-            &self,
-            channel_id: i64,
-            pagination: Pagination,
-        ) -> Result<PagedResult<JoinRequestEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(PagedResult::new(
-                    vec![Self::entity(channel_id, 2)],
-                    1,
-                    &pagination,
-                ))
-            }
-        }
-
-        async fn take_all(&self, _channel_id: i64) -> Result<Vec<i64>, RepositoryError> {
-            Ok(vec![2, 3])
-        }
-
-        async fn exists(&self, _channel_id: i64, _user_id: i64) -> Result<bool, RepositoryError> {
-            Ok(true)
-        }
-    }
-
-    #[cfg(feature = "im")]
-    #[async_trait]
-    impl ForumTopicRepository for StubForumTopicRepository {
-        async fn find_by_id(&self, id: i64) -> Result<Option<ForumTopicEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(Some(Self::entity(id, 1)))
-            }
-        }
-
-        async fn create(
-            &self,
-            topic: NewForumTopicEntity,
-        ) -> Result<ForumTopicEntity, RepositoryError> {
-            Ok(Self::entity(1, topic.channel_id))
-        }
-
-        async fn update(
-            &self,
-            id: i64,
-            _update: UpdateForumTopicEntity,
-        ) -> Result<ForumTopicEntity, RepositoryError> {
-            Ok(Self::entity(id, 1))
-        }
-
-        async fn delete(&self, _id: i64) -> Result<(), RepositoryError> {
-            Ok(())
-        }
-
-        async fn list_by_channel(
-            &self,
-            channel_id: i64,
-            pagination: Pagination,
-        ) -> Result<PagedResult<ForumTopicEntity>, RepositoryError> {
-            Ok(PagedResult::new(
-                vec![Self::entity(1, channel_id)],
-                1,
-                &pagination,
-            ))
-        }
-
-        async fn count(&self, _channel_id: i64) -> Result<i64, RepositoryError> {
-            Ok(1)
-        }
-    }
-
     #[async_trait]
     impl DocumentRepository for StubDocumentRepository {
         async fn find_by_id(&self, id: Uuid) -> Result<Option<DocumentEntity>, RepositoryError> {
@@ -4488,73 +4051,6 @@ mod tests {
                 1,
                 &pagination,
             ))
-        }
-    }
-
-    #[cfg(feature = "im")]
-    impl StubAdminBotAccountRepository {
-        fn entity(id: i64, tenant_id: Uuid, username: impl Into<String>) -> AdminBotAccountEntity {
-            let now = Utc::now();
-            AdminBotAccountEntity {
-                id,
-                tenant_id,
-                username: username.into(),
-                display_name: Some("Admin Bot".to_string()),
-                active: true,
-                capabilities: vec!["text_commands".to_string()],
-                created_at: now,
-                updated_at: now,
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    #[async_trait]
-    impl AdminBotAccountRepository for StubAdminBotAccountRepository {
-        async fn list(
-            &self,
-            filter: AdminBotAccountFilter,
-            pagination: Pagination,
-        ) -> Result<PagedResult<AdminBotAccountEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(PagedResult::new(
-                    vec![Self::entity(
-                        1,
-                        filter.tenant_id.unwrap_or_else(Uuid::nil),
-                        "admin_bot",
-                    )],
-                    1,
-                    &pagination,
-                ))
-            }
-        }
-
-        async fn upsert(
-            &self,
-            tenant_id: Uuid,
-            username: String,
-            display_name: Option<String>,
-            active: bool,
-            capabilities: Vec<String>,
-        ) -> Result<AdminBotAccountEntity, RepositoryError> {
-            let mut entity = Self::entity(1, tenant_id, username);
-            entity.display_name = display_name;
-            entity.active = active;
-            entity.capabilities = capabilities;
-            Ok(entity)
-        }
-
-        async fn update_status(
-            &self,
-            id: i64,
-            tenant_id: Option<Uuid>,
-            active: bool,
-        ) -> Result<Option<AdminBotAccountEntity>, RepositoryError> {
-            let mut entity = Self::entity(id, tenant_id.unwrap_or_else(Uuid::nil), "admin_bot");
-            entity.active = active;
-            Ok(Some(entity))
         }
     }
 
@@ -5208,100 +4704,6 @@ mod tests {
         ));
     }
 
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_join_request_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedJoinRequestRepository::new(
-            Arc::new(StubJoinRequestRepository::default()),
-            "postgres",
-            metrics.clone(),
-        );
-
-        repo.add(1, 2).await.expect("write join request");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"postgres\",repository=\"join_request\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_join_request_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedJoinRequestRepository::new(
-            Arc::new(StubJoinRequestRepository { fail_reads: true }),
-            "mysql",
-            metrics.clone(),
-        );
-
-        let error = repo
-            .list_by_channel(1, Pagination::new(1, 20))
-            .await
-            .expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mysql\",repository=\"join_request\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_forum_topic_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedForumTopicRepository::new(
-            Arc::new(StubForumTopicRepository::default()),
-            "postgres",
-            metrics.clone(),
-        );
-
-        let topic = NewForumTopicEntity {
-            channel_id: 1,
-            title: "Topic".to_string(),
-            creator_id: 2,
-            icon_color: Some(0x6fb9f0),
-            icon_emoji_id: None,
-        };
-        repo.create(topic).await.expect("write forum topic");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"postgres\",repository=\"forum_topic\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_forum_topic_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedForumTopicRepository::new(
-            Arc::new(StubForumTopicRepository { fail_reads: true }),
-            "mysql",
-            metrics.clone(),
-        );
-
-        let error = repo.find_by_id(1).await.expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mysql\",repository=\"forum_topic\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
     #[tokio::test]
     async fn observed_auth_refresh_session_repository_records_successful_write() {
         let metrics = Arc::new(SystemMetrics::default());
@@ -5354,59 +4756,6 @@ mod tests {
         metrics.db.append_prometheus_metrics(&mut output);
         assert!(output.contains(
             "backend_db_operations_total{db_backend=\"mysql\",repository=\"auth_refresh_session\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_admin_bot_account_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedAdminBotAccountRepository::new(
-            Arc::new(StubAdminBotAccountRepository::default()),
-            "postgres",
-            metrics.clone(),
-        );
-
-        repo.upsert(
-            Uuid::nil(),
-            "admin_bot".to_string(),
-            Some("Admin Bot".to_string()),
-            true,
-            vec!["text_commands".to_string()],
-        )
-        .await
-        .expect("write admin bot account");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"postgres\",repository=\"admin_bot_account\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_admin_bot_account_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedAdminBotAccountRepository::new(
-            Arc::new(StubAdminBotAccountRepository { fail_reads: true }),
-            "mysql",
-            metrics.clone(),
-        );
-
-        let error = repo
-            .list(AdminBotAccountFilter::default(), Pagination::new(1, 20))
-            .await
-            .expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mysql\",repository=\"admin_bot_account\",operation=\"read\",status=\"error\"} 1"
         ));
         assert!(output.contains(
             "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
