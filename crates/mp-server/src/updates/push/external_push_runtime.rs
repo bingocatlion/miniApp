@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use tokio::sync::watch;
-
 use crate::updates::push::external_push_failure_store::ExternalPushFailureStore;
 use crate::updates::push::external_push_retry_worker::{
     ExternalPushRetryMetricsSink, ExternalPushRetryRuntimeConfig, ExternalPushRetryWorker,
@@ -210,8 +208,8 @@ impl ExternalPushRuntimeWorkerParts {
             Some(pool) => worker.with_plain_dm_push_pool(pool),
             None => worker,
         };
-        let shutdown = Arc::new(worker).spawn(runtime_config);
-        ExternalPushRuntimeStartResult::Started(ExternalPushRuntimeHandle { shutdown })
+        let task = Arc::new(worker).spawn_managed(runtime_config.interval);
+        ExternalPushRuntimeStartResult::Started(ExternalPushRuntimeHandle { task })
     }
 }
 
@@ -247,12 +245,18 @@ pub enum ExternalPushRuntimeStartSkipped {
 /// 外部 push retry worker 生命周期句柄。调用方必须保存该句柄直到服务关闭。
 #[derive(Debug)]
 pub struct ExternalPushRuntimeHandle {
-    shutdown: watch::Sender<()>,
+    task: mp_im::PeriodicTask,
 }
 
 impl ExternalPushRuntimeHandle {
+    /// Signals the retry worker to stop claiming jobs.
     pub fn shutdown(&self) {
-        let _ = self.shutdown.send(());
+        self.task.request_stop();
+    }
+
+    /// Waits until an already-claimed job finishes settlement and the worker exits.
+    pub async fn drain(&self) {
+        self.task.shutdown().await;
     }
 }
 

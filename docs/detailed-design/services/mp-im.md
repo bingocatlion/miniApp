@@ -78,6 +78,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 兼容重试使用 `mp_im::push::retry::ExternalPushRetryWorker`。构建时传入同一地址解析器、供应商、失败仓储和退避配置。宿主可通过 `with_push_delivery` 提供在线设备查询，通过 `new_with_metrics` 提供指标。重试匹配原设备和供应商，并在任务已绑定端点版本时复核该版本。 [宿主装配示例](../../../crates/mp-server/src/updates/push/external_push_runtime.rs)
 
+宿主用 `spawn_managed` 启动重试并保留共享任务句柄。关闭时调用 `request_stop`，重试在每次领取前检查信号。宿主调用 `shutdown` 等在途任务写回并退出，再关闭 Redis 投递。取消等待后再次调用 `shutdown` 可以继续等待。 [停机回归](../../bugfix/BugFix-20261130-im-push-retry-shutdown.md)
+
 首次供应商调用出现暂时故障时，派发器通过原有 PostgreSQL 失败仓储保存重试意图。重试锚定原始 PTS、设备和端点版本。网关的实时转发与外推使用不同队列。独立进程的定时重试消费继续由 F5 跟踪。
 
 使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，持有返回的任务句柄直到监听停止。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种网关共用授权检查。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。

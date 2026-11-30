@@ -7,15 +7,19 @@ use std::{
     time::Duration,
 };
 
-use tokio::{sync::oneshot, task::JoinHandle};
+use tokio::{
+    sync::{watch, Mutex},
+    task::JoinHandle,
+};
 
 use crate::cluster::ClusterRuntime;
 
 /// Owns a periodic gateway task for one start cycle.
+#[derive(Debug)]
 pub struct PeriodicTask {
     name: &'static str,
-    stop: Option<oneshot::Sender<()>>,
-    worker: Option<JoinHandle<()>>,
+    stop: watch::Sender<()>,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl PeriodicTask {
@@ -25,39 +29,57 @@ impl PeriodicTask {
         interval: Duration,
         mut tick: impl FnMut() -> F + Send + 'static,
     ) -> Self {
-        let (stop, mut stopped) = oneshot::channel();
+        Self::spawn_with_stop(name, interval, Duration::ZERO, move |_| tick())
+    }
+
+    /// Starts after the given delay and lets the active batch check for shutdown between items.
+    pub(crate) fn spawn_with_stop<F: Future<Output = ()> + Send>(
+        name: &'static str,
+        interval: Duration,
+        delay: Duration,
+        mut tick: impl FnMut(watch::Receiver<()>) -> F + Send + 'static,
+    ) -> Self {
+        let (stop, mut stopped) = watch::channel(());
         let worker = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(interval);
+            let mut interval =
+                tokio::time::interval_at(tokio::time::Instant::now() + delay, interval);
             tracing::debug!(task = name, "Periodic IM worker started");
             loop {
                 tokio::select! {
                     biased;
-                    _ = &mut stopped => break,
-                    _ = interval.tick() => tick().await,
+                    _ = stopped.changed() => break,
+                    _ = interval.tick() => tick(stopped.clone()).await,
                 }
             }
             tracing::debug!(task = name, "Periodic IM worker stopped");
         });
         Self {
             name,
-            stop: Some(stop),
-            worker: Some(worker),
+            stop,
+            worker: Mutex::new(Some(worker)),
         }
     }
 
+    /// Provides the stop-only sender for callers using the legacy retry startup API.
+    #[cfg(feature = "external-push")]
+    pub(crate) fn stop_signal(&self) -> watch::Sender<()> {
+        self.stop.clone()
+    }
+
     /// Signals the worker to stop taking ticks.
-    pub fn request_stop(&mut self) {
-        drop(self.stop.take());
+    pub fn request_stop(&self) {
+        self.stop.send_replace(());
     }
 
     /// Stops the worker and waits for the current tick to finish.
-    pub async fn shutdown(&mut self) {
+    pub async fn shutdown(&self) {
         self.request_stop();
-        if let Some(worker) = &mut self.worker {
-            if let Err(error) = worker.await {
+        let mut worker = self.worker.lock().await;
+        if let Some(handle) = worker.as_mut() {
+            if let Err(error) = handle.await {
                 tracing::warn!(task = self.name, %error, "Periodic IM worker exited unexpectedly");
             }
-            self.worker = None;
+            *worker = None;
         }
     }
 }
@@ -83,7 +105,7 @@ mod periodic_task_tests {
         let started = Arc::new(Notify::new());
         let release = Arc::new(Notify::new());
         let ticks = Arc::new(AtomicUsize::new(0));
-        let mut task = PeriodicTask::spawn("updates", Duration::from_secs(1), {
+        let task = PeriodicTask::spawn("updates", Duration::from_secs(1), {
             let (started, release, ticks) = (started.clone(), release.clone(), ticks.clone());
             move || {
                 let (started, release, ticks) = (started.clone(), release.clone(), ticks.clone());

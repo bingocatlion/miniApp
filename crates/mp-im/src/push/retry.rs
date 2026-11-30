@@ -1,6 +1,6 @@
 //! Compatibility worker for persisted vendor push retries.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use mp_kernel::im_push::DevicePushProvider;
 use tokio::sync::watch;
@@ -17,6 +17,7 @@ use super::retry_config::{
 use crate::updates::event_bus::dead_letter_store::now_unix_ts;
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::UpdatesStorageError;
+use crate::PeriodicTask;
 
 /// 单轮重试执行结果。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -116,52 +117,44 @@ where
         self: Arc<Self>,
         runtime_config: ExternalPushRetryRuntimeConfig,
     ) -> watch::Sender<()> {
-        let (shutdown_tx, shutdown_rx) = watch::channel(());
         if !runtime_config.enabled {
-            return shutdown_tx;
+            return watch::channel(()).0;
         }
-
-        tokio::spawn(async move {
-            self.run_loop(runtime_config, shutdown_rx).await;
-        });
-
-        shutdown_tx
+        self.spawn_managed(runtime_config.interval).stop_signal()
     }
 
-    /// Polls on the configured interval until a stop request or sender release.
-    async fn run_loop(
-        self: Arc<Self>,
-        runtime_config: ExternalPushRetryRuntimeConfig,
-        mut shutdown_rx: watch::Receiver<()>,
-    ) {
-        let mut interval = tokio::time::interval(runtime_config.interval);
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    let now = now_unix_ts();
-                    match self.run_once(now).await {
-                        Ok(report) => {
-                            if let Some(metrics) = &self.metrics {
-                                metrics.record_external_push_retry_report(report);
-                            }
-                        }
-                        Err(error) => {
-                            log::warn!("external push retry worker tick failed: {error}");
+    /// Starts polling after one interval and owns the worker through its final settlement.
+    pub fn spawn_managed(self: Arc<Self>, interval: Duration) -> PeriodicTask {
+        PeriodicTask::spawn_with_stop("external-push-retry", interval, interval, move |stop| {
+            let worker = Arc::clone(&self);
+            async move {
+                match worker.run_batch(now_unix_ts(), Some(&stop)).await {
+                    Ok(report) => {
+                        if let Some(metrics) = &worker.metrics {
+                            metrics.record_external_push_retry_report(report);
                         }
                     }
-                }
-                _ = shutdown_rx.changed() => {
-                    break;
+                    Err(error) => {
+                        log::warn!("external push retry worker tick failed: {error}");
+                    }
                 }
             }
-        }
+        })
     }
 
     /// Claims and executes the due batch for the supplied time.
     pub async fn run_once(
         &self,
         now_unix_seconds: i64,
+    ) -> Result<ExternalPushRetryWorkerReport, UpdatesStorageError> {
+        self.run_batch(now_unix_seconds, None).await
+    }
+
+    /// Finishes each claimed attempt before checking whether the next may begin.
+    async fn run_batch(
+        &self,
+        now_unix_seconds: i64,
+        stop: Option<&watch::Receiver<()>>,
     ) -> Result<ExternalPushRetryWorkerReport, UpdatesStorageError> {
         let due_records = self
             .store
@@ -172,6 +165,9 @@ where
         };
 
         for record in due_records {
+            if stop.is_some_and(|stop| stop.has_changed().unwrap_or(true)) {
+                break;
+            }
             self.retry_record(record, now_unix_seconds, &mut report)
                 .await?;
         }

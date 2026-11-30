@@ -572,7 +572,7 @@ pub struct ProtocolServer {
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     online_envelope_activity_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
-    external_push_retry_handle: Arc<parking_lot::Mutex<Option<ExternalPushRuntimeHandle>>>,
+    external_push_retry_handle: parking_lot::Mutex<Option<Arc<ExternalPushRuntimeHandle>>>,
     /// Dead letter replay worker 关闭句柄；必须持有到服务关闭。
     dead_letter_replay_shutdown: Arc<parking_lot::Mutex<Option<tokio::sync::watch::Sender<()>>>>,
     /// Updates cleanup coordinator 关闭句柄；必须持有到服务关闭。
@@ -759,7 +759,7 @@ impl ProtocolServer {
             )),
             #[cfg(all(feature = "im", feature = "diesel-backend"))]
             online_envelope_activity_task: parking_lot::Mutex::new(None),
-            external_push_retry_handle: Arc::new(parking_lot::Mutex::new(None)),
+            external_push_retry_handle: parking_lot::Mutex::new(None),
             dead_letter_replay_shutdown: Arc::new(parking_lot::Mutex::new(None)),
             updates_cleanup_shutdown: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(test)]
@@ -1999,7 +1999,7 @@ impl ProtocolServer {
 
         match result {
             ExternalPushRuntimeStartResult::Started(handle) => {
-                *self.external_push_retry_handle.lock() = Some(handle);
+                *self.external_push_retry_handle.lock() = Some(Arc::new(handle));
                 info!("external push retry worker started");
             }
             ExternalPushRuntimeStartResult::Skipped(reason) => {
@@ -2094,7 +2094,7 @@ impl ProtocolServer {
         if let Some(ref tx) = self.shutdown_tx {
             let _ = tx.send(());
         }
-        for task in &mut *periodic_tasks {
+        for task in &*periodic_tasks {
             task.request_stop();
         }
         *self.auth_session_outbox_worker_started.lock() = false;
@@ -2108,7 +2108,8 @@ impl ProtocolServer {
         }
         *self.moderation_report_outbox_worker_started.lock() = false;
         *self.device_token_endpoint_outbox_worker_started.lock() = false;
-        if let Some(handle) = self.external_push_retry_handle.lock().take() {
+        let retry_worker = self.external_push_retry_handle.lock().clone();
+        if let Some(handle) = &retry_worker {
             handle.shutdown();
         }
         if let Some(shutdown) = self.dead_letter_replay_shutdown.lock().take() {
@@ -2118,10 +2119,15 @@ impl ProtocolServer {
             let _ = shutdown.send(());
         }
         // Finish the batch while its push bridge and connection registry are still active.
-        for task in &mut *periodic_tasks {
+        for task in &*periodic_tasks {
             task.shutdown().await;
         }
         periodic_tasks.clear();
+        if let Some(handle) = retry_worker {
+            // Keep the same worker available if the shutdown waiter is cancelled.
+            handle.drain().await;
+            self.external_push_retry_handle.lock().take();
+        }
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);
@@ -3250,6 +3256,34 @@ mod tests {
         }
     }
 
+    #[derive(Debug, Default)]
+    struct BlockingExternalPushProvider {
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        calls: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ExternalPushProvider for BlockingExternalPushProvider {
+        /// Identifies the vendor used by the test's recorded device token.
+        fn name(&self) -> &str {
+            "fcm"
+        }
+
+        /// Holds a claimed retry until the test allows it to finish.
+        async fn send(&self, _device_token: &str, _payload: &PushPayload) -> PushResult {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.started.notify_one();
+            self.release.notified().await;
+            PushResult::Sent
+        }
+
+        /// The test vendor is always configured.
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
+
     fn external_push_retry_pending_record(next_retry_at: i64) -> ExternalPushFailureRecord {
         let mut record = ExternalPushFailureRecord::terminal(
             9,
@@ -3438,6 +3472,70 @@ mod tests {
 
         server.request_shutdown().await.unwrap();
 
+        assert!(!server.external_push_retry_handle_is_some_for_test());
+    }
+
+    /// A stopped gateway finishes its current retry without claiming the next due record.
+    #[tokio::test(start_paused = true)]
+    async fn protocol_server_shutdown_waits_for_claimed_external_push_retry() {
+        let _guard = protocol_server_test_lock();
+        let _storage = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
+        let _enabled = EnvVarGuard::set("EXTERNAL_PUSH_RETRY_WORKER_ENABLED", Some("true"));
+        let _interval = EnvVarGuard::set("EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS", Some("1"));
+        let _batch = EnvVarGuard::set("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", Some("2"));
+        let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
+        for event_id in ["first-retry", "second-retry"] {
+            store
+                .enqueue_retry(
+                    external_push_retry_pending_record(0).schedule_retry(event_id.into(), 0),
+                )
+                .unwrap();
+        }
+        let resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
+        resolver.insert(test_resolved_device_push_token(
+            9,
+            42,
+            7,
+            crate::repository::DevicePushProvider::Fcm,
+            "token-7",
+        ));
+        let provider = Arc::new(BlockingExternalPushProvider::default());
+        let server = ProtocolServer::new(ProtocolServerConfig::default())
+            .await
+            .unwrap();
+        server.set_external_push_runtime_parts_for_test(
+            vec![provider.clone()],
+            resolver,
+            store.clone(),
+        );
+        server.start_shared().await.unwrap();
+        timeout(Duration::from_secs(2), provider.started.notified())
+            .await
+            .expect("retry reaches the provider");
+
+        for _ in 0..2 {
+            assert!(
+                timeout(Duration::from_secs(1), server.request_shutdown())
+                    .await
+                    .is_err(),
+                "gateway returned before the claimed retry settled"
+            );
+            assert!(server.external_push_retry_handle_is_some_for_test());
+        }
+        provider.release.notify_one();
+        timeout(Duration::from_secs(1), server.request_shutdown())
+            .await
+            .expect("shutdown completes after the provider returns")
+            .unwrap();
+
+        let records = store.list_failures(2).unwrap();
+        assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+        assert!(records
+            .iter()
+            .any(|record| record.status == ExternalPushFailureStatus::Succeeded));
+        assert!(records.iter().any(|record| {
+            record.status == ExternalPushFailureStatus::Pending && record.attempt_count == 0
+        }));
         assert!(!server.external_push_retry_handle_is_some_for_test());
     }
 

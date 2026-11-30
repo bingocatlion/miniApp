@@ -435,3 +435,4 @@
 | 2026-11-30 | BF-20261130-43 | 协议服务停机后旧轮询任务仍可运行 | IM Updates / 生命周期 | 周期任务丢弃句柄，共用可重置的运行标记 | 启停串行，每轮任务先停止轮询再等待当前批次 | [详情](docs/bugfix/BugFix-20261130-im-periodic-worker-shutdown.md) |
 | 2026-11-30 | BF-20261130-44 | 首次外推可接收范围不匹配的设备目标 | IM Updates / 外推 | 派发器只复核已知租户 | 按应用、账号和设备复核解析结果，再查询在线状态及领取发送 | [详情](docs/bugfix/BugFix-20261130-im-external-push-dispatch-scope.md) |
 | 2026-11-30 | BF-20261130-45 | 重试可向同版本端点的错误设备发送 | IM 外推重试 | 旧 worker 只复核端点版本和已知租户 | 复核原应用、账号、设备、租户和供应商后再发送 | [详情](docs/bugfix/BugFix-20261130-im-push-retry-target-scope.md) |
+| 2026-11-30 | BF-20261130-46 | 网关停机早于外推重试写回 | IM 外推重试 / 生命周期 | 宿主只发送停止信号，重试批次继续运行 | 在领取前检查停机并等当前任务写回后断开投递 | [详情](docs/bugfix/BugFix-20261130-im-push-retry-shutdown.md) |

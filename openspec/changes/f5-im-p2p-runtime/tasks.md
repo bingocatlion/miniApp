@@ -63,6 +63,7 @@
   - 2026-11-30 `mp-im` 持有兼容协议连接监控和 Updates 消费的周期任务。串行启停，停机等待在途批次完成后再关闭 Redis 投递。取消等待后可重试，基础套件通过 640 项。 [停机回归](../../../docs/bugfix/BugFix-20261130-im-periodic-worker-shutdown.md)
   - 2026-11-30 兼容外推的目标复核、在线过滤、首次领取、供应商调用和失败记录移入 `mp-im`。宿主注入地址解析、失效清理及指标，保留旧去重键和端点版本。外推套件通过 708 项。 [范围回归](../../../docs/bugfix/BugFix-20261130-im-external-push-dispatch-scope.md)
   - 2026-11-30 兼容外推重试的轮询、租约、退避和结果写回移入 `mp-im`。复用首推地址适配，核对原设备、供应商和端点版本。共享外推套件通过 709 项。 [重试回归](../../../docs/bugfix/BugFix-20261130-im-push-retry-target-scope.md)
+  - 2026-11-30 兼容外推重试复用共享定时任务。关停后继续写回已领取任务，在领取下一条前退出。宿主等待任务退出再关闭 Redis 转发。真实 Redis 和外推组合通过 730 项。 [停机回归](../../../docs/bugfix/BugFix-20261130-im-push-retry-shutdown.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
