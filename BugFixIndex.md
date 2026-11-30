@@ -439,3 +439,4 @@
 | 2026-11-30 | BF-20261130-47 | Updates 后台维护未纳入网关停机等待 | IM 死信重放 / 清理 | 宿主释放停止发送端后继续关闭，批次内继续领取 | 共享任务句柄负责停止领取及等待写回 | [详情](docs/bugfix/BugFix-20261130-im-maintenance-shutdown.md) |
 | 2026-11-30 | BF-20261130-48 | IM 在线撤销回执有时错过当前轮询 | OAuth worker / PostgreSQL 通知 | 空闲套接字读取时已提交通知可能仍在传输 | 专用监听连接先完成往返，复核已完成作业后发布 | [详情](docs/bugfix/BugFix-20261130-im-revocation-listener-sync.md) |
 | 2026-11-30 | BF-20261130-49 | 兼容网关关闭时设备端点失效事件仍在派发 | IM 推送端点 / outbox | 网关发出停止信号后继续关闭，未等待当前批次 | 共享任务停止轮询，并在关停前等待派发与租约写回 | [详情](docs/bugfix/BugFix-20261130-im-endpoint-outbox-shutdown.md) |
+| 2026-11-30 | BF-20261130-50 | P2P 吊销事务乱序提交时兼容网关漏发 | IM P2P / Wire2 | 网关只读取大于已发送 ID 的事件，较小 ID 可能稍后提交 | 共用近期事件回扫和按应用去重 | [详情](docs/bugfix/BugFix-20261130-p2p-revocation-commit-order.md) |

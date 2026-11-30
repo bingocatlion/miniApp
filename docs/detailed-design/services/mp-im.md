@@ -951,7 +951,7 @@ let request = P2pPeerRegisterRequest {
 
 `0111_p2p_peer_revocation_delivery` 在删除事务内记录无端点凭据的失效事件，保留 5 分钟供各节点读取。IM 节点只读取当前有认证业务连接的 app，常规每秒拉取一次，单 app 每批 256 条。收到满批后立即轮询。节点以连接的 app 身份发送 Wire2 `UpdateP2pPeerExpired`，其中 `reason=device_revoked`。其他 app 与文件传输连接不接收该事件。节点短时失去数据库连接时可续读尚在保留期内的记录。
 
-独立网关每 10 秒回扫近期记录，并按事件 ID 去重。并行事务可能先提交 ID 较大的事件，回扫可补发之后才提交的较小 ID。
+独立和兼容网关通过 `mp-im::p2p::peer_revocation::delivery` 每 10 秒回扫近期记录，并按应用与事件 ID 去重。并行事务可能先提交 ID 较大的事件，回扫可补发之后才提交的较小 ID。宿主适配器负责确认租户、读取事件和选择在线接收连接。
 
 例如设备更换 Ed25519 公钥后，worker 用现有证书核对新公钥并删除失效的发现记录。同宿主在线设备收到 `UpdateP2pPeerExpired`，可按 `peer.app_id`、`peer.account_id` 和 `peer.device_id` 从本地发现列表移除端点。网关按接收连接设置 `peer.same_user`。设备重新换取证书并完成注册后，节点跳过排队中的旧失效事件。
 

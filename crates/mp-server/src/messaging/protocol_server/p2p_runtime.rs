@@ -36,11 +36,11 @@ use crate::p2p::peer::{MemoryP2pPeerStore, P2pPeerService};
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::peer_certificate::PostgresPeerRegistrationAuthority;
 #[cfg(feature = "diesel-backend")]
-use crate::p2p::peer_revocation::{
-    recent_revocations_for_app, P2pPeerRevocationEvent, DELIVERY_BATCH_LIMIT,
-};
+use crate::p2p::peer_revocation::{recent_revocations_for_app, P2pPeerRevocationEvent};
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::{DatabaseBackend, DatabaseManager};
+#[cfg(feature = "diesel-backend")]
+use mp_im::p2p::peer_revocation::delivery::{run_peer_revocation_delivery, PeerRevocationHost};
 
 /// Routes P2P signaling through the active Wire2 connections of this gateway.
 struct LocalCallRelay<S: ServerStorage>(Arc<tokio::sync::RwLock<MessageServer<S>>>);
@@ -153,6 +153,49 @@ async fn deliver_peer_revocation<S: ServerStorage>(
         }
     }
     delivered
+}
+
+/// Connects the platform's live app registry and scoped PostgreSQL reads to the shared poller.
+#[cfg(feature = "diesel-backend")]
+struct PlatformPeerRevocationHost<S: ServerStorage> {
+    server: Arc<tokio::sync::RwLock<MessageServer<S>>>,
+    pool: crate::db::DbPool,
+    connections: Arc<ConnectionManager>,
+}
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait::async_trait]
+impl<S: ServerStorage + 'static> PeerRevocationHost for PlatformPeerRevocationHost<S> {
+    type Target = ();
+    type Error = crate::repository::RepositoryError;
+
+    /// Supplies only app IDs with authenticated business connections.
+    async fn targets(&self) -> std::collections::BTreeMap<i64, Self::Target> {
+        self.connections
+            .connected_app_ids()
+            .into_iter()
+            .map(|app| (app, ()))
+            .collect()
+    }
+
+    /// Resolves the app's tenant through the platform transaction adapter.
+    async fn read_page(
+        &self,
+        app_id: i64,
+        _: &Self::Target,
+        after: i64,
+    ) -> Result<Vec<P2pPeerRevocationEvent>, Self::Error> {
+        recent_revocations_for_app(&self.pool, app_id, after).await
+    }
+
+    /// Looks up online users for each event so connections are current at delivery time.
+    async fn deliver(&self, _: &Self::Target, event: &P2pPeerRevocationEvent) -> usize {
+        let recipients = self
+            .connections
+            .get_connected_user_ids_for_app(event.app_id);
+        let server = self.server.read().await;
+        deliver_peer_revocation(&server, recipients, event).await
+    }
 }
 
 /// Positive local app scope swept by the P2P call cleanup worker (empty when unset).
@@ -385,63 +428,16 @@ impl ProtocolServer {
         pool: crate::db::DbPool,
         connections: Arc<ConnectionManager>,
     ) {
-        use std::collections::HashMap;
-
-        let Some(mut shutdown) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
+        let Some(shutdown) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
             return;
         };
-        let server = Arc::clone(&self.message_server);
+        let host = PlatformPeerRevocationHost {
+            server: self.message_server.clone(),
+            pool,
+            connections,
+        };
         let task = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(1));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            let mut cursors = HashMap::<i64, i64>::new();
-            loop {
-                tokio::select! {
-                    _ = shutdown.recv() => break,
-                    _ = interval.tick() => {}
-                }
-                let apps = connections.connected_app_ids();
-                cursors.retain(|app_id, _| apps.contains(app_id));
-                let mut pending = false;
-                for app_id in apps {
-                    let cursor = cursors.entry(app_id).or_default();
-                    let result = tokio::select! {
-                        _ = shutdown.recv() => return,
-                        result = recent_revocations_for_app(&pool, app_id, *cursor) => result,
-                    };
-                    let events = match result {
-                        Ok(events) => events,
-                        Err(_) => {
-                            warn!(
-                                app_id,
-                                "peer revocation delivery could not read the app stream"
-                            );
-                            continue;
-                        }
-                    };
-                    pending |= events.len() == DELIVERY_BATCH_LIMIT;
-                    for event in events {
-                        let recipients = connections.get_connected_user_ids_for_app(app_id);
-                        let delivered = tokio::select! {
-                            _ = shutdown.recv() => return,
-                            delivered = async {
-                                let server = server.read().await;
-                                deliver_peer_revocation(&server, recipients, &event).await
-                            } => delivered,
-                        };
-                        *cursor = event.id;
-                        debug!(
-                            app_id,
-                            event_id = event.id,
-                            delivered,
-                            "peer revocation delivered to local connections"
-                        );
-                    }
-                }
-                if pending {
-                    interval.reset_immediately();
-                }
-            }
+            run_peer_revocation_delivery(&host, shutdown).await;
         });
         self.p2p_runtime_tasks.lock().push(task);
     }

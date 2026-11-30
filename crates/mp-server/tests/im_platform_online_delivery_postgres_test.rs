@@ -81,6 +81,7 @@ enum Scenario {
     CrossGatewayDelivery,
     CallSignaling,
     PeerCertificateRevocation,
+    PeerRevocationCommitOrder,
     #[cfg(feature = "redis-cache")]
     CrossGatewayCall,
     RevocationSweep,
@@ -117,7 +118,11 @@ impl Scenario {
 
     /// The call and revocation contracts both start with registered, signed peers.
     fn requires_peers(self) -> bool {
-        self.call_signaling() || self == Self::PeerCertificateRevocation
+        self.call_signaling()
+            || matches!(
+                self,
+                Self::PeerCertificateRevocation | Self::PeerRevocationCommitOrder
+            )
     }
 }
 
@@ -419,6 +424,12 @@ async fn should_relay_call_signaling_to_the_online_device() {
 #[actix_web::test]
 async fn should_remove_peer_within_60s_when_cert_revoked() {
     exercise_two_host_users(Scenario::PeerCertificateRevocation).await;
+}
+
+/// Delivers an event whose transaction commits after a higher ID has already been sent.
+#[actix_web::test]
+async fn should_deliver_peer_revocations_committed_out_of_id_order() {
+    exercise_two_host_users(Scenario::PeerRevocationCommitOrder).await;
 }
 
 /// Delivers call updates across two real Redis-connected Wire2 gateways.
@@ -800,6 +811,51 @@ async fn exercise_two_host_users(scenario: Scenario) {
     };
     assert_ne!(sender, recipient);
     assert_ne!(sender_device, recipient_device);
+
+    if scenario == Scenario::PeerRevocationCommitOrder {
+        // Hold the first insert open until the gateway has advanced past its ID.
+        let mut delayed = PgConnection::establish(&url).unwrap();
+        delayed.batch_execute("BEGIN").unwrap();
+        let insert = |device| {
+            format!(
+                "INSERT INTO ab_im.p2p_peer_revocation_events (tenant_id,app_id,account_id,device_id)
+                 VALUES ('{tenant_id}',{APP_ID},{sender},{device})"
+            )
+        };
+        delayed.batch_execute(&insert(101)).unwrap();
+        seed.batch_execute(&insert(102)).unwrap();
+        let expiry = |kind| match kind {
+            uk_update::Kind::UpdateP2pPeerExpired(update) => update.peer,
+            _ => None,
+        };
+        let first = read_update(
+            recipient_socket,
+            recipient_session,
+            Duration::from_secs(4),
+            expiry,
+        )
+        .await;
+        assert_eq!(first.device_id, 102);
+
+        delayed.batch_execute("COMMIT").unwrap();
+
+        let late = read_update(
+            recipient_socket,
+            recipient_session,
+            Duration::from_secs(14),
+            expiry,
+        )
+        .await;
+        assert_eq!(
+            (late.app_id, late.account_id, late.device_id),
+            (APP_ID, *sender, 101)
+        );
+        close_socket(sender_socket).await;
+        close_socket(recipient_socket).await;
+        gateway.stop().await;
+        protocol.request_shutdown().await.unwrap();
+        return;
+    }
 
     if scenario == Scenario::PeerCertificateRevocation {
         use mp_server::p2p::peer_revocation::{

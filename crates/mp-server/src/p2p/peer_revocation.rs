@@ -11,7 +11,6 @@ use mp_im::p2p::peer_revocation::{read_recent_events, scan_peer_proofs, PeerCurs
 use std::{sync::Arc, time::Duration};
 
 pub use mp_im::p2p::peer_revocation::P2pPeerRevocationEvent;
-pub(crate) use mp_im::p2p::peer_revocation::DELIVERY_BATCH_LIMIT;
 
 #[derive(QueryableByName)]
 struct RemovedPeers {

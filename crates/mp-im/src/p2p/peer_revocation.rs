@@ -23,6 +23,8 @@ use super::peer_certificate::postgres::{
 };
 use crate::{envelope::rpc::PgPool, tenancy};
 
+pub mod delivery;
+
 /// Maximum events loaded per app in one poll.
 pub const DELIVERY_BATCH_LIMIT: usize = 256;
 const SCAN_BATCH_LIMIT: usize = 1000;
