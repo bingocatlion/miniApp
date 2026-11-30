@@ -2,6 +2,8 @@
 
 #[cfg(feature = "server")]
 pub mod cluster;
+#[cfg(feature = "server")]
+pub mod device_ready;
 #[cfg(feature = "postgres")]
 pub mod envelope;
 #[cfg(feature = "server")]

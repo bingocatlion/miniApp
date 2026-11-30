@@ -73,6 +73,7 @@
   - 2026-11-30 P2P 通话状态过期清理迁入 `mp-im` 的共享 PostgreSQL 批处理。两种网关按宿主执行，每批最多 1,000 条并跳过已有行锁。平台 worker 复用查询并保留原租约。PG17 实库合同 10 项与通话处理器 22 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-p2p-call-expiry-batches.md)
   - 2026-11-30 IM RPC 注册、准入和审计迁入 `mp-im/routing`。平台注入生成目录、频控和指标。兼容网关 18 项、嵌套查询 20 项、异步转发 1 项、Redis 频控 2 项、RPC 目录合同 17 项和共享库 768 项通过。本地双宿主互发两条、重连补齐五条。 [接口与装配示例](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-11-30 独立网关的 27 个一元业务方法接入共享 RPC 注册表。两种入口共用分发、频控和审计，独立进程定期回收本地窗口。本机与 Redis 两种模式在真实 Auth、PG17 和双 WSS 网关上通过收发、重连及 429 限流。两个独立频控实例实测共享 Redis 窗口。共享库 772 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-rpc-policy.md)
+  - 2026-11-30 首同步 `DeviceReady` 活动的消费载荷校验、欢迎消息键和钩子调度迁入 `mp-im/server`。平台适配器负责领取、租约和重试。共享运行测试 669 项及 PG17、Redis 和 Wire2 合同 40 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-device-ready-shared.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

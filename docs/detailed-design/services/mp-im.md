@@ -817,7 +817,25 @@ SQLite 本地迁移 009 和 WASM 快照格式 7 保存独立确认位置，Redb 
 
 例如设备的授权 A 首次同步时任务写入失败，客户端仍收到当前同步位置，A 的首次同步时间与任务一起回滚。下一次 `getState` 可补齐两者。同一授权的两条连接同时重试时只产生一条任务。设备的另一授权 B 第一次同步时有独立的任务。
 
-启用 IM 的 `worker` 或 `all` 角色使用平台的 `async_job_runner` 租约消费 `im.device_ready`，并只回收这一类型中断的任务。启动时使用 `DeviceReadyHooks::register_device_ready_hook` 登记具名钩子，再调用 `into_worker`。处理器按注册顺序传递租户、宿主、账号、设备、授权 UUID 和首次同步时间。发生错误时沿用平台队列重试，已经调用过的钩子也可能再执行，因此副作用应按授权幂等。默认启动配置的钩子列表为空。
+启用 IM 的 `worker` 或 `all` 角色使用平台的 `async_job_runner` 租约消费 `im.device_ready`，并只回收这一类型中断的任务。启动时使用 `DeviceReadyHooks::register_device_ready_hook` 登记具名钩子，再调用 `into_worker`。默认启动配置的钩子列表为空。
+
+事件校验、幂等键和钩子调度由 `mp_im::device_ready` 提供，只需开启 `mp-im/server`。嵌入方领取 `DEVICE_READY_KIND` 后，把队列行的租户 UUID 和 JSON 载荷传入 `DeviceReady::from_released_payload`。调用 `DeviceReadyHooks::dispatch` 时，按注册顺序传递租户、宿主、账号、设备、授权 UUID 和首次同步时间。失败后由队列重试。已经调用过的钩子也可能再执行，因此副作用应按授权幂等。
+
+```rust
+use mp_im::device_ready::{DeviceReady, DeviceReadyHooks};
+use serde_json::Value;
+use uuid::Uuid;
+
+// The caller has already claimed a released DeviceReady job from its queue.
+async fn handle_device_ready(
+    hooks: &DeviceReadyHooks,
+    tenant_id: Uuid,
+    payload: Value,
+) -> Result<(), String> {
+    let event = DeviceReady::from_released_payload(tenant_id, payload)?;
+    hooks.dispatch(&event).await
+}
+```
 
 例如欢迎消息钩子可用 `event.welcome_random_id()` 作为现有发送接口的去重键。对用户 `1001`、设备 `2002` 和授权 `3f2a1c9e-8b4d-4e6f-9a0b-1c2d3e4f5a6b`，键为 `7677139582161939134`。同一授权重试沿用此键，同设备的新授权计算独立的键。
 
