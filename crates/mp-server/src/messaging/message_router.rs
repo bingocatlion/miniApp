@@ -103,6 +103,15 @@ impl MessageRouterHost for PlatformRouterHost {
             .prepare_routed_user_delivery(protocol_user_id, &message.content)
     }
 
+    async fn user_delivery_is_ready(&self, protocol_user_id: i64, app_id: Option<i64>) -> bool {
+        let app_id = app_id.unwrap_or_else(|| self.protocol_server.resolved_local_app_id());
+        let server = self.protocol_server.message_server().read().await;
+        !server
+            .online_registry()
+            .normal_connections_for_user_for_app(protocol_user_id, app_id)
+            .is_empty()
+    }
+
     async fn send_user_delivery(&self, delivery: &PreparedUserDelivery) -> ProtocolResult<usize> {
         self.protocol_server
             .message_server()
@@ -140,9 +149,9 @@ mod tests {
     use im_protocol::{
         error::ProtocolError,
         protocol::{uk_update, uk_updates},
-        server::{ConnectionContext, ConnectionRole, DeviceContext, InMemoryServerStorage},
+        server::{ConnectionRole, InMemoryServerStorage},
         transport::Connection,
-        wire2::{channel::SecureSink, uk},
+        wire2::{channel::SecureSink, control::MESSAGE_ENVELOPE_V2, resume::ResumeGate, uk},
     };
     use std::time::Duration;
     use tokio::sync::mpsc;
@@ -156,6 +165,7 @@ mod tests {
     struct PushCapture {
         id: String,
         frames: mpsc::UnboundedSender<Vec<u8>>,
+        envelope_v2: bool,
     }
 
     #[async_trait]
@@ -187,26 +197,32 @@ mod tests {
         }
     }
 
-    impl SecureSink for PushCapture {}
+    impl SecureSink for PushCapture {
+        fn has_capability(&self, name: &str) -> bool {
+            self.envelope_v2 && name == MESSAGE_ENVELOPE_V2
+        }
+    }
 
     /// Binds a real Wire2 registry entry to a capture transport for the given app and account.
     async fn capture_connection(
         protocol: &ProtocolServer,
         id: &str,
         app_id: i64,
+        envelope_v2: bool,
     ) -> mpsc::UnboundedReceiver<Vec<u8>> {
         let (frames, receiver) = mpsc::unbounded_channel();
-        let device = DeviceContext::new(
-            800,
-            PushCapture {
-                id: id.into(),
-                frames,
-            },
-        );
         let server = protocol.message_server().read().await;
-        server.online_registry().register_connection_context(
-            ConnectionContext::from_device_context(id.into(), 1, ConnectionRole::Normal, &device),
-        );
+        server
+            .register_device_connection(
+                800,
+                PushCapture {
+                    id: id.into(),
+                    frames,
+                    envelope_v2,
+                },
+            )
+            .await
+            .unwrap();
         server
             .bind_authenticated_connection(
                 id,
@@ -218,11 +234,17 @@ mod tests {
                 "fixture-tenant".into(),
             )
             .unwrap();
+        if !envelope_v2 {
+            server
+                .online_registry()
+                .mark_connection_role(id, ConnectionRole::Normal)
+                .unwrap();
+        }
         receiver
     }
 
     /// Role aliases and authorization produce one recorded update, reused after reconnect.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn should_route_role_notifications_through_the_platform_host() {
         let storage = Arc::new(SharedServerStorage::new(Arc::new(
             InMemoryServerStorage::new(),
@@ -284,12 +306,13 @@ mod tests {
         denied.sender = Some(201);
         let app_id = crate::config::get_default_app_id();
         let other_app = if app_id == 1 { 2 } else { 1 };
-        let mut other = capture_connection(&protocol, "notification-other-app", other_app).await;
+        let mut other =
+            capture_connection(&protocol, "notification-other-app", other_app, false).await;
         let updates = protocol.updates_manager();
         let before = updates.compute_get_state(app_id, 502, 800);
 
         assert!(router.route_message(denied).await.is_err());
-        assert_eq!(router.route_message(message).await.unwrap(), 0);
+        assert_eq!(router.route_message(message.clone()).await.unwrap(), 0);
         assert_eq!(router.get_pending_ordering_count(102).await, 0);
         assert_eq!(router.get_pending_ordering_count(103).await, 0);
         assert_eq!(router.get_queue_size(102).await, 1);
@@ -301,7 +324,7 @@ mod tests {
         assert_eq!(router.process_queued_messages(102).await.unwrap(), 0);
         assert_eq!(router.get_queue_size(102).await, 1);
 
-        let mut same = capture_connection(&protocol, "notification-same-app", app_id).await;
+        let mut same = capture_connection(&protocol, "notification-same-app", app_id, false).await;
         assert_eq!(router.process_queued_messages(102).await.unwrap(), 1);
         assert_eq!(router.get_queue_size(102).await, 0);
         let after = updates.compute_get_state(app_id, 502, 800);
@@ -321,5 +344,54 @@ mod tests {
             panic!("expected a notification update")
         };
         assert_eq!(i64::from(update.pts), recorded.pts);
+
+        protocol
+            .message_server()
+            .read()
+            .await
+            .online_registry()
+            .unregister_connection("notification-same-app");
+        let automatic = Message {
+            id: Uuid::new_v4(),
+            content: "notice across resume".into(),
+            ..message
+        };
+        assert_eq!(router.route_message(automatic).await.unwrap(), 0);
+        let queued = updates.compute_get_state(app_id, 502, 800);
+        assert_eq!(queued.pts, recorded.pts + 1);
+
+        let id = "notification-v2-resume";
+        let mut resumed = capture_connection(&protocol, id, app_id, true).await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert!(resumed.try_recv().is_err());
+        assert_eq!(router.get_queue_size(102).await, 1);
+        assert!(protocol
+            .message_server()
+            .read()
+            .await
+            .online_registry()
+            .restore_resume_gate(id, ResumeGate::Synchronized));
+
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let frame = resumed
+            .try_recv()
+            .expect("push-ready connection received the queued retry");
+        assert_eq!(router.get_queue_size(102).await, 0);
+        assert!(resumed.try_recv().is_err());
+        assert!(other.try_recv().is_err());
+        let packet = uk::decode_push(&uk::decode_serialized_push(&frame).unwrap()).unwrap();
+        let Some(uk_updates::Kind::Updates(batch)) = packet.kind else {
+            panic!("expected a compatibility update batch after resume");
+        };
+        assert_eq!(batch.updates.len(), 1);
+        let Some(uk_update::Kind::UpdateNewMessage(update)) = &batch.updates[0].kind else {
+            panic!("expected a replayed notification update");
+        };
+        assert_eq!(i64::from(update.pts), queued.pts);
+        let after_resume = updates.compute_get_state(app_id, 502, 800);
+        assert_eq!(
+            (after_resume.pts, after_resume.seq),
+            (queued.pts, queued.seq)
+        );
     }
 }

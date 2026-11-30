@@ -418,3 +418,4 @@
 | 2026-11-30 | BF-20261130-26 | 释放排序和离线投递组件后后台任务仍运行 | IM 投递与租户 RPC | 释放 JoinHandle 让周期任务继续持有旧状态 | 迁入共享 crate，回归停止、离线恢复与宿主范围 | [详情](docs/bugfix/BugFix-20261130-im-routing-worker-ownership.md) |
 | 2026-11-30 | BF-20261130-27 | 释放兼容路由后队列清理仍占用旧状态 | IM 消息路由 | 周期任务独立于路由对象继续运行 | 共享路由拥有清理任务，验收到期回收、角色去重及频道范围 | [详情](docs/bugfix/BugFix-20261130-im-message-router-ownership.md) |
 | 2026-11-30 | BF-20261130-28 | 首条兼容角色通知搁置，失败重试丢包 | IM 排序与投递 | 首条等待后续输入，重试在标记尝试后错误检查退避 | 即时去重投递、退避到期后复用原应用和更新位置 | [详情](docs/bugfix/BugFix-20261130-im-role-notification-retry.md) |
+| 2026-11-30 | BF-20261130-29 | 兼容通知在接收端恢复后仍等待显式重投 | IM 路由 / Wire2 同步门禁 | 正常运行缺少到期队列处理任务 | 仅对原应用可推送连接重试凭据绑定的原更新包 | [详情](docs/bugfix/BugFix-20261130-im-notification-ready-retry.md) |

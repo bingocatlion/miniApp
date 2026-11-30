@@ -1095,7 +1095,7 @@ impl ProtocolServer {
     }
 
     /// Local app scope of this server instance.
-    fn resolved_local_app_id(&self) -> i64 {
+    pub(crate) fn resolved_local_app_id(&self) -> i64 {
         local_app_id_from_config()
     }
 

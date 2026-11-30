@@ -1,10 +1,11 @@
 //! IM routing, ordered delivery and in-process offline queues.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use futures_util::{stream, StreamExt};
 use im_protocol::{protocol::UkUpdates, ProtocolError, ProtocolResult};
 use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
@@ -17,6 +18,8 @@ use super::{
 
 const MESSAGE_ROUTE_SPAN: &str = "message.route";
 const OFFLINE_QUEUE_SPAN: &str = "offline.queue";
+const RETRY_SCAN_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_CONCURRENT_RETRY_QUEUES: usize = 16;
 
 /// Connection directory, permission checks and transport for the shared message router.
 #[async_trait]
@@ -47,6 +50,10 @@ pub trait MessageRouterHost: Send + Sync {
         protocol_user_id: i64,
         message: &Message,
     ) -> ProtocolResult<PreparedUserDelivery>;
+
+    /// Checks whether the original account has a push-ready connection in the delivery app.
+    /// An unprepared delivery uses the host's default routing application.
+    async fn user_delivery_is_ready(&self, protocol_user_id: i64, app_id: Option<i64>) -> bool;
 
     /// Sends the recorded packet without allocating another protocol update.
     async fn send_user_delivery(&self, delivery: &PreparedUserDelivery) -> ProtocolResult<usize>;
@@ -163,6 +170,17 @@ impl QueuedMessage {
         }
     }
 
+    /// Returns the original application for an already prepared delivery.
+    fn delivery_app(&self) -> Option<i64> {
+        self.prepared.as_ref().map(|delivery| delivery.app_id)
+    }
+
+    /// Tests the backoff before consuming another attempt.
+    fn retry_due(&self, config: &MessageRouterConfig) -> bool {
+        self.last_attempt.is_none()
+            || self.should_retry(config.max_retry_attempts, config.retry_delay)
+    }
+
     /// Marks an attempt as made
     pub fn mark_attempt(&mut self) {
         self.attempts += 1;
@@ -192,31 +210,29 @@ pub struct DeliveryStats {
     pub avg_delivery_latency_ms: f64,
 }
 
-/// Routes IM messages through an injected host and owns its queues and cleanup.
-pub struct MessageRouter {
-    /// Configuration for the router
+/// Shared delivery state lets the worker own only the data it uses.
+struct QueuedDeliveryState {
     config: MessageRouterConfig,
-
-    /// Host-provided connection, authorization and delivery services.
     host: Arc<dyn MessageRouterHost>,
-
-    /// Message queue for offline users (user_id -> queue)
     message_queues: Arc<RwLock<HashMap<i64, VecDeque<QueuedMessage>>>>,
-
-    /// Message ordering and deduplication manager
-    ordering_manager: Arc<MessageOrderingManager>,
-
-    /// Delivery statistics
     stats: Arc<RwLock<DeliveryStats>>,
+}
 
-    /// Background task handles for cleanup
+/// Routes IM messages through an injected host and owns its queue workers.
+pub struct MessageRouter {
+    delivery: Arc<QueuedDeliveryState>,
+    ordering_manager: Arc<MessageOrderingManager>,
     cleanup_handle: tokio::task::JoinHandle<()>,
+    retry_handle: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl Drop for MessageRouter {
-    /// Cancels queue cleanup when the last owner releases the router.
+    /// Stops queue workers when the last router owner releases it.
     fn drop(&mut self) {
         self.cleanup_handle.abort();
+        if let Some(worker) = self.retry_handle.get_mut().take() {
+            worker.abort();
+        }
     }
 }
 
@@ -228,9 +244,6 @@ impl MessageRouter {
     ) -> ProtocolResult<Self> {
         info!("Creating MessageRouter with config: {:?}", config);
 
-        let message_queues = Arc::new(RwLock::new(HashMap::new()));
-        let stats = Arc::new(RwLock::new(DeliveryStats::default()));
-
         // The router dispatches arrivals synchronously. A hold window would require a later
         // route call to release an otherwise idle recipient's first message.
         let ordering_config = OrderingConfig {
@@ -238,22 +251,48 @@ impl MessageRouter {
             ..OrderingConfig::default()
         };
         let ordering_manager = Arc::new(MessageOrderingManager::new(ordering_config).await);
-
-        // Start background cleanup task
-        let cleanup_handle = Self::start_cleanup_task(
-            Arc::clone(&message_queues),
-            Arc::clone(&stats),
-            config.clone(),
-        );
-
-        Ok(Self {
+        let delivery = Arc::new(QueuedDeliveryState {
             config,
             host,
-            message_queues,
+            message_queues: Arc::new(RwLock::new(HashMap::new())),
+            stats: Arc::new(RwLock::new(DeliveryStats::default())),
+        });
+        let cleanup_handle = Self::start_cleanup_task(
+            Arc::clone(&delivery.message_queues),
+            Arc::clone(&delivery.stats),
+            delivery.config.clone(),
+        );
+
+        let router = Self {
+            delivery,
             ordering_manager,
-            stats,
             cleanup_handle,
-        })
+            retry_handle: parking_lot::Mutex::new(None),
+        };
+        router.start_queue_retries();
+        Ok(router)
+    }
+
+    /// Ensures the router has one worker scanning queued notifications for ready connections.
+    pub fn start_queue_retries(&self) {
+        let mut slot = self.retry_handle.lock();
+        if slot.as_ref().is_some_and(|worker| !worker.is_finished()) {
+            return;
+        }
+        *slot = Some(Arc::clone(&self.delivery).spawn_retry_worker());
+    }
+
+    /// Stops and reaps the retry worker before the host tears down its protocol server.
+    pub async fn stop_queue_retries(&self) {
+        let worker = self.retry_handle.lock().take();
+        if let Some(worker) = worker {
+            worker.abort();
+            if let Err(error) = worker.await {
+                if !error.is_cancelled() {
+                    warn!(%error, "Message router retry worker failed");
+                }
+            }
+        }
     }
 
     /// Routes a message to its intended recipients
@@ -293,7 +332,7 @@ impl MessageRouter {
 
         // Update statistics
         {
-            let mut stats = self.stats.write().await;
+            let mut stats = self.delivery.stats.write().await;
             stats.messages_processed += 1;
         }
 
@@ -306,6 +345,7 @@ impl MessageRouter {
                 _ => None,
             };
             let can_send = self
+                .delivery
                 .host
                 .can_send_to_target(sender_id, &message.target, app_id)
                 .await;
@@ -318,7 +358,7 @@ impl MessageRouter {
 
                 // Update statistics
                 {
-                    let mut stats = self.stats.write().await;
+                    let mut stats = self.delivery.stats.write().await;
                     stats.permission_denials += 1;
                 }
 
@@ -350,17 +390,18 @@ impl MessageRouter {
             if let Some(channel) = ChannelTopic::parse(group) {
                 let user_ids: Vec<i64> = target_users
                     .iter()
-                    .filter_map(|user_id| self.host.protocol_user_id(*user_id))
+                    .filter_map(|user_id| self.delivery.host.protocol_user_id(*user_id))
                     .collect();
 
                 let delivery_time = start_time.elapsed();
                 let successful_deliveries = self
+                    .delivery
                     .host
                     .broadcast_to_channel(channel, &user_ids, &message.content)
                     .await?;
 
                 {
-                    let mut stats = self.stats.write().await;
+                    let mut stats = self.delivery.stats.write().await;
                     stats.messages_delivered += successful_deliveries as u64;
                     let new_latency_ms = delivery_time.as_millis() as f64;
                     if stats.avg_delivery_latency_ms == 0.0 {
@@ -389,12 +430,13 @@ impl MessageRouter {
         let target_user_count = target_users.len();
 
         for user_id in target_users {
-            let Some(protocol_user_id) = self.host.protocol_user_id(user_id) else {
+            let Some(protocol_user_id) = self.delivery.host.protocol_user_id(user_id) else {
                 debug!("Missing protocol user mapping for recipient {}", user_id);
                 continue;
             };
             // Check if recipient can receive this message type
             let can_receive = self
+                .delivery
                 .host
                 .can_receive_message_type(protocol_user_id, &message.message_type)
                 .await;
@@ -432,7 +474,7 @@ impl MessageRouter {
         // Update delivery statistics
         let delivery_time = start_time.elapsed();
         {
-            let mut stats = self.stats.write().await;
+            let mut stats = self.delivery.stats.write().await;
             stats.messages_delivered += successful_deliveries as u64;
 
             // Update average latency (simple moving average)
@@ -468,11 +510,11 @@ impl MessageRouter {
             MessageTarget::User(user_id) => Ok(vec![*user_id]),
             MessageTarget::Role(role) => {
                 let mut user_ids = std::collections::BTreeSet::new();
-                for user_id in self.host.topic_subscribers(role) {
+                for user_id in self.delivery.host.topic_subscribers(role) {
                     user_ids.insert(user_id);
                 }
                 let prefixed_topic = format!("role:{}", role);
-                for user_id in self.host.topic_subscribers(&prefixed_topic) {
+                for user_id in self.delivery.host.topic_subscribers(&prefixed_topic) {
                     user_ids.insert(user_id);
                 }
 
@@ -483,43 +525,20 @@ impl MessageRouter {
                 Ok(user_ids.into_iter().collect())
             }
             MessageTarget::Group(group) => {
-                let subscribers = self.host.topic_subscribers(group);
+                let subscribers = self.delivery.host.topic_subscribers(group);
                 if subscribers.is_empty() {
                     debug!("No subscribers found for group: {}", group);
                 }
                 Ok(subscribers)
             }
             MessageTarget::Broadcast => {
-                let user_ids = self.host.connected_user_ids();
+                let user_ids = self.delivery.host.connected_user_ids();
                 if user_ids.is_empty() {
                     debug!("No connected users found for broadcast");
                 }
                 Ok(user_ids)
             }
         }
-    }
-
-    /// Prepares the update once and makes a delivery attempt using that same packet.
-    async fn deliver_to_user(
-        &self,
-        protocol_user_id: i64,
-        message: &Message,
-        prepared: &mut Option<PreparedUserDelivery>,
-    ) -> ProtocolResult<bool> {
-        let delivery = match prepared {
-            Some(delivery) => delivery,
-            None => prepared.insert(
-                self.host
-                    .prepare_user_delivery(protocol_user_id, message)
-                    .await?,
-            ),
-        };
-        let reached = self.host.send_user_delivery(delivery).await?;
-        debug!(
-            protocol_user_id,
-            reached, "Completed portable user delivery"
-        );
-        Ok(reached > 0)
     }
 
     /// Delivers a message to a user with ordering and deduplication
@@ -564,6 +583,7 @@ impl MessageRouter {
         for ordered_message in ordered_messages {
             let mut prepared = None;
             match self
+                .delivery
                 .deliver_to_user(protocol_user_id, &ordered_message, &mut prepared)
                 .await
             {
@@ -642,12 +662,12 @@ impl MessageRouter {
         queued_message.prepared = prepared;
 
         {
-            let mut queues = self.message_queues.write().await;
+            let mut queues = self.delivery.message_queues.write().await;
             let user_queue = queues.entry(user_id).or_default();
 
             // Check queue size limit
             let mut replaced = false;
-            if user_queue.len() >= self.config.max_queued_messages_per_user {
+            if user_queue.len() >= self.delivery.config.max_queued_messages_per_user {
                 warn!(
                     "Message queue full for user {}, dropping oldest message",
                     user_id
@@ -657,7 +677,7 @@ impl MessageRouter {
 
             user_queue.push_back(queued_message);
             if !replaced {
-                self.stats.write().await.messages_queued += 1;
+                self.delivery.stats.write().await.messages_queued += 1;
             }
         }
 
@@ -666,100 +686,26 @@ impl MessageRouter {
         Ok(())
     }
 
-    /// Attempts queued delivery after a connection becomes available.
+    /// Attempts queued delivery when the caller explicitly requests it.
     pub async fn process_queued_messages(&self, user_id: i64) -> ProtocolResult<usize> {
-        let Some(protocol_user_id) = self.host.protocol_user_id(user_id) else {
-            return Ok(0);
-        };
-        let mut ready = Vec::new();
-        {
-            let mut queues = self.message_queues.write().await;
-            let Some(queue) = queues.get_mut(&user_id) else {
-                return Ok(0);
-            };
-            let before = queue.len();
-            for _ in 0..before {
-                let Some(message) = queue.pop_front() else {
-                    break;
-                };
-                if message.is_expired(self.config.message_expiration) {
-                    continue;
-                }
-                if message.last_attempt.is_none()
-                    || message.should_retry(self.config.max_retry_attempts, self.config.retry_delay)
-                {
-                    ready.push(message);
-                } else {
-                    queue.push_back(message);
-                }
-            }
-            let mut stats = self.stats.write().await;
-            stats.messages_queued = stats
-                .messages_queued
-                .saturating_sub((before - queue.len()) as u64);
-        }
-        if ready.is_empty() {
-            return Ok(0);
-        }
-
-        let mut delivered = 0;
-        let mut failed = 0;
-        let mut retry = Vec::new();
-        for mut queued in ready {
-            // A changed host identity must never inherit the old account's recorded update.
-            if queued.authorized_account != Some(protocol_user_id) {
-                failed += 1;
-                continue;
-            }
-
-            queued.mark_attempt();
-            let result = self
-                .deliver_to_user(protocol_user_id, &queued.message, &mut queued.prepared)
-                .await;
-            if let Err(error) = &result {
-                warn!(user_id, %error, "Queued message delivery failed");
-            }
-            if matches!(result, Ok(true)) {
-                delivered += 1;
-            } else if queued.attempts < self.config.max_retry_attempts {
-                retry.push(queued);
-            } else {
-                failed += 1;
-            }
-        }
-
-        let mut queues = self.message_queues.write().await;
-        let queue = queues.entry(user_id).or_default();
-        let available = self
-            .config
-            .max_queued_messages_per_user
-            .max(1)
-            .saturating_sub(queue.len());
-        let requeued = available.min(retry.len());
-        failed += retry.len() - requeued;
-        queue.extend(retry.into_iter().take(requeued));
-        let mut stats = self.stats.write().await;
-        stats.messages_delivered += delivered as u64;
-        stats.messages_failed += failed as u64;
-        stats.messages_queued += requeued as u64;
-        Ok(delivered)
+        self.delivery.process_queued_messages(user_id, false).await
     }
 
     /// Gets current delivery statistics
     pub async fn get_stats(&self) -> DeliveryStats {
-        let stats = self.stats.read().await;
+        let stats = self.delivery.stats.read().await;
         stats.clone()
     }
 
     /// Gets the number of queued messages for a user
     pub async fn get_queue_size(&self, user_id: i64) -> usize {
-        let queues = self.message_queues.read().await;
+        let queues = self.delivery.message_queues.read().await;
         queues.get(&user_id).map(|q| q.len()).unwrap_or(0)
     }
 
     /// Gets total number of queued messages across all users
     pub async fn get_total_queue_size(&self) -> usize {
-        let queues = self.message_queues.read().await;
+        let queues = self.delivery.message_queues.read().await;
         queues.values().map(|q| q.len()).sum()
     }
 
@@ -823,7 +769,7 @@ impl MessageRouter {
 
     /// Gets the number of pending messages for ordering for a user
     pub async fn get_pending_ordering_count(&self, user_id: i64) -> usize {
-        match self.host.protocol_user_id(user_id) {
+        match self.delivery.host.protocol_user_id(user_id) {
             Some(protocol_user_id) => {
                 self.ordering_manager
                     .get_pending_message_count(protocol_user_id)
@@ -840,7 +786,7 @@ impl MessageRouter {
 
     /// Flushes all pending ordered messages for a user (used when user goes offline)
     pub async fn flush_pending_ordered_messages(&self, user_id: i64) -> Vec<Message> {
-        match self.host.protocol_user_id(user_id) {
+        match self.delivery.host.protocol_user_id(user_id) {
             Some(protocol_user_id) => {
                 self.ordering_manager
                     .flush_pending_messages(protocol_user_id)
@@ -848,6 +794,183 @@ impl MessageRouter {
             }
             None => Vec::new(),
         }
+    }
+}
+
+impl QueuedDeliveryState {
+    /// Runs periodic retries with bounded concurrency and no catch-up bursts.
+    fn spawn_retry_worker(self: Arc<Self>) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval_at(
+                tokio::time::Instant::now() + RETRY_SCAN_INTERVAL,
+                RETRY_SCAN_INTERVAL,
+            );
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                let users: Vec<i64> = self
+                    .message_queues
+                    .read()
+                    .await
+                    .iter()
+                    .filter_map(|(&user_id, queue)| (!queue.is_empty()).then_some(user_id))
+                    .collect();
+                let delivery = self.as_ref();
+                stream::iter(users)
+                    .for_each_concurrent(MAX_CONCURRENT_RETRY_QUEUES, |user_id| async move {
+                        if let Err(error) = delivery.process_queued_messages(user_id, true).await {
+                            warn!(user_id, %error, "Automatic queued delivery failed");
+                        }
+                    })
+                    .await;
+            }
+        })
+    }
+
+    /// Probes only applications with due notices for the originally authorized account.
+    async fn ready_retry_apps(&self, user_id: i64, protocol_user_id: i64) -> HashSet<Option<i64>> {
+        let apps: HashSet<_> = self
+            .message_queues
+            .read()
+            .await
+            .get(&user_id)
+            .into_iter()
+            .flatten()
+            .filter(|queued| {
+                queued.authorized_account == Some(protocol_user_id)
+                    && !queued.is_expired(self.config.message_expiration)
+                    && queued.retry_due(&self.config)
+            })
+            .map(QueuedMessage::delivery_app)
+            .collect();
+        let mut ready = HashSet::new();
+        for app_id in apps {
+            if self
+                .host
+                .user_delivery_is_ready(protocol_user_id, app_id)
+                .await
+            {
+                ready.insert(app_id);
+            }
+        }
+        ready
+    }
+
+    /// Prepares the update once and makes a delivery attempt using that same packet.
+    async fn deliver_to_user(
+        &self,
+        protocol_user_id: i64,
+        message: &Message,
+        prepared: &mut Option<PreparedUserDelivery>,
+    ) -> ProtocolResult<bool> {
+        let delivery = match prepared {
+            Some(delivery) => delivery,
+            None => prepared.insert(
+                self.host
+                    .prepare_user_delivery(protocol_user_id, message)
+                    .await?,
+            ),
+        };
+        let reached = self.host.send_user_delivery(delivery).await?;
+        debug!(
+            protocol_user_id,
+            reached, "Completed portable user delivery"
+        );
+        Ok(reached > 0)
+    }
+
+    /// Attempts queued delivery after a connection becomes available.
+    async fn process_queued_messages(
+        &self,
+        user_id: i64,
+        require_ready: bool,
+    ) -> ProtocolResult<usize> {
+        let Some(protocol_user_id) = self.host.protocol_user_id(user_id) else {
+            return Ok(0);
+        };
+        let ready_apps = if require_ready {
+            let ready = self.ready_retry_apps(user_id, protocol_user_id).await;
+            if ready.is_empty() {
+                return Ok(0);
+            }
+            Some(ready)
+        } else {
+            None
+        };
+        let mut ready = Vec::new();
+        let mut failed = 0;
+        {
+            let mut queues = self.message_queues.write().await;
+            let Some(queue) = queues.get_mut(&user_id) else {
+                return Ok(0);
+            };
+            let before = queue.len();
+            for _ in 0..before {
+                let Some(message) = queue.pop_front() else {
+                    break;
+                };
+                if message.is_expired(self.config.message_expiration) {
+                    continue;
+                }
+                if message.authorized_account != Some(protocol_user_id) {
+                    failed += 1;
+                    continue;
+                }
+                if message.retry_due(&self.config)
+                    && ready_apps
+                        .as_ref()
+                        .is_none_or(|apps| apps.contains(&message.delivery_app()))
+                {
+                    ready.push(message);
+                } else {
+                    queue.push_back(message);
+                }
+            }
+            let mut stats = self.stats.write().await;
+            stats.messages_queued = stats
+                .messages_queued
+                .saturating_sub((before - queue.len()) as u64);
+            stats.messages_failed += failed;
+        }
+        if ready.is_empty() {
+            return Ok(0);
+        }
+
+        let mut delivered = 0;
+        let mut failed = 0;
+        let mut retry = Vec::new();
+        for mut queued in ready {
+            queued.mark_attempt();
+            let result = self
+                .deliver_to_user(protocol_user_id, &queued.message, &mut queued.prepared)
+                .await;
+            if let Err(error) = &result {
+                warn!(user_id, %error, "Queued message delivery failed");
+            }
+            if matches!(result, Ok(true)) {
+                delivered += 1;
+            } else if queued.attempts < self.config.max_retry_attempts {
+                retry.push(queued);
+            } else {
+                failed += 1;
+            }
+        }
+
+        let mut queues = self.message_queues.write().await;
+        let queue = queues.entry(user_id).or_default();
+        let available = self
+            .config
+            .max_queued_messages_per_user
+            .max(1)
+            .saturating_sub(queue.len());
+        let requeued = available.min(retry.len());
+        failed += retry.len() - requeued;
+        queue.extend(retry.into_iter().take(requeued));
+        let mut stats = self.stats.write().await;
+        stats.messages_delivered += delivered as u64;
+        stats.messages_failed += failed as u64;
+        stats.messages_queued += requeued as u64;
+        Ok(delivered)
     }
 }
 
@@ -866,6 +989,7 @@ fn parse_channel_id_from_group(group: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
@@ -917,7 +1041,7 @@ mod tests {
         channel_broadcast: Mutex<Option<(ChannelTopic, Vec<i64>)>>,
         user_preparations: Mutex<Vec<i64>>,
         user_broadcasts: Mutex<Vec<i64>>,
-        devices_reached: usize,
+        devices_reached: AtomicUsize,
     }
 
     #[async_trait]
@@ -968,6 +1092,14 @@ mod tests {
             })
         }
 
+        async fn user_delivery_is_ready(
+            &self,
+            _protocol_user_id: i64,
+            app_id: Option<i64>,
+        ) -> bool {
+            app_id.is_none_or(|app| app == 7) && self.devices_reached.load(Ordering::Relaxed) > 0
+        }
+
         async fn send_user_delivery(
             &self,
             delivery: &PreparedUserDelivery,
@@ -976,7 +1108,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(delivery.protocol_user_id);
-            Ok(self.devices_reached)
+            Ok(self.devices_reached.load(Ordering::Relaxed))
         }
 
         async fn broadcast_to_channel(
@@ -1014,7 +1146,7 @@ mod tests {
                 ("support".into(), vec![102]),
                 ("role:support".into(), vec![102]),
             ]),
-            devices_reached: 1,
+            devices_reached: AtomicUsize::new(1),
             ..Default::default()
         });
         let router = MessageRouter::new(MessageRouterConfig::default(), host.clone())
@@ -1036,6 +1168,45 @@ mod tests {
         assert_eq!(delivered, 1);
         assert_eq!(*host.user_broadcasts.lock().unwrap(), vec![502]);
         assert_eq!(router.get_pending_ordering_count(102).await, 0);
+    }
+
+    /// The router owns retries and uses the original packet when a recipient becomes ready.
+    #[tokio::test(start_paused = true)]
+    async fn should_retry_queued_role_notice_when_connection_becomes_ready() {
+        let host = Arc::new(TestRouterHost {
+            user_ids: HashMap::from([(102, 502)]),
+            subscriptions: HashMap::from([("role:support".into(), vec![102])]),
+            ..Default::default()
+        });
+        let router = MessageRouter::new(MessageRouterConfig::default(), host.clone())
+            .await
+            .unwrap();
+        let message = Message {
+            id: Uuid::new_v4(),
+            message_type: MessageType::Notification,
+            sender: Some(101),
+            target: MessageTarget::Role("support".into()),
+            content: "retry when ready".into(),
+            timestamp: chrono::Utc::now(),
+            required_permissions: vec![],
+        };
+        assert_eq!(router.route_message(message).await.unwrap(), 0);
+        assert_eq!(router.get_queue_size(102).await, 1);
+
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(*host.user_broadcasts.lock().unwrap(), vec![502]);
+        assert_eq!(router.get_queue_size(102).await, 1);
+
+        router.stop_queue_retries().await;
+        host.devices_reached.store(1, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(router.get_queue_size(102).await, 1);
+        router.start_queue_retries();
+        router.start_queue_retries();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(router.get_queue_size(102).await, 0);
+        assert_eq!(*host.user_broadcasts.lock().unwrap(), vec![502, 502]);
+        assert_eq!(*host.user_preparations.lock().unwrap(), vec![502]);
     }
 
     /// An offline attempt keeps the notice queued and leaves the next attempt to the retry delay.
@@ -1079,13 +1250,13 @@ mod tests {
         assert_eq!(router.get_stats().await.messages_queued, 1);
 
         {
-            let mut queues = router.message_queues.write().await;
+            let mut queues = router.delivery.message_queues.write().await;
             queues
                 .get_mut(&102)
                 .unwrap()
                 .front_mut()
                 .unwrap()
-                .last_attempt = Some(Instant::now() - router.config.retry_delay);
+                .last_attempt = Some(Instant::now() - router.delivery.config.retry_delay);
         }
         assert_eq!(router.process_queued_messages(102).await.unwrap(), 0);
         assert_eq!(*host.user_broadcasts.lock().unwrap(), vec![502, 502, 502]);
@@ -1101,10 +1272,11 @@ mod tests {
     async fn should_stop_queue_cleanup_when_router_is_dropped() {
         let router = create_test_router().await.unwrap();
         let cleanup = router.cleanup_handle.abort_handle();
+        let retry = router.retry_handle.lock().as_ref().unwrap().abort_handle();
         drop(router);
 
         tokio::time::timeout(Duration::from_secs(1), async {
-            while !cleanup.is_finished() {
+            while !cleanup.is_finished() || !retry.is_finished() {
                 tokio::task::yield_now().await;
             }
         })

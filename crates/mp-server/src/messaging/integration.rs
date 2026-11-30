@@ -248,6 +248,7 @@ impl IntegratedMessagingService {
         info!("Starting IntegratedMessagingService");
 
         self.protocol_server.start_shared().await?;
+        self.message_router.start_queue_retries();
 
         info!("IntegratedMessagingService started successfully");
         Ok(())
@@ -260,6 +261,8 @@ impl IntegratedMessagingService {
     /// * `Err(Box<dyn std::error::Error>)` - Error during shutdown
     pub async fn stop(&self) -> Result<(), Box<dyn std::error::Error>> {
         info!("Stopping IntegratedMessagingService");
+
+        self.message_router.stop_queue_retries().await;
 
         // 1. Stop protocol server (sends shutdown signal, marks not-running, cleans secure memory)
         if let Err(e) = self.protocol_server.request_shutdown().await {
