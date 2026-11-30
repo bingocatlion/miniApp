@@ -20,7 +20,9 @@ use crate::push::external_push_failure_store::{
 use crate::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
-use crate::updates::traits::delivery_msg_id_map::{DeliveryMsgIdMapStore, DeliveryMsgIdMapping};
+use crate::updates::traits::delivery_msg_id_map::{
+    DeliveryMsgIdMapStore, DeliveryMsgIdMapping, DeliveryMsgIdReceipt,
+};
 use crate::updates::traits::event_dedup::EventDedupStore;
 use crate::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
@@ -1321,10 +1323,11 @@ impl ScyllaUpdatesBackend {
         .map_err(|err| UpdatesStorageError::QueryFailed(format!("count seq_queue failed: {err}")))
     }
 
-    fn delete_seq_queue_before_internal(
+    /// Removes queue rows by the stored delivery position, including rows with legacy clustering keys.
+    fn delete_seq_queue_range_internal(
         &self,
         key: UpdatePartitionKey,
-        before_seq: i64,
+        range: std::ops::RangeInclusive<i64>,
     ) -> Result<u64, UpdatesStorageError> {
         let partition_key = key.to_db_key();
         let table = self.table_name(SEQ_QUEUE_TABLE);
@@ -1332,37 +1335,37 @@ impl ScyllaUpdatesBackend {
         self.run_async(async move {
             let result = session
                 .query_unpaged(
-                    format!("SELECT seq, nonce, delivery_seq FROM {table} WHERE partition_key = ?"),
-                    (partition_key.clone(),),
+                    format!(
+                        "SELECT seq, nonce FROM {table} WHERE partition_key = ? \
+                         AND delivery_seq >= ? AND delivery_seq <= ? ALLOW FILTERING"
+                    ),
+                    (partition_key.clone(), *range.start(), *range.end()),
                 )
                 .await
-                .map_err(|err| format!("select seq_queue before failed: {err}"))?;
+                .map_err(|err| format!("select seq queue range failed: {err}"))?;
             let rows = result
                 .into_rows_result()
-                .map_err(|err| format!("decode seq_queue before rows failed: {err}"))?;
+                .map_err(|err| format!("decode seq queue range rows failed: {err}"))?;
             let iter = rows
-                .rows::<(i64, i64, Option<i64>)>()
-                .map_err(|err| format!("typed decode seq_queue before rows failed: {err}"))?;
+                .rows::<(i64, i64)>()
+                .map_err(|err| format!("typed decode seq queue range rows failed: {err}"))?;
             let delete_query =
                 format!("DELETE FROM {table} WHERE partition_key = ? AND seq = ? AND nonce = ?");
 
             let mut deleted = 0_u64;
             for row in iter {
-                let (seq, nonce, delivery_seq) =
-                    row.map_err(|err| format!("decode seq_queue before row failed: {err}"))?;
-                if delivery_seq.is_none_or(|seq| seq >= before_seq) {
-                    continue;
-                }
+                let (seq, nonce) =
+                    row.map_err(|err| format!("decode seq queue range row failed: {err}"))?;
                 session
                     .query_unpaged(delete_query.clone(), (partition_key.clone(), seq, nonce))
                     .await
-                    .map_err(|err| format!("delete seq_queue before failed: {err}"))?;
+                    .map_err(|err| format!("delete seq queue range failed: {err}"))?;
                 deleted = deleted.saturating_add(1);
             }
             Ok(deleted)
         })
         .map_err(|err| {
-            UpdatesStorageError::QueryFailed(format!("delete seq_queue before failed: {err}"))
+            UpdatesStorageError::QueryFailed(format!("delete seq queue range failed: {err}"))
         })
     }
 
@@ -1804,7 +1807,18 @@ impl SeqQueueStore for ScyllaUpdatesBackend {
         key: UpdatePartitionKey,
         before_seq: i64,
     ) -> Result<u64, UpdatesStorageError> {
-        self.delete_seq_queue_before_internal(key, before_seq)
+        let Some(last) = before_seq.checked_sub(1) else {
+            return Ok(0);
+        };
+        self.delete_seq_queue_range_internal(key, i64::MIN..=last)
+    }
+
+    fn delete_delivery_range(
+        &self,
+        key: UpdatePartitionKey,
+        range: std::ops::RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
+        self.delete_seq_queue_range_internal(key, range)
     }
 
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
@@ -1848,6 +1862,11 @@ impl DevicePushProgress for ScyllaUpdatesBackend {
 
 impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
     fn put_mapping(&self, mapping: DeliveryMsgIdMapping) -> Result<(), UpdatesStorageError> {
+        self.put_receipt(mapping.into())
+    }
+
+    fn put_receipt(&self, receipt: DeliveryMsgIdReceipt) -> Result<(), UpdatesStorageError> {
+        let mapping = receipt.mapping;
         let table = self.table_name(DELIVERY_MSG_ID_MAP_TABLE);
         let session = Arc::clone(&self.session);
         self.run_async(async move {
@@ -1855,8 +1874,8 @@ impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
                 .query_unpaged(
                     format!(
                         "INSERT INTO {table} \
-                         (app_id, user_id, device_id, msg_id, delivery_seq, created_at, expires_at, updated_at) \
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                         (app_id, user_id, device_id, msg_id, delivery_seq, delivery_seq_start, created_at, expires_at, updated_at) \
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     ),
                     (
                         mapping.app_id,
@@ -1864,6 +1883,7 @@ impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
                         mapping.device_id,
                         mapping.msg_id,
                         mapping.delivery_seq,
+                        receipt.delivery_seq_start,
                         mapping.created_at,
                         mapping.expires_at,
                         Utc::now(),
@@ -1887,13 +1907,24 @@ impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
         device_id: i64,
         msg_id: i64,
     ) -> Result<Option<DeliveryMsgIdMapping>, UpdatesStorageError> {
+        self.get_receipt(app_id, user_id, device_id, msg_id)
+            .map(|receipt| receipt.map(|row| row.mapping))
+    }
+
+    fn get_receipt(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        msg_id: i64,
+    ) -> Result<Option<DeliveryMsgIdReceipt>, UpdatesStorageError> {
         let table = self.table_name(DELIVERY_MSG_ID_MAP_TABLE);
         let session = Arc::clone(&self.session);
         self.run_async(async move {
             let result = session
                 .query_unpaged(
                     format!(
-                        "SELECT app_id, user_id, device_id, msg_id, delivery_seq, created_at, expires_at \
+                        "SELECT app_id, user_id, device_id, msg_id, delivery_seq, delivery_seq_start, created_at, expires_at \
                          FROM {table} WHERE app_id = ? AND user_id = ? AND device_id = ? AND msg_id = ?"
                     ),
                     (app_id, user_id, device_id, msg_id),
@@ -1904,7 +1935,7 @@ impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
                 .into_rows_result()
                 .map_err(|err| format!("get delivery msg_id mapping rows decode failed: {err}"))?;
             let Some(row) = rows
-                .maybe_first_row::<(i64, i64, i64, i64, i64, i64, i64)>()
+                .maybe_first_row::<(i64, i64, i64, i64, i64, Option<i64>, i64, i64)>()
                 .map_err(|err| {
                     format!("get delivery msg_id mapping typed row decode failed: {err}")
                 })?
@@ -1912,7 +1943,7 @@ impl DeliveryMsgIdMapStore for ScyllaUpdatesBackend {
                 return Ok(None);
             };
             let mapping = delivery_msg_id_mapping_from_tuple(row);
-            if mapping.is_expired_at(current_unix_timestamp_seconds()) {
+            if mapping.mapping.is_expired_at(current_unix_timestamp_seconds()) {
                 session
                     .query_unpaged(
                         format!(
@@ -2500,6 +2531,7 @@ pub fn updates_schema_cql_statements(keyspace: &str) -> Result<Vec<String>, Stri
              device_id bigint,\
              msg_id bigint,\
              delivery_seq bigint,\
+             delivery_seq_start bigint,\
              created_at bigint,\
              expires_at bigint,\
              updated_at timestamp,\
@@ -2622,7 +2654,40 @@ pub async fn ensure_updates_schema(session: &Session, keyspace: &str) -> Result<
             .await
             .map_err(|err| format!("create updates schema table failed: {err}"))?;
     }
+    ensure_delivery_receipt_column(session, keyspace).await?;
     cleanup::migrate_legacy_tasks(session, keyspace).await
+}
+
+/// Detects the frame start column in an already provisioned keyspace.
+async fn delivery_receipt_column_exists(session: &Session, keyspace: &str) -> Result<bool, String> {
+    let result = session
+        .query_unpaged(
+            "SELECT column_name FROM system_schema.columns \
+         WHERE keyspace_name = ? AND table_name = ? AND column_name = ?",
+            (keyspace, DELIVERY_MSG_ID_MAP_TABLE, "delivery_seq_start"),
+        )
+        .await
+        .map_err(|error| format!("read delivery receipt schema: {error}"))?;
+    let rows = result
+        .into_rows_result()
+        .map_err(|error| format!("decode delivery receipt schema: {error}"))?;
+    Ok(rows.rows_num() != 0)
+}
+
+/// Upgrades existing ScyllaDB keyspaces, including releases without conditional ADD COLUMN.
+async fn ensure_delivery_receipt_column(session: &Session, keyspace: &str) -> Result<(), String> {
+    if delivery_receipt_column_exists(session, keyspace).await? {
+        return Ok(());
+    }
+    let alter =
+        format!("ALTER TABLE {keyspace}.{DELIVERY_MSG_ID_MAP_TABLE} ADD delivery_seq_start bigint");
+    if let Err(error) = session.query_unpaged(alter, &[]).await {
+        // A second initializer can add the same column after the metadata read.
+        if !delivery_receipt_column_exists(session, keyspace).await? {
+            return Err(format!("add delivery receipt start column: {error}"));
+        }
+    }
+    Ok(())
 }
 
 fn parse_lwt_applied(result: scylla::response::query_result::QueryResult) -> Result<bool, String> {
@@ -3043,17 +3108,29 @@ fn current_unix_timestamp_seconds() -> i64 {
 }
 
 fn delivery_msg_id_mapping_from_tuple(
-    row: (i64, i64, i64, i64, i64, i64, i64),
-) -> DeliveryMsgIdMapping {
-    let (app_id, user_id, device_id, msg_id, delivery_seq, created_at, expires_at) = row;
-    DeliveryMsgIdMapping {
+    row: (i64, i64, i64, i64, i64, Option<i64>, i64, i64),
+) -> DeliveryMsgIdReceipt {
+    let (
         app_id,
         user_id,
         device_id,
         msg_id,
         delivery_seq,
+        delivery_seq_start,
         created_at,
         expires_at,
+    ) = row;
+    DeliveryMsgIdReceipt {
+        delivery_seq_start,
+        mapping: DeliveryMsgIdMapping {
+            app_id,
+            user_id,
+            device_id,
+            msg_id,
+            delivery_seq,
+            created_at,
+            expires_at,
+        },
     }
 }
 

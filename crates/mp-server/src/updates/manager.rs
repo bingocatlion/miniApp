@@ -1,6 +1,7 @@
 //! Updates 顶层编排器（第一阶段骨架）。
 
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -39,7 +40,7 @@ use crate::updates::traits::callbacks::{
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::QtsCounter;
 use crate::updates::traits::delivery_msg_id_map::{
-    DeliveryMsgIdMapping, DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS,
+    DeliveryMsgIdMapping, DeliveryMsgIdReceipt, DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS,
 };
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 use crate::updates::types::{
@@ -104,9 +105,9 @@ pub struct UpdatesManager {
     cleanup_task_store: Arc<dyn CleanupTaskStore>,
     // QTS 确认状态跟踪（confirmed_qts/deleted_qts，从 trait bundle 提取）
     qts_confirmed_tracker: Arc<dyn QtsCounter>,
-    // 过渡期 L1 ACK 映射：transport msg_id -> delivery_seq。
+    // 过渡期 L1 ACK 映射：transport msg_id -> 帧覆盖的投递范围。
     delivery_msg_id_map:
-        Arc<parking_lot::RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdMapping>>>,
+        Arc<parking_lot::RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdReceipt>>>,
 
     callback_provider: Arc<parking_lot::RwLock<SharedUpdatesCallbackProvider>>,
     system_metrics: Arc<parking_lot::RwLock<Option<Arc<SystemMetrics>>>>,
@@ -830,6 +831,18 @@ impl UpdatesManager {
         device_id: i64,
         acked_seq: i64,
     ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
+        self.confirm_delivery_position(app_id, user_id, device_id, acked_seq, None)
+    }
+
+    /// Applies either an explicit cumulative ACK or the range covered by one frame.
+    fn confirm_delivery_position(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        acked_seq: i64,
+        first: Option<i64>,
+    ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
         if acked_seq < 0 {
             return Err(UpdatesStorageError::QueryFailed(
                 "acked_seq must be non-negative".to_string(),
@@ -846,11 +859,12 @@ impl UpdatesManager {
             user_id,
             device_id,
         };
-        let confirmed = SeqDrainer::new(Arc::clone(&backend.seq_queue_store)).confirm_delivery(
-            backend.device_push_progress.as_ref(),
-            partition,
-            acked_seq,
-        )?;
+        let drainer = SeqDrainer::new(Arc::clone(&backend.seq_queue_store));
+        let progress = backend.device_push_progress.as_ref();
+        let confirmed = match first {
+            Some(first) => drainer.confirm_delivery_range(progress, partition, first..=acked_seq),
+            None => drainer.confirm_delivery(progress, partition, acked_seq),
+        }?;
         if confirmed.last_pushed_seq > confirmed.previous_seq {
             self.record_updates_l1_ack_metric();
         }
@@ -866,10 +880,7 @@ impl UpdatesManager {
         })
     }
 
-    /// 注册 transport `msg_id` 与 L1 `delivery_seq` 的映射。
-    ///
-    /// 该入口用于后续 `msgs_ack(msg_id)` 精确转换为 L1 ACK。new_backend
-    /// 使用共享 store，legacy 路径回退到 manager 本地内存映射。
+    /// Registers a caller-supplied cumulative delivery position for a transport ID.
     pub fn register_delivery_msg_id(
         &self,
         app_id: i64,
@@ -878,14 +889,26 @@ impl UpdatesManager {
         msg_id: i64,
         delivery_seq: i64,
     ) -> Result<DeliveryMsgIdMapping, UpdatesStorageError> {
+        self.register_delivery_range_msg_id(app_id, user_id, device_id, msg_id, 1..=delivery_seq)
+    }
+
+    /// Registers precisely the device positions carried by one transport frame.
+    pub(crate) fn register_delivery_range_msg_id(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        msg_id: i64,
+        range: RangeInclusive<i64>,
+    ) -> Result<DeliveryMsgIdMapping, UpdatesStorageError> {
         if msg_id <= 0 {
             return Err(UpdatesStorageError::QueryFailed(
                 "msg_id must be positive".to_string(),
             ));
         }
-        if delivery_seq <= 0 {
+        if *range.start() <= 0 || range.is_empty() {
             return Err(UpdatesStorageError::QueryFailed(
-                "delivery_seq must be positive".to_string(),
+                "invalid L1 receipt range".to_string(),
             ));
         }
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
@@ -895,16 +918,20 @@ impl UpdatesManager {
             user_id,
             device_id,
             msg_id,
-            delivery_seq,
+            delivery_seq: *range.end(),
             created_at,
             expires_at: created_at.saturating_add(DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS),
         };
+        let receipt = DeliveryMsgIdReceipt {
+            mapping,
+            delivery_seq_start: Some(*range.start()),
+        };
         if let Some(backend) = &self.new_backend {
-            backend.delivery_msg_id_map_store.put_mapping(mapping)?;
+            backend.delivery_msg_id_map_store.put_receipt(receipt)?;
         } else {
             self.delivery_msg_id_map
                 .write()
-                .insert((app_id, user_id, device_id, msg_id), mapping);
+                .insert((app_id, user_id, device_id, msg_id), receipt);
         }
         Ok(mapping)
     }
@@ -923,10 +950,10 @@ impl UpdatesManager {
             ));
         }
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let mapping = if let Some(backend) = &self.new_backend {
+        let receipt = if let Some(backend) = &self.new_backend {
             backend
                 .delivery_msg_id_map_store
-                .get_mapping(app_id, user_id, device_id, msg_id)?
+                .get_receipt(app_id, user_id, device_id, msg_id)?
         } else {
             self.delivery_msg_id_map
                 .read()
@@ -938,7 +965,22 @@ impl UpdatesManager {
                 "delivery msg_id mapping not found: app_id={app_id} user_id={user_id} device_id={device_id} msg_id={msg_id}"
             ))
         })?;
-        self.confirm_delivery(app_id, user_id, device_id, mapping.delivery_seq)
+        let Some(first) = receipt.delivery_seq_start else {
+            tracing::debug!(
+                app_id,
+                user_id,
+                device_id,
+                "legacy L1 receipt leaves queue for replay"
+            );
+            return self.confirm_delivery(app_id, user_id, device_id, 0);
+        };
+        self.confirm_delivery_position(
+            app_id,
+            user_id,
+            device_id,
+            receipt.mapping.delivery_seq,
+            Some(first),
+        )
     }
 
     /// 发布设备上线事件（用于连接建立后的同步/推送恢复）。

@@ -111,6 +111,33 @@ fn redis_seq_queue_delete_before_removes_acknowledged_items() {
     store.delete_all(key).expect("cleanup");
 }
 
+/// Exact transport ACKs preserve positions that share a rounded Redis score.
+#[test]
+fn redis_receipt_range_uses_the_full_integer_position() {
+    let Some((store, key)) = store_for("receipt_range") else {
+        return;
+    };
+    let first = 1_i64 << 53;
+    store.enqueue(key, message(first)).unwrap();
+    store.enqueue(key, message(first + 1)).unwrap();
+    assert_eq!(
+        store
+            .delete_delivery_range(key, first + 1..=first + 1)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        store
+            .delete_delivery_range(key, first + 1..=first + 1)
+            .unwrap(),
+        0
+    );
+    let remaining = store.get_after(key, 0, 10).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].delivery_seq, Some(first));
+    store.delete_all(key).unwrap();
+}
+
 #[test]
 fn redis_seq_queue_delete_all_clears_device_queue() {
     let Some((store, key)) = store_for("delete_all") else {

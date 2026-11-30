@@ -659,7 +659,11 @@ WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿�
 
 `SeqDeliverer` 在入队前按应用、账号和设备一次预留整批 L1 投递序号。`DeliverySeqCounter::advance_delivery_seq` 返回闭区间末尾，调用方用批次长度计算开始位置。内存、PostgreSQL、ScyllaDB 和 Redis 各自通过一次原子更新推进计数器。缓存写入和回退租约沿用同一个预留契约。 [并发示例](../../../crates/mp-server/tests/support/updates_store_parity_contract.rs)
 
-多条 L1 更新共用一条推送事件。事件头携带第一条的投递位置，`seq` 是本批最后一个位置。兼容网关通过 `SeqDrainer::pending_delivery_batch` 从同设备队列读取已确认游标之后的完整批次。比如批次 8–10 已确认到 8，网关只发送 9 和 10，transport ID 对应位置 10。批次缺少任一待发位置时，本次派发不登记回执，未确认消息仍可按原队列恢复。Wire2 的账号 SEQ 字段使用 0。 [回执示例](../../../crates/mp-server/src/messaging/push_bridge.rs)
+多条 L1 更新共用一条推送事件。事件头携带第一条的投递位置，`seq` 是本批最后一个位置。兼容网关通过 `SeqDrainer::pending_delivery_batch` 从同设备队列读取已确认游标之后的完整批次。比如批次 8–10 已确认到 8，网关只发送 9 和 10，transport ID 对应位置 9–10。批次缺少任一待发位置时，本次派发不登记回执，未确认消息仍可按原队列恢复。Wire2 的账号 SEQ 字段使用 0。 [回执示例](../../../crates/mp-server/src/messaging/push_bridge.rs)
+
+`SeqDrainer::confirm_delivery_range` 只删除当前帧覆盖的队列行。先确认位置 3–4 时，尚待发送的 1–2 保留，累计游标维持原值。收到与游标相接的回执后可以推进游标，重复确认也能再次尝试推进。历史 transport 映射缺少起点时，设备仍可补领保留的记录。明确传入累计位置的兼容确认入口保持原有契约。 [跨批次回归](../../../crates/mp-server/src/messaging/push_bridge.rs)
+
+部署先应用 PostgreSQL IM 0135 迁移，升级所有处理该应用回执的兼容网关后恢复流量。ScyllaDB 在 Updates schema 初始化时为已有映射补充列。使用 `UPDATES_SCYLLA_INIT_SCHEMA=false` 的环境，在已预置的 Updates keyspace 执行 `ALTER TABLE delivery_msg_id_map ADD delivery_seq_start bigint` 后再启动网关。已有的回执映射按原有效期过期。
 
 `mp_im::updates::cleanup::from_backend(&config, stores, metrics)` 按 Updates 配置装配保留扫描、任务协调和清理执行。兼容宿主传入原存储和可选的 `CleanupMetrics`。启用清理后，宿主可以通过协调器的 `spawn` 启动循环，通过返回的关闭通道停止。协调器收到持久化 `Running` 的错误时跳过该任务，并继续处理同批其他任务。仍为 `Pending` 的任务由下一轮扫描处理。
 

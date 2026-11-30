@@ -24,6 +24,7 @@ mod postgres {
         DieselDeliverySeqCounterFacade, DieselUpdatesBackend,
     };
     use std::sync::Arc;
+    use std::time::Duration;
 
     /// PG Updates backend on a fresh migrated database.
     fn backend(label: &str) -> Arc<DieselPgUpdatesBackend> {
@@ -69,6 +70,17 @@ mod postgres {
     #[test]
     fn postgres_updates_delivery_msg_id_map_contract() {
         contract::delivery_msg_id_map_contract(backend("upd_msgid").as_ref());
+    }
+
+    /// Both PostgreSQL adapters read and delete scoped ranges on migrated relations.
+    #[test]
+    fn postgres_delivery_receipt_ranges_contract() {
+        let direct = backend("upd_receipt");
+        contract::delivery_receipt_range_contract(direct.as_ref(), direct.as_ref());
+        let pool = pg_test_db::fresh_pool("upd_receipt_unified", 4);
+        pg_test_db::bind_test_apps(&pool, &[contract::DELIVERY_RECEIPT_APP_ID]);
+        let unified = DieselUpdatesBackend::new(pool, Duration::from_secs(300));
+        contract::delivery_receipt_range_contract(&unified, &unified);
     }
 }
 
@@ -161,6 +173,15 @@ mod scylla {
             return;
         };
         contract::delivery_msg_id_map_contract(&backend);
+    }
+
+    /// ScyllaDB deletes the bounded delivery range even when clustering keys differ.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scylla_delivery_receipt_ranges_contract() {
+        let Some(backend) = backend("receipt").await else {
+            return;
+        };
+        contract::delivery_receipt_range_contract(&backend, &backend);
     }
 }
 

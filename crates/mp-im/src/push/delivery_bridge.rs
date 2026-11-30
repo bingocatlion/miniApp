@@ -1,6 +1,6 @@
 //! Connects Updates notifications to the generic MessageServer.
 
-use std::{collections::HashSet, future::Future, sync::Arc};
+use std::{collections::HashSet, future::Future, ops::RangeInclusive, sync::Arc};
 
 use async_trait::async_trait;
 use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor, UpdatesCtor};
@@ -26,6 +26,11 @@ pub enum PushPresenceCoverage {
 pub type DeliveryReceiptRegistrar =
     dyn Fn(i64, i64, i64, i64, i64) -> Result<(), UpdatesStorageError> + Send + Sync;
 
+/// Persists the precise positions sent by one device frame.
+pub type DeliveryRangeRegistrar = dyn Fn(i64, i64, i64, i64, RangeInclusive<i64>) -> Result<(), UpdatesStorageError>
+    + Send
+    + Sync;
+
 /// Reads the pending suffix of a queued L1 batch scoped to one device.
 pub type DeliveryBatchLoader = dyn Fn(UpdatePartitionKey, i64, i64) -> Result<Vec<UpdateMessage>, UpdatesStorageError>
     + Send
@@ -37,7 +42,13 @@ pub struct ProtocolPushBridge<S: ServerStorage> {
     normalize_app_id: fn(i64) -> i64,
     presence: PushPresenceCoverage,
     register_receipt: Option<Arc<DeliveryReceiptRegistrar>>,
+    register_range: Option<Arc<DeliveryRangeRegistrar>>,
     load_delivery_batch: Option<Arc<DeliveryBatchLoader>>,
+}
+
+struct PushPacket {
+    updates: UkUpdates,
+    delivery_range: Option<RangeInclusive<i64>>,
 }
 
 impl<S: ServerStorage> ProtocolPushBridge<S> {
@@ -53,6 +64,7 @@ impl<S: ServerStorage> ProtocolPushBridge<S> {
             normalize_app_id,
             presence,
             register_receipt,
+            register_range: None,
             load_delivery_batch: None,
         }
     }
@@ -63,12 +75,28 @@ impl<S: ServerStorage> ProtocolPushBridge<S> {
         self
     }
 
+    /// Registers acknowledgements with their first and last positions.
+    pub fn with_delivery_range_registrar(mut self, registrar: Arc<DeliveryRangeRegistrar>) -> Self {
+        self.register_range = Some(registrar);
+        self
+    }
+
     /// Builds the complete packet, or skips an already acknowledged delivery batch.
     fn packet_for_push(
         &self,
         notification: &PushNotification,
         app_id: i64,
-    ) -> Result<Option<UkUpdates>, String> {
+    ) -> Result<Option<PushPacket>, String> {
+        let mut delivery_range = None;
+        if notification.push_type == PushType::DeviceSeqUpdate {
+            delivery_range = notification.seq.map(|last| last..=last);
+        }
+        let single_packet = || {
+            Ok(Some(PushPacket {
+                updates: build_push_updates(notification),
+                delivery_range,
+            }))
+        };
         let (
             PushType::DeviceSeqUpdate,
             Some(
@@ -84,13 +112,13 @@ impl<S: ServerStorage> ProtocolPushBridge<S> {
             notification.seq,
         )
         else {
-            return Ok(Some(build_push_updates(notification)));
+            return single_packet();
         };
         if *first <= 0 || last < *first {
             return Err("DEVICE_SEQ_BATCH_INVALID_RANGE".into());
         }
         if *first == last {
-            return Ok(Some(build_push_updates(notification)));
+            return single_packet();
         }
         let [device_id] = notification.device_ids.as_slice() else {
             return Err("DEVICE_SEQ_BATCH_TARGET_REQUIRED".into());
@@ -114,17 +142,18 @@ impl<S: ServerStorage> ProtocolPushBridge<S> {
         if messages.is_empty() {
             return Ok(None);
         }
+        let first_sent = messages[0]
+            .delivery_seq
+            .ok_or("DEVICE_SEQ_BATCH_POSITION_REQUIRED")?;
         let updates = messages
             .into_iter()
             .map(|message| message.update)
             .filter(|update| update.kind.is_some())
             .collect();
-        Ok(Some(build_updates_combined_packet(
-            updates,
-            chrono::Utc::now().timestamp(),
-            0,
-            0,
-        )))
+        Ok(Some(PushPacket {
+            updates: build_updates_combined_packet(updates, chrono::Utc::now().timestamp(), 0, 0),
+            delivery_range: Some(first_sent..=last),
+        }))
     }
 }
 
@@ -177,8 +206,11 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
         );
         let _deliver_guard = deliver_span.enter();
         let app_id = (self.normalize_app_id)(notification.app_id);
-        let updates = match self.packet_for_push(notification, app_id) {
-            Ok(Some(updates)) => updates,
+        let PushPacket {
+            updates,
+            delivery_range,
+        } = match self.packet_for_push(notification, app_id) {
+            Ok(Some(packet)) => packet,
             Ok(None) => {
                 deliver_span.record("status", "skipped");
                 deliver_span.record("error.type", "none");
@@ -192,6 +224,7 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
         };
         let message_server = Arc::clone(&self.message_server);
         let register_receipt = self.register_receipt.clone();
+        let register_range = self.register_range.clone();
         let notification = notification.clone();
         let has_update_payload = notification
             .update_message
@@ -252,18 +285,32 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
                     )
                     .await
                 {
-                    if notification.push_type == PushType::DeviceSeqUpdate {
-                        if let (Some(register_receipt), Some(delivery_seq)) =
-                            (register_receipt.as_ref(), notification.seq)
-                        {
-                            register_receipt(app_id, notification.user_id, device_id, msg_id, delivery_seq)
-                                .map_err(|_error| {
-                                    format!(
-                                        "DELIVERY_MSG_ID_REGISTER_FAILED: app_scope={} error_type=storage_error",
-                                        if notification.app_id > 0 { "tenant" } else { "default" }
-                                    )
-                                })?;
-                        }
+                    if let Some(range) = &delivery_range {
+                        let registered = if let Some(register) = &register_range {
+                            register(
+                                app_id,
+                                notification.user_id,
+                                device_id,
+                                msg_id,
+                                range.clone(),
+                            )
+                        } else if let Some(register) = &register_receipt {
+                            register(
+                                app_id,
+                                notification.user_id,
+                                device_id,
+                                msg_id,
+                                *range.end(),
+                            )
+                        } else {
+                            Ok(())
+                        };
+                        registered.map_err(|_error| {
+                            format!(
+                                "DELIVERY_MSG_ID_REGISTER_FAILED: app_scope={} error_type=storage_error",
+                                if notification.app_id > 0 { "tenant" } else { "default" }
+                            )
+                        })?;
                     }
                     delivered += 1;
                 }

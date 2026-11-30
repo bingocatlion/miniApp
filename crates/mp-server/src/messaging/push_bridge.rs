@@ -44,21 +44,17 @@ impl ConnectionManagerPushBridge {
             PushPresenceCoverage::Partial
         };
         let receipt_store = Arc::clone(&updates_manager);
-        let register = move |app_id, user_id, device_id, msg_id, delivery_seq| {
+        let register = move |app_id, user_id, device_id, msg_id, range| {
             receipt_store
-                .register_delivery_msg_id(app_id, user_id, device_id, msg_id, delivery_seq)
+                .register_delivery_range_msg_id(app_id, user_id, device_id, msg_id, range)
                 .map(|_| ())
         };
         Self(
-            ProtocolPushBridge::new(
-                message_server,
-                normalize_app_id,
-                presence,
-                Some(Arc::new(register)),
-            )
-            .with_delivery_batch_loader(Arc::new(move |key, first, last| {
-                updates_manager.pending_device_delivery_batch(key, first, last)
-            })),
+            ProtocolPushBridge::new(message_server, normalize_app_id, presence, None)
+                .with_delivery_range_registrar(Arc::new(register))
+                .with_delivery_batch_loader(Arc::new(move |key, first, last| {
+                    updates_manager.pending_device_delivery_batch(key, first, last)
+                })),
         )
     }
 }
@@ -929,6 +925,105 @@ mod tests {
             1,
             "already acknowledged batch"
         );
+    }
+
+    #[test]
+    fn l1_ack_of_a_later_batch_preserves_the_undelivered_batch_for_replay() {
+        use crate::updates::traits::event_bus::UpdatesEventConsumer;
+        use crate::updates::types::UpdatesEvent;
+
+        let (server, storage) = test_message_server();
+        let frames = block_on_test(register_online_device(
+            &server,
+            &storage,
+            42,
+            1001,
+            Arc::new(AtomicUsize::new(0)),
+        ));
+        let manager = Arc::new(UpdatesManager::with_new_backend_forced(Arc::new(
+            UpdateStateManager::new(),
+        )));
+        let bridge =
+            ConnectionManagerPushBridge::new_with_updates_manager(server, Arc::clone(&manager));
+        let mut batches = Vec::new();
+        for markers in [[88, 89], [90, 91]] {
+            let updates = markers
+                .into_iter()
+                .map(|top_msg_id| UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+                        user_id: 42,
+                        top_msg_id: Some(top_msg_id),
+                        action: None,
+                    })),
+                })
+                .collect();
+            batches.push(
+                manager
+                    .write_device_seq_update(9, 42, 1001, 100, updates)
+                    .unwrap(),
+            );
+        }
+        let events = manager.basu_event_bus().unwrap().poll_batch(10).unwrap();
+        let [UpdatesEvent::PushNotification(older), UpdatesEvent::PushNotification(newer)] =
+            events.as_slice()
+        else {
+            panic!("expected a push event for each batch");
+        };
+        let handler = MessagesMsgsAckHandler::new(Arc::clone(&manager));
+        let context = msgs_ack_context_for_user_app_device(42, 9, 1001);
+        let acknowledge = |frame_index: usize| {
+            let msg_id = {
+                let frames = frames.lock().unwrap();
+                WireProtocol::decode(frames[frame_index].as_slice())
+                    .unwrap()
+                    .messages[0]
+                    .message_id
+            };
+            let request = MessagesMsgsAckRequest {
+                msg_ids: vec![msg_id],
+            };
+            let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+            assert_eq!(
+                MessagesMsgsAckResponse::decode(response.as_slice())
+                    .unwrap()
+                    .acked_msg_ids,
+                vec![msg_id]
+            );
+        };
+
+        bridge.deliver_push(newer).unwrap();
+        acknowledge(0_usize);
+        let replay = manager.replay_device_seq_updates(9, 42, 1001, 0).unwrap();
+        assert_eq!(
+            replay
+                .iter()
+                .map(|row| row.delivery_seq.unwrap())
+                .collect::<Vec<_>>(),
+            (batches[0].seq_start..=batches[0].seq).collect::<Vec<_>>(),
+            "a receipt for the later frame cannot delete the unsent earlier batch"
+        );
+        assert_eq!(
+            manager
+                .confirm_delivery(9, 42, 1001, 0)
+                .unwrap()
+                .last_pushed_seq,
+            0
+        );
+
+        bridge.deliver_push(older).unwrap();
+        acknowledge(1_usize);
+        acknowledge(0_usize);
+        assert_eq!(
+            manager
+                .confirm_delivery(9, 42, 1001, 0)
+                .unwrap()
+                .last_pushed_seq,
+            batches[1].seq
+        );
+        assert!(manager
+            .replay_device_seq_updates(9, 42, 1001, 0)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

@@ -13,12 +13,13 @@ use mp_server::updates::traits::counters::{
     DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
 use mp_server::updates::traits::delivery_msg_id_map::{
-    DeliveryMsgIdMapStore, DeliveryMsgIdMapping,
+    DeliveryMsgIdMapStore, DeliveryMsgIdMapping, DeliveryMsgIdReceipt,
 };
 use mp_server::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
 };
 use mp_server::updates::traits::push_progress::DevicePushProgress;
+use mp_server::updates::traits::seq_queue::SeqQueueStore;
 use mp_server::updates::types::{UpdateMessage, UpdatePartitionKey};
 use uuid::Uuid;
 
@@ -298,5 +299,67 @@ pub fn delivery_msg_id_map_contract(store: &dyn DeliveryMsgIdMapStore) {
             )
             .expect("get after delete"),
         None
+    );
+}
+
+pub const DELIVERY_RECEIPT_APP_ID: i64 = 76;
+
+/// Persist exact frame coverage and remove only the receipt's positions.
+pub fn delivery_receipt_range_contract(
+    receipts: &dyn DeliveryMsgIdMapStore,
+    queue: &dyn SeqQueueStore,
+) {
+    let mapping = DeliveryMsgIdMapping {
+        app_id: DELIVERY_RECEIPT_APP_ID,
+        user_id: unique_id(),
+        device_id: unique_id(),
+        msg_id: unique_id(),
+        delivery_seq: 42,
+        created_at: 1_700_000_000,
+        expires_at: 4_000_000_000,
+    };
+    let lookup = || {
+        receipts
+            .get_receipt(
+                mapping.app_id,
+                mapping.user_id,
+                mapping.device_id,
+                mapping.msg_id,
+            )
+            .unwrap()
+    };
+    receipts.put_mapping(mapping).unwrap();
+    assert_eq!(lookup(), Some(mapping.into()));
+    let receipt = DeliveryMsgIdReceipt {
+        mapping,
+        delivery_seq_start: Some(41),
+    };
+    receipts.put_receipt(receipt).unwrap();
+    assert_eq!(lookup(), Some(receipt));
+
+    let key = UpdatePartitionKey::Device {
+        app_id: mapping.app_id,
+        user_id: mapping.user_id,
+        device_id: mapping.device_id,
+    };
+    for position in 40..=43 {
+        let mut row = message(mapping.app_id, mapping.user_id, None, 0, 0);
+        row.device_id = mapping.device_id;
+        row.target_device_id = Some(mapping.device_id);
+        row.seq = position + 100;
+        row.delivery_seq = Some(position);
+        row.event_id = Some(format!("receipt-{}-{position}", mapping.msg_id));
+        queue.enqueue(key, row).unwrap();
+    }
+    assert_eq!(queue.delete_delivery_range(key, 41..=42).unwrap(), 2);
+    assert_eq!(queue.delete_delivery_range(key, 41..=42).unwrap(), 0);
+    assert_eq!(
+        queue
+            .get_after(key, 0, 4)
+            .unwrap()
+            .iter()
+            .map(|row| row.delivery_seq.unwrap())
+            .collect::<Vec<_>>(),
+        [40, 43]
     );
 }

@@ -5,7 +5,7 @@
 //! - 设备离线时 `set_ttl()` 启动过期倒计时
 //! - 设备登出时 `delete_all()` 立即清空
 
-use std::sync::Arc;
+use std::{ops::RangeInclusive, sync::Arc};
 
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesStorageError};
 
@@ -49,6 +49,17 @@ pub trait SeqQueueStore: Send + Sync {
         key: UpdatePartitionKey,
         before_seq: i64,
     ) -> Result<u64, UpdatesStorageError>;
+
+    /// Removes only the positions covered by a transport frame.
+    fn delete_delivery_range(
+        &self,
+        _key: UpdatePartitionKey,
+        _range: RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
+        Err(UpdatesStorageError::Unavailable(
+            "exact delivery deletion is not supported by this queue".into(),
+        ))
+    }
 
     /// 删除该设备队列中的所有消息，返回删除数量。
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError>;
@@ -112,6 +123,14 @@ impl SeqQueueStore for Arc<dyn SeqQueueStore> {
 
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         self.as_ref().delete_all(key)
+    }
+
+    fn delete_delivery_range(
+        &self,
+        key: UpdatePartitionKey,
+        range: RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
+        self.as_ref().delete_delivery_range(key, range)
     }
 
     fn set_ttl(

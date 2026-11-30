@@ -11,7 +11,9 @@ use crate::updates::traits::cleanup::{CleanupExecutor, CleanupScanner, CleanupTa
 use crate::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
-use crate::updates::traits::delivery_msg_id_map::{DeliveryMsgIdMapStore, DeliveryMsgIdMapping};
+use crate::updates::traits::delivery_msg_id_map::{
+    DeliveryMsgIdMapStore, DeliveryMsgIdMapping, DeliveryMsgIdReceipt,
+};
 use crate::updates::traits::event_dedup::EventDedupStore;
 use crate::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
@@ -302,11 +304,16 @@ type DeliveryMsgIdMapKey = (i64, i64, i64, i64);
 
 #[derive(Debug, Default, Clone)]
 pub struct MemoryDeliveryMsgIdMapStore {
-    mappings: Arc<RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdMapping>>>,
+    mappings: Arc<RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdReceipt>>>,
 }
 
 impl DeliveryMsgIdMapStore for MemoryDeliveryMsgIdMapStore {
     fn put_mapping(&self, mapping: DeliveryMsgIdMapping) -> Result<(), UpdatesStorageError> {
+        self.put_receipt(mapping.into())
+    }
+
+    fn put_receipt(&self, receipt: DeliveryMsgIdReceipt) -> Result<(), UpdatesStorageError> {
+        let mapping = receipt.mapping;
         self.mappings.write().insert(
             (
                 mapping.app_id,
@@ -314,7 +321,7 @@ impl DeliveryMsgIdMapStore for MemoryDeliveryMsgIdMapStore {
                 mapping.device_id,
                 mapping.msg_id,
             ),
-            mapping,
+            receipt,
         );
         Ok(())
     }
@@ -326,11 +333,25 @@ impl DeliveryMsgIdMapStore for MemoryDeliveryMsgIdMapStore {
         device_id: i64,
         msg_id: i64,
     ) -> Result<Option<DeliveryMsgIdMapping>, UpdatesStorageError> {
+        self.get_receipt(app_id, user_id, device_id, msg_id)
+            .map(|receipt| receipt.map(|row| row.mapping))
+    }
+
+    fn get_receipt(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        msg_id: i64,
+    ) -> Result<Option<DeliveryMsgIdReceipt>, UpdatesStorageError> {
         let key = (app_id, user_id, device_id, msg_id);
         let Some(mapping) = self.mappings.read().get(&key).copied() else {
             return Ok(None);
         };
-        if mapping.is_expired_at(current_unix_timestamp_seconds()) {
+        if mapping
+            .mapping
+            .is_expired_at(current_unix_timestamp_seconds())
+        {
             self.mappings.write().remove(&key);
             return Ok(None);
         }
@@ -353,7 +374,7 @@ impl DeliveryMsgIdMapStore for MemoryDeliveryMsgIdMapStore {
     fn delete_expired_mappings(&self, now_unix_seconds: i64) -> Result<u64, UpdatesStorageError> {
         let mut mappings = self.mappings.write();
         let before = mappings.len();
-        mappings.retain(|_, mapping| !mapping.is_expired_at(now_unix_seconds));
+        mappings.retain(|_, mapping| !mapping.mapping.is_expired_at(now_unix_seconds));
         Ok((before - mappings.len()) as u64)
     }
 }
@@ -900,6 +921,17 @@ impl SeqQueueStore for MemorySeqQueueStore {
         key: UpdatePartitionKey,
         before_seq: i64,
     ) -> Result<u64, UpdatesStorageError> {
+        let Some(last) = before_seq.checked_sub(1) else {
+            return Ok(0);
+        };
+        self.delete_delivery_range(key, i64::MIN..=last)
+    }
+
+    fn delete_delivery_range(
+        &self,
+        key: UpdatePartitionKey,
+        range: std::ops::RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
         let mut queue = self.queue.lock();
         let Some(entries) = queue.get_mut(&key) else {
             return Ok(0);
@@ -909,7 +941,7 @@ impl SeqQueueStore for MemorySeqQueueStore {
             entry
                 .message
                 .delivery_seq
-                .is_none_or(|seq| seq >= before_seq)
+                .is_none_or(|seq| !range.contains(&seq))
         });
         Ok((before_len - entries.len()) as u64)
     }

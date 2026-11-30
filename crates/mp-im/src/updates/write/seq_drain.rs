@@ -8,7 +8,7 @@
 //! 这些操作围绕 `SeqQueueStore` trait 构建，
 //! 由 `SeqDrainer` 协调排队、确认、清除等生命周期操作。
 
-use std::sync::Arc;
+use std::{ops::RangeInclusive, sync::Arc};
 
 use crate::updates::traits::push_progress::DevicePushProgress;
 use crate::updates::traits::seq_queue::SeqQueueStore;
@@ -229,6 +229,39 @@ impl SeqDrainer {
         } else {
             0
         };
+        Ok(DeliveryProgress {
+            previous_seq,
+            last_pushed_seq,
+            deleted_count,
+        })
+    }
+
+    /// Confirms one frame without skipping earlier deliveries still awaiting a receipt.
+    pub fn confirm_delivery_range(
+        &self,
+        progress: &dyn DevicePushProgress,
+        key: UpdatePartitionKey,
+        range: RangeInclusive<i64>,
+    ) -> Result<DeliveryProgress, UpdatesStorageError> {
+        if *range.start() <= 0 || range.is_empty() {
+            return Err(UpdatesStorageError::QueryFailed(
+                "invalid L1 receipt range".into(),
+            ));
+        }
+        let previous_seq = progress.get_last_pushed_seq(key)?;
+        let last_pushed_seq = if *range.start() <= previous_seq.saturating_add(1) {
+            progress.advance_last_pushed_seq(key, *range.end())?
+        } else {
+            previous_seq
+        };
+        let deleted_count = self.store.delete_delivery_range(key, range.clone())?;
+        tracing::debug!(
+            ?key,
+            ?range,
+            last_pushed_seq,
+            deleted_count,
+            "confirmed L1 frame"
+        );
         Ok(DeliveryProgress {
             previous_seq,
             last_pushed_seq,

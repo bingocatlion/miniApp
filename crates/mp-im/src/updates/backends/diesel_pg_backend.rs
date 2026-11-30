@@ -15,7 +15,9 @@ use prost::Message as ProstMessage;
 
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::{PtsCounter, QtsCounter, SeqCounter};
-use crate::updates::traits::delivery_msg_id_map::{DeliveryMsgIdMapStore, DeliveryMsgIdMapping};
+use crate::updates::traits::delivery_msg_id_map::{
+    DeliveryMsgIdMapStore, DeliveryMsgIdMapping, DeliveryMsgIdReceipt,
+};
 use crate::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
 };
@@ -192,6 +194,8 @@ struct DeliveryMsgIdMappingRow {
     msg_id: i64,
     #[diesel(sql_type = BigInt)]
     delivery_seq: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    delivery_seq_start: Option<i64>,
     #[diesel(sql_type = BigInt)]
     created_at: i64,
     #[diesel(sql_type = BigInt)]
@@ -1382,6 +1386,25 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         Ok(affected_rows as u64)
     }
 
+    fn delete_delivery_range(
+        &self,
+        key: UpdatePartitionKey,
+        range: std::ops::RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
+        let mut conn = self.connection()?;
+        let affected_rows = sql_query(
+            "DELETE FROM seq_queue WHERE partition_key = $1 AND delivery_seq BETWEEN $2 AND $3",
+        )
+        .bind::<Text, _>(key.to_db_key())
+        .bind::<BigInt, _>(*range.start())
+        .bind::<BigInt, _>(*range.end())
+        .execute(&mut conn)
+        .map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("pg delete delivery range: {error}"))
+        })?;
+        Ok(affected_rows as u64)
+    }
+
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
@@ -1635,13 +1658,19 @@ impl DevicePushProgress for DieselPgUpdatesBackend {
 
 impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
     fn put_mapping(&self, mapping: DeliveryMsgIdMapping) -> Result<(), UpdatesStorageError> {
+        self.put_receipt(mapping.into())
+    }
+
+    fn put_receipt(&self, receipt: DeliveryMsgIdReceipt) -> Result<(), UpdatesStorageError> {
+        let mapping = receipt.mapping;
         let mut conn = self.connection()?;
         sql_query(
             "INSERT INTO delivery_msg_id_map \
-            (app_id, user_id, device_id, msg_id, delivery_seq, created_at, expires_at) \
-            VALUES ($1, $2, $3, $4, $5, $6, $7) \
+            (app_id, user_id, device_id, msg_id, delivery_seq, delivery_seq_start, created_at, expires_at) \
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
             ON CONFLICT (app_id, user_id, device_id, msg_id) DO UPDATE SET \
             delivery_seq = excluded.delivery_seq, \
+            delivery_seq_start = excluded.delivery_seq_start, \
             created_at = excluded.created_at, \
             expires_at = excluded.expires_at",
         )
@@ -1650,6 +1679,7 @@ impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
         .bind::<BigInt, _>(mapping.device_id)
         .bind::<BigInt, _>(mapping.msg_id)
         .bind::<BigInt, _>(mapping.delivery_seq)
+        .bind::<Nullable<BigInt>, _>(receipt.delivery_seq_start)
         .bind::<BigInt, _>(mapping.created_at)
         .bind::<BigInt, _>(mapping.expires_at)
         .execute(&mut conn)
@@ -1666,9 +1696,20 @@ impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
         device_id: i64,
         msg_id: i64,
     ) -> Result<Option<DeliveryMsgIdMapping>, UpdatesStorageError> {
+        self.get_receipt(app_id, user_id, device_id, msg_id)
+            .map(|receipt| receipt.map(|row| row.mapping))
+    }
+
+    fn get_receipt(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        msg_id: i64,
+    ) -> Result<Option<DeliveryMsgIdReceipt>, UpdatesStorageError> {
         let mut conn = self.connection()?;
         let rows: Vec<DeliveryMsgIdMappingRow> = sql_query(
-            "SELECT app_id, user_id, device_id, msg_id, delivery_seq, created_at, expires_at \
+            "SELECT app_id, user_id, device_id, msg_id, delivery_seq, delivery_seq_start, created_at, expires_at \
             FROM delivery_msg_id_map \
             WHERE app_id = $1 AND user_id = $2 AND device_id = $3 AND msg_id = $4",
         )
@@ -1688,7 +1729,7 @@ impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
         else {
             return Ok(None);
         };
-        if mapping.is_expired_at(unix_ts()) {
+        if mapping.mapping.is_expired_at(unix_ts()) {
             self.delete_mapping(app_id, user_id, device_id, msg_id)?;
             return Ok(None);
         }
@@ -1739,15 +1780,18 @@ fn unix_ts() -> i64 {
         .unwrap_or(0)
 }
 
-fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsgIdMapping {
-    DeliveryMsgIdMapping {
-        app_id: row.app_id,
-        user_id: row.user_id,
-        device_id: row.device_id,
-        msg_id: row.msg_id,
-        delivery_seq: row.delivery_seq,
-        created_at: row.created_at,
-        expires_at: row.expires_at,
+fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsgIdReceipt {
+    DeliveryMsgIdReceipt {
+        delivery_seq_start: row.delivery_seq_start,
+        mapping: DeliveryMsgIdMapping {
+            app_id: row.app_id,
+            user_id: row.user_id,
+            device_id: row.device_id,
+            msg_id: row.msg_id,
+            delivery_seq: row.delivery_seq,
+            created_at: row.created_at,
+            expires_at: row.expires_at,
+        },
     }
 }
 

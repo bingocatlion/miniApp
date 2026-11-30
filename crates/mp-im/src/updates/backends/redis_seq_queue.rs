@@ -299,6 +299,36 @@ impl SeqQueueStore for RedisSeqQueueStore {
         self.delete_before_internal(key, before_seq)
     }
 
+    fn delete_delivery_range(
+        &self,
+        key: UpdatePartitionKey,
+        range: std::ops::RangeInclusive<i64>,
+    ) -> Result<u64, UpdatesStorageError> {
+        let redis_key = self.queue_key(key);
+        let mut conn = self.redis_connection()?;
+        let candidates = conn
+            .queue_score_range(&redis_key, *range.start(), *range.end())
+            .map_err(|error| {
+                UpdatesStorageError::QueryFailed(format!("redis read receipt range: {error}"))
+            })?;
+        let mut members = Vec::new();
+        for candidate in candidates {
+            // A double score can represent several i64 positions. Delete by member
+            // only after checking the exact integer stored in the payload.
+            if decode_queue_item(&candidate)?
+                .delivery_seq
+                .is_some_and(|seq| range.contains(&seq))
+            {
+                members.push(candidate);
+            }
+        }
+        conn.queue_remove(&redis_key, &members)
+            .map(|count| count.max(0) as u64)
+            .map_err(|error| {
+                UpdatesStorageError::QueryFailed(format!("redis delete receipt range: {error}"))
+            })
+    }
+
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         self.delete_all_internal(key)
     }

@@ -2165,3 +2165,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 共享推送桥从同设备队列重建批次。Wire2 回归验证同帧发送两条更新、收到 ACK 才清理，以及重发事件的幂等性。内存跨页和 ScyllaDB 游标读取通过。 [回归记录](../bugfix/BugFix-20261201-im-delivery-batch-ack.md)
 - 独立库 676 项、兼容宿主与四种本地服务 118 项通过。F5 为 48/59。GitHub Rust 和 SDK 工作流仍为 `disabled_manually`，当前环境没有预发 Kubernetes context。
+
+### 2026-12-01 · 跨批次回执按实际帧范围清理
+
+- 先发送并确认设备位置 3–4 时，1–2 仍可补领。再次确认已完成的后批可以推进相接的累计游标。历史映射沿用原保留期限，仍待发送的记录可重放。 [回归记录](../bugfix/BugFix-20261201-im-delivery-ack-ranges.md)
+- 独立库 676 项和宿主及实库 211 项通过。PostgreSQL IM 0135 往返和 ScyllaDB 旧表升级均通过。基线已有一项 Auth 会话 outbox 告警路径断言失败。F5 为 48/59，远端 Rust/SDK 工作流仍为 `disabled_manually`，当前环境没有预发 Kubernetes context。

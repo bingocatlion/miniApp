@@ -158,6 +158,20 @@ impl RedisStateConnection {
             .query(&mut self.0)?)
     }
 
+    /// Reads members whose scores lie within the inclusive bounds.
+    pub fn queue_score_range(
+        &mut self,
+        key: &str,
+        first: i64,
+        last: i64,
+    ) -> Result<Vec<String>, RedisStateError> {
+        Ok(redis::cmd("ZRANGEBYSCORE")
+            .arg(key)
+            .arg(first)
+            .arg(last)
+            .query(&mut self.0)?)
+    }
+
     /// Remove a batch of sequence queue members by their stored representation.
     pub fn queue_remove(&mut self, key: &str, members: &[String]) -> Result<i64, RedisStateError> {
         if members.is_empty() {
