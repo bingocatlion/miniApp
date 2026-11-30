@@ -1774,3 +1774,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - CI 的 `im-runtime-contracts` 在原 25 个目标之外执行 13 个兼容目标。严格脚本校验夹具和用例结果，并显式执行两个慢速 JetStream 用例。
 - 本机连通 PostgreSQL 17.12、Redis、NATS JetStream 和隔离 Linux 的 ScyllaDB 5.4.9。11 条 CQL 迁移按 CI 顺序应用，`compatibility` 退出 0，13 个目标共 66 例，零失败、忽略、过滤或跳过。
 - 任务 2.6 完成。F5 为 48/59，剩余 11 项。GitHub Rust workflow 仍为 `disabled_manually`。 [验收记录与复现命令](../gates/G4-f2.md#f5-任务-26-本地合同)
+
+### 2026-11-30 · Updates 配置与数据迁移拆分
+
+- `mp-im` 提供配置叠加、热更新和跨存储迁移，`mp-server` 通过旧路径重新导出。数据迁移以 Updates 仓储 trait 作为输入。
+- 真实 Redis 确认两个同进程实例都能收到变更，来源实例只通知一次。释放中心后，watcher 关闭，Redis 上的空闲订阅退出。独立 `redis-cache` 库测试共 650 项全绿，包含显式执行的 Redis 夹具。
+- 独立网关与平台 `im,redis-cache,mq-nats,scylla-backend` 构建检查通过。生产依赖树确认独立网关无 `mp-server` 依赖，平台默认构建排除两个 IM crate。
+- F5 为 48/59。任务 1.1 的兼容事件消费和宿主集成继续拆分。 [回归记录](../bugfix/BugFix-20261130-im-redis-config-subscriptions.md)

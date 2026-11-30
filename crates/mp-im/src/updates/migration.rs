@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tracing::{debug, error, info, warn};
 
-use super::backends::UpdatesTraitBundle;
+use super::backends::storage::UpdatesTraitBundle;
 #[cfg(test)]
 use super::types::TaskStatus;
 use super::types::{UpdatePartitionKey, UpdatesStorageError};
@@ -515,7 +515,11 @@ mod tests {
                 crate::updates::backends::memory::MemoryEventDedupStore::default(),
             )
                 as Arc<dyn crate::updates::traits::event_dedup::EventDedupStore>,
-            external_push_failure_store: Some(Arc::new(crate::updates::push::external_push_failure_store::InMemoryExternalPushFailureStore::new(2000)) as Arc<dyn crate::updates::push::external_push_failure_store::ExternalPushFailureStore>),
+            external_push_failure_store: Some(Arc::new(
+                crate::push::external_push_failure_store::InMemoryExternalPushFailureStore::new(
+                    2000,
+                ),
+            )),
         }
     }
 

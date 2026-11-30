@@ -1,3 +1,5 @@
+//! Layered Updates runtime settings and change subscriptions.
+
 use async_trait::async_trait;
 use dashmap::DashMap;
 #[cfg(feature = "redis-cache")]
@@ -539,19 +541,15 @@ impl RedisUpdatesConfigCenter {
         let version_key = format!("{key_prefix}:version");
         let pubsub_channel = format!("{key_prefix}:changes");
         let version = Arc::new(AtomicU64::new(load_redis_version(&client, &version_key)?));
-        let instance_id = format!(
-            "{}-{}",
-            std::process::id(),
-            current_unix_timestamp_seconds()
-        );
+        let instance_id = uuid::Uuid::new_v4().to_string();
         let (watch_sender, _) = broadcast::channel(1024);
         spawn_redis_config_listener(
             client.clone(),
             pubsub_channel.clone(),
             instance_id.clone(),
             version.clone(),
-            watch_sender.clone(),
-        );
+            watch_sender.downgrade(),
+        )?;
         Ok(Self {
             client,
             value_key_prefix,
@@ -722,44 +720,55 @@ fn load_redis_version(
 }
 
 #[cfg(feature = "redis-cache")]
+/// Listens while the center owns a sender. Bounded Redis reads let idle listeners exit too.
 fn spawn_redis_config_listener(
     client: RedisStateClient,
     channel: String,
     local_instance_id: String,
     version: Arc<AtomicU64>,
-    watch_sender: broadcast::Sender<UpdatesConfigChange>,
-) {
-    let _ = std::thread::Builder::new()
+    watch_sender: broadcast::WeakSender<UpdatesConfigChange>,
+) -> Result<(), UpdatesConfigCenterError> {
+    const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+    std::thread::Builder::new()
         .name("updates-config-redis-listener".to_string())
-        .spawn(move || loop {
-            let mut connection = match client.connect() {
-                Ok(conn) => conn,
-                Err(_) => {
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+        .spawn(move || {
+            while watch_sender.strong_count() > 0 {
+                let Ok(mut connection) = client.connect_with_timeout(POLL_INTERVAL) else {
+                    std::thread::sleep(POLL_INTERVAL);
                     continue;
-                }
-            };
-            let Ok(mut pubsub) = connection.subscribe(&channel) else {
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                continue;
-            };
+                };
+                let Ok(mut pubsub) = connection.subscribe(&channel) else {
+                    std::thread::sleep(POLL_INTERVAL);
+                    continue;
+                };
+                tracing::debug!("Updates Redis config listener subscribed");
 
-            while let Ok(payload) = pubsub.next_payload() {
-                let Some(payload) = payload else {
-                    continue;
-                };
-                let envelope: RedisConfigChangeEnvelope = match serde_json::from_slice(&payload) {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                };
-                if envelope.origin_instance_id == local_instance_id {
-                    continue;
+                while watch_sender.strong_count() > 0 {
+                    let Ok(payload) = pubsub.next_payload() else {
+                        break;
+                    };
+                    let Some(payload) = payload else {
+                        continue;
+                    };
+                    let Ok(envelope) =
+                        serde_json::from_slice::<RedisConfigChangeEnvelope>(&payload)
+                    else {
+                        continue;
+                    };
+                    if envelope.origin_instance_id == local_instance_id {
+                        continue;
+                    }
+                    let Some(sender) = watch_sender.upgrade() else {
+                        return;
+                    };
+                    let change = envelope.into_change();
+                    version.fetch_max(change.version, Ordering::SeqCst);
+                    let _ = sender.send(change);
                 }
-                let change = envelope.into_change();
-                version.fetch_max(change.version, Ordering::SeqCst);
-                let _ = watch_sender.send(change);
             }
-        });
+        })
+        .map(|_| ())
+        .map_err(|error| UpdatesConfigCenterError::BackendUnavailable(error.to_string()))
 }
 
 #[cfg(feature = "redis-cache")]
@@ -792,6 +801,94 @@ mod tests {
 
     #[cfg(feature = "redis-cache")]
     use super::{RedisConfigChangeEnvelope, RedisUpdatesConfigCenter};
+
+    /// Uses a separate physical namespace for each real Redis contract.
+    #[cfg(feature = "redis-cache")]
+    fn redis_fixture() -> (mp_infra::redis_state::RedisStateClient, String) {
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("disposable Redis fixture URL");
+        let client = mp_infra::redis_state::RedisStateClient::open(&url).unwrap();
+        (
+            client,
+            format!("updates:config:test:{}", uuid::Uuid::new_v4()),
+        )
+    }
+
+    /// Waits for Redis to report the expected number of listeners on this test's channel.
+    #[cfg(feature = "redis-cache")]
+    async fn await_redis_listeners(
+        client: &mp_infra::redis_state::RedisStateClient,
+        prefix: &str,
+        expected: i64,
+    ) {
+        use std::time::Duration;
+        let mut probe = client.connect().unwrap();
+        let channel = format!("{prefix}:changes");
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while probe.publish(&channel, b"fixture probe").unwrap() != expected {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("expected {expected} Redis config subscriptions"));
+    }
+
+    /// A change from another center in the same process must reach the watcher exactly once.
+    #[cfg(feature = "redis-cache")]
+    #[tokio::test]
+    #[ignore = "requires a disposable MP_TEST_REDIS_URL"]
+    async fn redis_centers_in_one_process_receive_each_others_changes() {
+        use std::time::Duration;
+        let (client, prefix) = redis_fixture();
+        let writer = RedisUpdatesConfigCenter::with_client(client.clone(), &prefix).unwrap();
+        let reader = RedisUpdatesConfigCenter::with_client(client.clone(), &prefix).unwrap();
+        let mut writer_watch = writer.watch();
+        let mut reader_watch = reader.watch();
+        await_redis_listeners(&client, &prefix, 2).await;
+
+        let key = UpdatesConfigKey::AsyncWriteEnabled;
+        let value = UpdatesConfigValue::Bool(true);
+        let change = writer.set(key.clone(), value.clone()).await.unwrap();
+        let mut cleanup = client.connect().unwrap();
+        let stored = reader.get(&key).await.unwrap();
+        cleanup.delete(&format!("{prefix}:version")).unwrap();
+        cleanup.delete(&writer.value_key_for(&key)).unwrap();
+        let local = writer_watch.recv().await.unwrap();
+        let remote = tokio::time::timeout(Duration::from_secs(1), reader_watch.recv())
+            .await
+            .expect("the second center should see changes from the first")
+            .unwrap();
+        assert_eq!(stored, Some(value.clone()));
+        assert_eq!(local.version, change.version);
+        assert_eq!(remote.version, change.version);
+        assert_eq!(remote.key, key);
+        assert_eq!(remote.new_value, value);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), writer_watch.recv())
+                .await
+                .is_err()
+        );
+    }
+
+    /// A retained watch handle cannot keep an idle subscription alive after its center is dropped.
+    #[cfg(feature = "redis-cache")]
+    #[tokio::test]
+    #[ignore = "requires a disposable MP_TEST_REDIS_URL"]
+    async fn dropping_redis_config_center_removes_idle_subscription() {
+        use std::time::Duration;
+        let (client, prefix) = redis_fixture();
+        let center = RedisUpdatesConfigCenter::with_client(client.clone(), &prefix).unwrap();
+        let mut watch = center.watch();
+        await_redis_listeners(&client, &prefix, 1).await;
+        drop(center);
+        let result = tokio::time::timeout(Duration::from_secs(2), watch.recv())
+            .await
+            .expect("the dropped center should close its watchers even while Redis is idle");
+        assert!(matches!(
+            result,
+            Err(tokio::sync::broadcast::error::RecvError::Closed)
+        ));
+        await_redis_listeners(&client, &prefix, 0).await;
+    }
 
     #[tokio::test]
     async fn config_center_get_set_roundtrip() {

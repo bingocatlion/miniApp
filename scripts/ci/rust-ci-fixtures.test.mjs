@@ -63,6 +63,16 @@ test('the Scylla feature job runs the independent IM storage contracts', () => {
   assert.match(section, /if: matrix\.name == 'im-scylla'\s+run: cargo test --locked -p mp-im --features scylla-backend/);
 });
 
+test('Updates configuration and storage migration are owned by the independent IM crate', () => {
+  const shared = readFileSync(new URL('../../crates/mp-im/src/updates/mod.rs', import.meta.url), 'utf8');
+  const host = readFileSync(new URL('../../crates/mp-server/src/updates/mod.rs', import.meta.url), 'utf8');
+  for (const module of ['config_center', 'migration']) {
+    assert.match(shared, new RegExp(`^pub mod ${module};$`, 'm'));
+    assert.doesNotMatch(host, new RegExp(`^pub mod ${module};$`, 'm'));
+    assert.match(host, new RegExp(`^pub use mp_im::updates::\\{[^\\n]*\\b${module}\\b[^\\n]*\\};$`, 'm'));
+  }
+});
+
 test('analytics parity provisions both stores and runs strict integration contracts', () => {
   const section = job('analytics-parity');
   assert.match(section, /docker compose --profile analytics up -d --wait .*clickhouse/);

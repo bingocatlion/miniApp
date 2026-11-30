@@ -138,6 +138,29 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。
 
+`mp-im::updates::config_center` 提供进程内和分层配置，以及 `UpdatesRuntimeConfig` 的热更新。`redis-cache` 另提供 `RedisUpdatesConfigCenter`，跨实例共用持久配置和变更通知。调用方持有 `spawn_hot_reload_task` 返回的句柄，并在停机时取消任务。最后一个配置中心引用释放后，Redis 订阅退出。
+
+```rust
+use mp_im::updates::config_center::{
+    RedisUpdatesConfigCenter, UpdatesConfigCenter, UpdatesConfigKey, UpdatesConfigValue,
+};
+
+let center = RedisUpdatesConfigCenter::new_with_prefix(redis_url, "im-a:updates-config")?;
+let mut changes = center.watch();
+center.set(UpdatesConfigKey::AsyncWriteEnabled, UpdatesConfigValue::Bool(true)).await?;
+let change = changes.recv().await?;
+```
+
+`mp-im::updates::migration::DataMigrator` 接收源与目标的 `UpdatesTraitBundle`。宿主提供要复制的账号、设备或频道分区，工具返回分区处理和错误统计。旧平台导入路径继续导出同一实现。
+
+```rust
+use mp_im::updates::migration::{DataMigrator, MigrationConfig};
+use mp_im::updates::types::UpdatePartitionKey;
+
+let migrator = DataMigrator::new(source_bundle, destination_bundle, MigrationConfig::default());
+let stats = migrator.migrate_partitions(&[UpdatePartitionKey::User { app_id, user_id }]);
+```
+
 `mp-im::updates::event_bus::dead_letter_replay_worker::DeadLetterReplayWorker` 接受宿主提供的 `DeadLetterStore`、Updates 仓储和重放配置。设备 SEQ 的重放需要通过 `new_with_runtime_parts` 传入事件生产者。宿主可用 `run_once(now)` 执行一次扫描，或持有 `spawn` 返回的关闭句柄运行周期任务。调用方可使用 `InMemoryDeadLetterStore`，或启用 `postgres` 后通过 `dead_letter_postgres::new_sql_store(pool)` 打开已迁移的 `ab_im.updates_dead_letters`。兼容入口仍通过原配置选择仓储。
 
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)

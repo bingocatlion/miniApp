@@ -2,6 +2,7 @@
 //! New expiring cache entries use [crate::cache].
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// An error opening, connecting to, or operating on Redis state.
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +29,17 @@ impl RedisStateClient {
     /// Open a synchronous connection for the existing state adapters.
     pub fn connect(&self) -> Result<RedisStateConnection, RedisStateError> {
         Ok(RedisStateConnection(self.0.get_connection()?))
+    }
+
+    /// Open a synchronous connection with bounded connect, read and write operations.
+    pub fn connect_with_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<RedisStateConnection, RedisStateError> {
+        let connection = self.0.get_connection_with_timeout(timeout)?;
+        connection.set_read_timeout(Some(timeout))?;
+        connection.set_write_timeout(Some(timeout))?;
+        Ok(RedisStateConnection(connection))
     }
 }
 
@@ -248,10 +260,13 @@ impl RedisStateConnection {
 pub struct RedisStateSubscription<'a>(redis::PubSub<'a>);
 
 impl RedisStateSubscription<'_> {
-    /// Receive the next change. A payload that cannot be decoded as bytes is skipped.
+    /// Receive the next change. Returns `None` after an idle timeout or for an undecodable payload.
     pub fn next_payload(&mut self) -> Result<Option<Vec<u8>>, RedisStateError> {
-        let message = self.0.get_message()?;
-        Ok(message.get_payload().ok())
+        match self.0.get_message() {
+            Ok(message) => Ok(message.get_payload().ok()),
+            Err(error) if error.is_timeout() => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
