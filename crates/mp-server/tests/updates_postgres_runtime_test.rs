@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
-use diesel::Connection;
+use diesel::{Connection, RunQueryDsl};
 use im_protocol::protocol::{
     peer, uk_message, uk_update, MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate,
     UpdateNewMessageCtor,
@@ -816,6 +816,70 @@ async fn postgres_retry_worker_uses_transaction_role_from_restricted_startup() {
         .expect_err("worker requires an explicit role grant");
     assert!(error.to_string().contains("permission denied to set role"));
     assert!(backend.list_failures(10).unwrap().is_empty());
+}
+
+/// Keeps the migrated dead-letter table reachable from a login without schema DDL.
+#[test]
+fn postgres_dead_letter_store_uses_migrated_table_with_restricted_login() {
+    #[derive(diesel::QueryableByName)]
+    struct CountRow {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+
+    let url = fresh_updates_postgres_url("restricted_dead_letter");
+    let role = format!("im_dlq_{}", uuid::Uuid::new_v4().simple());
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let mut admin = mp_server::db::DbConnection::establish(&url).unwrap();
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN PASSWORD '{password}';
+             GRANT ab_im_app TO {role};
+             GRANT ab_im_worker TO {role} WITH INHERIT FALSE, SET TRUE;
+             ALTER ROLE {role} SET search_path = public;"
+        ))
+        .unwrap();
+    let mut restricted = url::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted.set_password(Some(&password)).unwrap();
+    let mut connection = mp_server::db::DbConnection::establish(restricted.as_str()).unwrap();
+    connection
+        .batch_execute(
+            "DO $$ BEGIN
+              IF has_schema_privilege('ab_im', 'CREATE') OR has_schema_privilege('public', 'CREATE') THEN
+                RAISE EXCEPTION 'fixture login must have no schema CREATE privilege';
+              END IF;
+            END $$;",
+        )
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let store = new_sql_store(pool).expect("startup must reuse the migrated IM table");
+    let id = "restricted-dead-letter";
+    store.save(postgres_dead_letter_record(id, 100)).unwrap();
+    let due = store.list_due(100, 10).unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].id, id);
+    store.mark_resolved(id, 105).unwrap();
+
+    let canonical: i64 = diesel::sql_query(
+        "SELECT COUNT(*) AS count FROM ab_im.updates_dead_letters
+         WHERE id = $1 AND tenant_id IS NOT NULL AND status = 'resolved' AND resolved_at = 105",
+    )
+    .bind::<diesel::sql_types::Text, _>(id)
+    .get_result::<CountRow>(&mut admin)
+    .unwrap()
+    .count;
+    assert_eq!(canonical, 1);
+    assert!(store.list(10).unwrap().is_empty());
+    assert!(store.take(id).unwrap().is_none());
+    admin
+        .batch_execute(&format!("REVOKE ab_im_worker FROM {role}"))
+        .unwrap();
+    let error = store.list_due(110, 10).unwrap_err();
+    assert!(error.to_string().contains("permission denied to set role"));
 }
 
 #[test]

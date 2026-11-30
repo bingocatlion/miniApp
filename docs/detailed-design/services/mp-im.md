@@ -138,10 +138,19 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。
 
-`mp-im::updates::event_bus::dead_letter_replay_worker::DeadLetterReplayWorker` 接受宿主提供的 `DeadLetterStore`、Updates 仓储和重放配置。设备 SEQ 的重放需要通过 `new_with_runtime_parts` 传入事件生产者。宿主可用 `run_once(now)` 执行一次扫描，或持有 `spawn` 返回的关闭句柄运行周期任务。兼容入口继续注入现有 PostgreSQL 死信仓储，独立调用方也可使用 `InMemoryDeadLetterStore`。
+`mp-im::updates::event_bus::dead_letter_replay_worker::DeadLetterReplayWorker` 接受宿主提供的 `DeadLetterStore`、Updates 仓储和重放配置。设备 SEQ 的重放需要通过 `new_with_runtime_parts` 传入事件生产者。宿主可用 `run_once(now)` 执行一次扫描，或持有 `spawn` 返回的关闭句柄运行周期任务。调用方可使用 `InMemoryDeadLetterStore`，或启用 `postgres` 后通过 `dead_letter_postgres::new_sql_store(pool)` 打开已迁移的 `ab_im.updates_dead_letters`。兼容入口仍通过原配置选择仓储。
+
+PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 ```sh
 cargo test --locked -p mp-im --features server --lib updates::event_bus::dead_letter
+```
+
+```rust
+use mp_im::updates::event_bus::dead_letter_postgres::new_sql_store;
+
+let dead_letters = new_sql_store(pg_pool)?;
+let due = dead_letters.list_due(now_unix_seconds, 100)?;
 ```
 
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。

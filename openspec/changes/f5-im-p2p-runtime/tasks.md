@@ -51,6 +51,7 @@
   - 2026-11-30 ScyllaDB 清理任务按 ID 存储，通过轻量事务更新状态，并在 schema 初始化分页回填旧任务。基础套件 612 项、Scylla 功能套件 639 项通过，隔离 Cassandra 5.0.9 验证真实 CQL 并发、回填和重试。实际 ScyllaDB 验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
   - 2026-11-30 ScyllaDB 5.4.9 的 ARM64 官方镜像清单与镜像层在隔离 Linux 上完成校验和导入。数据库就绪查询期间宿主存储耗尽，虚拟磁盘报写入错误，XFS 停止服务。该次未取得 CQL 结果，已停止并清理隔离环境。
   - 2026-11-30 死信记录、内存仓储和重放 worker 迁入 `mp-im`。兼容宿主提供既有 PostgreSQL 适配器，继续调用原公开入口。独立 `server` 套件通过 610 项，独立网关含真实 Redis 通过 712 项，兼容事件总线通过 73 项。Updates PostgreSQL 运行态 12 项和共享 MQ 11 项全部通过，含 7 项真实 JetStream 用例。`im,scylla-backend` 编译通过，两种独立配置的生产依赖图均排除 `mp-server`。 [接口与示例](../../../docs/detailed-design/services/mp-im.md)
+  - 2026-11-30 死信 PostgreSQL 适配器迁入 `mp-im/postgres`。受限 PG17 登录在 `search_path=public` 下打开迁移表、按事件租户写入，并通过事务内 worker 角色扫描和修改状态。普通列表和取出仍执行 RLS，撤销 worker 授权后自动扫描失败。PG17 运行态 13 项和迁移合同 7 项通过。多副本原子领取仍待跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-dead-letter-postgres.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

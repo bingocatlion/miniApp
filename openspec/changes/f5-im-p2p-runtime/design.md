@@ -47,7 +47,7 @@ Updates 清理协调器、保留扫描器、任务执行器和失败恢复组件
 
 共享清理存储契约提供 `claim_pending` 和 `requeue_failed`。各后端在同一次条件更新内检查状态与尝试范围。重复插入相同任务 ID 保留已有状态。ScyllaDB 以任务 ID 定位轻量事务行，从旧版按状态分区的表分页复制任务。完成标记控制清理仓储就绪。回填重跑不会恢复新存储中已归档的任务。
 
-Updates 死信的记录、存储契约、内存仓储和重放 worker 由 `mp-im::updates::event_bus` 提供。宿主注入死信存储、Updates 仓储组合及可选的事件生产者。兼容宿主沿用原来的 PostgreSQL 适配器、环境配置、启动和关闭入口。
+Updates 死信的记录、存储契约、内存与 PostgreSQL 仓储、重放 worker 由 `mp-im::updates::event_bus` 提供。PostgreSQL 适配器显式使用迁移创建的 `ab_im.updates_dead_letters`，启动时只校验所需列。写入以事件的 app ID 解析并绑定租户。自动重放的跨租户扫描和状态更新在各自事务内切换至 `ab_im_worker`。普通列表、取出和清理沿用调用连接的 RLS 范围。宿主注入死信存储、Updates 仓储组合及可选的事件生产者。兼容宿主提供连接池、环境配置、启动和关闭入口。
 
 #### D1.1 独立网关与业务协议包
 

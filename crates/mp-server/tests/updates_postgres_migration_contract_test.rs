@@ -87,6 +87,42 @@ fn updates_postgres_migrations_cover_event_dedup() {
     }
 }
 
+/// Keeps the deployed dead-letter lifecycle columns and due index in the migration.
+#[test]
+fn updates_postgres_migration_installs_dead_letter_lifecycle() {
+    let migration = read("../../db/migrations/im/2026-10-30-000100_0100_ab_im_baseline/up.sql");
+    let (_, table_and_rest) = migration
+        .split_once("CREATE TABLE ab_im.updates_dead_letters (")
+        .expect("the IM migration creates the canonical dead-letter table");
+    let (table, _) = table_and_rest
+        .split_once("\n);")
+        .expect("end of dead-letter table");
+    for column in [
+        "app_id",
+        "tenant_id",
+        "status",
+        "attempt_count",
+        "last_attempt_at",
+        "next_retry_at",
+        "resolved_at",
+        "last_error",
+        "claim_status",
+        "watermark_may_have_advanced",
+        "delivery_seq_may_have_advanced",
+        "replayed_from_event_id",
+    ] {
+        assert!(
+            table
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{column} "))),
+            "the canonical dead-letter table must include {column}"
+        );
+    }
+    assert!(migration.contains(
+        "CREATE INDEX idx_updates_dead_letters_due ON ab_im.updates_dead_letters USING btree (status, next_retry_at, created_at)"
+    ));
+}
+
 #[test]
 fn updates_postgres_migrations_cover_independent_account_and_delivery_seq_counters() {
     let up = read("migrations-im/2026-06-29-000001_add_updates_four_layer_fields/up.sql");
