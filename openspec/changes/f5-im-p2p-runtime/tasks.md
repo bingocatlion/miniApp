@@ -91,6 +91,7 @@
   - 2026-12-01 兼容和独立网关共用 `Wire2WebSocketLink` 入站接线及断连保存。宿主注入认证策略和业务回调，兼容入口保留原账号映射与设备事件。共享库 802 项、兼容宿主 57 项及独立进程 4 项通过，验证延迟认证、角色恢复、首同步作业、跨节点补齐和两种凭据。 [接线说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-12-01 两种网关共用认证及恢复后的缺行补写、主角色活动刷新和首同步回执后的 `DeviceReady` 释放。PG17 实测源节点活动写入失败后，目标节点在首个同步 RPC 前补齐原授权行。共享库 802 项、兼容宿主 60 项及独立进程 4 项通过。 [跨节点回归](../../../docs/bugfix/BugFix-20261201-im-resume-sync-activity.md)
   - 2026-12-01 兼容 Updates 的首推策略、旧版载荷和去重键、v2 私聊持久化路由迁入 `mp-im`。宿主注入在线状态、供应商、失败仓储和指标。共享库 802 项及兼容宿主 100 项通过，含 PostgreSQL 同步、推送观测和 NATS 双节点回归。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+  - 2026-12-01 Updates 的 MQ 分区、批次解码和确认顺序迁入 `mp-im`。兼容宿主在流结束后按原主题和消费组重新订阅。事件总线 73 项和 NATS 双节点 11 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-mq-subscription-end.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

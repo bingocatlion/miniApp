@@ -747,6 +747,8 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 以 `UPDATES_EVENT_BUS_BACKEND=nats` 选择 IM 更新总线，投递按实际连上的适配器执行。广播订阅直接投递各节点的本机连接。`EVENT_BUS_NODE_CONSUMER_GROUP` 配置为共享组时，由收到原事件的节点通过 Redis 只给同组节点补发，独立消费组收到自己的 NATS 事件。NATS 外推在确认设备离线后，按租户、应用、收件人、消息事件和物理推送端点在 Redis 原子领取首次供应商调用。领取记录保留七天，组间广播和该窗口内的消息重投共用同一记录。共享在线视图或领取不可用时跳过本次外推，消息仍可用 PTS 补差。
 
+接入自有 broker 时，生产者可使用 `event_partition(&event)` 保持原分区键。消费者为消息实现 `BrokerDelivery`，把订阅流和接收指标回调传给 `poll_broker_batch(&mut stream, limit, observe)`。返回的 `events` 可交给现有批处理，`stream_ended=true` 时在下一轮以原主题和消费组重新订阅。空闲超过 100 毫秒会结束当前批次并保留订阅。事件重新投递时沿用 broker 的消费组和保留策略。 [兼容宿主接入示例](../../../crates/mp-server/src/updates/event_bus/mq_adapter.rs)
+
 普通 PLAIN V2 私聊使用迁移 0122 保存的会话 UUID，按 `conv_` 加 26 位 Crockford Base32 编码，通过 `session_ref` 下发。外推从已提交的接收方 PTS 读取当前会话未读数。在租户和宿主内从令牌所有者索引查找已登记设备。静默消息、发给自己的消息及已读消息不会触发外推。供应商自定义数据例如 `{"type":"im","session_ref":"conv_01K99YKXYVF3ER0CQ2VP4SH0ZZ","unread":"2"}`。客服和通知会话继续使用 §3 的 `mp_ses_` 规则。
 
 宿主点击普通私聊通知后先恢复已认证的 Wire2 主连接并完成 `updates.getState`。再调用 `messages.getPeerDialogs`，请求只带字段 10 的 `session_ref`。兼容和独立网关共用引用解析和可见快照检查，在同一个租户事务中验证当前应用和账号对私聊的可见性，并返回一个包含历史位置的 `DialogItem`。未知引用与无权访问的引用均返回空列表。格式错误或同时指定 `peers` 返回 400。

@@ -5,11 +5,12 @@ use std::time::Instant;
 use tokio::sync::Mutex;
 
 use crate::monitoring::SystemMetrics;
-use crate::mq::{Message, MessageQueueAdapter, MessageStream, MqBacklogSnapshot};
-use crate::updates::traits::event_bus::UpdatesEventProducer;
-use crate::updates::types::{
-    encode_event_msgpack, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError,
+use crate::mq::{
+    Message, MessageQueueAdapter, MessageStream, MqBacklogSnapshot, MqError, ReceivedMessage,
 };
+use crate::updates::traits::event_bus::UpdatesEventProducer;
+use crate::updates::types::{encode_event_msgpack, UpdatesEvent, UpdatesStorageError};
+use mp_im::updates::event_bus::broker::{event_partition, poll_broker_batch, BrokerDelivery};
 
 /// 基于 MQ 的更新事件生产者。
 #[derive(Clone)]
@@ -108,82 +109,9 @@ impl MqEventProducerAdapter {
         self
     }
 
-    fn encode_event(event: &UpdatesEvent) -> Result<Vec<u8>, UpdatesStorageError> {
-        encode_event_msgpack(event)
-    }
-
-    fn partition_key(event: &UpdatesEvent) -> Option<UpdatePartitionKey> {
-        match event {
-            UpdatesEvent::WritePts(message) => Some(UpdatePartitionKey::User {
-                app_id: message.app_id,
-                user_id: message.user_id,
-            }),
-            UpdatesEvent::WriteQts(message) => Some(UpdatePartitionKey::Device {
-                app_id: message.app_id,
-                user_id: message.user_id,
-                device_id: message.device_id,
-            }),
-            UpdatesEvent::WriteChannel(message) => {
-                message
-                    .channel_id
-                    .map(|channel_id| UpdatePartitionKey::Channel {
-                        app_id: message.app_id,
-                        channel_id,
-                    })
-            }
-            UpdatesEvent::WriteDeviceSeqUpdate {
-                app_id,
-                user_id,
-                device_id,
-                ..
-            } => Some(UpdatePartitionKey::Device {
-                app_id: *app_id,
-                user_id: *user_id,
-                device_id: *device_id,
-            }),
-            UpdatesEvent::QtsConfirmed {
-                app_id, user_id, ..
-            }
-            | UpdatesEvent::DeviceOnline {
-                app_id, user_id, ..
-            }
-            | UpdatesEvent::DeviceOffline {
-                app_id, user_id, ..
-            }
-            | UpdatesEvent::DeviceLogout {
-                app_id, user_id, ..
-            }
-            | UpdatesEvent::AdminDisconnectUserConnections {
-                app_id, user_id, ..
-            }
-            | UpdatesEvent::AuthorizationSessionRevoked {
-                app_id, user_id, ..
-            } => Some(UpdatePartitionKey::User {
-                app_id: *app_id,
-                user_id: *user_id,
-            }),
-            UpdatesEvent::AuthorizationPolicyChanged {
-                app_id, user_id, ..
-            } => Some(UpdatePartitionKey::User {
-                app_id: *app_id,
-                user_id: *user_id,
-            }),
-            // Moderation events have no user recipient. They remain ordered by
-            // their durable outbox lease rather than a synthetic user key.
-            UpdatesEvent::ModerationReportCreated { .. } => None,
-            UpdatesEvent::PushNotification(notification)
-            | UpdatesEvent::TracedPushNotification { notification, .. } => {
-                Some(UpdatePartitionKey::User {
-                    app_id: notification.app_id,
-                    user_id: notification.user_id,
-                })
-            }
-        }
-    }
-
     fn event_message(event: &UpdatesEvent) -> Result<Message, UpdatesStorageError> {
-        let payload = Self::encode_event(event)?;
-        let partition_key = Self::partition_key(event).map(|key| key.to_db_key().into_bytes());
+        let payload = encode_event_msgpack(event)?;
+        let partition_key = event_partition(event).map(|key| key.to_db_key().into_bytes());
         Ok(match partition_key {
             Some(key) => Message::builder().payload(payload).key(key).build(),
             None => Message::new(payload),
@@ -437,65 +365,39 @@ impl MqEventConsumerAdapter {
         }
     }
 
+    /// Poll the current subscription or open a new one after the previous stream ended.
     async fn recv_batch_async(
         &self,
         limit: usize,
     ) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
-        use crate::updates::types::decode_event_msgpack;
-        use futures_util::StreamExt;
-
         let mut stream_guard = self.stream.lock().await;
         if stream_guard.is_none() {
             *stream_guard = Some(
                 self.mq
                     .subscribe_with_group(&self.topic, self.consumer_group.as_deref())
                     .await
-                    .map_err(|e| UpdatesStorageError::Unavailable(e.to_string()))?,
+                    .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?,
             );
         }
         let stream = stream_guard
             .as_mut()
             .expect("stream must be initialized before polling");
-
-        let mut events = Vec::with_capacity(limit);
-        while events.len() < limit {
-            let started_at = Instant::now();
-            match tokio::time::timeout(std::time::Duration::from_millis(100), stream.next()).await {
-                Ok(Some(Ok(received))) => {
-                    let duration_us = elapsed_us(started_at);
-                    let bytes = received.message.size() as u64;
-                    match decode_event_msgpack(&received.message.payload) {
-                        Ok(event) => {
-                            self.record_received_metrics("ok", duration_us, bytes);
-                            events.push(event);
-                            if let Err(e) = received.ack().await {
-                                log::warn!("MQ consumer ack error after decode: {e}");
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            self.record_received_metrics("error", duration_us, bytes);
-                            log::warn!("MQ consumer decode error: {e}, skipping message");
-                            if let Err(ack_error) = received.ack().await {
-                                log::warn!(
-                                    "MQ consumer ack error after decode failure: {ack_error}"
-                                );
-                                break;
-                            }
-                        }
-                    }
-                }
-                Ok(Some(Err(e))) => {
-                    self.record_received_metrics("error", elapsed_us(started_at), 0);
-                    log::warn!("MQ consumer receive error: {e}, stopping batch");
-                    break;
-                }
-                Ok(None) | Err(_) => break, // stream ended or timeout
-            }
+        let batch = poll_broker_batch(stream, limit, |status, duration_us, bytes| {
+            self.record_received_metrics(status, duration_us, bytes);
+        })
+        .await;
+        if batch.stream_ended {
+            log::debug!(
+                "MQ consumer subscription ended: topic={} group={}",
+                self.topic,
+                self.consumer_group_label()
+            );
+            *stream_guard = None;
         }
-        Ok(events)
+        Ok(batch.events)
     }
 
+    /// Use a temporary subscription for the synchronous consumer API.
     async fn recv_batch_once_async(
         mq: Arc<dyn MessageQueueAdapter>,
         topic: String,
@@ -503,76 +405,44 @@ impl MqEventConsumerAdapter {
         metrics: Option<Arc<SystemMetrics>>,
         limit: usize,
     ) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
-        use crate::updates::types::decode_event_msgpack;
-        use futures_util::StreamExt;
-
         let backend = mq.backend_name();
         let mut stream = mq
             .subscribe_with_group(&topic, consumer_group.as_deref())
             .await
-            .map_err(|e| UpdatesStorageError::Unavailable(e.to_string()))?;
+            .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
+        let group = consumer_group.as_deref().unwrap_or("none");
+        let batch = poll_broker_batch(&mut stream, limit, |status, duration_us, bytes| {
+            record_received_metrics(
+                metrics.as_deref(),
+                &topic,
+                group,
+                backend,
+                status,
+                duration_us,
+                bytes,
+            );
+        })
+        .await;
+        Ok(batch.events)
+    }
+}
 
-        let mut events = Vec::with_capacity(limit);
-        while events.len() < limit {
-            let started_at = Instant::now();
-            match tokio::time::timeout(std::time::Duration::from_millis(100), stream.next()).await {
-                Ok(Some(Ok(received))) => {
-                    let duration_us = elapsed_us(started_at);
-                    let bytes = received.message.size() as u64;
-                    match decode_event_msgpack(&received.message.payload) {
-                        Ok(event) => {
-                            record_received_metrics(
-                                metrics.as_deref(),
-                                &topic,
-                                consumer_group.as_deref().unwrap_or("none"),
-                                backend,
-                                "ok",
-                                duration_us,
-                                bytes,
-                            );
-                            events.push(event);
-                            if let Err(e) = received.ack().await {
-                                log::warn!("MQ consumer ack error after decode: {e}");
-                                break;
-                            }
-                        }
-                        Err(e) => {
-                            record_received_metrics(
-                                metrics.as_deref(),
-                                &topic,
-                                consumer_group.as_deref().unwrap_or("none"),
-                                backend,
-                                "error",
-                                duration_us,
-                                bytes,
-                            );
-                            log::warn!("MQ consumer decode error: {e}, skipping message");
-                            if let Err(ack_error) = received.ack().await {
-                                log::warn!(
-                                    "MQ consumer ack error after decode failure: {ack_error}"
-                                );
-                                break;
-                            }
-                        }
-                    }
-                }
-                Ok(Some(Err(e))) => {
-                    record_received_metrics(
-                        metrics.as_deref(),
-                        &topic,
-                        consumer_group.as_deref().unwrap_or("none"),
-                        backend,
-                        "error",
-                        elapsed_us(started_at),
-                        0,
-                    );
-                    log::warn!("MQ consumer receive error: {e}, stopping batch");
-                    break;
-                }
-                Ok(None) | Err(_) => break,
-            }
-        }
-        Ok(events)
+impl BrokerDelivery for ReceivedMessage {
+    type Error = MqError;
+
+    /// Read the payload without consuming the acknowledgement.
+    fn payload(&self) -> &[u8] {
+        &self.message.payload
+    }
+
+    /// Include broker message metadata in the original receive counter.
+    fn size_bytes(&self) -> u64 {
+        self.message.size() as u64
+    }
+
+    /// Delegate acknowledgement to the subscription's broker callback.
+    async fn acknowledge(self) -> Result<(), Self::Error> {
+        self.ack().await
     }
 }
 
@@ -773,8 +643,8 @@ mod tests {
             app_id: 9,
             user_id: 42,
         });
-        assert_eq!(MqEventProducerAdapter::partition_key(&plain), expected);
-        assert_eq!(MqEventProducerAdapter::partition_key(&traced), expected);
+        assert_eq!(event_partition(&plain), expected);
+        assert_eq!(event_partition(&traced), expected);
     }
     use crate::{
         messaging::update_state::UpdateStateManager,
@@ -1393,6 +1263,40 @@ mod tests {
                 user_id: 42,
                 device_id: 3
             }
+        ));
+    }
+
+    /// A closed subscription must be replaced before the next batch can see new events.
+    #[tokio::test]
+    async fn mq_event_consumer_resubscribes_after_a_stream_ends() {
+        let adapter = Arc::new(MockMqAdapter::default());
+        adapter
+            .create_topic("updates.events", 1, 1)
+            .await
+            .expect("create topic should succeed");
+        let producer = MqEventProducerAdapter::new(adapter, "updates.events");
+        let consumer = producer.build_consumer();
+
+        let first_batch = consumer.poll_batch_async(10).await.unwrap();
+        assert!(first_batch.is_empty());
+
+        producer
+            .publish_with_broker_ack(UpdatesEvent::DeviceOnline {
+                app_id: 9,
+                user_id: 42,
+                device_id: 3,
+            })
+            .await
+            .expect("broker should acknowledge the event");
+
+        let next_batch = consumer.poll_batch_async(10).await.unwrap();
+        assert!(matches!(
+            next_batch.as_slice(),
+            [UpdatesEvent::DeviceOnline {
+                app_id: 9,
+                user_id: 42,
+                device_id: 3
+            }]
         ));
     }
 

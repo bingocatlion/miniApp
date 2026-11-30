@@ -2070,3 +2070,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im::push::event_delivery::ExternalPushWork` 从同一份通知确定外推资格、旧版载荷和重试身份。v2 私聊按收件人 PTS 回查 PostgreSQL 未读状态、设备范围和 `session_ref`。`mp-server` 注入在线设备查询、供应商、失败仓储和指标，继续调度派发任务。 [调用示例](../../crates/mp-server/src/updates/event_bus/consumer.rs)
 - 迁移前后消费者的 56 项回归均通过。迁移后另外通过 16 项信封同步、17 项推送观测和 11 项双节点 MQ 回归，显式执行原先默认忽略的 7 项 NATS 用例。实库使用 PostgreSQL 17.12、Redis 8.12 和 NATS JetStream 2.10.26。隔离 Redis 下共享库 802 项通过。
 - `mp-im` 仅启用 `external-push` 可独立编译。PostgreSQL IM 宿主依赖边界合同通过。F5 为 48/59，任务 1.1 继续跟踪兼容宿主装配。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)
+
+### 2026-12-01 · Updates 消费者恢复订阅并共享 MQ 批次规则
+
+- 兼容网关可在 broker 流结束后返回已读批次，并在下一轮以原主题和消费组重新订阅。`mp-im::updates::event_bus::broker` 提供分区、批次解码和确认顺序，宿主提供订阅与接收指标。 [接入示例](../../crates/mp-server/src/updates/event_bus/mq_adapter.rs)
+- 新回归在修复前收不到 broker 已确认的设备上线事件，修复后与另外 16 项 MQ 适配器用例共同通过。共享迁移后复验 73 项事件总线及 11 项双节点 MQ 用例，包含显式执行的 7 项真实 NATS JetStream 用例。 [回归记录](../bugfix/BugFix-20261201-im-mq-subscription-end.md)
+- `mp-im/server` 独立编译通过。隔离 Redis 下 `gateway-bin` 配置的共享库 802 项通过，PostgreSQL IM 宿主的依赖边界合同通过。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)
+- F5 为 48/59。最近的独立镜像任务因 GitHub 账户付款或支出限额未启动 runner，执行步骤为零。Rust 与 SDK workflow 仍手动禁用，当前没有 Kubernetes context。 [Actions 回执](https://github.com/bingocatlion/miniApp/actions/runs/46482473295/job/142073180320)
