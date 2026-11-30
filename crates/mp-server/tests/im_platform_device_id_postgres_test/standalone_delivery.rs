@@ -10,17 +10,17 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
-    api_response, input_dialog_peer, input_peer, message_content, message_envelope,
-    messages_affected_messages, uk_update, uk_updates, updates_difference,
+    api_response, input_dialog_peer, input_peer, input_user, message_content, message_envelope,
+    messages_affected_messages, uk_update, uk_updates, updates_difference, user, users_user_full,
     AccountRegisterDeviceRequest, AccountRegisterDeviceResponse, AccountUnregisterDeviceRequest,
     AccountUnregisterDeviceResponse, ApiMethodId, ApiRequest, ApiResponse, ConversationKind,
-    ConversationRef, InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor,
-    MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
-    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesSendRequest,
-    MessagesSendResponse, P2pCallAcceptRequest, P2pCallAcceptResponse, P2pCallDeviceTarget,
-    P2pCallGetStateRequest, P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallHangupResponse,
-    P2pCallRequestRequest, P2pCallRequestResponse, P2pCallSendSignalRequest,
+    ConversationRef, InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor, InputUser,
+    InputUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsResponse,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
+    MessagesGetPeerDialogsResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
+    MessagesSendRequest, MessagesSendResponse, P2pCallAcceptRequest, P2pCallAcceptResponse,
+    P2pCallDeviceTarget, P2pCallGetStateRequest, P2pCallGetStateResponse, P2pCallHangupRequest,
+    P2pCallHangupResponse, P2pCallRequestRequest, P2pCallRequestResponse, P2pCallSendSignalRequest,
     P2pCallSendSignalResponse, P2pCallSignal, P2pCallSignalTypeValue, P2pDevicePeer,
     P2pEndpointInfo, P2pMailboxAckDeleteRequest, P2pMailboxAckDeleteResponse,
     P2pMailboxGetStateRequest, P2pMailboxGetStateResponse, P2pMailboxItem, P2pMailboxPullRequest,
@@ -29,6 +29,7 @@ use im_protocol::protocol::{
     P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse, P2pPeerUnregisterRequest,
     P2pPeerUnregisterResponse, P2pRouteValue, TextContent, UkUpdate, UpdateP2pCallStateCtor,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    UsersGetFullUserRequest, UsersGetFullUserResponse,
 };
 use im_protocol::wire2::control::{
     error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
@@ -2514,6 +2515,75 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     assert!(unaffected.sync_state.is_some());
+
+    let profile_request = |user_id| {
+        UsersGetFullUserRequest {
+            id: Some(InputUser {
+                kind: Some(input_user::Kind::InputUser(InputUserCtor {
+                    user_id,
+                    ..Default::default()
+                })),
+            }),
+        }
+        .encode_to_vec()
+    };
+    for (request_id, nickname) in [(38, "First Display"), (39, "Updated Display")] {
+        diesel::sql_query(
+            "UPDATE mp_auth.mp_user AS u SET nickname = $1 FROM mp_im.user_map AS m
+             WHERE u.id = m.mp_user_id AND u.tenant_id = m.tenant_id
+               AND m.tenant_id = $2 AND m.im_user_id = $3",
+        )
+        .bind::<diesel::sql_types::Text, _>(nickname)
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(receiver_id)
+        .execute(&mut db)
+        .map(|changed| assert_eq!(changed, 1))
+        .unwrap();
+        let profile: UsersGetFullUserResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            request_id,
+            ApiMethodId::ApiUsersGetfulluser,
+            profile_request(receiver_id),
+        )
+        .await;
+        let Some(users_user_full::Kind::UsersUserFull(full)) = profile.result.unwrap().kind else {
+            panic!("expected an on-demand IM profile");
+        };
+        let Some(user::Kind::User(display)) = &full.users[0].kind else {
+            panic!("expected a mapped user");
+        };
+        assert_eq!(display.id, receiver_id);
+        assert_eq!(
+            display.first_name.as_deref(),
+            nickname.split_whitespace().next()
+        );
+        assert_eq!(display.last_name.as_deref(), Some("Display"));
+        assert!(display.username.is_none());
+    }
+    let private_host = Uuid::now_v7();
+    let private_user = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+         VALUES ('{private_host}','{tenant}','hosts_other_profile','Other profile',ARRAY['web']);
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', {}, '{private_host}', 'production');
+         INSERT INTO mp_auth.mp_user(id,tenant_id,user_ref,source,host_app_id,host_user_id,nickname)
+         VALUES ('{private_user}','{tenant}','other-profile-user','host','{private_host}','other','Private Name');",
+        APP_ID + 2,
+    )).unwrap();
+    let private_id = super::super::allocate_protocol_user(&mut db, tenant, private_user);
+    let private = rpc_response(
+        &mut send_socket,
+        &send_wire,
+        40,
+        ApiMethodId::ApiUsersGetfulluser,
+        profile_request(private_id),
+    )
+    .await;
+    assert!(
+        matches!(private.result, Some(api_response::Result::Error(error)) if error.code == 404)
+    );
 
     // Repeated requests through the independent listener must hit its normal RPC window.
     let mut rate_limited = false;

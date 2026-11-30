@@ -14,6 +14,7 @@ use mp_im::protocol::{
         device_profile_from_init_connection, production_nested_method_policies,
         InitConnectionHandler, InitConnectionProfileWriter, NESTED_QUERY_DEADLINE,
     },
+    user_profile::postgres::PostgresUsersGetFullUserHandler,
     Wire2EnvelopeHost,
 };
 use mp_im::routing::{
@@ -31,6 +32,7 @@ const OWNER: &str = "standalone_im";
 const METHODS: &[MethodDescriptor] = &[
     method(ApiInitconnection, "initConnection", true),
     method(ApiMessagesGetdhconfig, "messages.getDhConfig", false),
+    method(ApiUsersGetfulluser, "users.getFullUser", false),
     method(ApiAccountRegisterdevice, "account.registerDevice", true),
     method(ApiAccountUnregisterdevice, "account.unregisterDevice", true),
     method(ApiMessagesSend, "messages.send", true),
@@ -79,6 +81,7 @@ pub(super) fn install(
     pool: PgPool,
     hosts: &[Wire2EnvelopeHost],
 ) -> io::Result<()> {
+    rpc.register_handler(Box::new(PostgresUsersGetFullUserHandler::new(pool.clone())));
     let registered_hosts = hosts.to_vec();
     rpc.register_handler(Box::new(MessagesGetDhConfigHandler::new(
         move |context: &RpcContext| require_bootstrap_host(context, &registered_hosts),

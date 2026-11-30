@@ -42,13 +42,12 @@ use im_protocol::protocol::{
     contacts_imported_contacts, dialog, encrypted_file, folder_peer, imported_contact,
     input_channel, input_contact, input_dialog_peer, input_file, input_folder_peer, input_media,
     input_peer, input_photo, input_privacy_key, input_privacy_rule, input_reply_to,
-    input_single_media, input_user, message_action, message_peer_reaction, message_reactions,
-    message_replies, message_reply_header, message_views, messages_affected_messages,
-    messages_chat_full, messages_chats, messages_dialogs, messages_discussion_message,
-    messages_message_views, messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer,
-    peer_notify_settings, peer_settings, photo, photos_photo, photos_photos, privacy_rule,
-    received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, updates_state, user,
-    user_full, user_status, users_user_full, AccountChangePhoneRequest,
+    input_single_media, message_action, message_peer_reaction, message_reactions, message_replies,
+    message_reply_header, message_views, messages_affected_messages, messages_chat_full,
+    messages_chats, messages_dialogs, messages_discussion_message, messages_message_views,
+    messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer, peer_notify_settings,
+    photo, photos_photo, photos_photos, privacy_rule, received_notify_message, saved_dialog,
+    uk_message, uk_update, uk_updates, updates_state, user, user_status, AccountChangePhoneRequest,
     AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
     AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
     AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
@@ -78,7 +77,7 @@ use im_protocol::protocol::{
     ContactsUnblockResponse, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, DialogPeerFolderCtor,
     EncryptedFile, EncryptedFileCtor, FolderPeer, FolderPeerCtor, FoldersEditPeerFoldersRequest,
     FoldersEditPeerFoldersResponse, ImportedContact, ImportedContactCtor, InputChannel,
-    InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey, InputPrivacyRule, InputUser,
+    InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey, InputPrivacyRule,
     MessageAction, MessageActionScreenshotTakenCtor, MessageEmptyCtor, MessageReactions,
     MessageReplies, MessageRepliesCtor, MessageReplyHeader, MessageReplyHeaderCtor,
     MessageServiceCtor, MessageViews, MessageViewsCtor, MessageZymixCtor, MessagesAffectedMessages,
@@ -122,14 +121,13 @@ use im_protocol::protocol::{
     MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
     MessagesUpdatePinnedMessageResponse, MessagesUploadEncryptedFileRequest,
     MessagesUploadEncryptedFileResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
-    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerSettings, PeerSettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
+    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
+    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
+    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
+    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
@@ -140,13 +138,13 @@ use im_protocol::protocol::{
     UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor, UpdateFolderPeersCtor,
     UpdatePinnedDialogsCtor, UpdatePtsChangedCtor, UpdateReadChannelInboxCtor,
     UpdateReadHistoryInboxCtor, UpdateReadMessagesContentsCtor, UpdateUserTypingCtor, UpdatesCtor,
-    UpdatesState, UpdatesStateCtor, User, UserCtor, UserEmptyCtor, UserFull, UserFullCtor,
-    UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserRequest,
-    UsersGetFullUserResponse, UsersUserFull, UsersUserFullCtor,
+    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
+    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
+use mp_im::protocol::user_profile::{display_user, extract_input_user_id, full_user_result};
 
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::dialog_state::{
@@ -2569,21 +2567,6 @@ fn validate_account_username(username: &str) -> ProtocolResult<String> {
     Ok(normalized.to_string())
 }
 
-fn split_real_name(real_name: Option<&str>) -> (Option<String>, Option<String>) {
-    let Some(name) = real_name.map(str::trim).filter(|value| !value.is_empty()) else {
-        return (None, None);
-    };
-    let mut segments = name.split_whitespace();
-    let first = segments.next().map(str::to_string);
-    let last_joined = segments.collect::<Vec<_>>().join(" ");
-    let last = if last_joined.is_empty() {
-        None
-    } else {
-        Some(last_joined)
-    };
-    (first, last)
-}
-
 /// Rejects the retired Feed media variant before allocating a message or update.
 fn reject_feed_media(media: &im_protocol::protocol::InputMedia) -> ProtocolResult<()> {
     if matches!(media.kind, Some(input_media::Kind::InputMediaFeed(_))) {
@@ -3379,7 +3362,6 @@ fn build_user_result(
     real_name: Option<&str>,
     online: bool,
 ) -> User {
-    let (first_name, last_name) = split_real_name(real_name);
     let now = chrono::Utc::now().timestamp() as i32;
     let status = if online {
         UserStatus {
@@ -3395,16 +3377,7 @@ fn build_user_result(
         }
     };
 
-    User {
-        kind: Some(user::Kind::User(UserCtor {
-            id: protocol_user_id,
-            first_name,
-            last_name,
-            username: username.map(str::to_string),
-            status: Some(status),
-            ..Default::default()
-        })),
-    }
+    display_user(protocol_user_id, username, real_name, Some(status))
 }
 
 // Established signature; bundling these parameters into a struct would change its API.
@@ -3488,40 +3461,10 @@ fn build_users_user_full_result(
     real_name: Option<&str>,
     online: bool,
 ) -> UsersUserFull {
-    let full_user = UserFull {
-        kind: Some(user_full::Kind::UserFull(UserFullCtor {
-            id: protocol_user_id,
-            about: None,
-            settings: Some(PeerSettings {
-                kind: Some(peer_settings::Kind::PeerSettings(
-                    PeerSettingsCtor::default(),
-                )),
-            }),
-            notify_settings: Some(PeerNotifySettings {
-                kind: Some(peer_notify_settings::Kind::PeerNotifySettings(
-                    PeerNotifySettingsCtor::default(),
-                )),
-            }),
-            common_chats_count: 0,
-            gender: None,
-            age: None,
-            region: None,
-            ..Default::default()
-        })),
-    };
-
-    UsersUserFull {
-        kind: Some(users_user_full::Kind::UsersUserFull(UsersUserFullCtor {
-            full_user: Some(full_user),
-            chats: vec![],
-            users: vec![build_user_result(
-                protocol_user_id,
-                username,
-                real_name,
-                online,
-            )],
-        })),
-    }
+    full_user_result(
+        protocol_user_id,
+        build_user_result(protocol_user_id, username, real_name, online),
+    )
 }
 
 fn resolve_business_user_id(
@@ -3602,16 +3545,6 @@ fn extract_channel_id(input: &InputChannel) -> Option<i64> {
 fn extract_input_contact_client_id(input: &InputContact) -> Option<i64> {
     let input_contact::Kind::InputPhoneContact(contact) = input.kind.as_ref()?;
     Some(contact.client_id)
-}
-
-fn extract_input_user_id(input: &InputUser) -> Option<i64> {
-    match input.kind.as_ref()? {
-        input_user::Kind::InputUser(user) => Some(user.user_id),
-        input_user::Kind::InputUserFromMessage(user) => Some(user.user_id),
-        input_user::Kind::InputExtendedUser(user) => user.user_id.parse::<i64>().ok(),
-        input_user::Kind::InputUserSelf(_) => None,
-        _ => None,
-    }
 }
 
 fn extract_input_photo_id(input: &InputPhoto) -> Option<i64> {

@@ -331,7 +331,7 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 迁移 0125 将全局平台用户计数器保存在 `ab_im.protocol_id_allocators`，分配时跳过已用的旧版账号、机器人和平台 ID。认证服务在租户事务内调用 `ProtocolIdAllocator::allocate_platform_user_id_in_tx`。指定有效租户与有效平台主体后，返回同一映射的 IM 用户 ID。主体不存在、停用或属于其他租户时无分配结果。
 
-例如，宿主 701 的平台用户将昵称从“旧昵称”改为“新昵称”后，认证连接用原 IM 用户 ID 调用 `users.getFullUser`，即可读取新昵称。查询根据连接的租户和宿主进行核验，宿主型账号必须属于该宿主，原生账号必须有该宿主内的活跃设备。IM 角色只执行限界查询，返回字段为展示昵称。核心账号表位置沿用 ADR-0007。
+例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口共用 `protocol::user_profile::postgres::find_platform_im_profile`，以外层连接的租户和宿主范围执行限界查询。宿主型账号必须属于该宿主。原生账号必须有该宿主内的活跃设备。独立网关对范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs)
 
 ### 3.1 设备会话换取 IM 凭据
 

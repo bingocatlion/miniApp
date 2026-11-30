@@ -454,3 +454,4 @@
 | 2026-11-30 | BF-20261130-62 | 复用迁移构建缓存时读取已移除的源码路径 | IM 源码迁移 / Cargo 构建 | 构建脚本将编译时的工作区路径嵌入可执行文件 | 执行时读取当前 `CARGO_MANIFEST_DIR` 以定位迁移文件 | [详情](docs/bugfix/BugFix-20261130-migrations-build-relocation.md) |
 | 2026-11-30 | BF-20261130-63 | 两种 IM 网关联合构建时 Redis 参数不匹配 | IM 宿主 / Cargo features | Cargo 合并共享库 feature，调用者仍按自身 feature 传参 | 兼容宿主通过固定的本地限流和 PostgreSQL 扫描入口接入 | [详情](docs/bugfix/BugFix-20261130-im-host-feature-unification.md) |
 | 2026-12-01 | BF-20261201-01 | 独立 IM 网关拒绝 `initConnection` | Wire2 / 设备资料 | 独立进程缺少 RPC 注册及设备资料仓储 | 注册共享引导处理器和 DH 查询，复用受限 PostgreSQL 仓储 | [详情](docs/bugfix/BugFix-20261201-standalone-im-init-connection.md) |
+| 2026-12-01 | BF-20261201-02 | 独立 IM 网关无法回源平台资料 | Wire2 / `users.getFullUser` | 独立进程缺少资料 RPC 注册 | 共用受限昵称查询和协议编码，验证实时更新及宿主隔离 | [详情](docs/bugfix/BugFix-20261201-standalone-im-user-profile.md) |

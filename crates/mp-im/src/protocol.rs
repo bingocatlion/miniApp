@@ -30,6 +30,7 @@ pub mod platform_auth;
 mod postgres_resume;
 pub mod rpc;
 pub mod storage;
+pub mod user_profile;
 #[cfg(feature = "postgres")]
 pub use postgres_resume::PostgresResumeStore;
 #[cfg(feature = "websocket")]

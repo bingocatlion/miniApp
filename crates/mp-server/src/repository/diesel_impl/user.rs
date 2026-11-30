@@ -73,38 +73,21 @@ impl UserRepository for DieselUserRepository {
         app_id: i64,
         user_id: i64,
     ) -> Result<Option<crate::repository::PlatformImUserProfile>, RepositoryError> {
-        use super::TenantTx;
-        use crate::repository::PlatformImUserProfile;
-        use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
-
-        #[derive(diesel::QueryableByName)]
-        struct ProfileRow {
-            #[diesel(sql_type = Nullable<Text>)]
-            nickname: Option<String>,
-        }
+        use mp_im::protocol::user_profile::postgres::{find_platform_im_profile, ProfileReadError};
 
         let pool = self.pool.clone();
         self.observe_slow_query(
             "user_repository.diesel.find_platform_im_profile",
             async move {
-                tokio::task::spawn_blocking(move || {
-                    let mut conn = pool.get()?;
-                    TenantTx::run(&mut conn, tenant_id, |conn| {
-                        let row = diesel::sql_query(
-                            "SELECT nickname FROM mp_im.read_protocol_user_profile($1, $2, $3)",
-                        )
-                        .bind::<SqlUuid, _>(tenant_id)
-                        .bind::<BigInt, _>(app_id)
-                        .bind::<BigInt, _>(user_id)
-                        .get_result::<ProfileRow>(conn)
-                        .optional()?;
-                        Ok(row.map(|row| PlatformImUserProfile {
-                            nickname: row.nickname,
-                        }))
+                find_platform_im_profile(pool, tenant_id, app_id, user_id)
+                    .await
+                    .map_err(|error| match error {
+                        ProfileReadError::Connection(error) => error.into(),
+                        ProfileReadError::Database(error) => error.into(),
+                        ProfileReadError::Task(error) => {
+                            RepositoryError::Internal(error.to_string())
+                        }
                     })
-                })
-                .await
-                .map_err(|e| RepositoryError::Internal(e.to_string()))?
             },
         )
         .await

@@ -3,6 +3,7 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::protocol::user_profile::decode_full_user_target;
 
 pub struct UsersGetFullUserHandler {
     pub(super) user_repo: Arc<dyn UserRepository>,
@@ -25,15 +26,7 @@ impl UsersGetFullUserHandler {
 impl RpcHandler for UsersGetFullUserHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
-        let req = UsersGetFullUserRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let target_protocol_user_id = req
-            .id
-            .as_ref()
-            .and_then(extract_input_user_id)
-            .filter(|uid| *uid > 0)
-            .unwrap_or(caller_id);
+        let target_protocol_user_id = decode_full_user_target(params, caller_id)?;
 
         if let Some((tenant_id, app_id)) = context
             .tenant_id()

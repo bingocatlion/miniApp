@@ -32,10 +32,7 @@ pub struct UserEntity {
 
 /// Display fields read from an active platform user within a verified IM application.
 #[cfg(feature = "im")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlatformImUserProfile {
-    pub nickname: Option<String>,
-}
+pub use mp_im::protocol::user_profile::PlatformImUserProfile;
 
 /// 新建用户实体
 #[derive(Debug, Clone)]
