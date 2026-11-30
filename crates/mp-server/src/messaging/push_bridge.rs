@@ -141,11 +141,14 @@ mod tests {
         }
     }
 
+    type SendObserver = dyn Fn(&[u8]) + Send + Sync;
+
     #[derive(Clone)]
     struct RecordingConnection {
         connection_id: String,
         sent_count: Arc<AtomicUsize>,
         sent_frames: Arc<Mutex<Vec<Vec<u8>>>>,
+        on_send: Option<Arc<SendObserver>>,
     }
 
     impl RecordingConnection {
@@ -158,6 +161,7 @@ mod tests {
                 connection_id: connection_id.into(),
                 sent_count,
                 sent_frames: Arc::new(Mutex::new(Vec::new())),
+                on_send: None,
             }
         }
 
@@ -174,6 +178,9 @@ mod tests {
         async fn send(&mut self, data: &[u8]) -> im_protocol::ProtocolResult<()> {
             self.sent_count.fetch_add(1, Ordering::Relaxed);
             self.sent_frames.lock().unwrap().push(data.to_vec());
+            if let Some(on_send) = &self.on_send {
+                on_send(data);
+            }
             Ok(())
         }
 
@@ -227,6 +234,20 @@ mod tests {
         device_id: i64,
         sent_count: Arc<AtomicUsize>,
     ) -> Arc<Mutex<Vec<Vec<u8>>>> {
+        let connection = RecordingConnection::new(device_id, sent_count);
+        let sent_frames = connection.sent_frames();
+        install_online_device(server, storage, user_id, device_id, connection).await;
+        sent_frames
+    }
+
+    /// Registers a test socket with the same app and device scope as the push bridge.
+    async fn install_online_device(
+        server: &Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>,
+        storage: &Arc<SharedServerStorage>,
+        user_id: i64,
+        device_id: i64,
+        connection: RecordingConnection,
+    ) {
         storage
             .store_device_record(DeviceRecord {
                 device_id,
@@ -239,10 +260,8 @@ mod tests {
             .await
             .expect("store device record");
 
-        let connection = RecordingConnection::new(device_id, sent_count);
-        let sent_frames = connection.sent_frames();
+        let connection_id = connection.connection_id();
         let context = DeviceContext::new(device_id, connection);
-        let connection_id = format!("test-push-device-{device_id}");
         let guard = server.read().await;
         guard.online_registry().register_device(context);
         guard
@@ -261,7 +280,6 @@ mod tests {
             .online_registry()
             .mark_connection_role(&connection_id, im_protocol::server::ConnectionRole::Normal)
             .expect("mark test device connection as normal");
-        sent_frames
     }
 
     async fn register_online_connection(
@@ -1024,6 +1042,112 @@ mod tests {
             .replay_device_seq_updates(9, 42, 1001, 0)
             .unwrap()
             .is_empty());
+    }
+
+    /// A receipt must already be visible when the first socket write wakes an ACK reader.
+    #[test]
+    fn l1_batch_ack_succeeds_inside_the_first_socket_send() {
+        use crate::updates::traits::event_bus::UpdatesEventConsumer;
+        use crate::updates::types::UpdatesEvent;
+
+        let (server, storage) = test_message_server();
+        let manager = Arc::new(UpdatesManager::with_new_backend_forced(Arc::new(
+            UpdateStateManager::new(),
+        )));
+        let handler = MessagesMsgsAckHandler::new(Arc::clone(&manager));
+        let ack_result = Arc::new(Mutex::new(None));
+        let mut connection = RecordingConnection::new(1001, Arc::new(AtomicUsize::new(0)));
+        let observed = Arc::clone(&ack_result);
+        connection.on_send = Some(Arc::new(move |bytes| {
+            let packet = WireProtocol::decode(bytes).unwrap();
+            let msg_id = packet.messages[0].message_id;
+            let request = MessagesMsgsAckRequest {
+                msg_ids: vec![msg_id],
+            };
+            let context = msgs_ack_context_for_user_app_device(42, 9, 1001);
+            let response = handler
+                .handle(&context, &request.encode_to_vec())
+                .map(|bytes| {
+                    MessagesMsgsAckResponse::decode(bytes.as_slice())
+                        .unwrap()
+                        .acked_msg_ids
+                });
+            *observed.lock().unwrap() = Some((msg_id, response));
+        }));
+        block_on_test(install_online_device(
+            &server, &storage, 42, 1001, connection,
+        ));
+        let bridge =
+            ConnectionManagerPushBridge::new_with_updates_manager(server, Arc::clone(&manager));
+        let update = notification(42, vec![1001]).update_message.unwrap().update;
+        let written = manager
+            .write_device_seq_update(9, 42, 1001, 100, vec![update.clone(), update])
+            .unwrap();
+        let events = manager.basu_event_bus().unwrap().poll_batch(10).unwrap();
+        let [UpdatesEvent::PushNotification(push)] = events.as_slice() else {
+            panic!("expected the enqueued device batch");
+        };
+
+        bridge.deliver_push(push).unwrap();
+
+        let (msg_id, response) = ack_result.lock().unwrap().take().expect("socket was sent");
+        assert_eq!(
+            response.expect("an immediate ACK must find the receipt"),
+            vec![msg_id]
+        );
+        assert_eq!(
+            manager
+                .confirm_delivery(9, 42, 1001, 0)
+                .unwrap()
+                .last_pushed_seq,
+            written.seq
+        );
+        assert!(manager
+            .replay_device_seq_updates(9, 42, 1001, 0)
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Registration failure keeps the frame off the socket and its update available for replay.
+    #[test]
+    fn l1_receipt_storage_failure_prevents_socket_write() {
+        let (server, storage) = test_message_server();
+        let sent_count = Arc::new(AtomicUsize::new(0));
+        block_on_test(register_online_device(
+            &server,
+            &storage,
+            42,
+            1001,
+            Arc::clone(&sent_count),
+        ));
+        let manager = UpdatesManager::with_new_backend_forced(Arc::new(UpdateStateManager::new()));
+        let mut push = notification(42, vec![1001]);
+        let update = push.update_message.take().unwrap().update;
+        let written = manager
+            .write_device_seq_update(9, 42, 1001, 100, vec![update])
+            .unwrap();
+        push.push_type = PushType::DeviceSeqUpdate;
+        push.seq = Some(written.seq);
+        push.update_message = written.enqueued_messages.into_iter().next();
+        let bridge =
+            ProtocolPushBridge::new(server, normalize_app_id, PushPresenceCoverage::Local, None)
+                .with_delivery_range_registrar(Arc::new(|_, _, _, _, _| {
+                    Err(crate::updates::types::UpdatesStorageError::Unavailable(
+                        "injected receipt store failure".into(),
+                    ))
+                }));
+
+        let error = bridge.deliver_push(&push).unwrap_err();
+
+        assert!(error.starts_with("DELIVERY_MSG_ID_REGISTER_FAILED:"));
+        assert_eq!(sent_count.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            manager
+                .replay_device_seq_updates(9, 42, 1001, 0)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

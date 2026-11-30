@@ -1138,7 +1138,7 @@ impl<S: ServerStorage> MessageServer<S> {
         device_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<i64> {
-        self.send_update_to_device_in_scope(user_id, device_id, None, updates)
+        self.send_update_to_device_in_scope(user_id, device_id, None, updates, |_| Ok(()))
             .await
     }
 
@@ -1150,8 +1150,32 @@ impl<S: ServerStorage> MessageServer<S> {
         device_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<i64> {
-        self.send_update_to_device_in_scope(user_id, device_id, Some(app_id), updates)
-            .await
+        self.send_update_to_device_for_app_with_receipt(user_id, app_id, device_id, updates, |_| {
+            Ok(())
+        })
+        .await
+    }
+
+    /// Registers a receipt for the encoded PUSH before any eligible connection receives it.
+    ///
+    /// The registrar runs once after scope validation and encoding. If it fails,
+    /// the method returns the same error without sending the frame.
+    pub async fn send_update_to_device_for_app_with_receipt(
+        &self,
+        user_id: i64,
+        app_id: i64,
+        device_id: i64,
+        updates: crate::protocol::UkUpdates,
+        register_receipt: impl FnOnce(i64) -> crate::error::ProtocolResult<()>,
+    ) -> crate::error::ProtocolResult<i64> {
+        self.send_update_to_device_in_scope(
+            user_id,
+            device_id,
+            Some(app_id),
+            updates,
+            register_receipt,
+        )
+        .await
     }
 
     /// Selects eligible connections before allocating the shared per-device delivery ID.
@@ -1161,6 +1185,7 @@ impl<S: ServerStorage> MessageServer<S> {
         device_id: i64,
         app_id: Option<i64>,
         updates: crate::protocol::UkUpdates,
+        register_receipt: impl FnOnce(i64) -> crate::error::ProtocolResult<()>,
     ) -> crate::error::ProtocolResult<i64> {
         let inbox_qts = inbox_push_position(&updates)?;
         if inbox_qts.is_some() && app_id.is_none_or(|app| app <= 0) {
@@ -1194,6 +1219,7 @@ impl<S: ServerStorage> MessageServer<S> {
         }
         let msg_id = self.message_id_generator.next_id(device_id).await;
         let push = uk::push_bytes_with_msg_id(&updates, msg_id)?;
+        register_receipt(msg_id)?;
         for context in normal_connections {
             let mut connection = context.connection.lock().await;
             connection.send(&push).await?;
@@ -1318,7 +1344,9 @@ impl<S: ServerStorage> MessageServer<S> {
                 let updates = updates.clone();
                 async move {
                     match self
-                        .send_update_to_device_in_scope(user_id, device_id, app_id, updates)
+                        .send_update_to_device_in_scope(user_id, device_id, app_id, updates, |_| {
+                            Ok(())
+                        })
                         .await
                     {
                         Ok(_) => 1usize,

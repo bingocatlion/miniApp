@@ -3,6 +3,7 @@
 use std::{collections::HashSet, future::Future, ops::RangeInclusive, sync::Arc};
 
 use async_trait::async_trait;
+use im_protocol::error::ProtocolError;
 use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor, UpdatesCtor};
 use im_protocol::server::{MessageServer, ServerStorage};
 use tokio::sync::RwLock;
@@ -13,6 +14,8 @@ use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{
     PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesStorageError,
 };
+
+const DELIVERY_RECEIPT_WRITE_FAILED: &str = "DELIVERY_MSG_ID_REGISTER_FAILED";
 
 /// Whether the local protocol server can answer presence for the whole account.
 #[derive(Clone, Copy)]
@@ -276,43 +279,53 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
 
             let mut delivered = 0usize;
             for device_id in notification.device_ids.iter().copied().filter(|id| *id > 0) {
-                if let Ok(msg_id) = server
-                    .send_update_to_device_for_app_with_msg_id(
+                let register = |msg_id| {
+                    let Some(range) = &delivery_range else {
+                        return Ok(());
+                    };
+                    let registered = if let Some(register) = &register_range {
+                        register(
+                            app_id,
+                            notification.user_id,
+                            device_id,
+                            msg_id,
+                            range.clone(),
+                        )
+                    } else if let Some(register) = &register_receipt {
+                        register(
+                            app_id,
+                            notification.user_id,
+                            device_id,
+                            msg_id,
+                            *range.end(),
+                        )
+                    } else {
+                        Ok(())
+                    };
+                    registered.map_err(|_| {
+                        ProtocolError::StateManagerError(DELIVERY_RECEIPT_WRITE_FAILED.into())
+                    })
+                };
+                match server
+                    .send_update_to_device_for_app_with_receipt(
                         notification.user_id,
                         app_id,
                         device_id,
                         updates.clone(),
+                        register,
                     )
                     .await
                 {
-                    if let Some(range) = &delivery_range {
-                        let registered = if let Some(register) = &register_range {
-                            register(
-                                app_id,
-                                notification.user_id,
-                                device_id,
-                                msg_id,
-                                range.clone(),
-                            )
-                        } else if let Some(register) = &register_receipt {
-                            register(
-                                app_id,
-                                notification.user_id,
-                                device_id,
-                                msg_id,
-                                *range.end(),
-                            )
-                        } else {
-                            Ok(())
-                        };
-                        registered.map_err(|_error| {
-                            format!(
-                                "DELIVERY_MSG_ID_REGISTER_FAILED: app_scope={} error_type=storage_error",
-                                if notification.app_id > 0 { "tenant" } else { "default" }
-                            )
-                        })?;
+                    Ok(_) => delivered += 1,
+                    Err(ProtocolError::StateManagerError(message))
+                        if message == DELIVERY_RECEIPT_WRITE_FAILED =>
+                    {
+                        return Err(format!(
+                            "{DELIVERY_RECEIPT_WRITE_FAILED}: app_scope={} error_type=storage_error",
+                            if notification.app_id > 0 { "tenant" } else { "default" }
+                        ));
                     }
-                    delivered += 1;
+                    Err(_) => {}
                 }
             }
             log::info!(

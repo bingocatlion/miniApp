@@ -2170,3 +2170,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 先发送并确认设备位置 3–4 时，1–2 仍可补领。再次确认已完成的后批可以推进相接的累计游标。历史映射沿用原保留期限，仍待发送的记录可重放。 [回归记录](../bugfix/BugFix-20261201-im-delivery-ack-ranges.md)
 - 独立库 676 项和宿主及实库 211 项通过。PostgreSQL IM 0135 往返和 ScyllaDB 旧表升级均通过。基线已有一项 Auth 会话 outbox 告警路径断言失败。F5 为 48/59，远端 Rust/SDK 工作流仍为 `disabled_manually`，当前环境没有预发 Kubernetes context。
+
+### 2026-12-01 · 在首个套接字写入前登记回执
+
+- Wire2 选定连接并编码帧后先登记 transport ID，再发送。真实 ACK 处理器在第一次写入时即可确认整个范围。回执仓储故障时写入 0 帧，设备队列保留供重放。 [回归记录](../bugfix/BugFix-20261201-im-delivery-ack-registration.md)
+- 协议库 444 项、独立 IM 库 676 项和兼容宿主 90 项通过，含 NATS JetStream 进程与 WebSocket 路径。F5 为 48/59，远端工作流、预发和真机门禁继续跟踪。
