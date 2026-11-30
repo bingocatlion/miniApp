@@ -73,16 +73,16 @@ pub(super) fn admin_feature_menu_seeds() -> Vec<AdminFeatureMenuSeed> {
 mod tests {
     use super::*;
 
-    /// SHA-256 of the original builder output after removing the 29 retired IM entries.
+    /// SHA-256 of the original builder output after removing the 40 retired IM entries.
     const ACTIVE_SEEDS_SHA256: &str =
-        "426e3603711b4af85175a849781a85d4a09646b964cad906e0112fa050eb6c76";
+        "040d60176e99983ba9f0de6280117fb3bebe9351f760c95e05b23019babc8330";
 
     /// Preserves the exact payload and order of the retained console menus.
     #[test]
     fn admin_feature_menu_seeds_keep_retained_routes_and_exclude_retired_routes() {
         use sha2::{Digest, Sha256};
         let seeds = admin_feature_menu_seeds();
-        assert_eq!(seeds.len(), 93);
+        assert_eq!(seeds.len(), 82);
         for seed in &seeds {
             for path in [
                 Some(seed.path.as_str()),

@@ -344,6 +344,242 @@
       "method_id": -308334395
     },
     {
+      "name": "API_CHANNELS_CHECKSEARCHPOSTSFLOOD",
+      "method_id": 576090389
+    },
+    {
+      "name": "API_CHANNELS_CHECKUSERNAME",
+      "method_id": 283557164
+    },
+    {
+      "name": "API_CHANNELS_CONVERTTOGIGAGROUP",
+      "method_id": 187239529
+    },
+    {
+      "name": "API_CHANNELS_CREATECHANNEL",
+      "method_id": -1862244601
+    },
+    {
+      "name": "API_CHANNELS_DEACTIVATEALLUSERNAMES",
+      "method_id": 170155475
+    },
+    {
+      "name": "API_CHANNELS_DELETECHANNEL",
+      "method_id": -1072619549
+    },
+    {
+      "name": "API_CHANNELS_DELETEHISTORY",
+      "method_id": -1683319225
+    },
+    {
+      "name": "API_CHANNELS_DELETEMESSAGES",
+      "method_id": -2067661490
+    },
+    {
+      "name": "API_CHANNELS_DELETEPARTICIPANTHISTORY",
+      "method_id": 913655003
+    },
+    {
+      "name": "API_CHANNELS_EDITADMIN",
+      "method_id": -751007486
+    },
+    {
+      "name": "API_CHANNELS_EDITBANNED",
+      "method_id": -1763259007
+    },
+    {
+      "name": "API_CHANNELS_EDITCREATOR",
+      "method_id": -1892102881
+    },
+    {
+      "name": "API_CHANNELS_EDITLOCATION",
+      "method_id": 1491484525
+    },
+    {
+      "name": "API_CHANNELS_EDITPHOTO",
+      "method_id": -248621111
+    },
+    {
+      "name": "API_CHANNELS_EDITTITLE",
+      "method_id": 1450044624
+    },
+    {
+      "name": "API_CHANNELS_EXPORTMESSAGELINK",
+      "method_id": -432034325
+    },
+    {
+      "name": "API_CHANNELS_GETADMINEDPUBLICCHANNELS",
+      "method_id": -122669393
+    },
+    {
+      "name": "API_CHANNELS_GETADMINLOG",
+      "method_id": 870184064
+    },
+    {
+      "name": "API_CHANNELS_GETCHANNELRECOMMENDATIONS",
+      "method_id": 631707458
+    },
+    {
+      "name": "API_CHANNELS_GETCHANNELS",
+      "method_id": 176122811
+    },
+    {
+      "name": "API_CHANNELS_GETFULLCHANNEL",
+      "method_id": 141781513
+    },
+    {
+      "name": "API_CHANNELS_GETGROUPSFORDISCUSSION",
+      "method_id": -170208392
+    },
+    {
+      "name": "API_CHANNELS_GETINACTIVECHANNELS",
+      "method_id": 300429806
+    },
+    {
+      "name": "API_CHANNELS_GETLEFTCHANNELS",
+      "method_id": -2092831552
+    },
+    {
+      "name": "API_CHANNELS_GETMESSAGEAUTHOR",
+      "method_id": -320691994
+    },
+    {
+      "name": "API_CHANNELS_GETMESSAGES",
+      "method_id": -1383294429
+    },
+    {
+      "name": "API_CHANNELS_GETPARTICIPANT",
+      "method_id": -1599378234
+    },
+    {
+      "name": "API_CHANNELS_GETPARTICIPANTS",
+      "method_id": 2010044880
+    },
+    {
+      "name": "API_CHANNELS_GETSENDAS",
+      "method_id": -410672065
+    },
+    {
+      "name": "API_CHANNELS_INVITETOCHANNEL",
+      "method_id": -907854508
+    },
+    {
+      "name": "API_CHANNELS_JOINCHANNEL",
+      "method_id": 615851205
+    },
+    {
+      "name": "API_CHANNELS_LEAVECHANNEL",
+      "method_id": -130635115
+    },
+    {
+      "name": "API_CHANNELS_READHISTORY",
+      "method_id": -871347913
+    },
+    {
+      "name": "API_CHANNELS_READMESSAGECONTENTS",
+      "method_id": -357180360
+    },
+    {
+      "name": "API_CHANNELS_REORDERUSERNAMES",
+      "method_id": -1268978403
+    },
+    {
+      "name": "API_CHANNELS_REPORTANTISPAMFALSEPOSITIVE",
+      "method_id": -1471109485
+    },
+    {
+      "name": "API_CHANNELS_REPORTSPAM",
+      "method_id": -196443371
+    },
+    {
+      "name": "API_CHANNELS_RESTRICTSPONSOREDMESSAGES",
+      "method_id": -1696000743
+    },
+    {
+      "name": "API_CHANNELS_SEARCHPOSTS",
+      "method_id": -221973939
+    },
+    {
+      "name": "API_CHANNELS_SETBOOSTSTOUNBLOCKRESTRICTIONS",
+      "method_id": -1388733202
+    },
+    {
+      "name": "API_CHANNELS_SETDISCUSSIONGROUP",
+      "method_id": 1079520178
+    },
+    {
+      "name": "API_CHANNELS_SETEMOJISTICKERS",
+      "method_id": 1020866743
+    },
+    {
+      "name": "API_CHANNELS_SETMAINPROFILETAB",
+      "method_id": 897842353
+    },
+    {
+      "name": "API_CHANNELS_SETSTICKERS",
+      "method_id": -359881479
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEANTISPAM",
+      "method_id": 1760814315
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEAUTOTRANSLATION",
+      "method_id": 377471137
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEFORUM",
+      "method_id": 1073174324
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEJOINREQUEST",
+      "method_id": 1277789622
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEJOINTOSEND",
+      "method_id": -456419968
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEPARTICIPANTSHIDDEN",
+      "method_id": 1785624660
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEPREHISTORYHIDDEN",
+      "method_id": -356796084
+    },
+    {
+      "name": "API_CHANNELS_TOGGLESIGNATURES",
+      "method_id": 1099781276
+    },
+    {
+      "name": "API_CHANNELS_TOGGLESLOWMODE",
+      "method_id": -304832784
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEUSERNAME",
+      "method_id": 1358053637
+    },
+    {
+      "name": "API_CHANNELS_TOGGLEVIEWFORUMASMESSAGES",
+      "method_id": -1757889771
+    },
+    {
+      "name": "API_CHANNELS_UPDATECOLOR",
+      "method_id": -659933583
+    },
+    {
+      "name": "API_CHANNELS_UPDATEEMOJISTATUS",
+      "method_id": -254548312
+    },
+    {
+      "name": "API_CHANNELS_UPDATEPAIDMESSAGESPRICE",
+      "method_id": 1259483771
+    },
+    {
+      "name": "API_CHANNELS_UPDATEUSERNAME",
+      "method_id": 890549214
+    },
+    {
       "name": "API_CONTACTS_ACCEPTCONTACT",
       "method_id": -130964977
     },
@@ -504,8 +740,20 @@
       "method_id": -1986437075
     },
     {
+      "name": "API_MESSAGES_CREATEFORUMTOPIC",
+      "method_id": 798540757
+    },
+    {
+      "name": "API_MESSAGES_DELETETOPICHISTORY",
+      "method_id": -763269360
+    },
+    {
       "name": "API_MESSAGES_DISCARDENCRYPTION",
       "method_id": -208425312
+    },
+    {
+      "name": "API_MESSAGES_EDITFORUMTOPIC",
+      "method_id": -825487052
     },
     {
       "name": "API_MESSAGES_GETALLSTICKERS",
@@ -536,6 +784,14 @@
       "method_id": 1685588756
     },
     {
+      "name": "API_MESSAGES_GETFORUMTOPICS",
+      "method_id": 1000635391
+    },
+    {
+      "name": "API_MESSAGES_GETFORUMTOPICSBYID",
+      "method_id": -1358280184
+    },
+    {
       "name": "API_MESSAGES_GETMASKSTICKERS",
       "method_id": 1678738104
     },
@@ -556,6 +812,14 @@
       "method_id": -928977804
     },
     {
+      "name": "API_MESSAGES_HIDEALLCHATJOINREQUESTS",
+      "method_id": -528091926
+    },
+    {
+      "name": "API_MESSAGES_HIDECHATJOINREQUEST",
+      "method_id": 2145904661
+    },
+    {
       "name": "API_MESSAGES_READENCRYPTEDHISTORY",
       "method_id": 2135648522
     },
@@ -564,8 +828,16 @@
       "method_id": 1527873830
     },
     {
+      "name": "API_MESSAGES_REORDERPINNEDFORUMTOPICS",
+      "method_id": 242762224
+    },
+    {
       "name": "API_MESSAGES_SAVERECENTSTICKER",
       "method_id": 958863608
+    },
+    {
+      "name": "API_MESSAGES_SEARCH",
+      "method_id": 703497338
     },
     {
       "name": "API_MESSAGES_SEARCHSTICKERSETS",
@@ -586,6 +858,10 @@
     {
       "name": "API_MESSAGES_SETENCRYPTEDTYPING",
       "method_id": 2031374829
+    },
+    {
+      "name": "API_MESSAGES_UPDATEPINNEDFORUMTOPIC",
+      "method_id": 392032849
     },
     {
       "name": "API_STICKERS_ADDSTICKERTOSET",
@@ -659,7 +935,8 @@
   "accounting": {
     "stub_catalog_members": 204,
     "effective_runtime_soft_success_stubs": 0,
-    "effective_runtime_unsupported": 198,
+    "effective_runtime_unsupported": 197,
+    "retired_runtime_methods": 1,
     "partial_runtime_handlers": 1,
     "overridden_duplicate_stubs": 0,
     "sdk_used": 204,
@@ -674,9 +951,10 @@
       "uk": 1
     },
     "behavior_classes": {
-      "explicit_unsupported": 198,
+      "explicit_unsupported": 197,
       "implemented": 5,
-      "partial": 1
+      "partial": 1,
+      "retired": 1
     }
   },
   "methods": [
@@ -6737,12 +7015,12 @@
       "response_type": "MessagesReorderPinnedForumTopicsResponse",
       "proto_location": "im-protocol/proto/api.proto:357",
       "mapping_location": "im-protocol/proto/api.proto:4889",
-      "handler_group": "messages_stub_handlers",
-      "runtime_registration": "effective_unsupported",
-      "business_status": "unimplemented_explicit_unsupported",
-      "current_behavior_class": "explicit_unsupported",
+      "handler_group": "retired_wire2",
+      "runtime_registration": "retired",
+      "business_status": "retired_by_platform",
+      "current_behavior_class": "retired",
       "method_descriptor": {
-        "owner": "unsupported_rpc_handler",
+        "owner": "retired_wire2",
         "auth_policy": "authenticated",
         "mutating": true,
         "tenant_scoped": true,

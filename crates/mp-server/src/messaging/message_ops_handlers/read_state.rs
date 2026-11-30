@@ -214,7 +214,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
         if is_channel {
             return Err(ProtocolError::RpcError {
                 code: 400,
-                message: "channel peer must use channels.readHistory".to_string(),
+                message: "channel read acknowledgements are not supported".to_string(),
             });
         }
 

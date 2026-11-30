@@ -217,6 +217,14 @@ fn retired_wire2_inventory_matches_the_shared_gateway_policy() {
         .collect::<BTreeMap<_, _>>();
     assert_eq!(retired.len(), expected.len());
     assert_eq!(actual, expected);
+    for method in inventory["methods"].as_array().unwrap() {
+        let id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
+        assert_eq!(
+            method["runtime_registration"] == "retired",
+            actual.contains_key(&id),
+            "retired descriptor classification mismatch for {id}"
+        );
+    }
 }
 
 /// Locks the removed account entry points while keeping their protocol IDs reserved.
@@ -285,11 +293,12 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
     assert_eq!(
         accounting["effective_runtime_unsupported"],
         if device_token_routes_enabled {
-            198
+            197
         } else {
-            200
+            199
         }
     );
+    assert_eq!(accounting["retired_runtime_methods"], 1);
     assert_eq!(accounting["partial_runtime_handlers"], 1);
     assert_eq!(accounting["overridden_duplicate_stubs"], 0);
     assert_eq!(accounting["sdk_used"], 204);
@@ -313,7 +322,8 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
                     "API_ACCOUNT_SETAUTHORIZATIONTTL"
                         | "API_UK_AUTH_LOGOUT"
                         | "API_MESSAGES_GETDHCONFIG"
-                        | "API_INITCONNECTION",
+                        | "API_INITCONNECTION"
+                        | "API_MESSAGES_REORDERPINNEDFORUMTOPICS",
                 )
             ) && !(device_token_routes_enabled
                 && matches!(
@@ -327,6 +337,19 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
                 && method["method_descriptor"]["implementation_status"] == "unsupported"
                 && method["checklist"]["real_business_handler"] == Value::Bool(false)
         }));
+    let retired_forum_reorder = methods
+        .iter()
+        .find(|method| method["name"] == "API_MESSAGES_REORDERPINNEDFORUMTOPICS")
+        .expect("the retired forum method remains in the fixed baseline");
+    assert_eq!(retired_forum_reorder["runtime_registration"], "retired");
+    assert_eq!(
+        retired_forum_reorder["method_descriptor"]["owner"],
+        "retired_wire2"
+    );
+    assert_eq!(
+        retired_forum_reorder["checklist"]["real_business_handler"],
+        false
+    );
     let authorization_ttl = methods
         .iter()
         .find(|method| method["name"] == "API_ACCOUNT_SETAUTHORIZATIONTTL")

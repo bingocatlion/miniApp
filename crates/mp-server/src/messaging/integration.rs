@@ -23,15 +23,9 @@ use crate::messaging::{
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     repository_manager::RepositoryManager,
 };
-use crate::repository::chat_channel_entities::{
-    ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType, NewChannelEntity,
-    NewChannelParticipantEntity, UpdateChannelEntity,
-};
 use crate::repository::chat_channel_traits::{
-    ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
-    ChatRepository,
+    ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository, ChatRepository,
 };
-use crate::repository::traits::{PagedResult, Pagination};
 use crate::services::{message_auth::MessageAuthService, DeviceTokenEndpointInvalidationPublisher};
 #[cfg(feature = "mq-nats")]
 use crate::services::{
@@ -88,12 +82,6 @@ pub struct IntegratedMessagingService {
 
     /// Repository manager for data coordination
     repository_manager: Arc<RepositoryManager>,
-
-    /// Channel repository for discover/recommend APIs
-    channel_repository: Arc<dyn ChannelRepository>,
-
-    /// Channel participant repository for recommendation filtering
-    channel_participant_repository: Arc<dyn ChannelParticipantRepository>,
 
     /// Message authentication service
     message_auth_service: Arc<MessageAuthService>,
@@ -209,12 +197,6 @@ impl IntegratedMessagingService {
         let message_repo = db_manager.message_repository();
         let user_repo = db_manager.user_repository();
         let dialog_repo = db_manager.dialog_repository();
-        let join_request_repo: Arc<
-            dyn crate::repository::chat_channel_traits::JoinRequestRepository,
-        > = db_manager.join_request_repository();
-        let forum_topic_repo: Arc<
-            dyn crate::repository::chat_channel_traits::ForumTopicRepository,
-        > = db_manager.forum_topic_repository();
         protocol_server
             .register_gateway_handlers(
                 db_manager.clone(),
@@ -224,10 +206,8 @@ impl IntegratedMessagingService {
                 contact_repo,
                 dialog_repo,
                 user_repo,
-                channel_repo.clone(),
-                channel_participant_repo.clone(),
-                join_request_repo,
-                forum_topic_repo,
+                channel_repo,
+                channel_participant_repo,
                 file_service,
             )
             .await?;
@@ -251,8 +231,6 @@ impl IntegratedMessagingService {
             connection_manager,
             permission_integrator,
             repository_manager,
-            channel_repository: channel_repo,
-            channel_participant_repository: channel_participant_repo,
             message_auth_service,
             connection_config,
         })
@@ -377,153 +355,6 @@ impl IntegratedMessagingService {
     /// Gets the repository manager reference
     pub fn repository_manager(&self) -> &Arc<RepositoryManager> {
         &self.repository_manager
-    }
-
-    /// Discover channels by query/filter.
-    pub async fn discover_channels(
-        &self,
-        query: &str,
-        filter: ChannelFilter,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ChannelEntity>, crate::repository::RepositoryError> {
-        self.channel_repository
-            .search(query, filter, pagination)
-            .await
-    }
-
-    /// Recommend channels using a deterministic popularity heuristic.
-    pub async fn recommend_channels(
-        &self,
-        user_id: Option<i64>,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ChannelEntity>, crate::repository::RepositoryError> {
-        // 拉取候选池（MVP：固定窗口），后续可替换为独立推荐服务/召回层。
-        let candidate_page = self
-            .channel_repository
-            .search(
-                "",
-                ChannelFilter::default(),
-                Pagination {
-                    page: 1,
-                    page_size: 500,
-                },
-            )
-            .await?;
-
-        let mut channels = candidate_page.items;
-
-        // 对已加入频道做去重过滤，避免推荐用户已在频道内的条目。
-        if let Some(uid) = user_id {
-            let mut filtered = Vec::with_capacity(channels.len());
-            for channel in channels.into_iter() {
-                let is_member = self
-                    .channel_participant_repository
-                    .is_member(channel.id, uid)
-                    .await
-                    .unwrap_or(false);
-
-                if !is_member {
-                    filtered.push(channel);
-                }
-            }
-            channels = filtered;
-        }
-
-        // Heuristic 排序：成员数优先，其次更新时间、最后按 ID 保证稳定。
-        channels.sort_by(|left, right| {
-            right
-                .participant_count
-                .cmp(&left.participant_count)
-                .then_with(|| right.updated_at.cmp(&left.updated_at))
-                .then_with(|| left.id.cmp(&right.id))
-        });
-
-        Ok(paginate_vec(channels, pagination))
-    }
-
-    /// Fetch channel details (admin usage).
-    pub async fn get_channel(
-        &self,
-        id: i64,
-    ) -> Result<Option<ChannelEntity>, crate::repository::RepositoryError> {
-        self.channel_repository.find_by_id(id).await
-    }
-
-    /// Create channel (admin usage).
-    pub async fn create_channel(
-        &self,
-        channel: NewChannelEntity,
-    ) -> Result<ChannelEntity, crate::repository::RepositoryError> {
-        self.channel_repository.create(channel).await
-    }
-
-    /// Update channel (admin usage).
-    pub async fn update_channel(
-        &self,
-        id: i64,
-        update: UpdateChannelEntity,
-    ) -> Result<ChannelEntity, crate::repository::RepositoryError> {
-        self.channel_repository.update(id, update).await
-    }
-
-    /// Soft delete channel (admin usage).
-    pub async fn delete_channel(&self, id: i64) -> Result<(), crate::repository::RepositoryError> {
-        self.channel_repository.soft_delete(id).await
-    }
-
-    /// List channel members (admin usage).
-    pub async fn list_channel_members(
-        &self,
-        channel_id: i64,
-        pagination: Pagination,
-    ) -> Result<PagedResult<ChannelParticipantEntity>, crate::repository::RepositoryError> {
-        self.channel_participant_repository
-            .list_by_channel(channel_id, pagination)
-            .await
-    }
-
-    /// Fetch a channel member (admin usage).
-    pub async fn get_channel_member(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<Option<ChannelParticipantEntity>, crate::repository::RepositoryError> {
-        self.channel_participant_repository
-            .get(channel_id, user_id)
-            .await
-    }
-
-    /// Add a channel member (admin usage).
-    pub async fn add_channel_member(
-        &self,
-        participant: NewChannelParticipantEntity,
-    ) -> Result<ChannelParticipantEntity, crate::repository::RepositoryError> {
-        self.channel_participant_repository.add(participant).await
-    }
-
-    /// Remove a channel member (admin usage).
-    pub async fn remove_channel_member(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-    ) -> Result<(), crate::repository::RepositoryError> {
-        self.channel_participant_repository
-            .remove(channel_id, user_id)
-            .await
-    }
-
-    /// Update a channel member role (admin usage).
-    pub async fn update_channel_member_role(
-        &self,
-        channel_id: i64,
-        user_id: i64,
-        role: ChannelParticipantRole,
-        admin_rights: i64,
-        banned_rights: i64,
-    ) -> Result<(), crate::repository::RepositoryError> {
-        self.channel_participant_repository
-            .update_role(channel_id, user_id, role, admin_rights, banned_rights)
-            .await
     }
 
     /// Gets service health status
@@ -1952,131 +1783,12 @@ pub async fn messaging_stats(
     Ok(HttpResponse::Ok().json(stats))
 }
 
-#[derive(Debug, serde::Deserialize)]
-pub struct DiscoverChannelsQuery {
-    pub q: Option<String>,
-    pub channel_type: Option<String>,
-    pub username: Option<String>,
-    pub creator_id: Option<i64>,
-    pub forum_enabled: Option<bool>,
-    pub page: Option<u32>,
-    pub page_size: Option<u32>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct RecommendChannelsQuery {
-    pub user_id: Option<i64>,
-    pub page: Option<u32>,
-    pub page_size: Option<u32>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct ChannelListResponse {
-    pub items: Vec<ChannelEntity>,
-    pub total: i64,
-    pub page: u32,
-    pub page_size: u32,
-}
-
-impl From<PagedResult<ChannelEntity>> for ChannelListResponse {
-    fn from(result: PagedResult<ChannelEntity>) -> Self {
-        Self {
-            items: result.items,
-            total: result.total,
-            page: result.page,
-            page_size: result.page_size,
-        }
-    }
-}
-
-fn parse_channel_type(channel_type: Option<&str>) -> Result<Option<ChannelType>, String> {
-    let Some(raw) = channel_type else {
-        return Ok(None);
-    };
-
-    let normalized = raw.trim().to_ascii_lowercase();
-    match normalized.as_str() {
-        "broadcast" => Ok(Some(ChannelType::Broadcast)),
-        "megagroup" => Ok(Some(ChannelType::Megagroup)),
-        _ => Err(format!("invalid channel_type: {}", raw)),
-    }
-}
-
-fn normalize_pagination(page: Option<u32>, page_size: Option<u32>) -> Pagination {
-    let page = page.unwrap_or(1).max(1);
-    let page_size = page_size.unwrap_or(20).clamp(1, 100);
-    Pagination { page, page_size }
-}
-
-/// Channel discover API (MVP).
-#[get("/channels/discover")]
-pub async fn channel_discover(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    query: web::Query<DiscoverChannelsQuery>,
-) -> Result<HttpResponse, Error> {
-    let channel_type = match parse_channel_type(query.channel_type.as_deref()) {
-        Ok(value) => value,
-        Err(message) => {
-            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
-                "error": message,
-            })));
-        }
-    };
-
-    let filter = ChannelFilter {
-        channel_type,
-        username: query.username.clone(),
-        creator_id: query.creator_id,
-        forum_enabled: query.forum_enabled,
-    };
-
-    let pagination = normalize_pagination(query.page, query.page_size);
-    let q = query.q.as_deref().unwrap_or("");
-
-    match messaging_service
-        .discover_channels(q, filter, pagination)
-        .await
-    {
-        Ok(result) => Ok(HttpResponse::Ok().json(ChannelListResponse::from(result))),
-        Err(err) => {
-            error!("channel discover failed: {}", err);
-            Ok(HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "channel discover failed",
-            })))
-        }
-    }
-}
-
-/// Channel recommend API (MVP).
-#[get("/channels/recommend")]
-pub async fn channel_recommend(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    query: web::Query<RecommendChannelsQuery>,
-) -> Result<HttpResponse, Error> {
-    let pagination = normalize_pagination(query.page, query.page_size);
-
-    match messaging_service
-        .recommend_channels(query.user_id, pagination)
-        .await
-    {
-        Ok(result) => Ok(HttpResponse::Ok().json(ChannelListResponse::from(result))),
-        Err(err) => {
-            error!("channel recommend failed: {}", err);
-            Ok(HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "channel recommend failed",
-            })))
-        }
-    }
-}
-
 /// Configures the integrated messaging routes
 pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
     cfg.service(integrated_websocket_route)
         .service(crate::messaging::wire2_keyset::wire2_keyset)
         .service(messaging_health_check)
-        .service(messaging_stats)
-        .service(channel_discover)
-        .service(channel_recommend);
+        .service(messaging_stats);
 }
 
 // Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.

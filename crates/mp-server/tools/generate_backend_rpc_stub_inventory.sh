@@ -76,14 +76,18 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
     (device_platform.methods // [] | sort) == ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"]
     and (device_platform.gates // {} | keys) == ["native_sdk", "postgresql", "scylladb", "wasm_sdk"]
     and (device_platform.gates | all(.status == "passed"));
+  def is_retired:
+    .method_id as $id | any($retired_methods[]; .method_id == $id);
   def is_partial_runtime:
-    .name == "API_INITCONNECTION";
+    .name == "API_INITCONNECTION" and (is_retired | not);
   def is_implemented:
-    .name == "API_ACCOUNT_SETAUTHORIZATIONTTL"
-    or .name == "API_TL_AUTH_LOGOUT"
-    or .name == "API_UK_AUTH_LOGOUT"
-    or .name == "API_MESSAGES_GETDHCONFIG"
-    or (is_device_token and device_platform_passed);
+    (is_retired | not) and (
+      .name == "API_ACCOUNT_SETAUTHORIZATIONTTL"
+      or .name == "API_TL_AUTH_LOGOUT"
+      or .name == "API_UK_AUTH_LOGOUT"
+      or .name == "API_MESSAGES_GETDHCONFIG"
+      or (is_device_token and device_platform_passed)
+    );
   def has_runtime_handler:
     is_implemented or is_partial_runtime;
   def is_public_bootstrap:
@@ -129,32 +133,37 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
       proto_location,
       mapping_location,
       handler_group: (
-        if is_implemented then implementation_owner
+        if is_retired then "retired_wire2"
+        elif is_implemented then implementation_owner
         elif is_partial_runtime then "init_connection_handler"
         else handler_group
         end
       ),
       runtime_registration: (
-        if is_implemented then "implemented_handler"
+        if is_retired then "retired"
+        elif is_implemented then "implemented_handler"
         elif is_partial_runtime then "partial_handler"
         else "effective_unsupported"
         end
       ),
       business_status: (
-        if is_implemented then "implemented"
+        if is_retired then "retired_by_platform"
+        elif is_implemented then "implemented"
         elif is_partial_runtime then "partially_implemented_bounded_handler"
         else "unimplemented_explicit_unsupported"
         end
       ),
       current_behavior_class: (
-        if is_implemented then "implemented"
+        if is_retired then "retired"
+        elif is_implemented then "implemented"
         elif is_partial_runtime then "partial"
         else behavior_class
         end
       ),
       method_descriptor: {
         owner: (
-          if is_implemented then implementation_owner
+          if is_retired then "retired_wire2"
+          elif is_implemented then implementation_owner
           elif is_partial_runtime then "init_connection_handler"
           else "unsupported_rpc_handler"
           end
@@ -225,6 +234,7 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
       stub_catalog_members: ($final_items | length),
       effective_runtime_soft_success_stubs: 0,
       effective_runtime_unsupported: ([$final_items[] | select(.runtime_registration == "effective_unsupported")] | length),
+      retired_runtime_methods: ([$final_items[] | select(.runtime_registration == "retired")] | length),
       partial_runtime_handlers: ([$final_items[] | select(.runtime_registration == "partial_handler")] | length),
       overridden_duplicate_stubs: 0,
       sdk_used: ([$final_items[] | select(.sdk_used == true)] | length),
@@ -264,7 +274,7 @@ if [[ -f "${MD_OUT}" ]]; then
   echo "- 被先注册真实 handler 覆盖的重复 stub：$(jq -r '.accounting.overridden_duplicate_stubs' "${JSON_OUT}")"
   echo "- 平台已退役 Wire2 编号：$(jq -r '.retired_wire2_methods | length' "${JSON_OUT}")"
   echo "- SDK 生产源码引用：$(jq -r '.accounting.sdk_used' "${JSON_OUT}")"
-  echo "- 非 204 静态库存的已注册入口 \`messages.sendReaction\`（\`-754091820\`）、\`messages.editMessage\`（\`1374175969\`）、六条普通 Chat 写入、\`channels.createChannel\`（\`-1862244601\`）及 \`channels.join/leaveChannel\` 已单独审计为 authenticated/mutating \`501\`；不计入上述统计，详见清理 Checklist。"
+  echo "- 非 204 静态库存的已注册入口 \`messages.sendReaction\`（\`-754091820\`）、\`messages.editMessage\`（\`1374175969\`）、六条普通 Chat 写入已单独审计。频道专用 RPC 按退役编号独立统计。"
   echo
   for domain in messages help account chatlists langpack chat initconnection tl; do
     count="$(jq --arg domain "${domain}" '[.methods[] | select(.domain == $domain)] | length' "${JSON_OUT}")"

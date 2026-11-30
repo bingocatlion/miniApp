@@ -38,7 +38,7 @@ pub(super) type MessageOpHandlerEntry = (MethodMeta, Box<dyn RpcHandler>);
 
 /// Registers the message mutation (delete/edit/pin/reaction) handlers.
 ///
-/// Methods (in order): `messages.deleteMessages`, `messages.editMessage`, `messages.updatePinnedMessage`, `messages.sendReaction`, `channels.deleteMessages`.
+/// Methods (in order): `messages.deleteMessages`, `messages.editMessage`, `messages.updatePinnedMessage`, `messages.sendReaction`.
 pub(super) fn register_message_mutation_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
@@ -93,24 +93,6 @@ pub(super) fn register_message_mutation_handlers(
             revoke_time_limit: None,
         },
         Box::new(MessagesSendReactionNotImplementedHandler),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiChannelsDeletemessages as i32,
-            name: "channels.deleteMessages".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: Some(REVOKE_TIME_LIMIT_SECS),
-        },
-        Box::new(ChannelsDeleteMessagesHandler::new_with_repositories(
-            Arc::clone(&deps.admin_log),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.updates_manager),
-        )),
     ));
 }
 
@@ -637,7 +619,7 @@ pub(super) fn register_reaction_draft_handlers(entries: &mut Vec<MessageOpHandle
 
 /// Registers the discussion, full-chat and read-state (readHistory/readMessageContents/setTyping) handlers.
 ///
-/// Methods (in order): `messages.getDiscussionMessage`, `messages.readDiscussion`, `messages.readMentions`, `messages.getFullChat`, `messages.readHistory`, `channels.readHistory`, `messages.receivedMessages`, `messages.readMessageContents`, `channels.readMessageContents`, `messages.setTyping`.
+/// Methods (in order): `messages.getDiscussionMessage`, `messages.readDiscussion`, `messages.readMentions`, `messages.getFullChat`, `messages.readHistory`, `messages.receivedMessages`, `messages.readMessageContents`, `messages.setTyping`.
 pub(super) fn register_read_state_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
@@ -722,24 +704,6 @@ pub(super) fn register_read_state_handlers(
 
     entries.push((
         MethodMeta {
-            method_id: ApiMethodId::ApiChannelsReadhistory as i32,
-            name: "channels.readHistory".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(
-            ChannelsReadHistoryHandler::new_with_manager_and_participants(
-                Arc::clone(&deps.dialog_repo),
-                Arc::clone(&deps.message_repo),
-                Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.channel_participant_repo),
-            ),
-        ),
-    ));
-
-    entries.push((
-        MethodMeta {
             method_id: ApiMethodId::ApiMessagesReceivedmessages as i32,
             name: "messages.receivedMessages".to_string(),
             mutating: true,
@@ -759,22 +723,6 @@ pub(super) fn register_read_state_handlers(
         },
         Box::new(
             MessagesReadMessageContentsHandler::new_with_manager_and_messages(
-                Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.message_repo),
-            ),
-        ),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiChannelsReadmessagecontents as i32,
-            name: "channels.readMessageContents".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(
-            ChannelsReadMessageContentsHandler::new_with_manager_and_messages(
                 Arc::clone(&deps.updates_manager),
                 Arc::clone(&deps.message_repo),
             ),

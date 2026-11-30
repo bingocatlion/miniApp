@@ -346,10 +346,6 @@ fn register_messages_handlers(
             "ApiMessagesReadsavedhistory",
         ),
         (
-            ApiMethodId::ApiMessagesReorderpinnedforumtopics as i32,
-            "ApiMessagesReorderpinnedforumtopics",
-        ),
-        (
             ApiMethodId::ApiMessagesReorderquickreplies as i32,
             "ApiMessagesReorderquickreplies",
         ),

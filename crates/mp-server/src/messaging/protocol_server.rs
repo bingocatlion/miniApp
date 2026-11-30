@@ -66,7 +66,6 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::messaging::auth_handlers::{register_account_security_handlers, register_auth_handlers};
-use crate::messaging::channel_handlers::register_channel_handlers;
 use crate::messaging::chat_handlers::register_chat_handlers;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::device_token_handlers::register_public_device_token_handlers;
@@ -854,7 +853,7 @@ impl ProtocolServer {
         Ok(())
     }
 
-    /// 初始化网关层并注册 Chat/Channel handlers
+    /// 初始化网关层并注册消息和会话处理器
     ///
     /// 需要在外部注入 Repository trait objects 后调用。
     /// handler 注册到 MethodRegistry（附带频控/审计），
@@ -872,13 +871,11 @@ impl ProtocolServer {
         user_repo: Arc<dyn UserRepository>,
         channel_repo: Arc<dyn ChannelRepository>,
         channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-        join_request_repo: Arc<dyn JoinRequestRepository>,
-        forum_topic_repo: Arc<dyn ForumTopicRepository>,
         file_service: Arc<RwLock<FileService>>,
     ) -> ProtocolResult<()> {
         self.ensure_gateway_registration_is_new()?;
 
-        debug!("Registering gateway handlers (chat + channel + message-ops + file)");
+        debug!("Registering gateway handlers (chat + message-ops + file)");
 
         let rate_limiter = Arc::new(RateLimiter::from_env(RateLimitConfig::default()));
         let mut audit_logger = GatewayAuditLogger::new();
@@ -964,17 +961,6 @@ impl ProtocolServer {
             account_security_service,
             db_manager.tenant_app_mapping_repository(),
         );
-        register_channel_handlers(
-            &mut registry,
-            channel_repo.clone(),
-            channel_participant_repo.clone(),
-            message_repo.clone(),
-            join_request_repo.clone(),
-            forum_topic_repo.clone(),
-            Arc::clone(&connection_manager),
-            admin_log.clone(),
-        );
-
         let msg_op_entries = register_message_op_handlers_with_manager(
             admin_log,
             self.updates_manager.clone(),
@@ -1084,7 +1070,7 @@ impl ProtocolServer {
             );
         }
 
-        info!("Gateway registry initialized with chat + channel + message-ops + file handlers");
+        info!("Gateway registry initialized with chat + message-ops + file handlers");
         self.gateway_registry = Some(registry);
 
         Ok(())

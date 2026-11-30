@@ -474,7 +474,7 @@ pub trait ApprovalExecutor: Send + Sync {
 
 #### 控制台退役菜单
 
-`POST /api/v1/menu/sync-admin-features` 使用当前功能种子。导航树与菜单策略同步按规范化路径跳过退役的 Feed、匹配、计费、助手、机器人和贴纸菜单及其子树。菜单管理列表保留对已有记录的查看能力。比如退役路径 `/admin/feed/posts` 会隐藏，同级自定义路径 `/admin/feed-insights` 可以继续使用。
+`POST /api/v1/menu/sync-admin-features` 使用当前功能种子。导航树与菜单策略同步按规范化路径跳过退役的 Feed、匹配、计费、助手、机器人、贴纸、频道和论坛菜单及其子树。菜单管理列表保留对已有记录的查看能力。比如退役路径 `/admin/feed/posts` 会隐藏，同级自定义路径 `/admin/feed-insights` 可以继续使用。
 
 ## 15. 模块归属表（catalog 方法与表的唯一属主）
 

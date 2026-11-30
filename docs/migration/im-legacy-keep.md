@@ -11,6 +11,8 @@ f5 任务 1.4 删除 messaging 社交 handler 时，同步删除本清单全部�
 | `crates/mp-server/src/repository/diesel_impl/{admin_bot_account,contact,contact_request,join_request}.rs` | im | messaging 社交 handler 的仓储 |
 | `crates/mp-server/src/repository/scylla_impl/{admin_bot_account,channel,chat,contact,forum_topic,join_request}.rs` | scylla-backend + im | 同上（Scylla 实现） |
 
+频道与论坛入口退役后，网关启动已移除入群申请和论坛仓储注入。通用消息历史及补差仍使用既有频道、群聊与联系人仓储。
+
 ## f2 任务 6.15 增补
 
 - `im_alignment_repository_postgres_contract_test` 的 c04 已按 ADR-0007 恢复。核心账号依赖 `public.tenants`，创建后保留平台开发者默认值，终端用户和 IM 映射表保持原有行数。 [回归记录](../bugfix/BugFix-20261130-retired-im-legacy-encryption.md)

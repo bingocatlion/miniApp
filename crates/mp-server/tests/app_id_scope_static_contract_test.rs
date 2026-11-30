@@ -95,11 +95,11 @@ fn file_upload_handlers_do_not_fall_back_to_raw_app_zero() {
 }
 
 #[test]
-fn channel_handlers_do_not_fall_back_to_raw_app_zero() {
+fn retired_channel_registrar_is_absent_from_the_gateway() {
     assert_absent(
-        "src/messaging/channel_handlers.rs",
-        "normalized_context_app_id(context).unwrap_or(0)",
-        "channel creation, channel message lookup, and channel search must use a normalized non-zero app scope",
+        "src/messaging/protocol_server.rs",
+        "register_channel_handlers",
+        "retired channel handlers must not be wired into the compatibility gateway",
     );
 }
 

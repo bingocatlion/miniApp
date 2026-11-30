@@ -1,9 +1,8 @@
 //! 消息操作 RPC handlers
 //!
 //! 涵盖 messages.deleteMessages、messages.editMessage、messages.updatePinnedMessage、
-//! messages.sendReaction、channels.deleteMessages、messages.readHistory、
-//! channels.readHistory、messages.receivedMessages、messages.readMessageContents、
-//! channels.readMessageContents、messages.setTyping、contacts.getStatuses、
+//! messages.sendReaction、messages.readHistory、messages.receivedMessages、
+//! messages.readMessageContents、messages.setTyping、contacts.getStatuses、
 //! contacts.getContacts、contacts.importContacts、contacts.deleteContacts、
 //! contacts.block、contacts.unblock、account.updateProfile、account.updateStatus、
 //! account.checkUsername、account.updateUsername、account.deleteAccount、

@@ -1,6 +1,8 @@
 /admin/assistant
 /admin/bots
+/admin/channels
 /admin/feed
+/admin/forum
 /admin/matchmaking
 /admin/operations/diagnostics/stickers
 /admin/stickers

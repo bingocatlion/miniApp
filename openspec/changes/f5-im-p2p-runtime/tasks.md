@@ -56,6 +56,7 @@
   - 2026-11-30 移除九条 Feed HTTP 路由、四个 Feed RPC 和 27 个旧联系人及资料占位 RPC。发送媒体在写入前拒绝旧 Feed 类型，平台资料及联系人授权继续通过现有入口。频道、历史菜单和 RPC 验收清单继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-feed-contact-stubs.md)
   - 2026-11-30 清除 29 条已退役功能的控制台菜单种子。PG17 验证已有全局与租户菜单，以及策略同步读取路径上的过滤。频道和论坛菜单、社交仓储与 RPC 验收证据继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-console-menus.md)
   - 2026-11-30 恢复兼容会话 RPC 的平台证据测试。两个网关验证 135 个退役编号，PG17 与 JetStream 验证 TTL 和登出链路，浏览器复验当前 WASM 登出。旧六库记录保留归档，未实测项保持待验收。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-platform-rpc-evidence.md)
+  - 2026-11-30 退役 69 个频道及论坛 RPC、两个 HTTP 路由和 11 条菜单种子。兼容网关实测累计 204 个退役编号均返回状态 12。保留通用消息和历史补差入口，后台未使用的社交仓储继续清理。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-channel-forum-routes.md)
 - [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
   - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
 - [ ] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。

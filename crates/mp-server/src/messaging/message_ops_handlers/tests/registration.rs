@@ -84,7 +84,6 @@ fn register_produces_expected_handlers() {
         "messages.readHistory",
         "messages.receivedMessages",
         "messages.readMessageContents",
-        "channels.readMessageContents",
         "messages.setTyping",
         "contacts.getStatuses",
         "account.updateProfile",
@@ -103,6 +102,9 @@ fn register_produces_expected_handlers() {
         );
     }
     for retired in [
+        "channels.deleteMessages",
+        "channels.readHistory",
+        "channels.readMessageContents",
         "messages.searchStickerSets",
         "messages.getOldFeaturedStickers",
         "messages.getArchivedStickers",

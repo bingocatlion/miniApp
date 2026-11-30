@@ -234,6 +234,8 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 旧联系人和资料占位 RPC 及四个 Feed 方法也返回状态 12。例如，`contacts.acceptContact` 与 `feed.bindMessage` 在两种网关均返回 `METHOD_NOT_SUPPORTED`。历史 `/feed/*` HTTP 入口返回 404。向 `messages.sendMedia` 或 `messages.sendMultiMedia` 传入 `InputMediaFeed` 时，兼容网关在写入前返回 400。平台范围内的 `users.getFullUser` 继续提供资料查询。
 
+频道管理、频道专属已读和论坛方法也返回状态 12。例如，`channels.getFullChannel` 与 `messages.reorderPinnedForumTopics` 均为退役方法。旧发现与推荐 HTTP 路径返回 404。通用消息历史与兼容的频道补差继续使用各自的授权和仓储。
+
 ## 4. 授权与配额
 
 历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。

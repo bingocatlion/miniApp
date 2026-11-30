@@ -117,8 +117,6 @@ pub(super) async fn register_public_gateway_with_connections(
             db.user_repository(),
             db.channel_repository(),
             db.channel_participant_repository(),
-            db.join_request_repository(),
-            db.forum_topic_repository(),
             files,
         )
         .await

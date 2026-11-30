@@ -133,6 +133,8 @@ async fn should_exclude_retired_im_routes_from_existing_navigation() {
         add_menu(&repo, None, admin, "assistant").await,
         add_menu(&repo, None, admin, "bots").await,
         add_menu(&repo, None, admin, "stickers").await,
+        add_menu(&repo, None, admin, "channels").await,
+        add_menu(&repo, Some(tenant), admin, "forum/topics").await,
         add_menu(&repo, None, operations, "diagnostics/stickers").await,
     ];
     let tenant_page = add_menu(&repo, Some(tenant), admin, "feed-insights").await;

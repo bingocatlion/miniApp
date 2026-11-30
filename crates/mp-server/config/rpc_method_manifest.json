@@ -2025,7 +2025,7 @@
       "request_type": "MessagesReorderPinnedForumTopicsRequest",
       "response_type": "MessagesReorderPinnedForumTopicsResponse",
       "method_descriptor": {
-        "owner": "unsupported_rpc_handler",
+        "owner": "retired_wire2",
         "auth_policy": "authenticated",
         "mutating": true,
         "tenant_scoped": true,

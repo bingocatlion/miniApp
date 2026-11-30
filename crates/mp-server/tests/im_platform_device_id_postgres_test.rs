@@ -292,7 +292,7 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
 
 /// A pending Wire2 connection cannot invoke retired upstream methods or change identity stores.
 #[actix_web::test]
-async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_signup() {
+async fn should_reject_retired_methods_on_pending_wire2() {
     use std::sync::Arc;
 
     use actix_web::{http::StatusCode, test, App};
@@ -367,6 +367,17 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
     );
     let pinned = {
         let server = protocol.message_server().read().await;
+        for method in [
+            ApiMethodId::ApiChannelsGetfullchannel,
+            ApiMethodId::ApiChannelsReadhistory,
+            ApiMethodId::ApiMessagesGetforumtopics,
+            ApiMethodId::ApiMessagesReorderpinnedforumtopics,
+        ] {
+            assert!(
+                !server.rpc_server().has_handler(method as i32),
+                "retired channel or forum RPC {method:?} is still registered"
+            );
+        }
         for method in methods {
             let id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
             assert!(
@@ -383,7 +394,9 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
             ApiMethodId::ApiUkAuthLogout,
             ApiMethodId::ApiAccountSetauthorizationttl,
             ApiMethodId::ApiMessagesGetdhconfig,
+            ApiMethodId::ApiMessagesGethistory,
             ApiMethodId::ApiUpdatesGetstate,
+            ApiMethodId::ApiUpdatesGetchanneldifference,
             ApiMethodId::ApiUsersGetfulluser,
             ApiMethodId::ApiMessagesGetpeersettings,
             ApiMethodId::ApiMessagesGetcustomemojidocuments,
@@ -492,6 +505,20 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
                 .status(),
             StatusCode::NOT_FOUND
         );
+    }
+}
+
+/// Legacy channel discovery and recommendation are absent from the messaging router.
+#[actix_web::test]
+async fn should_not_mount_retired_channel_http_routes() {
+    use actix_web::{http::StatusCode, test, App};
+    use mp_server::messaging::integration::configure_integrated_messaging;
+
+    let app = test::init_service(App::new().configure(configure_integrated_messaging)).await;
+    for path in ["/channels/discover", "/channels/recommend"] {
+        let response =
+            test::call_service(&app, test::TestRequest::get().uri(path).to_request()).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
 }
 
