@@ -174,15 +174,24 @@ pub async fn bootstrap_im(
     let address = format!("http://{host}:{port}");
     let cluster = (updates_config.cluster_total_shards > 1 || nats_needs_shared_presence)
         .then_some(move || {
-            ClusterRuntime::start_configured(
+            #[cfg(feature = "redis-cache")]
+            let runtime = ClusterRuntime::start_configured(
                 updates_config.cluster_node_id,
                 address,
                 updates_config.cluster_total_shards as u32,
                 updates_config.heartbeat_interval_seconds,
                 updates_config.heartbeat_timeout_multiplier,
-                #[cfg(feature = "redis-cache")]
                 crate::config::redis_cache_keyspace,
-            )
+            );
+            #[cfg(not(feature = "redis-cache"))]
+            let runtime = ClusterRuntime::start_local(
+                updates_config.cluster_node_id,
+                address,
+                updates_config.cluster_total_shards as u32,
+                updates_config.heartbeat_interval_seconds,
+                updates_config.heartbeat_timeout_multiplier,
+            );
+            runtime
         });
 
     let (lifecycle, ()) = mp_im::start(cluster, async |cluster| {

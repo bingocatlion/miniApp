@@ -27,6 +27,28 @@ pub struct ClusterRuntime {
 }
 
 impl ClusterRuntime {
+    /// Starts heartbeat and failover using a local registry for a host without Redis.
+    pub fn start_local(
+        local_node_id: u64,
+        local_address: String,
+        total_shards: u32,
+        heartbeat_interval_seconds: i32,
+        heartbeat_timeout_multiplier: i32,
+    ) -> Self {
+        if std::env::var("CLUSTER_REGISTRY_BACKEND")
+            .is_ok_and(|backend| backend.eq_ignore_ascii_case("redis"))
+        {
+            warn!("CLUSTER_REGISTRY_BACKEND=redis ignored because the host has no Redis adapter");
+        }
+        Self::start_with_registry(
+            local_registry(local_node_id, local_address, total_shards),
+            local_node_id,
+            total_shards,
+            heartbeat_interval_seconds,
+            heartbeat_timeout_multiplier,
+        )
+    }
+
     /// Starts a cluster using the deployment environment for its registry.
     pub fn start(
         local_node_id: u64,
@@ -65,7 +87,23 @@ impl ClusterRuntime {
             #[cfg(feature = "redis-cache")]
             cache_keyspace,
         );
+        Self::start_with_registry(
+            registry,
+            local_node_id,
+            total_shards,
+            heartbeat_interval_seconds,
+            heartbeat_timeout_multiplier,
+        )
+    }
 
+    /// Starts heartbeat and failover over the selected registry.
+    fn start_with_registry(
+        registry: SharedClusterRegistry,
+        local_node_id: u64,
+        total_shards: u32,
+        heartbeat_interval_seconds: i32,
+        heartbeat_timeout_multiplier: i32,
+    ) -> Self {
         let hb_config = HeartbeatConfig::from_updates_config(
             heartbeat_interval_seconds,
             heartbeat_timeout_multiplier,
@@ -164,10 +202,36 @@ fn build_registry(
         }
     }
 
+    local_registry(local_node_id, local_address, total_shards)
+}
+
+/// Registers the current node in the in-process registry.
+fn local_registry(
+    local_node_id: u64,
+    local_address: String,
+    total_shards: u32,
+) -> SharedClusterRegistry {
     info!("Cluster registry backend: inmemory");
     Arc::new(InMemoryClusterRegistry::new(
         local_node_id,
         local_address,
         total_shards,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The local host can register and stop even when Redis code is linked by another host.
+    #[tokio::test]
+    async fn should_manage_the_local_node_with_the_redis_feature_unified() {
+        let runtime = ClusterRuntime::start_local(7, "http://127.0.0.1:8081".into(), 3, 30, 3);
+        assert_eq!(runtime.registry.list_nodes().len(), 1);
+        assert!(runtime.registry.get_node(7).is_some());
+
+        runtime.stop();
+
+        assert!(runtime.registry.get_node(7).is_none());
+    }
 }
