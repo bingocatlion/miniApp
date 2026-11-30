@@ -15,6 +15,9 @@
 use actix_web::web;
 use im_protocol::server::rpc::RpcHandler;
 use mp_im::protocol::websocket::SocketCleanup;
+use mp_im::push::endpoint_outbox::{
+    configured_poll_interval, DeviceTokenEndpointOutboxDispatcher as SharedEndpointOutboxDispatcher,
+};
 use mp_im::PeriodicTask;
 
 #[cfg(feature = "diesel-backend")]
@@ -527,9 +530,9 @@ pub struct ProtocolServer {
     moderation_report_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Durable device-token endpoint invalidation worker.
-    device_token_endpoint_outbox_dispatcher: Option<Arc<DeviceTokenEndpointOutboxDispatcher>>,
+    device_token_endpoint_outbox_dispatcher:
+        Option<Arc<SharedEndpointOutboxDispatcher<RepositoryError>>>,
     device_token_key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
-    device_token_endpoint_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Native scoped token resolver for external push delivery.
     external_push_token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
@@ -735,7 +738,6 @@ impl ProtocolServer {
             moderation_report_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             device_token_endpoint_outbox_dispatcher: None,
             device_token_key_provider: Arc::new(UnavailableDeviceTokenEnvelopeKeyProvider),
-            device_token_endpoint_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             external_push_token_resolver: None,
             #[cfg(feature = "diesel-backend")]
             host_push_credentials: parking_lot::RwLock::new(None),
@@ -1273,7 +1275,7 @@ impl ProtocolServer {
         &mut self,
         dispatcher: DeviceTokenEndpointOutboxDispatcher,
     ) {
-        self.device_token_endpoint_outbox_dispatcher = Some(Arc::new(dispatcher));
+        self.device_token_endpoint_outbox_dispatcher = Some(Arc::new(dispatcher.into_shared()));
     }
 
     /// Sets the protected key provider used by the catalogued device-token RPCs.
@@ -1700,7 +1702,10 @@ impl ProtocolServer {
         #[cfg(feature = "scylla-backend")]
         self.start_scylla_authorization_policy_repair_dispatcher();
         self.start_moderation_report_outbox_dispatcher();
-        self.start_device_token_endpoint_outbox_dispatcher();
+        if let Some(dispatcher) = self.device_token_endpoint_outbox_dispatcher.clone() {
+            periodic_tasks.push(dispatcher.spawn_managed(configured_poll_interval(), 64));
+            info!("device-token endpoint outbox dispatcher started");
+        }
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.start_online_envelope_activity();
         #[cfg(feature = "diesel-backend")]
@@ -1877,31 +1882,6 @@ impl ProtocolServer {
             debug!("moderation-report outbox dispatcher stopped");
         });
         info!("moderation-report outbox dispatcher started");
-    }
-
-    fn start_device_token_endpoint_outbox_dispatcher(&self) {
-        let Some(dispatcher) = self.device_token_endpoint_outbox_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("device-token endpoint outbox dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self.device_token_endpoint_outbox_worker_started.lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = mp_im::push::endpoint_outbox::configured_poll_interval();
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("device-token endpoint outbox dispatcher stopped");
-        });
-        info!("device-token endpoint outbox dispatcher started");
     }
 
     fn build_external_push_runtime_parts(&self) -> Option<ExternalPushRuntimeParts> {
@@ -2106,7 +2086,6 @@ impl ProtocolServer {
                 .lock() = false;
         }
         *self.moderation_report_outbox_worker_started.lock() = false;
-        *self.device_token_endpoint_outbox_worker_started.lock() = false;
         let retry_worker = self.external_push_retry_handle.lock().clone();
         if let Some(handle) = &retry_worker {
             handle.shutdown();

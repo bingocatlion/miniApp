@@ -5,6 +5,7 @@ use super::endpoint_contract::{
     EndpointStoreError,
 };
 use super::token_registration::{DeviceTokenLogoutAuthority, DeviceTokenMutations};
+use crate::PeriodicTask;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use mp_kernel::im_push::DevicePushTokenScope;
@@ -208,6 +209,22 @@ where
         Ok(delivered)
     }
 
+    /// Owns polling for a gateway that drains its current batch before shutting down.
+    pub fn spawn_managed(
+        self: Arc<Self>,
+        poll_interval: Duration,
+        batch_limit: usize,
+    ) -> PeriodicTask {
+        PeriodicTask::spawn(
+            "device-token endpoint outbox",
+            poll_interval.max(Duration::from_millis(1)),
+            move || {
+                let dispatcher = self.clone();
+                async move { dispatcher.dispatch_tick(batch_limit).await }
+            },
+        )
+    }
+
     /// Recover durable intents until the owning protocol server shuts down.
     pub async fn run_until_shutdown(
         &self,
@@ -218,16 +235,19 @@ where
         let mut interval = tokio::time::interval(poll_interval.max(Duration::from_millis(1)));
         loop {
             tokio::select! {
-                _ = interval.tick() => {
-                    if let Err(error) = self.dispatch_due(Utc::now(), batch_limit.max(1)).await {
-                        warn!(error = %error, "device-token endpoint outbox dispatcher tick failed");
-                    }
-                }
+                _ = interval.tick() => self.dispatch_tick(batch_limit).await,
                 shutdown = shutdown_rx.recv() => match shutdown {
                     Ok(()) | Err(broadcast::error::RecvError::Closed) => break,
                     Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 },
             }
+        }
+    }
+
+    /// Dispatches a scheduled batch and reports failures before the next tick.
+    async fn dispatch_tick(&self, batch_limit: usize) {
+        if let Err(error) = self.dispatch_due(Utc::now(), batch_limit.max(1)).await {
+            warn!(error = %error, "device-token endpoint outbox dispatcher tick failed");
         }
     }
 

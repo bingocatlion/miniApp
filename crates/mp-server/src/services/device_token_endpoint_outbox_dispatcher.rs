@@ -192,6 +192,11 @@ impl DeviceTokenEndpointOutboxDispatcher {
         Self(self.0.with_owner_activity(authority))
     }
 
+    /// Hands the configured repository and broker adapters to the shared runtime.
+    pub(crate) fn into_shared(self) -> SharedDispatcher<RepositoryError> {
+        self.0
+    }
+
     /// Chooses a stable process identity for outbox leases.
     fn node_lease_owner() -> String {
         im_protocol::server::configured_cluster_node_label()
@@ -376,6 +381,22 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct BlockingPublisher {
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    #[async_trait]
+    impl DeviceTokenEndpointInvalidationPublisher for BlockingPublisher {
+        /// Keeps the claimed event in flight until the test allows broker acknowledgement.
+        async fn publish(&self, _event: DeviceTokenEndpointInvalidation) -> Result<(), String> {
+            self.started.notify_one();
+            self.release.notified().await;
+            Ok(())
+        }
+    }
+
     fn event() -> DeviceTokenEndpointOutboxEntity {
         let now = Utc::now();
         DeviceTokenEndpointOutboxEntity {
@@ -467,5 +488,64 @@ mod tests {
         assert_eq!(failed[0].0, event.event_id);
         assert_eq!(failed[0].3, "broker unavailable");
         assert!(failed[0].4 > now);
+    }
+
+    /// Shutting down the compatibility gateway waits for broker acknowledgement and lease settlement.
+    #[tokio::test(start_paused = true)]
+    async fn should_drain_endpoint_outbox_when_compatibility_gateway_stops() {
+        use crate::messaging::{
+            protocol_server::{ProtocolServer, ProtocolServerConfig},
+            protocol_storage::{
+                build_protocol_storage, ProtocolStorageBackend, ProtocolStorageConfig,
+            },
+        };
+        use tokio::time::timeout;
+
+        // given
+        let storage = build_protocol_storage(&ProtocolStorageConfig {
+            backend: ProtocolStorageBackend::Memory,
+            postgres_url: None,
+        })
+        .unwrap();
+        let mut gateway =
+            ProtocolServer::new_with_storage(ProtocolServerConfig::default(), Arc::new(storage))
+                .await
+                .unwrap();
+        let event = event();
+        let expected = (
+            event.event_id,
+            "node-a".to_owned(),
+            event.lease_token.unwrap().to_string(),
+        );
+        let repository = Arc::new(RecordingRepository::default());
+        repository.claimed.lock().unwrap().push(event);
+        let publisher = Arc::new(BlockingPublisher::default());
+        gateway.set_device_token_endpoint_outbox_dispatcher(
+            DeviceTokenEndpointOutboxDispatcher::new_with_lease_owner(
+                repository.clone(),
+                publisher.clone(),
+                "node-a",
+            ),
+        );
+        gateway.start_shared().await.unwrap();
+        timeout(Duration::from_secs(2), publisher.started.notified())
+            .await
+            .expect("the worker starts publishing its claimed event");
+
+        // when
+        let first_stop = timeout(Duration::from_secs(1), gateway.request_shutdown()).await;
+
+        // then
+        assert!(
+            first_stop.is_err(),
+            "gateway returned before the outbox event settled"
+        );
+        assert!(repository.delivered.lock().unwrap().is_empty());
+        publisher.release.notify_one();
+        timeout(Duration::from_secs(1), gateway.request_shutdown())
+            .await
+            .expect("the restarted waiter finishes after broker acknowledgement")
+            .unwrap();
+        assert_eq!(repository.delivered.lock().unwrap().as_slice(), &[expected]);
     }
 }

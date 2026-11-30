@@ -673,6 +673,8 @@ IM 的退出处理器撤销当前会话时，先提交授权撤销与会话 outb
 
 兼容和独立网关共用 `mp-im::push::endpoint_outbox` 的租约处理、授权复查和确认逻辑。独立网关按 `MP_WIRE2_ENVELOPE_V2_HOSTS` 中的租户和应用领取事件。默认模式在本地完成确认，每秒扫描一次，可通过 `DEVICE_TOKEN_ENDPOINT_OUTBOX_POLL_INTERVAL_MS` 配置。使用共享 broker 的环境由 broker 派发器发布事件并等待回执。
 
+兼容网关从 `DeviceTokenEndpointOutboxDispatcher::spawn_managed` 取得共享任务句柄。停机先停止轮询，再等待正在执行的批次完成派发及租约确认或失败重排。取消停机等待后，可用同一句柄继续等待。
+
 PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。每次交付先读取已提交版本，按宿主、通道、版本和协议环境缓存 APNs 或 FCM 实例五分钟。版本 2 替换版本 1 后，下一次交付立即用版本 2。删除或停用使宿主进入无凭据状态。历史映射可使用进程级通道配置。
 
 例如已配置凭据的宿主收到新消息提醒，供应商请求只带固定通知标题、`type=im` 及已提供的 `session_ref`、`unread` 路由字段。调用前剔除消息预览、发件人、会话名称与其他自定义字段。APNs 主机选择使用发送范围对应的环境，已登记端点采用其沙箱标志。
