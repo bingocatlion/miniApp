@@ -59,6 +59,7 @@
   - 2026-11-30 账号 PTS、设备 QTS、频道 PTS 和设备 SEQ 写入及去重迁入 `mp-im`。宿主选择旧状态或仓储组合，注入生产者与去重指标回调。缺少生产者的设备 SEQ 写入在领取前失败，恢复配置后可重投死信。独立 `server` 库通过 634 项。投递及宿主集成继续拆分。 [设备 SEQ 回归](../../../docs/bugfix/BugFix-20261130-im-device-seq-missing-producer.md)
   - 2026-11-30 设备上线补投、离线 TTL、登出清理和 QTS 确认迁入 `mp-im`。RPC 与消费者共用幂等清理入队。验证水位已保存而入队失败时可以补齐任务，归档后不会因重复确认重新排队。独立 `server` 库 635 项通过。平台推送和连接适配继续拆分。 [QTS 回归](../../../docs/bugfix/BugFix-20261130-im-qts-cleanup-retry.md)
   - 2026-11-30 协议推送桥、更新包和设备回执派发迁入 `mp-im`。平台提供协议仓储、默认宿主、在线状态配置和回执。设备 SEQ 目标在本地 WebSocket、Redis 转发和外推前校验。宿主的协议服务装配和 Redis 生命周期继续拆分。 [设备范围回归](../../../docs/bugfix/BugFix-20261130-im-device-seq-push-target.md)
+  - 2026-11-30 Redis 同伴推送、在线查询和 P2P 转发迁入 `mp-im`，保持原 Redis JSON 和 NATS 组路由。显式停机停止收发并等待已启动的本机投递，独立 Redis 套件通过 660 项。宿主协议服务的其余装配继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261130-im-redis-peer-shutdown.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

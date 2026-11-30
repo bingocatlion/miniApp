@@ -204,6 +204,16 @@ let bridge = ProtocolPushBridge::new(message_server, normalize_app, PushPresence
 bridge.deliver_push(&notification)?;
 ```
 
+`mp-im::push::redis_cluster::attach` 接受上述本机推送桥、集群配置与本机 P2P 回调，返回跨节点桥和任务句柄。启用 `redis-cache` 后可直接使用。停机时调用 `RedisPushTasks::shutdown`，停止队列接收、发布和订阅，并等待已开始的同步本机投递结束。
+
+```rust
+use mp_im::push::redis_cluster::attach;
+
+let (bridge, tasks) = attach(redis_config, local_push, local_calls);
+// During protocol shutdown, after stopping new calls:
+tasks.shutdown().await;
+```
+
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 自动重放调用 `list_replay_due` 获取到期记录，在 `claim_replay` 成功后执行，并以 `finish_replay` 条件提交结果。自定义仓储需实现条件领取和写回。120 秒后其他 worker 可接管中断的领取；已被接管的旧领取再写回时返回未更新。

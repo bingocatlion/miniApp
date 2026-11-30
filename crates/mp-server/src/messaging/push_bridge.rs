@@ -15,9 +15,6 @@ use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::PushNotification;
 
-#[cfg(feature = "redis-cache")]
-pub(super) mod redis_cluster;
-
 /// Applies platform receipt storage and presence configuration to the shared bridge.
 pub struct ConnectionManagerPushBridge(ProtocolPushBridge<SharedServerStorage>);
 

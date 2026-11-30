@@ -89,8 +89,6 @@ use crate::messaging::performance::{MessageDeliveryOptimizer, OptimizationConfig
 use crate::messaging::protocol_storage::{
     build_protocol_storage, ProtocolStorageConfig, SharedServerStorage,
 };
-#[cfg(feature = "redis-cache")]
-use crate::messaging::push_bridge::redis_cluster;
 use crate::messaging::push_bridge::ConnectionManagerPushBridge;
 use crate::messaging::update_state::{
     ChannelStateSnapshot, UpdateStateManager, UpdateStateSnapshot,
@@ -140,6 +138,8 @@ use crate::updates::push::{
 #[cfg(feature = "diesel-backend")]
 use crate::updates::push::{credential_source::HostScopedPushProvider, provider::CredentialSource};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
+#[cfg(feature = "redis-cache")]
+use mp_im::push::redis_cluster;
 
 /// Only backends with a native durable auth-session outbox may run recovery.
 /// Other backends keep the fail-closed repository until their native path exists.
@@ -477,7 +477,9 @@ pub struct ProtocolServer {
     #[cfg(feature = "redis-cache")]
     redis_cluster_push: parking_lot::RwLock<Option<redis_cluster::RedisPushConfig>>,
     #[cfg(feature = "redis-cache")]
-    redis_push_tasks: parking_lot::Mutex<Option<redis_cluster::RedisPushTasks>>,
+    redis_push_tasks: parking_lot::Mutex<Option<Arc<redis_cluster::RedisPushTasks>>>,
+    #[cfg(feature = "redis-cache")]
+    shutdown_gate: tokio::sync::Mutex<()>,
     p2p_call_relay: Arc<p2p_runtime::GatewayCallRelay>,
 
     /// Shared protocol storage (used by gateway handlers that require durable key-value state)
@@ -744,6 +746,8 @@ impl ProtocolServer {
             redis_cluster_push: parking_lot::RwLock::new(None),
             #[cfg(feature = "redis-cache")]
             redis_push_tasks: parking_lot::Mutex::new(None),
+            #[cfg(feature = "redis-cache")]
+            shutdown_gate: tokio::sync::Mutex::new(()),
             gateway_registry: None,
             default_handlers_registered: false,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
@@ -1760,7 +1764,7 @@ impl ProtocolServer {
         if let Some(config) = self.redis_cluster_push.read().clone() {
             let (bridge, tasks) = redis_cluster::attach(config, local, self.p2p_call_relay.local());
             self.p2p_call_relay.set_cluster(Some(bridge.clone()));
-            *self.redis_push_tasks.lock() = Some(tasks);
+            *self.redis_push_tasks.lock() = Some(Arc::new(tasks));
             return bridge;
         }
         local
@@ -2119,6 +2123,8 @@ impl ProtocolServer {
     ///
     /// 发送关闭信号、标记 is_running=false 并清理安全内存。
     pub async fn request_shutdown(&self) -> ProtocolResult<()> {
+        #[cfg(feature = "redis-cache")]
+        let _shutdown = self.shutdown_gate.lock().await;
         info!("Stopping ProtocolServer gracefully");
 
         // Check if running
@@ -2157,7 +2163,17 @@ impl ProtocolServer {
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);
-            drop(self.redis_push_tasks.lock().take());
+            let tasks = self.redis_push_tasks.lock().clone();
+            if let Some(tasks) = tasks {
+                tasks.shutdown().await;
+                let mut current = self.redis_push_tasks.lock();
+                if current
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &tasks))
+                {
+                    current.take();
+                }
+            }
         }
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.drain_online_envelope_activity().await;
