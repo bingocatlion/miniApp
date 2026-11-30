@@ -1,6 +1,7 @@
 //! End-to-end contract across the deployed Auth and Wire2 executables.
 
 use super::{discover, prepare_tls, wire2_socket, Node, NodeOptions, TransitFixture};
+use crate::{FIXTURE_TENANT_WRAP_KEY, FIXTURE_TENANT_WRAP_REF};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
@@ -85,6 +86,92 @@ type Ws = awc::ws::Message;
 mod g3;
 #[path = "standalone_delivery/load.rs"]
 mod load;
+
+/// Runs G4 with the relocated Auth and Wire2 executables.
+pub(crate) struct PackagedG4 {
+    directory: tempfile::TempDir,
+    auth: Auth,
+    node: Node,
+    _logins: [Login; 2],
+}
+
+impl PackagedG4 {
+    /// Starts both packaged services against the same disposable database and Redis.
+    pub(crate) async fn start(
+        database: &str,
+        tenant: Uuid,
+        app_id: i64,
+        app_ref: &str,
+        secret: &[u8; 32],
+    ) -> Self {
+        let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
+            .expect("packaged G4 requires the exported gateway binary");
+        let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
+        let mut db = PgConnection::establish(database).unwrap();
+        let auth_login = Login::create(database, &mut db);
+        let im_login = Login::create_im(database, &mut db);
+        let (directory, https, _) = prepare_tls(secret).await;
+        let hosts =
+            serde_json::json!([{ "app_ref": app_ref, "app_id": app_id, "tenant_id": tenant }]);
+        let gateway_db = format!(
+            "{}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic",
+            im_login.url
+        );
+        let root = SigningKey::from_bytes(&[0x72; 32]);
+        let mut node = Node::start(
+            &binary,
+            directory.path(),
+            &gateway_db,
+            &redis,
+            &format!("mp:test-packaged-g4-{}:", Uuid::now_v7()),
+            &hosts.to_string(),
+            0x81,
+            &root,
+            NodeOptions::default(),
+        );
+        node.wait_ready(&https).await;
+        let key = discover(&https, &node, &root.verifying_key()).await;
+        let endpoint = format!("wss://{}/ws/integrated", node.address);
+        let mut auth = Auth::start(
+            directory.path(),
+            &auth_login.url,
+            secret,
+            &endpoint,
+            &key,
+            None,
+            None,
+        )
+        .await;
+        auth.wait_live(&https).await;
+        Self {
+            directory,
+            auth,
+            node,
+            _logins: [auth_login, im_login],
+        }
+    }
+
+    /// Returns the packaged Auth destination for the launch fixture's credential forwarding.
+    pub(crate) fn credential_endpoint(&self) -> String {
+        format!("{}/oauth2/im:credentials", self.auth.origin)
+    }
+
+    /// Runs the operator probe with the gateway's TLS trust and then stops both processes.
+    pub(crate) async fn run(self, fixture: serde_json::Value) -> serde_json::Value {
+        let output = load::execute_probe(self.directory.path(), "g4-im.sh", fixture).await;
+        self.node.stop().await;
+        let mut auth = self.auth;
+        auth.process.kill().await.unwrap();
+        assert!(
+            output.status.success(),
+            "packaged G4 failed: {}",
+            load::probe_diagnostic(&output.stderr)
+        );
+        let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        receipt["gatewayMode"] = serde_json::json!("packaged");
+        receipt
+    }
+}
 
 struct Account {
     private: [u8; 32],
@@ -250,12 +337,12 @@ impl Auth {
         } else {
             let wrapping = directory.join("wrap-key");
             let signer = directory.join("device-cert-key");
-            std::fs::write(&wrapping, [0x19; 32]).unwrap();
+            std::fs::write(&wrapping, FIXTURE_TENANT_WRAP_KEY).unwrap();
             std::fs::write(&signer, [0x21; 32]).unwrap();
             command
                 .env("KMS_BACKEND", "local")
                 .env("KMS_LOCAL_KEY_FILE", &wrapping)
-                .env("KMS_TENANT_KEY_WRAP_REF", "fixture-tenant-wrap")
+                .env("KMS_TENANT_KEY_WRAP_REF", FIXTURE_TENANT_WRAP_REF)
                 .env(
                     "DEVICE_CERT_SIGNING_KEY_REF",
                     format!("local:{}", signer.display()),

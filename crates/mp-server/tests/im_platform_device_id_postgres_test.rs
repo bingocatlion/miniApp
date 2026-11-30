@@ -24,6 +24,9 @@ use mp_server::repository::diesel_impl::TenantTx;
 use mp_server::repository::RepositoryError;
 use uuid::Uuid;
 
+const FIXTURE_TENANT_WRAP_KEY: [u8; 32] = [0x17; 32];
+const FIXTURE_TENANT_WRAP_REF: &str = "tenant-test-wrap";
+
 #[derive(QueryableByName)]
 struct DeviceOwner {
     #[diesel(sql_type = Nullable<SqlUuid>)]
@@ -1574,7 +1577,9 @@ async fn exercise_bound_platform_credentials(
 
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
-    let url = if use_standalone.is_some() {
+    let packaged_gate = matches!(bound_app, Some(BoundAppCase::Gate))
+        && std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some();
+    let url = if use_standalone.is_some() || packaged_gate {
         pg_test_db::fresh_database_url_with_runner("im_credentials_oauth")
     } else {
         pg_test_db::fresh_database_url("im_credentials_oauth")
@@ -1586,7 +1591,7 @@ async fn exercise_bound_platform_credentials(
     let mut seed = PgConnection::establish(&url).unwrap();
     let keys = tempfile::tempdir().unwrap();
     let envelope_file = keys.path().join("wrapper");
-    std::fs::write(&envelope_file, [0x17; 32]).unwrap();
+    std::fs::write(&envelope_file, FIXTURE_TENANT_WRAP_KEY).unwrap();
     let (tenant, host, app_id, seeded_user) = if let Some(host_user_id) = demo_user {
         let (tenant, host, app_id, user) = seed_im_demo(&url, keys.path(), host_user_id);
         (tenant, host, app_id, Some(user))
@@ -1617,7 +1622,8 @@ async fn exercise_bound_platform_credentials(
         .build(PoolManager::new(restricted))
         .unwrap();
     let peer_registration = matches!(bound_app, Some(BoundAppCase::PeerRegistration));
-    let live_clock = soak
+    let live_clock = packaged_gate
+        || soak
         || peer_registration
         || matches!(bound_app, Some(BoundAppCase::LoadGate))
         || browser_package.is_some()
@@ -1729,6 +1735,17 @@ async fn exercise_bound_platform_credentials(
         )))
         .unwrap();
     let app_ref = format!("test-platform-im-{app_id}");
+    let packaged_g4 = if packaged_gate {
+        // Keep packaged-only futures out of the shared WSS fixture's stack frame.
+        Some(
+            Box::pin(standalone_process::PackagedG4::start(
+                &url, tenant, app_id, &app_ref, &secret,
+            ))
+            .await,
+        )
+    } else {
+        None
+    };
     let mut protocol = ProtocolServer::new_with_storage(
         ProtocolServerConfig {
             wire2_envelope_hosts: vec![Wire2EnvelopeHost {
@@ -1784,7 +1801,7 @@ async fn exercise_bound_platform_credentials(
         .unwrap();
     let protocol = Arc::new(protocol);
     let socket_server = wire2_socket::start_socket_server(protocol.clone()).await;
-    let tls_gateway = if let Some(directory) = wss {
+    let tls_gateway = if let Some(directory) = wss.filter(|_| !packaged_gate) {
         let mut cert =
             std::io::BufReader::new(std::fs::File::open(directory.join("cert.pem")).unwrap());
         let mut key =
@@ -1846,14 +1863,14 @@ async fn exercise_bound_platform_credentials(
     .unwrap();
     let issuer = ImCredentialService::new(
         pool.clone(),
-        TenantKeyService::new(pool.clone(), kms, "tenant-test-wrap"),
+        TenantKeyService::new(pool.clone(), kms, FIXTURE_TENANT_WRAP_REF),
         DeviceCertificateService::new(pool.clone(), signer, clock.clone()),
         &secret,
         settings,
         clock.clone(),
     );
     let mut chains = SurfaceChains::offline();
-    chains.features.im = true;
+    chains.features.im = !packaged_gate;
     let served = BTreeSet::from([Surface::OAuth]);
     let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock.clone()));
     let issuer = web::Data::new(issuer);
@@ -1913,6 +1930,7 @@ async fn exercise_bound_platform_credentials(
         let chains = chains.clone();
         let served = served.clone();
         let devices = devices.clone();
+        let packaged_credentials = packaged_g4.as_ref().map(|gate| gate.credential_endpoint());
         let push_owner_pool = browser_request_port.map(|_| gateway_pool.clone());
         let publish_foreign_key = publish_foreign_key.clone();
         let issuer_public_key = certificate_key.to_bytes();
@@ -1972,6 +1990,9 @@ async fn exercise_bound_platform_credentials(
                             }
                         }));
                     }
+                    if let Some(endpoint) = &packaged_credentials {
+                        AppImBindingFixture::forward_credentials(cfg, endpoint.clone());
+                    }
                     surfaces::configure(cfg, &served, &chains, surfaces::mount_all);
                 })
         })
@@ -1982,6 +2003,55 @@ async fn exercise_bound_platform_credentials(
     };
     let http_handle = http.handle();
     let http_task = actix_web::rt::spawn(http);
+    let noise_private = [0x7a; 32];
+    if matches!(bound_app, Some(BoundAppCase::Gate))
+        && (packaged_gate || std::env::var_os("MP_TEST_G3_IM_GATE").is_none())
+    {
+        let (peer_host, peer_signer, peer_token) = peer.unwrap();
+        let account = |host: mp_kernel::host_key::GeneratedHostKey,
+                       token: &OpaqueToken,
+                       signer: &SigningKey,
+                       noise: [u8; 32]| {
+            serde_json::json!({
+                "hostKey": host.host_key,
+                "hostSecret": host.secret.as_str(),
+                "hostUserToken": token.expose(),
+                "ed25519SeedHex": hex::encode(signer.to_bytes()),
+                "noisePrivateKeyHex": hex::encode(noise),
+            })
+        };
+        let fixture = serde_json::json!({
+            "platformOrigin": origin,
+            "appId": miniapp_id,
+            "wireAppRef": app_ref,
+            "sender": account(host_config.unwrap(), &host_token.token, &device_signer, noise_private),
+            "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
+        });
+        let receipt = if let Some(gate) = packaged_g4 {
+            Box::pin(gate.run(fixture)).await
+        } else {
+            let (_, gateway, gateway_task) = tls_gateway.expect("compatibility WSS gateway");
+            let receipt = Box::pin(run_im_gate(&protocol, "g4-im.sh", fixture, 120, None)).await;
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+            receipt
+        };
+        assert_eq!(receipt["gate"], "g4-im");
+        assert_eq!(receipt["wireAppId"], app_id);
+        assert_eq!(receipt["onlinePositions"], serde_json::json!([1, 2]));
+        assert_eq!(
+            receipt["offlinePositions"],
+            serde_json::json!([3, 4, 5, 6, 7])
+        );
+        assert_eq!(receipt["onlineMessages"], 2);
+        assert_eq!(receipt["offlineMessages"], 5);
+        assert_eq!(receipt["ptsDelta"], 5);
+        println!("G4_IM_RECEIPT {receipt}");
+        socket_server.stop().await;
+        http_handle.stop(false).await;
+        http_task.await.unwrap().unwrap();
+        return;
+    }
     let app = test::init_service(
         App::new()
             .app_data(verifier)
@@ -1989,7 +2059,6 @@ async fn exercise_bound_platform_credentials(
             .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
     )
     .await;
-    let noise_private = [0x7a; 32];
     let noise_public = im_protocol::wire2::keys::x25519_public(&noise_private);
     let provider = ImCredentialProvider::new(&origin).unwrap();
     let exchange = || {
@@ -2113,41 +2182,6 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
-            if matches!(bound_app, Some(BoundAppCase::Gate)) {
-                let (peer_host, peer_signer, peer_token) = peer.unwrap();
-                let account = |host: mp_kernel::host_key::GeneratedHostKey,
-                               token: &OpaqueToken,
-                               signer: &SigningKey,
-                               noise: [u8; 32]| {
-                    serde_json::json!({
-                        "hostKey": host.host_key,
-                        "hostSecret": host.secret.as_str(),
-                        "hostUserToken": token.expose(),
-                        "ed25519SeedHex": hex::encode(signer.to_bytes()),
-                        "noisePrivateKeyHex": hex::encode(noise),
-                    })
-                };
-                let fixture = serde_json::json!({
-                    "platformOrigin": origin,
-                    "appId": miniapp_id,
-                    "wireAppRef": app_ref,
-                    "sender": account(config_secret, &host_token.token, &device_signer, noise_private),
-                    "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
-                });
-                let receipt = run_im_gate(&protocol, "g4-im.sh", fixture, 120, None).await;
-                assert_eq!(receipt["gate"], "g4-im");
-                assert_eq!(receipt["wireAppId"], app_id);
-                assert_eq!(receipt["onlineMessages"], 2);
-                assert_eq!(receipt["offlineMessages"], 5);
-                assert_eq!(receipt["ptsDelta"], 5);
-                println!("G4_IM_RECEIPT {receipt}");
-                gateway.stop(false).await;
-                gateway_task.await.unwrap().unwrap();
-                socket_server.stop().await;
-                http_handle.stop(false).await;
-                http_task.await.unwrap().unwrap();
-                return;
-            }
             let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
                                   signer: SigningKey,
                                   token: &OpaqueToken,
@@ -5168,7 +5202,7 @@ fn seed_im_demo(
         .env("DATABASE_URL", url)
         .env("KMS_BACKEND", "local")
         .env("KMS_LOCAL_KEY_FILE", key_dir.join("wrapper"))
-        .env("KMS_TENANT_KEY_WRAP_REF", "tenant-test-wrap")
+        .env("KMS_TENANT_KEY_WRAP_REF", FIXTURE_TENANT_WRAP_REF)
         .env("KMS_HOST_KEY_WRAP_REF", "host-test-wrap")
         .args(["seed", "sample-app", "--with-im"])
         .output()
@@ -6064,6 +6098,46 @@ impl AppImBindingFixture {
                     }
                 },
             ),
+        );
+    }
+
+    /// Routes only the SDK's IM proof exchange to the exported Auth process.
+    fn forward_credentials(cfg: &mut actix_web::web::ServiceConfig, endpoint: String) {
+        use actix_web::{error::ErrorBadGateway, http::header, web, HttpRequest, HttpResponse};
+
+        let client = awc::Client::default();
+        cfg.route(
+            "/oauth2/im:credentials",
+            web::post().to(move |request: HttpRequest, body: web::Bytes| {
+                let mut outgoing = client.post(&endpoint);
+                for name in [
+                    "authorization",
+                    "content-type",
+                    "x-sdk-version",
+                    "x-device-session",
+                    "x-wire2-device-key",
+                    "x-wire2-device-proof",
+                ] {
+                    if let Some(value) = request.headers().get(name) {
+                        outgoing = outgoing.insert_header((name, value.clone()));
+                    }
+                }
+                async move {
+                    let mut response = outgoing
+                        .send_body(body)
+                        .await
+                        .map_err(|_| ErrorBadGateway("packaged Auth credential exchange failed"))?;
+                    let mut reply = HttpResponse::build(response.status());
+                    if let Some(content_type) = response.headers().get(header::CONTENT_TYPE) {
+                        reply.insert_header((header::CONTENT_TYPE, content_type.clone()));
+                    }
+                    let body = response
+                        .body()
+                        .await
+                        .map_err(|_| ErrorBadGateway("cannot read packaged Auth response"))?;
+                    Ok::<_, actix_web::Error>(reply.body(body))
+                }
+            }),
         );
     }
 

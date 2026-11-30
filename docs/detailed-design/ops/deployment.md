@@ -328,6 +328,8 @@ scripts/gates/g4-im.sh < "$G4_IM_SEED_INPUT" > g4-im-receipt.json
 
 收件端重新连接同一账号并报告 `CaughtUp` 后，脚本从本地缓存核对五条连续位置、按顺序送达的回调和 PTS 变化。成功回执记录 `runRef`、两段消息位置、消息数和 `ptsDelta`。探针消息会留在两个 demo 账号的会话中。 [双宿主检查入口](../../../scripts/gates/g4-im.sh)
 
+源码包运行合同也执行这项检查。本地夹具承接设备绑定、启动和 SDK OAuth 授权，IM 凭据交换转发给包内 `mp-server` 的 Auth 角色，Wire2 连接由包内 `mp-im-gateway` 处理。`gatewayMode=packaged` 回执记录在线位置 1–2、补齐位置 3–7 和 PTS 增量 5。正式预发运行使用该环境的启动与授权接口。 [源码包验收入口](../../../scripts/test/im-host-source-bundle-test.sh)
+
 ### 3.4 IM 长连接和消息延迟基线
 
 为压测环境准备同一 IM App 的独立绑定设备。`devices` 中每项使用 G3 的设备字段，前两项须属于不同账号，用于私聊延迟采样。其余设备持续保持已认证连接。输入还包含 `authOrigin`、`wireAppRef`、`rampParallelism`、`holdSeconds` 和 `sampleCount`。

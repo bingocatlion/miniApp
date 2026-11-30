@@ -114,4 +114,7 @@ PY
     run_runtime_case \
         should_issue_im_credentials_when_device_session_bound::case_1_device_session \
         STANDALONE_PLATFORM_WSS_PROCESS_PASS
+    run_runtime_case \
+        should_complete_g4_im_gate_for_two_bound_hosts \
+        '"gatewayMode":"packaged"'
 fi

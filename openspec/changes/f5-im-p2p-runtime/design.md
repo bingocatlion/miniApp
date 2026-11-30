@@ -107,6 +107,8 @@ Updates 死信的记录、存储契约、内存与 PostgreSQL 仓储、重放 wo
 
 源码交付以已提交版本生成独立 Cargo workspace。导出器选择服务宿主、IM、协议、运行时公共库、迁移 CLI 和构建契约。导出清单排除小程序分发库和 SDK，锁文件由 Cargo 基于源锁更新。复用 Cargo 目标目录时，迁移脚本以当前工作区定位同一批迁移输入。运行合同从导出目录验收 `core,im` 迁移、平台凭据和双独立网关 WSS。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
 
+同一运行合同接入两个已绑定的 SDK 实例。平台夹具处理启动、设备和 SDK 授权，把 IM 凭据交换交给包内 Auth。独立 WSS 网关处理 `AppSession.im()` 的在线互发和离线补齐。 [双宿主检查](../../../docs/detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
+
 独立与兼容入口共用 `mp-im` 的对等端处理器、PostgreSQL 仓储和证书授权。对等端授权使用已认证的 Wire2 租户、宿主、账号和设备，调用平台授予的宿主映射、证书验签公钥与当前状态查询。注册事务同时持久化端点和用于通话授权的证明。
 
 离线邮箱处理器、PostgreSQL 仓储以及过期批量删除均由 `mp-im` 提供。独立网关只清理其配置的租户和宿主，在受限事务内处理；平台 worker 以原有租约运行。两个入口的清理都会跳过其他事务持有行锁的条目。

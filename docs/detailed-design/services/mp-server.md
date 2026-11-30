@@ -318,7 +318,11 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 导出清单只选择生产目标，排除 `mp-miniapp`、`mp-dist`、SDK 和测试专用工作区成员。兼容宿主继续使用现有平台身份、设备、租户映射和 `core,im` 迁移。接入自有身份的项目使用各网关已有的身份和配置接入点。 [隔离构建合同](../../../scripts/test/im-host-source-bundle-test.sh)
 
-在原工作区执行 `bash scripts/test/im-host-source-bundle-test.sh --runtime` 可运行源码包的实际联调。`DATABASE_URL` 指向可创建测试数据库的隔离 PostgreSQL，`MP_TEST_REDIS_URL` 指向隔离 Redis。检查移动导出目录后，用包内的 `mp-migrate` 建表、用包内 `mp-server` 的 Auth 角色签发凭据，再验证包内两个独立 WSS 网关的收发和重连。 [数据库夹具](../../../scripts/migrate/test-env.sh)
+迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。现有 `mp-miniapp` 库承载清单及启动分发规则，平台构建通过 `miniapp-distribution` 装配 HTTP 路由和持久化适配器。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
+
+`mp-im-protocol/proto/api.proto` 和 `types.proto` 属于 `im.protocol`。新增小程序平台的 Protobuf API 时，使用独立 protobuf package 及自己的 `api.proto` 和 `types.proto`。平台现有 HTTP 契约位于 `mp-contract`。 [IM 协议](../../../crates/mp-im-protocol/proto/api.proto)
+
+在原工作区执行 `bash scripts/test/im-host-source-bundle-test.sh --runtime` 可运行源码包的实际联调。`DATABASE_URL` 指向可创建测试数据库的隔离 PostgreSQL，`MP_TEST_REDIS_URL` 指向隔离 Redis。移动导出目录后，用包内的 `mp-migrate` 建表、用包内 `mp-server` 的 Auth 角色签发凭据，再验收独立 WSS 网关的双节点收发和 SDK 双宿主重连。 [数据库夹具](../../../scripts/migrate/test-env.sh)
 
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
 2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。

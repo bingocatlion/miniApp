@@ -456,3 +456,4 @@
 | 2026-12-01 | BF-20261201-01 | 独立 IM 网关拒绝 `initConnection` | Wire2 / 设备资料 | 独立进程缺少 RPC 注册及设备资料仓储 | 注册共享引导处理器和 DH 查询，复用受限 PostgreSQL 仓储 | [详情](docs/bugfix/BugFix-20261201-standalone-im-init-connection.md) |
 | 2026-12-01 | BF-20261201-02 | 独立 IM 网关无法回源平台资料 | Wire2 / `users.getFullUser` | 独立进程缺少资料 RPC 注册 | 共用受限昵称查询和协议编码，验证实时更新及宿主隔离 | [详情](docs/bugfix/BugFix-20261201-standalone-im-user-profile.md) |
 | 2026-12-01 | BF-20261201-03 | 独立 IM 网关缺少私聊输入状态 | Wire2 / `messages.setTyping` | 独立进程缺少实时 RPC 和 Redis 投递 | 按宿主校验对端，独立队列投递零 SEQ 输入状态 | [详情](docs/bugfix/BugFix-20261201-standalone-im-typing.md) |
+| 2026-12-01 | BF-20261201-04 | 源码包 G4 夹具扩大共享 WSS 测试的栈占用 | IM / SDK 集成测试 | G4 进程编排的异步状态内联进共享夹具 | 将 G4 专用 future 放到堆上，在默认栈下复测 P2P 注册与 G4 | [详情](docs/bugfix/BugFix-20261201-im-g4-fixture-stack.md) |

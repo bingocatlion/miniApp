@@ -480,3 +480,5 @@ pub(super) async fn verify(
 #[cfg(feature = "redis-cache")]
 #[path = "standalone_delivery.rs"]
 mod standalone_delivery;
+
+pub(super) use standalone_delivery::PackagedG4;

@@ -285,6 +285,7 @@
   - 本机 Auth、PG17 与 WSS 支撑 API 34 Android 模拟器的双宿主联调。通过生成绑定核对两次在线发送、五条离线消息回调及历史位置。正式预发继续验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
   - 2026-11-29 修复推送桥线程交接栈溢出。本地实际 Auth、PG17 与 WSS 在默认线程栈复验双宿主互发 2 条、重连补齐 5 条、PTS 增量 5。首连、续期和网关停止持久化一并通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-push-bridge-stack.md)
   - 2026-11-29 增加 `scripts/gates/g4-im.sh`。两个 SDK 实例经 `AppSession.im()` 绑定、在线双向投递、挂起收件端并重新连接。实际 Auth、PG17 与 WSS 复验在线位置 1–2、离线位置 3–7、PTS 增量 5。预发回执继续跟踪。 [双宿主检查](../../../docs/detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
+  - 2026-12-01 用 `785a3e94` 源码包的 `mp-migrate`、Auth 和独立 WSS 网关执行 SDK 双宿主检查。回执 `01a22d80-c933-77b8-bbef-76a47162212c` 验证在线位置 1–2、离线位置 3–7、PTS 增量 5。设备绑定、启动和 SDK OAuth 授权使用本地夹具，正式预发回执继续跟踪。 [源码包验收](../../../scripts/test/im-host-source-bundle-test.sh)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
 - [ ] 8.4 性能基线：单 `im` 实例 1 万长连接、消息端到端 p95 延迟、推送入队延迟，用 k6 / 协议压测客户端记录到 `perf/baseline/im.json`；验证文件生成并在 PR 中评审
