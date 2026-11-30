@@ -13,14 +13,14 @@ use im_protocol::{
     },
     ProtocolResult,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::cmp::Ordering;
 use std::time::Duration;
 
 use super::AuthSessionScope;
 
 pub use mp_im::envelope::read_receipt::EnvelopeDmRead;
+pub use mp_im::routing::dialog_state::{
+    compare_dialog_list_order, paginate_dialog_list, sort_dialog_list, DialogData,
+};
 
 const DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS: u64 = 100;
 
@@ -80,66 +80,6 @@ pub(crate) fn log_dialog_repository_slow_operation(
         threshold_ms,
         "repository slow query"
     );
-}
-
-/// 对话数据模型
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DialogData {
-    pub app_id: i64,
-    /// 会话所属用户。私聊会话必须持久化该字段，群聊 / 频道可为空。
-    #[serde(default)]
-    pub owner_user_id: Option<i64>,
-    pub peer_type: String, // "user" / "chat" / "channel"
-    pub peer_id: i64,
-    pub top_message: i64,
-    pub read_inbox_max: i64,
-    pub unread_count: i32,
-    pub pts: i64,
-    pub folder_id: i32,
-    pub pinned_order: Option<i32>,
-    pub notify_settings: Option<Value>,
-    pub notify_settings_from: Option<i64>,
-    pub updated_at: i64,
-}
-
-/// 商业化会话列表的统一排序规则。
-///
-/// 规则与 `messages.getDialogs` 保持一致：置顶优先、置顶顺序升序、最后活动时间
-/// 倒序、`top_message` 倒序，最后用 peer 类型和 peer ID 稳定打散同序键。
-pub fn compare_dialog_list_order(left: &DialogData, right: &DialogData) -> Ordering {
-    let left_pinned_rank = if left.pinned_order.is_some() { 0 } else { 1 };
-    let right_pinned_rank = if right.pinned_order.is_some() { 0 } else { 1 };
-
-    left_pinned_rank
-        .cmp(&right_pinned_rank)
-        .then_with(|| {
-            left.pinned_order
-                .unwrap_or(i32::MAX)
-                .cmp(&right.pinned_order.unwrap_or(i32::MAX))
-        })
-        .then_with(|| right.updated_at.cmp(&left.updated_at))
-        .then_with(|| right.top_message.cmp(&left.top_message))
-        .then_with(|| left.peer_type.cmp(&right.peer_type))
-        .then_with(|| left.peer_id.cmp(&right.peer_id))
-}
-
-pub fn sort_dialog_list(dialogs: &mut [DialogData]) {
-    dialogs.sort_by(compare_dialog_list_order);
-}
-
-pub fn paginate_dialog_list(
-    mut dialogs: Vec<DialogData>,
-    offset: i32,
-    limit: i32,
-) -> Vec<DialogData> {
-    sort_dialog_list(&mut dialogs);
-    let start = offset.max(0) as usize;
-    let take = if limit <= 0 {
-        dialogs.len().saturating_sub(start)
-    } else {
-        limit as usize
-    };
-    dialogs.into_iter().skip(start).take(take).collect()
 }
 
 /// Dialog Repository Trait - 对话数据CRUD操作

@@ -2175,3 +2175,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - Wire2 选定连接并编码帧后先登记 transport ID，再发送。真实 ACK 处理器在第一次写入时即可确认整个范围。回执仓储故障时写入 0 帧，设备队列保留供重放。 [回归记录](../bugfix/BugFix-20261201-im-delivery-ack-registration.md)
 - 协议库 444 项、独立 IM 库 676 项和兼容宿主 90 项通过，含 NATS JetStream 进程与 WebSocket 路径。F5 为 48/59，远端工作流、预发和真机门禁继续跟踪。
+
+### 2026-12-01 · 兼容会话快照逻辑归入 IM 基座
+
+- `mp-im` 提供会话快照、消息与已读状态转换、列表排序和分页。`mp-server` 各后端沿用原仓储和租户范围，通过原路径使用共享规则。独立合同覆盖缺少 `owner_user_id` 的历史快照、未读变更和分页顺序。 [独立调用示例](../../crates/mp-im/tests/dialog_state_contract.rs)
+- 独立 IM 库 679 项和独立合同 1 项通过。兼容宿主相关单测 122 项、PostgreSQL 实库 11 项及 ScyllaDB 实库 2 项通过。宿主和小程序业务库依赖合同通过。F5 为 48/59。
