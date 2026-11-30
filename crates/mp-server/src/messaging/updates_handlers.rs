@@ -1,20 +1,14 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use prost::Message;
-
-use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::protocol::{
-    input_channel, updates_difference, updates_state, ApiMethodId, InputChannel,
-    InputExtendedChannelCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
-    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse,
-};
+#[cfg(not(feature = "diesel-backend"))]
+use im_protocol::error::ProtocolError;
+use im_protocol::error::ProtocolResult;
+use im_protocol::protocol::ApiMethodId;
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::RpcHandler;
+use mp_im::updates::rpc;
 
-#[cfg(test)]
-use crate::messaging::update_state::UpdateStateManager;
 use crate::updates::manager::UpdatesManager;
 
 fn classify_updates_request(elapsed: Duration, slow_request_ms: u64) -> (bool, &'static str) {
@@ -29,16 +23,6 @@ fn record_updates_request_observability(started_at: Instant, slow_request_ms: u6
     span.record("request.slow", slow);
     span.record("request.class", class);
     span.record("request.duration_ms", elapsed.as_secs_f64() * 1_000.0);
-}
-
-#[cfg(test)]
-use im_protocol::protocol::{dialog, SyncState, UpdatesChannelDifference, UpdatesState};
-
-fn normalized_context_app_id(context: &RpcContext) -> i64 {
-    context
-        .app_id()
-        .filter(|value| *value > 0)
-        .unwrap_or_else(crate::config::get_default_app_id)
 }
 
 pub struct UpdatesGetStateHandler {
@@ -75,48 +59,29 @@ fn envelope_unavailable() -> ProtocolError {
     }
 }
 
-/// Preserves the v2 state response type on builds without the PostgreSQL backend.
-#[cfg(not(feature = "diesel-backend"))]
-fn envelope_state_unavailable() -> ProtocolResult<im_protocol::protocol::SyncState> {
-    Err(envelope_unavailable())
-}
-
 impl RpcHandler for UpdatesGetStateHandler {
     #[cfg_attr(
         feature = "otel",
         tracing::instrument(skip_all, fields(method = "updates.getState"))
     )]
     fn handle(&self, context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let user_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-        let app_id = normalized_context_app_id(context);
-        let device_id = context.device_id();
-
-        tracing::info!(method = "updates.getState", "updates audit");
-
-        let mut state = self
-            .updates_manager
-            .compute_get_state_protocol(app_id, user_id, device_id);
-        let sync_state = if context.message_envelope_v2() {
-            #[cfg(feature = "diesel-backend")]
-            let positions =
-                mp_im::envelope::rpc::sync::state(self.envelope_pool.as_ref(), context)?;
-            #[cfg(not(feature = "diesel-backend"))]
-            let positions = envelope_state_unavailable()?;
-            if let Some(updates_state::Kind::UpdatesState(legacy)) = &mut state.kind {
-                legacy.has_im_state = true;
-            }
-            Some(positions)
-        } else {
-            None
-        };
-
-        let response = UpdatesGetStateResponse {
-            result: Some(state),
-            sync_state,
-        };
-        Ok(response.encode_to_vec())
+        rpc::get_state(
+            context,
+            crate::config::get_default_app_id,
+            |scope| {
+                self.updates_manager.compute_get_state_protocol(
+                    scope.app_id,
+                    scope.user_id,
+                    scope.device_id,
+                )
+            },
+            || {
+                #[cfg(feature = "diesel-backend")]
+                return mp_im::envelope::rpc::sync::state(self.envelope_pool.as_ref(), context);
+                #[cfg(not(feature = "diesel-backend"))]
+                Err(envelope_unavailable())
+            },
+        )
     }
 
     fn method_id(&self) -> i32 {
@@ -178,44 +143,35 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
     )]
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let started_at = Instant::now();
-        let user_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-        let app_id = normalized_context_app_id(context);
-        let device_id = context.device_id();
-
-        let request = UpdatesGetDifferenceRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        tracing::info!(method = "updates.getDifference", "updates audit");
-
-        let response = match request.from_state.as_ref() {
-            Some(from) if context.message_envelope_v2() => {
+        rpc::get_difference(
+            context,
+            params,
+            crate::config::get_default_app_id,
+            |scope, request| {
+                self.updates_manager.compute_get_difference(
+                    scope.app_id,
+                    scope.user_id,
+                    scope.device_id,
+                    request,
+                )
+            },
+            |request, from| {
                 #[cfg(feature = "diesel-backend")]
-                let difference = mp_im::envelope::rpc::sync::difference(
+                return mp_im::envelope::rpc::sync::difference(
                     self.envelope_pool.as_ref(),
                     &self.updates_manager.config(),
                     context,
-                    &request,
+                    request,
                     from,
                 );
                 #[cfg(not(feature = "diesel-backend"))]
-                let difference = Err(envelope_unavailable());
-                difference
-            }
-            Some(_) => Err(ProtocolError::RpcError {
-                code: 501,
-                message: "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED".to_owned(),
-            }),
-            None => self
-                .updates_manager
-                .compute_get_difference(app_id, user_id, device_id, &request)
-                .map(|difference| UpdatesGetDifferenceResponse {
-                    result: Some(legacy_read_projection(difference)),
-                    sync_state: None,
-                }),
-        };
-        record_updates_request_observability(started_at, self.slow_request_ms);
-        Ok(response?.encode_to_vec())
+                {
+                    let _ = (request, from);
+                    Err(envelope_unavailable())
+                }
+            },
+            || record_updates_request_observability(started_at, self.slow_request_ms),
+        )
     }
 
     fn method_id(&self) -> i32 {
@@ -225,17 +181,6 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
     fn timeout(&self) -> Duration {
         Duration::from_secs(5)
     }
-}
-
-/// Leaves the covered legacy PTS unchanged while omitting canonical-only read payloads.
-fn legacy_read_projection(mut difference: UpdatesDifference) -> UpdatesDifference {
-    let updates = match difference.kind.as_mut() {
-        Some(updates_difference::Kind::UpdatesDifference(page)) => &mut page.other_updates,
-        Some(updates_difference::Kind::UpdatesDifferenceSlice(page)) => &mut page.other_updates,
-        _ => return difference,
-    };
-    updates.retain(|update| !update.is_canonical_read_receipt());
-    difference
 }
 
 pub struct UpdatesGetChannelDifferenceHandler {
@@ -277,47 +222,16 @@ impl RpcHandler for UpdatesGetChannelDifferenceHandler {
     )]
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let started_at = Instant::now();
-        context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-
-        let request = UpdatesGetChannelDifferenceRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if request.pts < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "PERSISTENT_TIMESTAMP_INVALID".to_string(),
-            });
-        }
-        if request.limit < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "LIMIT_INVALID".to_string(),
-            });
-        }
-
-        let channel = request
-            .channel
-            .as_ref()
-            .ok_or(ProtocolError::InvalidMessageFormat)?;
-        let channel_id = extract_channel_id(channel).ok_or(ProtocolError::InvalidMessageFormat)?;
-        let app_id = normalized_context_app_id(context);
-
-        tracing::info!(method = "updates.getChannelDifference", "updates audit");
-
-        let difference = self.updates_manager.compute_get_channel_difference_for_app(
-            app_id,
-            channel_id,
-            request.pts as i64,
-            request.limit,
-        );
-        record_updates_request_observability(started_at, self.slow_request_ms);
-        let difference = difference?;
-
-        let response = UpdatesGetChannelDifferenceResponse {
-            result: Some(difference),
-        };
-        Ok(response.encode_to_vec())
+        rpc::get_channel_difference(
+            context,
+            params,
+            crate::config::get_default_app_id,
+            |app_id, channel_id, pts, limit| {
+                self.updates_manager
+                    .compute_get_channel_difference_for_app(app_id, channel_id, pts, limit)
+            },
+            || record_updates_request_observability(started_at, self.slow_request_ms),
+        )
     }
 
     fn method_id(&self) -> i32 {
@@ -329,20 +243,10 @@ impl RpcHandler for UpdatesGetChannelDifferenceHandler {
     }
 }
 
-fn extract_channel_id(channel: &InputChannel) -> Option<i64> {
-    match channel.kind.as_ref()? {
-        input_channel::Kind::InputChannel(inner) => Some(inner.channel_id),
-        input_channel::Kind::InputChannelFromMessage(inner) => Some(inner.channel_id),
-        input_channel::Kind::InputExtendedChannel(InputExtendedChannelCtor {
-            channel_id, ..
-        }) => channel_id.parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::messaging::update_state::UpdateStateManager;
     use crate::updates::backends::memory::{
         MemoryChannelMessageStore, MemoryCleanupTaskStore, MemoryDeliveryMsgIdMapStore,
         MemoryDevicePushProgress, MemoryPtsCounter, MemoryPtsMessageStore, MemoryQtsCounter,
@@ -362,57 +266,17 @@ mod tests {
     use crate::updates::traits::push_progress::DevicePushProgress;
     use crate::updates::traits::seq_queue::SeqQueueStore;
     use crate::updates::types::{UpdateMessage, UpdatePartitionKey};
+    use im_protocol::error::ProtocolError;
     use im_protocol::protocol::{
-        input_channel, uk_update, updates_channel_difference, updates_difference, InputChannel,
-        InputChannelCtor, UkUpdate, UpdateDeleteChannelMessagesCtor, UpdatePtsChangedCtor,
+        dialog, input_channel, uk_update, updates_channel_difference, updates_difference,
+        updates_state, InputChannel, InputChannelCtor, SyncState, UkUpdate,
+        UpdateDeleteChannelMessagesCtor, UpdatePtsChangedCtor, UpdatesChannelDifference,
+        UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+        UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+        UpdatesState,
     };
     use im_protocol::RpcContext;
     use prost::Message;
-
-    /// Confirms legacy pages retain their covered cursor and omit only canonical read payloads.
-    #[test]
-    fn legacy_difference_skips_canonical_read_receipts() {
-        use im_protocol::protocol::{
-            ConversationRef, UpdateReadHistoryInboxCtor, UpdateReadHistoryOutboxCtor,
-            UpdatesDifferenceCtor,
-        };
-        let legacy = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
-                UpdateReadHistoryInboxCtor {
-                    max_id: 17,
-                    pts: 20,
-                    pts_count: 1,
-                    ..Default::default()
-                },
-            )),
-        };
-        let canonical = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateReadHistoryOutbox(
-                UpdateReadHistoryOutboxCtor {
-                    conversation: Some(ConversationRef::default()),
-                    max_conv_seq: (1_i64 << 53) + 18,
-                    pts: 21,
-                    pts_count: 1,
-                    ..Default::default()
-                },
-            )),
-        };
-        let state = crate::updates::computation::build_updates_state(21, 0, 88, 0);
-        let result = legacy_read_projection(UpdatesDifference {
-            kind: Some(updates_difference::Kind::UpdatesDifference(
-                UpdatesDifferenceCtor {
-                    other_updates: vec![legacy.clone(), canonical],
-                    state: Some(state.clone()),
-                    ..Default::default()
-                },
-            )),
-        });
-        let Some(updates_difference::Kind::UpdatesDifference(page)) = result.kind else {
-            panic!("expected a complete difference");
-        };
-        assert_eq!(page.other_updates, vec![legacy]);
-        assert_eq!(page.state, Some(state));
-    }
 
     #[test]
     fn updates_request_classification_marks_threshold_boundary_as_slow() {
