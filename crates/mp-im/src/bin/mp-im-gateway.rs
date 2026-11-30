@@ -452,6 +452,26 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             async move { limiter.cleanup_expired() }
         },
     );
+    let device_telemetry =
+        tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG).then(|| {
+            let gateway = gateway.clone();
+            mp_im::PeriodicTask::spawn(
+                "IM device registry telemetry",
+                Duration::from_secs(1),
+                move || {
+                    let gateway = gateway.clone();
+                    async move {
+                        let registered_devices =
+                            gateway.message_server().read().await.online_device_count();
+                        tracing::debug!(
+                            target: "mp_im::gateway_telemetry",
+                            registered_devices,
+                            "IM device registry snapshot"
+                        );
+                    }
+                },
+            )
+        });
     let cluster = runtime.cluster().expect("standalone IM uses a cluster");
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
     let mailbox_hosts = settings
@@ -607,6 +627,9 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
     mp_im::stop(&runtime, async {
+        if let Some(device_telemetry) = device_telemetry {
+            device_telemetry.shutdown().await;
+        }
         rate_limit_cleanup.shutdown().await;
         if let Some(offline) = offline {
             offline.abort();
@@ -636,6 +659,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
 /// Runs the read-only migration gate before the Actix runtime and listener start.
 fn main() -> ExitCode {
     let _ = tracing_subscriber::fmt()
+        .with_ansi(env::var_os("NO_COLOR").is_none())
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),

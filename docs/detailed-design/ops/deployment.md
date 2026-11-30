@@ -337,7 +337,7 @@ scripts/gates/im-load.sh < "$IM_LOAD_DEVICE_INPUT" > im-load-receipt.json
 
 脚本逐批通过 Auth 和 Noise XK 建立连接，两台采样端运行完整 SDK，其余设备的协议收包共享四个线程。采样从所有设备完成认证后开始，期间检查同一批 Noise 会话保持在线。`rampSeconds` 单独记录建连爬升。`deliveryP95Ms` 从发送请求提交开始计时，到收件 SDK 提交更新并触发回调结束。消息均匀分布在保持窗口，每条还会核对发送回执和历史页。
 
-本地单实例合同可由一次性 PG17 夹具生成真实绑定设备，默认两台。较大连接数会保持 30 秒并采样 50 条消息。合同记录网关的已认证连接峰值、设备登记峰值和成功 WebSocket `push.enqueue` 跨度的 p95，并在压测客户端退出后验证两种计数都归零。
+本地兼容网关合同可由一次性 PG17 夹具生成真实绑定设备，默认两台。较大连接数会保持 30 秒并采样 50 条消息。合同记录网关的已认证连接峰值、设备登记峰值和成功 WebSocket `push.enqueue` 跨度的 p95，并在压测客户端退出后验证两种计数都归零。
 
 ```sh
 MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
@@ -348,7 +348,21 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 在目标环境运行时将 Auth 的 WSS 地址指向一个 IM 实例。从客户端 JSON 和该实例的 `push.enqueue` 追踪收集容量及延迟。 [客户端入口](../../../scripts/gates/im-load.sh)
 
-本地 PG17.12 单网关实测保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
+独立进程合同启动单台 `mp-im-gateway`、单独的 Auth、PostgreSQL 和 Redis。SDK 确认 10,000 条 Noise 会话持续认证。夹具按设备数为回环 Auth 进程配置请求窗口，容纳同一客户端的凭据交换。独立网关记录设备登记峰值、断开后设备数和本机 WebSocket 入队耗时。可通过 `RUST_LOG=info,mp_im::gateway_telemetry=debug` 开启同一组观测。成功入队计时从构造账号更新包开始，到本机 WebSocket 出站队列接受更新结束。
+
+```sh
+cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway
+MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/debug/mp-im-gateway" \
+MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
+  cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
+  --test im_platform_device_id_postgres_test -- \
+  standalone_process::standalone_delivery::load::should_measure_standalone_gateway_with_authenticated_wire2_connections \
+  --exact --include-ignored --nocapture
+```
+
+本地 PG17.12 兼容网关保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
+
+独立网关在本机以 12 个监听 worker 保持 10,000 条已认证连接 30.005 秒。设备登记峰值为 10,000，断开后归零。50 条私聊送达 p95 为 15.35 ms，100 个本机 WebSocket 入队样本的 p95 为 0.188 ms。 [独立进程实测基线](../../../perf/baseline/im.json)
 
 ## 4. mp-server 角色、扩缩与规格
 

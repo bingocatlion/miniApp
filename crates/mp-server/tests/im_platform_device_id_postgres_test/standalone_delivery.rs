@@ -76,6 +76,9 @@ const ONLINE_CALL_ID: &str = "standalone-certified-call";
 const OFFLINE_CALL_ID: &str = "standalone-offline-call";
 type Ws = awc::ws::Message;
 
+#[path = "standalone_delivery/load.rs"]
+mod load;
+
 struct Account {
     private: [u8; 32],
     signer: SigningKey,
@@ -212,9 +215,13 @@ impl Auth {
         endpoint: &str,
         key: &PinnedServerKey,
         transit: Option<&TransitFixture>,
+        http_requests_per_window: Option<usize>,
     ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
         command.env_clear();
+        if let Some(limit) = http_requests_per_window {
+            command.env("HTTP_RATE_LIMIT_MAX_REQUESTS", limit.to_string());
+        }
         let (encrypted, jwt_ref, transit_certificate_key) = if let Some(transit) = transit {
             let writer = transit.writer();
             let jwt_ref = "vault:im-jwt";
@@ -1269,6 +1276,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
                 vault: (seed == 0x83).then_some(vault_origin.as_str()),
                 retry_enabled,
                 transit: transit.as_ref(),
+                telemetry: None,
             },
         )
     };
@@ -1288,6 +1296,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         &left_url,
         &left_key,
         transit.as_ref(),
+        None,
     )
     .await;
     auth.wait_live(&https).await;

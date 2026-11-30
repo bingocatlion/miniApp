@@ -23,6 +23,7 @@ struct NodeOptions<'a> {
     vault: Option<&'a str>,
     retry_enabled: bool,
     transit: Option<&'a TransitFixture>,
+    telemetry: Option<&'a Path>,
 }
 
 struct TransitFixture {
@@ -128,11 +129,18 @@ impl Node {
             transit.configure(&mut command, &transit.reader_token);
             command.env("KMS_PUSH_CREDENTIAL_WRAP_REF", "vault:im-push");
         }
-        let process = command
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
+        if let Some(path) = options.telemetry {
+            command
+                .env(
+                    "RUST_LOG",
+                    "warn,mp_im::gateway_telemetry=debug,actix_server::builder=info",
+                )
+                .env("NO_COLOR", "1")
+                .stderr(Stdio::from(std::fs::File::create(path).unwrap()));
+        } else {
+            command.stderr(Stdio::inherit());
+        }
+        let process = command.kill_on_drop(true).spawn().unwrap();
         Self {
             process,
             address: address.to_string(),

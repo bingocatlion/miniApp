@@ -19,6 +19,7 @@ use diesel::PgConnection;
 use im_protocol::server::{ConnectionContext, ConnectionRole, ServerStorage};
 use im_protocol::ProtocolResult;
 use std::sync::Arc;
+use std::time::Instant;
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
     /// Starts periodic activity maintenance for authorized v2 connections on this gateway.
@@ -55,16 +56,28 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
 
     /// Routes a committed account PTS to eligible connections for the specified protocol app.
     pub async fn deliver_committed_pts(&self, message: UpdateMessage) -> ProtocolResult<usize> {
+        let started = tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG)
+            .then(Instant::now);
         let packet = build_updates_packet(
             vec![message.update],
             chrono::Utc::now().timestamp(),
             message.account_seq.unwrap_or(0),
         );
-        self.server
+        let enqueued = self
+            .server
             .read()
             .await
             .broadcast_update_to_user_for_app_with_msg_ids(message.user_id, message.app_id, packet)
-            .await
+            .await?;
+        if let Some(started) = started.filter(|_| enqueued > 0) {
+            tracing::debug!(
+                target: "mp_im::gateway_telemetry",
+                push_enqueue_us = started.elapsed().as_secs_f64() * 1_000_000.0,
+                enqueued,
+                "IM local WebSocket push enqueued"
+            );
+        }
+        Ok(enqueued)
     }
 }
 
