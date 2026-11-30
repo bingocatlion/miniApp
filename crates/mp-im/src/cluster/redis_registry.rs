@@ -8,12 +8,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use log::{debug, info, warn};
 use mp_infra::cache::{CacheKeyspace, CachePolicyError};
-use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
+use mp_infra::redis_state::{RedisStateClient, RedisStateConnection, RedisStateError};
 use serde::{Deserialize, Serialize};
 
 use super::registry::{
-    monotonic_now, ClusterNodeInfo, ClusterRegistry, NodeStatus, ShardAssignment,
+    monotonic_now, ClusterNodeInfo, ClusterRegistry, InMemoryClusterRegistry, NodeStatus,
+    ShardAssignment,
 };
+
+const REDIS_OPERATION_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RedisNodeRecord {
@@ -80,10 +83,16 @@ impl RedisNodeRecord {
     }
 }
 
+#[derive(Default)]
+struct RegistryConnection {
+    active: Option<RedisStateConnection>,
+    registered: bool,
+}
+
 pub struct RedisClusterRegistry {
-    conn: Mutex<RedisStateConnection>,
-    local_node_id: u64,
-    total_shards: u32,
+    client: RedisStateClient,
+    connection: Mutex<RegistryConnection>,
+    local: InMemoryClusterRegistry,
     nodes_key: String,
     shards_key: String,
 }
@@ -91,8 +100,8 @@ pub struct RedisClusterRegistry {
 impl std::fmt::Debug for RedisClusterRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RedisClusterRegistry")
-            .field("local_node_id", &self.local_node_id)
-            .field("total_shards", &self.total_shards)
+            .field("local_node_id", &self.local_node_id())
+            .field("total_shards", &self.total_shards())
             .field("nodes_key", &self.nodes_key)
             .field("shards_key", &self.shards_key)
             .finish()
@@ -100,6 +109,7 @@ impl std::fmt::Debug for RedisClusterRegistry {
 }
 
 impl RedisClusterRegistry {
+    /// Opens and registers immediately for callers that require Redis at construction time.
     pub fn new(
         redis_url: &str,
         redis_prefix: &str,
@@ -107,39 +117,86 @@ impl RedisClusterRegistry {
         local_address: String,
         total_shards: u32,
     ) -> Result<Self, String> {
-        let client = RedisStateClient::open(redis_url).map_err(|e| e.to_string())?;
-        let conn = client.connect().map_err(|e| e.to_string())?;
-
-        let registry = Self {
-            conn: Mutex::new(conn),
+        let registry = Self::configured(
+            redis_url,
+            redis_prefix,
             local_node_id,
+            local_address,
             total_shards,
+        )?;
+        registry.connect()?;
+        Ok(registry)
+    }
+
+    /// Keeps the local registration and Redis parameters for the life of this runtime.
+    fn configured(
+        redis_url: &str,
+        redis_prefix: &str,
+        local_node_id: u64,
+        local_address: String,
+        total_shards: u32,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            client: RedisStateClient::open(redis_url).map_err(|error| error.to_string())?,
+            connection: Mutex::default(),
+            local: InMemoryClusterRegistry::new(local_node_id, local_address, total_shards),
             nodes_key: format!("{}:nodes", redis_prefix),
             shards_key: format!("{}:shards", redis_prefix),
-        };
+        })
+    }
 
-        let mut local = ClusterNodeInfo::new(local_node_id, local_address);
-        local.status = NodeStatus::Alive;
-        registry.register_node(local);
-
-        // 如果分片映射为空，初始化为本节点全量拥有（冷启动可用）。
-        if registry.shard_map().is_empty() {
-            let assignments: Vec<ShardAssignment> = (0..total_shards)
-                .map(|shard_id| ShardAssignment {
-                    shard_id,
-                    node_id: local_node_id,
-                    is_primary: true,
-                })
-                .collect();
-            registry.assign_shards(&assignments);
+    /// Reopens the Redis connection and registers this node before exposing shared reads.
+    fn connect(&self) -> Result<(), String> {
+        let mut connection = self.connection.lock().map_err(|error| error.to_string())?;
+        if connection.active.is_some() {
+            return Ok(());
         }
+        let node_id = self.local_node_id();
+        let mut local = self.local.get_node(node_id).ok_or("local node stopped")?;
+        // The shared shard hash is authoritative. Keep local fallback assignments out of the record.
+        local.owned_shards.clear();
+        let payload = serde_json::to_string(&RedisNodeRecord::from_node(local))
+            .map_err(|error| error.to_string())?;
+        let mut redis = self
+            .client
+            .connect_with_timeout(REDIS_OPERATION_TIMEOUT)
+            .map_err(|error| error.to_string())?;
+        let field = node_id.to_string();
+        if connection.registered {
+            redis
+                .hash_set_if_absent(&self.nodes_key, &field, &payload)
+                .map_err(|error| error.to_string())?;
+        } else {
+            redis
+                .hash_set(&self.nodes_key, &field, &payload)
+                .map_err(|error| error.to_string())?;
+        }
+        let fields: Vec<_> = (0..self.total_shards())
+            .map(|shard| (shard.to_string(), field.clone()))
+            .collect();
+        redis
+            .hash_initialize_if_empty(&self.shards_key, &fields)
+            .map_err(|error| error.to_string())?;
+        connection.registered = true;
+        connection.active = Some(redis);
+        info!("RedisClusterRegistry connected: node_id={}", node_id);
+        Ok(())
+    }
 
-        info!(
-            "RedisClusterRegistry initialized: node_id={}, total_shards={}, prefix={}",
-            local_node_id, total_shards, redis_prefix
-        );
-
-        Ok(registry)
+    /// Discards a broken connection so the next local heartbeat can reopen it.
+    fn query<T>(
+        &self,
+        access: impl FnOnce(&mut RedisStateConnection) -> Result<T, RedisStateError>,
+    ) -> Option<T> {
+        let mut connection = self.connection.lock().ok()?;
+        match access(connection.active.as_mut()?) {
+            Ok(result) => Some(result),
+            Err(error) => {
+                connection.active = None;
+                warn!("RedisClusterRegistry command failed: {}", error);
+                None
+            }
+        }
     }
 
     /// Opens the deployment's IM cluster namespace or an explicit physical prefix.
@@ -174,60 +231,51 @@ impl RedisClusterRegistry {
                 .as_str()
                 .to_owned(),
         };
-        Self::new(
+        let registry = Self::configured(
             &redis_url,
             &prefix,
             local_node_id,
             local_address,
             total_shards,
-        )
+        )?;
+        if let Err(error) = registry.connect() {
+            warn!("RedisClusterRegistry starting with a local view: {}", error);
+        }
+        Ok(registry)
     }
 
+    /// Persists the supplied node when Redis is connected.
     fn save_node(&self, node: &ClusterNodeInfo) {
         let field = node.node_id.to_string();
         let record = RedisNodeRecord::from_node(node.clone());
         if let Ok(payload) = serde_json::to_string(&record) {
-            if let Ok(mut conn) = self.conn.lock() {
-                let result = conn.hash_set(&self.nodes_key, &field, &payload);
-                if let Err(e) = result {
-                    warn!("RedisClusterRegistry save_node failed: {}", e);
-                }
-            }
+            self.query(|conn| conn.hash_set(&self.nodes_key, &field, &payload));
         }
     }
 
-    /// Read one node together with the exact Redis value used to fence updates.
-    fn load_node_record(&self, node_id: u64) -> Option<(String, RedisNodeRecord)> {
+    /// Read one node and its CAS value. The outer option indicates Redis availability.
+    fn load_node_record(&self, node_id: u64) -> Option<Option<(String, RedisNodeRecord)>> {
         let field = node_id.to_string();
-        let mut conn = self.conn.lock().ok()?;
-        let payload: Option<String> = conn.hash_get(&self.nodes_key, &field).ok()?;
-        let payload = payload?;
-        let record = serde_json::from_str(&payload).ok()?;
-        Some((payload, record))
-    }
-
-    /// Read the shared node records and their stored values.
-    fn load_node_records(&self) -> Vec<(String, RedisNodeRecord)> {
-        let mut conn = match self.conn.lock() {
-            Ok(c) => c,
-            Err(_) => return Vec::new(),
-        };
-
-        let entries: HashMap<String, String> = match conn.hash_entries(&self.nodes_key) {
-            Ok(v) => v,
-            Err(e) => {
-                warn!("RedisClusterRegistry load_all_nodes failed: {}", e);
-                return Vec::new();
-            }
-        };
-
-        entries
-            .into_values()
-            .filter_map(|payload| {
+        self.query(|conn| conn.hash_get(&self.nodes_key, &field))
+            .map(|payload| {
+                let payload = payload?;
                 let record = serde_json::from_str(&payload).ok()?;
                 Some((payload, record))
             })
-            .collect()
+    }
+
+    /// Read the shared node records and their stored values.
+    fn load_node_records(&self) -> Option<Vec<(String, RedisNodeRecord)>> {
+        let entries = self.query(|conn| conn.hash_entries(&self.nodes_key))?;
+        Some(
+            entries
+                .into_values()
+                .filter_map(|payload| {
+                    let record = serde_json::from_str(&payload).ok()?;
+                    Some((payload, record))
+                })
+                .collect(),
+        )
     }
 
     /// Write the node if another instance has neither changed nor removed it.
@@ -235,21 +283,15 @@ impl RedisClusterRegistry {
         let Ok(payload) = serde_json::to_string(record) else {
             return false;
         };
-        let Ok(mut conn) = self.conn.lock() else {
-            return false;
-        };
-        match conn.hash_replace_if_current(
-            &self.nodes_key,
-            &record.node_id.to_string(),
-            expected,
-            &payload,
-        ) {
-            Ok(updated) => updated,
-            Err(error) => {
-                warn!("RedisClusterRegistry node update failed: {}", error);
-                false
-            }
-        }
+        self.query(|conn| {
+            conn.hash_replace_if_current(
+                &self.nodes_key,
+                &record.node_id.to_string(),
+                expected,
+                &payload,
+            )
+        })
+        .unwrap_or(false)
     }
 
     /// Retry a short node update against fresh state when another writer wins.
@@ -259,7 +301,7 @@ impl RedisClusterRegistry {
         update: impl Fn(&mut RedisNodeRecord) -> bool,
     ) -> bool {
         for _ in 0..3 {
-            let Some((expected, mut record)) = self.load_node_record(node_id) else {
+            let Some((expected, mut record)) = self.load_node_record(node_id).flatten() else {
                 return false;
             };
             if !update(&mut record) || self.replace_node_if_current(&expected, &record) {
@@ -270,9 +312,9 @@ impl RedisClusterRegistry {
     }
 
     /// Derive node ownership from the authoritative shard mapping.
-    fn owned_shards_by_node(&self) -> HashMap<u64, Vec<u32>> {
+    fn owned_shards_by_node(&self) -> Option<HashMap<u64, Vec<u32>>> {
         let mut owned: HashMap<u64, Vec<u32>> = HashMap::new();
-        for assignment in self.shard_map() {
+        for assignment in self.load_shard_map()? {
             owned
                 .entry(assignment.node_id)
                 .or_default()
@@ -281,15 +323,35 @@ impl RedisClusterRegistry {
         for shards in owned.values_mut() {
             shards.sort_unstable();
         }
-        owned
+        Some(owned)
     }
 
+    /// Returns the configured node identifier.
     pub fn local_node_id(&self) -> u64 {
-        self.local_node_id
+        self.local.local_node_id()
     }
 
+    /// Returns the configured initial shard count.
     pub fn total_shards(&self) -> u32 {
-        self.total_shards
+        self.local.total_shards()
+    }
+
+    /// Reads shared assignments separately from the degraded local view.
+    fn load_shard_map(&self) -> Option<Vec<ShardAssignment>> {
+        let map = self.query(|conn| conn.hash_entries(&self.shards_key))?;
+        Some(
+            map.into_iter()
+                .filter_map(|(shard, owner)| {
+                    let shard_id = shard.parse::<u32>().ok()?;
+                    let node_id = owner.parse::<u64>().ok()?;
+                    Some(ShardAssignment {
+                        shard_id,
+                        node_id,
+                        is_primary: true,
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// Report health transitions only when the polled record is still current.
@@ -326,6 +388,7 @@ impl RedisClusterRegistry {
 }
 
 impl ClusterRegistry for RedisClusterRegistry {
+    /// Writes membership to the shared registry.
     fn register_node(&self, mut info: ClusterNodeInfo) {
         info.last_heartbeat = monotonic_now();
         if matches!(info.status, NodeStatus::Joining) {
@@ -335,31 +398,36 @@ impl ClusterRegistry for RedisClusterRegistry {
         debug!("RedisClusterRegistry register_node: {}", info.node_id);
     }
 
+    /// Stops future local registration attempts and removes visible shared membership.
     fn unregister_node(&self, node_id: u64) {
-        if let Ok(mut conn) = self.conn.lock() {
-            let _ = conn.hash_delete(&self.nodes_key, &node_id.to_string());
-
-            let shard_map: HashMap<String, String> =
-                conn.hash_entries(&self.shards_key).unwrap_or_default();
-            let owned_fields: Vec<String> = shard_map
-                .iter()
-                .filter_map(|(shard, owner)| {
-                    if owner.parse::<u64>().ok() == Some(node_id) {
-                        Some(shard.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for shard in owned_fields {
-                let _ = conn.hash_delete(&self.shards_key, &shard);
-            }
+        if node_id == self.local_node_id() {
+            self.local.unregister_node(node_id);
         }
+        self.query(|conn| {
+            conn.hash_delete(&self.nodes_key, &node_id.to_string())?;
+            let shard_map = conn.hash_entries(&self.shards_key)?;
+            for (shard, owner) in shard_map {
+                if owner.parse::<u64>().ok() == Some(node_id) {
+                    conn.hash_delete(&self.shards_key, &shard)?;
+                }
+            }
+            Ok(())
+        });
 
-        info!("RedisClusterRegistry unregister_node: {}", node_id);
+        debug!("RedisClusterRegistry unregister requested: {}", node_id);
     }
 
+    /// Reconnects only from the local heartbeat and maintains the degraded local view.
     fn heartbeat(&self, node_id: u64) -> bool {
+        if node_id == self.local_node_id() {
+            if !self.local.heartbeat(node_id) {
+                return false;
+            }
+            if let Err(error) = self.connect() {
+                debug!("RedisClusterRegistry heartbeat reconnect failed: {}", error);
+                return true;
+            }
+        }
         self.update_existing_node(node_id, |record| {
             record.last_heartbeat_ms = record.last_heartbeat_ms.max(RedisNodeRecord::now_ms());
             if matches!(record.status(), NodeStatus::Suspect | NodeStatus::Dead) {
@@ -369,6 +437,7 @@ impl ClusterRegistry for RedisClusterRegistry {
         })
     }
 
+    /// Changes the status of an existing shared node.
     fn set_node_status(&self, node_id: u64, status: NodeStatus) {
         self.update_existing_node(node_id, |record| {
             if record.status() == status {
@@ -379,18 +448,26 @@ impl ClusterRegistry for RedisClusterRegistry {
         });
     }
 
+    /// Reads the configured local node during a Redis outage.
     fn get_node(&self, node_id: u64) -> Option<ClusterNodeInfo> {
-        let (_, record) = self.load_node_record(node_id)?;
-        let shards = self
-            .owned_shards_by_node()
-            .remove(&node_id)
-            .unwrap_or_default();
-        Some(record.to_node(shards))
+        let Some(record) = self.load_node_record(node_id) else {
+            return self.local.get_node(node_id);
+        };
+        let (_, record) = record?;
+        let Some(mut owned) = self.owned_shards_by_node() else {
+            return self.local.get_node(node_id);
+        };
+        Some(record.to_node(owned.remove(&node_id).unwrap_or_default()))
     }
 
+    /// Lists shared nodes, or the local view if a shared snapshot is unavailable.
     fn list_nodes(&self) -> Vec<ClusterNodeInfo> {
-        let records = self.load_node_records();
-        let mut owned = self.owned_shards_by_node();
+        let Some(records) = self.load_node_records() else {
+            return self.local.list_nodes();
+        };
+        let Some(mut owned) = self.owned_shards_by_node() else {
+            return self.local.list_nodes();
+        };
         records
             .into_iter()
             .map(|(_, record)| {
@@ -402,8 +479,7 @@ impl ClusterRegistry for RedisClusterRegistry {
 
     /// Uses a single Redis snapshot and rejects unreadable membership.
     fn push_presence_members(&self) -> Option<HashSet<u64>> {
-        let entries: HashMap<String, String> =
-            self.conn.lock().ok()?.hash_entries(&self.nodes_key).ok()?;
+        let entries = self.query(|conn| conn.hash_entries(&self.nodes_key))?;
         let mut members = HashSet::with_capacity(entries.len());
         for (key, value) in entries {
             let record: RedisNodeRecord = serde_json::from_str(&value).ok()?;
@@ -417,56 +493,48 @@ impl ClusterRegistry for RedisClusterRegistry {
         Some(members)
     }
 
+    /// Uses local shard ownership only while Redis cannot provide a shared answer.
     fn get_node_for_shard(&self, shard_id: u32) -> Option<u64> {
-        let mut conn = self.conn.lock().ok()?;
-        let owner: Option<String> = conn
-            .hash_get(&self.shards_key, &shard_id.to_string())
-            .ok()?;
-        owner.and_then(|s| s.parse::<u64>().ok())
+        match self.query(|conn| conn.hash_get(&self.shards_key, &shard_id.to_string())) {
+            Some(owner) => owner.and_then(|value| value.parse::<u64>().ok()),
+            None => self.local.get_node_for_shard(shard_id),
+        }
     }
 
+    /// Changes shared shard ownership only when the authoritative registry is connected.
     fn assign_shards(&self, assignments: &[ShardAssignment]) {
-        if let Ok(mut conn) = self.conn.lock() {
+        self.query(|conn| {
             for assignment in assignments {
                 if assignment.is_primary {
-                    let _ = conn.hash_set(
+                    conn.hash_set(
                         &self.shards_key,
                         &assignment.shard_id.to_string(),
                         &assignment.node_id.to_string(),
-                    );
+                    )?;
                 }
             }
-        }
+            Ok(())
+        });
 
         debug!("RedisClusterRegistry assign_shards: {}", assignments.len());
     }
 
+    /// Returns the shared shard map or the degraded single-node view.
     fn shard_map(&self) -> Vec<ShardAssignment> {
-        let mut conn = match self.conn.lock() {
-            Ok(c) => c,
-            Err(_) => return Vec::new(),
-        };
-
-        let map: HashMap<String, String> = conn.hash_entries(&self.shards_key).unwrap_or_default();
-        map.into_iter()
-            .filter_map(|(shard, owner)| {
-                let shard_id = shard.parse::<u32>().ok()?;
-                let node_id = owner.parse::<u64>().ok()?;
-                Some(ShardAssignment {
-                    shard_id,
-                    node_id,
-                    is_primary: true,
-                })
-            })
-            .collect()
+        self.load_shard_map()
+            .unwrap_or_else(|| self.local.shard_map())
     }
 
+    /// Runs failure detection only with a shared Redis snapshot.
     fn check_health(
         &self,
         heartbeat_timeout: Duration,
         dead_timeout: Duration,
     ) -> Vec<(u64, NodeStatus)> {
-        self.apply_health_changes(self.load_node_records(), heartbeat_timeout, dead_timeout)
+        let Some(records) = self.load_node_records() else {
+            return Vec::new();
+        };
+        self.apply_health_changes(records, heartbeat_timeout, dead_timeout)
     }
 }
 
@@ -491,7 +559,7 @@ mod tests {
             peer.save_node(&node);
         }
 
-        let stale = observer.load_node_records();
+        let stale = observer.load_node_records().unwrap();
         assert!(peer.heartbeat(20));
         peer.unregister_node(30);
         peer.register_node(ClusterNodeInfo::new(50, "joined".into()));

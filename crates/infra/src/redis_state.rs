@@ -197,6 +197,43 @@ impl RedisStateConnection {
             .query(&mut self.0)?)
     }
 
+    /// Insert a field without overwriting a concurrent registry entry.
+    pub fn hash_set_if_absent(
+        &mut self,
+        key: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<bool, RedisStateError> {
+        Ok(redis::cmd("HSETNX")
+            .arg(key)
+            .arg(field)
+            .arg(value)
+            .query(&mut self.0)?)
+    }
+
+    /// Initialize all entries together only when the shared hash is empty.
+    pub fn hash_initialize_if_empty(
+        &mut self,
+        key: &str,
+        fields: &[(String, String)],
+    ) -> Result<(), RedisStateError> {
+        let script = redis::Script::new(
+            r#"
+            if redis.call("HLEN", KEYS[1]) == 0 then
+                for i = 1, #ARGV, 2 do
+                    redis.call("HSET", KEYS[1], ARGV[i], ARGV[i + 1])
+                end
+            end
+            "#,
+        );
+        let mut invocation = script.prepare_invoke();
+        invocation.key(key);
+        for (field, value) in fields {
+            invocation.arg(field).arg(value);
+        }
+        Ok(invocation.invoke(&mut self.0)?)
+    }
+
     /// Replace a hash field only if its stored value still matches an earlier read.
     pub fn hash_replace_if_current(
         &mut self,

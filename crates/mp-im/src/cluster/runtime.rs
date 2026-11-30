@@ -115,7 +115,7 @@ impl ClusterRuntime {
     }
 }
 
-/// Selects the deployment registry with a local fallback when Redis cannot connect.
+/// Selects the deployment registry. A configured Redis registry can recover after startup.
 fn build_registry(
     local_node_id: u64,
     local_address: String,
@@ -149,7 +149,7 @@ fn build_registry(
                 }
                 Err(e) => {
                     warn!(
-                        "Failed to initialize RedisClusterRegistry, fallback to inmemory: {}",
+                        "Invalid Redis cluster configuration, fallback to inmemory: {}",
                         e
                     );
                 }

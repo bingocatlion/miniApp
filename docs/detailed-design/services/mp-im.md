@@ -745,6 +745,8 @@ ALTER ROLE im_service_login SET search_path = ab_im, public;
 
 编译 `redis-cache` 的 IM 集群默认使用 Redis 注册表。节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。需要使用进程内注册表时可设置 `CLUSTER_REGISTRY_BACKEND=inmemory`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。
 
+Redis 暂时不可用时，节点仍可读本机注册视图。外推取得共享成员视图后才能判断设备离线。例如 IM 节点先于 Redis 启动，随后 Redis 恢复连接，节点在后续心跳补登记并读取原有共享分片。只有空的共享分片哈希会由首个登记者初始化。
+
 Redis 跨节点推送频道使用逻辑地址 `mp:im:cluster:push`。例如节点 10 提交 PTS 21 后，现有事件消费者在本机投递并异步转发同一通知。节点 11 收到后按宿主、账号和设备选择在线连接。节点 10 跳过自己的 Redis 通知。Redis 断开时本地投递继续，接收任务会重新订阅，丢失的通知由持久差量补齐。协议节点停机时释放订阅。
 
 健康检查只有在对应节点记录仍与读取时一致的情况下才更新状态和报告变更。心跳和显式状态更新也按单节点比较后写入，冲突时重新读取。查询节点所持分片时从共享分片映射生成结果，分片变更只更新分片键。例如分片 2 从节点 10 转给节点 20 后，两个实例的节点查询均按新映射返回分片 2 的归属。

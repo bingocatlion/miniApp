@@ -1,14 +1,22 @@
 use std::env;
+use std::net::SocketAddr;
 use std::process::Command;
+use std::time::Duration;
 
 use mp_infra::redis_state::RedisStateClient;
 use mp_server::cluster::ClusterRuntime;
 use uuid::Uuid;
 
+#[path = "support/fixture_proxy.rs"]
+mod fixture_proxy;
+use fixture_proxy::FixtureProxy;
+
 const NODE_ENV: &str = "MP_TEST_CLUSTER_REGISTRY_NODE";
 const EXPECTED_NODES_ENV: &str = "MP_TEST_CLUSTER_REGISTRY_EXPECTED_NODES";
 const CONFIGURED_PREFIX_ENV: &str = "MP_TEST_CLUSTER_CONFIGURED_PREFIX";
 const CONTRACT: &str = "should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ";
+const RECOVERY_PROXY_ENV: &str = "MP_TEST_CLUSTER_RECOVERY_PROXY";
+const RECOVERY_CONTRACT: &str = "should_rejoin_redis_after_startup_and_connection_failures";
 
 /// Starts the actual cluster runtime in separate processes connected to a single Redis fixture.
 #[tokio::test]
@@ -114,4 +122,104 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
             .unwrap();
         assert_eq!(shards.get("0").map(String::as_str), Some(owner));
     }
+}
+
+/// Checks the node's original shared registry before and after a real Redis reconnection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn should_rejoin_redis_after_startup_and_connection_failures() {
+    const LOCAL: u64 = 50;
+    const PEER: u64 = 51;
+    let upstream_url = env::var("MP_TEST_REDIS_URL").expect("start the disposable Redis fixture");
+    let upstream = upstream_url
+        .strip_prefix("redis://")
+        .and_then(|url| url.split('/').next())
+        .and_then(|host| host.parse::<SocketAddr>().ok())
+        .expect("loopback Redis fixture URL");
+    let Ok(proxy) = env::var(RECOVERY_PROXY_ENV) else {
+        let proxy = FixtureProxy::start(upstream).await;
+        let address = proxy.address;
+        proxy.stop().await;
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", RECOVERY_CONTRACT, "--nocapture"])
+            .env(RECOVERY_PROXY_ENV, address.to_string())
+            .env("REDIS_URL", format!("redis://{address}/"))
+            .env("CLUSTER_REGISTRY_BACKEND", "redis")
+            .env(
+                "CLUSTER_REDIS_PREFIX",
+                format!("test:im:{}", Uuid::now_v7()),
+            )
+            .status()
+            .unwrap();
+        assert!(status.success(), "Redis recovery process");
+        return;
+    };
+
+    let address = proxy.parse::<SocketAddr>().unwrap();
+    let prefix = env::var("CLUSTER_REDIS_PREFIX").unwrap();
+    let nodes_key = format!("{prefix}:nodes");
+    let local_id = LOCAL.to_string();
+    let mut observer = RedisStateClient::open(&upstream_url)
+        .unwrap()
+        .connect()
+        .unwrap();
+    let (runtime, ()) = mp_im::start(
+        Some(|| ClusterRuntime::start(LOCAL, "http://local.example".into(), 2, 1, 3)),
+        async |_| Ok(()),
+    )
+    .await
+    .unwrap();
+    let registry = runtime.cluster().unwrap().registry.clone();
+    assert!(registry.get_node(LOCAL).is_some());
+    assert_eq!(registry.push_presence_members(), None);
+
+    let proxy = FixtureProxy::start_at(address, upstream).await;
+    wait_for_registration(&mut observer, &nodes_key, &local_id).await;
+    assert_eq!(registry.push_presence_members().unwrap(), [LOCAL].into());
+    assert_eq!(registry.get_node_for_shard(1), Some(LOCAL));
+
+    let peer = mp_im::cluster::RedisClusterRegistry::new(
+        &upstream_url,
+        &prefix,
+        PEER,
+        "http://peer.example".into(),
+        2,
+    )
+    .unwrap();
+    use mp_im::cluster::ClusterRegistry;
+    peer.assign_shards(&[mp_im::cluster::ShardAssignment {
+        shard_id: 1,
+        node_id: PEER,
+        is_primary: true,
+    }]);
+    proxy.stop().await;
+    assert_eq!(registry.push_presence_members(), None);
+    assert!(registry.get_node(LOCAL).is_some());
+    observer.hash_delete(&nodes_key, &local_id).unwrap();
+
+    let _proxy = FixtureProxy::start_at(address, upstream).await;
+    wait_for_registration(&mut observer, &nodes_key, &local_id).await;
+    assert_eq!(
+        registry.push_presence_members().unwrap(),
+        [LOCAL, PEER].into()
+    );
+    assert_eq!(registry.get_node_for_shard(1), Some(PEER));
+    mp_im::stop(&runtime, async { Ok(()) }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(observer.hash_get(&nodes_key, &local_id).unwrap().is_none());
+    assert_eq!(peer.get_node_for_shard(1), Some(PEER));
+}
+
+/// Waits for a public heartbeat to register the node in the real Redis namespace.
+async fn wait_for_registration(
+    observer: &mut mp_infra::redis_state::RedisStateConnection,
+    key: &str,
+    field: &str,
+) {
+    tokio::time::timeout(Duration::from_secs(4), async {
+        while observer.hash_get(key, field).unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("live cluster runtime must join Redis after the endpoint becomes reachable");
 }

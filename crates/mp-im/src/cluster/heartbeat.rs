@@ -150,7 +150,7 @@ impl HeartbeatTask {
         let accepted = self.registry.heartbeat(self.local_node_id);
         if !accepted {
             warn!(
-                "HeartbeatTask: local node {} not found in registry, re-registering",
+                "HeartbeatTask: heartbeat was not recorded for local node {}",
                 self.local_node_id
             );
         }

@@ -212,6 +212,10 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** Redis 不可达
 - **THEN** `/api/v1/health/ready` 中 `redis` 为 `degraded` 但不阻塞就绪，跨实例消息由客户端 `pts` 补差送达
 
+#### Scenario: Redis 恢复时重新登记
+- **WHEN** 网关在 Redis 不可达时启动，或运行中的 Redis 连接中断后恢复
+- **THEN** 网关在后续心跳自动重新登记，现有共享分片归属保留，网关继续使用 Redis 共享成员视图
+
 ### Requirement: 身份撤销联动断开 IM 连接
 设备密钥吊销、宿主会话吊销（`dist.host_sessions.revoke`）或用户停用时，系统 SHALL 在 60 秒内关闭该设备或用户的全部 IM 连接（状态 `REVOKED`），且其后的凭据请求返回 3414。
 
