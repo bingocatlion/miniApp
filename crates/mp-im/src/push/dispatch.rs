@@ -346,7 +346,7 @@ fn format_external_push_failure_context(
 }
 
 /// Verifies that the resolved endpoint is in the requested delivery scope.
-fn matches_scope(
+pub(super) fn matches_scope(
     scope: &DevicePushTokenScope,
     tenant: Option<Uuid>,
     app_id: i64,

@@ -51,14 +51,6 @@ impl ResolvedExternalPushTarget {
         }
     }
 
-    /// Keeps non-native resolvers from widening a verified tenant scope.
-    pub(crate) fn tenant_id(&self) -> Uuid {
-        match self {
-            Self::Legacy(token) => token.scope.tenant_id,
-            Self::Endpoint(endpoint) => endpoint.key.tenant_id,
-        }
-    }
-
     /// Return the physical endpoint key/version needed to fence durable retries.
     pub(crate) fn endpoint_identity(&self) -> Option<ExternalPushEndpointIdentity> {
         match self {
@@ -173,7 +165,7 @@ impl DispatchTargets for dyn ExternalPushTokenResolver + '_ {
 }
 
 /// Uses the verified owner scope when available, leaving legacy delivery through its existing path.
-pub(crate) async fn visible_endpoints(
+async fn visible_endpoints(
     resolver: &dyn ExternalPushTokenResolver,
     tenant: Option<Uuid>,
     app_id: i64,
@@ -1103,8 +1095,8 @@ pub(super) fn test_endpoint_with_identity(
     version: u64,
 ) -> ResolvedDeviceTokenEndpoint {
     let key = crate::repository::DeviceTokenEndpointKey {
-        tenant_id: Uuid::new_v4(),
-        app_id: 1,
+        tenant_id: Uuid::from_u128(9),
+        app_id: 9,
         token_type: match provider {
             DevicePushProvider::Fcm => 2,
             DevicePushProvider::Apns => 1,
@@ -1116,8 +1108,8 @@ pub(super) fn test_endpoint_with_identity(
         token_hash: token_hash.to_string(),
     };
     let owner = DeviceTokenOwnerRelation {
-        user_id: 1,
-        device_id: 1,
+        user_id: 42,
+        device_id: 7,
     };
     let context = device_token_envelope::DeviceTokenEnvelopeContext {
         scope: DevicePushTokenScope {

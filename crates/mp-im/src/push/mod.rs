@@ -34,6 +34,8 @@ pub mod provider;
 #[cfg(feature = "redis-cache")]
 pub mod redis_cluster;
 #[cfg(feature = "external-push")]
+pub mod retry;
+#[cfg(feature = "external-push")]
 pub mod retry_config;
 #[cfg(all(test, feature = "external-push"))]
 mod test_http;
