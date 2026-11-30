@@ -122,34 +122,34 @@ impl RateLimiter {
         )
     }
 
+    /// Selects local windows for a host that did not enable the Redis adapter.
+    pub fn from_env_local(config: RateLimitConfig) -> Self {
+        if redis_requested() {
+            warn!(
+                "RATE_LIMIT_BACKEND=redis ignored because binary was built without redis-cache feature"
+            );
+        }
+        Self::new(config)
+    }
+
     /// Reads the limiter settings using the host's existing cache namespace.
     pub fn from_env_using(
         config: RateLimitConfig,
         #[cfg(feature = "redis-cache")] keyspace: impl FnOnce()
             -> Result<CacheKeyspace, CachePolicyError>,
     ) -> Self {
-        #[cfg(feature = "redis-cache")]
-        let mut limiter = Self::new(config);
         #[cfg(not(feature = "redis-cache"))]
-        let limiter = Self::new(config);
-
-        let backend = std::env::var("RATE_LIMIT_BACKEND")
-            .unwrap_or_else(|_| "inmemory".to_string())
-            .to_lowercase();
-        if backend == "redis" {
-            #[cfg(feature = "redis-cache")]
-            {
+        {
+            Self::from_env_local(config)
+        }
+        #[cfg(feature = "redis-cache")]
+        {
+            let mut limiter = Self::new(config);
+            if redis_requested() {
                 limiter.try_enable_redis_backend(keyspace());
             }
-            #[cfg(not(feature = "redis-cache"))]
-            {
-                warn!(
-                    "RATE_LIMIT_BACKEND=redis ignored because binary was built without redis-cache feature"
-                );
-            }
+            limiter
         }
-
-        limiter
     }
 
     #[cfg(feature = "redis-cache")]
@@ -245,6 +245,11 @@ impl RateLimiter {
     pub fn active_window_count(&self) -> usize {
         self.windows.lock().len()
     }
+}
+
+/// Reads the same backend selection for local and Redis-capable hosts.
+fn redis_requested() -> bool {
+    std::env::var("RATE_LIMIT_BACKEND").is_ok_and(|backend| backend.eq_ignore_ascii_case("redis"))
 }
 
 impl RpcRateLimiter for RateLimiter {

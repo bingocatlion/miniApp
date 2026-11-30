@@ -19,11 +19,12 @@ impl RateLimiter {
 
     /// Reads the existing limiter settings and uses the loaded platform cache configuration.
     pub fn from_env(config: RateLimitConfig) -> Self {
-        Self(SharedRateLimiter::from_env_using(
-            config,
-            #[cfg(feature = "redis-cache")]
-            crate::config::redis_cache_keyspace,
-        ))
+        #[cfg(feature = "redis-cache")]
+        let limiter =
+            SharedRateLimiter::from_env_using(config, crate::config::redis_cache_keyspace);
+        #[cfg(not(feature = "redis-cache"))]
+        let limiter = SharedRateLimiter::from_env_local(config);
+        Self(limiter)
     }
 }
 

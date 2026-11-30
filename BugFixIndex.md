@@ -452,3 +452,4 @@
 | 2026-11-30 | BF-20261130-60 | 兼容消费者记录远端更新后 QTS 仍为零 | IM 设备 QTS / 补差 | 远端事件只进入本机队列 | 同一应用、账号和设备的队列写入后单调推进本机 QTS | [详情](docs/bugfix/BugFix-20261130-im-legacy-qts-watermark.md) |
 | 2026-11-30 | BF-20261130-61 | 关闭分发后清单路径跳过通用限流 | HTTP / 小程序分发 | 通用中间件仍将未挂载路径交给清单限流入口 | 清单和启动配额随分发 feature 装配，共享事件限流继续工作 | [详情](docs/bugfix/BugFix-20261130-disabled-manifest-rate-limit.md) |
 | 2026-11-30 | BF-20261130-62 | 复用迁移构建缓存时读取已移除的源码路径 | IM 源码迁移 / Cargo 构建 | 构建脚本将编译时的工作区路径嵌入可执行文件 | 执行时读取当前 `CARGO_MANIFEST_DIR` 以定位迁移文件 | [详情](docs/bugfix/BugFix-20261130-migrations-build-relocation.md) |
+| 2026-11-30 | BF-20261130-63 | 两种 IM 网关联合构建时 Redis 参数不匹配 | IM 宿主 / Cargo features | Cargo 合并共享库 feature，调用者仍按自身 feature 传参 | 兼容宿主通过固定的本地限流和 PostgreSQL 扫描入口接入 | [详情](docs/bugfix/BugFix-20261130-im-host-feature-unification.md) |

@@ -70,6 +70,21 @@ pub struct PlatformRevocations {
 }
 
 impl PlatformRevocations {
+    /// Starts the PostgreSQL sweep with a signature independent of the Redis feature.
+    pub fn start_local(
+        sockets: Arc<PlatformSockets>,
+        authority: PlatformSessionAuthenticator,
+        shutdown: Option<broadcast::Receiver<()>>,
+    ) -> Self {
+        Self::start(
+            sockets,
+            authority,
+            shutdown,
+            #[cfg(feature = "redis-cache")]
+            None,
+        )
+    }
+
     /// Starts PostgreSQL authority checks and the optional Redis wake-up listener.
     pub fn start(
         sockets: Arc<PlatformSockets>,

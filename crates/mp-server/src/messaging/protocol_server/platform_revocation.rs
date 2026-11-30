@@ -32,13 +32,20 @@ impl ProtocolServer {
         else {
             return;
         };
-        *self.platform_revocation_tasks.lock() = Some(PlatformRevocations::start(
+        #[cfg(feature = "redis-cache")]
+        let revocations = PlatformRevocations::start(
             Arc::clone(&self.platform_sockets),
             authority.shared(),
             Some(shutdown.subscribe()),
-            #[cfg(feature = "redis-cache")]
             self.platform_revocation_cache.read().clone(),
-        ));
+        );
+        #[cfg(not(feature = "redis-cache"))]
+        let revocations = PlatformRevocations::start_local(
+            Arc::clone(&self.platform_sockets),
+            authority.shared(),
+            Some(shutdown.subscribe()),
+        );
+        *self.platform_revocation_tasks.lock() = Some(revocations);
     }
 
     /// Stops the active tasks before allowing another start cycle.
