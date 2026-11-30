@@ -42,15 +42,6 @@ mod platform_revocation;
 #[cfg(all(test, feature = "im"))]
 use p2p_runtime::{p2p_call_cleanup_local_app_ids, P2pCallCleanupAppScopeResolver};
 
-/// Connection events that update the envelope sync session row.
-#[cfg(all(feature = "im", feature = "diesel-backend"))]
-#[derive(Clone, Copy, Debug)]
-pub(super) enum EnvelopeActivityObservation {
-    Authenticated,
-    SelectedMain,
-    SyncResponseEnqueued,
-}
-
 fn normalize_protocol_app_id(app_id: i64) -> i64 {
     if app_id > 0 {
         app_id
@@ -1281,45 +1272,10 @@ impl ProtocolServer {
         self.device_profile_pool = Some(pool);
     }
 
-    /// Records v2 connection events and releases durable follow-up work after synchronization.
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    pub(super) async fn observe_envelope_activity(
-        &self,
-        scope: crate::repository::AuthSessionScope,
-        observation: EnvelopeActivityObservation,
-    ) {
-        use crate::repository::diesel_impl::envelope_sync::{
-            record_sync_authentication, refresh_main_connection_activity, release_device_ready,
-        };
-
-        let Some(pool) = self.device_profile_pool.clone() else {
-            return;
-        };
-        let app_id = scope.app_id;
-        let saved = tokio::task::spawn_blocking(move || {
-            let mut conn = pool
-                .get()
-                .map_err(|err| crate::repository::RepositoryError::Connection(err.to_string()))?;
-            match observation {
-                EnvelopeActivityObservation::Authenticated => {
-                    record_sync_authentication(&mut conn, &scope)
-                }
-                EnvelopeActivityObservation::SelectedMain => {
-                    refresh_main_connection_activity(&mut conn, &scope)
-                }
-                EnvelopeActivityObservation::SyncResponseEnqueued => {
-                    release_device_ready(&mut conn, &scope)
-                }
-            }
-        })
-        .await;
-        if !matches!(saved, Ok(Ok(()))) {
-            warn!(
-                app_id,
-                ?observation,
-                "IM sync session activity write failed"
-            );
-        }
+    /// Shares the restricted pool with the common Wire2 connection lifecycle.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn envelope_activity_pool(&self) -> Option<&DbPool> {
+        self.device_profile_pool.as_ref()
     }
 
     /// 返回 updates 管理器引用，供只读诊断控制面使用。

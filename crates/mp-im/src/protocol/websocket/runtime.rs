@@ -2,12 +2,19 @@
 
 use super::actor::{Wire2SocketOutput, Wire2WebSocketLink};
 use super::registry::{self, Wire2Socket, Wire2SocketBinding};
+#[cfg(feature = "postgres")]
+use crate::envelope::{
+    activity::{record_connection_activity, ConnectionActivity},
+    rpc::PgPool,
+};
 use crate::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
 use crate::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
 use actix::Recipient;
 use async_trait::async_trait;
 use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
 use im_protocol::server::{ConnectionRole, MessageServer, ServerStorage};
+#[cfg(feature = "postgres")]
+use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use im_protocol::wire2::resume::ResumeGate;
 use im_protocol::wire2::{ServerEndpoint, SessionHandle, TransportKind, WireMessage};
 use std::sync::Arc;
@@ -43,6 +50,12 @@ pub trait Wire2SocketRuntime: Wire2RpcObserver {
 
     /// Returns the methods that this gateway retires before application dispatch.
     fn unavailable_methods(&self) -> &'static [u32];
+
+    /// Enables v2 activity writes using the gateway's restricted PostgreSQL pool.
+    #[cfg(feature = "postgres")]
+    fn envelope_activity_pool(&self) -> Option<&PgPool> {
+        None
+    }
 
     /// Resolves the protocol account for a verified identity.
     fn protocol_user_id(&self, identity: &AuthenticatedIdentity) -> i64 {
@@ -169,6 +182,22 @@ impl<R: Wire2SocketRuntime> Wire2ConnectionHost for SocketConnection<'_, R> {
                 resume_gate,
             )
             .await?;
+        #[cfg(feature = "postgres")]
+        if let (true, Some(pool)) = (
+            session.has_capability(MESSAGE_ENVELOPE_V2),
+            self.runtime.envelope_activity_pool(),
+        ) {
+            let context = self
+                .runtime
+                .message_server()
+                .read()
+                .await
+                .online_registry()
+                .get_connection_context(&self.link.connection_id);
+            if let Some(context) = context {
+                record_connection_activity(pool, &context, ConnectionActivity::Authenticated).await;
+            }
+        }
         self.runtime
             .authenticated(
                 self.link,
@@ -192,13 +221,16 @@ impl<R: Wire2SocketRuntime> Wire2ConnectionHost for SocketConnection<'_, R> {
         identity: Option<&AuthenticatedIdentity>,
     ) {
         let runtime_ids = self.link.metadata.read().await.protocol_runtime_ids();
-        Wire2RpcDispatcher::new(
+        let dispatcher = Wire2RpcDispatcher::new(
             self.runtime.message_server(),
             &self.link.connection_id,
             self.outbound,
-        )
-        .dispatch(message, session, identity, runtime_ids, self.runtime)
-        .await;
+        );
+        #[cfg(feature = "postgres")]
+        let dispatcher = dispatcher.with_envelope_activity(self.runtime.envelope_activity_pool());
+        dispatcher
+            .dispatch(message, session, identity, runtime_ids, self.runtime)
+            .await;
     }
 
     /// Sends transport control events to the socket actor.

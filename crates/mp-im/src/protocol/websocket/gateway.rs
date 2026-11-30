@@ -4,19 +4,14 @@ use super::actor::{Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2W
 use super::keyset::serve_current_key_set;
 #[cfg(feature = "postgres")]
 use super::platform_revocation::{PlatformRevocations, PlatformSocket, PlatformSockets};
-#[cfg(feature = "postgres")]
-use super::runtime::Wire2SocketRegistration;
 use super::runtime::Wire2SocketRuntime;
 use super::SocketCleanup;
 #[cfg(feature = "postgres")]
 use crate::protocol::platform_auth::PlatformSessionAuthenticator;
-#[cfg(not(feature = "postgres"))]
 use crate::protocol::rpc::Wire2RpcObserver;
 use actix::Recipient;
 use actix_web::{web, Error, HttpRequest, HttpResponse};
 use async_trait::async_trait;
-#[cfg(feature = "postgres")]
-use im_protocol::server::session_auth::AuthenticatedIdentity;
 use im_protocol::server::session_auth::Wire2SessionAuth;
 use im_protocol::server::{MessageServer, ServerStorage};
 use std::{sync::Arc, time::Duration};
@@ -194,7 +189,6 @@ impl<S: ServerStorage + 'static> Wire2WebSocketHost for Wire2WebSocketGateway<S>
     }
 }
 
-#[cfg(not(feature = "postgres"))]
 impl<S: ServerStorage + 'static> Wire2RpcObserver for Wire2WebSocketGateway<S> {}
 
 #[async_trait]
@@ -221,15 +215,10 @@ impl<S: ServerStorage + 'static> Wire2SocketRuntime for Wire2WebSocketGateway<S>
         self.config.unavailable_methods
     }
 
-    /// Records authentication activity after installing the registered connection.
+    /// Supplies the envelope serving pool to the common lifecycle path.
     #[cfg(feature = "postgres")]
-    async fn authenticated(
-        &self,
-        link: &Wire2WebSocketLink,
-        _identity: &AuthenticatedIdentity,
-        _registration: Wire2SocketRegistration,
-    ) {
-        self.observe_authentication(&link.connection_id).await;
+    fn envelope_activity_pool(&self) -> Option<&crate::envelope::rpc::PgPool> {
+        self.envelope_pool.as_ref()
     }
 }
 

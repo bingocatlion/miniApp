@@ -75,9 +75,6 @@ pub fn scope_of(identity: &AuthenticatedIdentity) -> Option<AuthSessionScope> {
     })
 }
 
-#[cfg(all(feature = "im", feature = "diesel-backend"))]
-pub(super) use mp_im::protocol::auth_scope::envelope_scope_of_connection;
-
 impl SessionAuthenticator for BackendSessionAuthenticator {
     fn verify_access_token<'a>(
         &'a self,

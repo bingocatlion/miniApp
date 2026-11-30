@@ -1,4 +1,4 @@
-//! Maintains quiet, synchronized Wire2 authorizations and expired resume snapshots.
+//! Records Wire2 authorization activity and maintains idle connections and resume snapshots.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -7,9 +7,15 @@ use std::{
 };
 
 use im_protocol::server::online_registry::OnlineDeviceRegistry;
+#[cfg(feature = "websocket")]
+use im_protocol::server::ConnectionContext;
 use tokio::{sync::watch, time::MissedTickBehavior};
 use uuid::Uuid;
 
+#[cfg(feature = "websocket")]
+use super::sync::{
+    record_sync_authentication, refresh_main_connection_activity, release_device_ready,
+};
 use super::{
     rpc::PgPool,
     sync::{refresh_online_sync_activity, SyncSessionKey},
@@ -23,6 +29,47 @@ use crate::{
 
 const ONLINE_REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
 const ONLINE_REFRESH_BATCH_SIZE: usize = 500;
+
+/// Storage effects observed after binding or processing an authenticated Wire2 link.
+#[cfg(feature = "websocket")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ConnectionActivity {
+    Authenticated,
+    SelectedMain,
+    SyncResponseEnqueued,
+}
+
+/// Records activity for the scope installed in the v2 online registry.
+#[cfg(feature = "websocket")]
+pub(crate) async fn record_connection_activity(
+    pool: &PgPool,
+    context: &ConnectionContext,
+    observation: ConnectionActivity,
+) {
+    let Some(scope) = envelope_scope_of_connection(context) else {
+        return;
+    };
+    let pool = pool.clone();
+    let app_id = scope.app_id;
+    let saved = tokio::task::spawn_blocking(move || {
+        let mut conn = pool
+            .get()
+            .map_err(|error| EnvelopeStorageError::Internal(error.to_string()))?;
+        match observation {
+            ConnectionActivity::Authenticated => record_sync_authentication(&mut conn, &scope),
+            ConnectionActivity::SelectedMain => refresh_main_connection_activity(&mut conn, &scope),
+            ConnectionActivity::SyncResponseEnqueued => release_device_ready(&mut conn, &scope),
+        }
+    })
+    .await;
+    if !matches!(saved, Ok(Ok(()))) {
+        tracing::warn!(
+            app_id,
+            ?observation,
+            "IM sync session activity write failed"
+        );
+    }
+}
 
 /// Starts hourly maintenance against this gateway's local authenticated connection registry.
 pub fn spawn_online_envelope_activity(

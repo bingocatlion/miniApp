@@ -40,36 +40,12 @@ pub fn begin_envelope_sync(
     Ok(shared::begin_envelope_sync(conn, scope)?)
 }
 
-/// Releases the held job only once this authorization has received an enqueued first-sync response.
-pub(crate) fn release_device_ready(
-    conn: &mut PgConnection,
-    scope: &AuthSessionScope,
-) -> Result<(), RepositoryError> {
-    Ok(shared::release_device_ready(conn, scope)?)
-}
-
 /// Reports whether the verified authorization has completed its first sync.
 pub fn has_sync_baseline(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
 ) -> Result<bool, RepositoryError> {
     Ok(shared::has_sync_baseline(conn, scope)?)
-}
-
-/// Creates the authorization's sync session on first authentication.
-pub(crate) fn record_sync_authentication(
-    conn: &mut PgConnection,
-    scope: &AuthSessionScope,
-) -> Result<(), RepositoryError> {
-    Ok(shared::record_sync_authentication(conn, scope)?)
-}
-
-/// Refreshes a verified authorization's activity when first selected as a main connection.
-pub(crate) fn refresh_main_connection_activity(
-    conn: &mut PgConnection,
-    scope: &AuthSessionScope,
-) -> Result<(), RepositoryError> {
-    Ok(shared::refresh_main_connection_activity(conn, scope)?)
 }
 
 /// Records first sync and reports whether this call established the baseline.

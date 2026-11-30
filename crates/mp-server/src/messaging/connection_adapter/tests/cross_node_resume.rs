@@ -2,8 +2,9 @@
 
 use super::envelope_activity::{create_activity_app, ImAppRole};
 use super::*;
+use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager as DieselConnectionManager, Pool};
-use diesel::sql_types::{Binary, Bool};
+use diesel::sql_types::{Binary, Bool, Uuid as SqlUuid};
 use diesel::{Connection as _, PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::{ApiInvokeModeValue, SyncState, UpdatesGetStateResponse, UpdatesState};
 use im_protocol::wire2::{
@@ -128,6 +129,120 @@ async fn start_resume_node(
             .route("/ws", web::get().to(test_ws_route))
     });
     (srv, server, manager)
+}
+
+/// Reports whether the verified login has a session row before its first sync.
+fn has_unstarted_sync_session(conn: &mut PgConnection, scope: &AuthSessionScope) -> bool {
+    diesel::sql_query(
+        "SELECT EXISTS (SELECT 1 FROM ab_im.im_sync_sessions
+         WHERE tenant_id = $1 AND auth_session_id = $2 AND first_state_at IS NULL) AS found",
+    )
+    .bind::<SqlUuid, _>(scope.tenant_id)
+    .bind::<SqlUuid, _>(scope.auth_session_id)
+    .get_result::<ResumeExists>(conn)
+    .unwrap()
+    .found
+}
+
+/// Repairs a failed initial activity write when the pending authorization resumes on another node.
+#[actix_rt::test]
+async fn should_restore_missing_sync_activity_when_a_pending_connection_resumes() {
+    let _guard = connection_adapter_test_lock();
+    let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
+    let url = crate::test_support::database_url("pending Wire2 resume activity");
+    let mut observer = PgConnection::establish(&url).unwrap();
+    let (tenant_id, app_id) = create_activity_app(&mut observer);
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id: 9755,
+        device_id: ws_test_device_id(),
+        protocol_session_id: 9855,
+        auth_session_id: Uuid::new_v4(),
+    };
+    let constraint = format!("reject_activity_{}", scope.auth_session_id.simple());
+    observer
+        .batch_execute(&format!(
+            "ALTER TABLE ab_im.im_sync_sessions ADD CONSTRAINT {constraint}
+             CHECK (auth_session_id <> '{}') NOT VALID",
+            scope.auth_session_id
+        ))
+        .unwrap();
+    let auth = Arc::new(AuthService::new().with_refresh_session_repository(Arc::new(
+        ExactScopeRefreshSessionRepository {
+            active_scope: scope.clone(),
+        },
+    )));
+    let access_token = auth.generate_access_token(&scope).unwrap();
+    let (origin, _, origin_manager) = start_resume_node(&url, Arc::clone(&auth)).await;
+    let (target, _, target_manager) = start_resume_node(&url, auth).await;
+    let mut config = wire2_compat::client_config(TEST_CLIENT_STATIC_KEY);
+    config.offer.capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+
+    let (_, mut socket) = awc::Client::new()
+        .ws(origin.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let client = ClientEndpoint::connect(config.clone(), token_auth(access_token)).unwrap();
+    let (_, states) = drive_wire2_handshake(&mut socket, client).await;
+    assert_eq!(states.last().unwrap().0, session_state::AUTHENTICATED);
+    timeout(Duration::from_secs(3), async {
+        while origin_manager
+            .connection_ids_for_user(scope.user_id)
+            .is_empty()
+        {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the source must finish binding despite the rejected activity write");
+    assert!(!has_unstarted_sync_session(&mut observer, &scope));
+    observer
+        .batch_execute(&format!(
+            "ALTER TABLE ab_im.im_sync_sessions DROP CONSTRAINT {constraint}"
+        ))
+        .unwrap();
+
+    let resume_token = states.last().unwrap().1.resume_token.clone();
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(socket);
+    wait_for_detach(&mut observer, &resume_token).await;
+
+    let (_, mut socket) = awc::Client::new()
+        .ws(target.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let client = ClientEndpoint::connect(
+        config,
+        ClientAuth {
+            resume_token,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let (_, states) = drive_wire2_handshake(&mut socket, client).await;
+    assert_eq!(states.last().unwrap().0, session_state::RESUMED);
+    let connection_id = timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(id) = target_manager.connection_ids_for_user(scope.user_id).pop() {
+                break id;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the target must finish binding the restored connection");
+    assert_eq!(
+        target_manager.connection_role(&connection_id),
+        Some(ConnectionRole::Pending)
+    );
+    assert!(
+        has_unstarted_sync_session(&mut observer, &scope),
+        "the restored login must repair its activity before the first sync RPC"
+    );
+    socket.send(WsMessage::Close(None)).await.unwrap();
 }
 
 /// Resumes both connection roles from another node and verifies atomic single use under concurrent redemption.

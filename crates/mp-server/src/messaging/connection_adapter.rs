@@ -329,6 +329,12 @@ impl Wire2SocketRuntime for PlatformSocketRuntime<'_> {
         mp_im::protocol::RETIRED_UPSTREAM_METHODS
     }
 
+    /// Enables shared envelope activity with the platform's restricted pool.
+    #[cfg(feature = "diesel-backend")]
+    fn envelope_activity_pool(&self) -> Option<&mp_im::envelope::rpc::PgPool> {
+        self.host.protocol_server.envelope_activity_pool()
+    }
+
     /// Uses the verified platform account or resolves the legacy account mapping.
     fn protocol_user_id(&self, identity: &AuthenticatedIdentity) -> i64 {
         if identity.platform_binding.is_some() {
@@ -350,20 +356,6 @@ impl Wire2SocketRuntime for PlatformSocketRuntime<'_> {
     ) {
         let protocol_user_id = registration.protocol_user_id;
         let server = &self.host.protocol_server;
-        #[cfg(feature = "diesel-backend")]
-        if registration.role == im_protocol::server::ConnectionRole::Pending
-            && !registration.resumed
-        {
-            if let Some(mut scope) = super::wire2_auth::scope_of(identity) {
-                scope.user_id = protocol_user_id;
-                server
-                    .observe_envelope_activity(
-                        scope,
-                        super::protocol_server::EnvelopeActivityObservation::Authenticated,
-                    )
-                    .await;
-            }
-        }
         let directory = &self.host.connection_manager;
         directory.set_protocol_user_id(identity.user_id, protocol_user_id);
         directory.register_connection_entry(
@@ -397,7 +389,7 @@ impl Wire2SocketRuntime for PlatformSocketRuntime<'_> {
 
 #[async_trait]
 impl Wire2RpcObserver for PlatformSocketRuntime<'_> {
-    /// Mirrors role selection and records the first main-connection activity.
+    /// Mirrors role selection into the compatibility directory.
     async fn role_selected(
         &self,
         _previous: Option<im_protocol::server::ConnectionRole>,
@@ -406,34 +398,6 @@ impl Wire2RpcObserver for PlatformSocketRuntime<'_> {
         self.host
             .connection_manager
             .mark_connection_role(&context.connection_id, context.role.into());
-        #[cfg(feature = "diesel-backend")]
-        if _previous == Some(im_protocol::server::ConnectionRole::Pending)
-            && context.role == im_protocol::server::ConnectionRole::Normal
-        {
-            if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
-                self.host
-                    .protocol_server
-                    .observe_envelope_activity(
-                        scope,
-                        super::protocol_server::EnvelopeActivityObservation::SelectedMain,
-                    )
-                    .await;
-            }
-        }
-    }
-
-    /// Releases the DeviceReady job when the first-sync response is queued.
-    #[cfg(feature = "diesel-backend")]
-    async fn sync_response_enqueued(&self, context: &im_protocol::server::ConnectionContext) {
-        if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
-            self.host
-                .protocol_server
-                .observe_envelope_activity(
-                    scope,
-                    super::protocol_server::EnvelopeActivityObservation::SyncResponseEnqueued,
-                )
-                .await;
-        }
     }
 }
 

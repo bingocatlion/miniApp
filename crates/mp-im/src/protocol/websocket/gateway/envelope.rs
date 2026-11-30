@@ -5,18 +5,10 @@ use crate::envelope::activity::spawn_online_envelope_activity;
 use crate::envelope::rpc::{
     message_handlers, read_handlers, read_receipt_handler, sync_handlers, PgPool,
 };
-use crate::envelope::sync::{
-    record_sync_authentication, refresh_main_connection_activity, release_device_ready,
-};
-use crate::envelope::EnvelopeStorageError;
-use crate::protocol::auth_scope::{envelope_scope_of_connection, AuthSessionScope};
-use crate::protocol::rpc::Wire2RpcObserver;
 use crate::updates::computation::push_builder::build_updates_packet;
 use crate::updates::config::UpdatesConfig;
 use crate::updates::types::{UpdateMessage, UpdatesStorageError};
-use async_trait::async_trait;
-use diesel::PgConnection;
-use im_protocol::server::{ConnectionContext, ConnectionRole, ServerStorage};
+use im_protocol::server::ServerStorage;
 use im_protocol::ProtocolResult;
 use std::sync::Arc;
 use std::time::Instant;
@@ -78,63 +70,5 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             );
         }
         Ok(enqueued)
-    }
-}
-
-impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
-    /// Persists activity only for authenticated v2 sessions on this listener.
-    pub(super) async fn observe_authentication(&self, connection_id: &str) {
-        if self.envelope_pool.is_none() {
-            return;
-        }
-        let context = self
-            .server
-            .read()
-            .await
-            .online_registry()
-            .get_connection_context(connection_id);
-        if let Some(context) = context {
-            self.record_activity(&context, record_sync_authentication)
-                .await;
-        }
-    }
-
-    /// Runs the idempotent authorization update on a blocking database worker.
-    async fn record_activity(
-        &self,
-        context: &ConnectionContext,
-        action: fn(&mut PgConnection, &AuthSessionScope) -> Result<(), EnvelopeStorageError>,
-    ) {
-        let (Some(pool), Some(scope)) = (
-            self.envelope_pool.clone(),
-            envelope_scope_of_connection(context),
-        ) else {
-            return;
-        };
-        let app_id = scope.app_id;
-        let saved = tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get().ok()?;
-            action(&mut conn, &scope).ok()
-        })
-        .await;
-        if !matches!(saved, Ok(Some(()))) {
-            tracing::warn!(app_id, "IM envelope session activity write failed");
-        }
-    }
-}
-
-#[async_trait]
-impl<S: ServerStorage + 'static> Wire2RpcObserver for Wire2WebSocketGateway<S> {
-    /// Refreshes activity when this connection first assumes the main role.
-    async fn role_selected(&self, previous: Option<ConnectionRole>, context: &ConnectionContext) {
-        if previous == Some(ConnectionRole::Pending) && context.role == ConnectionRole::Normal {
-            self.record_activity(context, refresh_main_connection_activity)
-                .await;
-        }
-    }
-
-    /// Releases the durable DeviceReady job after the successful getState reply enters the writer queue.
-    async fn sync_response_enqueued(&self, context: &ConnectionContext) {
-        self.record_activity(context, release_device_ready).await;
     }
 }

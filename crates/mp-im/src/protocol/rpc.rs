@@ -1,5 +1,10 @@
 //! Wire2 RPC dispatch shared by IM gateways.
 
+#[cfg(all(feature = "postgres", feature = "websocket"))]
+use crate::envelope::{
+    activity::{record_connection_activity, ConnectionActivity},
+    rpc::PgPool,
+};
 use async_trait::async_trait;
 use im_protocol::protocol::{ApiMethodId, ApiRequest, ApiResponse};
 use im_protocol::server::session_auth::AuthenticatedIdentity;
@@ -29,6 +34,8 @@ pub struct Wire2RpcDispatcher<'a, S: ServerStorage> {
     server: &'a RwLock<MessageServer<S>>,
     connection_id: &'a str,
     outbound: &'a mpsc::UnboundedSender<Vec<u8>>,
+    #[cfg(all(feature = "postgres", feature = "websocket"))]
+    envelope_activity: Option<&'a PgPool>,
 }
 
 impl<'a, S: ServerStorage> Wire2RpcDispatcher<'a, S> {
@@ -42,6 +49,31 @@ impl<'a, S: ServerStorage> Wire2RpcDispatcher<'a, S> {
             server,
             connection_id,
             outbound,
+            #[cfg(all(feature = "postgres", feature = "websocket"))]
+            envelope_activity: None,
+        }
+    }
+
+    /// Enables shared v2 lifecycle writes for this dispatch path.
+    #[cfg(all(feature = "postgres", feature = "websocket"))]
+    pub(crate) fn with_envelope_activity(mut self, pool: Option<&'a PgPool>) -> Self {
+        self.envelope_activity = pool;
+        self
+    }
+
+    /// Mirrors role selection before recording the first main-connection activity.
+    async fn observe_role_selection(
+        &self,
+        previous: Option<ConnectionRole>,
+        context: &ConnectionContext,
+        observer: &impl Wire2RpcObserver,
+    ) {
+        observer.role_selected(previous, context).await;
+        #[cfg(all(feature = "postgres", feature = "websocket"))]
+        if previous == Some(ConnectionRole::Pending) && context.role == ConnectionRole::Normal {
+            if let Some(pool) = self.envelope_activity {
+                record_connection_activity(pool, context, ConnectionActivity::SelectedMain).await;
+            }
         }
     }
 
@@ -140,7 +172,8 @@ impl<'a, S: ServerStorage> Wire2RpcDispatcher<'a, S> {
                 .get_connection_context(connection_id)
         };
         if let Some(context) = &protocol_context {
-            observer.role_selected(previous_role, context).await;
+            self.observe_role_selection(previous_role, context, observer)
+                .await;
         }
         let reply = uk::response_message(wire_request_id, api_request.method_id, &response);
         if let Err(error) = seal_and_enqueue(
@@ -162,6 +195,15 @@ impl<'a, S: ServerStorage> Wire2RpcDispatcher<'a, S> {
         {
             context.record_enqueued_inbox_response(&api_request, &response);
             if response.success && api_request.method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
+                #[cfg(all(feature = "postgres", feature = "websocket"))]
+                if let Some(pool) = self.envelope_activity {
+                    record_connection_activity(
+                        pool,
+                        &context,
+                        ConnectionActivity::SyncResponseEnqueued,
+                    )
+                    .await;
+                }
                 observer.sync_response_enqueued(&context).await;
             }
         }
@@ -199,7 +241,8 @@ impl<'a, S: ServerStorage> Wire2RpcDispatcher<'a, S> {
             (opened, context)
         };
         if let Some(context) = &context {
-            observer.role_selected(previous_role, context).await;
+            self.observe_role_selection(previous_role, context, observer)
+                .await;
         }
         let (mut stream, app_id) = match opened {
             Ok(opened) => opened,
