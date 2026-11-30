@@ -7,6 +7,7 @@ pub mod config;
 pub mod config_center;
 pub mod event_bus;
 pub mod migration;
+pub mod read;
 pub mod traits;
 pub mod types;
 pub mod write;

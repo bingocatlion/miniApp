@@ -198,6 +198,90 @@ fn open_postgres_backend(url: &str) -> DieselUpdatesBackend {
         .expect("open PostgreSQL updates backend")
 }
 
+/// The shared reader can serve persisted account state and a difference without a host manager.
+#[test]
+fn shared_updates_reader_reads_postgres_account_positions_and_payloads() {
+    use im_protocol::protocol::{updates_difference, UpdatesGetDifferenceRequest};
+    use mp_im::updates::{
+        backends::{
+            diesel_unified_backend::DieselAccountSeqCounterFacade,
+            storage::{UpdatesStorage, UpdatesTraitBundle},
+        },
+        config::{UpdatesConfig, UpdatesStorageBackend},
+        read::UpdatesReader,
+        traits::counters::AccountSeqCounter,
+        types::GetStateContext,
+    };
+
+    let url = fresh_updates_postgres_url("shared_updates_reader");
+    let postgres = Arc::new(open_postgres_backend(&url));
+    let counters = Arc::new(DieselCountersFacade::new(Arc::clone(&postgres)));
+    let account_seq = Arc::new(DieselAccountSeqCounterFacade::new(Arc::clone(&postgres)));
+    let memory = UpdatesStorage::new(UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Memory,
+        ..Default::default()
+    })
+    .build_trait_bundle()
+    .expect("default unrelated stores");
+    let scope = GetStateContext {
+        app_id: TEST_APPS[0],
+        user_id: 77,
+        device_id: 31,
+    };
+    let account = UpdatePartitionKey::User {
+        app_id: scope.app_id,
+        user_id: scope.user_id,
+    };
+    let pts = counters.advance_pts(account, 2).unwrap();
+    let seq = account_seq.next_account_seq(account).unwrap();
+    let mut message = runtime_message(
+        scope.app_id,
+        None,
+        scope.user_id,
+        scope.device_id,
+        pts,
+        0,
+        seq,
+        2,
+        0,
+        None,
+        Some(seq),
+        None,
+        "shared-reader-pg",
+    );
+    message.update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+            pts: pts as i32,
+            pts_count: 2,
+            ..Default::default()
+        })),
+    };
+    postgres
+        .append_pts_message(account, message.clone())
+        .unwrap();
+    let bundle = UpdatesTraitBundle {
+        pts_counter: counters.clone(),
+        qts_counter: counters,
+        account_seq_counter: account_seq,
+        pts_message_store: postgres,
+        ..memory
+    };
+    let legacy = UpdateStateManager::new();
+    let reader = UpdatesReader::new(&legacy, Some(&bundle), bundle.qts_counter.as_ref());
+    let state = reader.get_state(scope, |_| 3);
+    assert_eq!(
+        (state.state.pts, state.state.seq, state.unread_count),
+        (2, 1, 3)
+    );
+    let difference = reader
+        .get_difference(scope, &UpdatesGetDifferenceRequest::default(), |_| 0)
+        .unwrap();
+    let Some(updates_difference::Kind::UpdatesDifference(difference)) = difference.kind else {
+        panic!("expected one persisted account update");
+    };
+    assert_eq!(difference.other_updates, vec![message.update]);
+}
+
 #[derive(Debug)]
 struct RecordingProvider {
     calls: AtomicUsize,

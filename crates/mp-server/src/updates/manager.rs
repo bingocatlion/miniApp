@@ -11,7 +11,7 @@ use im_protocol::protocol::{
 };
 
 use crate::messaging::update_state::{
-    ChannelStateSnapshot, UpdateSlice, UpdateStateManager, UpdateStateSnapshot,
+    ChannelStateSnapshot, UpdateStateManager, UpdateStateSnapshot,
 };
 use crate::monitoring::SystemMetrics;
 use crate::observability::tracing::{
@@ -25,16 +25,10 @@ use crate::updates::backends::{
 };
 use crate::updates::cleanup::coordinator::CleanupCoordinator;
 use crate::updates::cleanup::executor::CleanupMetrics;
-use crate::updates::computation::get_channel_difference::compute_get_channel_difference_with_fetcher;
-use crate::updates::computation::get_difference::compute_get_difference_with_fetchers;
 use crate::updates::computation::get_state::{
     build_get_state_context, build_updates_state_from_computed,
-    compute_get_state as compute_get_state_computation, ComputedGetState,
 };
 use crate::updates::computation::realtime_push::push_realtime as compute_realtime_push;
-use crate::updates::computation::{
-    build_fetched_slice_fields, build_fetched_slice_fields_with_counts, FetchedSliceFields,
-};
 use crate::updates::config::{EventBusBackend, UpdatesConfig};
 use crate::updates::event_bus::consumer::AuthorizationPolicyCacheInvalidator;
 use crate::updates::event_bus::InMemoryBasuEventBus;
@@ -49,8 +43,8 @@ use crate::updates::traits::delivery_msg_id_map::{
 };
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 use crate::updates::types::{
-    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdateMessage,
-    UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WritePtsResult,
+    CleanupTask, CleanupTaskType, GetStateContext, PushNotification, PushType, TaskStatus,
+    UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WritePtsResult,
 };
 use crate::updates::write::channel_writer::{ChannelWriter, SupergroupDispatchMode};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
@@ -61,6 +55,7 @@ use crate::updates::write::{
     delivery_class_for_update, pts_count_for_update, qts_count_for_update, UpdateDeliveryClass,
 };
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
+use mp_im::updates::read::UpdatesReader;
 
 /// L1 设备定向投递写入结果。
 /// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
@@ -323,7 +318,10 @@ impl UpdatesManager {
         user_id: i64,
         device_id: i64,
     ) -> UpdateStateSnapshot {
-        let computed = self.compute_get_state_computed(app_id, user_id, device_id);
+        let scope = Self::read_scope(app_id, user_id, device_id);
+        let computed = self
+            .reader()
+            .get_state(scope, |scope| self.read_unread_count(scope));
         UpdateStateSnapshot {
             pts: computed.state.pts,
             qts: computed.state.qts,
@@ -339,7 +337,10 @@ impl UpdatesManager {
         user_id: i64,
         device_id: i64,
     ) -> UpdatesState {
-        let computed = self.compute_get_state_computed(app_id, user_id, device_id);
+        let scope = Self::read_scope(app_id, user_id, device_id);
+        let computed = self
+            .reader()
+            .get_state(scope, |scope| self.read_unread_count(scope));
         build_updates_state_from_computed(computed)
     }
 
@@ -351,44 +352,25 @@ impl UpdatesManager {
             .user_device_ids(app_id, user_id)
     }
 
-    fn compute_get_state_computed(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-    ) -> ComputedGetState {
-        let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let snapshot = if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let pts = backend.pts_counter.current_pts(key).unwrap_or(0);
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let seq = backend
-                .account_seq_counter
-                .current_account_seq(key)
-                .unwrap_or(0);
-            let key = UpdatePartitionKey::Device {
-                app_id,
-                user_id,
-                device_id,
-            };
-            let qts = backend.qts_counter.current_qts(key).unwrap_or(0);
-            UpdateStateSnapshot {
-                pts,
-                qts,
-                seq,
-                date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state
-                .get_state_for_app_user_device(app_id, user_id, device_id)
-                .unwrap_or_default()
-        };
-        let callback_provider = self.callback_provider.read().clone();
-        compute_get_state_computation(
-            build_get_state_context(app_id, user_id, device_id),
-            snapshot,
-            |context| callback_provider.unread_count(context.app_id, context.user_id),
+    /// Borrows the selected storage and shared read implementation.
+    fn reader(&self) -> UpdatesReader<'_> {
+        UpdatesReader::new(
+            &self.legacy_state,
+            self.new_backend.as_ref(),
+            self.qts_confirmed_tracker.as_ref(),
         )
+    }
+
+    /// Normalizes compatibility IDs using the host's configured default application.
+    fn read_scope(app_id: i64, user_id: i64, device_id: i64) -> GetStateContext {
+        let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
+        build_get_state_context(app_id, user_id, device_id)
+    }
+
+    /// Releases the configuration lock before invoking the host callback.
+    fn read_unread_count(&self, scope: GetStateContext) -> i32 {
+        let provider = self.callback_provider.read().clone();
+        provider.unread_count(scope.app_id, scope.user_id)
     }
 
     /// 分配 app+user 维度状态（PTS/SEQ/date）。
@@ -1912,145 +1894,7 @@ impl UpdatesManager {
         self.refresh_cleanup_pending_queue_metric();
     }
 
-    /// 读取 app+user+device 维度 QTS 切片并转换为 computation 统一字段结构。
-    fn fetch_qts_slice_fields(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-        from_qts: i64,
-    ) -> FetchedSliceFields {
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Device {
-                app_id,
-                user_id,
-                device_id,
-            };
-            match backend
-                .qts_message_store
-                .list_qts_messages_since(key, from_qts)
-            {
-                Ok(messages) => {
-                    Self::messages_to_fetched_fields(messages, |m| m.qts, |m| m.qts_count)
-                }
-                Err(e) => {
-                    tracing::error!("fetch_qts_slice_fields via new_backend failed: {e}");
-                    build_fetched_slice_fields(None, true, vec![])
-                }
-            }
-        } else {
-            let slice = self
-                .legacy_state
-                .qts_updates_since_for_app_device(app_id, user_id, device_id, from_qts);
-            Self::map_legacy_slice_to_fetched_fields(slice)
-        }
-    }
-
-    /// 读取 app+user 维度 PTS 切片并转换为 computation 统一字段结构。
-    fn fetch_pts_slice_fields(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        from_pts: i64,
-    ) -> FetchedSliceFields {
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            match backend
-                .pts_message_store
-                .list_pts_messages_since(key, from_pts)
-            {
-                Ok(messages) => {
-                    Self::messages_to_fetched_fields(messages, |m| m.pts, |m| m.pts_count)
-                }
-                Err(e) => {
-                    tracing::error!("fetch_pts_slice_fields via new_backend failed: {e}");
-                    build_fetched_slice_fields(None, true, vec![])
-                }
-            }
-        } else {
-            let slice = self
-                .legacy_state
-                .updates_since_for_app_user(app_id, user_id, from_pts);
-            Self::map_legacy_slice_to_fetched_fields(slice)
-        }
-    }
-
-    /// 读取频道维度 PTS 切片并转换为 computation 统一字段结构。
-    #[cfg(test)]
-    fn fetch_channel_slice_fields(&self, channel_id: i64, from_pts: i64) -> FetchedSliceFields {
-        self.fetch_channel_slice_fields_for_app(local_default_app_id(), channel_id, from_pts)
-    }
-
-    /// 读取 app + channel 维度 PTS 切片并转换为 computation 统一字段结构。
-    fn fetch_channel_slice_fields_for_app(
-        &self,
-        app_id: i64,
-        channel_id: i64,
-        from_pts: i64,
-    ) -> FetchedSliceFields {
-        let app_id = normalize_app_id(app_id);
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Channel { app_id, channel_id };
-            match backend
-                .channel_message_store
-                .list_channel_messages_since(key, from_pts)
-            {
-                Ok(messages) => {
-                    Self::messages_to_fetched_fields(messages, |m| m.pts, |m| m.pts_count)
-                }
-                Err(e) => {
-                    tracing::error!("fetch_channel_slice_fields via new_backend failed: {e}");
-                    build_fetched_slice_fields(None, true, vec![])
-                }
-            }
-        } else {
-            let slice = self
-                .legacy_state
-                .channel_updates_since_for_app(app_id, channel_id, from_pts);
-            Self::map_legacy_slice_to_fetched_fields(slice)
-        }
-    }
-
-    /// 将 legacy `UpdateSlice` 映射为 computation 统一字段结构。
-    fn map_legacy_slice_to_fetched_fields(slice: UpdateSlice) -> FetchedSliceFields {
-        build_fetched_slice_fields(slice.earliest_pts, slice.has_gap, slice.updates)
-    }
-
-    /// 将 `Vec<UpdateMessage>` 转换为 `FetchedSliceFields`。
-    ///
-    /// `seq_extractor` 用于从每条消息中提取排序键（PTS 或 QTS），
-    /// 以计算 `earliest_pts` 和 `has_gap`。
-    fn messages_to_fetched_fields<F, C>(
-        messages: Vec<UpdateMessage>,
-        seq_extractor: F,
-        count_extractor: C,
-    ) -> FetchedSliceFields
-    where
-        F: Fn(&UpdateMessage) -> i64,
-        C: Fn(&UpdateMessage) -> i32,
-    {
-        if messages.is_empty() {
-            return build_fetched_slice_fields(None, false, vec![]);
-        }
-        let earliest_pts = messages.first().map(&seq_extractor);
-        // gap detection: 每条消息的 count 表示其覆盖区间 `(seq - count, seq]`。
-        // 下一条消息的区间起点晚于上一条终点时才是空洞。
-        let has_gap = messages.windows(2).any(|pair| {
-            let previous_end = seq_extractor(&pair[0]);
-            let next_end = seq_extractor(&pair[1]);
-            let next_count = count_extractor(&pair[1]).max(1) as i64;
-            next_end.saturating_sub(next_count) > previous_end
-        });
-        let mut updates = Vec::with_capacity(messages.len());
-        let mut update_counts = Vec::with_capacity(messages.len());
-        for message in messages {
-            update_counts.push(count_extractor(&message).max(1));
-            updates.push(message.update);
-        }
-        build_fetched_slice_fields_with_counts(earliest_pts, has_gap, updates, update_counts)
-    }
-
-    /// 计算 getDifference 结果（兼容 legacy `UpdateStateManager` 语义）。
+    /// Computes the account difference and records host-specific maintenance and metrics.
     pub fn compute_get_difference(
         &self,
         app_id: i64,
@@ -2059,69 +1903,27 @@ impl UpdatesManager {
         request: &UpdatesGetDifferenceRequest,
     ) -> ProtocolResult<UpdatesDifference> {
         let started_at = Instant::now();
-        let result = (|| -> ProtocolResult<UpdatesDifference> {
-            let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-
-            let snapshot = self.compute_get_state(app_id, user_id, device_id);
-            let request =
-                self.effective_difference_request_for_device(app_id, user_id, device_id, request);
-            let difference = compute_get_difference_with_fetchers(
-                &request,
-                snapshot.pts,
-                snapshot.qts,
-                snapshot.date,
-                snapshot.seq,
-                |from_qts| self.fetch_qts_slice_fields(app_id, user_id, device_id, from_qts),
-                |from_pts| self.fetch_pts_slice_fields(app_id, user_id, from_pts),
-            )?;
-
-            if matches!(
+        let scope = Self::read_scope(app_id, user_id, device_id);
+        let result = self
+            .reader()
+            .get_difference(scope, request, |scope| self.read_unread_count(scope));
+        if result.as_ref().is_ok_and(|difference| {
+            matches!(
                 difference.kind,
                 Some(im_protocol::protocol::updates_difference::Kind::UpdatesDifferenceTooLong(_))
-            ) {
-                self.record_updates_get_difference_too_long_metric();
-                self.enqueue_retention_cleanup_for_partition(UpdatePartitionKey::User {
-                    app_id,
-                    user_id,
-                });
-            }
-
-            Ok(difference)
-        })();
+            )
+        }) {
+            self.record_updates_get_difference_too_long_metric();
+            self.enqueue_retention_cleanup_for_partition(UpdatePartitionKey::User {
+                app_id: scope.app_id,
+                user_id: scope.user_id,
+            });
+        }
         self.record_updates_get_difference_latency_metric(started_at);
         result
     }
 
-    fn effective_difference_request_for_device(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-        request: &UpdatesGetDifferenceRequest,
-    ) -> UpdatesGetDifferenceRequest {
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        let confirmed_qts = self
-            .qts_confirmed_tracker
-            .get_confirmed_qts(partition)
-            .unwrap_or(0);
-        let deleted_qts = self
-            .qts_confirmed_tracker
-            .get_deleted_qts(partition)
-            .unwrap_or(0);
-        let effective_qts = i64::from(request.qts)
-            .max(confirmed_qts)
-            .max(deleted_qts)
-            .min(i64::from(i32::MAX)) as i32;
-        let mut effective = request.clone();
-        effective.qts = effective_qts;
-        effective
-    }
-
-    /// 计算 getChannelDifference 结果（兼容 legacy `UpdateStateManager` 语义）。
+    /// Computes the channel difference in the host's default application.
     pub fn compute_get_channel_difference(
         &self,
         channel_id: i64,
@@ -2136,7 +1938,7 @@ impl UpdatesManager {
         )
     }
 
-    /// 计算 app + channel 维度 getChannelDifference 结果。
+    /// Computes the channel difference and records host-specific metrics.
     pub fn compute_get_channel_difference_for_app(
         &self,
         app_id: i64,
@@ -2145,37 +1947,18 @@ impl UpdatesManager {
         limit: i32,
     ) -> ProtocolResult<UpdatesChannelDifference> {
         let started_at = Instant::now();
-        let result = (|| -> ProtocolResult<UpdatesChannelDifference> {
-            let app_id = normalize_app_id(app_id);
-            let current_pts = if let Some(backend) = &self.new_backend {
-                let key = UpdatePartitionKey::Channel { app_id, channel_id };
-                backend.pts_counter.current_pts(key).unwrap_or(0)
-            } else {
-                let snapshot = self
-                    .legacy_state
-                    .get_channel_state_for_app(app_id, channel_id)
-                    .unwrap_or_default();
-                snapshot.pts
-            };
-            let difference = compute_get_channel_difference_with_fetcher(
-                app_id,
-                channel_id,
-                requested_pts,
-                current_pts,
-                limit,
-                |from_pts| self.fetch_channel_slice_fields_for_app(app_id, channel_id, from_pts),
-            )?;
-            if matches!(
-                difference.kind,
-                Some(
-                    im_protocol::protocol::updates_channel_difference::Kind::UpdatesChannelDifferenceTooLong(_)
-                )
-            ) {
-                self.record_updates_get_channel_difference_too_long_metric();
-            }
-
-            Ok(difference)
-        })();
+        let result = self.reader().get_channel_difference(
+            normalize_app_id(app_id),
+            channel_id,
+            requested_pts,
+            limit,
+        );
+        if result.as_ref().is_ok_and(|difference| matches!(
+            difference.kind,
+            Some(im_protocol::protocol::updates_channel_difference::Kind::UpdatesChannelDifferenceTooLong(_))
+        )) {
+            self.record_updates_get_channel_difference_too_long_metric();
+        }
         self.record_updates_get_channel_difference_latency_metric(started_at);
         result
     }
@@ -6417,18 +6200,6 @@ mod tests {
     }
 
     #[test]
-    fn manager_map_legacy_slice_to_fetched_fields_preserves_fields() {
-        let fields = UpdatesManager::map_legacy_slice_to_fetched_fields(UpdateSlice {
-            updates: vec![UkUpdate { kind: None }],
-            earliest_pts: Some(9),
-            has_gap: true,
-        });
-        assert_eq!(fields.earliest_pts, Some(9));
-        assert!(fields.has_gap);
-        assert_eq!(fields.updates.len(), 1);
-    }
-
-    #[test]
     fn manager_fetch_qts_slice_fields_maps_legacy_slice_fields() {
         let manager = UpdatesManager::in_memory_legacy(Arc::new(UpdateStateManager::new()));
         let app_id = normalize_app_id(0);
@@ -6444,7 +6215,10 @@ mod tests {
             UkUpdate { kind: None },
         );
 
-        let fields = manager.fetch_qts_slice_fields(app_id, user_id, device_id, seeded.qts - 1);
+        let fields = manager.reader().device_qts_slice(
+            build_get_state_context(app_id, user_id, device_id),
+            seeded.qts - 1,
+        );
         assert_eq!(fields.earliest_pts, Some(seeded.qts));
         assert!(!fields.has_gap);
         assert_eq!(fields.updates.len(), 1);
@@ -6458,7 +6232,9 @@ mod tests {
         let seeded = manager.next_user_state(user_id);
         manager.record_user_update(user_id, seeded.pts, pts_update(seeded.pts as i32, 1));
 
-        let fields = manager.fetch_pts_slice_fields(app_id, user_id, seeded.pts - 1);
+        let fields = manager
+            .reader()
+            .account_pts_slice(app_id, user_id, seeded.pts - 1);
         assert_eq!(fields.earliest_pts, Some(seeded.pts));
         assert!(!fields.has_gap);
         assert_eq!(fields.updates.len(), 1);
@@ -6521,7 +6297,10 @@ mod tests {
         let seeded = manager.next_channel_state(channel_id);
         manager.record_channel_update(channel_id, seeded.pts, UkUpdate { kind: None });
 
-        let fields = manager.fetch_channel_slice_fields(channel_id, seeded.pts - 1);
+        let fields =
+            manager
+                .reader()
+                .channel_pts_slice(local_default_app_id(), channel_id, seeded.pts - 1);
         assert_eq!(fields.earliest_pts, Some(seeded.pts));
         assert!(!fields.has_gap);
         assert_eq!(fields.updates.len(), 1);
@@ -7201,7 +6980,7 @@ mod tests {
         );
 
         // fetch via new_backend
-        let fields = manager.fetch_pts_slice_fields(app_id, 42, 0);
+        let fields = manager.reader().account_pts_slice(app_id, 42, 0);
         assert_eq!(fields.updates.len(), 1);
         assert_eq!(fields.earliest_pts, Some(state.pts));
         assert!(!fields.has_gap);
@@ -7224,11 +7003,13 @@ mod tests {
             pts_update(state.pts as i32, 1),
         );
 
-        let fields_written_scope = manager.fetch_pts_slice_fields(app_id_written, user_id, 0);
+        let fields_written_scope = manager
+            .reader()
+            .account_pts_slice(app_id_written, user_id, 0);
         assert_eq!(fields_written_scope.updates.len(), 1);
         assert_eq!(fields_written_scope.earliest_pts, Some(state.pts));
 
-        let fields_other_scope = manager.fetch_pts_slice_fields(app_id_other, user_id, 0);
+        let fields_other_scope = manager.reader().account_pts_slice(app_id_other, user_id, 0);
         assert!(fields_other_scope.updates.is_empty());
         assert_eq!(fields_other_scope.earliest_pts, None);
         assert!(!fields_other_scope.has_gap);
@@ -7259,7 +7040,9 @@ mod tests {
             },
         );
 
-        let fields = manager.fetch_channel_slice_fields(channel_id, 0);
+        let fields = manager
+            .reader()
+            .channel_pts_slice(local_default_app_id(), channel_id, 0);
         assert_eq!(fields.updates.len(), 1);
         assert_eq!(fields.earliest_pts, Some(state.pts));
     }
@@ -7390,11 +7173,15 @@ mod tests {
         let state = manager.next_qts_for_app_user(9, 42);
         manager.record_qts_update_for_app_device(9, 42, 3, state.qts, 0, UkUpdate { kind: None });
 
-        let fields = manager.fetch_qts_slice_fields(9, 42, 3, 0);
+        let fields = manager
+            .reader()
+            .device_qts_slice(build_get_state_context(9, 42, 3), 0);
         assert_eq!(fields.updates.len(), 1);
         assert_eq!(fields.earliest_pts, Some(state.qts));
 
-        let other_device_fields = manager.fetch_qts_slice_fields(9, 42, 4, 0);
+        let other_device_fields = manager
+            .reader()
+            .device_qts_slice(build_get_state_context(9, 42, 4), 0);
         assert!(other_device_fields.updates.is_empty());
         assert_eq!(other_device_fields.earliest_pts, None);
     }

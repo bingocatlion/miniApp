@@ -148,6 +148,27 @@ P2P RPC 处理器通过回调把原有方法元数据交给宿主网关注册表
 
 Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立 crate 提供内存、Redis、PostgreSQL 和 ScyllaDB 仓储，以及 Basu 事件队列。宿主的 NATS 适配器通过同一组契约接入。宿主启用 `otel` 时会转发 Updates 计算层的追踪开关。
 
+`mp_im::updates::read::UpdatesReader` 提供兼容协议的状态、账号差量和频道差量，使用配置选中的仓储或内存状态。调用方提供已验证的范围、设备确认进度及未读回调。兼容网关调用同一接口，并记录延迟和需要重新获取快照的次数。
+
+```rust
+use mp_im::{
+    routing::update_state::UpdateStateManager,
+    updates::{
+        backends::memory::MemoryQtsCounter,
+        read::UpdatesReader,
+        types::GetStateContext,
+    },
+};
+
+let state = UpdateStateManager::new();
+let progress = MemoryQtsCounter::default();
+let reader = UpdatesReader::new(&state, None, &progress);
+let snapshot = reader.get_state(
+    GetStateContext { app_id: 9, user_id: 42, device_id: 7 },
+    |_| 0,
+);
+```
+
 `mp-im/postgres` 持有 PostgreSQL Updates 生产后端及旧适配器。推送失败记录通过应用绑定写入，重试 worker 在事务内使用 `ab_im_worker`。推送端点标识和失败状态在独立 crate 内定义，宿主沿用原有导入路径。
 
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
