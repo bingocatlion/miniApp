@@ -137,9 +137,9 @@ use im_protocol::protocol::{
     UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogPinnedCtor,
     UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor, UpdateFolderPeersCtor,
     UpdatePinnedDialogsCtor, UpdatePtsChangedCtor, UpdateReadChannelInboxCtor,
-    UpdateReadHistoryInboxCtor, UpdateReadMessagesContentsCtor, UpdateUserTypingCtor, UpdatesCtor,
-    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
-    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    UpdateReadHistoryInboxCtor, UpdateReadMessagesContentsCtor, UpdatesCtor, UpdatesState,
+    UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;

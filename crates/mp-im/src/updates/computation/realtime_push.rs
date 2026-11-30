@@ -19,7 +19,19 @@ pub fn build_realtime_push_event(
     device_id: i64,
     update: UkUpdate,
 ) -> UpdatesEvent {
-    UpdatesEvent::PushNotification(PushNotification {
+    UpdatesEvent::PushNotification(build_realtime_push_notification(
+        app_id, user_id, device_id, update,
+    ))
+}
+
+/// Builds the shared notification for an online-only delivery.
+pub fn build_realtime_push_notification(
+    app_id: i64,
+    user_id: i64,
+    device_id: i64,
+    update: UkUpdate,
+) -> PushNotification {
+    PushNotification {
         app_id,
         user_id,
         device_ids: vec![device_id],
@@ -42,7 +54,7 @@ pub fn build_realtime_push_event(
             delivery_seq: None,
         }),
         seq: None,
-    })
+    }
 }
 
 /// 计算实时推送结果。

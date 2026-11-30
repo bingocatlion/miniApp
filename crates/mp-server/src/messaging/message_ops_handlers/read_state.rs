@@ -761,13 +761,11 @@ impl RpcHandler for MessagesSetTypingHandler {
         match peer.kind.as_ref() {
             Some(peer::Kind::PeerUser(target)) => {
                 if target.user_id != caller_id {
-                    let update = UkUpdate {
-                        kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
-                            user_id: caller_id,
-                            top_msg_id: req.top_msg_id,
-                            action: Some(action),
-                        })),
-                    };
+                    let update = mp_im::protocol::typing::user_typing_update(
+                        caller_id,
+                        req.top_msg_id,
+                        action,
+                    );
                     let _ = self.updates_manager.push_realtime_online_for_app(
                         app_id,
                         target.user_id,

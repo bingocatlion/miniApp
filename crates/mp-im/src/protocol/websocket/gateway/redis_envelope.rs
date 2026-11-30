@@ -1,4 +1,4 @@
-//! Redis cross-node delivery for committed v2 account updates.
+//! Redis cross-node delivery for committed v2 account updates and private typing.
 
 use super::Wire2WebSocketGateway;
 use crate::envelope::rpc::PgPool;
@@ -7,13 +7,18 @@ use crate::p2p::call::{
     socket::{deliver_local_call, is_call_device_online},
     P2pCallRelay,
 };
+use crate::protocol::typing::postgres::PostgresTypingHandler;
 use crate::push::cluster::{publish_peer_payload, ClusterPush, PUSH_CHANNEL};
 use crate::push::device_presence::{
     local_online_update_devices, ClusterDevicePresence, LocalDevicePresence, PresenceEvent,
 };
+use crate::updates::computation::push_builder::build_updates_packet;
 use crate::updates::config::UpdatesConfig;
-use crate::updates::types::{PushType, UpdateMessage, UpdatesStorageError};
+use crate::updates::types::{
+    PushNotification, PushType, UpdateMessage, UpdatesStorageError, WirePushNotification,
+};
 use im_protocol::protocol::{uk_update, ConversationKind, ConversationRef};
+use im_protocol::server::rpc::RpcHandler;
 use im_protocol::server::ServerStorage;
 use im_protocol::ProtocolResult;
 use mp_infra::cache::{CacheClient, CacheConnection};
@@ -22,12 +27,14 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Weak,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 const QUEUE_CAPACITY: usize = 256;
+const TYPING_QUEUE_CAPACITY: usize = 32;
+const TYPING_LIFETIME: Duration = Duration::from_secs(3);
 const REDIS_DEADLINE: Duration = Duration::from_secs(1);
 const SUBSCRIBE_RETRY: Duration = Duration::from_secs(1);
 
@@ -37,6 +44,7 @@ pub struct RedisEnvelopeRelay {
     subscribed: Arc<AtomicBool>,
     presence: Arc<ClusterDevicePresence>,
     calls: Arc<RedisCallRelay>,
+    typing: mpsc::Sender<TypingDelivery>,
 }
 
 impl RedisEnvelopeRelay {
@@ -53,6 +61,24 @@ impl RedisEnvelopeRelay {
     /// Connects call RPCs to the same node identity, publisher and subscription.
     pub fn call_relay(&self) -> Arc<dyn P2pCallRelay> {
         self.calls.clone()
+    }
+
+    /// Queues private typing without awaiting a gateway lock from the RPC dispatcher.
+    pub fn typing_handler(&self, pool: PgPool) -> Box<dyn RpcHandler> {
+        let queue = self.typing.clone();
+        Box::new(PostgresTypingHandler::new(
+            pool,
+            move |notification: PushNotification| {
+                let app_id = notification.app_id;
+                let event = TypingDelivery {
+                    notification: Box::new(notification),
+                    expires_at: Instant::now() + TYPING_LIFETIME,
+                };
+                if queue.try_send(event).is_err() {
+                    tracing::debug!(app_id, "realtime typing queue unavailable");
+                }
+            },
+        ))
     }
 }
 
@@ -112,8 +138,20 @@ impl<S: ServerStorage + 'static> LocalDevicePresence for GatewayDevicePresence<S
 
 enum PeerPublication {
     AccountPts(Box<UpdateMessage>),
+    Typing(TypingDelivery),
     Presence(PresenceEvent),
     Call(CallRelayEvent),
+}
+
+#[derive(Clone)]
+struct TypingDelivery {
+    notification: Box<PushNotification>,
+    expires_at: Instant,
+}
+
+enum PeerDelivery {
+    AccountPts(UpdateMessage),
+    Typing(UpdateMessage),
 }
 
 /// Reuses both wire variants emitted by compatibility nodes.
@@ -162,6 +200,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                 }),
             );
         let (peer, peer_pending) = mpsc::channel(QUEUE_CAPACITY);
+        let (typing, pending_typing) = mpsc::channel(TYPING_QUEUE_CAPACITY);
         let presence = Arc::new(ClusterDevicePresence::new(
             node_id,
             Arc::new(GatewayDevicePresence(Arc::downgrade(&gateway))),
@@ -184,7 +223,12 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         let subscribed = Arc::new(AtomicBool::new(false));
         let relay = RedisEnvelopeRelay {
             tasks: [
-                tokio::spawn(deliver_local(Arc::downgrade(&gateway), pending, peer)),
+                tokio::spawn(deliver_local(
+                    Arc::downgrade(&gateway),
+                    pending,
+                    pending_typing,
+                    peer,
+                )),
                 tokio::spawn(publish_peer(cache.clone(), node_id, peer_pending)),
                 tokio::spawn(receive_peer(
                     Arc::downgrade(&gateway),
@@ -198,6 +242,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             subscribed,
             presence,
             calls,
+            typing,
         };
         (gateway, relay)
     }
@@ -207,23 +252,55 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
 async fn deliver_local<S: ServerStorage + 'static>(
     gateway: Weak<Wire2WebSocketGateway<S>>,
     mut pending: mpsc::Receiver<UpdateMessage>,
+    mut pending_typing: mpsc::Receiver<TypingDelivery>,
     peer: mpsc::Sender<PeerPublication>,
 ) {
-    while let Some(message) = pending.recv().await {
-        let Some(gateway) = gateway.upgrade() else {
-            return;
-        };
-        let app_id = message.app_id;
-        if peer
-            .try_send(PeerPublication::AccountPts(Box::new(message.clone())))
-            .is_err()
-        {
-            tracing::debug!(app_id, "IM Redis peer queue unavailable");
-        }
-        if gateway.deliver_committed_pts(message).await.is_err() {
-            tracing::warn!(app_id, "IM local envelope delivery failed");
+    loop {
+        tokio::select! {
+            biased;
+            Some(message) = pending.recv() => {
+                let Some(gateway) = gateway.upgrade() else { return; };
+                let app_id = message.app_id;
+                if peer.try_send(PeerPublication::AccountPts(Box::new(message.clone()))).is_err() {
+                    tracing::debug!(app_id, "IM Redis peer queue unavailable");
+                }
+                if gateway.deliver_committed_pts(message).await.is_err() {
+                    tracing::warn!(app_id, "IM local envelope delivery failed");
+                }
+            }
+            Some(typing) = pending_typing.recv() => {
+                if typing.expires_at <= Instant::now() { continue; }
+                let Some(gateway) = gateway.upgrade() else { return; };
+                // Leave room for committed updates and control events in the shared peer queue.
+                if peer.capacity() > QUEUE_CAPACITY / 2 {
+                    let _ = peer.try_send(PeerPublication::Typing(typing.clone()));
+                }
+                if let Some(message) = typing.notification.update_message {
+                    deliver_typing(&gateway, message).await;
+                }
+            }
+            else => return,
         }
     }
+}
+
+/// Sends a zero-SEQ typing packet only to this gateway's eligible application connections.
+async fn deliver_typing<S: ServerStorage + 'static>(
+    gateway: &Wire2WebSocketGateway<S>,
+    message: UpdateMessage,
+) {
+    let packet = build_updates_packet(vec![message.update], chrono::Utc::now().timestamp(), 0);
+    let delivered = gateway
+        .message_server()
+        .read()
+        .await
+        .broadcast_update_to_user_for_app_with_msg_ids(message.user_id, message.app_id, packet)
+        .await;
+    tracing::debug!(
+        app_id = message.app_id,
+        count = delivered.unwrap_or(0),
+        "delivered realtime typing"
+    );
 }
 
 /// Publishes updates and presence messages with a bounded Redis deadline and lazy reconnect.
@@ -240,6 +317,19 @@ async fn publish_peer(
                 Some(message.app_id),
                 serde_json::to_vec(&ClusterPush::committed_pts(node_id, &message)),
             ),
+            PeerPublication::Typing(typing) => {
+                if typing.expires_at <= Instant::now() {
+                    continue;
+                }
+                (
+                    Some(typing.notification.app_id),
+                    serde_json::to_vec(&ClusterPush {
+                        origin: node_id,
+                        nats_group: None,
+                        notification: WirePushNotification::from_domain(&typing.notification),
+                    }),
+                )
+            }
             PeerPublication::Presence(event) => (None, serde_json::to_vec(&event)),
             PeerPublication::Call(event) => (None, serde_json::to_vec(&event)),
         };
@@ -263,21 +353,37 @@ async fn publish_peer(
     }
 }
 
-/// Accepts only Redis broadcasts of well-scoped canonical account PTS from other nodes.
-fn peer_update(event: ClusterPush, node_id: u64) -> Option<UpdateMessage> {
+/// Accepts well-scoped account PTS and online-only typing from other Redis nodes.
+fn peer_update(event: ClusterPush, node_id: u64) -> Option<PeerDelivery> {
     if event.origin == node_id || event.nats_group.is_some() {
         return None;
     }
     let notification = event.notification.to_domain().ok()?;
     let message = notification.update_message?;
-    if notification.push_type != PushType::PtsUpdate
-        || !notification.device_ids.is_empty()
-        || notification.app_id != message.app_id
+    if notification.app_id != message.app_id
         || notification.user_id != message.user_id
         || message.app_id <= 0
         || message.user_id <= 0
         || message.channel_id.is_some()
         || message.target_device_id.is_some()
+    {
+        return None;
+    }
+    if notification.push_type == PushType::Realtime {
+        if notification.device_ids != [0] && !notification.device_ids.is_empty() {
+            return None;
+        }
+        return (notification.seq.is_none()
+            && message.device_id == 0 && message.pts == 0 && message.qts == 0 && message.seq == 0
+            && message.pts_count == 0 && message.qts_count == 0
+            && message.account_seq.is_none() && message.delivery_seq.is_none()
+            && matches!(message.update.kind.as_ref(), Some(uk_update::Kind::UpdateUserTyping(typing))
+                if typing.user_id > 0 && typing.user_id != message.user_id
+                && typing.action.as_ref().is_some_and(|action| action.kind.is_some())))
+            .then_some(PeerDelivery::Typing(message));
+    }
+    if notification.push_type != PushType::PtsUpdate
+        || !notification.device_ids.is_empty()
         || message.pts <= 0
     {
         return None;
@@ -302,7 +408,7 @@ fn peer_update(event: ClusterPush, node_id: u64) -> Option<UpdateMessage> {
         }
         _ => false,
     };
-    matches_account_pts.then_some(message)
+    matches_account_pts.then_some(PeerDelivery::AccountPts(message))
 }
 
 /// Checks that a peer receipt identifies a canonical DM for its recipient account.
@@ -356,6 +462,13 @@ async fn receive_peer<S: ServerStorage + 'static>(
                 };
                 let Some(gateway) = gateway.upgrade() else {
                     return;
+                };
+                let message = match message {
+                    PeerDelivery::AccountPts(message) => message,
+                    PeerDelivery::Typing(message) => {
+                        deliver_typing(&gateway, message).await;
+                        continue;
+                    }
                 };
                 let app_id = message.app_id;
                 let delivered = gateway.deliver_committed_pts(message).await;

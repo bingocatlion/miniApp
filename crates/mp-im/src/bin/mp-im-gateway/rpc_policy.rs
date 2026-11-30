@@ -32,6 +32,7 @@ const OWNER: &str = "standalone_im";
 const METHODS: &[MethodDescriptor] = &[
     method(ApiInitconnection, "initConnection", true),
     method(ApiMessagesGetdhconfig, "messages.getDhConfig", false),
+    method(ApiMessagesSettyping, "messages.setTyping", true),
     method(ApiUsersGetfulluser, "users.getFullUser", false),
     method(ApiAccountRegisterdevice, "account.registerDevice", true),
     method(ApiAccountUnregisterdevice, "account.unregisterDevice", true),

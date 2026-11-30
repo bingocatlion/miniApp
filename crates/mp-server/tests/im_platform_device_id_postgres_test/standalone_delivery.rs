@@ -31,6 +31,10 @@ use im_protocol::protocol::{
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
     UsersGetFullUserRequest, UsersGetFullUserResponse,
 };
+use im_protocol::protocol::{
+    send_message_action, MessagesSetTypingRequest, MessagesSetTypingResponse, SendMessageAction,
+    SendMessageTypingActionCtor,
+};
 use im_protocol::wire2::control::{
     error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
 };
@@ -1638,6 +1642,63 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert_eq!((repeated.pts, repeated.pts_count), (local.pts, 0));
     println!("STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0");
 
+    let action = SendMessageAction {
+        kind: Some(send_message_action::Kind::SendMessageTypingAction(
+            SendMessageTypingActionCtor {},
+        )),
+    };
+    let typing_request = |user_id, app_id| {
+        MessagesSetTypingRequest {
+            peer: Some(InputPeer {
+                kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                    user_id,
+                    app_id,
+                    ..Default::default()
+                })),
+            }),
+            top_msg_id: None,
+            action: Some(action.clone()),
+        }
+        .encode_to_vec()
+    };
+    let typing: MessagesSetTypingResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        16,
+        ApiMethodId::ApiMessagesSettyping,
+        typing_request(receiver_id, None),
+    )
+    .await;
+    assert!(typing.result);
+    let push = next_message(&mut recv_socket, &recv_wire).await;
+    let Some(uk_updates::Kind::Updates(packet)) = uk::decode_push(&push).unwrap().kind else {
+        panic!("expected a realtime typing packet from the other gateway");
+    };
+    assert_eq!(packet.seq, 0);
+    assert!(matches!(
+        packet.updates.as_slice(),
+        [UkUpdate { kind: Some(uk_update::Kind::UpdateUserTyping(typing)) }]
+            if typing.user_id == sender_id && typing.action.as_ref() == Some(&action)
+    ));
+    let after_typing: UpdatesGetStateResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        13,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(after_typing.sync_state.unwrap().pts, local.pts);
+    let denied = rpc_response(
+        &mut send_socket,
+        &send_wire,
+        17,
+        ApiMethodId::ApiMessagesSettyping,
+        typing_request(receiver_id, Some(APP_ID + 1)),
+    )
+    .await;
+    assert!(matches!(denied.result, Some(api_response::Result::Error(error)) if error.code == 403));
+
     if p2p_enabled {
         for (socket, wire, account, certificate, signer, endpoint) in [
             (
@@ -2584,6 +2645,18 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert!(
         matches!(private.result, Some(api_response::Result::Error(error)) if error.code == 404)
     );
+    let private_typing = rpc_response(
+        &mut send_socket,
+        &send_wire,
+        41,
+        ApiMethodId::ApiMessagesSettyping,
+        typing_request(private_id, None),
+    )
+    .await;
+    assert!(
+        matches!(private_typing.result, Some(api_response::Result::Error(error)) if error.code == 404)
+    );
+    println!("STANDALONE_TYPING_PASS remote=1 pts_unchanged=1 foreign_host_denied=1");
 
     // Repeated requests through the independent listener must hit its normal RPC window.
     let mut rate_limited = false;
