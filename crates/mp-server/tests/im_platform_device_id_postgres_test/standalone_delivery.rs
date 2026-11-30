@@ -1281,9 +1281,21 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
-    let transit = TransitFixture::from_env();
-    let p2p_enabled =
-        transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1");
+    Box::pin(exercise_separate_im_processes(false)).await;
+}
+
+/// Interrupts the real gateway while the database is holding an offline provider lookup.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_finish_offline_push_when_the_gateway_stops() {
+    Box::pin(exercise_separate_im_processes(true)).await;
+}
+
+/// Runs the common Auth, WSS and Redis contract until the selected offline delivery check.
+async fn exercise_separate_im_processes(drain_shutdown: bool) {
+    let transit = (!drain_shutdown).then(TransitFixture::from_env).flatten();
+    let p2p_enabled = !drain_shutdown
+        && (transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1"));
     let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN").expect("build the gateway");
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
     let database = super::super::pg_test_db::fresh_database_url_with_runner("im_process_delivery");
@@ -1360,6 +1372,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     .run();
     let vault_handle = vault_server.handle();
     actix_web::rt::spawn(vault_server);
+    let left_telemetry = directory.path().join("left-telemetry.log");
     let start = |seed, retry_enabled| {
         Node::start(
             &binary,
@@ -1374,7 +1387,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
                 vault: (seed == 0x83).then_some(vault_origin.as_str()),
                 retry_enabled,
                 transit: transit.as_ref(),
-                telemetry: None,
+                telemetry: (drain_shutdown && seed == 0x81).then_some(left_telemetry.as_path()),
             },
         )
     };
@@ -2016,6 +2029,13 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         .await;
         assert_eq!(queued.accepted_item_ids, [offline_mailbox.item_id.clone()]);
     }
+    let mut credential_lock = drain_shutdown.then(|| {
+        let mut connection = PgConnection::establish(&database).unwrap();
+        connection
+            .batch_execute("BEGIN; LOCK TABLE mp_identity.push_credential IN ACCESS EXCLUSIVE MODE")
+            .unwrap();
+        connection
+    });
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
@@ -2036,6 +2056,73 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         sql_types::{BigInt, Uuid as SqlUuid},
         OptionalExtension,
     };
+    if let Some(mut lock) = credential_lock.take() {
+        #[derive(diesel::QueryableByName)]
+        struct Flag {
+            #[diesel(sql_type = diesel::sql_types::Bool)]
+            present: bool,
+        }
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let waiting: Flag = diesel::sql_query(
+                    "SELECT EXISTS (SELECT FROM pg_locks
+                       WHERE relation = 'mp_identity.push_credential'::regclass
+                         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                         AND NOT granted) AS present",
+                )
+                .get_result(&mut db)
+                .unwrap();
+                if waiting.present {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .expect("first offline attempt must be waiting for the provider lookup");
+        send_socket.send(Ws::Close(None)).await.unwrap();
+        drop(send_socket);
+        let stop = left.stop();
+        tokio::pin!(stop);
+        let stop_requested = async {
+            while !std::fs::read_to_string(&left_telemetry)
+                .unwrap()
+                .contains("IM background stop requested")
+            {
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        };
+        let exited = tokio::select! {
+            () = &mut stop => true,
+            result = tokio::time::timeout(Duration::from_secs(7), stop_requested) => {
+                result.expect("gateway requests background shutdown");
+                false
+            }
+        };
+        lock.batch_execute("COMMIT").unwrap();
+        if !exited {
+            stop.await;
+        }
+        let recorded: Flag = diesel::sql_query(
+            "SELECT EXISTS (SELECT FROM ab_im.external_push_failures
+               WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+                 AND provider = 'fcm' AND next_retry_at_or_status = 'terminal:provider_unavailable'
+                 AND endpoint_identity IS NOT NULL) AS present",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(APP_ID)
+        .bind::<BigInt, _>(receiver_id)
+        .bind::<BigInt, _>(receiver_device)
+        .get_result(&mut db)
+        .unwrap();
+        assert!(
+            recorded.present,
+            "shutdown must finish the first offline push attempt"
+        );
+        vault_handle.stop(false).await;
+        println!("STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1");
+        return;
+    }
     let attempt = tokio::time::timeout(Duration::from_secs(4), async {
         loop {
             let attempt = diesel::sql_query(

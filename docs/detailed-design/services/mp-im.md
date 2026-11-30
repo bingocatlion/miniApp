@@ -82,6 +82,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 `mp-im/external-push` 提供 APNs、FCM、Harmony、密文端点解析和宿主凭据选择。独立网关在 Redis 默认模式下，从已提交的私聊 PTS 事件发起离线派发。派发器重新读取未读状态及端点，确认目标设备离线且平台授权仍有效，再按宿主凭据选择供应商。消息正文继续留在 IM 存储。供应商收到通用通知和会话引用。
 
+独立宿主使用 `PlainDmPushDispatcher::run_until_shutdown(receiver, shutdown)` 运行首次外推。收到停机通知后关闭输入队列，继续处理已接受的事件，并等待供应商结果写回。Redis 在线查询和集群登记在等待期间保持可用。独立网关沿用后台任务的停机上限。 [独立宿主接入示例](../../../crates/mp-im/src/bin/mp-im-gateway.rs)
+
 兼容 Updates 消费者通过 `ExternalPushWork::for_notification` 应用首推策略。共享代码从同一通知取得旧版载荷和去重键，或根据收件人 PTS 从 PostgreSQL 重新读取 v2 私聊的未读状态、设备范围和 `session_ref`。消费者把在线投递结果及供应商交给 `ExternalPushWork::deliver`。宿主实现 `DispatchTargets`，提供版本化端点解析及失效清理。共享派发器在查询在线状态前复核解析结果的租户、应用、账号和设备。 [兼容调用示例](../../../crates/mp-server/src/updates/event_bus/consumer.rs)
 
 兼容重试使用 `mp_im::push::retry::ExternalPushRetryWorker`。构建时传入同一地址解析器、供应商、失败仓储和退避配置。宿主可通过 `with_push_delivery` 提供在线设备查询，通过 `new_with_metrics` 提供指标。重试匹配原设备和供应商，并在任务已绑定端点版本时复核该版本。 [宿主装配示例](../../../crates/mp-server/src/updates/push/external_push_runtime.rs)

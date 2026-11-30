@@ -112,6 +112,9 @@ PY
         standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes \
         STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS --ignored
     run_runtime_case \
+        standalone_process::standalone_delivery::should_finish_offline_push_when_the_gateway_stops \
+        STANDALONE_OFFLINE_PUSH_DRAIN_PASS --ignored
+    run_runtime_case \
         should_issue_im_credentials_when_device_session_bound::case_1_device_session \
         STANDALONE_PLATFORM_WSS_PROCESS_PASS
     run_runtime_case \

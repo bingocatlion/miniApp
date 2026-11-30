@@ -406,11 +406,12 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         pool: pool.clone(),
         relay,
     });
+    let app_health = health.clone();
     let app_gateway = web::Data::from(gateway.clone());
     let server = HttpServer::new(move || {
         App::new()
             .app_data(app_gateway.clone())
-            .app_data(health.clone())
+            .app_data(app_health.clone())
             .route("/api/v1/health/live", web::get().to(live))
             .route("/api/v1/health/ready", web::get().to(ready))
             .configure(Gateway::configure)
@@ -556,7 +557,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             }),
         ));
     }
-    let offline = if local_endpoint_outbox {
+    if local_endpoint_outbox {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
         let failures = Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl));
@@ -594,12 +595,14 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 }),
             ));
         }
-        Some(tokio::spawn(
-            async move { dispatcher.run(push_events).await },
-        ))
-    } else {
-        None
-    };
+        let shutdown = worker_shutdown.subscribe();
+        background.push((
+            "offline push delivery",
+            tokio::spawn(async move {
+                dispatcher.run_until_shutdown(push_events, shutdown).await;
+            }),
+        ));
+    }
     if local_endpoint_outbox {
         let hosts = settings
             .hosts
@@ -632,10 +635,8 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             device_telemetry.shutdown().await;
         }
         rate_limit_cleanup.shutdown().await;
-        if let Some(offline) = offline {
-            offline.abort();
-        }
         drop(worker_shutdown);
+        tracing::debug!(target: "mp_im::gateway_telemetry", "IM background stop requested");
         drop(revocations);
         if !gateway.drain(Duration::from_secs(5)).await {
             tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
@@ -654,6 +655,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         Ok(())
     })
     .await?;
+    drop(health);
     result
 }
 

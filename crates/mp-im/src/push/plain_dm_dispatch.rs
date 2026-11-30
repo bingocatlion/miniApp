@@ -22,7 +22,7 @@ use crate::updates::types::{PushType, UpdateMessage};
 use futures_util::{stream, StreamExt};
 use mp_kernel::im_push::DevicePushProvider;
 use std::sync::Arc;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
 
@@ -82,9 +82,42 @@ impl PlainDmPushDispatcher {
 
     /// Processes committed updates with bounded concurrency, independently of Wire2 delivery.
     pub async fn run(&self, pending: mpsc::Receiver<UpdateMessage>) {
-        stream::unfold(pending, |mut pending| async move {
-            pending.recv().await.map(|update| (update, pending))
-        })
+        self.run_queue(pending, None).await;
+    }
+
+    /// Closes the queue on shutdown and finishes already accepted dispatches.
+    pub async fn run_until_shutdown(
+        &self,
+        pending: mpsc::Receiver<UpdateMessage>,
+        shutdown: broadcast::Receiver<()>,
+    ) {
+        self.run_queue(pending, Some(shutdown)).await;
+    }
+
+    /// Shares dispatch concurrency between caller-owned and managed queues.
+    async fn run_queue(
+        &self,
+        pending: mpsc::Receiver<UpdateMessage>,
+        shutdown: Option<broadcast::Receiver<()>>,
+    ) {
+        stream::unfold(
+            (pending, shutdown),
+            |(mut pending, mut shutdown)| async move {
+                let update = match shutdown.as_mut() {
+                    Some(stop) => tokio::select! {
+                        biased;
+                        _ = stop.recv() => {
+                            pending.close();
+                            shutdown = None;
+                            pending.recv().await
+                        }
+                        update = pending.recv() => update,
+                    },
+                    None => pending.recv().await,
+                };
+                update.map(|update| (update, (pending, shutdown)))
+            },
+        )
         .for_each_concurrent(MAX_IN_FLIGHT_EVENTS, |update| async move {
             if let Err(reason) = self.deliver(&update).await {
                 tracing::debug!(

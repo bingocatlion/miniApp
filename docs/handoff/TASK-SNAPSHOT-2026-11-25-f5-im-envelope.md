@@ -2077,3 +2077,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 新回归在修复前收不到 broker 已确认的设备上线事件，修复后与另外 16 项 MQ 适配器用例共同通过。共享迁移后复验 73 项事件总线及 11 项双节点 MQ 用例，包含显式执行的 7 项真实 NATS JetStream 用例。 [回归记录](../bugfix/BugFix-20261201-im-mq-subscription-end.md)
 - `mp-im/server` 独立编译通过。隔离 Redis 下 `gateway-bin` 配置的共享库 802 项通过，PostgreSQL IM 宿主的依赖边界合同通过。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)
 - F5 为 48/59。最近的独立镜像任务因 GitHub 账户付款或支出限额未启动 runner，执行步骤为零。Rust 与 SDK workflow 仍手动禁用，当前没有 Kubernetes context。 [Actions 回执](https://github.com/bingocatlion/miniApp/actions/runs/46482473295/job/142073180320)
+
+### 2026-12-01 · 独立网关停机保留首次外推结果
+
+- PG17 在离线设备的供应商配置查询上持锁。独立网关收到 SIGTERM 并发出后台停机信号后，解除数据库锁并等待退出。修复前没有外推结果，修复后读到带端点标识的 `terminal:provider_unavailable` 记录。 [回归记录](../bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
+- 首次派发在停机通知后关闭输入并处理已接收的批次。Redis 在线查询与集群登记持续到后台任务完成。独立网关的两项实库进程合同通过，覆盖跨节点送达、五条补齐、离线重试、P2P 邮箱与在线撤销。隔离 Redis 下共享库 802 项通过，容器启动包装器 2 项通过。
+- 镜像和源码包脚本显式执行该回归并校验回执。F5 为 48/59，本次为本地进程验收，三通道真机回执和预发仍按原任务验收。 [镜像运行状态](https://github.com/bingocatlion/miniApp/actions/runs/46484549349/job/142080485927)
