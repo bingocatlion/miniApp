@@ -464,3 +464,4 @@
 | 2026-12-01 | BF-20261201-09 | ScyllaDB 空库无法启动兼容 IM 宿主 | ScyllaDB 迁移 / Casbin | 版本化 CQL 缺少启动时读取的策略表 | 空 keyspace 迁移后读取策略表，启动包内宿主并验证 WSS 升级 | [详情](docs/bugfix/BugFix-20261201-im-scylla-casbin-migration.md) |
 | 2026-12-01 | BF-20261201-10 | ScyllaDB 兼容宿主的 V2 会话初始化失败 | Wire2 / PostgreSQL 授权池 | 网关按主仓储选择会话快照和信封处理器 | 双 SDK 换凭据、在线收发和离线补齐 | [详情](docs/bugfix/BugFix-20261201-im-scylla-envelope-authority.md) |
 | 2026-12-01 | BF-20261201-11 | ScyllaDB 兼容宿主无法使用平台 P2P | Wire2 / P2P 持久化 | 已启用平台凭据的网关仍注册内存 P2P 适配器 | 双 SDK 证书注册、离线通话入库、重连拉取及确认 | [详情](docs/bugfix/BugFix-20261201-im-scylla-p2p-authority.md) |
+| 2026-12-01 | BF-20261201-12 | ScyllaDB 兼容宿主无法读取规范私聊 | Wire2 / 历史与会话 | V2 历史、会话和已读方法仍访问原生仓储 | 双 SDK 历史分页、通知引用跳转及已读水位 | [详情](docs/bugfix/BugFix-20261201-im-scylla-envelope-reads.md) |

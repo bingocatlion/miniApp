@@ -702,6 +702,8 @@ let protocol_user_id = allocator.allocate_user_id(app_id).await?;
 
 在此组合中，协商为信封 V2 的连接使用授权池读取会话快照，提交私聊和确认收件箱。同步水位与 Wire2 恢复也使用该池。旧协议的会话列表继续由 ScyllaDB 仓储提供。
 
+V2 私聊使用同一 PostgreSQL 池处理历史分页、按用户或 `conv_…` 通知引用查会话，以及提交已读水位。旧历史坐标和群组或频道会话选择器仍由兼容仓储处理。 [双 SDK 验证](../../bugfix/BugFix-20261201-im-scylla-envelope-reads.md)
+
 平台 P2P 的证书、对等端、邮箱和通话状态也通过该 PostgreSQL 池读写。各兼容网关从同一数据库读取证书吊销事件，并用 PostgreSQL 的宿主映射解析通话清理范围。拆分部署时，邮箱过期及证书吊销扫描由连接同一数据库的 `MP_ROLE=worker`、`DATABASE_BACKEND=diesel` 进程执行。
 
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。

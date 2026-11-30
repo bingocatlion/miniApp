@@ -2115,3 +2115,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 兼容宿主从平台凭据校验器取得 PostgreSQL 池，用于证书、对等端、邮箱、通话状态和吊销投递。用 PostgreSQL 宿主映射解析通话清理范围。 [双库配置](../detailed-design/services/mp-im.md)
 - ScyllaDB 5.4.9 与 PostgreSQL 17.12 的双 SDK 回归确认有效证书注册、端点续签、离线邀请状态落库、设备重连获取密文和确认删除。F5 为 48/59，双真机直连仍由任务 8.3 验收。 [回归记录](../bugfix/BugFix-20261201-im-scylla-p2p-authority.md)
+
+### 2026-12-01 · ScyllaDB 兼容宿主接通规范私聊读取
+
+- 已协商 V2 的私聊历史、通知会话和已读水位统一用平台 PostgreSQL 池。旧坐标以及群组和频道会话继续分派给原生仓储。 [服务接口](../detailed-design/services/mp-im.md)
+- 双 SDK 通过实际 Wire2 RPC 验证历史分页、`conv_…` 定位和已读水位。预发和远端 CI 待原门禁验证，F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-scylla-envelope-reads.md)

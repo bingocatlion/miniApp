@@ -184,11 +184,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
         let req = MessagesReadHistoryRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
 
-        if req.conversation.is_some()
-            || req.max_conv_seq != 0
-            || req.still_unread.is_some()
-            || req.max_hlc != 0
-        {
+        if selects_canonical_read_receipt(&req) {
             return read_canonical_private_history(
                 context,
                 &req,

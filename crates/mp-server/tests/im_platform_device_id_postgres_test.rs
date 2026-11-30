@@ -962,6 +962,17 @@ async fn should_deliver_and_resume_bound_im_with_scylla_repositories() {
     .await;
 }
 
+/// Reads canonical history, a push dialog, and the read watermark with native Scylla repositories.
+#[cfg(feature = "scylla-backend")]
+#[actix_web::test]
+async fn should_read_bound_im_timelines_with_scylla_repositories() {
+    run_platform_wss_case(
+        "should_read_bound_im_timelines_with_scylla_repositories",
+        Some(BoundAppCase::ScyllaEnvelopeReads),
+    )
+    .await;
+}
+
 /// Runs the authenticated protocol load client against the real local gateway.
 #[actix_web::test]
 async fn should_measure_im_delivery_with_authenticated_wire2_connections() {
@@ -1082,6 +1093,8 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 enum BoundAppCase {
     Full,
     Gate(GatewayRepository),
+    #[cfg(feature = "scylla-backend")]
+    ScyllaEnvelopeReads,
     LoadGate,
     NativeBinding,
     PushTokens(GatewayRepository),
@@ -1807,7 +1820,8 @@ async fn exercise_bound_platform_credentials(
         Some(
             BoundAppCase::Gate(GatewayRepository::Scylla)
             | BoundAppCase::PushTokens(GatewayRepository::Scylla)
-            | BoundAppCase::PeerRegistration(GatewayRepository::Scylla),
+            | BoundAppCase::PeerRegistration(GatewayRepository::Scylla)
+            | BoundAppCase::ScyllaEnvelopeReads,
         ) => Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await),
         _ => Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
     };
@@ -2451,6 +2465,30 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::ConnectionState::Online
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            #[cfg(feature = "scylla-backend")]
+            if matches!(bound_app, Some(BoundAppCase::ScyllaEnvelopeReads)) {
+                Box::pin(async {
+                    let (peer_sdk, peer_bound) = bind_im_peer(
+                        peer.unwrap(),
+                        &origin,
+                        &app_ref,
+                        &miniapp_id,
+                        keys.path().join("timeline-peer-sdk"),
+                    )
+                    .await;
+                    let (peer_im, _) = open_caught_up_app_im(&peer_bound).await;
+                    verify_scylla_envelope_reads(&peer_im, &im, &mut seed, (tenant, app_id)).await;
+                    peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                })
+                .await;
+                sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if let Some(BoundAppCase::PushTokens(store)) = bound_app {
                 // The shared WSS fixture is close to the test thread's stack limit.
                 Box::pin(async {
@@ -6029,6 +6067,164 @@ async fn verify_sdk_peer_registration(
         Box::pin(remote.discover()).await.unwrap_err().error_code(),
         2
     );
+}
+
+/// Reads persisted wire data directly, so SDK cache hits cannot hide an unavailable RPC.
+#[cfg(feature = "scylla-backend")]
+async fn verify_scylla_envelope_reads(
+    sender: &mp_sdk_core::im::app_runtime::AppImSession,
+    recipient: &mp_sdk_core::im::app_runtime::AppImSession,
+    database: &mut PgConnection,
+    scope: (Uuid, i64),
+) {
+    use im_protocol::protocol::{
+        input_dialog_peer, input_peer, message_content, message_envelope, ApiMethodId,
+        ConversationKind, ConversationRef, InputDialogPeer, InputDialogPeerCtor, InputPeer,
+        InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetHistoryRequest,
+        MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
+        MessagesReadHistoryRequest, MessagesReadHistoryResponse, TextContent,
+    };
+    use mp_kernel::ids::PublicIdKind;
+    use mp_sdk_core::im::group::{ProtocolClientRpcTransport, SessionRpcTransport};
+    use prost::Message;
+
+    #[derive(QueryableByName)]
+    struct PushRef {
+        #[diesel(sql_type = SqlUuid)]
+        id: Uuid,
+    }
+
+    let sender_id = platform_push_owner(scope, sender).owner.user_id;
+    let recipient_id = platform_push_owner(scope, recipient).owner.user_id;
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: sender_id.min(recipient_id),
+        user_hi: sender_id.max(recipient_id),
+        ..Default::default()
+    };
+    let sent = sender
+        .send(im_protocol::protocol::MessagesSendRequest {
+            envelopes: ["history-first", "history-last"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, text)| MessageEnvelope {
+                    version: 1,
+                    random_id: 7001 + index as i64,
+                    conversation: Some(conversation.clone()),
+                    payload: Some(message_envelope::Payload::Plain(MessageContent {
+                        kind: Some(message_content::Kind::Text(TextContent {
+                            text: text.into(),
+                            ..Default::default()
+                        })),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let [first, last] = sent.results.as_slice() else {
+        panic!("expected two upstream send receipts");
+    };
+    let first = first.key.as_ref().unwrap().conv_seq;
+    let last = last.key.as_ref().unwrap().conv_seq;
+    let transport = ProtocolClientRpcTransport::from_runtime(recipient.runtime().unwrap());
+    let legacy = transport
+        .call_with_response(ApiMethodId::ApiMessagesGethistory as i32, Vec::new())
+        .await
+        .unwrap_err();
+    assert!(legacy.to_string().contains("peer is required"));
+    let history = MessagesGetHistoryRequest {
+        conversation: Some(conversation.clone()),
+        before_conv_seq: last,
+        limit: 1,
+        ..Default::default()
+    };
+    let bytes = transport
+        .call_with_response(
+            ApiMethodId::ApiMessagesGethistory as i32,
+            history.encode_to_vec(),
+        )
+        .await
+        .expect("canonical history must read the committed page from PostgreSQL");
+    let page = MessagesGetHistoryResponse::decode(bytes.as_slice()).unwrap();
+    assert_eq!(page.top_conv_seq, last);
+    assert_eq!(page.messages.len(), 1);
+    assert_eq!(page.messages[0].key.as_ref().unwrap().conv_seq, first);
+
+    let reference = diesel::sql_query(
+        "SELECT push_ref AS id FROM ab_im.im_conversations
+         WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+    )
+    .bind::<SqlUuid, _>(scope.0)
+    .bind::<BigInt, _>(scope.1)
+    .bind::<BigInt, _>(conversation.user_lo)
+    .bind::<BigInt, _>(conversation.user_hi)
+    .get_result::<PushRef>(database)
+    .unwrap();
+    let notification = MessagesGetPeerDialogsRequest {
+        session_ref: Some(PublicIdKind::ImConversation.encode(reference.id.as_u128())),
+        ..Default::default()
+    };
+    let peer = MessagesGetPeerDialogsRequest {
+        peers: vec![InputDialogPeer {
+            kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+                InputDialogPeerCtor {
+                    peer: Some(InputPeer {
+                        kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                            user_id: sender_id,
+                            app_id: Some(scope.1),
+                            ..Default::default()
+                        })),
+                    }),
+                },
+            )),
+        }],
+        ..Default::default()
+    };
+    for selection in [&notification, &peer] {
+        let bytes = transport
+            .call_with_response(
+                ApiMethodId::ApiMessagesGetpeerdialogs as i32,
+                selection.encode_to_vec(),
+            )
+            .await
+            .unwrap();
+        let snapshot = MessagesGetPeerDialogsResponse::decode(bytes.as_slice()).unwrap();
+        assert_eq!(snapshot.items.len(), 1);
+        assert_eq!(snapshot.items[0].conversation.as_ref(), Some(&conversation));
+        assert_eq!(snapshot.items[0].top_conv_seq, last);
+        assert_eq!(snapshot.items[0].unread_count, 2);
+    }
+
+    let read = MessagesReadHistoryRequest {
+        conversation: Some(conversation),
+        max_conv_seq: last,
+        ..Default::default()
+    };
+    let bytes = transport
+        .call_with_response(
+            ApiMethodId::ApiMessagesReadhistory as i32,
+            read.encode_to_vec(),
+        )
+        .await
+        .unwrap();
+    assert!(MessagesReadHistoryResponse::decode(bytes.as_slice())
+        .unwrap()
+        .result
+        .is_some());
+    let bytes = transport
+        .call_with_response(
+            ApiMethodId::ApiMessagesGetpeerdialogs as i32,
+            notification.encode_to_vec(),
+        )
+        .await
+        .unwrap();
+    let snapshot = MessagesGetPeerDialogsResponse::decode(bytes.as_slice()).unwrap();
+    assert_eq!(snapshot.items[0].read_inbox_max_conv_seq, last);
+    assert_eq!(snapshot.items[0].unread_count, 0);
 }
 
 /// Sends an authenticated offline offer and verifies its state and mailbox on a new DB connection.

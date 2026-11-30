@@ -45,11 +45,7 @@ impl RpcHandler for MessagesGetHistoryHandler {
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
         let req = MessagesGetHistoryRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.conversation.is_some()
-            || req.before_conv_seq != 0
-            || req.after_conv_seq != 0
-            || req.around_conv_seq != 0
-        {
+        if selects_canonical_history(&req) {
             return read_canonical_history(context, &req, |query| {
                 block_on_repo(self.message_repo.read_envelope_history(query))
             });
