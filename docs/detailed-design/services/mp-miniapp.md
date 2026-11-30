@@ -11,6 +11,8 @@
 ```text
 mp-miniapp/src/
   distribution.rs    发布快照、清单可见性、灰度选版、启动许可
+  events.rs          SDK 事件校验
+  launch_ticket.rs   启动票据格式、签发期限与摘要校验
   registry.rs        [新] MiniAppService：create/update/delete/suspend/unsuspend/secret_rotate/i18n_put/capabilities_request
   ids.rs             [新] app_id 生成、alias 校验
   version.rs         [新] VersionService：upload/list/get/download/withdraw（submit 由 mp-review 调用）
@@ -35,6 +37,8 @@ mp-miniapp/src/
 当前 `mp-server` 的 PostgreSQL 宿主仍装配分发路由、鉴权、缓存和票据仓储。宿主继续使用已有 API 和发布快照 JSON。独立 `mp-im-gateway` 使用自己的接线。
 
 SDK 事件入口用 `mp-miniapp::events::SdkEvent::parse` 校验应用 ID、事件类型、时间及版本号，并取得规范事件名。宿主校验签名、限制每个宿主密钥的速率并解析租户内应用。收件记录和分析 outbox 使用同一个事务。 [独立调用示例](../../../crates/mp-miniapp/tests/event_ingestion.rs)
+
+小程序启动通过授权后，由 `mp-miniapp::launch_ticket::LaunchTicket::issue(now)` 签发 24 小时票据。宿主将 `ticket.token.hash()`、`ticket.expires_at` 和设备绑定写入租户事务，响应中交付 `ticket.token.expose()`。读取时用 `LaunchTicket::presented_hash` 验证票据格式，然后按租户、设备、摘要和有效期查询。启动票据仓储随 `miniapp-distribution` 装配。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_ticket_policy.rs)
 
 默认平台构建开启 `miniapp-distribution`。仅需 PostgreSQL IM 宿主时，可用 `cargo build --locked -p mp-server --no-default-features --features diesel-backend,im --bin mp-server`。该组合保留设备注册与 IM 凭据入口，清单、轮换、启动检查与事件上报返回 404 / 1002。设备注册仍交付现有 DTO 中的首次清单令牌。 [IM 宿主构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
 

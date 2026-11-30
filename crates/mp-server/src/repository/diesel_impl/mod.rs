@@ -52,7 +52,7 @@ pub(crate) mod group_membership;
 pub mod host_app;
 #[cfg(feature = "diesel-backend")]
 pub mod host_session;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod launch_ticket;
 #[cfg(feature = "diesel-backend")]
 mod like_utils;

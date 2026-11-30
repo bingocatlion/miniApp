@@ -1,12 +1,13 @@
 //! Tenant-scoped PostgreSQL launch tickets.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 use diesel::{
     sql_query,
     sql_types::{Binary, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use mp_kernel::ids::OpaqueToken;
+use mp_miniapp::launch_ticket::{LaunchTicket, LaunchTicketError};
 use uuid::Uuid;
 
 use crate::repository::RepositoryError;
@@ -86,11 +87,15 @@ impl LaunchTicketRepository {
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<IssuedLaunchTicket, RepositoryError> {
-        let expires_at = now
-            .checked_add_signed(TimeDelta::hours(24))
-            .ok_or_else(|| RepositoryError::Validation("launch ticket expiry overflow".into()))?;
-        let token = OpaqueToken::generate(TokenPrefix::LaunchTicket)
-            .map_err(|_| RepositoryError::Internal("launch ticket generation failed".into()))?;
+        let LaunchTicket { token, expires_at } =
+            LaunchTicket::issue(now).map_err(|error| match error {
+                LaunchTicketError::ExpiryOverflow => {
+                    RepositoryError::Validation("launch ticket expiry overflow".into())
+                }
+                LaunchTicketError::RandomSourceUnavailable => {
+                    RepositoryError::Internal("launch ticket generation failed".into())
+                }
+            })?;
         let digest = token.hash();
         let binding = TenantTx::run(conn, tenant_id, |conn| {
             Ok(sql_query(
@@ -119,7 +124,7 @@ impl LaunchTicketRepository {
         presented: &str,
         now: DateTime<Utc>,
     ) -> Result<Option<LaunchTicketBinding>, RepositoryError> {
-        let Some(digest) = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, presented) else {
+        let Some(digest) = LaunchTicket::presented_hash(presented) else {
             return Ok(None);
         };
         let binding = TenantTx::run(conn, tenant_id, |conn| {

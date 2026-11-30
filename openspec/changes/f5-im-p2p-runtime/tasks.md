@@ -103,6 +103,7 @@
   - 2026-12-01 小程序 SDK 事件的校验与批次上限迁入 `mp-miniapp`，HTTP、专用配额和写入服务随分发 feature 装配。IM 专用构建的 21 项配置、路由和实库回归通过，签名上报在通用配额下返回 404 / 1002，收件箱和 outbox 均无写入。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-distribution-events-boundary.md)
   - 2026-12-01 从 `efe77925` 的交付归档解压并链接常规 IM 宿主、独立网关、迁移工具及 ScyllaDB 兼容宿主。两种宿主的实际路由均保留设备注册和 IM 凭据。清单、轮换、启动和事件入口随平台分发构建装配。 [迁移包复验](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-01--小程序分发拆分后的-im-迁移包)
   - 2026-12-01 `mp-im` 的 L1 设备投递器及缓存号段按批预留连续位置。内存、PostgreSQL、ScyllaDB 和 Redis 支持批量更新，两个并发写者的批次范围互不重叠。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
+  - 2026-12-01 启动票据的格式、期限和摘要校验进入 `mp-miniapp`，签发与查询仓储随 `miniapp-distribution` 编译。宿主继续负责租户事务、授权复核和历史过期凭据清理。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_ticket_policy.rs)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

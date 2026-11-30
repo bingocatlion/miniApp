@@ -2155,3 +2155,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 定序回归复现两个写入者重叠使用投递序号 2。共享 `SeqDeliverer` 改用批量预留接口，内存、PostgreSQL、ScyllaDB 和 Redis 各自原子推进。缓存回退使用实占区间。 [回归记录](../bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
 - `mp-im/server` 674 项及三种实库上的 48 项回归通过。F5 为 48/59，远端 CI 继续由原门禁验收。 [并发合同](../../crates/mp-server/tests/updates_store_parity_contract_test.rs)
+
+### 2026-12-01 · 小程序启动票据与 IM 宿主分离
+
+- 启动票据格式、有效期和摘要计算进入 `mp-miniapp`。签发及查询仓储随 `miniapp-distribution` 装配。宿主使用原事务复核授权，只持久化摘要，并保留到期清理。 [业务库接入](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
+- 独立库 5 项通过。PostgreSQL 17.12 上的设备授权、票据仓储与过期清理共 4 项通过，带 Redis 的别名启动接口通过。IM 宿主的无默认 feature 编译检查通过，依赖合同双向验证业务库和 IM 宿主各自的生产依赖。F5 为 48/59。 [迁移边界](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)

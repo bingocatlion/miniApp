@@ -3,6 +3,7 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[cfg(feature = "miniapp-distribution")]
 use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
@@ -10,10 +11,12 @@ use diesel::{
     sql_types::{Bool, Text, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_server::repository::diesel_impl::{
-    device_key::{DeviceKeyRepository, DeviceScope},
-    launch_ticket::{LaunchTicketIssuance, LaunchTicketRepository},
+use mp_server::repository::diesel_impl::device_key::{DeviceKeyRepository, DeviceScope};
+#[cfg(feature = "miniapp-distribution")]
+use mp_server::repository::diesel_impl::launch_ticket::{
+    LaunchTicketIssuance, LaunchTicketRepository,
 };
+#[cfg(feature = "miniapp-distribution")]
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -130,6 +133,7 @@ fn should_read_launch_device_hash_only_for_the_authenticated_tenant_and_host() {
 }
 
 /// Observes the actual issuance query waiting on the row locked by device revocation.
+#[cfg(feature = "miniapp-distribution")]
 fn launch_waits_for_revocation(monitor: &mut PgConnection) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
@@ -150,6 +154,7 @@ fn launch_waits_for_revocation(monitor: &mut PgConnection) -> bool {
 }
 
 /// An already verified device may lose authority before the ticket write.
+#[cfg(feature = "miniapp-distribution")]
 #[test]
 fn should_recheck_tenant_and_device_authority_when_issuing_a_launch_ticket() {
     // given

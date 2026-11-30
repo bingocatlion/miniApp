@@ -320,9 +320,9 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 源码包携带兼容宿主的 ScyllaDB CQL 迁移。用 `--no-default-features --features diesel-backend,im,scylla-backend,redis-cache,mq-nats` 构建，可按部署选择 PostgreSQL 或 ScyllaDB 兼容仓储。按包内说明配置 ScyllaDB keyspace 并应用全部版本化 CQL，包含启动时读取的 Casbin 策略表。平台身份与凭据签发使用 `DATABASE_URL` 指向的 PostgreSQL。独立网关使用 PostgreSQL 与 Redis。 [空库启动回归](../../bugfix/BugFix-20261201-im-scylla-casbin-migration.md)
 
-迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。现有 `mp-miniapp` 库承载清单及启动分发规则，平台构建通过 `miniapp-distribution` 装配 HTTP 路由和持久化适配器。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
+迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。`mp-miniapp` 留在小程序平台，承载清单、灰度、启动授权、启动票据规则和 SDK 事件校验。平台构建通过 `miniapp-distribution` 装配 HTTP 路由及专用持久化适配器，包括启动票据仓储。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
 
-新增的小程序分发规则放在 `mp-miniapp`，由平台宿主注入授权、仓储和外部服务。当前 IM 源码包携带完整的 `core,im` 数据库迁移，其中 `core` 会建立 `mp_miniapp` 等平台 schema。 [现有 core 迁移](../../../db/migrations/core/2026-10-30-000005_0005_mp_miniapp/up.sql)
+新增的小程序分发规则放在 `mp-miniapp`，由平台宿主注入授权、仓储和外部服务。当前 IM 源码包携带完整的 `core,im` 数据库迁移，其中 `core` 会建立 `mp_miniapp` 等平台 schema。有历史数据的部署继续通过 worker 角色清理已过期的启动票据和设备注册产生的清单令牌。 [现有 core 迁移](../../../db/migrations/core/2026-10-30-000005_0005_mp_miniapp/up.sql) [凭据清理](mp-dist.md)
 
 `mp-im-protocol/proto/api.proto` 和 `types.proto` 属于 `im.protocol`。新增小程序平台的 Protobuf API 时，使用独立 protobuf package 及自己的 `api.proto` 和 `types.proto`。平台现有 HTTP 契约位于 `mp-contract`。 [IM 协议](../../../crates/mp-im-protocol/proto/api.proto)
 

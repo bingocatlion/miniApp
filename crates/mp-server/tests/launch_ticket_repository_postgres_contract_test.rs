@@ -4,13 +4,16 @@
 mod pg_test_db;
 
 use chrono::{DateTime, TimeDelta, Utc};
+#[cfg(feature = "miniapp-distribution")]
+use diesel::sql_types::Binary;
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
     sql_query,
-    sql_types::{BigInt, Binary, Timestamptz, Uuid as SqlUuid},
+    sql_types::{BigInt, Timestamptz, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
+#[cfg(feature = "miniapp-distribution")]
 use mp_server::repository::diesel_impl::{
     launch_ticket::{LaunchTicketBinding, LaunchTicketRepository},
     TenantTx,
@@ -22,6 +25,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(feature = "miniapp-distribution")]
 #[derive(QueryableByName)]
 struct TicketDigest {
     #[diesel(sql_type = Binary)]
@@ -152,6 +156,7 @@ async fn should_clean_both_credential_families_in_bounded_batches_after_a_day() 
 }
 
 /// Issues and reads a launch ticket through a real RLS-enforced distribution login.
+#[cfg(feature = "miniapp-distribution")]
 #[test]
 fn should_store_only_a_digest_and_resolve_the_active_device_ticket() {
     // given

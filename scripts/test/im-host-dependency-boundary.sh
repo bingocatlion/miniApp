@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify that the PostgreSQL IM host and the default platform build select their own dependencies.
+# Verify the dependency boundaries of the IM host, platform build and miniapp library.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,3 +17,10 @@ grep -Eq '^mp-im ' <<< "$host_deps"
 platform_deps=$(cargo tree --locked -p mp-server --edges normal,build --prefix none --format '{p}')
 grep -Eq '^mp-miniapp ' <<< "$platform_deps"
 grep -Eq '^mp-dist ' <<< "$platform_deps"
+
+miniapp_deps=$(cargo tree --locked -p mp-miniapp \
+    --edges normal,build --prefix none --format '{p}')
+if grep -Eq '^mp-(server|im|im-protocol) ' <<< "$miniapp_deps"; then
+    echo 'miniapp business library links the IM runtime or server host' >&2
+    exit 1
+fi

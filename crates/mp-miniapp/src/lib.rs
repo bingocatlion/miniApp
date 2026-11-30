@@ -2,3 +2,4 @@
 
 pub mod distribution;
 pub mod events;
+pub mod launch_ticket;
