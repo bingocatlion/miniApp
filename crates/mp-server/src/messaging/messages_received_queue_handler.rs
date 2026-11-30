@@ -1,191 +1,56 @@
-use std::sync::Arc;
-use std::time::Duration;
+//! Platform registration and scoped storage adapter for compatibility ACK methods.
 
-use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::protocol::{
-    ApiMethodId, MessagesMsgsAckRequest, MessagesMsgsAckResponse, MessagesReceivedQueueRequest,
-    MessagesReceivedQueueResponse,
-};
-use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::RpcHandler;
-use prost::Message;
+use std::sync::Arc;
+
+use im_protocol::error::ProtocolResult;
+use im_protocol::protocol::ApiMethodId;
+use mp_im::protocol::delivery_ack::DeliveryAckHost;
 
 use super::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::updates::manager::UpdatesManager;
+use crate::updates::manager::{ConfirmDeliveryResult, UpdatesManager};
 use crate::updates::types::UpdatesStorageError;
 
-fn decode_request<T: Message + Default>(params: &[u8]) -> ProtocolResult<T> {
-    T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
-}
+/// Receives a legacy QTS confirmation through the platform updates manager.
+pub type MessagesReceivedQueueHandler =
+    mp_im::protocol::delivery_ack::MessagesReceivedQueueHandler<UpdatesManager>;
 
-fn context_app_id(context: &RpcContext) -> i64 {
-    context
-        .app_id()
-        .filter(|value| *value > 0)
-        .unwrap_or_else(crate::config::get_default_app_id)
-}
+/// Confirms transport message IDs through the platform updates manager.
+pub type MessagesMsgsAckHandler =
+    mp_im::protocol::delivery_ack::MessagesMsgsAckHandler<UpdatesManager>;
 
-fn confirm_l1_delivery_from_received_queue(
-    updates_manager: &UpdatesManager,
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    max_qts: i32,
-) -> ProtocolResult<()> {
-    match updates_manager.confirm_delivery(app_id, user_id, device_id, i64::from(max_qts)) {
-        Ok(result) => {
-            tracing::info!(
-                method = "messages.receivedQueue",
-                app_id = result.app_id,
-                user_id = result.user_id,
-                device_id = result.device_id,
-                acked_seq = result.acked_seq,
-                last_pushed_seq = result.last_pushed_seq,
-                deleted_count = result.deleted_count,
-                "l1 delivery confirm audit"
-            );
-            Ok(())
-        }
-        Err(UpdatesStorageError::Unavailable(reason)) => {
-            tracing::debug!(
-                method = "messages.receivedQueue",
-                app_id,
-                user_id,
-                device_id,
-                max_qts,
-                reason = %reason,
-                "l1 delivery confirm skipped"
-            );
-            Ok(())
-        }
-        Err(error) => Err(ProtocolError::InternalError(error.to_string())),
-    }
-}
-
-/// Real `messages.receivedQueue` handler for legacy secret-chat QTS ack.
-pub struct MessagesReceivedQueueHandler {
-    updates_manager: Arc<UpdatesManager>,
-}
-
-impl MessagesReceivedQueueHandler {
-    pub fn new(updates_manager: Arc<UpdatesManager>) -> Self {
-        Self { updates_manager }
-    }
-}
-
-impl RpcHandler for MessagesReceivedQueueHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let user_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-        let request: MessagesReceivedQueueRequest = decode_request(params)?;
-        if request.max_qts < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "PERSISTENT_TIMESTAMP_INVALID".to_string(),
-            });
-        }
-
-        let app_id = context_app_id(context);
-        let device_id = context.device_id();
-        tracing::info!(
-            method = "messages.receivedQueue",
-            app_id,
-            user_id,
-            device_id,
-            max_qts = request.max_qts,
-            "qts confirm audit"
-        );
-        self.updates_manager.confirm_qts_for_app_device(
-            app_id,
-            user_id,
-            device_id,
-            i64::from(request.max_qts),
-        )?;
-        confirm_l1_delivery_from_received_queue(
-            &self.updates_manager,
-            app_id,
-            user_id,
-            device_id,
-            request.max_qts,
-        )?;
-
-        Ok(MessagesReceivedQueueResponse { result: Vec::new() }.encode_to_vec())
+impl DeliveryAckHost for UpdatesManager {
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesReceivedqueue as i32
+    fn confirm_qts(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        qts: i64,
+    ) -> ProtocolResult<()> {
+        self.confirm_qts_for_app_device(app_id, user_id, device_id, qts)
     }
 
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
-}
-
-/// Real `messages.msgsAck` handler for transport msg_id based L1 delivery ACK.
-pub struct MessagesMsgsAckHandler {
-    updates_manager: Arc<UpdatesManager>,
-}
-
-impl MessagesMsgsAckHandler {
-    pub fn new(updates_manager: Arc<UpdatesManager>) -> Self {
-        Self { updates_manager }
-    }
-}
-
-impl RpcHandler for MessagesMsgsAckHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let user_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-        let request: MessagesMsgsAckRequest = decode_request(params)?;
-        if request.msg_ids.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "MSG_IDS_EMPTY".to_string(),
-            });
-        }
-        if request.msg_ids.iter().any(|msg_id| *msg_id <= 0) {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "MSG_ID_INVALID".to_string(),
-            });
-        }
-
-        let app_id = context_app_id(context);
-        let device_id = context.device_id();
-        let mut acked_msg_ids = Vec::with_capacity(request.msg_ids.len());
-        for msg_id in request.msg_ids {
-            let result = self
-                .updates_manager
-                .confirm_delivery_msg_id(app_id, user_id, device_id, msg_id)
-                .map_err(|error| ProtocolError::RpcError {
-                    code: 400,
-                    message: error.to_string(),
-                })?;
-            tracing::info!(
-                method = "messages.msgsAck",
-                app_id = result.app_id,
-                user_id = result.user_id,
-                device_id = result.device_id,
-                msg_id,
-                acked_seq = result.acked_seq,
-                last_pushed_seq = result.last_pushed_seq,
-                deleted_count = result.deleted_count,
-                "l1 transport msg_id ack audit"
-            );
-            acked_msg_ids.push(msg_id);
-        }
-
-        Ok(MessagesMsgsAckResponse { acked_msg_ids }.encode_to_vec())
+    fn confirm_delivery(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        seq: i64,
+    ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
+        UpdatesManager::confirm_delivery(self, app_id, user_id, device_id, seq)
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesMsgsack as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
+    fn confirm_delivery_msg_id(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        msg_id: i64,
+    ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
+        UpdatesManager::confirm_delivery_msg_id(self, app_id, user_id, device_id, msg_id)
     }
 }
 
@@ -226,7 +91,15 @@ pub fn register_messages_msgs_ack_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use im_protocol::error::ProtocolError;
     use im_protocol::protocol::UkUpdate;
+    use im_protocol::protocol::{
+        MessagesMsgsAckRequest, MessagesMsgsAckResponse, MessagesReceivedQueueRequest,
+        MessagesReceivedQueueResponse,
+    };
+    use im_protocol::rpc_context::RpcContext;
+    use im_protocol::server::rpc::RpcHandler;
+    use prost::Message;
 
     fn context_for_user_app_device(user_id: i64, app_id: i64, device_id: i64) -> RpcContext {
         RpcContext::builder()

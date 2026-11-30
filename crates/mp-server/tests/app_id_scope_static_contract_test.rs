@@ -119,6 +119,11 @@ fn p2p_handlers_do_not_fall_back_to_raw_app_zero() {
         (
             "src/messaging/messages_received_queue_handler.rs",
             "context.app_id().filter(|value| *value > 0).unwrap_or_else(crate::config::get_default_app_id)",
+            "the compatibility adapter must delegate application scope to the shared handlers",
+        ),
+        (
+            "../mp-im/src/protocol/delivery_ack.rs",
+            "context.app_id().filter(|value| *value > 0).unwrap_or(0)",
             "messages.receivedQueue and messages.msgsAck must use a normalized non-zero app scope so QTS confirmations cannot target app_id=0",
         ),
     ] {

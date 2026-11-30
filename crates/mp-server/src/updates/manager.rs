@@ -79,16 +79,7 @@ pub struct WriteDeviceSeqResult {
     pub enqueued_messages: Vec<UpdateMessage>,
 }
 
-/// L1 设备定向投递 ACK 确认结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ConfirmDeliveryResult {
-    pub app_id: i64,
-    pub user_id: i64,
-    pub device_id: i64,
-    pub acked_seq: i64,
-    pub last_pushed_seq: i64,
-    pub deleted_count: u64,
-}
+pub use crate::updates::types::ConfirmDeliveryResult;
 
 #[derive(Clone)]
 struct TraitBundleCleanupTarget {
@@ -1067,8 +1058,7 @@ impl UpdatesManager {
 
     /// 确认 L1 设备定向投递并清理已 ACK 的队列项。
     ///
-    /// `SeqQueueStore::delete_before` 的语义是删除 `seq < before_seq`，因此确认
-    /// `acked_seq` 时传入 `acked_seq + 1`，确保 ACK 到的序号被包含在清理范围内。
+    /// 正数 ACK 重试时可继续清理游标写入后尚未删除的队列项。
     pub fn confirm_delivery(
         &self,
         app_id: i64,
@@ -1092,20 +1082,12 @@ impl UpdatesManager {
             user_id,
             device_id,
         };
-        let previous = backend
-            .device_push_progress
-            .get_last_pushed_seq(partition)?;
-        let last_pushed_seq = backend
-            .device_push_progress
-            .advance_last_pushed_seq(partition, acked_seq)?;
-        let deleted_count = if last_pushed_seq > previous {
-            backend
-                .seq_queue_store
-                .delete_before(partition, last_pushed_seq.saturating_add(1))?
-        } else {
-            0
-        };
-        if last_pushed_seq > previous {
+        let confirmed = SeqDrainer::new(Arc::clone(&backend.seq_queue_store)).confirm_delivery(
+            backend.device_push_progress.as_ref(),
+            partition,
+            acked_seq,
+        )?;
+        if confirmed.last_pushed_seq > confirmed.previous_seq {
             self.record_updates_l1_ack_metric();
         }
         self.refresh_l1_queue_size_metric(partition);
@@ -1115,8 +1097,8 @@ impl UpdatesManager {
             user_id,
             device_id,
             acked_seq,
-            last_pushed_seq,
-            deleted_count,
+            last_pushed_seq: confirmed.last_pushed_seq,
+            deleted_count: confirmed.deleted_count,
         })
     }
 
@@ -4427,6 +4409,53 @@ mod tests {
             .expect("duplicate msg_id ack should succeed");
         assert_eq!(duplicate.last_pushed_seq, 2);
         assert_eq!(duplicate.deleted_count, 0);
+    }
+
+    #[test]
+    fn repeating_delivery_ack_cleans_rows_left_after_cursor_commit() {
+        let manager = UpdatesManager::with_new_backend_forced(Arc::new(UpdateStateManager::new()));
+        manager
+            .write_device_seq_update(
+                9,
+                42,
+                3,
+                100,
+                vec![
+                    UkUpdate { kind: None },
+                    UkUpdate { kind: None },
+                    UkUpdate { kind: None },
+                ],
+            )
+            .expect("enqueue three deliveries");
+        manager
+            .register_delivery_msg_id(9, 42, 3, 8_000, 2)
+            .expect("register the transport ID");
+        let stores = manager.new_backend.as_ref().expect("shared updates stores");
+        let partition = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 3,
+        };
+        // Reproduce persisted state after the cursor write succeeded but queue deletion failed.
+        stores
+            .device_push_progress
+            .advance_last_pushed_seq(partition, 2)
+            .expect("persist the ACK cursor");
+        assert_eq!(stores.seq_queue_store.count(partition).unwrap(), 3);
+
+        let recovered = manager
+            .confirm_delivery_msg_id(9, 42, 3, 8_000)
+            .expect("retry the original transport ACK");
+        assert_eq!(recovered.last_pushed_seq, 2);
+        assert_eq!(recovered.deleted_count, 2);
+        let remaining = stores.seq_queue_store.get_after(partition, 0, 10).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].delivery_seq, Some(3));
+
+        let repeated = manager
+            .confirm_delivery_msg_id(9, 42, 3, 8_000)
+            .expect("successful retries remain idempotent");
+        assert_eq!(repeated.deleted_count, 0);
     }
 
     #[test]

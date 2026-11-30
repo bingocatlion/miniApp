@@ -505,6 +505,10 @@ Wire2 连接异步记录设备状态。持久化事务从 `app_id` 查宿主绑�
 
 WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿用 `server.default_app_id`。例如账号 42 在两个宿主使用同一设备时，宿主 9 的 `PtsUpdate` 只广播到宿主 9 的该账号连接。设备定向事件还匹配设备号。各连接通过自己的推送闸门接收帧，同一宿主同一设备的合格连接共享一个可由 `messages.msgsAck` 确认的投递 ID。
 
+兼容网关使用 `protocol::delivery_ack::DeliveryAckHost` 接入 `messages.msgsAck` 和 `messages.receivedQueue`。前者在认证连接的应用、账号和设备范围内解析 transport ID。后者先确认设备 QTS，再按原兼容约定确认 L1 投递。平台适配器使用原 Updates 仓储和默认应用配置。消息信封 v2 仍通过 `messages.received` 保存已应用的收件箱位置。
+
+`SeqDrainer::confirm_delivery` 先保存确认游标，再从该设备的 L1 队列删除已确认的记录。例如，游标 2 已保存且清理失败时，重试同一 ACK 会删除第 1、2 条，保留第 3 条。重复确认已清理的范围会返回删除 0 条。
+
 ## 6. 内容审核钩子
 
 ```rust

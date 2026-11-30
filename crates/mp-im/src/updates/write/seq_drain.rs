@@ -10,12 +10,20 @@
 
 use std::sync::Arc;
 
+use crate::updates::traits::push_progress::DevicePushProgress;
 use crate::updates::traits::seq_queue::SeqQueueStore;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesStorageError};
 
 /// Seq 队列 Drain/Flush 默认配置。
 pub const DEFAULT_DRAIN_BATCH_SIZE: usize = 100;
 pub const DEFAULT_OFFLINE_TTL_SECONDS: u64 = 300;
+
+/// The stored cursor and queue changes from confirming a device delivery.
+pub struct DeliveryProgress {
+    pub previous_seq: i64,
+    pub last_pushed_seq: i64,
+    pub deleted_count: u64,
+}
 
 /// Seq 队列消耗/清理器。
 ///
@@ -134,6 +142,35 @@ impl SeqDrainer {
         );
 
         Ok(deleted)
+    }
+
+    /// Stores a device ACK, then removes queued deliveries through the stored cursor.
+    ///
+    /// A positive ACK also retries cleanup when a previous call stored the cursor
+    /// but failed to delete the queue entries. The zero position only reads progress.
+    pub fn confirm_delivery(
+        &self,
+        progress: &dyn DevicePushProgress,
+        key: UpdatePartitionKey,
+        acked_seq: i64,
+    ) -> Result<DeliveryProgress, UpdatesStorageError> {
+        if acked_seq < 0 {
+            return Err(UpdatesStorageError::QueryFailed(
+                "acked_seq must be non-negative".to_string(),
+            ));
+        }
+        let previous_seq = progress.get_last_pushed_seq(key)?;
+        let last_pushed_seq = progress.advance_last_pushed_seq(key, acked_seq)?;
+        let deleted_count = if acked_seq > 0 {
+            self.ack(key, last_pushed_seq.saturating_add(1))?
+        } else {
+            0
+        };
+        Ok(DeliveryProgress {
+            previous_seq,
+            last_pushed_seq,
+            deleted_count,
+        })
     }
 
     /// 设备上线事件：取消 TTL，持久化队列。

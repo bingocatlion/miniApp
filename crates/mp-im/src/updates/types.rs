@@ -94,6 +94,17 @@ pub enum ChannelDifferenceResult {
     TooLong(UpdatesChannelDifference),
 }
 
+/// Result of acknowledging a cumulative L1 delivery sequence for one device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfirmDeliveryResult {
+    pub app_id: i64,
+    pub user_id: i64,
+    pub device_id: i64,
+    pub acked_seq: i64,
+    pub last_pushed_seq: i64,
+    pub deleted_count: u64,
+}
+
 /// 写入 PTS 结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WritePtsResult {
