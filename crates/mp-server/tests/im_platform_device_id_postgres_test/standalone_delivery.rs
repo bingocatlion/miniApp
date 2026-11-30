@@ -2504,6 +2504,33 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     .await;
     assert!(unaffected.sync_state.is_some());
 
+    // Repeated requests through the independent listener must hit its normal RPC window.
+    let mut rate_limited = false;
+    for request_id in 100..=160 {
+        let reply = rpc_response(
+            &mut send_socket,
+            &send_wire,
+            request_id,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await;
+        match reply.result {
+            Some(api_response::Result::Data(_)) => {}
+            Some(api_response::Result::Error(error))
+                if error.code == 429 && error.message.contains("FLOOD_WAIT_") =>
+            {
+                rate_limited = true;
+                break;
+            }
+            other => panic!("unexpected getState response before rate limiting: {other:?}"),
+        }
+    }
+    assert!(
+        rate_limited,
+        "standalone RPC rate window should refuse excess requests"
+    );
+
     // Stop the publisher before revoking the second session to exercise the PostgreSQL sweep.
     drop((worker, context, receipts));
     assert!(

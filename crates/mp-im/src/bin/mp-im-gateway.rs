@@ -35,6 +35,7 @@ use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
 use mp_im::push::retry_config::{ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig};
 use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
 use mp_im::push::token_rpc::register_postgres_device_token_handlers;
+use mp_im::routing::rate_limiter::{RateLimitConfig, RateLimiter};
 use mp_im::updates::config::{EventBusBackend, UpdatesConfig};
 use mp_im::updates::{
     backends::diesel_unified_backend::DieselUpdatesBackend, types::UpdateMessage,
@@ -51,6 +52,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
+
+#[path = "mp-im-gateway/rpc_policy.rs"]
+mod rpc_policy;
 
 type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
 type PushWrapping = Option<(Arc<dyn KmsEnvelope>, String)>;
@@ -374,6 +378,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             }
         },
     );
+    let rpc_limiter = Arc::new(RateLimiter::from_env(RateLimitConfig::default()));
     {
         let mut server = gateway.message_server().write().await;
         let rpc = server.rpc_server_mut();
@@ -393,6 +398,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 Arc::new(SystemClock),
             ))),
         );
+        rpc_policy::install(rpc, rpc_limiter.clone())?;
     }
     let presence = relay.device_presence();
     let health = web::Data::new(Health {
@@ -438,6 +444,14 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         Ok(gateway.start_platform_revocations(authority.clone(), Some(settings.cache)))
     })
     .await?;
+    let rate_limit_cleanup = mp_im::PeriodicTask::spawn(
+        "RPC limit window cleanup",
+        Duration::from_secs(60),
+        move || {
+            let limiter = rpc_limiter.clone();
+            async move { limiter.cleanup_expired() }
+        },
+    );
     let cluster = runtime.cluster().expect("standalone IM uses a cluster");
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
     let mailbox_hosts = settings
@@ -593,6 +607,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
     mp_im::stop(&runtime, async {
+        rate_limit_cleanup.shutdown().await;
         if let Some(offline) = offline {
             offline.abort();
         }

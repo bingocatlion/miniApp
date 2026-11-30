@@ -13,11 +13,13 @@
 //! - 1.5: Compatibility with existing Actix Web infrastructure
 
 use actix_web::web;
+#[cfg(test)]
 use im_protocol::server::rpc::RpcHandler;
 use mp_im::protocol::websocket::SocketCleanup;
 use mp_im::push::endpoint_outbox::{
     configured_poll_interval, DeviceTokenEndpointOutboxDispatcher as SharedEndpointOutboxDispatcher,
 };
+use mp_im::routing::rpc_registry::GatewayDispatchHandler;
 use mp_im::PeriodicTask;
 
 #[cfg(feature = "diesel-backend")]
@@ -259,56 +261,6 @@ impl AdminLogRepository for InMemoryAdminLog {
             page,
             page_size,
         })
-    }
-}
-
-struct GatewayDispatchHandler {
-    method_id: i32,
-    registry: Arc<MethodRegistry>,
-}
-
-impl GatewayDispatchHandler {
-    fn new(method_id: i32, registry: Arc<MethodRegistry>) -> Self {
-        Self {
-            method_id,
-            registry,
-        }
-    }
-}
-
-impl RpcHandler for GatewayDispatchHandler {
-    fn handle(
-        &self,
-        context: &im_protocol::rpc_context::RpcContext,
-        params: &[u8],
-    ) -> ProtocolResult<Vec<u8>> {
-        self.registry
-            .handle_request(context, self.method_id, params)
-    }
-
-    fn supports_async_dispatch(&self) -> bool {
-        self.registry.supports_async_dispatch(self.method_id)
-    }
-
-    fn handle_async<'a>(
-        &'a self,
-        context: &'a im_protocol::rpc_context::RpcContext,
-        params: &'a [u8],
-        cancellation: im_protocol::server::rpc::RpcCancellationToken,
-    ) -> im_protocol::server::rpc::RpcHandlerFuture<'a> {
-        Box::pin(async move {
-            self.registry
-                .handle_request_async(context, self.method_id, params, cancellation)
-                .await
-        })
-    }
-
-    fn method_id(&self) -> i32 {
-        self.method_id
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
     }
 }
 
@@ -1061,6 +1013,7 @@ impl ProtocolServer {
                 rpc_server.register_handler(Box::new(GatewayDispatchHandler::new(
                     method_id,
                     registry.clone(),
+                    Duration::from_secs(10),
                 )));
             }
             debug!(
@@ -3083,7 +3036,8 @@ mod tests {
             },
             Box::new(AsyncGatewayTestHandler),
         );
-        let dispatch = GatewayDispatchHandler::new(987_654, Arc::new(registry));
+        let dispatch =
+            GatewayDispatchHandler::new(987_654, Arc::new(registry), Duration::from_secs(10));
         let context = im_protocol::rpc_context::RpcContext::builder()
             .connection_id("async-gateway-test".to_string())
             .session_id(1)

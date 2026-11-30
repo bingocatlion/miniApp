@@ -10,7 +10,7 @@ use tracing::{info, info_span};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler};
+use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
 
 use super::rpc_audit::{AuditEvent, AuditEventKind, GatewayAuditLogger};
 use super::rpc_descriptor::{ImplementationStatus, MethodDescriptor};
@@ -74,6 +74,74 @@ pub struct MethodRegistry {
     audit_logger: Arc<GatewayAuditLogger>,
     system_metrics: ParkingRwLock<Option<Arc<dyn RpcMetrics>>>,
     descriptors: &'static [MethodDescriptor],
+}
+
+impl AsRef<MethodRegistry> for MethodRegistry {
+    /// Returns the dispatch registry used by the Wire2 adapter.
+    fn as_ref(&self) -> &MethodRegistry {
+        self
+    }
+}
+
+/// Adapts a shared registry entry to a unary Wire2 handler.
+pub struct GatewayDispatchHandler<R> {
+    method_id: i32,
+    registry: Arc<R>,
+    timeout: Duration,
+}
+
+impl<R> GatewayDispatchHandler<R> {
+    /// Binds a method to the registry and to the timeout used by its host.
+    pub fn new(method_id: i32, registry: Arc<R>, timeout: Duration) -> Self {
+        Self {
+            method_id,
+            registry,
+            timeout,
+        }
+    }
+}
+
+impl<R: AsRef<MethodRegistry> + Send + Sync> RpcHandler for GatewayDispatchHandler<R> {
+    /// Dispatches a synchronous request through the shared policy.
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        self.registry
+            .as_ref()
+            .as_ref()
+            .handle_request(context, self.method_id, params)
+    }
+
+    /// Reports the underlying handler's opt-in to cooperative cancellation.
+    fn supports_async_dispatch(&self) -> bool {
+        self.registry
+            .as_ref()
+            .as_ref()
+            .supports_async_dispatch(self.method_id)
+    }
+
+    /// Carries the original cancellation token through the shared async policy.
+    fn handle_async<'a>(
+        &'a self,
+        context: &'a RpcContext,
+        params: &'a [u8],
+        cancellation: RpcCancellationToken,
+    ) -> RpcHandlerFuture<'a> {
+        Box::pin(self.registry.as_ref().as_ref().handle_request_async(
+            context,
+            self.method_id,
+            params,
+            cancellation,
+        ))
+    }
+
+    /// Returns the method's existing Wire2 identifier.
+    fn method_id(&self) -> i32 {
+        self.method_id
+    }
+
+    /// Returns the deadline selected when assembling the transport handler.
+    fn timeout(&self) -> Duration {
+        self.timeout
+    }
 }
 
 impl MethodRegistry {

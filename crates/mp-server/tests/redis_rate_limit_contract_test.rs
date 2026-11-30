@@ -69,7 +69,7 @@ fn should_get_the_retry_delay_when_the_redis_window_fills() {
     );
 }
 
-/// The gateway records requests in the same deployment namespace with its own prefix.
+/// Separate gateway instances share request windows in the deployment namespace.
 #[cfg(feature = "im")]
 #[test]
 fn should_limit_shared_gateway_requests_in_redis() {
@@ -84,16 +84,18 @@ fn should_limit_shared_gateway_requests_in_redis() {
     std::env::set_var("RATE_LIMIT_REDIS_URL", &url);
     std::env::set_var("RATE_LIMIT_REDIS_PREFIX", "mp:gateway:ratelimit:contract");
     let window = Duration::from_secs(60);
-    let limiter = RateLimiter::from_env(RateLimitConfig {
+    let config = RateLimitConfig {
         window,
         max_requests: 1,
-    });
+    };
+    let limiter = RateLimiter::from_env(config.clone());
+    let other_node = RateLimiter::from_env(config);
 
     assert!(matches!(
         limiter.check(user, method),
         RateLimitResult::Allowed
     ));
-    match limiter.check(user, method) {
+    match other_node.check(user, method) {
         RateLimitResult::Limited { retry_after } => {
             assert!(retry_after > Duration::ZERO && retry_after <= window);
         }

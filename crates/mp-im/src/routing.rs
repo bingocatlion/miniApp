@@ -3,6 +3,7 @@
 pub mod models;
 pub mod offline;
 pub mod ordering;
+pub mod rate_limiter;
 pub mod router;
 pub mod rpc_audit;
 pub mod rpc_descriptor;

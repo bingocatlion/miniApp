@@ -20,6 +20,13 @@ pub use mp_im::routing::MethodMeta;
 /// Supplies the platform RPC catalog and its source-owner compatibility rules.
 pub struct MethodRegistry(SharedMethodRegistry);
 
+impl AsRef<SharedMethodRegistry> for MethodRegistry {
+    /// Exposes the registry to the shared Wire2 handler adapter.
+    fn as_ref(&self) -> &SharedMethodRegistry {
+        &self.0
+    }
+}
+
 impl MethodRegistry {
     /// Creates the platform registry with its generated method catalog.
     pub fn new(rate_limiter: Arc<RateLimiter>, audit_logger: Arc<GatewayAuditLogger>) -> Self {

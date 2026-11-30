@@ -51,6 +51,8 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 `mp_im::routing::rpc_registry::MethodRegistry::new` 接收频控实现、审计接收端和宿主方法清单。宿主调用 `register_catalogued` 声明清单中的方法归属，再用 `validate_manifest_factory_coverage` 校验注册完整性。同步与异步分发使用相同的认证和频控规则。平台包装器接入生成的方法清单及 `SystemMetrics`。 [兼容网关装配示例](../../../crates/mp-server/src/messaging/gateway/method_registry.rs)
 
+独立进程启动时校验 27 个一元业务方法的注册覆盖，并用共享分发器接入方法各自的时限和取消规则。默认按账号及方法每 60 秒允许 60 次请求，拒绝时返回 429 和 `FLOOD_WAIT_*`。双副本可用 `RATE_LIMIT_BACKEND=redis`、相同 Redis 命名空间及相同 `RATE_LIMIT_REDIS_PREFIX` 共享窗口。Redis 后端不可用时回退到本机窗口。 [独立网关装配示例](../../../crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs)
+
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
 
 集群实现由 `mp-im/server` 导出，Redis 适配由 `mp-im/redis-cache` 启用。启用了 IM 与 Redis 的服务启动时通过 `ClusterRuntime::start_configured` 传入平台键前缀解析器。环境变量 `CLUSTER_REDIS_PREFIX` 保持物理前缀覆盖优先级。注册表复用 `mp-infra` 的 Redis 连接与键映射。

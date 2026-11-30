@@ -442,3 +442,4 @@
 | 2026-11-30 | BF-20261130-50 | P2P 吊销事务乱序提交时兼容网关漏发 | IM P2P / Wire2 | 网关只读取大于已发送 ID 的事件，较小 ID 可能稍后提交 | 共用近期事件回扫和按应用去重 | [详情](docs/bugfix/BugFix-20261130-p2p-revocation-commit-order.md) |
 | 2026-11-30 | BF-20261130-51 | 独立网关缺少在线同步维护 | IM 信封 v2 / Wire2 恢复 | 每小时活动刷新和过期恢复清理仅由兼容网关启动 | 两种网关接入 `mp-im` 共用任务 | [详情](docs/bugfix/BugFix-20261130-im-online-envelope-maintenance.md) |
 | 2026-11-30 | BF-20261130-52 | P2P 通话清理等待其他事务持有的行锁 | IM 网关 / PostgreSQL | 宿主清理无单批上限，遇到并发写入会阻塞 | 两种网关和平台 worker 共用有上限的跳锁清理 | [详情](docs/bugfix/BugFix-20261130-p2p-call-expiry-batches.md) |
+| 2026-11-30 | BF-20261130-53 | 独立网关业务 RPC 缺少频控与审计 | Wire2 / 独立 IM 网关 | 业务处理器直接接入一元 RPC 服务 | 两种入口使用共享注册表、窗口和审计实现 | [详情](docs/bugfix/BugFix-20261130-standalone-im-rpc-policy.md) |

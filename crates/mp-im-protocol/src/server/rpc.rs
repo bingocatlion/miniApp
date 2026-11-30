@@ -221,6 +221,11 @@ impl RpcServer {
         self.handlers.insert(handler.method_id(), handler);
     }
 
+    /// Transfers unary handlers to an outer dispatcher during server assembly.
+    pub fn take_unary_handlers(&mut self) -> Vec<Box<dyn RpcHandler>> {
+        std::mem::take(&mut self.handlers).into_values().collect()
+    }
+
     /// Register a server-stream handler (wire2 RESPONSE items + END_STREAM).
     pub fn register_stream_handler(
         &mut self,
