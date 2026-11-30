@@ -119,7 +119,7 @@ docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
 
 用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。P2P 吊销扫描和本地端点 outbox 派发需要登录能在事务内切换到 `ab_im_worker`。网关验证当前角色、迁移和 IM 表搜索路径后启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
 
-健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。PostgreSQL 可用时就绪返回 200，Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。
+健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。就绪检查使用当前 PostgreSQL 连接验证 `ab_im_app`、PTS 表的解析路径、消息读写和计数器更新权限，以及登录切换到 `ab_im_worker` 的权限。任一项缺失时返回 503。恢复授权后，后续检查可重新返回 200。Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。 [权限恢复合同](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery/readiness.rs)
 
 预发部署清单将签名密钥和 Wire2 已签名密钥集分别以文件挂载，用 Pod UID 生成节点号，沿用 8081 就绪探针和 WSS 入口。 [独立网关部署](../ops/deployment.md#独立-im-网关)
 

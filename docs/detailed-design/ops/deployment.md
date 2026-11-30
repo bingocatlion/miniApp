@@ -254,6 +254,8 @@ python3 scripts/test/im-staging-manifest-test.py
 
 独立网关使用 PostgreSQL 的租约处理设备端点 outbox 和规范私聊推送重试。数据库连接在日常请求中以 `ab_im_app` 执行，在处理 outbox 或执行 P2P 吊销扫描的事务内切换身份。外部消息总线配置也需要此权限，以便网关清理其宿主的 P2P 发现记录。升级时先应用 IM 迁移 `0134` 和运行时授权，再启动新网关。以下示例使用 `im_service_login` 代表实际网关登录。
 
+独立网关在运行中继续核对 `ab_im_worker` 角色切换资格和 PTS 表权限。遇到 `/api/v1/health/ready` 返回 503 且 `checks.im.status=down` 时，核对 `DATABASE_URL` 的角色、`search_path` 与当前迁移的授权。恢复缺失授权后检查同一实例的就绪回执。 [权限故障复验](../../bugfix/BugFix-20261201-im-gateway-database-readiness.md)
+
 ```sql
 GRANT ab_im_app TO im_service_login;
 GRANT ab_im_worker TO im_service_login WITH INHERIT FALSE, SET TRUE;

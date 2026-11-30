@@ -223,19 +223,26 @@ fn load_tls() -> io::Result<Option<rustls::ServerConfig>> {
 #[derive(QueryableByName)]
 struct DatabaseReady {
     #[diesel(sql_type = Bool)]
-    ready: bool,
+    serving: bool,
+    #[diesel(sql_type = Bool)]
+    worker: bool,
 }
 
-/// Confirms the restricted IM role and the search path used by the production write path.
-fn database_ready(conn: &mut PgConnection) -> bool {
+/// Confirms PTS access and the transaction-local worker grant for the gateway login.
+fn database_readiness(conn: &mut PgConnection) -> Option<DatabaseReady> {
     diesel::sql_query(
         "SELECT coalesce(current_user = 'ab_im_app'
             AND to_regclass('pts_counters') = to_regclass('ab_im.pts_counters')
             AND to_regclass('pts_messages') = to_regclass('ab_im.pts_messages')
-            AND has_table_privilege('ab_im.pts_messages', 'INSERT'), false) AS ready",
+            AND has_table_privilege('ab_im.pts_counters', 'SELECT')
+            AND has_table_privilege('ab_im.pts_counters', 'INSERT')
+            AND has_table_privilege('ab_im.pts_counters', 'UPDATE')
+            AND has_table_privilege('ab_im.pts_messages', 'SELECT')
+            AND has_table_privilege('ab_im.pts_messages', 'INSERT'), false) AS serving,
+            pg_has_role(session_user, 'ab_im_worker', 'SET') AS worker",
     )
     .get_result::<DatabaseReady>(conn)
-    .is_ok_and(|probe| probe.ready)
+    .ok()
 }
 
 /// Builds the restricted serving pool and validates every configured application mapping.
@@ -249,15 +256,12 @@ fn open_pool(database: String, hosts: &[Wire2EnvelopeHost]) -> io::Result<PgPool
     let mut conn = pool
         .get()
         .map_err(|_| invalid("IM database pool unavailable"))?;
-    if !database_ready(&mut conn) {
+    let Some(probe) = database_readiness(&mut conn).filter(|probe| probe.serving) else {
         return Err(invalid(
-            "IM database requires ab_im_app and ab_im in search_path",
+            "IM database requires ab_im_app, ab_im in search_path and PTS table access",
         ));
-    }
-    if !diesel::sql_query("SELECT pg_has_role(session_user, 'ab_im_worker', 'SET') AS ready")
-        .get_result::<DatabaseReady>(&mut conn)
-        .is_ok_and(|probe| probe.ready)
-    {
+    };
+    if !probe.worker {
         return Err(invalid(
             "IM database login must be able to SET ROLE ab_im_worker",
         ));
@@ -286,7 +290,9 @@ async fn live() -> HttpResponse {
 async fn ready(health: web::Data<Health>) -> HttpResponse {
     let pool = health.pool.clone();
     let probe = tokio::task::spawn_blocking(move || {
-        pool.get().is_ok_and(|mut conn| database_ready(&mut conn))
+        pool.get().is_ok_and(|mut conn| {
+            database_readiness(&mut conn).is_some_and(|probe| probe.serving && probe.worker)
+        })
     });
     let ready = matches!(
         tokio::time::timeout(Duration::from_secs(2), probe).await,

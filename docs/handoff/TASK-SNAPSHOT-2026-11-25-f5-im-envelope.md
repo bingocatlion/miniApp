@@ -2207,3 +2207,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-kernel::im_file_id` 统一 V3、V4、V5 和历史分隔布局。宿主与 SDK 各自保留文件格式选择顺序、对外枚举和 UUID 表达。原始 V5 样例包含四个下划线，测试核对桶、UUID 和媒体关系，旧样例保留不透明文本。 [布局合同](../../crates/mp-kernel/tests/im_file_id.rs)
 - 新合同先触发未实现桩。完成后 `mp-kernel` 24 项、原生 SDK 903 项及 V5 上传下载 RPC 合同通过。WASM `file,im,updates` 编译与宿主依赖边界检查通过。F5 为 48/59。
 - `0eb3ac6f` 的独立镜像作业未获分配 runner，执行步骤为 0。GitHub 注释给出的原因是账户付款或支出限额。远端 Rust 和 SDK workflow 仍为手动禁用状态。 [镜像运行记录](https://github.com/bingocatlion/miniApp/actions/runs/46538390075)
+
+### 2026-12-01 · 独立网关就绪探针复核 PostgreSQL 权限
+
+- 旧版进程在撤销 worker 授权后仍返回 200。修复后，丢失 worker 或 PTS 计数器更新权限各触发 503，存活和 Redis 状态正常。两次恢复授权均重新就绪。源码包和镜像验收新增该进程合同。 [实库回归](../bugfix/BugFix-20261201-im-gateway-database-readiness.md)
+- 独立套件 811 项和 PG17、Redis、WSS 进程合同 4 项通过。双宿主 G4 回执 `01a22ee3-f1da-7015-b461-90bbee9c245c` 核对实际 WSS 地址、在线两条和离线补齐五条。F5 为 48/59，实际预发仍由 6.1 验收。

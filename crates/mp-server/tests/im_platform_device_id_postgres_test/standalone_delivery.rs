@@ -86,6 +86,8 @@ type Ws = awc::ws::Message;
 mod g3;
 #[path = "standalone_delivery/load.rs"]
 mod load;
+#[path = "standalone_delivery/readiness.rs"]
+mod readiness;
 #[cfg(feature = "scylla-backend")]
 #[path = "standalone_delivery/scylla.rs"]
 mod scylla;
