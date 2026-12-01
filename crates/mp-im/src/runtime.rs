@@ -4,7 +4,10 @@ use std::{
     collections::BTreeMap,
     future::Future,
     io,
-    sync::{Arc, Once},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Once,
+    },
     time::Duration,
 };
 
@@ -14,7 +17,68 @@ use tokio::{
     time::MissedTickBehavior,
 };
 
+use im_protocol::error::{ProtocolError, ProtocolResult};
+
 use crate::cluster::ClusterRuntime;
+
+/// Serializes IM startup and shutdown and owns each cycle's periodic workers.
+#[derive(Default)]
+pub struct ProtocolLifecycle {
+    running: AtomicBool,
+    tasks: Mutex<Vec<PeriodicTask>>,
+}
+
+impl ProtocolLifecycle {
+    /// Reports whether a cycle owns the service, including while shutdown is draining.
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
+    /// Starts one set of workers and publishes the running state after setup completes.
+    pub async fn start(
+        &self,
+        setup: impl AsyncFnOnce() -> ProtocolResult<Vec<PeriodicTask>>,
+    ) -> ProtocolResult<()> {
+        let mut tasks = self.tasks.lock().await;
+        if self.is_running() {
+            return Err(ProtocolError::InternalError(
+                "Server is already running".into(),
+            ));
+        }
+        *tasks = setup().await?;
+        self.running.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    /// Checks whether a named periodic worker belongs to the current cycle.
+    pub async fn has_periodic_task(&self, name: &str) -> bool {
+        self.tasks.lock().await.iter().any(|task| task.name == name)
+    }
+
+    /// Stops periodic work and then finishes host cleanup before releasing the cycle.
+    /// Shutdown callbacks must tolerate a retry after their previous waiter was cancelled.
+    pub async fn stop<T>(
+        &self,
+        request_stop: impl FnOnce() -> T,
+        finish_stop: impl AsyncFnOnce(T) -> ProtocolResult<()>,
+    ) -> ProtocolResult<()> {
+        let mut tasks = self.tasks.lock().await;
+        if !self.is_running() {
+            return Ok(());
+        }
+        let host = request_stop();
+        for task in &*tasks {
+            task.request_stop();
+        }
+        for task in &*tasks {
+            task.shutdown().await;
+        }
+        tasks.clear();
+        finish_stop(host).await?;
+        self.running.store(false, Ordering::Release);
+        Ok(())
+    }
+}
 
 /// Owns named gateway workers whose stop signal is supplied by their host.
 #[derive(Default)]

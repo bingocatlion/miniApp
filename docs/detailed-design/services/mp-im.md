@@ -1048,6 +1048,8 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 ## 7a. 会话生命周期
 
+宿主可以用 `mp_im::ProtocolLifecycle` 管理同一运行周期的周期任务。例如，启动回调可返回 `Ok(vec![coordinator.spawn_managed()])`。调用 `stop` 时先传入宿主关闭信号，再在异步回调中等待连接与平台资源清理。直到两个阶段都完成，`is_running()` 才返回 `false`。关闭等待被取消后可以重新调用 `stop`，宿主回调需支持重试。 [兼容宿主接入](../../../crates/mp-server/src/messaging/protocol_server.rs) [独立网关接入](../../../crates/mp-im/src/bin/mp-im-gateway.rs)
+
 | from | 动作 | to | 副作用 |
 |---|---|---|---|
 | — | 首次 `messages:send` / 用户打开客服页 | `open` | 分配 `user_map`、`miniapp_bot`（若无），建协议 chat |

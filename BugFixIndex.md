@@ -517,3 +517,4 @@
 | 2026-12-01 | BF-20261201-62 | 设备 SEQ 批次失败后残留队列记录和已用位置 | IM / PostgreSQL 设备队列 | 去重、区间和每条队列分别提交，队列查询缺少应用租户设置 | 原生写入一次提交整批，分区操作同时核对租户与应用 | [详情](docs/bugfix/BugFix-20261201-im-postgres-device-seq-transaction.md) |
 | 2026-12-01 | BF-20261201-63 | 重放器把已有设备队列误认为失败批次已完成 | IM / PostgreSQL 设备队列 | 检查设备是否存在任意队列记录或确认水位 | 按源事件 ID 复用原生批次事务，未装配时保持重试 | [详情](docs/bugfix/BugFix-20261201-im-postgres-device-seq-dead-letter-replay.md) |
 | 2026-12-01 | BF-20261201-64 | 已提交的设备批次丢失在线通知 | IM / PostgreSQL 设备队列 | 事件去重与队列已提交，但缺少待发布区间及总线确认 | 随事务保存区间，同一通知由共享工作器确认后清除 | [详情](docs/bugfix/BugFix-20261201-im-postgres-device-seq-notification.md) |
+| 2026-12-01 | BF-20261201-65 | 关闭等待中断后跳过最后一次资源清理 | IM / 协议生命周期 | 宿主清理之前已标记停止 | 共享生命周期等周期任务和宿主清理结束后才允许重启 | [详情](docs/bugfix/BugFix-20261201-im-protocol-shutdown-cycle.md) |

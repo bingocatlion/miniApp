@@ -148,6 +148,14 @@ impl Default for SecurityIsolationConfig {
 }
 
 impl SecurityIsolationManager {
+    /// Holds open a reader so a shutdown test can pause the real secure memory cleanup.
+    #[cfg(test)]
+    pub(crate) async fn hold_memory_reader_for_test(
+        &self,
+    ) -> tokio::sync::RwLockReadGuard<'_, HashMap<Uuid, SecureMemory>> {
+        self.secure_memory.read().await
+    }
+
     /// Create new security isolation manager
     pub fn new(config: SecurityIsolationConfig) -> Self {
         let manager = Self {

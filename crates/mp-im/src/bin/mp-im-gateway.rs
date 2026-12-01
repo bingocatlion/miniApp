@@ -494,34 +494,41 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         Ok(gateway.start_platform_revocations(authority.clone(), Some(settings.cache)))
     })
     .await?;
-    let rate_limit_cleanup = mp_im::PeriodicTask::spawn(
-        "RPC limit window cleanup",
-        Duration::from_secs(60),
-        move || {
-            let limiter = rpc_limiter.clone();
-            async move { limiter.cleanup_expired() }
-        },
-    );
-    let device_telemetry =
-        tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG).then(|| {
-            let gateway = gateway.clone();
-            mp_im::PeriodicTask::spawn(
-                "IM device registry telemetry",
-                Duration::from_secs(1),
+    let protocol_lifecycle = mp_im::ProtocolLifecycle::default();
+    protocol_lifecycle
+        .start(async || {
+            let mut tasks = Vec::new();
+            if tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG) {
+                let gateway = gateway.clone();
+                tasks.push(mp_im::PeriodicTask::spawn(
+                    "IM device registry telemetry",
+                    Duration::from_secs(1),
+                    move || {
+                        let gateway = gateway.clone();
+                        async move {
+                            let registered_devices =
+                                gateway.message_server().read().await.online_device_count();
+                            tracing::debug!(
+                                target: "mp_im::gateway_telemetry",
+                                registered_devices,
+                                "IM device registry snapshot"
+                            );
+                        }
+                    },
+                ));
+            }
+            tasks.push(mp_im::PeriodicTask::spawn(
+                "RPC limit window cleanup",
+                Duration::from_secs(60),
                 move || {
-                    let gateway = gateway.clone();
-                    async move {
-                        let registered_devices =
-                            gateway.message_server().read().await.online_device_count();
-                        tracing::debug!(
-                            target: "mp_im::gateway_telemetry",
-                            registered_devices,
-                            "IM device registry snapshot"
-                        );
-                    }
+                    let limiter = rpc_limiter.clone();
+                    async move { limiter.cleanup_expired() }
                 },
-            )
-        });
+            ));
+            Ok(tasks)
+        })
+        .await
+        .map_err(io::Error::other)?;
     let cluster = runtime.cluster().expect("standalone IM uses a cluster");
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
     let mailbox_hosts = settings
@@ -679,28 +686,26 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
     mp_im::stop(&runtime, async {
-        if let Some(device_telemetry) = device_telemetry {
-            device_telemetry.shutdown().await;
-        }
-        rate_limit_cleanup.shutdown().await;
-        drop(worker_shutdown);
-        tracing::debug!(target: "mp_im::gateway_telemetry", "IM background stop requested");
-        revocations.shutdown().await;
-        if !gateway.drain(Duration::from_secs(5)).await {
-            tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
-        }
-        let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        for (worker, mut task) in background {
-            match tokio::time::timeout_at(shutdown_deadline, &mut task).await {
-                Err(_) => {
-                    task.abort();
-                    tracing::warn!(worker, "IM worker shutdown deadline elapsed");
-                }
-                Ok(Err(error)) => tracing::warn!(worker, %error, "IM worker task failed"),
-                Ok(Ok(())) => {}
+        protocol_lifecycle.stop(|| (), async |()| {
+            drop(worker_shutdown);
+            tracing::debug!(target: "mp_im::gateway_telemetry", "IM background stop requested");
+            revocations.shutdown().await;
+            if !gateway.drain(Duration::from_secs(5)).await {
+                tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
             }
-        }
-        Ok(())
+            let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            for (worker, mut task) in background {
+                match tokio::time::timeout_at(shutdown_deadline, &mut task).await {
+                    Err(_) => {
+                        task.abort();
+                        tracing::warn!(worker, "IM worker shutdown deadline elapsed");
+                    }
+                    Ok(Err(error)) => tracing::warn!(worker, %error, "IM worker task failed"),
+                    Ok(Ok(())) => {}
+                }
+            }
+            Ok(())
+        }).await.map_err(io::Error::other)
     })
     .await?;
     drop(health);

@@ -24,7 +24,7 @@ use mp_im::routing::broadcast::{
 };
 use mp_im::routing::rpc_registry::GatewayDispatchHandler;
 use mp_im::routing::topic::ChannelTopic;
-use mp_im::{BackgroundWorkers, PeriodicTask};
+use mp_im::{BackgroundWorkers, PeriodicTask, ProtocolLifecycle};
 
 #[cfg(feature = "diesel-backend")]
 use crate::db::DbPool;
@@ -516,22 +516,15 @@ pub struct ProtocolServer {
     p2p_call_cleanup_stats: Arc<parking_lot::RwLock<P2pCallCleanupStats>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
     external_push_retry_handle: parking_lot::Mutex<Option<Arc<ExternalPushRuntimeHandle>>>,
-    /// Owned dead-letter replay task for this start cycle.
-    dead_letter_replay_task: parking_lot::Mutex<Option<Arc<PeriodicTask>>>,
-    /// Owned Updates cleanup task for this start cycle.
-    updates_cleanup_task: parking_lot::Mutex<Option<Arc<PeriodicTask>>>,
     /// 测试注入的外部 push runtime 依赖，避免服务器生命周期测试依赖真实 provider/env/SQL。
     #[cfg(test)]
     external_push_runtime_parts_for_test: Arc<parking_lot::Mutex<Option<ExternalPushRuntimeParts>>>,
 
-    /// Serializes startup and shutdown and owns this cycle's periodic workers.
-    periodic_tasks: tokio::sync::Mutex<Vec<PeriodicTask>>,
+    /// Owns the start cycle and its periodic workers in the shared IM runtime.
+    lifecycle: ProtocolLifecycle,
 
     /// Owns native dispatchers and P2P workers until they finish shutdown.
     background_workers: BackgroundWorkers,
-
-    /// Server state tracking
-    is_running: RwLock<bool>,
 
     /// Shutdown signal sender
     shutdown_tx: Option<tokio::sync::broadcast::Sender<()>>,
@@ -701,13 +694,10 @@ impl ProtocolServer {
                 P2pCallCleanupStats::default(),
             )),
             external_push_retry_handle: parking_lot::Mutex::new(None),
-            dead_letter_replay_task: parking_lot::Mutex::new(None),
-            updates_cleanup_task: parking_lot::Mutex::new(None),
             #[cfg(test)]
             external_push_runtime_parts_for_test: Arc::new(parking_lot::Mutex::new(None)),
-            periodic_tasks: tokio::sync::Mutex::new(Vec::new()),
+            lifecycle: ProtocolLifecycle::default(),
             background_workers: BackgroundWorkers::default(),
-            is_running: RwLock::new(false),
             shutdown_tx: Some(shutdown_tx),
         })
     }
@@ -1350,13 +1340,13 @@ impl ProtocolServer {
     }
 
     #[cfg(test)]
-    fn dead_letter_replay_handle_is_some_for_test(&self) -> bool {
-        self.dead_letter_replay_task.lock().is_some()
+    async fn dead_letter_replay_handle_is_some_for_test(&self) -> bool {
+        self.lifecycle.has_periodic_task("dead-letter-replay").await
     }
 
     #[cfg(test)]
-    fn updates_cleanup_handle_is_some_for_test(&self) -> bool {
-        self.updates_cleanup_task.lock().is_some()
+    async fn updates_cleanup_handle_is_some_for_test(&self) -> bool {
+        self.lifecycle.has_periodic_task("updates-cleanup").await
     }
 
     #[cfg(test)]
@@ -1546,34 +1536,25 @@ impl ProtocolServer {
     /// Integrated service owns `ProtocolServer` behind `Arc`, so startup must use
     /// the server's internal locks instead of requiring `&mut self`.
     pub async fn start_shared(&self) -> ProtocolResult<()> {
-        let mut periodic_tasks = self.periodic_tasks.lock().await;
         info!(
             "Starting ProtocolServer on {}:{}",
             self.config.bind_address, self.config.port
         );
 
-        if *self.is_running.read().await {
-            return Err(ProtocolError::InternalError(
-                "Server is already running".to_string(),
-            ));
-        }
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        let activity = match self.device_profile_pool.clone() {
-            Some(pool) => Some((
-                pool,
-                self.message_server.read().await.online_registry().clone(),
-            )),
-            None => None,
-        };
-        let mut running = self.is_running.write().await;
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        if let Some((pool, registry)) = activity {
-            periodic_tasks.push(mp_im::envelope::activity::spawn_online_envelope_activity(
-                pool, registry,
-            ));
-        }
-        self.start_background_tasks(&mut periodic_tasks);
-        *running = true;
+        self.lifecycle
+            .start(async || {
+                let mut periodic_tasks = Vec::new();
+                #[cfg(all(feature = "im", feature = "diesel-backend"))]
+                if let Some(pool) = self.device_profile_pool.clone() {
+                    let registry = self.message_server.read().await.online_registry().clone();
+                    periodic_tasks.push(mp_im::envelope::activity::spawn_online_envelope_activity(
+                        pool, registry,
+                    ));
+                }
+                self.start_background_tasks(&mut periodic_tasks);
+                Ok(periodic_tasks)
+            })
+            .await?;
 
         info!("ProtocolServer started successfully");
         Ok(())
@@ -1666,8 +1647,8 @@ impl ProtocolServer {
         }
 
         self.start_external_push_retry_worker(external_push_runtime_parts, bridge);
-        self.start_dead_letter_replay_worker();
-        self.start_updates_cleanup_coordinator();
+        periodic_tasks.extend(self.start_dead_letter_replay_worker());
+        periodic_tasks.extend(self.start_updates_cleanup_coordinator());
         self.start_dispatcher_workers();
         #[cfg(feature = "im")]
         self.start_p2p_workers();
@@ -1804,26 +1785,22 @@ impl ProtocolServer {
         }
     }
 
-    fn start_dead_letter_replay_worker(&self) {
-        if self.dead_letter_replay_task.lock().is_some() {
-            warn!("dead letter replay worker already started; skipping duplicate start");
-            return;
-        }
-
+    /// Adds a replay worker to the current cycle when its dependencies are available.
+    fn start_dead_letter_replay_worker(&self) -> Option<PeriodicTask> {
         let runtime_config = DeadLetterReplayRuntimeConfig::from_env();
         let worker_config = DeadLetterReplayWorkerConfig::from_env();
         if !runtime_config.enabled {
             info!("dead letter replay worker not started: reason=disabled");
-            return;
+            return None;
         }
 
         let Some(backend) = self.updates_manager.trait_bundle() else {
             info!("dead letter replay worker not started: reason=missing_trait_bundle");
-            return;
+            return None;
         };
         let Some(event_producer) = self.updates_manager.event_bus_producer() else {
             info!("dead letter replay worker not started: reason=missing_event_producer");
-            return;
+            return None;
         };
 
         let worker = DeadLetterReplayWorker::new_with_runtime_parts(
@@ -1837,21 +1814,19 @@ impl ProtocolServer {
         let worker =
             worker.with_postgres_device_seq(self.updates_manager.native_postgres_updates());
         let task = Arc::new(worker).spawn_managed(runtime_config.interval);
-        *self.dead_letter_replay_task.lock() = Some(Arc::new(task));
         info!("dead letter replay worker started");
+        Some(task)
     }
 
-    fn start_updates_cleanup_coordinator(&self) {
-        if self.updates_cleanup_task.lock().is_some() {
-            warn!("updates cleanup coordinator already started; skipping duplicate start");
-            return;
-        }
+    /// Adds retention cleanup to the shared periodic workers for this cycle.
+    fn start_updates_cleanup_coordinator(&self) -> Option<PeriodicTask> {
         let Some(coordinator) = self.updates_manager.build_cleanup_coordinator() else {
             info!("updates cleanup coordinator not started: reason=disabled_or_missing_backend");
-            return;
+            return None;
         };
-        *self.updates_cleanup_task.lock() = Some(Arc::new(coordinator.spawn_managed()));
+        let task = coordinator.spawn_managed();
         info!("updates cleanup coordinator started");
+        Some(task)
     }
 
     /// Stops the protocol server gracefully
@@ -1871,51 +1846,35 @@ impl ProtocolServer {
 
     /// 通过共享引用请求关闭（适用于 Arc<ProtocolServer> 场景）。
     ///
-    /// 发送关闭信号、标记 is_running=false 并清理安全内存。
+    /// 发送关闭信号并完成资源清理后释放本次运行周期。
     pub async fn request_shutdown(&self) -> ProtocolResult<()> {
-        let mut periodic_tasks = self.periodic_tasks.lock().await;
         info!("Stopping ProtocolServer gracefully");
+        self.lifecycle
+            .stop(
+                || {
+                    if let Some(tx) = &self.shutdown_tx {
+                        let _ = tx.send(());
+                    }
+                    let retry_worker = self.external_push_retry_handle.lock().clone();
+                    if let Some(handle) = &retry_worker {
+                        handle.shutdown();
+                    }
+                    retry_worker
+                },
+                async |retry_worker| self.finish_shutdown(retry_worker).await,
+            )
+            .await
+    }
 
-        // Check if running
-        {
-            let running = self.is_running.read().await;
-            if !*running {
-                warn!("Server is not running");
-                return Ok(());
-            }
-        }
-
-        // Send shutdown signal
-        if let Some(ref tx) = self.shutdown_tx {
-            let _ = tx.send(());
-        }
-        for task in &*periodic_tasks {
-            task.request_stop();
-        }
-        let retry_worker = self.external_push_retry_handle.lock().clone();
-        if let Some(handle) = &retry_worker {
-            handle.shutdown();
-        }
-        let maintenance_slots = [&self.dead_letter_replay_task, &self.updates_cleanup_task];
-        let maintenance = maintenance_slots.map(|slot| slot.lock().clone());
-        for task in maintenance.iter().flatten() {
-            task.request_stop();
-        }
-        // Finish the batch while its push bridge and connection registry are still active.
-        for task in &*periodic_tasks {
-            task.shutdown().await;
-        }
-        periodic_tasks.clear();
+    /// Drains host-owned workers and releases resources after the shared workers settle.
+    async fn finish_shutdown(
+        &self,
+        retry_worker: Option<Arc<ExternalPushRuntimeHandle>>,
+    ) -> ProtocolResult<()> {
         if let Some(handle) = retry_worker {
             // Keep the same worker available if the shutdown waiter is cancelled.
             handle.drain().await;
             self.external_push_retry_handle.lock().take();
-        }
-        for (slot, task) in maintenance_slots.into_iter().zip(maintenance) {
-            if let Some(task) = task {
-                task.shutdown().await;
-                slot.lock().take();
-            }
         }
         self.background_workers.drain().await;
         #[cfg(feature = "diesel-backend")]
@@ -1935,13 +1894,6 @@ impl ProtocolServer {
                 }
             }
         }
-        // Mark as stopped
-        {
-            let mut running = self.is_running.write().await;
-            *running = false;
-        }
-
-        // Perform cleanup
         self.cleanup().await?;
 
         info!("ProtocolServer stopped successfully");
@@ -2271,8 +2223,7 @@ impl ProtocolServer {
 
     /// Checks if the server is currently running
     pub async fn is_running(&self) -> bool {
-        let running = self.is_running.read().await;
-        *running
+        self.lifecycle.is_running()
     }
 
     /// Gets the server configuration
@@ -3023,6 +2974,44 @@ mod tests {
         assert!(!server.is_running().await);
     }
 
+    /// A stop retry must still clean up secure memory when the first waiter was cancelled.
+    #[tokio::test(start_paused = true)]
+    async fn should_resume_final_cleanup_on_protocol_shutdown_retry() {
+        let _guard = protocol_server_test_lock();
+        let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
+        let server = ProtocolServer::new(ProtocolServerConfig::default())
+            .await
+            .unwrap();
+        server.start_shared().await.unwrap();
+        let id = server
+            .store_secure_content(vec![1, 2, 3], None, None)
+            .await
+            .unwrap();
+        server.cleanup_secure_content(id, None, None).await.unwrap();
+        let reader = server
+            .security_isolation
+            .hold_memory_reader_for_test()
+            .await;
+
+        assert!(
+            timeout(Duration::from_millis(50), server.request_shutdown())
+                .await
+                .is_err()
+        );
+        assert!(
+            server.is_running().await,
+            "final cleanup is still waiting on the active reader"
+        );
+        assert!(server.start_shared().await.is_err());
+
+        drop(reader);
+        server.request_shutdown().await.unwrap();
+        assert_eq!(server.get_security_stats().await.total_containers, 0);
+        assert!(!server.is_running().await);
+        server.start_shared().await.unwrap();
+        server.request_shutdown().await.unwrap();
+    }
+
     #[cfg(feature = "im")]
     #[tokio::test(start_paused = true)]
     async fn test_p2p_call_cleanup_shutdown_drains_runtime_tasks() {
@@ -3284,11 +3273,11 @@ mod tests {
             .unwrap();
         server.start_shared().await.unwrap();
 
-        assert!(server.dead_letter_replay_handle_is_some_for_test());
+        assert!(server.dead_letter_replay_handle_is_some_for_test().await);
 
         server.request_shutdown().await.unwrap();
 
-        assert!(!server.dead_letter_replay_handle_is_some_for_test());
+        assert!(!server.dead_letter_replay_handle_is_some_for_test().await);
     }
 
     #[tokio::test]
@@ -3303,7 +3292,7 @@ mod tests {
             .unwrap();
         server.start_shared().await.unwrap();
 
-        assert!(!server.dead_letter_replay_handle_is_some_for_test());
+        assert!(!server.dead_letter_replay_handle_is_some_for_test().await);
 
         server.request_shutdown().await.unwrap();
     }
@@ -3321,11 +3310,11 @@ mod tests {
             .unwrap();
         server.start_shared().await.unwrap();
 
-        assert!(server.updates_cleanup_handle_is_some_for_test());
+        assert!(server.updates_cleanup_handle_is_some_for_test().await);
 
         server.request_shutdown().await.unwrap();
 
-        assert!(!server.updates_cleanup_handle_is_some_for_test());
+        assert!(!server.updates_cleanup_handle_is_some_for_test().await);
     }
 
     #[tokio::test]
