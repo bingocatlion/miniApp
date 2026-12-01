@@ -800,30 +800,69 @@ impl DieselUpdatesBackend {
         })
     }
 
+    /// Advances a counter outside an existing transaction using the common SQL primitive.
     fn advance_counter_to(
         &self,
         table: &str,
         key: UpdatePartitionKey,
         target_value: i64,
     ) -> Result<(), UpdatesStorageError> {
-        let pk = key.to_db_key();
-        let now = unix_ts();
-
-        let sql = format!(
-            "INSERT INTO {table} (partition_key, shard_id, counter_value, last_update_time) \
-             VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (partition_key) DO UPDATE \
-             SET counter_value = GREATEST({table}.counter_value, $3), last_update_time = $4"
-        );
-
         self.with_conn(&format!("advance_counter_to({table})"), |conn| {
-            sql_query(&sql)
-                .bind::<Text, _>(&pk)
-                .bind::<diesel::sql_types::Int4, _>(0i32)
-                .bind::<BigInt, _>(target_value)
-                .bind::<BigInt, _>(now)
-                .execute(conn)?;
-            Ok(())
+            advance_counter_to_on(conn, table, key, target_value)
+        })
+    }
+
+    /// Commits a fixed-position journal event with its watermark and dedup ID.
+    pub(crate) fn apply_fixed_update(
+        &self,
+        key: UpdatePartitionKey,
+        message: &UpdateMessage,
+        expires_at: i64,
+    ) -> Result<bool, UpdatesStorageError> {
+        #[derive(QueryableByName)]
+        struct JournalScope {
+            #[diesel(sql_type = Bool)]
+            migrated: bool,
+        }
+
+        self.with_conn("apply fixed Updates journal event", |conn| {
+            let scope: JournalScope = sql_query(
+                "SELECT COALESCE(to_regclass('event_dedup')
+                     = to_regclass('ab_im.event_dedup'), false) AS migrated",
+            )
+            .get_result(conn)?;
+            let apply = |conn: &mut DbConnection| -> Result<bool, diesel::result::Error> {
+                if let Some(event_id) = message.event_id.as_deref() {
+                    if !claim_event_on(conn, event_id, expires_at)? {
+                        return Ok(false);
+                    }
+                }
+                match key {
+                    UpdatePartitionKey::User { .. } => {
+                        advance_counter_to_on(conn, PTS_COUNTERS_TABLE, key, message.pts)?;
+                        append_pts_message_on(conn, key, message)?;
+                    }
+                    UpdatePartitionKey::Device { .. } => {
+                        advance_counter_to_on(conn, "qts_counters", key, message.qts)?;
+                        append_qts_message_on(conn, key, message)?;
+                    }
+                    UpdatePartitionKey::Channel { .. } | UpdatePartitionKey::Supergroup { .. } => {
+                        advance_counter_to_on(conn, PTS_COUNTERS_TABLE, key, message.pts)?;
+                        append_channel_message_on(conn, key, message)?;
+                    }
+                }
+                Ok(true)
+            };
+            if scope.migrated {
+                tenancy::run_for_app(
+                    conn,
+                    key.app_id(),
+                    |_| diesel::result::Error::NotFound,
+                    |conn, _| apply(conn),
+                )
+            } else {
+                conn.transaction(apply)
+            }
         })
     }
 
@@ -865,41 +904,8 @@ impl DieselUpdatesBackend {
         key: UpdatePartitionKey,
         msg: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
-        let pk = key.to_db_key();
-        let payload = encode_uk_update(&msg.update);
-        let now = unix_ts();
-
-        let sql = "INSERT INTO qts_messages \
-            (partition_key, qts, app_id, user_id, channel_id, device_id, seq, message_data, \
-             pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id, created_at) \
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
-            ON CONFLICT (partition_key, qts) DO UPDATE SET \
-            app_id = excluded.app_id, user_id = excluded.user_id, \
-            channel_id = excluded.channel_id, device_id = excluded.device_id, \
-            seq = excluded.seq, message_data = excluded.message_data, \
-            pts_count = excluded.pts_count, qts_count = excluded.qts_count, \
-            target_device_id = excluded.target_device_id, account_seq = excluded.account_seq, \
-            delivery_seq = excluded.delivery_seq, event_id = excluded.event_id";
-
         self.with_conn("append_qts_message", |conn| {
-            sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(msg.qts)
-                .bind::<BigInt, _>(msg.app_id)
-                .bind::<BigInt, _>(msg.user_id)
-                .bind::<BigInt, _>(msg.channel_id.unwrap_or(0))
-                .bind::<BigInt, _>(msg.device_id)
-                .bind::<BigInt, _>(msg.seq)
-                .bind::<PayloadSqlType, _>(&payload)
-                .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-                .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-                .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-                .bind::<Nullable<BigInt>, _>(msg.account_seq)
-                .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-                .bind::<Nullable<Text>, _>(msg.event_id.as_deref())
-                .bind::<BigInt, _>(now)
-                .execute(conn)?;
-            Ok(())
+            append_qts_message_on(conn, key, &msg)
         })
     }
 
@@ -2148,18 +2154,8 @@ impl DeliveryMsgIdMapStore for DieselUpdatesBackend {
 
 impl EventDedupStore for DieselUpdatesBackend {
     fn claim_event(&self, event_id: &str, expires_at: i64) -> Result<bool, UpdatesStorageError> {
-        let now = unix_ts();
-        let sql = "INSERT INTO event_dedup (event_id, expires_at, created_at) \
-            VALUES ($1, $2, $3) \
-            ON CONFLICT (event_id) DO NOTHING";
-
         self.with_conn("claim_event_dedup", |conn| {
-            let affected = sql_query(sql)
-                .bind::<Text, _>(event_id)
-                .bind::<BigInt, _>(expires_at)
-                .bind::<BigInt, _>(now)
-                .execute(conn)?;
-            Ok(affected > 0)
+            claim_event_on(conn, event_id, expires_at)
         })
     }
 
@@ -2671,6 +2667,87 @@ fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsg
             expires_at: row.expires_at,
         },
     }
+}
+
+/// Moves a watermark monotonically on the caller's connection.
+fn advance_counter_to_on(
+    conn: &mut DbConnection,
+    table: &str,
+    key: UpdatePartitionKey,
+    target_value: i64,
+) -> Result<(), diesel::result::Error> {
+    let sql = format!(
+        "INSERT INTO {table} (partition_key, shard_id, counter_value, last_update_time) \
+         VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (partition_key) DO UPDATE \
+         SET counter_value = GREATEST({table}.counter_value, $3), last_update_time = $4"
+    );
+    sql_query(&sql)
+        .bind::<Text, _>(key.to_db_key())
+        .bind::<Int4, _>(0i32)
+        .bind::<BigInt, _>(target_value)
+        .bind::<BigInt, _>(unix_ts())
+        .execute(conn)?;
+    Ok(())
+}
+
+/// Claims the event ID on the same connection as its caller's transaction.
+fn claim_event_on(
+    conn: &mut DbConnection,
+    event_id: &str,
+    expires_at: i64,
+) -> Result<bool, diesel::result::Error> {
+    let affected = sql_query(
+        "INSERT INTO event_dedup (event_id, expires_at, created_at) \
+         VALUES ($1, $2, $3) ON CONFLICT (event_id) DO NOTHING",
+    )
+    .bind::<Text, _>(event_id)
+    .bind::<BigInt, _>(expires_at)
+    .bind::<BigInt, _>(unix_ts())
+    .execute(conn)?;
+    Ok(affected > 0)
+}
+
+/// Upserts a device QTS row on the caller's connection.
+fn append_qts_message_on(
+    conn: &mut DbConnection,
+    key: UpdatePartitionKey,
+    msg: &UpdateMessage,
+) -> Result<(), diesel::result::Error> {
+    let pk = key.to_db_key();
+    let payload = encode_uk_update(&msg.update);
+    let now = unix_ts();
+
+    let sql = "INSERT INTO qts_messages \
+        (partition_key, qts, app_id, user_id, channel_id, device_id, seq, message_data, \
+         pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id, created_at) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+        ON CONFLICT (partition_key, qts) DO UPDATE SET \
+        app_id = excluded.app_id, user_id = excluded.user_id, \
+        channel_id = excluded.channel_id, device_id = excluded.device_id, \
+        seq = excluded.seq, message_data = excluded.message_data, \
+        pts_count = excluded.pts_count, qts_count = excluded.qts_count, \
+        target_device_id = excluded.target_device_id, account_seq = excluded.account_seq, \
+        delivery_seq = excluded.delivery_seq, event_id = excluded.event_id";
+
+    sql_query(sql)
+        .bind::<Text, _>(&pk)
+        .bind::<BigInt, _>(msg.qts)
+        .bind::<BigInt, _>(msg.app_id)
+        .bind::<BigInt, _>(msg.user_id)
+        .bind::<BigInt, _>(msg.channel_id.unwrap_or(0))
+        .bind::<BigInt, _>(msg.device_id)
+        .bind::<BigInt, _>(msg.seq)
+        .bind::<PayloadSqlType, _>(&payload)
+        .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
+        .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
+        .bind::<Nullable<BigInt>, _>(msg.target_device_id)
+        .bind::<Nullable<BigInt>, _>(msg.account_seq)
+        .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
+        .bind::<Nullable<Text>, _>(msg.event_id.as_deref())
+        .bind::<BigInt, _>(now)
+        .execute(conn)?;
+    Ok(())
 }
 
 /// Increments the counter of `key` in `table` (`pts_counters`, `account_seq_counters`, …) on the caller's

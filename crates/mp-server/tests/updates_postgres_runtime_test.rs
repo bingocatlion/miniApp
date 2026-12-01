@@ -214,6 +214,173 @@ fn should_publish_pending_cleanup_count_when_postgres_enqueues_retention() {
     );
 }
 
+/// Exercises the normal host consumer against a restricted PG role and a journal failure.
+#[test]
+fn should_roll_back_and_replay_postgres_fixed_update_writes() {
+    use mp_server::updates::{
+        config::{CounterMode, UpdatesConfig, UpdatesStorageBackend},
+        manager::UpdatesManager,
+    };
+
+    const CHILD_DATABASE: &str = "MP_TEST_FIXED_UPDATE_REPLAY_DATABASE";
+    const CASE: &str = "should_roll_back_and_replay_postgres_fixed_update_writes";
+    let Ok(owner_url) = std::env::var(CHILD_DATABASE) else {
+        let owner_url = fresh_updates_postgres_url("updates_fixed_replay");
+        let app_url = format!("{owner_url}&options=-c%20role%3Dab_im_app");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE, "--nocapture"])
+            .env(CHILD_DATABASE, &owner_url)
+            .env("DATABASE_URL", app_url)
+            .status()
+            .expect("run the host with an isolated database environment");
+        assert!(
+            status.success(),
+            "PostgreSQL host consumer contract: {status}"
+        );
+        return;
+    };
+
+    // given
+    let mut setup = mp_server::db::DbConnection::establish(&owner_url).unwrap();
+    setup
+        .batch_execute(
+            "ALTER TABLE ab_im.pts_messages ADD CONSTRAINT test_fixed_pts_block CHECK (pts <> 7);
+             ALTER TABLE ab_im.qts_messages ADD CONSTRAINT test_fixed_qts_block CHECK (qts <> 4);
+             ALTER TABLE ab_im.channel_pts_messages ADD CONSTRAINT test_fixed_channel_block CHECK (pts <> 9);",
+        )
+        .unwrap();
+    let config = UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Diesel,
+        counter_mode: CounterMode::FollowStorage,
+        ..Default::default()
+    };
+    let owner_backend = Arc::new(open_postgres_backend(&owner_url));
+    let counters = DieselCountersFacade::new(owner_backend.clone());
+    let app_id = TEST_APPS[0];
+    let (user_id, device_id, channel_id) = (42, 49, 51);
+    let user = UpdatePartitionKey::User { app_id, user_id };
+    let device = UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    };
+    let channel = UpdatePartitionKey::Channel { app_id, channel_id };
+    let mut pts = UpdateMessage::with_legacy_defaults(
+        app_id,
+        None,
+        user_id,
+        device_id,
+        7,
+        0,
+        1,
+        UkUpdate::default(),
+    );
+    pts.event_id = Some("fixed-replay-pts".into());
+    let mut qts = pts.clone();
+    qts.pts = 0;
+    qts.qts = 4;
+    qts.event_id = Some("fixed-replay-qts".into());
+    let mut channel_pts = pts.clone();
+    channel_pts.channel_id = Some(channel_id);
+    channel_pts.pts = 9;
+    channel_pts.event_id = Some("fixed-replay-channel".into());
+    let events = [
+        UpdatesEvent::WritePts(pts),
+        UpdatesEvent::WriteQts(qts),
+        UpdatesEvent::WriteChannel(channel_pts),
+    ];
+
+    // when
+    let first = UpdatesManager::from_config(config.clone());
+    let consumer = first.build_event_consumer().expect("host event consumer");
+    assert!(
+        first.trait_bundle().is_some(),
+        "native PostgreSQL storage must initialize"
+    );
+    for event in &events {
+        first
+            .event_bus_producer()
+            .unwrap()
+            .publish(event.clone())
+            .unwrap();
+    }
+    assert_eq!(consumer.consume_once(3), 3);
+
+    // then
+    assert_eq!(
+        (
+            counters.current_pts(user).unwrap(),
+            counters.current_qts(device).unwrap(),
+            counters.current_pts(channel).unwrap(),
+        ),
+        (0, 0, 0),
+        "a failed PostgreSQL journal write must roll back the associated watermark",
+    );
+    assert!(owner_backend.get_pts_range(user, 7, 7).unwrap().is_empty());
+    assert!(owner_backend
+        .get_qts_range(device, 4, 4)
+        .unwrap()
+        .is_empty());
+    assert!(owner_backend
+        .get_channel_range(channel, 9, 9)
+        .unwrap()
+        .is_empty());
+
+    // Restarting the consumer and redelivering the same event ids must leave one journal row.
+    setup
+        .batch_execute(
+            "ALTER TABLE ab_im.pts_messages DROP CONSTRAINT test_fixed_pts_block;
+             ALTER TABLE ab_im.qts_messages DROP CONSTRAINT test_fixed_qts_block;
+             ALTER TABLE ab_im.channel_pts_messages DROP CONSTRAINT test_fixed_channel_block;",
+        )
+        .unwrap();
+    drop(consumer);
+    drop(first);
+    let restarted = UpdatesManager::from_config(config);
+    let producer = restarted.event_bus_producer().unwrap();
+    for event in events.iter().chain(&events) {
+        producer.publish(event.clone()).unwrap();
+    }
+    for event in &events {
+        let mut duplicate = event.clone();
+        match &mut duplicate {
+            UpdatesEvent::WritePts(message) | UpdatesEvent::WriteChannel(message) => {
+                message.pts += 1;
+            }
+            UpdatesEvent::WriteQts(message) => message.qts += 1,
+            _ => unreachable!("fixed journal fixture"),
+        }
+        producer.publish(duplicate).unwrap();
+    }
+    assert_eq!(restarted.build_event_consumer().unwrap().consume_once(9), 9);
+    assert_eq!(counters.current_pts(user).unwrap(), 7);
+    assert_eq!(counters.current_qts(device).unwrap(), 4);
+    assert_eq!(counters.current_pts(channel).unwrap(), 9);
+    let account_updates = owner_backend.get_pts_range(user, 7, 7).unwrap();
+    let device_updates = owner_backend.get_qts_range(device, 4, 4).unwrap();
+    let channel_updates = owner_backend.get_channel_range(channel, 9, 9).unwrap();
+    assert_eq!(
+        (
+            account_updates.len(),
+            device_updates.len(),
+            channel_updates.len()
+        ),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        account_updates[0].event_id.as_deref(),
+        Some("fixed-replay-pts")
+    );
+    assert_eq!(
+        device_updates[0].event_id.as_deref(),
+        Some("fixed-replay-qts")
+    );
+    assert_eq!(
+        channel_updates[0].event_id.as_deref(),
+        Some("fixed-replay-channel")
+    );
+}
+
 fn unique_suffix(test_name: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

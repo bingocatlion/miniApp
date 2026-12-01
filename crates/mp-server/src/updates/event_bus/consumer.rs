@@ -10,6 +10,8 @@ use crate::monitoring::SystemMetrics;
 #[cfg(feature = "otel")]
 use crate::observability::tracing::remote_parent_context;
 use crate::observability::tracing::{normalize_im_status, normalize_push_type, PUSH_ENQUEUE_SPAN};
+#[cfg(feature = "diesel")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 #[cfg(test)]
 use crate::updates::backends::memory::MemoryDeliveryMsgIdMapStore;
 use crate::updates::backends::UpdatesTraitBundle;
@@ -61,6 +63,8 @@ pub struct WriteEventConsumer<EC> {
     legacy_state: Arc<UpdateStateManager>,
     /// 新后端 trait 对象组，存在时写入路径走 trait 对象而非 legacy_state。
     new_backend: Option<UpdatesTraitBundle>,
+    #[cfg(feature = "diesel")]
+    postgres_fixed_writes: Option<Arc<DieselUpdatesBackend>>,
     qts_counter: Arc<dyn QtsCounter>,
     cleanup_task_store: Arc<dyn CleanupTaskStore>,
     /// 推送投递桥接（None = PushNotification 事件被跳过）。
@@ -101,6 +105,8 @@ where
             event_consumer,
             legacy_state,
             new_backend: None,
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             qts_counter,
             cleanup_task_store,
             push_delivery: None,
@@ -131,6 +137,8 @@ where
             event_consumer,
             legacy_state,
             new_backend: Some(backend),
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             qts_counter,
             cleanup_task_store,
             push_delivery: None,
@@ -147,6 +155,16 @@ where
             authorization_policy_versions: AuthorizationPolicyVersions::default(),
             authorization_policy_cache_invalidator: None,
         }
+    }
+
+    /// Wires the transactional PostgreSQL journal selected by the storage factory.
+    #[cfg(feature = "diesel")]
+    pub(crate) fn with_postgres_fixed_writes(
+        mut self,
+        backend: Option<Arc<DieselUpdatesBackend>>,
+    ) -> Self {
+        self.postgres_fixed_writes = backend;
+        self
     }
 
     /// 注入死信存储（链式 builder）。
@@ -303,6 +321,8 @@ where
         };
         let observe_claim = |outcome| self.observe_write_claim(outcome);
         let writes = WriteEventApplier::new(storage, self.event_producer.as_ref(), &observe_claim);
+        #[cfg(feature = "diesel")]
+        let writes = writes.with_postgres_fixed_writes(self.postgres_fixed_writes.as_deref());
         let lifecycle = DeviceLifecycle::new(
             self.new_backend.as_ref(),
             self.cleanup_task_store.as_ref(),

@@ -156,6 +156,18 @@ impl UpdatesStorage {
         )
     }
 
+    /// Exposes a co-located PostgreSQL journal only for counters that follow native storage.
+    #[cfg(feature = "postgres")]
+    pub fn postgres_fixed_writes(&self) -> Option<Arc<DieselUpdatesBackend>> {
+        match (&self.storage_instance, self.selection.counter_runtime) {
+            (
+                Some(UpdatesStorageInstance::Diesel(backend)),
+                UpdatesCounterRuntime::FollowStorage,
+            ) => Some(Arc::clone(backend)),
+            _ => None,
+        }
+    }
+
     // ── trait 对象提取方法 (Phase 3.0 Step 3.1) ──────────────────────
 
     /// 提取 PtsCounter trait 对象。

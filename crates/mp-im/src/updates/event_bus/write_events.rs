@@ -6,6 +6,8 @@ use im_protocol::protocol::UkUpdate;
 
 use super::dead_letter_store::now_unix_ts;
 use crate::routing::update_state::UpdateStateManager;
+#[cfg(feature = "postgres")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey};
@@ -22,6 +24,8 @@ pub enum WriteEventStorage<'a> {
 pub struct WriteEventApplier<'a> {
     storage: WriteEventStorage<'a>,
     producer: Option<&'a Arc<dyn UpdatesEventProducer>>,
+    #[cfg(feature = "postgres")]
+    postgres_fixed_writes: Option<&'a DieselUpdatesBackend>,
     observe_claim: &'a dyn Fn(Result<bool, ()>),
 }
 
@@ -54,8 +58,34 @@ impl<'a> WriteEventApplier<'a> {
         Self {
             storage,
             producer,
+            #[cfg(feature = "postgres")]
+            postgres_fixed_writes: None,
             observe_claim,
         }
+    }
+
+    /// Uses the co-located PostgreSQL counter, journal and dedup stores for fixed positions.
+    ///
+    /// The host selects this only when the repository bundle follows the same native storage.
+    #[cfg(feature = "postgres")]
+    pub fn with_postgres_fixed_writes(mut self, backend: Option<&'a DieselUpdatesBackend>) -> Self {
+        self.postgres_fixed_writes = backend;
+        self
+    }
+
+    /// Observes the transaction result for an event ID only after commit or rollback.
+    #[cfg(feature = "postgres")]
+    fn apply_postgres_fixed(
+        &self,
+        key: UpdatePartitionKey,
+        message: &UpdateMessage,
+    ) -> Option<Result<(), String>> {
+        let backend = self.postgres_fixed_writes?;
+        let result = backend.apply_fixed_update(key, message, event_dedup_expiry());
+        if message.event_id.is_some() {
+            (self.observe_claim)(result.as_ref().copied().map_err(|_| ()));
+        }
+        Some(result.map(|_| ()).map_err(|error| error.to_string()))
     }
 
     /// Advances the account PTS and records its associated update.
@@ -80,16 +110,20 @@ impl<'a> WriteEventApplier<'a> {
                 Ok(())
             }
             WriteEventStorage::Repository(backend) => {
+                let key = UpdatePartitionKey::User {
+                    app_id: message.app_id,
+                    user_id: message.user_id,
+                };
+                #[cfg(feature = "postgres")]
+                if let Some(result) = self.apply_postgres_fixed(key, message) {
+                    return result;
+                }
                 let claim = self
                     .claim(backend, message.event_id.as_deref())
                     .map_err(|reason| format_pts_claim_failure(message, reason))?;
                 if claim == EventClaimStatus::Duplicate {
                     return Ok(());
                 }
-                let key = UpdatePartitionKey::User {
-                    app_id: message.app_id,
-                    user_id: message.user_id,
-                };
                 backend
                     .pts_counter
                     .advance_pts_to(key, message.pts)
@@ -119,17 +153,21 @@ impl<'a> WriteEventApplier<'a> {
                 Ok(())
             }
             WriteEventStorage::Repository(backend) => {
+                let key = UpdatePartitionKey::Device {
+                    app_id: message.app_id,
+                    user_id: message.user_id,
+                    device_id: message.device_id,
+                };
+                #[cfg(feature = "postgres")]
+                if let Some(result) = self.apply_postgres_fixed(key, message) {
+                    return result;
+                }
                 let claim = self
                     .claim(backend, message.event_id.as_deref())
                     .map_err(|reason| format_qts_claim_failure(message, reason))?;
                 if claim == EventClaimStatus::Duplicate {
                     return Ok(());
                 }
-                let key = UpdatePartitionKey::Device {
-                    app_id: message.app_id,
-                    user_id: message.user_id,
-                    device_id: message.device_id,
-                };
                 backend
                     .qts_counter
                     .advance_qts_to(key, message.qts)
@@ -161,16 +199,20 @@ impl<'a> WriteEventApplier<'a> {
                 Ok(())
             }
             WriteEventStorage::Repository(backend) => {
+                let key = UpdatePartitionKey::Channel {
+                    app_id: message.app_id,
+                    channel_id,
+                };
+                #[cfg(feature = "postgres")]
+                if let Some(result) = self.apply_postgres_fixed(key, message) {
+                    return result;
+                }
                 let claim = self
                     .claim(backend, message.event_id.as_deref())
                     .map_err(|reason| format_channel_claim_failure(message, reason))?;
                 if claim == EventClaimStatus::Duplicate {
                     return Ok(());
                 }
-                let key = UpdatePartitionKey::Channel {
-                    app_id: message.app_id,
-                    channel_id,
-                };
                 backend
                     .pts_counter
                     .advance_pts_to(key, message.pts)
@@ -237,7 +279,7 @@ impl<'a> WriteEventApplier<'a> {
         let Some(event_id) = event_id else {
             return Ok(EventClaimStatus::NoEventId);
         };
-        let expires_at = now_unix_ts() + 7 * 24 * 60 * 60;
+        let expires_at = event_dedup_expiry();
         let result = backend.event_dedup_store.claim_event(event_id, expires_at);
         (self.observe_claim)(result.as_ref().copied().map_err(|_| ()));
         match result {
@@ -246,6 +288,11 @@ impl<'a> WriteEventApplier<'a> {
             Err(error) => Err(error.to_string()),
         }
     }
+}
+
+/// Uses the same retention window for committed event IDs on each storage path.
+fn event_dedup_expiry() -> i64 {
+    now_unix_ts() + 7 * 24 * 60 * 60
 }
 
 /// Records a account PTS claim failure before advancing storage.

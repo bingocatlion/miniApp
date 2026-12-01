@@ -510,3 +510,4 @@
 | 2026-12-01 | BF-20261201-55 | 兼容权限的资源和动作可能被匹配为同一策略 | IM 兼容权限 | 字符串策略键用冒号连接各字段 | 共享集成器按账号、资源和动作比较，诊断沿用原字符串格式 | [详情](docs/bugfix/BugFix-20261201-im-compatibility-policy-key.md) |
 | 2026-12-01 | BF-20261201-56 | PostgreSQL 待处理清理队列指标一直为零 | IM Updates 保留清理 | 无上限读取把 `usize::MAX` 转成负的 SQL LIMIT | 指标通过仓储计数，实时调度按任务 ID 幂等提交 | [详情](docs/bugfix/BugFix-20261201-im-cleanup-queue-count.md) |
 | 2026-12-01 | BF-20261201-57 | Updates 写入前已经确认 broker 消息 | IM Updates / JetStream | 解码器确认有效帧时业务处理尚未开始 | 有效帧按实际处理结果确认，批内保留原回执对应关系 | [详情](docs/bugfix/BugFix-20261201-im-mq-settlement.md) |
+| 2026-12-01 | BF-20261201-58 | PostgreSQL 固定 Updates 日志失败仍占用水位和事件 ID | IM Updates / PostgreSQL | 去重领取、水位与日志分别提交 | 原生 PostgreSQL 将三项写入合并到同一适用范围的事务，失败后重投原 ID | [详情](docs/bugfix/BugFix-20261201-im-postgres-fixed-update-replay.md) |

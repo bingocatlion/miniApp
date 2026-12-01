@@ -20,6 +20,8 @@ use crate::observability::tracing::{
     UPDATES_WRITE_SPAN,
 };
 use crate::services::authorization_policy_cache::AuthorizationPolicyCache;
+#[cfg(feature = "diesel")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::{
     create_updates_backend_runtime, UpdatesBackendRuntime, UpdatesBackendSelection,
     UpdatesTraitBundle,
@@ -105,6 +107,8 @@ pub struct UpdatesManager {
 
     // 新后端 trait 对象集合（Some = 使用新路径）
     new_backend: Option<UpdatesTraitBundle>,
+    #[cfg(feature = "diesel")]
+    postgres_fixed_writes: Option<Arc<DieselUpdatesBackend>>,
     // 清理任务存储（trait 对象 → 从 runtime 提取或回退到 Memory）
     cleanup_task_store: Arc<dyn CleanupTaskStore>,
     // QTS 确认状态跟踪（confirmed_qts/deleted_qts，从 trait bundle 提取）
@@ -146,6 +150,8 @@ impl UpdatesManager {
             runtime,
             external_push_failure_store_override: Arc::new(parking_lot::RwLock::new(None)),
             new_backend: None,
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             cleanup_task_store: Arc::new(
                 crate::updates::backends::memory::MemoryCleanupTaskStore::default(),
             ),
@@ -195,12 +201,17 @@ impl UpdatesManager {
                 Arc::new(crate::updates::backends::memory::MemoryQtsCounter::default())
             });
 
+        #[cfg(feature = "diesel")]
+        let postgres_fixed_writes = runtime.postgres_fixed_writes();
+
         Self {
             legacy_state,
             config,
             runtime,
             external_push_failure_store_override: Arc::new(parking_lot::RwLock::new(None)),
             new_backend,
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes,
             cleanup_task_store,
             qts_confirmed_tracker,
             delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
@@ -233,6 +244,8 @@ impl UpdatesManager {
             runtime,
             external_push_failure_store_override: Arc::new(parking_lot::RwLock::new(None)),
             new_backend: Some(backend),
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             cleanup_task_store,
             qts_confirmed_tracker,
             delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
@@ -281,6 +294,8 @@ impl UpdatesManager {
             runtime,
             external_push_failure_store_override: Arc::new(parking_lot::RwLock::new(None)),
             new_backend: Some(bundle),
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             cleanup_task_store,
             qts_confirmed_tracker,
             delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
@@ -304,6 +319,8 @@ impl UpdatesManager {
             runtime,
             external_push_failure_store_override: Arc::new(parking_lot::RwLock::new(None)),
             new_backend: None,
+            #[cfg(feature = "diesel")]
+            postgres_fixed_writes: None,
             cleanup_task_store: Arc::new(
                 crate::updates::backends::memory::MemoryCleanupTaskStore::default(),
             ),
@@ -1961,16 +1978,17 @@ impl UpdatesManager {
         let policy_cache_invalidator: Arc<dyn AuthorizationPolicyCacheInvalidator> =
             self.authorization_policy_cache.clone();
         if let Some(ref backend) = self.new_backend {
-            Some(
-                crate::updates::event_bus::consumer::WriteEventConsumer::with_backend(
-                    bus,
-                    Arc::clone(&self.legacy_state),
-                    backend.clone(),
-                    Arc::clone(&self.qts_confirmed_tracker),
-                )
-                .with_event_producer(self.runtime.event_bus_producer()?)
-                .with_authorization_policy_cache_invalidator(policy_cache_invalidator.clone()),
+            let consumer = crate::updates::event_bus::consumer::WriteEventConsumer::with_backend(
+                bus,
+                Arc::clone(&self.legacy_state),
+                backend.clone(),
+                Arc::clone(&self.qts_confirmed_tracker),
             )
+            .with_event_producer(self.runtime.event_bus_producer()?)
+            .with_authorization_policy_cache_invalidator(policy_cache_invalidator);
+            #[cfg(feature = "diesel")]
+            let consumer = consumer.with_postgres_fixed_writes(self.postgres_fixed_writes.clone());
+            Some(consumer)
         } else {
             Some(
                 crate::updates::event_bus::consumer::WriteEventConsumer::new(
