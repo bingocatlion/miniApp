@@ -12,7 +12,7 @@ pub trait UpdatesCallbackProvider: Send + Sync {
         0
     }
 
-    /// 获取用户的所有在线设备 ID 列表。
+    /// 获取应用内可接收实时更新的在线设备 ID 列表。
     fn user_device_ids(&self, _app_id: i64, _user_id: i64) -> Vec<i64> {
         Vec::new()
     }

@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::server::ServerStorage;
+use im_protocol::server::OnlineDeviceRegistry;
+use mp_im::push::device_presence::online_update_device_ids;
 use tracing::warn;
 
 use crate::messaging::repository_manager::RepositoryManager;
@@ -15,14 +15,23 @@ const DEFAULT_UNREAD_SCAN_LIMIT: u32 = 512;
 pub struct BackendCallbackProvider {
     repository_manager: Arc<RepositoryManager>,
     max_unread_scan_limit: u32,
+    online_registry: Option<Arc<OnlineDeviceRegistry>>,
 }
 
 impl BackendCallbackProvider {
+    /// Creates a repository-backed unread callback with no live connection directory attached.
     pub fn new(repository_manager: Arc<RepositoryManager>) -> Self {
         Self {
             repository_manager,
             max_unread_scan_limit: DEFAULT_UNREAD_SCAN_LIMIT,
+            online_registry: None,
         }
+    }
+
+    /// Uses the host's Wire2 connection directory for local realtime device targets.
+    pub fn with_online_registry(mut self, registry: Arc<OnlineDeviceRegistry>) -> Self {
+        self.online_registry = Some(registry);
+        self
     }
 
     fn clamp_i64_to_i32(value: i64) -> i32 {
@@ -76,34 +85,14 @@ impl UpdatesCallbackProvider for BackendCallbackProvider {
     }
 
     fn user_device_ids(&self, app_id: i64, user_id: i64) -> Vec<i64> {
-        let storage = Arc::clone(self.repository_manager.protocol_storage());
-        match block_on_protocol(storage.get_all_device_records()) {
-            Ok(records) => {
-                let mut device_ids: Vec<i64> = records
-                    .into_iter()
-                    .filter_map(|record| {
-                        if record.user_id == Some(user_id) {
-                            Some(record.device_id)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                device_ids.sort_unstable();
-                device_ids.dedup();
-                device_ids
-            }
-            Err(err) => {
-                warn!(
-                    target: "updates.callback_provider",
-                    app_id,
-                    user_id,
-                    error = %err,
-                    "failed to resolve user device ids, fallback to empty list"
-                );
-                Vec::new()
-            }
-        }
+        let Some(registry) = self.online_registry.as_deref() else {
+            return Vec::new();
+        };
+        let mut ids = online_update_device_ids(registry, app_id, user_id)
+            .into_iter()
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
     }
 }
 
@@ -145,36 +134,106 @@ where
     }
 }
 
-fn block_on_protocol<F, T>(future: F) -> ProtocolResult<T>
-where
-    F: Future<Output = ProtocolResult<T>> + Send,
-    T: Send,
-{
-    let run = || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| ProtocolError::InternalError(format!("runtime build failed: {}", e)))?;
-        runtime.block_on(future)
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let joined = std::thread::scope(|scope| scope.spawn(run).join());
-        match joined {
-            Ok(result) => result,
-            Err(_) => Err(ProtocolError::InternalError(
-                "protocol runtime bridge thread panicked".to_string(),
-            )),
-        }
-    } else {
-        run()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::supports_sync_unread_count;
     use crate::repository::DatabaseBackend;
+
+    /// A stored device association alone must never qualify for realtime delivery.
+    #[cfg(feature = "diesel-backend")]
+    #[tokio::test]
+    async fn stored_device_without_live_connection_is_not_online() {
+        use super::*;
+        use crate::messaging::protocol_storage::SharedServerStorage;
+        use crate::messaging::repository_manager::RepositoryManagerConfig;
+        use crate::repository::DatabaseManager;
+        use diesel::r2d2::{ConnectionManager, Pool};
+        use im_protocol::server::{
+            ConnectionRole, DeviceRecord, InMemoryServerStorage, MessageServer, ServerConfig,
+            ServerStorage,
+        };
+        use im_protocol::wire2::channel::now_us;
+        use im_protocol::wire2::control::ClientAuth;
+        use im_protocol::wire2::{
+            ClientEndpoint, ClientHandshakeConfig, SealingConnection, TransportKind,
+        };
+        use mp_im::protocol::websocket::WsOutboundConnection;
+
+        let storage = Arc::new(InMemoryServerStorage::new());
+        storage
+            .store_device_record(DeviceRecord {
+                device_id: 1337,
+                symmetric_key: vec![0; 32],
+                device_info: None,
+                user_id: Some(42),
+                created_at: chrono::Utc::now().timestamp(),
+                expires_at: i64::MAX,
+            })
+            .await
+            .expect("persisted device association");
+        let pool = Pool::builder()
+            .max_size(1)
+            .min_idle(Some(0))
+            .build_unchecked(ConnectionManager::new("postgres://127.0.0.1:1/unused"));
+        let driver = SharedServerStorage::new(storage);
+        let server = MessageServer::new(Arc::new(driver.clone()), ServerConfig::default());
+        let manager = RepositoryManager::with_protocol_storage(
+            DatabaseManager::with_diesel_pool(pool),
+            RepositoryManagerConfig::default(),
+            driver,
+        );
+        let provider = BackendCallbackProvider::new(Arc::new(manager));
+
+        assert_eq!(provider.user_device_ids(9, 42), Vec::<i64>::new());
+
+        let keys = server.key_manager();
+        let mut endpoint = keys.endpoint(TransportKind::Wss);
+        let client_config = ClientHandshakeConfig {
+            server_key: keys.pinned_key().unwrap(),
+            app_ref: "fixture-app".into(),
+            client_build: "updates-device-callback-test".into(),
+            transport: TransportKind::Wss,
+            client_static_private: [0x72; 32],
+            offer: Default::default(),
+            rekey: Default::default(),
+        };
+        let (mut client, init) =
+            ClientEndpoint::connect(client_config, ClientAuth::default()).unwrap();
+        let now = now_us();
+        let (_, response) = endpoint.on_frame(&init, now).unwrap();
+        let (_, finish) = client.on_frame(&response[0]).unwrap();
+        endpoint.on_frame(&finish[0], now).unwrap();
+        let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+        server
+            .register_device_connection(
+                27,
+                SealingConnection::new(
+                    WsOutboundConnection::new("live".into(), None, sender),
+                    endpoint.session().unwrap(),
+                ),
+            )
+            .await
+            .unwrap();
+        server
+            .bind_authenticated_connection(
+                "live",
+                27,
+                1,
+                42,
+                9,
+                "auth-session".into(),
+                "tenant".into(),
+            )
+            .unwrap();
+        let registry = server.online_registry();
+        registry
+            .mark_connection_role("live", ConnectionRole::Normal)
+            .unwrap();
+        let provider = provider.with_online_registry(Arc::clone(registry));
+
+        assert_eq!(provider.user_device_ids(9, 42), vec![27]);
+        assert!(provider.user_device_ids(10, 42).is_empty());
+    }
 
     #[test]
     fn mongodb_unread_count_is_not_bridged_through_a_sync_callback() {

@@ -177,9 +177,17 @@ impl IntegratedMessagingService {
             Arc::clone(&connection_manager),
             Arc::clone(&message_auth_service),
         );
-        protocol_server.set_updates_callback_provider(Arc::new(BackendCallbackProvider::new(
-            Arc::clone(&repository_manager),
-        )));
+        let online_registry = Arc::clone(
+            protocol_server
+                .message_server()
+                .read()
+                .await
+                .online_registry(),
+        );
+        protocol_server.set_updates_callback_provider(Arc::new(
+            BackendCallbackProvider::new(Arc::clone(&repository_manager))
+                .with_online_registry(online_registry),
+        ));
 
         // Register gateway handlers with the active database backend.
         info!(

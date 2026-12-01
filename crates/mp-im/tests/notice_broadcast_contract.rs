@@ -9,12 +9,13 @@ use im_protocol::server::{ConnectionRole, InMemoryServerStorage, MessageServer, 
 use im_protocol::transport::Connection;
 use im_protocol::wire2::{channel::SecureSink, uk};
 use im_protocol::{ProtocolError, ProtocolResult};
+use mp_im::push::device_presence::local_online_update_devices;
 use mp_im::routing::broadcast::{
     broadcast_channel_notice, broadcast_user_notices, prepare_user_notice, NoticeUpdates,
 };
 use mp_im::routing::topic::ChannelTopic;
 use mp_im::routing::update_state::{ChannelStateSnapshot, UpdateStateSnapshot};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, RwLock};
 
 const APP: i64 = 7;
 const OTHER_APP: i64 = 8;
@@ -115,21 +116,23 @@ impl Connection for Capture {
 
 impl SecureSink for Capture {}
 
-/// Registers two application links using the same protocol account and device.
+/// Registers an authenticated link with an explicit role and application scope.
 async fn bind(
     server: &MessageServer<InMemoryServerStorage>,
     id: &'static str,
     app_id: i64,
+    device_id: i64,
+    role: ConnectionRole,
 ) -> mpsc::UnboundedReceiver<Vec<u8>> {
     let (send, receive) = mpsc::unbounded_channel();
     server
-        .register_device_connection(DEVICE, Capture(id, send))
+        .register_device_connection(device_id, Capture(id, send))
         .await
         .unwrap();
     server
         .bind_authenticated_connection(
             id,
-            DEVICE,
+            device_id,
             1,
             ACCOUNT,
             app_id,
@@ -139,7 +142,7 @@ async fn bind(
         .unwrap();
     server
         .online_registry()
-        .mark_connection_role(id, ConnectionRole::Normal)
+        .mark_connection_role(id, role)
         .unwrap();
     receive
 }
@@ -164,8 +167,15 @@ async fn should_record_and_deliver_compatibility_notices_only_in_the_selected_ap
         Arc::new(InMemoryServerStorage::new()),
         ServerConfig::default(),
     );
-    let mut selected = bind(&server, "same-app", APP).await;
-    let mut other = bind(&server, "other-app", OTHER_APP).await;
+    let mut selected = bind(&server, "same-app", APP, DEVICE, ConnectionRole::Normal).await;
+    let mut other = bind(
+        &server,
+        "other-app",
+        OTHER_APP,
+        DEVICE,
+        ConnectionRole::Normal,
+    )
+    .await;
     let store = Store::default();
 
     assert_eq!(
@@ -275,4 +285,58 @@ async fn should_record_and_deliver_compatibility_notices_only_in_the_selected_ap
             Write::Channel(topic, FULL_PTS, channel_batch.updates[0].clone())
         ]
     );
+}
+
+/// Online presence excludes foreign apps and roles that cannot accept realtime updates.
+#[tokio::test]
+async fn should_list_each_scoped_pushable_device_until_its_last_link_closes() {
+    let server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    let _primary = bind(&server, "primary", APP, DEVICE, ConnectionRole::Normal).await;
+    let _sibling = bind(&server, "sibling", APP, DEVICE, ConnectionRole::Normal).await;
+    let _foreign = bind(
+        &server,
+        "foreign",
+        OTHER_APP,
+        DEVICE + 1,
+        ConnectionRole::Normal,
+    )
+    .await;
+    let _transfer = bind(
+        &server,
+        "transfer",
+        APP,
+        DEVICE + 2,
+        ConnectionRole::FileTransferOnly,
+    )
+    .await;
+    let registry = Arc::clone(server.online_registry());
+    let server = RwLock::new(server);
+
+    assert_eq!(
+        local_online_update_devices(&server, APP, ACCOUNT).await,
+        [DEVICE].into()
+    );
+    assert_eq!(
+        local_online_update_devices(&server, OTHER_APP, ACCOUNT).await,
+        [DEVICE + 1].into()
+    );
+    assert!(local_online_update_devices(&server, APP, ACCOUNT + 1)
+        .await
+        .is_empty());
+    assert!(local_online_update_devices(&server, 0, ACCOUNT)
+        .await
+        .is_empty());
+
+    registry.unregister_connection("primary").unwrap();
+    assert_eq!(
+        local_online_update_devices(&server, APP, ACCOUNT).await,
+        [DEVICE].into()
+    );
+    registry.unregister_connection("sibling").unwrap();
+    assert!(local_online_update_devices(&server, APP, ACCOUNT)
+        .await
+        .is_empty());
 }

@@ -220,37 +220,30 @@ impl RepositoryManager {
     ) -> Result<Self, RepositoryError> {
         info!("Creating RepositoryManager with config: {:?}", config);
 
-        let db_manager = Arc::new(db_manager);
-
-        // Get repository instances
-        let user_repository = db_manager.user_repository();
-        let casbin_repository = db_manager.casbin_repository();
-        let message_repository = db_manager.message_repository();
-
         // Create im-protocol storage (persistent by default)
-        let protocol_storage = Arc::new(
-            build_protocol_storage(&ProtocolStorageConfig::from_env())
-                .map_err(|e| RepositoryError::Internal(e.to_string()))?,
-        );
-
-        // Create mapping structures
-        let device_user_mapping =
-            Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
-        let user_protocol_mapping =
-            Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new()));
-        let manager = Self {
-            config,
-            db_manager,
-            user_repository,
-            casbin_repository,
-            message_repository,
-            protocol_storage,
-            device_user_mapping,
-            user_protocol_mapping,
-        };
-
+        let protocol_storage = build_protocol_storage(&ProtocolStorageConfig::from_env())
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?;
+        let manager = Self::with_protocol_storage(db_manager, config, protocol_storage);
         info!("RepositoryManager created successfully");
         Ok(manager)
+    }
+
+    /// Builds repository adapters over an explicitly supplied Wire2 storage backend.
+    pub(super) fn with_protocol_storage(
+        db_manager: DatabaseManager,
+        config: RepositoryManagerConfig,
+        protocol_storage: SharedServerStorage,
+    ) -> Self {
+        Self {
+            config,
+            user_repository: db_manager.user_repository(),
+            casbin_repository: db_manager.casbin_repository(),
+            message_repository: db_manager.message_repository(),
+            db_manager: Arc::new(db_manager),
+            protocol_storage: Arc::new(protocol_storage),
+            device_user_mapping: Default::default(),
+            user_protocol_mapping: Default::default(),
+        }
     }
 
     /// Initializes the repository manager

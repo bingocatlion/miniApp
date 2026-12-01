@@ -2,7 +2,7 @@
 
 use crate::cluster::SharedClusterRegistry;
 use async_trait::async_trait;
-use im_protocol::server::{MessageServer, ServerStorage};
+use im_protocol::server::{MessageServer, OnlineDeviceRegistry, ServerStorage};
 use parking_lot::Mutex;
 use std::{
     collections::{HashMap, HashSet},
@@ -44,14 +44,28 @@ pub async fn local_online_update_devices<S: ServerStorage>(
     app_id: i64,
     user_id: i64,
 ) -> HashSet<i64> {
-    message_server
-        .read()
-        .await
-        .online_registry()
+    let server = message_server.read().await;
+    online_update_device_ids(server.online_registry(), app_id, user_id)
+}
+
+/// Returns the local devices with live update connections in the given app and account.
+pub fn online_update_device_ids(
+    registry: &OnlineDeviceRegistry,
+    app_id: i64,
+    user_id: i64,
+) -> HashSet<i64> {
+    let devices = registry
         .normal_connections_for_user_for_app(user_id, app_id)
         .into_iter()
         .map(|connection| connection.device_id)
-        .collect()
+        .collect::<HashSet<_>>();
+    tracing::trace!(
+        app_id,
+        user_id,
+        device_count = devices.len(),
+        "resolved local online update devices"
+    );
+    devices
 }
 
 type PresenceReplies = Mutex<HashMap<Uuid, mpsc::UnboundedSender<(u64, HashSet<i64>)>>>;

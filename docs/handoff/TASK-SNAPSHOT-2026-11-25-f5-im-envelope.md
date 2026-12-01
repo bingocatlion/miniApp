@@ -2470,3 +2470,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 提供按应用与账号绑定的索引、结果过滤、联想词与原子重建。兼容宿主传入原仓储分页和加密适配，并继续返回 `AppError` 与原序列化页面。 [独立接入合同](../../../crates/mp-im/tests/secure_search_contract.rs) [宿主适配](../../../crates/mp-server/src/messaging/secure_search.rs)
 - 基础 `mp-im/server` 的独立接入合同通过。真实 Redis 下共享 IM 与独立网关 933 项通过，零失败、零跳过。迁移依赖边界和 13 项 OpenSpec 严格校验通过。
 - 兼容宿主同一组 35 项搜索与存储测试全部通过，名称与迁移前逐项一致。F5 为 51/59。
+
+### 2026-12-01 · 兼容 Updates 按应用筛选本机在线设备
+
+- 兼容网关注入实际 Wire2 在线目录，复用 `mp-im` 的本机设备查询。原回调对离线持久设备 1337 返回 `[1337]`，修复后只报告指定应用和账号下可接收实时更新的设备。 [回归记录](../bugfix/BugFix-20261201-im-updates-online-device-scope.md)
+- 真实 Redis 下共享 IM 和独立网关通过 934 项，包含多连接去重、同号账号的应用隔离、文件传输连接排除和最后一条连接注销。
+- 兼容宿主通过 5 项回归，含 Noise 握手后的应用隔离和原未读适配。基础 `mp-im/server`、PostgreSQL、ScyllaDB、NATS 兼容宿主组合通过锁定编译。迁移依赖边界、CI 配置合同 21 项和 OpenSpec 严格校验 13 项通过。
+- 核对 GitHub 仓库为公开，仓库级 Actions 权限已启用。提交 `0f7468da` 的 G2 七个作业成功，Linux amd64 镜像已生成。F5 为 51/59。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46611558063) [镜像](https://github.com/bingocatlion/miniApp/actions/runs/46611558193)
