@@ -112,6 +112,7 @@
   - 2026-12-01 旧版对端解析、历史分页和应答编码迁入 `mp-im`。私聊仓储、群组及频道历史、回复和未读提及复用分页坐标。 [独立调用示例](../../../crates/mp-im/tests/legacy_history_contract.rs)
   - 2026-12-01 兼容网关的本机通话中继、Redis 中继切换和按应用的 P2P 吊销广播迁入 `mp-im`。宿主继续提供 Wire2 服务、连接目录及 Redis 生命周期。 [独立调用示例](../../../crates/mp-im/tests/p2p_call_relay_contract.rs)
   - 2026-12-01 IM 文件标识的 V3、V4、V5 及旧分隔布局由 `mp-kernel` 统一解码。迁移宿主和 SDK 使用同一布局，两端保留原有格式优先级和 API 元数据。 [布局合同](../../../crates/mp-kernel/tests/im_file_id.rs)
+  - 2026-12-01 Updates 消息总线的 MessagePack 载荷、分区键和普通发布调度迁入 `mp-im`。宿主继续注入 NATS，普通与持久 outbox 发布共用发送和指标实现。 [独立调用示例](../../../crates/mp-im/tests/updates_broker_contract.rs)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

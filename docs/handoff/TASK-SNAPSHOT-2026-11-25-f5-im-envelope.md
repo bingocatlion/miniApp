@@ -2223,3 +2223,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 原进程收到 SIGTERM 后，回归测试等待就绪 503 超时。修复后，就绪探针与新 WebSocket 升级均返回 503，已有连接在 5 秒排空窗口内仍收到 Pong。随后保留 1 秒 HTTP 收尾时间，离线推送继续完成写回。 [停机验证](../bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md)
 - 独立库、启动和真实 Redis 共 811 项通过。PostgreSQL 17.12、Redis 和 TLS 进程合同 4 项通过，覆盖摘流、授权丢失与恢复、跨节点切换后补齐五条，以及停机时记录离线推送结果。Kustomize 渲染检查 6 项通过。F5 为 48/59，预发环境验收仍待完成。
+
+### 2026-12-01 · Updates 总线发布逻辑归入 IM 基座
+
+- `mp-im` 提供消息总线载荷、分区键和发送调度。兼容宿主保留 NATS 连接，普通发布和持久 outbox 共用发送与指标。独立合同从未实现桩转为通过，覆盖分区键、MessagePack 往返、同步错误回传和 Tokio 异步发布。 [独立合同](../../crates/mp-im/tests/updates_broker_contract.rs)
+- 独立库和合同共 681 项通过。宿主适配器 17 项、含真实 NATS JetStream 的双节点 11 项通过，覆盖持久发布等待回执、在线 WebSocket 推送及消费积压。F5 为 48/59。

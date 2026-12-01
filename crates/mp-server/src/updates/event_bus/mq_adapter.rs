@@ -9,8 +9,10 @@ use crate::mq::{
     Message, MessageQueueAdapter, MessageStream, MqBacklogSnapshot, MqError, ReceivedMessage,
 };
 use crate::updates::traits::event_bus::UpdatesEventProducer;
-use crate::updates::types::{encode_event_msgpack, UpdatesEvent, UpdatesStorageError};
-use mp_im::updates::event_bus::broker::{event_partition, poll_broker_batch, BrokerDelivery};
+use crate::updates::types::{UpdatesEvent, UpdatesStorageError};
+use mp_im::updates::event_bus::broker::{
+    encode_broker_event, poll_broker_batch, publish_best_effort, BrokerDelivery,
+};
 
 /// 基于 MQ 的更新事件生产者。
 #[derive(Clone)]
@@ -109,12 +111,12 @@ impl MqEventProducerAdapter {
         self
     }
 
+    /// Maps shared Updates bytes to the native broker message type.
     fn event_message(event: &UpdatesEvent) -> Result<Message, UpdatesStorageError> {
-        let payload = encode_event_msgpack(event)?;
-        let partition_key = event_partition(event).map(|key| key.to_db_key().into_bytes());
-        Ok(match partition_key {
-            Some(key) => Message::builder().payload(payload).key(key).build(),
-            None => Message::new(payload),
+        let encoded = encode_broker_event(event)?;
+        Ok(match encoded.partition_key {
+            Some(key) => Message::builder().payload(encoded.payload).key(key).build(),
+            None => Message::new(encoded.payload),
         })
     }
 
@@ -139,14 +141,14 @@ impl MqEventProducerAdapter {
         &self,
         message: Message,
     ) -> Result<(), UpdatesStorageError> {
-        let topic = self.topic.clone();
+        let topic = &self.topic;
         let backend = self.mq.backend_name();
         let bytes = message.size() as u64;
         let started_at = Instant::now();
-        let result = self.mq.send_message(&topic, message).await;
+        let result = self.mq.send_message(topic, message).await;
         let status = if result.is_ok() { "ok" } else { "error" };
         if let Some(metrics) = &self.metrics {
-            metrics.record_mq_message_sent(&topic, backend, status, elapsed_us(started_at), bytes);
+            metrics.record_mq_message_sent(topic, backend, status, elapsed_us(started_at), bytes);
             if self.record_updates_metrics {
                 if result.is_ok() {
                     metrics.record_updates_event_bus_published();
@@ -172,93 +174,11 @@ impl MqEventProducerAdapter {
 }
 
 impl UpdatesEventProducer for MqEventProducerAdapter {
+    /// Schedules ordinary Updates publication using the same send and metrics as durable outboxes.
     fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
         let message = Self::event_message(&event)?;
-        let topic = self.topic.clone();
-        let mq = Arc::clone(&self.mq);
-        let backend = mq.backend_name();
-        let metrics = self.metrics.clone();
-        let bytes = message.size() as u64;
-        let record_updates_metrics = self.record_updates_metrics;
-
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                let started_at = Instant::now();
-                match mq.send_message(&topic, message).await {
-                    Ok(_) => {
-                        if let Some(metrics) = &metrics {
-                            metrics.record_mq_message_sent(
-                                &topic,
-                                backend,
-                                "ok",
-                                elapsed_us(started_at),
-                                bytes,
-                            );
-                            if record_updates_metrics {
-                                metrics.record_updates_event_bus_published();
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        if let Some(metrics) = &metrics {
-                            metrics.record_mq_message_sent(
-                                &topic,
-                                backend,
-                                "error",
-                                elapsed_us(started_at),
-                                bytes,
-                            );
-                            if record_updates_metrics {
-                                metrics.record_updates_event_bus_publish_failed();
-                            }
-                        }
-                        log::warn!("MQ event publish failed: {error}");
-                    }
-                }
-            });
-            return Ok(());
-        }
-
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| {
-                UpdatesStorageError::Unavailable(format!("build runtime failed: {error}"))
-            })?;
-        let result = runtime.block_on(async move {
-            let started_at = Instant::now();
-            let result = mq.send_message(&topic, message).await;
-            if let Some(metrics) = &metrics {
-                let status = if result.is_ok() { "ok" } else { "error" };
-                metrics.record_mq_message_sent(
-                    &topic,
-                    backend,
-                    status,
-                    elapsed_us(started_at),
-                    bytes,
-                );
-            }
-            result
-        });
-
-        match result {
-            Ok(_) => {
-                if self.record_updates_metrics {
-                    if let Some(metrics) = &self.metrics {
-                        metrics.record_updates_event_bus_published();
-                    }
-                }
-                Ok(())
-            }
-            Err(error) => {
-                if self.record_updates_metrics {
-                    if let Some(metrics) = &self.metrics {
-                        metrics.record_updates_event_bus_publish_failed();
-                    }
-                }
-                Err(UpdatesStorageError::Unavailable(error.to_string()))
-            }
-        }
+        let producer = self.clone();
+        publish_best_effort(async move { producer.publish_message_with_broker_ack(message).await })
     }
 }
 
@@ -622,6 +542,7 @@ mod tests {
     use crate::updates::traits::message_stores::PtsMessageStore;
     use crate::updates::traits::push_delivery::PushDeliveryBridge;
     use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
+    use mp_im::updates::event_bus::broker::event_partition;
 
     #[test]
     fn traced_push_uses_same_user_partition_as_plain_push() {

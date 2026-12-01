@@ -6,7 +6,50 @@ use std::time::{Duration, Instant};
 
 use futures_util::{Stream, StreamExt};
 
-use crate::updates::types::{decode_event_msgpack, UpdatePartitionKey, UpdatesEvent};
+use crate::updates::types::{
+    decode_event_msgpack, encode_event_msgpack, UpdatePartitionKey, UpdatesEvent,
+    UpdatesStorageError,
+};
+
+/// Serialized event content and routing key for a broker adapter.
+pub struct EncodedBrokerEvent {
+    /// MessagePack body in the Updates wire format.
+    pub payload: Vec<u8>,
+    /// Existing binary form of the optional partition string.
+    pub partition_key: Option<Vec<u8>>,
+}
+
+/// Encodes an event with its existing broker partition key.
+pub fn encode_broker_event(
+    event: &UpdatesEvent,
+) -> Result<EncodedBrokerEvent, UpdatesStorageError> {
+    Ok(EncodedBrokerEvent {
+        payload: encode_event_msgpack(event)?,
+        partition_key: event_partition(event).map(|key| key.to_db_key().into_bytes()),
+    })
+}
+
+/// Queues an ordinary publish on an active runtime or returns its result to a synchronous caller.
+pub fn publish_best_effort(
+    publish: impl Future<Output = Result<(), UpdatesStorageError>> + Send + 'static,
+) -> Result<(), UpdatesStorageError> {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            if let Err(error) = publish.await {
+                log::warn!("MQ event publish failed: {error}");
+            }
+        });
+        return Ok(());
+    }
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            UpdatesStorageError::Unavailable(format!("build runtime failed: {error}"))
+        })?
+        .block_on(publish)
+}
 
 /// Supplies a broker delivery and its acknowledgement without exposing the broker implementation.
 pub trait BrokerDelivery: Send {

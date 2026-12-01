@@ -156,6 +156,8 @@ P2P RPC 处理器通过回调把原有方法元数据交给宿主网关注册表
 
 Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立 crate 提供内存、Redis、PostgreSQL 和 ScyllaDB 仓储，以及 Basu 事件队列。宿主的 NATS 适配器通过同一组契约接入。宿主启用 `otel` 时会转发 Updates 计算层的追踪开关。
 
+消息总线适配器调用 `mp_im::updates::event_bus::broker::encode_broker_event` 获得 MessagePack 载荷和可选分区键。普通发布用 `publish_best_effort` 调用注入的发送操作。已有 Tokio runtime 时异步发布，其他调用方同步取得发送结果。持久 outbox 等待消息总线确认后才结算。宿主提供 NATS 连接、主题和指标。 [独立接入示例](../../../crates/mp-im/tests/updates_broker_contract.rs)
+
 `mp_im::updates::read::UpdatesReader` 提供兼容协议的状态、账号差量和频道差量，使用配置选中的仓储或内存状态。调用方提供已验证的范围、设备确认进度及未读回调。兼容网关调用同一接口，并记录延迟和需要重新获取快照的次数。
 
 嵌入兼容 Updates RPC 时，调用 `mp_im::updates::rpc` 的 `get_state`、`get_difference` 或 `get_channel_difference`。传入经过网关验证的 `RpcContext`、默认应用解析器及所需的读取回调。账号差量以认证连接的应用、账号和设备为范围，携带 `from_state` 时要求已协商信封 v2。旧差量保留已覆盖的 PTS，省略只适用于信封 v2 的已读更新。返回值是可直接发送的 Protobuf 响应。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)
