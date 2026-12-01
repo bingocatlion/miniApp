@@ -173,6 +173,47 @@ fn postgres_cleanup_owns_one_attempt_and_preserves_state_on_duplicate_enqueue() 
     assert_eq!(stored.error_message.as_deref(), Some("second failure"));
 }
 
+/// Refreshes the host gauge after enqueueing a task in a real PostgreSQL store.
+#[test]
+fn should_publish_pending_cleanup_count_when_postgres_enqueues_retention() {
+    use mp_im::updates::backends::storage::UpdatesStorage;
+    use mp_server::monitoring::SystemMetrics;
+    use mp_server::updates::config::{UpdatesConfig, UpdatesStorageBackend};
+    use mp_server::updates::manager::UpdatesManager;
+
+    // given
+    let url = fresh_updates_postgres_url("cleanup_queue_metric");
+    let postgres = Arc::new(open_postgres_backend(&url));
+    let config = UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Memory,
+        cluster_total_shards: 1,
+        inactive_channel_message_limit: 2,
+        ..Default::default()
+    };
+    let mut bundle = UpdatesStorage::new(config.clone())
+        .build_trait_bundle()
+        .expect("open unrelated in-memory stores");
+    bundle.cleanup_task_store = postgres.clone();
+    let manager =
+        UpdatesManager::with_shared_backend(Arc::new(UpdateStateManager::new()), config, bundle);
+    let metrics = Arc::new(SystemMetrics::default());
+    manager.set_system_metrics(Arc::clone(&metrics));
+
+    // when
+    manager.enqueue_inactive_channel_retention_cleanup(TEST_APPS[0], 13, 3);
+
+    // then
+    assert_eq!(postgres.count_by_status(0, TaskStatus::Pending).unwrap(), 1);
+    assert_eq!(
+        metrics
+            .updates
+            .cleanup_pending_tasks
+            .load(Ordering::Relaxed),
+        1,
+        "the gauge must report the PostgreSQL pending queue"
+    );
+}
+
 fn unique_suffix(test_name: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

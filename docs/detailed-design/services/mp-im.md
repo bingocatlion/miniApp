@@ -732,6 +732,8 @@ WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿�
 
 `mp_im::updates::cleanup::from_backend(&config, stores, metrics)` 按 Updates 配置装配保留扫描、任务协调和清理执行。兼容宿主传入原存储和可选的 `CleanupMetrics`。启用清理后，宿主可以通过协调器的 `spawn` 启动循环，通过返回的关闭通道停止。协调器收到持久化 `Running` 的错误时跳过该任务，并继续处理同批其他任务。仍为 `Pending` 的任务由下一轮扫描处理。
 
+实时保留调度使用 `cleanup::scheduler::RetentionScheduler::new(&config, cleanup_store, now_unix_seconds)`。例如宿主提交设备 SEQ 3，配置最多保留 2 个位置，调用 `schedule_seq_overflow(device_partition, 3)` 会在该设备分片入队删除 SEQ 小于 2 的任务。重复提交共用同一任务 ID。宿主还可按已提交的 PTS、QTS、频道活动状态或 `differenceTooLong` 调度。兼容宿主用仓储的 `count_by_status` 刷新 0 号分片待处理数。 [调度接口与示例](../../../crates/mp-im/src/updates/cleanup/scheduler.rs)
+
 清理仓储按任务 ID、分片、创建时间和重试次数条件领取。比如两个网关同时读到重试次数为 0 的同一任务，只有一个能写入 `Running`。重复入队保留原状态。若执行失败，`requeue_failed` 仅更新匹配的失败尝试，持久化增加后的重试次数并清除上次的运行字段。
 
 ScyllaDB 将清理任务存在按 ID 分区的 `cleanup_tasks_by_id`。领取、重入队和终态写入使用同一行的 CQL 轻量事务，扫描通过状态索引查找候选项。部署时先停旧版清理写入，随后由 Updates 的 schema 初始化按状态分页回填 `cleanup_tasks`。初始化在完成整表回填后标记新存储就绪。回填使用条件插入，旧表保留用于核对。已归档的导入任务保留 ID，以便回填重跑时继续去重。关闭 `UPDATES_SCYLLA_INIT_SCHEMA` 的部署通过同一初始化流程预置并完成回填后再启动清理。

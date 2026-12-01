@@ -26,6 +26,7 @@ use crate::updates::backends::{
 };
 use crate::updates::cleanup::coordinator::CleanupCoordinator;
 use crate::updates::cleanup::executor::CleanupMetrics;
+use crate::updates::cleanup::scheduler::RetentionScheduler;
 use crate::updates::computation::get_state::{
     build_get_state_context, build_updates_state_from_computed,
 };
@@ -44,10 +45,12 @@ use crate::updates::traits::delivery_msg_id_map::{
     DeliveryMsgIdMapping, DeliveryMsgIdReceipt, DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS,
 };
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
+#[cfg(test)]
+use crate::updates::types::CleanupTaskType;
 use crate::updates::types::{
-    CleanupTask, CleanupTaskType, GetStateContext, PushNotification, PushType, TaskStatus,
-    UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WriteChannelResult,
-    WritePtsResult, WriteQtsResult,
+    CleanupTask, GetStateContext, PushNotification, PushType, TaskStatus, UpdateMessage,
+    UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WriteChannelResult, WritePtsResult,
+    WriteQtsResult,
 };
 use crate::updates::write::channel_writer::{
     ChannelUpdatesWriter, ChannelWriter, SupergroupDispatchMode,
@@ -2133,14 +2136,20 @@ impl UpdatesManager {
         }
     }
 
+    /// Refreshes the compatibility shard-zero gauge without loading queued tasks.
     fn refresh_cleanup_pending_queue_metric(&self) {
-        if let Some(system_metrics) = self.cloned_system_metrics() {
-            let pending = self
-                .cleanup_task_store
-                .pending_tasks(0, usize::MAX)
-                .unwrap_or_default()
-                .len();
-            system_metrics.set_updates_cleanup_queue_size(pending);
+        let Some(system_metrics) = self.cloned_system_metrics() else {
+            return;
+        };
+        match self
+            .cleanup_task_store
+            .count_by_status(0, TaskStatus::Pending)
+        {
+            Ok(pending) => {
+                system_metrics
+                    .set_updates_cleanup_queue_size(usize::try_from(pending).unwrap_or(usize::MAX));
+            }
+            Err(error) => tracing::debug!(%error, "failed to count pending Updates cleanup tasks"),
         }
     }
 
@@ -2265,153 +2274,64 @@ impl UpdatesManager {
         self.new_backend.is_some()
     }
 
-    /// 在 `differenceTooLong` 场景下触发即时清理检测任务（幂等跳过重复 pending 任务）。
+    /// Creates the shared scheduler from this host's configuration and stores.
+    fn retention_scheduler(&self) -> RetentionScheduler<'_> {
+        RetentionScheduler::new(
+            &self.config,
+            self.cleanup_task_store.as_ref(),
+            current_unix_timestamp_seconds(),
+        )
+    }
+
+    /// Refreshes the queue gauge after submission. Cleanup is best effort after message commit.
+    fn record_cleanup_submission(&self, result: Result<bool, UpdatesStorageError>) {
+        match result {
+            Ok(true) => self.refresh_cleanup_pending_queue_metric(),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "failed to schedule Updates retention cleanup"),
+        }
+    }
+
+    /// Requests retention maintenance when the client needs to resynchronize.
     fn enqueue_retention_cleanup_for_partition(&self, partition: UpdatePartitionKey) {
-        let task_id = build_difference_too_long_cleanup_task_id(partition);
-        self.save_cleanup_task_if_absent(CleanupTask {
-            id: task_id,
-            partition,
-            task_type: CleanupTaskType::PtsTimeCleanup,
-            status: TaskStatus::Pending,
-            shard_id: partition.shard_id(self.config.cluster_total_shards) as i32,
-            parameters: String::new(),
-            retry_count: 0,
-            created_at: current_unix_timestamp_seconds(),
-            scheduled_at: 0,
-            started_at: None,
-            completed_at: None,
-            error_message: None,
-        });
+        self.record_cleanup_submission(
+            self.retention_scheduler()
+                .schedule_difference_too_long(partition),
+        );
     }
 
-    fn save_cleanup_task_if_absent(&self, task: CleanupTask) {
-        let task_id = task.id.clone();
-        let has_pending = self
-            .cleanup_task_store
-            .pending_tasks(0, usize::MAX)
-            .unwrap_or_default()
-            .iter()
-            .any(|task| task.id == task_id);
-        if has_pending {
-            return;
-        }
-
-        let _ = self.cleanup_task_store.save_task(task);
-        self.refresh_cleanup_pending_queue_metric();
-    }
-
+    /// Schedules overflow cleanup from the committed delivery sequence.
     fn enqueue_seq_overflow_cleanup_if_needed(&self, partition: UpdatePartitionKey, seq: i64) {
-        let max_seq_messages = self.config.max_seq_messages.max(1);
-        if seq <= max_seq_messages {
-            return;
-        }
-        let before_seq = seq.saturating_sub(max_seq_messages).saturating_add(1);
-        self.save_cleanup_task_if_absent(CleanupTask {
-            id: format!("seq_overflow:{}:{before_seq}", partition.to_db_key()),
-            partition,
-            task_type: CleanupTaskType::SeqOverflowCleanup,
-            status: TaskStatus::Pending,
-            shard_id: partition.shard_id(self.config.cluster_total_shards) as i32,
-            parameters: serde_json::json!({
-                "before_seq": before_seq,
-                "max_seq_messages": max_seq_messages,
-            })
-            .to_string(),
-            retry_count: 0,
-            created_at: current_unix_timestamp_seconds(),
-            scheduled_at: 0,
-            started_at: None,
-            completed_at: None,
-            error_message: None,
-        });
+        self.record_cleanup_submission(
+            self.retention_scheduler()
+                .schedule_seq_overflow(partition, seq),
+        );
     }
 
+    /// Schedules L2 retention from the committed PTS or QTS position.
     fn enqueue_l2_retention_cleanup_if_needed(
         &self,
         partition: UpdatePartitionKey,
         pts: Option<i64>,
         qts: Option<i64>,
     ) {
-        let max_pts_messages = self.config.max_pts_messages_per_user.max(1);
-        let max_qts_messages = self.config.max_qts_messages.max(1);
-        let max_pts = pts
-            .filter(|value| *value > max_pts_messages)
-            .map(|value| value.saturating_sub(max_pts_messages));
-        let max_qts = qts
-            .filter(|value| *value > max_qts_messages)
-            .map(|value| value.saturating_sub(max_qts_messages));
-        if max_pts.is_none() && max_qts.is_none() {
-            return;
-        }
-        self.save_cleanup_task_if_absent(CleanupTask {
-            id: format!(
-                "l2_retention:{}:{}:{}",
-                partition.to_db_key(),
-                max_pts.unwrap_or(0),
-                max_qts.unwrap_or(0)
-            ),
-            partition,
-            task_type: CleanupTaskType::PtsCountCleanup,
-            status: TaskStatus::Pending,
-            shard_id: partition.shard_id(self.config.cluster_total_shards) as i32,
-            parameters: serde_json::json!({
-                "max_pts": max_pts,
-                "max_qts": max_qts,
-                "retention_days": self.config.pts_retention_days,
-                "max_pts_messages_per_user": max_pts_messages,
-                "max_qts_messages": max_qts_messages,
-            })
-            .to_string(),
-            retry_count: 0,
-            created_at: current_unix_timestamp_seconds(),
-            scheduled_at: 0,
-            started_at: None,
-            completed_at: None,
-            error_message: None,
-        });
+        self.record_cleanup_submission(
+            self.retention_scheduler()
+                .schedule_l2_retention(partition, pts, qts),
+        );
     }
 
+    /// Schedules channel retention from the current position and activity.
     fn enqueue_channel_retention_cleanup_if_needed(
         &self,
         partition: UpdatePartitionKey,
         pts: i64,
         active: bool,
     ) {
-        let limit = if active {
-            self.config.active_channel_message_limit.max(1)
-        } else {
-            self.config.inactive_channel_message_limit.max(1)
-        };
-        if pts <= limit {
-            return;
-        }
-        let before_pts = pts.saturating_sub(limit).saturating_add(1);
-        let task_type = if active {
-            CleanupTaskType::ChannelActiveCleanup
-        } else {
-            CleanupTaskType::ChannelInactiveCleanup
-        };
-        self.save_cleanup_task_if_absent(CleanupTask {
-            id: format!("channel_retention:{}:{before_pts}", partition.to_db_key()),
-            partition,
-            task_type,
-            status: TaskStatus::Pending,
-            shard_id: partition.shard_id(self.config.cluster_total_shards) as i32,
-            parameters: serde_json::json!({
-                "before_pts": before_pts,
-                "active_channel_days": self.config.active_channel_days,
-                "active_channel_message_limit": self.config.active_channel_message_limit,
-                "inactive_channel_days": self.config.inactive_channel_days,
-                "inactive_channel_message_limit": self.config.inactive_channel_message_limit,
-            })
-            .to_string(),
-            retry_count: 0,
-            created_at: current_unix_timestamp_seconds(),
-            scheduled_at: 0,
-            started_at: None,
-            completed_at: None,
-            error_message: None,
-        });
+        self.record_cleanup_submission(
+            self.retention_scheduler()
+                .schedule_channel_retention(partition, pts, active),
+        );
     }
 }
 
@@ -2451,30 +2371,6 @@ fn normalize_device_id(device_id: i64) -> i64 {
 
 fn normalize_scope_ids(app_id: i64, device_id: i64) -> (i64, i64) {
     (normalize_app_id(app_id), normalize_device_id(device_id))
-}
-
-fn build_difference_too_long_cleanup_task_id(partition: UpdatePartitionKey) -> String {
-    match partition {
-        UpdatePartitionKey::User { app_id, user_id } => {
-            format!("difference-too-long:{app_id}:{user_id}")
-        }
-        UpdatePartitionKey::Channel { app_id, channel_id } => {
-            format!("difference-too-long-channel:{app_id}:{channel_id}")
-        }
-        UpdatePartitionKey::Supergroup {
-            app_id,
-            supergroup_id,
-        } => {
-            format!("difference-too-long-supergroup:{app_id}:{supergroup_id}")
-        }
-        UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        } => {
-            format!("difference-too-long-device:{app_id}:{user_id}:{device_id}")
-        }
-    }
 }
 
 #[cfg(test)]
@@ -6563,7 +6459,7 @@ mod tests {
         assert_eq!(cleanup_task.status, TaskStatus::Pending);
         assert_eq!(
             cleanup_task.id,
-            build_difference_too_long_cleanup_task_id(UpdatePartitionKey::User { app_id, user_id })
+            format!("difference-too-long:{app_id}:{user_id}")
         );
 
         let resync_state = manager.compute_get_state(app_id, user_id, device_id);
