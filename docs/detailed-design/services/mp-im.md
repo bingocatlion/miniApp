@@ -57,7 +57,9 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 兼容 `messages.readHistory` 调用 `mp-im::routing::read_history::read_legacy_history`。嵌入方传入连接上下文，并实现 `LegacyReadHistoryHost`，提供默认应用、成员核验、快照读写和 Updates 发布。共享库从连接确定存储应用和账号，私聊按账号归属读取会话，群聊先查成员。重复或较旧的位置返回 `pts_count=0`，无需分配 PTS 或再次发布。旧路径保留回执位置范围，信封 v2 路径使用完整 64 位 PTS。 [调用示例](../../../crates/mp-im/src/routing/read_history/tests.rs)
 
-兼容 `channels.readHistory` 调用 `mp-im::routing::read_history::channel::read_channel_history`。`ChannelReadHistoryHost` 提供成员核验、频道会话仓储和 Updates。共享层用连接应用和频道作为分区，分配两次 PTS 并依次发布收件箱、内容已读更新。重复确认沿用原水位，频道差量读取也复用同一频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)
+仍注册的 `messages.readMessageContents` 使用 `mp-im::routing::read_history::contents::read_message_contents`。共享层校验消息 ID，并按同一个连接应用、账号和设备分配 PTS、标记内容已读及发布更新。宿主适配内容元数据仓储和 Updates 队列。 [调用示例](../../../crates/mp-im/src/routing/read_history/contents/tests.rs)
+
+频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)
 
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
 

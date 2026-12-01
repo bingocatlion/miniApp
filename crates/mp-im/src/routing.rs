@@ -55,6 +55,20 @@ pub fn extract_channel_id(input: &InputChannel) -> Option<i64> {
     }
 }
 
+/// Requires a nonempty list of positive compatibility message IDs.
+pub fn ensure_positive_ids(ids: &[i32]) -> ProtocolResult<()> {
+    if ids.is_empty() {
+        return Err(ProtocolError::InvalidMessageFormat);
+    }
+    if ids.iter().any(|id| *id <= 0) {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "message id must be positive".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Enforces the app already assigned to a platform-authenticated connection.
 pub fn enforce_platform_app(context: &RpcContext, app_id: i64) -> ProtocolResult<()> {
     if context.tenant_id().is_some() && context.app_id() != Some(app_id) {

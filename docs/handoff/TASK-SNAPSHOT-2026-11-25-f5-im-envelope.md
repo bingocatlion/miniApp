@@ -2317,3 +2317,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im` 编排 `channels.readHistory`，实现频道选择、重复确认和两条已读更新。平台宿主注入成员查询及存储。频道差量和兼容消息 RPC 复用频道选择器。
 - 共享库 869 项通过，5 项原有用例保持忽略。兼容消息 RPC 默认并行 301 项通过。旧内存队列和共享存储的内存实现均确认当前应用推进 PTS 5、6，默认应用保持 PTS 1。F5 为 51/59。 [回归记录](../bugfix/BugFix-20261201-im-channel-read-history-scope.md)
+- 频道已读回归直接调用 Rust 处理器。`channels.readHistory` 和 `channels.readMessageContents` 在当前 Wire2 网关保持退役。 [注册合同](../../crates/mp-server/src/messaging/message_ops_handlers/tests/registration.rs)
+
+### 2026-12-01 · 账号内容已读按连接应用补差
+
+- 已注册的 `messages.readMessageContents` 调用共享处理器。当前应用从 PTS 4 推进到 5，收到一条内容已读差量。相同账号在默认应用保持 PTS 1，差量为空。 [回归记录](../bugfix/BugFix-20261201-im-content-read-app-scope.md)
+- 基础 `mp-im/server` 锁定构建和跨 crate 依赖边界检查通过。共享库通过 870 项，5 项原有用例保持忽略。兼容宿主消息 RPC 302 项通过。F5 为 51/59。

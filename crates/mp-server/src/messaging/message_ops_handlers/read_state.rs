@@ -8,6 +8,9 @@ use mp_im::protocol::typing::legacy::{handle_set_typing, TypingRecipientPage, Ty
 use mp_im::routing::read_history::channel::{
     read_channel_history, ChannelReadHistoryHost, ChannelReadScope,
 };
+use mp_im::routing::read_history::contents::{
+    read_message_contents, ContentReadHost, ContentReadScope,
+};
 use mp_im::routing::read_history::{
     ensure_positive_max_id, read_legacy_history, LegacyReadDialog, LegacyReadHistoryHost,
 };
@@ -471,54 +474,55 @@ impl MessagesReadMessageContentsHandler {
     }
 }
 
+impl ContentReadHost for MessagesReadMessageContentsHandler {
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
+    }
+
+    fn next_state(&self, scope: ContentReadScope) -> UpdateStateSnapshot {
+        self.updates_manager
+            .next_user_state_for_app(scope.app_id, scope.user_id)
+    }
+
+    fn mark_contents_read(
+        &self,
+        scope: ContentReadScope,
+        message_ids: &[i32],
+    ) -> ProtocolResult<usize> {
+        let Some(messages) = self.message_repo.as_ref() else {
+            return Ok(0);
+        };
+        block_on_repo(messages.mark_contents_read_by_protocol_message_ids(
+            scope.app_id,
+            message_ids,
+            scope.user_id,
+            chrono::Utc::now().timestamp(),
+        ))
+    }
+
+    fn publish_contents_read(
+        &self,
+        scope: ContentReadScope,
+        state: UpdateStateSnapshot,
+        update: UkUpdate,
+    ) {
+        self.updates_manager.record_user_update_for_app_device(
+            scope.app_id,
+            scope.user_id,
+            scope.device_id,
+            state.pts,
+            state.seq,
+            update,
+        );
+    }
+}
+
 impl RpcHandler for MessagesReadMessageContentsHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-
-        let req = MessagesReadMessageContentsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        ensure_positive_ids(&req.id)?;
-
-        let state = self.updates_manager.next_user_state(caller_id);
-        let pts = clamp_i64_to_i32(state.pts);
-        let pts_count = req.id.len() as i32;
-        let read_at = chrono::Utc::now().timestamp();
-        let updated_read_state_messages =
-            if let Some(message_repo) = self.message_repo.as_ref() {
-                block_on_repo(message_repo.mark_contents_read_by_protocol_message_ids(
-                    app_id, &req.id, caller_id, read_at,
-                ))?
-            } else {
-                0
-            };
-
-        let update = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateReadMessagesContents(
-                UpdateReadMessagesContentsCtor {
-                    messages: req.id.clone(),
-                    pts,
-                    pts_count,
-                    date: Some(clamp_i64_to_i32(state.date)),
-                },
-            )),
-        };
-
-        self.updates_manager.record_user_update_for_app_device(
-            app_id, caller_id, device_id, state.pts, state.seq, update,
-        );
-
-        debug!(
-            caller_id,
-            msg_count = req.id.len(),
-            pts,
-            updated_read_state_messages,
-            "handling messages.readMessageContents"
-        );
-
-        Ok(read_message_contents_response(pts, pts_count))
+        require_user_id(context)?;
+        let request = MessagesReadMessageContentsRequest::decode(params)
+            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+        read_message_contents(self, context, &request)
     }
 
     fn method_id(&self) -> i32 {

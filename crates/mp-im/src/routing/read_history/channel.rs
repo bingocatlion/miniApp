@@ -8,7 +8,7 @@ use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
 
 use super::{
-    ensure_positive_max_id, legacy_receipt_pts, read_history_is_already_applied, DialogData,
+    ensure_positive_max_id, legacy_receipt_value, read_history_is_already_applied, DialogData,
 };
 use crate::routing::extract_channel_id;
 
@@ -101,7 +101,7 @@ pub fn read_channel_history(
                 channel_id,
                 max_id: request.max_id,
                 still_unread_count,
-                pts: legacy_receipt_pts(inbox_pts) as i32,
+                pts: legacy_receipt_value(inbox_pts),
             },
         )),
     };

@@ -13,6 +13,7 @@ use super::resolve_input_peer_with_default;
 use crate::updates::types::UpdateStateSnapshot;
 
 pub mod channel;
+pub mod contents;
 
 /// Application, actor and dialog coordinates of a compatibility read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,13 +110,16 @@ pub fn read_legacy_history(
                 read_inbox_max = existing.read_inbox_max,
                 "messages.readHistory is already applied"
             );
-            return Ok(read_history_response(legacy_receipt_pts(existing.pts), 0));
+            return Ok(read_history_response(
+                i64::from(legacy_receipt_value(existing.pts)),
+                0,
+            ));
         }
     }
 
     let state = host.next_state(dialog);
     let (still_unread_count, snapshot) = host.update_dialog(dialog, max_id, state.pts)?;
-    let pts = legacy_receipt_pts(state.pts);
+    let pts = i64::from(legacy_receipt_value(state.pts));
     let update = UkUpdate {
         kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
             UpdateReadHistoryInboxCtor {
@@ -146,19 +150,24 @@ pub fn ensure_positive_max_id(max_id: i32) -> ProtocolResult<()> {
     Ok(())
 }
 
-/// Preserves the position range of the legacy receipt path.
-fn legacy_receipt_pts(pts: i64) -> i64 {
-    pts.clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+/// Preserves the 32-bit range of legacy receipt fields.
+fn legacy_receipt_value(value: i64) -> i32 {
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+/// Builds the affected-messages record shared by account read acknowledgements.
+fn affected_read_messages(pts: i64, pts_count: i32) -> MessagesAffectedMessages {
+    MessagesAffectedMessages {
+        kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
+            MessagesAffectedMessagesCtor { pts, pts_count },
+        )),
+    }
 }
 
 /// Encodes a read receipt with its account position at wire width.
 pub fn read_history_response(pts: i64, pts_count: i32) -> Vec<u8> {
     MessagesReadHistoryResponse {
-        result: Some(MessagesAffectedMessages {
-            kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor { pts, pts_count },
-            )),
-        }),
+        result: Some(affected_read_messages(pts, pts_count)),
     }
     .encode_to_vec()
 }

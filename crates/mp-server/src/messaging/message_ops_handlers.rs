@@ -108,27 +108,26 @@ use im_protocol::protocol::{
     MessagesMessageViewsCtor, MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs,
     MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
     MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
-    MessagesReadMessageContentsResponse, MessagesReceivedMessagesRequest,
-    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
-    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaRequest,
-    MessagesSendMediaResponse, MessagesSendMessageRequest, MessagesSendMessageResponse,
-    MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
-    MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
-    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
-    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse,
-    MessagesUploadEncryptedFileRequest, MessagesUploadEncryptedFileResponse, Peer, PeerBlocked,
-    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
+    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesSearchCustomEmojiRequest, MessagesSendMediaRequest, MessagesSendMediaResponse,
+    MessagesSendMessageRequest, MessagesSendMessageResponse, MessagesSendMultiMediaRequest,
+    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationRequest,
+    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
+    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
+    MessagesUpdatePinnedMessageResponse, MessagesUploadEncryptedFileRequest,
+    MessagesUploadEncryptedFileResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
+    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
+    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
+    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
+    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
+    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
@@ -136,16 +135,15 @@ use im_protocol::protocol::{
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
     UpdateChannelTooLongCtor, UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor,
     UpdateDialogPinnedCtor, UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor,
-    UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatePtsChangedCtor,
-    UpdateReadMessagesContentsCtor, UpdatesCtor, UpdatesState, UpdatesStateCtor, User,
-    UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
-    UsersGetFullUserResponse, UsersUserFull,
+    UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatePtsChangedCtor, UpdatesCtor,
+    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
+    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
 use mp_im::protocol::user_profile::{display_user, extract_input_user_id, full_user_result};
-use mp_im::routing::extract_channel_id;
+use mp_im::routing::{ensure_positive_ids, extract_channel_id};
 
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::dialog_state::{
@@ -2430,20 +2428,6 @@ fn get_full_chat_response(full_chat: ChatFull, chats: Vec<Chat>, users: Vec<User
     .encode_to_vec()
 }
 
-fn read_message_contents_response(pts: i32, pts_count: i32) -> Vec<u8> {
-    let resp = MessagesReadMessageContentsResponse {
-        result: Some(MessagesAffectedMessages {
-            kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor {
-                    pts: i64::from(pts),
-                    pts_count,
-                },
-            )),
-        }),
-    };
-    resp.encode_to_vec()
-}
-
 fn received_messages_response(max_id: i32) -> Vec<u8> {
     let resp = MessagesReceivedMessagesResponse {
         result: vec![ReceivedNotifyMessage {
@@ -3453,19 +3437,6 @@ fn is_protocol_user_online(connection_manager: &ConnectionManager, protocol_user
         .get_connected_user_ids()
         .into_iter()
         .any(|candidate| candidate == user_id)
-}
-
-fn ensure_positive_ids(ids: &[i32]) -> ProtocolResult<()> {
-    if ids.is_empty() {
-        return Err(ProtocolError::InvalidMessageFormat);
-    }
-    if ids.iter().any(|id| *id <= 0) {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "message id must be positive".to_string(),
-        });
-    }
-    Ok(())
 }
 
 fn enforce_revoke_window(context: &RpcContext, revoke: bool) -> ProtocolResult<()> {

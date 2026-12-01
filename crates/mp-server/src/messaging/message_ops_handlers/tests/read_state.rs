@@ -2071,6 +2071,54 @@ fn messages_read_message_contents_records_update() {
 }
 
 #[test]
+fn messages_read_message_contents_advances_only_the_connected_application() {
+    // given
+    let user_id = 42;
+    let default_app = crate::config::get_default_app_id();
+    let app_id = default_app + 8;
+    let state = make_updates_state();
+    state.next_state_for_app_user(default_app, user_id);
+    for _ in 0..4 {
+        state.next_state_for_app_user(app_id, user_id);
+    }
+    let handler = MessagesReadMessageContentsHandler::new_with_manager(Arc::new(
+        UpdatesManager::in_memory_legacy(state.clone()),
+    ));
+    let context = context_for_user_with_app(
+        user_id,
+        app_id,
+        ApiMethodId::ApiMessagesReadmessagecontents as i32,
+    );
+    let request = MessagesReadMessageContentsRequest { id: vec![77] };
+
+    // when
+    let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    let response = MessagesReadMessageContentsResponse::decode(response.as_slice()).unwrap();
+    assert!(matches!(response.result.and_then(|result| result.kind),
+        Some(messages_affected_messages::Kind::MessagesAffectedMessages(receipt))
+            if receipt.pts == 5 && receipt.pts_count == 1));
+    let diff = state.updates_since_for_app_user(app_id, user_id, 4);
+    assert!(
+        matches!(diff.updates.as_slice(), [update] if matches!(update.kind.as_ref(),
+        Some(uk_update::Kind::UpdateReadMessagesContents(receipt))
+            if receipt.messages == [77] && receipt.pts == 5))
+    );
+    assert_eq!(
+        state
+            .get_state_for_app_user(default_app, user_id)
+            .unwrap()
+            .pts,
+        1
+    );
+    assert!(state
+        .updates_since_for_app_user(default_app, user_id, 0)
+        .updates
+        .is_empty());
+}
+
+#[test]
 fn channels_read_message_contents_records_channel_update() {
     let state = make_updates_state();
     let handler = ChannelsReadMessageContentsHandler::new_with_manager(Arc::new(
