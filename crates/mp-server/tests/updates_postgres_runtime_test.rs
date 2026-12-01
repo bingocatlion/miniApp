@@ -490,6 +490,194 @@ fn shared_updates_reader_reads_postgres_account_positions_and_payloads() {
     assert_eq!(difference.other_updates, vec![message.update]);
 }
 
+/// A pooled application role can serve account and device differences for its current host.
+#[test]
+fn should_read_postgres_account_and_device_differences_as_im_app() {
+    use diesel::sql_types::{BigInt, Uuid as SqlUuid};
+    use im_protocol::protocol::{
+        updates_difference, ApiMethodId, UpdateDeleteMessagesCtor, UpdateNewEncryptedMessageCtor,
+        UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    };
+    use im_protocol::{rpc_context::RpcContext, server::RpcHandler};
+    use mp_im::updates::backends::storage::UpdatesStorage;
+    use mp_server::{
+        messaging::updates_handlers::UpdatesGetDifferenceHandler,
+        updates::{
+            config::{UpdatesConfig, UpdatesStorageBackend},
+            manager::UpdatesManager,
+        },
+    };
+    use prost::Message;
+
+    // given
+    let url = fresh_updates_postgres_url("restricted_updates_read");
+    let mut owner_conn = mp_server::db::DbConnection::establish(&url).unwrap();
+    let other_tenant = uuid::Uuid::new_v4();
+    let home_app = TEST_APPS[0];
+    let other_app = 95_000;
+    diesel::sql_query(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ($1, 'other', 'updates-read-other')",
+    )
+    .bind::<SqlUuid, _>(other_tenant)
+    .execute(&mut owner_conn)
+    .unwrap();
+    diesel::sql_query(
+        "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, label, ab_app_id, environment)
+         VALUES ($1, $2, 'other app', ab_im.legacy_ab_app_id($1, $2), 'sandbox')",
+    )
+    .bind::<SqlUuid, _>(other_tenant)
+    .bind::<BigInt, _>(other_app)
+    .execute(&mut owner_conn)
+    .unwrap();
+    let owner = Arc::new(open_postgres_backend(&url));
+    let counters = DieselCountersFacade::new(owner.clone());
+    let (user_id, device_id) = (113, 23);
+    let mut expected = Vec::new();
+    for (app_id, marker) in [(home_app, 17), (other_app, 29)] {
+        let user = UpdatePartitionKey::User { app_id, user_id };
+        let device = UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        };
+        let pts_update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateDeleteMessages(
+                UpdateDeleteMessagesCtor {
+                    messages: vec![marker],
+                    pts: 1,
+                    pts_count: 1,
+                    app_id: Some(app_id),
+                },
+            )),
+        };
+        let qts_update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewEncryptedMessage(
+                UpdateNewEncryptedMessageCtor {
+                    message: None,
+                    qts: marker,
+                },
+            )),
+        };
+        let mut row = UpdateMessage::with_legacy_defaults(
+            app_id,
+            None,
+            user_id,
+            device_id,
+            1,
+            0,
+            0,
+            pts_update.clone(),
+        );
+        counters.advance_pts_to(user, 1).unwrap();
+        owner.append_pts_message(user, row.clone()).unwrap();
+        row.pts = 0;
+        row.qts = 1;
+        row.qts_count = 1;
+        row.update = qts_update.clone();
+        counters.advance_qts_to(device, 1).unwrap();
+        owner.append_qts_message(device, row).unwrap();
+        expected.push((app_id, pts_update, qts_update));
+    }
+    let app_url = format!("{url}&options=-c%20role%3Dab_im_app");
+    let restricted = Arc::new(
+        DieselUpdatesBackend::from_url_with_config(
+            &app_url,
+            Duration::from_secs(300),
+            &UpdatesPoolConfig {
+                max_size: 1,
+                min_idle: Some(1),
+                ..UpdatesPoolConfig::default()
+            },
+        )
+        .unwrap(),
+    );
+    let restricted_counters = Arc::new(DieselCountersFacade::new(restricted.clone()));
+    let config = UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Memory,
+        ..Default::default()
+    };
+    let mut bundle = UpdatesStorage::new(config.clone())
+        .build_trait_bundle()
+        .unwrap();
+    bundle.pts_counter = restricted_counters.clone();
+    bundle.qts_counter = restricted_counters;
+    bundle.pts_message_store = restricted.clone();
+    bundle.qts_message_store = restricted.clone();
+    let handler = UpdatesGetDifferenceHandler::new(Arc::new(UpdatesManager::with_shared_backend(
+        Arc::new(UpdateStateManager::new()),
+        config,
+        bundle,
+    )));
+
+    // when / then: both tenants reuse a single pooled connection.
+    for index in [0, 1, 0] {
+        let (app_id, pts_update, qts_update) = &expected[index];
+        let context = RpcContext::builder()
+            .connection_id("pg-restricted-difference".to_owned())
+            .session_id(1)
+            .device_id(device_id)
+            .user_id(Some(user_id))
+            .app_id(Some(*app_id))
+            .request_id(1)
+            .method_id(ApiMethodId::ApiUpdatesGetdifference as i32)
+            .build();
+        for (pts, expected_update) in [(0, pts_update), (1, qts_update)] {
+            let request = UpdatesGetDifferenceRequest {
+                pts,
+                ..Default::default()
+            };
+            let payload = handler.handle(&context, &request.encode_to_vec()).unwrap();
+            let difference = UpdatesGetDifferenceResponse::decode(payload.as_slice()).unwrap();
+            let Some(updates_difference::Kind::UpdatesDifference(page)) =
+                difference.result.unwrap().kind
+            else {
+                panic!("persisted update was unavailable to the restricted IM role");
+            };
+            assert_eq!(page.other_updates, vec![expected_update.clone()]);
+        }
+    }
+
+    let user = UpdatePartitionKey::User {
+        app_id: home_app,
+        user_id,
+    };
+    let device = UpdatePartitionKey::Device {
+        app_id: home_app,
+        user_id,
+        device_id,
+    };
+    let compatibility = DieselPgUpdatesBackend::from_url(&app_url).unwrap();
+    assert_eq!(
+        compatibility.get_pts_range(user, 1, 1).unwrap()[0].update,
+        expected[0].1
+    );
+    assert_eq!(
+        compatibility.get_qts_range(device, 1, 1).unwrap()[0].update,
+        expected[0].2
+    );
+    assert_eq!(restricted.count_pts(user).unwrap(), 1);
+    assert_eq!(restricted.count_qts(device).unwrap(), 1);
+    assert_eq!(compatibility.count_pts(user).unwrap(), 1);
+    assert_eq!(compatibility.count_qts(device).unwrap(), 1);
+    assert_eq!(restricted.get_pts_range(user, 1, 1).unwrap().len(), 1);
+    assert_eq!(restricted.get_qts_range(device, 1, 1).unwrap().len(), 1);
+
+    let pinned = format!(
+        "{app_url}%20-c%20ab.tenant_id%3D{}",
+        pg_test_db::DEFAULT_TEST_TENANT
+    );
+    let pinned = DieselUpdatesBackend::from_url(&pinned).unwrap();
+    assert_eq!(pinned.get_pts_range(user, 1, 1).unwrap().len(), 1);
+    let other = UpdatePartitionKey::User {
+        app_id: other_app,
+        user_id,
+    };
+    assert!(
+        pinned.get_pts_range(other, 1, 1).is_err(),
+        "a pinned tenant cannot be changed by a journal key"
+    );
+}
+
 #[derive(Debug)]
 struct RecordingProvider {
     calls: AtomicUsize,

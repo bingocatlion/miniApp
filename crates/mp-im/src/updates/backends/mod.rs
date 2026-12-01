@@ -7,6 +7,8 @@ pub mod counter_cache;
 pub mod diesel_pg_backend;
 #[cfg(feature = "postgres")]
 pub mod diesel_unified_backend;
+#[cfg(feature = "postgres")]
+mod journal_pg;
 pub mod memory;
 #[cfg(feature = "redis-cache")]
 pub mod redis_counter;

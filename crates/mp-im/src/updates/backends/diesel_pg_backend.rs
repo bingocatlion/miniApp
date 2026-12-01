@@ -13,6 +13,7 @@ use diesel::{sql_query, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::UkUpdate;
 use prost::Message as ProstMessage;
 
+use super::journal_pg;
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::{PtsCounter, QtsCounter, SeqCounter};
 use crate::updates::traits::delivery_msg_id_map::{
@@ -570,16 +571,19 @@ impl DieselPgUpdatesBackend {
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<PtsMessageRow> = sql_query(
-            "SELECT pts, app_id, user_id, device_id, seq, message_data, \
-                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-             FROM pts_messages \
-             WHERE partition_key = $1 AND pts > $2 \
-             ORDER BY pts ASC",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(from_pts)
-        .load(&mut conn)
+        let rows: Vec<PtsMessageRow> = journal_pg::read_for_app(&mut conn, "pts_messages", key.app_id(), |conn| {
+            sql_query(
+                "SELECT pts, app_id, user_id, device_id, seq, message_data, \
+                        pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
+                 FROM pts_messages \
+                 WHERE partition_key = $1 AND app_id = $2 AND pts > $3 \
+                 ORDER BY pts ASC",
+            )
+            .bind::<Text, _>(&pk)
+            .bind::<BigInt, _>(key.app_id())
+            .bind::<BigInt, _>(from_pts)
+            .load(conn)
+        })
         .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg list_pts_messages: {}", e)))?;
         rows.into_iter().map(pts_row_to_message).collect()
     }
@@ -637,17 +641,23 @@ impl DieselPgUpdatesBackend {
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<QtsMessageRow> = sql_query(
-            "SELECT qts, app_id, user_id, device_id, seq, message_data, \
-                    pts_count, qts_count, target_device_id, account_seq, delivery_seq \
-             FROM qts_messages \
-             WHERE partition_key = $1 AND qts > $2 \
-             ORDER BY qts ASC",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(from_qts)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg list_qts_messages: {}", e)))?;
+        let rows: Vec<QtsMessageRow> =
+            journal_pg::read_for_app(&mut conn, "qts_messages", key.app_id(), |conn| {
+                sql_query(
+                    "SELECT qts, app_id, user_id, device_id, seq, message_data, \
+                        pts_count, qts_count, target_device_id, account_seq, delivery_seq \
+                 FROM qts_messages \
+                 WHERE partition_key = $1 AND app_id = $2 AND qts > $3 \
+                 ORDER BY qts ASC",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .bind::<BigInt, _>(from_qts)
+                .load(conn)
+            })
+            .map_err(|e| {
+                UpdatesStorageError::QueryFailed(format!("pg list_qts_messages: {}", e))
+            })?;
         rows.into_iter().map(qts_row_to_message).collect()
     }
 
@@ -1140,16 +1150,18 @@ impl PtsMessageStore for DieselPgUpdatesBackend {
     fn count_pts(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<CounterValueRow> = sql_query(
-            "SELECT COUNT(*)::BIGINT AS counter_value FROM pts_messages WHERE partition_key = $1",
-        )
-        .bind::<Text, _>(&pk)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg count_pts: {}", e)))?;
-        Ok(rows
-            .first()
-            .map(|row| row.counter_value as u64)
-            .unwrap_or(0))
+        let row: CounterValueRow =
+            journal_pg::read_for_app(&mut conn, "pts_messages", key.app_id(), |conn| {
+                sql_query(
+                    "SELECT COUNT(*)::BIGINT AS counter_value
+                 FROM pts_messages WHERE partition_key = $1 AND app_id = $2",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .get_result(conn)
+            })
+            .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg count_pts: {}", e)))?;
+        Ok(row.counter_value as u64)
     }
 }
 
@@ -1218,16 +1230,18 @@ impl QtsMessageStore for DieselPgUpdatesBackend {
     fn count_qts(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<CounterValueRow> = sql_query(
-            "SELECT COUNT(*)::BIGINT AS counter_value FROM qts_messages WHERE partition_key = $1",
-        )
-        .bind::<Text, _>(&pk)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg count_qts: {}", e)))?;
-        Ok(rows
-            .first()
-            .map(|row| row.counter_value as u64)
-            .unwrap_or(0))
+        let row: CounterValueRow =
+            journal_pg::read_for_app(&mut conn, "qts_messages", key.app_id(), |conn| {
+                sql_query(
+                    "SELECT COUNT(*)::BIGINT AS counter_value
+                 FROM qts_messages WHERE partition_key = $1 AND app_id = $2",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .get_result(conn)
+            })
+            .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg count_qts: {}", e)))?;
+        Ok(row.counter_value as u64)
     }
 }
 

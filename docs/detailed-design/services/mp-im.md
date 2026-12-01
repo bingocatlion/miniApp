@@ -201,6 +201,8 @@ Updates 消费者调用 `AuthorizationPolicyVersions::apply` 校验授权策略�
 
 `mp_im::updates::read::UpdatesReader` 提供兼容协议的状态、账号差量和频道差量，使用配置选中的仓储或内存状态。调用方提供已验证的范围、设备确认进度及未读回调。兼容网关调用同一接口，并记录延迟和需要重新获取快照的次数。
 
+迁移后的 PostgreSQL 账号和设备日志通过应用绑定选择事务内租户。普通的 `ab_im_app` 连接池可以服务账号 PTS 和设备 QTS 的补差、区间和计数。指定固定租户的连接拒绝其他租户的分区。 [受限角色的宿主接入示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+
 接入兼容 Updates 的本机在线设备回调时，从当前 `MessageServer::online_registry()` 取得连接目录，并调用 `mp_im::push::device_presence::online_update_device_ids(&registry, app_id, user_id)`。调用方传入已验证的应用和账号。结果按设备去重，只包含该应用内可接收实时更新的连接。异步本机查询和 Redis 对等节点查询复用同一设备筛选。 [宿主回调示例](../../../crates/mp-server/src/messaging/backend_callback_provider.rs)
 
 嵌入兼容 Updates RPC 时，调用 `mp_im::updates::rpc` 的 `get_state`、`get_difference` 或 `get_channel_difference`。传入经过网关验证的 `RpcContext`、默认应用解析器及所需的读取回调。账号差量以认证连接的应用、账号和设备为范围，携带 `from_state` 时要求已协商信封 v2。旧差量保留已覆盖的 PTS，省略只适用于信封 v2 的已读更新。返回值是可直接发送的 Protobuf 响应。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)

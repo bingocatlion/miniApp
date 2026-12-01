@@ -15,6 +15,7 @@ use diesel::connection::SimpleConnection;
 
 use diesel::pg::PgConnection as DbConnection;
 
+use super::journal_pg;
 use crate::push::external_push_failure_store::{
     ExternalPushFailureRecord, ExternalPushFailureStatus, ExternalPushFailureStore,
     ExternalPushRetryOutcome, CANONICAL_DM_RETRY_PREFIX,
@@ -886,14 +887,17 @@ impl DieselUpdatesBackend {
         let pk = key.to_db_key();
         let sql = "SELECT pts, app_id, user_id, device_id, seq, message_data, \
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-            FROM pts_messages WHERE partition_key = $1 AND pts > $2 ORDER BY pts ASC";
+            FROM pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts > $3 ORDER BY pts ASC";
 
         self.with_conn("list_pts_messages", |conn| {
-            let rows: Vec<PtsMessageRow> = sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(from_pts)
-                .load(conn)?;
-            Ok(rows.into_iter().map(pts_row_to_message).collect())
+            journal_pg::read_for_app(conn, "pts_messages", key.app_id(), |conn| {
+                let rows: Vec<PtsMessageRow> = sql_query(sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .bind::<BigInt, _>(from_pts)
+                    .load(conn)?;
+                Ok(rows.into_iter().map(pts_row_to_message).collect())
+            })
         })
     }
 
@@ -917,14 +921,17 @@ impl DieselUpdatesBackend {
         let pk = key.to_db_key();
         let sql = "SELECT qts, app_id, user_id, device_id, seq, message_data, \
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-            FROM qts_messages WHERE partition_key = $1 AND qts > $2 ORDER BY qts ASC";
+            FROM qts_messages WHERE partition_key = $1 AND app_id = $2 AND qts > $3 ORDER BY qts ASC";
 
         self.with_conn("list_qts_messages", |conn| {
-            let rows: Vec<QtsMessageRow> = sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(from_qts)
-                .load(conn)?;
-            Ok(rows.into_iter().map(qts_row_to_message).collect())
+            journal_pg::read_for_app(conn, "qts_messages", key.app_id(), |conn| {
+                let rows: Vec<QtsMessageRow> = sql_query(sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .bind::<BigInt, _>(from_qts)
+                    .load(conn)?;
+                Ok(rows.into_iter().map(qts_row_to_message).collect())
+            })
         })
     }
 
@@ -1248,14 +1255,18 @@ impl DieselUpdatesBackend {
         let sql = format!(
             "SELECT {col} AS pts, app_id, user_id, device_id, seq, message_data, \
                     pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-             FROM {table} WHERE partition_key = $1 AND {col} >= $2 AND {col} <= $3 ORDER BY {col} ASC"
+             FROM {table} WHERE partition_key = $1 AND app_id = $2
+               AND {col} >= $3 AND {col} <= $4 ORDER BY {col} ASC"
         );
         self.with_conn(&format!("get_range({table})"), |conn| {
-            sql_query(&sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(min_val)
-                .bind::<BigInt, _>(max_val)
-                .load(conn)
+            journal_pg::read_for_app(conn, table, key.app_id(), |conn| {
+                sql_query(&sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .bind::<BigInt, _>(min_val)
+                    .bind::<BigInt, _>(max_val)
+                    .load(conn)
+            })
         })
     }
 
@@ -1337,11 +1348,17 @@ impl DieselUpdatesBackend {
     ) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let sql = format!(
-            "SELECT COUNT(*)::BIGINT AS counter_value FROM {table} WHERE partition_key = $1"
+            "SELECT COUNT(*)::BIGINT AS counter_value
+             FROM {table} WHERE partition_key = $1 AND app_id = $2"
         );
         self.with_conn(&format!("count({table})"), |conn| {
-            let rows: Vec<CounterValueRow> = sql_query(&sql).bind::<Text, _>(&pk).load(conn)?;
-            Ok(rows.first().map(|r| r.counter_value as u64).unwrap_or(0))
+            journal_pg::read_for_app(conn, table, key.app_id(), |conn| {
+                let row: CounterValueRow = sql_query(&sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .get_result(conn)?;
+                Ok(row.counter_value as u64)
+            })
         })
     }
 
