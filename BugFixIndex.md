@@ -522,3 +522,4 @@
 | 2026-12-01 | BF-20261201-67 | 私聊回复混入其他会话并遗漏入站消息 | IM / `messages.getReplies` | 单向按收件人加载最近消息 | 按应用、私聊双方和父消息筛选，PostgreSQL 在分页前执行完整条件 | [详情](docs/bugfix/BugFix-20261201-im-private-replies-scope.md) |
 | 2026-12-01 | BF-20261201-68 | 私聊讨论的消息和回执位置超出当前会话 | IM / `messages.getDiscussionMessage` | 单向按收件人读取，回执依赖同一错误结果 | 双向读取应用内的父消息与回复，按筛选后的页计算回执 | [详情](docs/bugfix/BugFix-20261201-im-private-discussion-scope.md) |
 | 2026-12-01 | BF-20261201-69 | 私聊近期位置与未读提及混入其他会话 | IM / 兼容历史查询 | 按单个收件人加载近期记录 | 先取当前应用的双方记录，再应用共享分类与分页 | [详情](docs/bugfix/BugFix-20261201-im-private-filtered-history.md) |
+| 2026-12-01 | BF-20261201-70 | 私聊浏览和回复计数包含其他会话 | IM / `messages.getMessagesViews` | 按单个收件人加载候选并汇总回复 | 以双方的授权近期记录读取三类计数，保留请求顺序与重复项 | [详情](docs/bugfix/BugFix-20261201-im-private-view-counts.md) |

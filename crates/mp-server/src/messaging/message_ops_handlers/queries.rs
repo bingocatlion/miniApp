@@ -4,6 +4,7 @@
 
 use super::*;
 use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
+use mp_im::routing::history::views::LegacyViewsQuery;
 
 pub struct MessagesGetFullChatHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -310,38 +311,15 @@ impl MessagesGetMessagesViewsHandler {
 }
 
 impl RpcHandler for MessagesGetMessagesViewsHandler {
+    /// Authorizes the peer and computes the original read-only counter response.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let app_id = required_explicit_context_app_id(context)?;
         let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetMessagesViewsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.id.len() > 200 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "message id batch size cannot exceed 200".to_string(),
-            });
-        }
-        if req.id.iter().any(|id| *id <= 0) {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "message id must be positive".to_string(),
-            });
-        }
-        if req.increment {
-            return Err(user_state_mutation_pending(
-                "messages.getMessagesViews increment",
-            ));
-        }
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, _) = resolve_messages_peer_scope_for_app(
+        let query = LegacyViewsQuery::decode(params)?;
+        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
+        let (chats, target_type, target_id, scoped_peer) = resolve_messages_peer_scope_for_app(
             app_id,
             caller_id,
             &peer,
@@ -350,76 +328,26 @@ impl RpcHandler for MessagesGetMessagesViewsHandler {
             &self.channel_repo,
             &self.channel_participant_repo,
         )?;
-        let fetch_limit = (req.id.len().saturating_mul(8)).clamp(50, 1200);
-        let messages = load_target_messages(
+        let messages = load_scoped_recent_history(
             &self.message_repo,
+            tenant_id,
             app_id,
-            target_type,
-            target_id.as_str(),
-            fetch_limit,
+            caller_id,
+            scoped_peer.as_ref(),
+            (target_type, &target_id),
+            query.fetch_limit(),
         )?;
-        let mut by_protocol_id = HashMap::<i32, MessageEntity>::new();
-        let requested_ids = req.id.iter().copied().collect::<HashSet<_>>();
-        for message in &messages {
-            let message_id = protocol_message_id_from_entity(message);
-            if message_id > 0 && requested_ids.contains(&message_id) {
-                by_protocol_id
-                    .entry(message_id)
-                    .or_insert_with(|| message.clone());
-            }
-        }
-        let mut replies_count_by_id = HashMap::<i32, i32>::new();
-        for requested_id in &req.id {
-            let count = messages
+        debug!(
+            app_id,
+            candidates = messages.len(),
+            "read scoped message counters"
+        );
+        Ok(query.response(
+            chats,
+            messages
                 .iter()
-                .filter(|item| message_is_reply_to(item, *requested_id))
-                .count() as i32;
-            replies_count_by_id.insert(*requested_id, count);
-        }
-
-        let views = req
-            .id
-            .iter()
-            .map(|requested_id| {
-                let (views_count, forwards_count, replies_count) = if let Some(message) =
-                    by_protocol_id.get(requested_id)
-                {
-                    let base_views =
-                        message_metadata_i64_any(message, &["views", "views_count", "view_count"])
-                            .unwrap_or(1)
-                            .max(0);
-                    let views = base_views;
-                    let forwards = message_metadata_i64_any(
-                        message,
-                        &["forwards", "forwards_count", "forward_count"],
-                    )
-                    .unwrap_or(0)
-                    .max(0);
-                    let replies = i64::from(*replies_count_by_id.get(requested_id).unwrap_or(&0));
-                    (views, forwards, replies.max(0))
-                } else {
-                    (0, 0, 0)
-                };
-                MessageViews {
-                    kind: Some(message_views::Kind::MessageViews(MessageViewsCtor {
-                        views: Some(clamp_i64_to_i32(views_count)),
-                        forwards: Some(clamp_i64_to_i32(forwards_count)),
-                        replies: Some(MessageReplies {
-                            kind: Some(message_replies::Kind::MessageReplies(MessageRepliesCtor {
-                                comments: None,
-                                replies: clamp_i64_to_i32(replies_count),
-                                replies_pts: 0,
-                                recent_repliers: vec![],
-                                channel_id: None,
-                                max_id: None,
-                                read_max_id: None,
-                            })),
-                        }),
-                    })),
-                }
-            })
-            .collect::<Vec<_>>();
-        Ok(get_messages_views_response(views, chats))
+                .map(|row| (protocol_message_id_from_entity(row), row.metadata.as_ref())),
+        ))
     }
 
     fn method_id(&self) -> i32 {

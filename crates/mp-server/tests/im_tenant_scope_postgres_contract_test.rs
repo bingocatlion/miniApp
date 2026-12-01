@@ -617,6 +617,19 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
 /// Checks that legacy private replies are scoped and filtered before SQL paging.
 #[tokio::test]
 async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_window() {
+    use im_protocol::protocol::{
+        input_peer, message_replies, message_views, messages_message_views, InputPeer,
+        InputPeerUserCtor, MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetMessagesViewsHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository, DieselTenantAppMappingRepository,
+    };
+    use prost::Message;
+
     let url = pg_test_db::fresh_database_url("legacy_private_replies_scope");
     let pool = Pool::builder()
         .max_size(1)
@@ -645,15 +658,18 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
                 (413, 20, '10', 58, '{"reply_to_msg_id":50}'),
                 (411, 10, '20', 59, '{"reply_to_msg_id":50.0}'),
                 (411, 20, '10', 60, '{"reply_to_msg_id":"50-x"}'),
-                (411, 30, '20', 901, '{}'),
-                (411, 30, '10', 902, '{}'),
-                (412, 20, '10', 903, '{}'),
-                (411, 20, '10', 904, '{}')
+                (411, 30, '20', 1901, '{}'),
+                (411, 30, '10', 1902, '{}'),
+                (412, 20, '10', 1903, '{}'),
+                (411, 20, '10', 1904, '{"views":27}'),
+                (411, 10, '20', 1905, '{"reply_to_msg_id":1904}'),
+                (411, 30, '20', 1906, '{"reply_to_msg_id":1904}'),
+                (411, 30, '10', 1907, '{"reply_to_msg_id":1904}')
             ) AS fixture(app, sender, target, id, meta)
             UNION ALL
             SELECT mp_platform.uuid_v7(), 411, 10, 'user', '20', 'text', id,
                 id::text, id::text, sha256(id::text::bytea), '{}'::jsonb, now() + id * interval '1 second'
-            FROM generate_series(100, 750) AS recent(id);
+            FROM generate_series(100, 1050) AS recent(id);
             INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
                 target_id, message_type, client_message_id, content, content_hash, metadata)
             VALUES (mp_platform.uuid_v7(), 411, 21, 'user', '10', 'text', 'legacy-reply', '61',
@@ -756,7 +772,16 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
                 .into_iter()
                 .map(|row| row.protocol_message_id.unwrap())
                 .collect::<Vec<_>>(),
-            [904, 750, 749, 748]
+            [1905, 1904, 1050, 1049]
+        );
+        assert_eq!(
+            repository
+                .read_recent_private_dialog(tenant_id, 411, 10, 20, 900)
+                .await
+                .unwrap()
+                .unwrap()
+                .len(),
+            900
         );
         let unindexed = repository
             .read_recent_private_dialog(tenant_id, 411, 10, 21, 1)
@@ -767,6 +792,54 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
             matches!(unindexed.as_slice(), [row] if row.protocol_message_id.is_none() && row.content == "61")
         );
     });
+
+    let handler = MessagesGetMessagesViewsHandler::new(
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(repository),
+        Arc::new(DieselTenantAppMappingRepository::new(pool)),
+    );
+    let context = RpcContext::builder()
+        .connection_id("private-views-sql-scope".into())
+        .session_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(411))
+        .tenant_id(Some(tenant_id.to_string()))
+        .request_id(1)
+        .method_id(handler.method_id())
+        .build();
+    let request = MessagesGetMessagesViewsRequest {
+        peer: Some(InputPeer {
+            kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                user_id: 20,
+                access_hash: 0,
+                app_id: Some(411),
+            })),
+        }),
+        id: vec![1904, 1906, 1904, 1903],
+        increment: false,
+    };
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetMessagesViewsResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_message_views::Kind::MessagesMessageViews(page)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected the compatibility view counts page");
+    };
+    let counts = page
+        .views
+        .into_iter()
+        .map(|row| {
+            let message_views::Kind::MessageViews(view) = row.kind.unwrap();
+            let message_replies::Kind::MessageReplies(replies) =
+                view.replies.unwrap().kind.unwrap();
+            (view.views.unwrap(), replies.replies)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(counts, [(27, 1), (0, 0), (27, 1), (0, 0)]);
 }
 
 /// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.

@@ -2077,6 +2077,119 @@ fn messages_get_messages_views_returns_repository_counts() {
     ));
 }
 
+/// Private view counts preserve requested slots and count replies only in the same dialog.
+#[test]
+fn should_scope_private_message_view_counts_to_both_dialog_participants() {
+    let (app_id, caller, peer, outsider) = (621, 42, 77, 88);
+    let repository = make_message_repo();
+    for (app, sender, target, id, metadata) in [
+        (
+            app_id,
+            caller,
+            peer,
+            801,
+            serde_json::json!({"views_count": "12", "forward_count": 3}),
+        ),
+        (
+            app_id,
+            peer,
+            caller,
+            802,
+            serde_json::json!({"view_count": 20}),
+        ),
+        (
+            app_id,
+            peer,
+            caller,
+            803,
+            serde_json::json!({"reply_to_msg_id": 801, "reply_to": {"msg_id":801}}),
+        ),
+        (
+            app_id,
+            caller,
+            peer,
+            804,
+            serde_json::json!({"reply_to_message_id": "+0801"}),
+        ),
+        (
+            app_id,
+            outsider,
+            peer,
+            805,
+            serde_json::json!({"reply_to_msg_id": 801, "views": 91}),
+        ),
+        (
+            app_id,
+            outsider,
+            caller,
+            806,
+            serde_json::json!({"reply_to_msg_id": 801}),
+        ),
+        (
+            app_id + 1,
+            peer,
+            caller,
+            807,
+            serde_json::json!({"reply_to_msg_id": 801}),
+        ),
+        (
+            app_id,
+            outsider,
+            peer,
+            808,
+            serde_json::json!({"reply_to_msg_id": 801}),
+        ),
+    ] {
+        repository.insert_app_protocol_message_with(
+            app,
+            "user",
+            target,
+            "views fixture",
+            sender,
+            id,
+            "text",
+            Some(metadata),
+            Utc::now(),
+        );
+    }
+    let handler = MessagesGetMessagesViewsHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        repository,
+        mapped_tenant_app_mappings(),
+    );
+    let request = MessagesGetMessagesViewsRequest {
+        peer: Some(make_input_peer_user(peer)),
+        id: vec![802, 805, 801, 801, 999],
+        increment: false,
+    };
+    let context =
+        context_for_user_with_app_and_tenant(caller, app_id, handler.method_id(), Uuid::new_v4());
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetMessagesViewsResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_message_views::Kind::MessagesMessageViews(page)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected a view counts page");
+    };
+    let counts = page
+        .views
+        .into_iter()
+        .map(|row| {
+            let message_views::Kind::MessageViews(view) = row.kind.unwrap();
+            let message_replies::Kind::MessageReplies(replies) =
+                view.replies.unwrap().kind.unwrap();
+            (view.views.unwrap(), view.forwards.unwrap(), replies.replies)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        counts,
+        [(20, 0, 0), (0, 0, 0), (12, 3, 2), (12, 3, 2), (0, 0, 0)]
+    );
+}
+
 #[test]
 fn messages_get_chats_method_id() {
     let handler = MessagesGetChatsHandler::new(Arc::new(StubChatRepo::default()));

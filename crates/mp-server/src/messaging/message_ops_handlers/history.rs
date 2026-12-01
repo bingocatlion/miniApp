@@ -532,31 +532,15 @@ fn read_recent_page(
     chats: Vec<Chat>,
     query: LegacyRecentQuery,
 ) -> ProtocolResult<Vec<u8>> {
-    let fetch_limit = query.fetch_limit();
-    let messages = match peer.as_ref().and_then(|peer| peer.kind.as_ref()) {
-        Some(peer::Kind::PeerUser(user)) => {
-            match block_on_repo(repository.read_recent_private_dialog(
-                tenant_id,
-                app_id,
-                caller_id,
-                user.user_id,
-                fetch_limit as u32,
-            ))? {
-                Some(mut messages) => {
-                    sort_history_rows(&mut messages);
-                    messages
-                }
-                None => load_private_dialog_messages(
-                    repository,
-                    app_id,
-                    caller_id,
-                    user.user_id,
-                    fetch_limit,
-                )?,
-            }
-        }
-        _ => load_target_messages(repository, app_id, target.0, target.1, fetch_limit)?,
-    };
+    let messages = load_scoped_recent_history(
+        repository,
+        tenant_id,
+        app_id,
+        caller_id,
+        peer.as_ref(),
+        target,
+        query.fetch_limit(),
+    )?;
     let rows = query.select(messages, caller_id, |message| LegacyRecentMessage {
         id: protocol_message_id_from_entity(message),
         sender_id: message_sender_id(message)

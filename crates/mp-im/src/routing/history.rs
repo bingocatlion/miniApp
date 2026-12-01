@@ -10,6 +10,7 @@ pub mod discussion;
 pub mod lookup;
 pub mod recent;
 pub mod replies;
+pub mod views;
 
 /// Exclusive message ID bounds and the number of matching rows to skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

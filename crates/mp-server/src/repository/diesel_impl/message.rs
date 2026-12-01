@@ -494,7 +494,7 @@ impl DieselMessageRepository {
                     if matches!(selection, PrivateDialogPage::Recent) {
                         let rows = dialog()
                             .order((messages::created_at.desc(), messages::id.desc()))
-                            .limit(i64::from(query.limit.min(800)))
+                            .limit(i64::from(query.limit.min(1200)))
                             .load::<ProtocolMessageRow>(tx)?;
                         return Ok(Some(rows.into_iter().map(Self::to_entity).collect()));
                     }
