@@ -2288,6 +2288,66 @@ fn messages_get_peer_dialogs_returns_payload() {
 }
 
 #[test]
+fn should_return_only_the_latest_message_between_the_requested_private_peers() {
+    let messages = make_message_repo();
+    let now = Utc::now();
+    for (app, sender, recipient, id, payload) in [
+        (1, 42, 77, 31, "outbound"),
+        (1, 77, 42, 32, "inbound"),
+        (1, 99, 77, 33, "different sender"),
+        (1, 99, 42, 34, "different conversation"),
+        (2, 77, 42, 35, "different app"),
+    ] {
+        messages.insert_app_protocol_message(
+            app,
+            "user",
+            recipient,
+            payload,
+            sender,
+            id,
+            now + chrono::Duration::seconds(id),
+        );
+    }
+    let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(StubDialogRepo::default()),
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        messages,
+        mapped_tenant_app_mappings(),
+    );
+    let request = MessagesGetPeerDialogsRequest {
+        session_ref: None,
+        peers: [77, 77, 88]
+            .into_iter()
+            .map(|peer| make_input_dialog_peer(make_input_peer_user(peer)))
+            .collect(),
+    };
+    let context = context_for_user_with_app(42, 1, handler.method_id());
+    let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetPeerDialogsResponse::decode(response.as_slice()).unwrap();
+    let Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(result)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected compatible peer dialogs");
+    };
+    let heads = result
+        .dialogs
+        .iter()
+        .map(|entry| match entry.kind.as_ref() {
+            Some(dialog::Kind::Dialog(entry)) => entry.top_message,
+            _ => panic!("expected a dialog"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(heads, [32, 0]);
+    assert_eq!(result.messages.len(), 1);
+    assert!(matches!(result.messages[0].kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(value)) if value.id == 32 && value.payload == "inbound"
+    ));
+}
+
+#[test]
 fn messages_get_peer_dialogs_requires_explicit_app_scope_before_decoding() {
     let handler = MessagesGetPeerDialogsHandler::new(
         Arc::new(StubDialogRepo::default()),

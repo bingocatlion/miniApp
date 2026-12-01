@@ -9,9 +9,10 @@ use mp_im::routing::dialog_state::folders::{
 use mp_im::routing::dialog_state::list::{
     legacy_dialogs_result, DialogListOrder, LegacyDialogOffset,
 };
+use mp_im::routing::dialog_state::peer_dialogs::{legacy_peer_dialog, legacy_peer_dialog_selector};
 use mp_im::routing::dialog_state::pinned::{
-    contains_message, is_pinned_snapshot_for, pinned_dialog, pinned_dialogs_response,
-    top_from_recent,
+    contains_message, is_pinned_snapshot_for, peer_dialogs_result, pinned_dialog,
+    pinned_dialogs_response, top_from_recent,
 };
 use mp_im::routing::dialog_state::pinned::{resolve_dialog_pin_key, resolve_pin_order};
 use mp_im::routing::dialog_state::DialogPeerKey;
@@ -23,7 +24,6 @@ use mp_im::routing::dialog_unread::{
 };
 
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
-use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::{dialog_snapshot_scope, peer_dialog_push_ref};
 
 pub struct MessagesGetDialogsHandler {
@@ -595,6 +595,28 @@ impl MessagesGetPeerDialogsHandler {
             tenant_app_mappings,
         }
     }
+
+    /// Selects the most recent message from the account pair before projecting a private dialog.
+    fn latest_private_dialog_message(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        caller_id: i64,
+        peer_id: i64,
+    ) -> ProtocolResult<Option<MessageEntity>> {
+        let native = block_on_repo(
+            self.message_repo
+                .read_recent_private_dialog(tenant_id, app_id, caller_id, peer_id, 1),
+        )?;
+        if let Some(rows) = native {
+            return Ok(rows.into_iter().next());
+        }
+        Ok(
+            load_private_dialog_messages(&self.message_repo, app_id, caller_id, peer_id, 1200)?
+                .into_iter()
+                .max_by_key(|entry| (entry.created_at, entry.id)),
+        )
+    }
 }
 
 impl RpcHandler for MessagesGetPeerDialogsHandler {
@@ -622,160 +644,90 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
         let mut dialogs = Vec::<Dialog>::new();
         let mut messages = Vec::<UkMessage>::new();
         let mut chats = Vec::<Chat>::new();
-        let mut seen_dialog_peers = HashSet::<String>::new();
-        let mut seen_messages = HashSet::<(String, i32)>::new();
-        let mut seen_chats = HashSet::<i64>::new();
 
-        for peer in &req.peers {
-            match peer.kind.as_ref() {
-                Some(input_dialog_peer::Kind::InputDialogPeer(inner)) => {
-                    let input_peer =
-                        inner.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-                            code: 400,
-                            message: "input dialog peer is missing peer".to_string(),
-                        })?;
-                    let (resolved_peer, _) = resolve_input_peer_with_default(
-                        input_peer,
-                        caller_id,
-                        Some(context_app_id),
-                    )?;
-                    let (peer_chats, target_type, target_id, peer_for_messages) =
-                        resolve_messages_peer_scope_for_app(
-                            context_app_id,
-                            caller_id,
-                            &resolved_peer,
-                            &self.chat_repo,
-                            &self.chat_participant_repo,
-                            &self.channel_repo,
-                            &self.channel_participant_repo,
-                        )?;
-                    let Some(dialog_peer) = peer_for_messages else {
-                        continue;
-                    };
-                    let dialog_key = format!("{}:{}", target_type, target_id);
-                    if !seen_dialog_peers.insert(dialog_key.clone()) {
-                        continue;
-                    }
+        let mut seen_dialog_peers = HashSet::new();
+        let mut seen_chats = HashSet::new();
 
-                    for chat in peer_chats {
-                        let chat_id = match chat.kind.as_ref() {
-                            Some(chat::Kind::Chat(inner)) => inner.id,
-                            Some(chat::Kind::Channel(inner)) => inner.id,
-                            _ => 0,
-                        };
-                        if chat_id > 0 && seen_chats.insert(chat_id) {
-                            chats.push(chat);
-                        }
-                    }
+        for selector in &req.peers {
+            let Some(peer) = legacy_peer_dialog_selector(selector, caller_id, context_app_id)?
+            else {
+                continue;
+            };
+            let (peer_chats, target_type, target_id, dialog_peer) =
+                resolve_messages_peer_scope_for_app(
+                    context_app_id,
+                    caller_id,
+                    &peer,
+                    &self.chat_repo,
+                    &self.chat_participant_repo,
+                    &self.channel_repo,
+                    &self.channel_participant_repo,
+                )?;
+            let Some(dialog_peer) = dialog_peer else {
+                continue;
+            };
+            let Some(key) = DialogPeerKey::from_peer(&dialog_peer) else {
+                continue;
+            };
+            if !seen_dialog_peers.insert(key) {
+                continue;
+            }
 
-                    let latest_message = match (&resolved_peer.kind, &envelope_scope) {
-                        (Some(peer::Kind::PeerUser(user)), Some(_)) => {
-                            envelope_peer_ids.push(user.user_id);
-                            // During rollout a peer can also have a legacy DM in this host.
-                            block_on_repo(self.message_repo.read_private_history(
-                                PrivateHistoryQuery {
-                                    tenant_id,
-                                    app_id: context_app_id,
-                                    caller_id,
-                                    peer_id: user.user_id,
-                                    before_id: None,
-                                    after_id: 0,
-                                    skip: 0,
-                                    limit: 1,
-                                },
-                            ))?
-                            .unwrap_or_default()
-                            .into_iter()
-                            .next()
-                        }
-                        _ => block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                            context_app_id,
-                            target_type,
-                            target_id.as_str(),
-                            1,
-                        ))?
-                        .into_iter()
-                        .next(),
-                    };
-
-                    let top_message = latest_message
-                        .as_ref()
-                        .map(protocol_message_id_from_entity)
-                        .filter(|value| *value > 0)
-                        .unwrap_or(0);
-                    dialogs.push(Dialog {
-                        kind: Some(dialog::Kind::Dialog(DialogCtor {
-                            app_id: Some(context_app_id),
-                            pinned: None,
-                            unread_mark: None,
-                            view_forum_as_messages: None,
-                            peer: Some(dialog_peer.clone()),
-                            top_message,
-                            read_inbox_max_id: 0,
-                            read_outbox_max_id: 0,
-                            unread_count: 0,
-                            unread_mentions_count: 0,
-                            unread_reactions_count: 0,
-                            notify_settings: Some(default_peer_notify_settings()),
-                            pts: None,
-                            draft: None,
-                            folder_id: None,
-                            ttl_period: None,
-                        })),
-                    });
-
-                    if let Some(entity) = latest_message {
-                        if let Some(uk_message) = uk_message_zymix_from_entity(
-                            &entity,
-                            Some(dialog_peer.clone()),
-                            Some(context_app_id),
-                        ) {
-                            if let Some((peer_id_key, message_id)) =
-                                uk_message.kind.as_ref().and_then(|kind| match kind {
-                                    uk_message::Kind::MessageZymix(inner) => {
-                                        let peer_key = inner.peer_id.as_ref().and_then(|peer| {
-                                            match peer.kind.as_ref() {
-                                                Some(peer::Kind::PeerChat(value)) => {
-                                                    Some(format!("chat:{}", value.chat_id))
-                                                }
-                                                Some(peer::Kind::PeerChannel(value)) => {
-                                                    Some(format!("channel:{}", value.channel_id))
-                                                }
-                                                Some(peer::Kind::PeerUser(value)) => {
-                                                    Some(format!("user:{}", value.user_id))
-                                                }
-                                                _ => None,
-                                            }
-                                        })?;
-                                        Some((peer_key, inner.id))
-                                    }
-                                    _ => None,
-                                })
-                            {
-                                if seen_messages.insert((peer_id_key, message_id)) {
-                                    messages.push(uk_message);
-                                }
-                            }
-                        }
-                    }
-                }
-                Some(input_dialog_peer::Kind::InputDialogPeerFolder(folder)) => {
-                    if folder.folder_id < 0 {
-                        return Err(ProtocolError::RpcError {
-                            code: 400,
-                            message: "folder_id must be non-negative".to_string(),
-                        });
-                    }
-                }
-                None => {
-                    return Err(ProtocolError::RpcError {
-                        code: 400,
-                        message: "invalid input dialog peer".to_string(),
-                    });
+            for chat in peer_chats {
+                let chat_id = match chat.kind.as_ref() {
+                    Some(chat::Kind::Chat(inner)) => inner.id,
+                    Some(chat::Kind::Channel(inner)) => inner.id,
+                    _ => 0,
+                };
+                if chat_id > 0 && seen_chats.insert(chat_id) {
+                    chats.push(chat);
                 }
             }
+
+            let latest = match key {
+                DialogPeerKey::User(peer_id) => {
+                    if envelope_scope.is_some() {
+                        envelope_peer_ids.push(peer_id);
+                    }
+                    self.latest_private_dialog_message(
+                        tenant_id,
+                        context_app_id,
+                        caller_id,
+                        peer_id,
+                    )?
+                }
+                _ => block_on_repo(self.message_repo.find_latest_by_target_for_app(
+                    context_app_id,
+                    target_type,
+                    target_id.as_str(),
+                    1,
+                ))?
+                .into_iter()
+                .next(),
+            };
+            let top = latest.as_ref().map(protocol_message_id_from_entity);
+            if let Some(message) = latest.as_ref().and_then(|entity| {
+                uk_message_zymix_from_entity(
+                    entity,
+                    Some(dialog_peer.clone()),
+                    Some(context_app_id),
+                )
+            }) {
+                messages.push(message);
+            }
+            dialogs.push(legacy_peer_dialog(
+                dialog_peer,
+                context_app_id,
+                top,
+                default_peer_notify_settings(),
+            ));
         }
-        let legacy = get_peer_dialogs_response(dialogs, messages, chats, vec![]);
+        debug!(
+            app_id = context_app_id,
+            dialogs = dialogs.len(),
+            messages = messages.len(),
+            "selected scoped peer dialogs"
+        );
         let mut response = if let Some(scope) = envelope_scope {
             self.dialog_repo
                 .read_envelope_peer_dialogs(&scope, &envelope_peer_ids, None)?
@@ -783,7 +735,7 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
         } else {
             MessagesGetPeerDialogsResponse::default()
         };
-        response.result = legacy.result;
+        response.result = Some(peer_dialogs_result(dialogs, messages, chats, vec![]));
         Ok(response.encode_to_vec())
     }
 

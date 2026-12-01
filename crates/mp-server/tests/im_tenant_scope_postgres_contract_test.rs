@@ -1632,6 +1632,109 @@ fn should_count_and_page_only_visible_groups_under_the_im_app_role() {
     assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
 }
 
+/// Reads private heads under the restricted database role, including shared legacy IDs.
+#[test]
+fn should_read_only_the_requested_private_dialog_head_under_the_im_app_role() {
+    use im_protocol::protocol::{
+        dialog, input_dialog_peer, input_peer, messages_peer_dialogs, uk_message, InputDialogPeer,
+        InputDialogPeerCtor, InputPeer, InputPeerUserCtor, MessagesGetPeerDialogsRequest,
+        MessagesGetPeerDialogsResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetPeerDialogsHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository, DieselTenantAppMappingRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("private_peer_dialog_head");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 461);
+        bind_app(&mut conn, tenant, 462);
+        conn.batch_execute(
+            r#"
+            INSERT INTO ab_im.protocol_messages (
+                id, app_id, sender_protocol_user_id, target_type, target_id, message_type,
+                protocol_message_id, client_message_id, content, content_hash, metadata, created_at
+            )
+            SELECT mp_platform.uuid_v7(), app, sender, 'user', recipient, 'text',
+                   position, body, body, sha256(body::bytea), jsonb_build_object('protocol_message_id', display_id),
+                   now() + make_interval(secs => chronological_position)
+            FROM (VALUES
+                (461, 10, '20', 801, 801, 1, 'outbound'),
+                (461, 20, '10', NULL, 802, 2, 'inbound legacy top'),
+                (461, 99, '20', 803, 803, 3, 'other sender'),
+                (461, 99, '10', 804, 804, 4, 'other conversation'),
+                (462, 20, '10', 805, 805, 5, 'other app')
+            ) AS fixture(app, sender, recipient, position, display_id, chronological_position, body);
+            SET ROLE ab_im_app;
+            "#,
+        )
+        .unwrap();
+    }
+    let handler = MessagesGetPeerDialogsHandler::new(
+        Arc::new(DieselDialogRepository::new(pool.clone())),
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(DieselMessageRepository::new(pool.clone())),
+        Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
+    );
+    let context = RpcContext::builder()
+        .connection_id("private-peer-dialog-head".into())
+        .session_id(1)
+        .request_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(461))
+        .tenant_id(Some(tenant.to_string()))
+        .method_id(handler.method_id())
+        .build();
+    let selector = |user_id| InputDialogPeer {
+        kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+            InputDialogPeerCtor {
+                peer: Some(InputPeer {
+                    kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                        user_id,
+                        app_id: Some(461),
+                        ..Default::default()
+                    })),
+                }),
+            },
+        )),
+    };
+    let request = MessagesGetPeerDialogsRequest {
+        session_ref: None,
+        peers: vec![selector(20), selector(20), selector(88)],
+    };
+    let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetPeerDialogsResponse::decode(response.as_slice()).unwrap();
+    let Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(result)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected legacy peer dialogs");
+    };
+    assert_eq!(result.dialogs.len(), 2);
+    assert!(matches!(result.dialogs[0].kind.as_ref(),
+        Some(dialog::Kind::Dialog(dialog)) if dialog.top_message == 802));
+    assert!(matches!(result.dialogs[1].kind.as_ref(),
+        Some(dialog::Kind::Dialog(dialog)) if dialog.top_message == 0));
+    assert_eq!(result.messages.len(), 1);
+    assert!(matches!(result.messages[0].kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(message))
+            if message.id == 802 && message.payload == "inbound legacy top"));
+    assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
+}
+
 /// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.
 #[test]
 fn should_scope_wire2_baseline_difference_and_inbox_statements_to_the_apps_tenant() {

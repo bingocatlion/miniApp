@@ -2649,3 +2649,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 本机通过 318 项兼容消息 RPC、16 项 PostgreSQL 17.12 租户合同、20 项发送和 Wire2 SDK 合同及 2 项 PostgreSQL 会话仓储合同。千会话首页回归通过。受限角色验证两页总数、消息及资料、显式异应用游标和连接归还后的租户复位。
 - 独立 `mp-im/server`、ScyllaDB 组合和会话仓储合同编译、迁移依赖检查及 13 项 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库回归待补。
 - F5 为 54/59。1.1 下一步核对兼容 `messages.getPeerDialogs` 的私聊顶部。旧连接分支目前按收件人读取，需与已协商 Wire2 的双方会话范围统一。 [指定会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 指定私聊会话顶部
+
+- `messages.getPeerDialogs` 的旧连接和协商 Wire2 使用同一条兼容顶部查询。PostgreSQL 在租户事务内按应用和双方筛选，ScyllaDB 读取两个方向后按时间合并。兼容选择器和会话投影迁入 `mp-im`。 [回归与接入示例](../bugfix/BugFix-20261202-im-peer-dialog-head-scope.md)
+- 本机通过 319 项兼容消息 RPC、17 项 PostgreSQL 17.12 租户合同、20 项发送与 Wire2 SDK 合同、2 项会话仓储合同。旧连接实库返回仍使用元数据编号的入站消息，SDK 同时核对规范页和兼容顶部。
+- 独立 `mp-im/server`、ScyllaDB 组合及存储一致性合同编译、迁移依赖检查和 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库待补。
+- F5 为 54/59。1.1 下一步核对兼容 `messages.getSavedDialogs` 和 `messages.getSavedDialogsById` 的游标与父对端应用范围。指定父群或父频道时需要同步约束匹配的会话类型和 ID。 [收藏会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)

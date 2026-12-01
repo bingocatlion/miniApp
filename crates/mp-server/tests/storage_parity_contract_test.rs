@@ -493,6 +493,58 @@ mod scylla {
             .await;
     }
 
+    /// Confirms a recipient's other messages cannot displace either direction of a private dialog.
+    #[cfg(feature = "im")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scylla_recent_private_dialog_filters_both_directions_before_limit() {
+        use mp_server::repository::{MessageRepository, NewMessageEntity};
+        let Some(session) = session("private_head").await else {
+            return;
+        };
+        let repo = ScyllaMessageRepository::new(Arc::clone(&session));
+        for (app, sender, recipient, position) in [
+            (1, 10, 20_i64, 31),
+            (1, 20, 10, 32),
+            (1, 99, 20, 33),
+            (1, 99, 10, 34),
+            (2, 20, 10, 35),
+        ] {
+            let mut new =
+                NewMessageEntity::new(app, sender, "text".into(), "user".into(), "fixture".into());
+            new.target_id = Some(recipient.to_string());
+            new.protocol_message_id = Some(position);
+            let row = repo.create(new).await.unwrap();
+            let created = DateTime::<Utc>::from_timestamp(i64::from(position), 0).unwrap();
+            session
+                .query_unpaged(
+                    "UPDATE protocol_messages SET created_at = ? WHERE id = ?",
+                    (created, row.id),
+                )
+                .await
+                .unwrap();
+        }
+        let tenant = Uuid::now_v7();
+        for (limit, expected) in [(1, vec![Some(32)]), (2, vec![Some(32), Some(31)])] {
+            let rows = repo
+                .read_recent_private_dialog(tenant, 1, 10, 20, limit)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                rows.iter()
+                    .map(|row| row.protocol_message_id)
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+        assert!(repo
+            .read_recent_private_dialog(tenant, 1, 10, 88, 1)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_empty());
+    }
+
     #[cfg(feature = "im")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn scylla_moderation_report_outbox_contract() {

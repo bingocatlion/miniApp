@@ -1559,6 +1559,19 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         matches!(conflicting, SdkError::Api { code: 400, ref message } if message.ends_with("DIALOG_SELECTOR_CONFLICT"))
     );
 
+    fixture.exec(&format!(
+        "INSERT INTO ab_im.protocol_messages (
+             id, app_id, sender_protocol_user_id, target_type, target_id, message_type,
+             protocol_message_id, client_message_id, content, content_hash, created_at
+         )
+         SELECT mp_platform.uuid_v7(), {app_id}, sender, 'user', recipient, 'text',
+             position, body, body, sha256(body::bytea), now() + position * interval '1 second'
+         FROM (VALUES
+             ({RECIPIENT}, '{SENDER}', 6001, 'compat outbound'),
+             ({SENDER}, '{RECIPIENT}', 6002, 'compat inbound top'),
+             ({OTHER_SENDER}, '{SENDER}', 6003, 'other conversation')
+         ) AS fixture(sender, recipient, position, body)"
+    ));
     let selected = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
             session_ref: None,
@@ -1582,10 +1595,15 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         Some((state.pts, state.seq, state.qts))
     );
     assert!(!selected.has_more);
-    assert!(
-        selected.result.is_some(),
-        "legacy draft readers still use result"
-    );
+    let Some(im_protocol::protocol::messages_peer_dialogs::Kind::MessagesPeerDialogs(legacy)) =
+        selected.result.and_then(|result| result.kind)
+    else {
+        panic!("legacy draft readers still use result");
+    };
+    assert_eq!(legacy.messages.len(), 1);
+    assert!(matches!(legacy.messages[0].kind.as_ref(),
+        Some(im_protocol::protocol::uk_message::Kind::MessageZymix(message))
+            if message.id == 6002 && message.payload == "compat inbound top"));
     let allowed = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
             session_ref: None,

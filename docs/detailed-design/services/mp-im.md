@@ -110,6 +110,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `routing::dialog_state::list` 共享兼容 `messages.getDialogs` 的排序、游标边界和回包规则。例如首屏与偏移页都从当前应用内可见的群、频道及私聊快照计算总数，只有当页行加载消息。PostgreSQL 群成员列表使用应用映射的租户事务。 [列表实库用例](../../bugfix/BugFix-20261202-im-dialog-list-scope.md)
 
+`routing::dialog_state::peer_dialogs` 提供 `messages.getPeerDialogs` 的兼容选择器和回包。例如账号 42 读取与 77 的指定会话，旧连接及 Wire2 的 `result` 均从当前应用的双方记录选取最近消息。重复选择器只返回一条会话，查不到消息时顶部位置为 0。 [请求和实库示例](../../bugfix/BugFix-20261202-im-peer-dialog-head-scope.md)
+
 兼容截图通知调用 `routing::send::screenshot::LegacyScreenshotSend`。`decode` 接收已认证账号和连接应用，校验私聊目标、回复 ID 与 `random_id`。`build_update` 生成 `MessageActionScreenshotTaken`，将发送方更新标记为出站。`receipt` 返回宿主提交的发送方更新，重复请求沿用原消息 ID 与零 SEQ。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [PostgreSQL 合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
 频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)

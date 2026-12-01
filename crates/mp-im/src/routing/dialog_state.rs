@@ -12,6 +12,7 @@ use super::resolve_input_peer_with_default;
 
 pub mod folders;
 pub mod list;
+pub mod peer_dialogs;
 pub mod pinned;
 
 /// 对话数据模型
@@ -43,6 +44,16 @@ pub enum DialogPeerKey {
 }
 
 impl DialogPeerKey {
+    /// Returns the typed key of a resolved compatibility peer.
+    pub fn from_peer(peer: &Peer) -> Option<Self> {
+        match peer.kind.as_ref()? {
+            peer::Kind::PeerUser(peer) => Some(Self::User(peer.user_id)),
+            peer::Kind::PeerChat(peer) => Some(Self::Chat(peer.chat_id)),
+            peer::Kind::PeerChannel(peer) => Some(Self::Channel(peer.channel_id)),
+            _ => None,
+        }
+    }
+
     /// Decodes coordinates from an existing snapshot without accepting invalid IDs.
     pub fn from_snapshot(data: &DialogData) -> Option<Self> {
         if data.peer_id <= 0 {

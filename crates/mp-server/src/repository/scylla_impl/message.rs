@@ -10,7 +10,9 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use scylla::client::session::Session;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -443,6 +445,60 @@ impl MessageRepository for ScyllaMessageRepository {
                 items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
                 items.truncate(limit as usize);
                 Ok(items)
+            },
+        )
+        .await
+    }
+
+    /// Filters each private direction before applying the chronological limit.
+    async fn read_recent_private_dialog(
+        &self,
+        _tenant_id: Uuid,
+        app_id: i64,
+        caller_id: i64,
+        peer_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        if app_id <= 0 || caller_id <= 0 || peer_id <= 0 || limit == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        self.observe_slow_query(
+            "message_repository.scylladb.read_recent_private_dialog",
+            async move {
+                self.init_schema().await?;
+                let query = format!(
+                    "SELECT {MESSAGE_SELECT_COLUMNS} FROM protocol_messages \
+                     WHERE app_id = ? AND target_type = 'user' AND target_id = ? AND sender_id = ? \
+                     ALLOW FILTERING"
+                );
+                let limit = limit.min(1200) as usize;
+                let mut recent = BTreeMap::new();
+                let pairs = [(caller_id, peer_id), (peer_id, caller_id)];
+                for (sender, recipient) in
+                    pairs
+                        .into_iter()
+                        .take(if caller_id == peer_id { 1 } else { 2 })
+                {
+                    let mut rows = self
+                        .session
+                        .query_iter(query.as_str(), (app_id, recipient.to_string(), sender))
+                        .await
+                        .map_err(|error| RepositoryError::Query(error.to_string()))?
+                        .rows_stream::<MessageRow>()
+                        .map_err(|error| RepositoryError::Query(error.to_string()))?;
+                    while let Some(row) = rows
+                        .try_next()
+                        .await
+                        .map_err(|error| RepositoryError::Query(error.to_string()))?
+                    {
+                        let message = Self::row_to_entity(row)?;
+                        recent.insert((message.created_at, message.id), message);
+                        if recent.len() > limit {
+                            recent.pop_first();
+                        }
+                    }
+                }
+                Ok(Some(recent.into_values().rev().collect()))
             },
         )
         .await

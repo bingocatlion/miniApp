@@ -1333,20 +1333,6 @@ fn user_state_query_pending(method: &'static str) -> ProtocolError {
     }
 }
 
-fn get_peer_dialogs_response(
-    dialogs: Vec<Dialog>,
-    messages: Vec<UkMessage>,
-    chats: Vec<Chat>,
-    users: Vec<User>,
-) -> MessagesGetPeerDialogsResponse {
-    MessagesGetPeerDialogsResponse {
-        result: Some(mp_im::routing::dialog_state::pinned::peer_dialogs_result(
-            dialogs, messages, chats, users,
-        )),
-        ..Default::default()
-    }
-}
-
 fn get_saved_dialogs_not_modified_response(count: usize) -> MessagesSavedDialogs {
     MessagesSavedDialogs {
         kind: Some(
