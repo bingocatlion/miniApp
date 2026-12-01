@@ -513,3 +513,4 @@
 | 2026-12-01 | BF-20261201-58 | PostgreSQL 固定 Updates 日志失败仍占用水位和事件 ID | IM Updates / PostgreSQL | 去重领取、水位与日志分别提交 | 原生 PostgreSQL 将三项写入合并到同一适用范围的事务，失败后重投原 ID | [详情](docs/bugfix/BugFix-20261201-im-postgres-fixed-update-replay.md) |
 | 2026-12-01 | BF-20261201-59 | PostgreSQL 受限角色读不到已提交的账号和设备差量 | IM Updates / PostgreSQL | 日志查询缺少事务内租户设置 | 两种 PostgreSQL 适配器共用应用租户事务，拒绝改写连接已固定的租户 | [详情](docs/bugfix/BugFix-20261201-im-postgres-updates-read-scope.md) |
 | 2026-12-01 | BF-20261201-60 | 频道补差读取前缺少成员授权 | IM Updates / 频道 | 旧 RPC 仅确认连接是否有账号 | 先检查当前应用的频道和成员，再在租户事务内读取频道 PTS 日志 | [详情](docs/bugfix/BugFix-20261201-im-channel-difference-membership.md) |
+| 2026-12-01 | BF-20261201-61 | PostgreSQL 同步 Updates 落库失败仍推进水位 | IM Updates / PostgreSQL | 位置和日志通过独立调用提交，直接追加缺少应用租户设置 | 原生计数下通过同一事务写入位置和日志，两种适配器的直接追加绑定应用租户 | [详情](docs/bugfix/BugFix-20261201-im-postgres-sync-updates-transaction.md) |

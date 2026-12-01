@@ -3,6 +3,8 @@
 use im_protocol::protocol::{UkUpdate, UkUpdates};
 
 use crate::routing::update_state::UpdateStateManager;
+#[cfg(feature = "postgres")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::computation::push_builder::build_updates_packet;
 use crate::updates::traits::counters::{AccountSeqCounter, QtsCounter};
@@ -19,12 +21,26 @@ use super::{build_device_qts_message, qts_count_for_update};
 pub struct DeviceQtsWriter<'a> {
     legacy: &'a UpdateStateManager,
     backend: Option<&'a UpdatesTraitBundle>,
+    #[cfg(feature = "postgres")]
+    postgres: Option<&'a DieselUpdatesBackend>,
 }
 
 impl<'a> DeviceQtsWriter<'a> {
     /// Borrows the storage selected by the caller's Updates reader.
     pub fn new(legacy: &'a UpdateStateManager, backend: Option<&'a UpdatesTraitBundle>) -> Self {
-        Self { legacy, backend }
+        Self {
+            legacy,
+            backend,
+            #[cfg(feature = "postgres")]
+            postgres: None,
+        }
+    }
+
+    /// Uses native transactions when the journal and counter stores share PostgreSQL.
+    #[cfg(feature = "postgres")]
+    pub fn with_postgres(mut self, postgres: Option<&'a DieselUpdatesBackend>) -> Self {
+        self.postgres = postgres;
+        self
     }
 
     /// Preserves the device, QTS and account SEQ of an already positioned update.
@@ -46,6 +62,12 @@ impl<'a> DeviceQtsWriter<'a> {
                 user_id,
                 device_id,
             };
+            #[cfg(feature = "postgres")]
+            if let Some(postgres) = self.postgres {
+                return postgres
+                    .apply_fixed_update(partition, message, None)
+                    .map(|_| ());
+            }
             if let Err(error) = backend.qts_counter.advance_qts_to(partition, qts) {
                 tracing::error!(app_id, user_id, device_id, qts, %error, "advance device QTS failed");
             }

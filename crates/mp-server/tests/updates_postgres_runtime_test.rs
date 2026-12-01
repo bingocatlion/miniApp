@@ -385,6 +385,221 @@ fn should_roll_back_and_replay_postgres_fixed_update_writes() {
     );
 }
 
+/// Direct compatibility writers keep positions and journal rows together before publishing.
+#[test]
+fn should_commit_synchronous_postgres_updates_with_their_positions() {
+    use im_protocol::protocol::{
+        UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateNewEncryptedMessageCtor,
+    };
+    use mp_server::updates::{
+        config::{CounterMode, UpdatesConfig, UpdatesStorageBackend},
+        manager::UpdatesManager,
+    };
+
+    const CHILD_DATABASE: &str = "MP_TEST_SYNC_UPDATES_DATABASE";
+    const CASE: &str = "should_commit_synchronous_postgres_updates_with_their_positions";
+    let Ok(owner_url) = std::env::var(CHILD_DATABASE) else {
+        let owner_url = fresh_updates_postgres_url("sync_updates");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE, "--nocapture"])
+            .env(CHILD_DATABASE, &owner_url)
+            .env(
+                "DATABASE_URL",
+                format!("{owner_url}&options=-c%20role%3Dab_im_app"),
+            )
+            .status()
+            .expect("run the direct writers with an isolated database environment");
+        assert!(status.success(), "synchronous PostgreSQL Updates: {status}");
+        return;
+    };
+
+    // given
+    let mut owner = mp_server::db::DbConnection::establish(&owner_url).unwrap();
+    owner
+        .batch_execute(
+            "ALTER TABLE ab_im.pts_messages ADD CONSTRAINT test_sync_pts_block CHECK (pts <> 1);
+         ALTER TABLE ab_im.qts_messages ADD CONSTRAINT test_sync_qts_block CHECK (qts <> 1);
+         ALTER TABLE ab_im.channel_pts_messages ADD CONSTRAINT test_sync_channel_block CHECK (pts <> 1);",
+        )
+        .unwrap();
+    let config = UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Diesel,
+        counter_mode: CounterMode::FollowStorage,
+        async_write_enabled: false,
+        ..Default::default()
+    };
+    let manager = UpdatesManager::from_config(config.clone());
+    let storage = manager.trait_bundle().expect("native PostgreSQL storage");
+    let app_id = TEST_APPS[0];
+    let (user_id, device_id, channel_id) = (47, 52, 57);
+    let user = UpdatePartitionKey::User { app_id, user_id };
+    let device = UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    };
+    let channel = UpdatePartitionKey::Channel { app_id, channel_id };
+    let pts_update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateDeleteMessages(
+            UpdateDeleteMessagesCtor {
+                messages: vec![85],
+                pts: 1,
+                pts_count: 1,
+                app_id: Some(app_id),
+            },
+        )),
+    };
+    let qts_update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateNewEncryptedMessage(
+            UpdateNewEncryptedMessageCtor {
+                message: None,
+                qts: 1,
+            },
+        )),
+    };
+    let channel_update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateDeleteChannelMessages(
+            UpdateDeleteChannelMessagesCtor {
+                channel_id,
+                messages: vec![86],
+                pts: 1,
+                pts_count: 1,
+            },
+        )),
+    };
+    let write = || {
+        let account =
+            manager.try_write_pts_update(app_id, user_id, device_id, 0, 0, pts_update.clone());
+        manager.record_qts_update_for_app_device(
+            app_id,
+            user_id,
+            device_id,
+            1,
+            0,
+            qts_update.clone(),
+        );
+        manager.record_channel_update_for_app_device(
+            app_id,
+            channel_id,
+            device_id,
+            1,
+            0,
+            channel_update.clone(),
+        );
+        account
+    };
+    let watermarks = || {
+        (
+            storage.pts_counter.current_pts(user).unwrap(),
+            storage
+                .account_seq_counter
+                .current_account_seq(user)
+                .unwrap(),
+            storage.qts_counter.current_qts(device).unwrap(),
+            storage.pts_counter.current_pts(channel).unwrap(),
+        )
+    };
+
+    // when / then
+    assert!(write().is_err());
+    assert_eq!(
+        watermarks(),
+        (0, 0, 0, 0),
+        "failed direct writes must not consume synchronization positions"
+    );
+
+    owner
+        .batch_execute(
+            "ALTER TABLE ab_im.pts_messages DROP CONSTRAINT test_sync_pts_block;
+         ALTER TABLE ab_im.qts_messages DROP CONSTRAINT test_sync_qts_block;
+         ALTER TABLE ab_im.channel_pts_messages DROP CONSTRAINT test_sync_channel_block;",
+        )
+        .unwrap();
+    let account = write().expect("the restricted role must commit the update");
+    assert_eq!((account.pts, account.seq), (1, 1));
+    assert_eq!(watermarks(), (1, 1, 1, 1));
+    let pts = storage.pts_message_store.get_pts_range(user, 1, 1).unwrap();
+    let qts = storage
+        .qts_message_store
+        .get_qts_range(device, 1, 1)
+        .unwrap();
+    let channel_pts = storage
+        .channel_message_store
+        .get_channel_range(channel, 1, 1)
+        .unwrap();
+    assert_eq!((pts.len(), qts.len(), channel_pts.len()), (1, 1, 1));
+    assert_eq!(pts[0].update, pts_update);
+    assert_eq!(pts[0].account_seq, Some(1));
+    assert_eq!(qts[0].update, qts_update);
+    assert_eq!(channel_pts[0].update, channel_update);
+
+    // The adapter-level append operations also use the scoped application connection.
+    let url = std::env::var("DATABASE_URL").unwrap();
+    let native = open_postgres_backend(&url);
+    let compatibility = DieselPgUpdatesBackend::from_url(&url).unwrap();
+    for (account_store, device_store, channel_store) in [
+        (
+            &native as &dyn PtsMessageStore,
+            &native as &dyn QtsMessageStore,
+            &native as &dyn ChannelMessageStore,
+        ),
+        (
+            &compatibility as &dyn PtsMessageStore,
+            &compatibility as &dyn QtsMessageStore,
+            &compatibility as &dyn ChannelMessageStore,
+        ),
+    ] {
+        account_store
+            .append_pts_message(user, pts[0].clone())
+            .unwrap();
+        device_store
+            .append_qts_message(device, qts[0].clone())
+            .unwrap();
+        channel_store
+            .append_channel_message(channel, channel_pts[0].clone())
+            .unwrap();
+        let wrong_app = UpdatePartitionKey::User {
+            app_id: TEST_APPS[1],
+            user_id,
+        };
+        assert!(account_store
+            .append_pts_message(wrong_app, pts[0].clone())
+            .is_err());
+    }
+    assert_eq!(watermarks(), (1, 1, 1, 1));
+
+    // A delete update that requires immediate visibility also commits before its broker replay.
+    let async_manager = UpdatesManager::from_config(UpdatesConfig {
+        async_write_enabled: true,
+        ..config
+    });
+    owner.batch_execute(
+        "ALTER TABLE ab_im.pts_messages ADD CONSTRAINT test_sync_immediate_block CHECK (pts <> 2)",
+    ).unwrap();
+    let delete = |message| UkUpdate {
+        kind: Some(uk_update::Kind::UpdateDeleteMessages(
+            UpdateDeleteMessagesCtor {
+                messages: vec![message],
+                pts: 2,
+                pts_count: 1,
+                app_id: Some(app_id),
+            },
+        )),
+    };
+    async_manager.record_user_update_for_app_device(app_id, user_id, device_id, 2, 2, delete(87));
+    assert_eq!(watermarks(), (1, 1, 1, 1));
+
+    owner
+        .batch_execute("ALTER TABLE ab_im.pts_messages DROP CONSTRAINT test_sync_immediate_block")
+        .unwrap();
+    async_manager.record_user_update_for_app_device(app_id, user_id, device_id, 2, 2, delete(87));
+    async_manager.record_user_update_for_app_device(app_id, user_id, device_id, 2, 2, delete(88));
+    let immediate = storage.pts_message_store.get_pts_range(user, 2, 2).unwrap();
+    assert_eq!(immediate.len(), 1);
+    assert_eq!(immediate[0].update, delete(87));
+    assert_eq!(watermarks(), (2, 1, 1, 1));
+}
+
 fn unique_suffix(test_name: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

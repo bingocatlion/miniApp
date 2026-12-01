@@ -238,6 +238,8 @@ let snapshot = reader.get_state(
 
 `mp-im/postgres` 持有 PostgreSQL Updates 生产后端及旧适配器。推送失败记录通过应用绑定写入，重试 worker 在事务内使用 `ab_im_worker`。推送端点标识和失败状态在独立 crate 内定义，宿主沿用原有导入路径。
 
+宿主配置 PostgreSQL 且计数跟随存储时，可向账号、设备和频道的写入器注入同一原生后端。账号分配的位置与日志同事务提交，设备和频道已有位置在各自日志提交时单调推进。两个适配器按分区应用固定写入事务的租户。 [受限角色实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
 
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。

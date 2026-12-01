@@ -1,10 +1,11 @@
 //! Compatibility account PTS writes over shared Updates storage.
 
-use std::time::UNIX_EPOCH;
-
 use im_protocol::protocol::UkUpdate;
 
 use crate::routing::update_state::UpdateStateManager;
+#[cfg(feature = "postgres")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
+use crate::updates::traits::event_dedup::event_dedup_expiry;
 use crate::updates::{
     backends::storage::UpdatesTraitBundle,
     types::{UpdateMessage, UpdatePartitionKey, UpdatesStorageError, WritePtsResult},
@@ -19,12 +20,26 @@ use super::{
 pub struct AccountPtsWriter<'a> {
     legacy: &'a UpdateStateManager,
     backend: Option<&'a UpdatesTraitBundle>,
+    #[cfg(feature = "postgres")]
+    postgres: Option<&'a DieselUpdatesBackend>,
 }
 
 impl<'a> AccountPtsWriter<'a> {
     /// Borrows the same storage used by the caller's Updates reader.
     pub fn new(legacy: &'a UpdateStateManager, backend: Option<&'a UpdatesTraitBundle>) -> Self {
-        Self { legacy, backend }
+        Self {
+            legacy,
+            backend,
+            #[cfg(feature = "postgres")]
+            postgres: None,
+        }
+    }
+
+    /// Uses native transactions when the journal and counter stores share PostgreSQL.
+    #[cfg(feature = "postgres")]
+    pub fn with_postgres(mut self, postgres: Option<&'a DieselUpdatesBackend>) -> Self {
+        self.postgres = postgres;
+        self
     }
 
     /// Validates and builds a compatibility write event with the legacy SEQ shape.
@@ -59,6 +74,10 @@ impl<'a> AccountPtsWriter<'a> {
         let count = pts_count_for_update(update);
         if count <= 0 {
             return None;
+        }
+        #[cfg(feature = "postgres")]
+        if let Some(postgres) = self.postgres {
+            return Some(postgres.persist_account_update(position, count, update));
         }
         Some((|| {
             let WritePtsResult {
@@ -106,22 +125,26 @@ impl<'a> AccountPtsWriter<'a> {
                     user_id: message.user_id,
                 };
                 let mut stored = message.clone();
-                if asynchronous {
-                    backend.pts_counter.advance_pts_to(key, message.pts)?;
-                } else {
+                if !asynchronous {
                     stored.account_seq = (message.seq > 0).then_some(message.seq);
                 }
-                backend.pts_message_store.append_pts_message(key, stored)?;
+                let expires_at = asynchronous.then(event_dedup_expiry);
+                #[cfg(feature = "postgres")]
+                if let Some(postgres) = self.postgres {
+                    return postgres
+                        .apply_fixed_update(key, &stored, expires_at)
+                        .map(|_| ());
+                }
                 if asynchronous {
-                    if let Some(event_id) = message.event_id.as_deref() {
-                        let now = UNIX_EPOCH
-                            .elapsed()
-                            .map(|elapsed| elapsed.as_secs() as i64)
-                            .unwrap_or(0);
-                        backend
-                            .event_dedup_store
-                            .claim_event(event_id, now + 7 * 24 * 60 * 60)?;
-                    }
+                    backend.pts_counter.advance_pts_to(key, message.pts)?;
+                }
+                backend.pts_message_store.append_pts_message(key, stored)?;
+                if let (Some(event_id), Some(expires_at)) =
+                    (message.event_id.as_deref(), expires_at)
+                {
+                    backend
+                        .event_dedup_store
+                        .claim_event(event_id, expires_at)?;
                 }
             }
             None if !asynchronous || message.pts_count > 0 => {

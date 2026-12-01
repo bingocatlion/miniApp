@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use im_protocol::protocol::UkUpdate;
 
-use super::dead_letter_store::now_unix_ts;
 use crate::routing::update_state::UpdateStateManager;
 #[cfg(feature = "postgres")]
 use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
+use crate::updates::traits::event_dedup::event_dedup_expiry;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 
@@ -81,7 +81,7 @@ impl<'a> WriteEventApplier<'a> {
         message: &UpdateMessage,
     ) -> Option<Result<(), String>> {
         let backend = self.postgres_fixed_writes?;
-        let result = backend.apply_fixed_update(key, message, event_dedup_expiry());
+        let result = backend.apply_fixed_update(key, message, Some(event_dedup_expiry()));
         if message.event_id.is_some() {
             (self.observe_claim)(result.as_ref().copied().map_err(|_| ()));
         }
@@ -288,11 +288,6 @@ impl<'a> WriteEventApplier<'a> {
             Err(error) => Err(error.to_string()),
         }
     }
-}
-
-/// Uses the same retention window for committed event IDs on each storage path.
-fn event_dedup_expiry() -> i64 {
-    now_unix_ts() + 7 * 24 * 60 * 60
 }
 
 /// Records a account PTS claim failure before advancing storage.

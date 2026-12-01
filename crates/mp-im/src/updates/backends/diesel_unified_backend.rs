@@ -37,8 +37,9 @@ use crate::updates::traits::push_progress::DevicePushProgress;
 use crate::updates::traits::seq_queue::SeqQueueStore;
 use crate::updates::types::{
     CleanupTask, CleanupTaskType, PushType, TaskStatus, UpdateMessage, UpdatePartitionKey,
-    UpdatesStorageError,
+    UpdatesStorageError, WritePtsResult,
 };
+use crate::updates::write::build_account_pts_message;
 
 // ─── 连接池类型别名 ──────────────────────────────────────────
 
@@ -778,26 +779,8 @@ impl DieselUpdatesBackend {
             )));
         }
 
-        let pk = key.to_db_key();
-        let now = unix_ts();
-
-        let sql = format!(
-            "INSERT INTO {table} (partition_key, shard_id, counter_value, last_update_time) \
-             VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (partition_key) DO UPDATE \
-             SET counter_value = {table}.counter_value + $3, \
-                 last_update_time = $4 \
-             RETURNING counter_value"
-        );
-
         self.with_conn(&format!("advance_counter({table})"), |conn| {
-            let row: CounterValueRow = sql_query(&sql)
-                .bind::<Text, _>(&pk)
-                .bind::<diesel::sql_types::Int4, _>(0i32)
-                .bind::<BigInt, _>(delta)
-                .bind::<BigInt, _>(now)
-                .get_result(conn)?;
-            Ok(row.counter_value)
+            advance_counter_by_on(conn, table, key, delta)
         })
     }
 
@@ -813,27 +796,61 @@ impl DieselUpdatesBackend {
         })
     }
 
-    /// Commits a fixed-position journal event with its watermark and dedup ID.
+    /// Allocates or advances account positions and appends their update before committing.
+    pub(crate) fn persist_account_update(
+        &self,
+        position: WritePtsResult,
+        count: i32,
+        update: &UkUpdate,
+    ) -> Result<UpdateMessage, UpdatesStorageError> {
+        let WritePtsResult {
+            app_id,
+            user_id,
+            device_id,
+            pts,
+            seq,
+        } = position;
+        let key = UpdatePartitionKey::User { app_id, user_id };
+        self.with_conn("persist account Updates journal event", |conn| {
+            journal_pg::in_app_transaction(conn, "pts_messages", app_id, |conn| {
+                let pts = if pts > 0 {
+                    advance_counter_to_on(conn, PTS_COUNTERS_TABLE, key, pts)?;
+                    pts
+                } else {
+                    advance_counter_by_on(conn, PTS_COUNTERS_TABLE, key, i64::from(count))?
+                };
+                let seq = if seq > 0 {
+                    seq
+                } else {
+                    next_counter_on(conn, ACCOUNT_SEQ_COUNTERS_TABLE, key)?
+                };
+                let message =
+                    build_account_pts_message(app_id, user_id, device_id, pts, seq, update.clone());
+                append_pts_message_on(conn, key, &message)?;
+                Ok(message)
+            })
+        })
+    }
+
+    /// Commits a fixed-position journal event with its watermark and an optional dedup claim.
     pub(crate) fn apply_fixed_update(
         &self,
         key: UpdatePartitionKey,
         message: &UpdateMessage,
-        expires_at: i64,
+        expires_at: Option<i64>,
     ) -> Result<bool, UpdatesStorageError> {
-        #[derive(QueryableByName)]
-        struct JournalScope {
-            #[diesel(sql_type = Bool)]
-            migrated: bool,
-        }
-
+        let table = match key {
+            UpdatePartitionKey::User { .. } => "pts_messages",
+            UpdatePartitionKey::Device { .. } => "qts_messages",
+            UpdatePartitionKey::Channel { .. } | UpdatePartitionKey::Supergroup { .. } => {
+                "channel_pts_messages"
+            }
+        };
         self.with_conn("apply fixed Updates journal event", |conn| {
-            let scope: JournalScope = sql_query(
-                "SELECT COALESCE(to_regclass('event_dedup')
-                     = to_regclass('ab_im.event_dedup'), false) AS migrated",
-            )
-            .get_result(conn)?;
-            let apply = |conn: &mut DbConnection| -> Result<bool, diesel::result::Error> {
-                if let Some(event_id) = message.event_id.as_deref() {
+            journal_pg::write_for_app(conn, table, key.app_id(), message.app_id, |conn| {
+                if let (Some(event_id), Some(expires_at)) =
+                    (message.event_id.as_deref(), expires_at)
+                {
                     if !claim_event_on(conn, event_id, expires_at)? {
                         return Ok(false);
                     }
@@ -853,17 +870,7 @@ impl DieselUpdatesBackend {
                     }
                 }
                 Ok(true)
-            };
-            if scope.migrated {
-                tenancy::run_for_app(
-                    conn,
-                    key.app_id(),
-                    |_| diesel::result::Error::NotFound,
-                    |conn, _| apply(conn),
-                )
-            } else {
-                conn.transaction(apply)
-            }
+            })
         })
     }
 
@@ -875,7 +882,9 @@ impl DieselUpdatesBackend {
         msg: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
         self.with_conn("append_pts_message", |conn| {
-            append_pts_message_on(conn, key, &msg)
+            journal_pg::write_for_app(conn, "pts_messages", key.app_id(), msg.app_id, |conn| {
+                append_pts_message_on(conn, key, &msg)
+            })
         })
     }
 
@@ -890,7 +899,7 @@ impl DieselUpdatesBackend {
             FROM pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts > $3 ORDER BY pts ASC";
 
         self.with_conn("list_pts_messages", |conn| {
-            journal_pg::read_for_app(conn, "pts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, "pts_messages", key.app_id(), |conn| {
                 let rows: Vec<PtsMessageRow> = sql_query(sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -909,7 +918,9 @@ impl DieselUpdatesBackend {
         msg: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
         self.with_conn("append_qts_message", |conn| {
-            append_qts_message_on(conn, key, &msg)
+            journal_pg::write_for_app(conn, "qts_messages", key.app_id(), msg.app_id, |conn| {
+                append_qts_message_on(conn, key, &msg)
+            })
         })
     }
 
@@ -924,7 +935,7 @@ impl DieselUpdatesBackend {
             FROM qts_messages WHERE partition_key = $1 AND app_id = $2 AND qts > $3 ORDER BY qts ASC";
 
         self.with_conn("list_qts_messages", |conn| {
-            journal_pg::read_for_app(conn, "qts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, "qts_messages", key.app_id(), |conn| {
                 let rows: Vec<QtsMessageRow> = sql_query(sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -943,7 +954,13 @@ impl DieselUpdatesBackend {
         msg: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
         self.with_conn("append_channel_message", |conn| {
-            append_channel_message_on(conn, key, &msg)
+            journal_pg::write_for_app(
+                conn,
+                "channel_pts_messages",
+                key.app_id(),
+                msg.app_id,
+                |conn| append_channel_message_on(conn, key, &msg),
+            )
         })
     }
 
@@ -958,7 +975,7 @@ impl DieselUpdatesBackend {
             FROM channel_pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts > $3 ORDER BY pts ASC";
 
         self.with_conn("list_channel_messages", |conn| {
-            journal_pg::read_for_app(conn, "channel_pts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, "channel_pts_messages", key.app_id(), |conn| {
                 let rows: Vec<ChannelMessageRow> = sql_query(sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -1262,7 +1279,7 @@ impl DieselUpdatesBackend {
                AND {col} >= $3 AND {col} <= $4 ORDER BY {col} ASC"
         );
         self.with_conn(&format!("get_range({table})"), |conn| {
-            journal_pg::read_for_app(conn, table, key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, table, key.app_id(), |conn| {
                 sql_query(&sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -1355,7 +1372,7 @@ impl DieselUpdatesBackend {
              FROM {table} WHERE partition_key = $1 AND app_id = $2"
         );
         self.with_conn(&format!("count({table})"), |conn| {
-            journal_pg::read_for_app(conn, table, key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, table, key.app_id(), |conn| {
                 let row: CounterValueRow = sql_query(&sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -1378,7 +1395,7 @@ impl DieselUpdatesBackend {
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
              FROM channel_pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts >= $3 AND pts <= $4 ORDER BY pts ASC";
         self.with_conn("get_channel_range", |conn| {
-            journal_pg::read_for_app(conn, "channel_pts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(conn, "channel_pts_messages", key.app_id(), |conn| {
                 let rows: Vec<ChannelMessageRow> = sql_query(sql)
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(key.app_id())
@@ -2690,6 +2707,29 @@ fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsg
             expires_at: row.expires_at,
         },
     }
+}
+
+/// Adds a positive delta to a counter on the caller's connection.
+fn advance_counter_by_on(
+    conn: &mut DbConnection,
+    table: &str,
+    key: UpdatePartitionKey,
+    delta: i64,
+) -> Result<i64, diesel::result::Error> {
+    let sql = format!(
+        "INSERT INTO {table} (partition_key, shard_id, counter_value, last_update_time)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (partition_key) DO UPDATE
+         SET counter_value = {table}.counter_value + $3, last_update_time = $4
+         RETURNING counter_value"
+    );
+    let row: CounterValueRow = sql_query(&sql)
+        .bind::<Text, _>(key.to_db_key())
+        .bind::<Int4, _>(0)
+        .bind::<BigInt, _>(delta)
+        .bind::<BigInt, _>(unix_ts())
+        .get_result(conn)?;
+    Ok(row.counter_value)
 }
 
 /// Moves a watermark monotonically on the caller's connection.

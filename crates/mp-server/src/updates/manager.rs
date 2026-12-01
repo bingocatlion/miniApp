@@ -510,7 +510,10 @@ impl UpdatesManager {
 
     /// Borrows the same write storage selected by the host's Updates runtime.
     fn account_pts_writer(&self) -> AccountPtsWriter<'_> {
-        AccountPtsWriter::new(&self.legacy_state, self.new_backend.as_ref())
+        let writer = AccountPtsWriter::new(&self.legacy_state, self.new_backend.as_ref());
+        #[cfg(feature = "diesel")]
+        let writer = writer.with_postgres(self.postgres_fixed_writes.as_deref());
+        writer
     }
 
     /// 统一 PTS 写入入口（用于消息发送路径）。
@@ -1293,6 +1296,8 @@ impl UpdatesManager {
         self.record_updates_channel_pts_advance_count_metric(message.pts_count.max(0) as u64);
         let asynchronous = self.should_route_write_event_async();
         let writer = ChannelUpdatesWriter::new(&self.legacy_state, self.new_backend.as_ref());
+        #[cfg(feature = "diesel")]
+        let writer = writer.with_postgres(self.postgres_fixed_writes.as_deref());
         if let Err(error) = writer.record(&message, asynchronous) {
             if Self::is_delete_message_update(&message.update) {
                 if asynchronous {
@@ -1485,6 +1490,8 @@ impl UpdatesManager {
         let asynchronous = self.should_route_write_event_async();
         if !asynchronous {
             let writer = DeviceQtsWriter::new(&self.legacy_state, self.new_backend.as_ref());
+            #[cfg(feature = "diesel")]
+            let writer = writer.with_postgres(self.postgres_fixed_writes.as_deref());
             if let Err(error) = writer.record(&message) {
                 tracing::error!(target: "updates.manager", app_id, user_id, device_id, qts, %error, "append_qts_message failed");
             }

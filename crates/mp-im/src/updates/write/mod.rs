@@ -165,7 +165,7 @@ pub fn build_write_pts_event(
 }
 
 /// Builds the common repository and event representation of an account update.
-fn build_account_pts_message(
+pub(crate) fn build_account_pts_message(
     app_id: i64,
     user_id: i64,
     device_id: i64,

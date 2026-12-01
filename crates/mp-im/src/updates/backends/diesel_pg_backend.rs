@@ -527,39 +527,41 @@ impl DieselPgUpdatesBackend {
         let payload = encode_uk_update(&msg.update);
         let now = unix_ts();
         let mut conn = self.connection()?;
-        sql_query(
-            "INSERT INTO pts_messages \
-             (partition_key, pts, app_id, user_id, device_id, seq, message_data, \
-              pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at, event_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
-             ON CONFLICT (partition_key, pts) DO UPDATE SET \
-             app_id = EXCLUDED.app_id, \
-             user_id = EXCLUDED.user_id, \
-             device_id = EXCLUDED.device_id, \
-             seq = EXCLUDED.seq, \
-             message_data = EXCLUDED.message_data, \
-             pts_count = EXCLUDED.pts_count, \
-             qts_count = EXCLUDED.qts_count, \
-             target_device_id = EXCLUDED.target_device_id, \
-             account_seq = EXCLUDED.account_seq, \
-             delivery_seq = EXCLUDED.delivery_seq, \
-             event_id = EXCLUDED.event_id",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(msg.pts)
-        .bind::<BigInt, _>(msg.app_id)
-        .bind::<BigInt, _>(msg.user_id)
-        .bind::<BigInt, _>(msg.device_id)
-        .bind::<BigInt, _>(msg.seq)
-        .bind::<Bytea, _>(&payload)
-        .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-        .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-        .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-        .bind::<Nullable<BigInt>, _>(msg.account_seq)
-        .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-        .bind::<BigInt, _>(now)
-        .bind::<Nullable<Text>, _>(msg.event_id.as_deref())
-        .execute(&mut conn)
+        journal_pg::write_for_app(&mut conn, "pts_messages", key.app_id(), msg.app_id, |conn| {
+            sql_query(
+                "INSERT INTO pts_messages \
+                 (partition_key, pts, app_id, user_id, device_id, seq, message_data, \
+                  pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at, event_id) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+                 ON CONFLICT (partition_key, pts) DO UPDATE SET \
+                 app_id = EXCLUDED.app_id, \
+                 user_id = EXCLUDED.user_id, \
+                 device_id = EXCLUDED.device_id, \
+                 seq = EXCLUDED.seq, \
+                 message_data = EXCLUDED.message_data, \
+                 pts_count = EXCLUDED.pts_count, \
+                 qts_count = EXCLUDED.qts_count, \
+                 target_device_id = EXCLUDED.target_device_id, \
+                 account_seq = EXCLUDED.account_seq, \
+                 delivery_seq = EXCLUDED.delivery_seq, \
+                 event_id = EXCLUDED.event_id",
+            )
+            .bind::<Text, _>(&pk)
+            .bind::<BigInt, _>(msg.pts)
+            .bind::<BigInt, _>(msg.app_id)
+            .bind::<BigInt, _>(msg.user_id)
+            .bind::<BigInt, _>(msg.device_id)
+            .bind::<BigInt, _>(msg.seq)
+            .bind::<Bytea, _>(&payload)
+            .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
+            .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
+            .bind::<Nullable<BigInt>, _>(msg.target_device_id)
+            .bind::<Nullable<BigInt>, _>(msg.account_seq)
+            .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
+            .bind::<BigInt, _>(now)
+            .bind::<Nullable<Text>, _>(msg.event_id.as_deref())
+            .execute(conn)
+        })
         .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg append_pts_message: {}", e)))?;
         Ok(())
     }
@@ -571,7 +573,7 @@ impl DieselPgUpdatesBackend {
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<PtsMessageRow> = journal_pg::read_for_app(&mut conn, "pts_messages", key.app_id(), |conn| {
+        let rows: Vec<PtsMessageRow> = journal_pg::in_app_transaction(&mut conn, "pts_messages", key.app_id(), |conn| {
             sql_query(
                 "SELECT pts, app_id, user_id, device_id, seq, message_data, \
                         pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
@@ -599,37 +601,45 @@ impl DieselPgUpdatesBackend {
         let payload = encode_uk_update(&msg.update);
         let now = unix_ts();
         let mut conn = self.connection()?;
-        sql_query(
-            "INSERT INTO qts_messages \
-             (partition_key, qts, app_id, user_id, device_id, seq, message_data, \
-              pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
-             ON CONFLICT (partition_key, qts) DO UPDATE SET \
-             app_id = EXCLUDED.app_id, \
-             user_id = EXCLUDED.user_id, \
-             device_id = EXCLUDED.device_id, \
-             seq = EXCLUDED.seq, \
-             message_data = EXCLUDED.message_data, \
-             pts_count = EXCLUDED.pts_count, \
-             qts_count = EXCLUDED.qts_count, \
-             target_device_id = EXCLUDED.target_device_id, \
-             account_seq = EXCLUDED.account_seq, \
-             delivery_seq = EXCLUDED.delivery_seq",
+        journal_pg::write_for_app(
+            &mut conn,
+            "qts_messages",
+            key.app_id(),
+            msg.app_id,
+            |conn| {
+                sql_query(
+                    "INSERT INTO qts_messages \
+                 (partition_key, qts, app_id, user_id, device_id, seq, message_data, \
+                  pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+                 ON CONFLICT (partition_key, qts) DO UPDATE SET \
+                 app_id = EXCLUDED.app_id, \
+                 user_id = EXCLUDED.user_id, \
+                 device_id = EXCLUDED.device_id, \
+                 seq = EXCLUDED.seq, \
+                 message_data = EXCLUDED.message_data, \
+                 pts_count = EXCLUDED.pts_count, \
+                 qts_count = EXCLUDED.qts_count, \
+                 target_device_id = EXCLUDED.target_device_id, \
+                 account_seq = EXCLUDED.account_seq, \
+                 delivery_seq = EXCLUDED.delivery_seq",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(msg.qts)
+                .bind::<BigInt, _>(msg.app_id)
+                .bind::<BigInt, _>(msg.user_id)
+                .bind::<BigInt, _>(msg.device_id)
+                .bind::<BigInt, _>(msg.seq)
+                .bind::<Bytea, _>(&payload)
+                .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
+                .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
+                .bind::<Nullable<BigInt>, _>(msg.target_device_id)
+                .bind::<Nullable<BigInt>, _>(msg.account_seq)
+                .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
+                .bind::<BigInt, _>(now)
+                .execute(conn)
+            },
         )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(msg.qts)
-        .bind::<BigInt, _>(msg.app_id)
-        .bind::<BigInt, _>(msg.user_id)
-        .bind::<BigInt, _>(msg.device_id)
-        .bind::<BigInt, _>(msg.seq)
-        .bind::<Bytea, _>(&payload)
-        .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-        .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-        .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-        .bind::<Nullable<BigInt>, _>(msg.account_seq)
-        .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-        .bind::<BigInt, _>(now)
-        .execute(&mut conn)
         .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg append_qts_message: {}", e)))?;
         Ok(())
     }
@@ -642,7 +652,7 @@ impl DieselPgUpdatesBackend {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
         let rows: Vec<QtsMessageRow> =
-            journal_pg::read_for_app(&mut conn, "qts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(&mut conn, "qts_messages", key.app_id(), |conn| {
                 sql_query(
                     "SELECT qts, app_id, user_id, device_id, seq, message_data, \
                         pts_count, qts_count, target_device_id, account_seq, delivery_seq \
@@ -673,37 +683,45 @@ impl DieselPgUpdatesBackend {
         let payload = encode_uk_update(&msg.update);
         let now = unix_ts();
         let mut conn = self.connection()?;
-        sql_query(
-            "INSERT INTO channel_pts_messages \
-             (partition_key, pts, app_id, channel_id, device_id, seq, message_data, \
-              pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
-             ON CONFLICT (partition_key, pts) DO UPDATE SET \
-             app_id = EXCLUDED.app_id, \
-             channel_id = EXCLUDED.channel_id, \
-             device_id = EXCLUDED.device_id, \
-             seq = EXCLUDED.seq, \
-             message_data = EXCLUDED.message_data, \
-             pts_count = EXCLUDED.pts_count, \
-             qts_count = EXCLUDED.qts_count, \
-             target_device_id = EXCLUDED.target_device_id, \
-             account_seq = EXCLUDED.account_seq, \
-             delivery_seq = EXCLUDED.delivery_seq",
+        journal_pg::write_for_app(
+            &mut conn,
+            "channel_pts_messages",
+            key.app_id(),
+            msg.app_id,
+            |conn| {
+                sql_query(
+                    "INSERT INTO channel_pts_messages \
+                 (partition_key, pts, app_id, channel_id, device_id, seq, message_data, \
+                  pts_count, qts_count, target_device_id, account_seq, delivery_seq, created_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+                 ON CONFLICT (partition_key, pts) DO UPDATE SET \
+                 app_id = EXCLUDED.app_id, \
+                 channel_id = EXCLUDED.channel_id, \
+                 device_id = EXCLUDED.device_id, \
+                 seq = EXCLUDED.seq, \
+                 message_data = EXCLUDED.message_data, \
+                 pts_count = EXCLUDED.pts_count, \
+                 qts_count = EXCLUDED.qts_count, \
+                 target_device_id = EXCLUDED.target_device_id, \
+                 account_seq = EXCLUDED.account_seq, \
+                 delivery_seq = EXCLUDED.delivery_seq",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(msg.pts)
+                .bind::<BigInt, _>(msg.app_id)
+                .bind::<BigInt, _>(channel_id)
+                .bind::<BigInt, _>(msg.device_id)
+                .bind::<BigInt, _>(msg.seq)
+                .bind::<Bytea, _>(&payload)
+                .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
+                .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
+                .bind::<Nullable<BigInt>, _>(msg.target_device_id)
+                .bind::<Nullable<BigInt>, _>(msg.account_seq)
+                .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
+                .bind::<BigInt, _>(now)
+                .execute(conn)
+            },
         )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(msg.pts)
-        .bind::<BigInt, _>(msg.app_id)
-        .bind::<BigInt, _>(channel_id)
-        .bind::<BigInt, _>(msg.device_id)
-        .bind::<BigInt, _>(msg.seq)
-        .bind::<Bytea, _>(&payload)
-        .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-        .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-        .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-        .bind::<Nullable<BigInt>, _>(msg.account_seq)
-        .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-        .bind::<BigInt, _>(now)
-        .execute(&mut conn)
         .map_err(|e| {
             UpdatesStorageError::QueryFailed(format!("pg append_channel_message: {}", e))
         })?;
@@ -717,8 +735,11 @@ impl DieselPgUpdatesBackend {
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<ChannelMessageRow> =
-            journal_pg::read_for_app(&mut conn, "channel_pts_messages", key.app_id(), |conn| {
+        let rows: Vec<ChannelMessageRow> = journal_pg::in_app_transaction(
+            &mut conn,
+            "channel_pts_messages",
+            key.app_id(),
+            |conn| {
                 sql_query(
                     "SELECT pts, app_id, channel_id, device_id, seq, message_data, \
                         pts_count, qts_count, target_device_id, account_seq, delivery_seq \
@@ -730,10 +751,11 @@ impl DieselPgUpdatesBackend {
                 .bind::<BigInt, _>(key.app_id())
                 .bind::<BigInt, _>(from_pts)
                 .load(conn)
-            })
-            .map_err(|e| {
-                UpdatesStorageError::QueryFailed(format!("pg list_channel_messages: {}", e))
-            })?;
+            },
+        )
+        .map_err(|e| {
+            UpdatesStorageError::QueryFailed(format!("pg list_channel_messages: {}", e))
+        })?;
         rows.into_iter().map(channel_row_to_message).collect()
     }
 
@@ -1155,7 +1177,7 @@ impl PtsMessageStore for DieselPgUpdatesBackend {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
         let row: CounterValueRow =
-            journal_pg::read_for_app(&mut conn, "pts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(&mut conn, "pts_messages", key.app_id(), |conn| {
                 sql_query(
                     "SELECT COUNT(*)::BIGINT AS counter_value
                  FROM pts_messages WHERE partition_key = $1 AND app_id = $2",
@@ -1235,7 +1257,7 @@ impl QtsMessageStore for DieselPgUpdatesBackend {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
         let row: CounterValueRow =
-            journal_pg::read_for_app(&mut conn, "qts_messages", key.app_id(), |conn| {
+            journal_pg::in_app_transaction(&mut conn, "qts_messages", key.app_id(), |conn| {
                 sql_query(
                     "SELECT COUNT(*)::BIGINT AS counter_value
                  FROM qts_messages WHERE partition_key = $1 AND app_id = $2",

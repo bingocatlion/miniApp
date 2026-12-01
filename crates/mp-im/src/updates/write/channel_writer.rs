@@ -3,6 +3,8 @@
 use im_protocol::protocol::UkUpdate;
 
 use crate::routing::update_state::UpdateStateManager;
+#[cfg(feature = "postgres")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::counters::PtsCounter;
 use crate::updates::traits::message_stores::ChannelMessageStore;
@@ -19,12 +21,26 @@ use super::{
 pub struct ChannelUpdatesWriter<'a> {
     legacy: &'a UpdateStateManager,
     backend: Option<&'a UpdatesTraitBundle>,
+    #[cfg(feature = "postgres")]
+    postgres: Option<&'a DieselUpdatesBackend>,
 }
 
 impl<'a> ChannelUpdatesWriter<'a> {
     /// Borrows the same storage as the caller's Updates reader.
     pub fn new(legacy: &'a UpdateStateManager, backend: Option<&'a UpdatesTraitBundle>) -> Self {
-        Self { legacy, backend }
+        Self {
+            legacy,
+            backend,
+            #[cfg(feature = "postgres")]
+            postgres: None,
+        }
+    }
+
+    /// Uses native transactions when the journal and counter stores share PostgreSQL.
+    #[cfg(feature = "postgres")]
+    pub fn with_postgres(mut self, postgres: Option<&'a DieselUpdatesBackend>) -> Self {
+        self.postgres = postgres;
+        self
     }
 
     /// Validates the compatibility update class and preserves its publication metadata.
@@ -64,14 +80,18 @@ impl<'a> ChannelUpdatesWriter<'a> {
         let pts = message.pts;
         if let Some(backend) = self.backend {
             let key = UpdatePartitionKey::Channel { app_id, channel_id };
+            let mut stored = message.clone();
+            stored.event_id = None;
+            stored.account_seq = None;
+            #[cfg(feature = "postgres")]
+            if let Some(postgres) = self.postgres.filter(|_| !asynchronous) {
+                return postgres.apply_fixed_update(key, &stored, None).map(|_| ());
+            }
             if !asynchronous {
                 if let Err(error) = backend.pts_counter.advance_pts_to(key, pts) {
                     tracing::error!(app_id, channel_id, pts, %error, "advance channel PTS failed");
                 }
             }
-            let mut stored = message.clone();
-            stored.event_id = None;
-            stored.account_seq = None;
             backend
                 .channel_message_store
                 .append_channel_message(key, stored)?;
