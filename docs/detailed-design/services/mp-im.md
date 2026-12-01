@@ -158,6 +158,8 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 消息总线适配器调用 `mp_im::updates::event_bus::broker::encode_broker_event` 获得 MessagePack 载荷和可选分区键。普通发布用 `publish_best_effort` 调用注入的发送操作。已有 Tokio runtime 时异步发布，其他调用方同步取得发送结果。持久 outbox 等待消息总线确认后才结算。宿主提供 NATS 连接、主题和指标。 [独立接入示例](../../../crates/mp-im/tests/updates_broker_contract.rs)
 
+Updates 消费者调用 `AuthorizationPolicyVersions::apply` 校验授权策略事件，按租户 UUID、应用和账号保留最高版本。宿主通过 `AuthorizationPolicyCacheInvalidator` 接入缓存。若版本 7 已接受，随后收到同一租户另一种 UUID 写法的版本 3，消费者保留版本 7。 [应用内接入示例](../../../crates/mp-server/tests/authorization_policy_cluster_invalidation_contract_test.rs)
+
 `mp_im::updates::read::UpdatesReader` 提供兼容协议的状态、账号差量和频道差量，使用配置选中的仓储或内存状态。调用方提供已验证的范围、设备确认进度及未读回调。兼容网关调用同一接口，并记录延迟和需要重新获取快照的次数。
 
 嵌入兼容 Updates RPC 时，调用 `mp_im::updates::rpc` 的 `get_state`、`get_difference` 或 `get_channel_difference`。传入经过网关验证的 `RpcContext`、默认应用解析器及所需的读取回调。账号差量以认证连接的应用、账号和设备为范围，携带 `from_state` 时要求已协商信封 v2。旧差量保留已覆盖的 PTS，省略只适用于信封 v2 的已读更新。返回值是可直接发送的 Protobuf 响应。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)

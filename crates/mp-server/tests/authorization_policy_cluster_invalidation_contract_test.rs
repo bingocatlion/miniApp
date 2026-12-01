@@ -149,6 +149,51 @@ fn should_accept_only_strictly_new_policy_versions_per_tenant_scope() {
     );
 }
 
+/// The version watermark uses the tenant identity across valid UUID spellings.
+#[test]
+fn should_share_policy_version_across_equivalent_tenant_uuid_spellings() {
+    use mp_server::messaging::update_state::UpdateStateManager;
+    use mp_server::updates::backends::memory::{MemoryCleanupTaskStore, MemoryQtsCounter};
+    use mp_server::updates::event_bus::consumer::WriteEventConsumer;
+    use mp_server::updates::event_bus::dead_letter_store::InMemoryDeadLetterStore;
+    use mp_server::updates::event_bus::InMemoryBasuEventBus;
+    use mp_server::updates::traits::event_bus::UpdatesEventProducer;
+    use std::sync::Arc;
+
+    let bus = InMemoryBasuEventBus::new();
+    let consumer = WriteEventConsumer::new(
+        bus.clone(),
+        Arc::new(UpdateStateManager::new()),
+        Arc::new(MemoryQtsCounter::default()),
+        Arc::new(MemoryCleanupTaskStore::default()),
+    )
+    .with_dead_letter_store(Arc::new(InMemoryDeadLetterStore::new(10)));
+    let tenant_id = Uuid::parse_str("12345678-9abc-4def-8123-123456789abc").unwrap();
+    let canonical = tenant_id.to_string();
+    let alternate = tenant_id.simple().to_string().to_uppercase();
+    for (tenant, version) in [(&canonical, 7), (&alternate, 3)] {
+        bus.publish(UpdatesEvent::AuthorizationPolicyChanged {
+            tenant_id: tenant.clone(),
+            app_id: 11,
+            user_id: 22,
+            policy_version: version,
+            request_id: format!("policy-version-{version}"),
+            origin_node_id: Some("node-a".into()),
+        })
+        .unwrap();
+    }
+    assert_eq!(consumer.consume_once(10), 2);
+    assert_eq!(consumer.dead_letter_count(), 0);
+    assert_eq!(
+        consumer.authorization_policy_version(&canonical, 11, 22),
+        Some(7)
+    );
+    assert_eq!(
+        consumer.authorization_policy_version(&alternate, 11, 22),
+        Some(7)
+    );
+}
+
 #[test]
 fn should_invalidate_policy_cache_once_when_newer_version_arrives() {
     use mp_server::messaging::update_state::UpdateStateManager;

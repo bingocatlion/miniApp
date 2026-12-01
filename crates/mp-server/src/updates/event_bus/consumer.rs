@@ -1,6 +1,5 @@
 //! 异步写入事件消费者。
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use im_protocol::protocol::uk_update;
@@ -33,6 +32,7 @@ use crate::updates::types::CleanupTaskType;
 use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
 use mp_im::push::dispatch::ExternalPushDispatch;
 use mp_im::push::event_delivery::ExternalPushWork;
+use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyVersions;
 use mp_im::updates::event_bus::batch::process_batch;
 use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
@@ -48,21 +48,7 @@ pub struct DeadLetterEvent {
     pub reason: String,
 }
 
-/// Invalidates the local authorization-policy cache after a newer cluster
-/// version has been accepted. Implementations must keep the full tenant/app/
-/// user scope and policy version; callers must not widen it to user-wide state.
-pub trait AuthorizationPolicyCacheInvalidator: Send + Sync {
-    fn invalidate_authorization_policy(
-        &self,
-        tenant_id: &str,
-        app_id: i64,
-        user_id: i64,
-        policy_version: i64,
-    );
-}
-
-/// (tenant, app, user) scope key for accepted authorization policy versions.
-type PolicyVersionScope = (String, i64, i64);
+pub use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyCacheInvalidator;
 
 /// Basu 事件消费者（消费写入与确认事件并落入当前内存后端）。
 #[derive(Clone)]
@@ -92,7 +78,7 @@ pub struct WriteEventConsumer<EC> {
     dead_letter_store: Arc<dyn DeadLetterStore>,
     metrics: Option<Arc<SystemMetrics>>,
     /// Highest policy version accepted for each tenant/app/user scope.
-    authorization_policy_versions: Arc<parking_lot::RwLock<HashMap<PolicyVersionScope, i64>>>,
+    authorization_policy_versions: AuthorizationPolicyVersions,
     authorization_policy_cache_invalidator: Option<Arc<dyn AuthorizationPolicyCacheInvalidator>>,
 }
 
@@ -124,7 +110,7 @@ where
             max_retries: 3,
             dead_letter_store: default_dead_letter_store(),
             metrics: None,
-            authorization_policy_versions: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            authorization_policy_versions: AuthorizationPolicyVersions::default(),
             authorization_policy_cache_invalidator: None,
         }
     }
@@ -154,7 +140,7 @@ where
             max_retries: 3,
             dead_letter_store: default_dead_letter_store(),
             metrics: None,
-            authorization_policy_versions: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            authorization_policy_versions: AuthorizationPolicyVersions::default(),
             authorization_policy_cache_invalidator: None,
         }
     }
@@ -263,9 +249,7 @@ where
         user_id: i64,
     ) -> Option<i64> {
         self.authorization_policy_versions
-            .read()
-            .get(&(tenant_id.to_string(), app_id, user_id))
-            .copied()
+            .latest(tenant_id, app_id, user_id)
     }
 
     /// 轮询并处理一批事件，返回处理事件数量。
@@ -442,21 +426,12 @@ where
                 request_id,
                 origin_node_id.as_deref(),
             ),
-            UpdatesEvent::AuthorizationPolicyChanged {
-                tenant_id,
-                app_id,
-                user_id,
-                policy_version,
-                request_id,
-                origin_node_id,
-            } => self.handle_authorization_policy_changed(
-                tenant_id,
-                *app_id,
-                *user_id,
-                *policy_version,
-                request_id,
-                origin_node_id.as_deref(),
-            ),
+            UpdatesEvent::AuthorizationPolicyChanged { .. } => {
+                self.authorization_policy_versions.apply(
+                    event,
+                    self.authorization_policy_cache_invalidator.as_deref(),
+                )
+            }
             UpdatesEvent::ModerationReportCreated {
                 tenant_id,
                 app_id,
@@ -757,56 +732,6 @@ where
             request_id,
             origin_node_id,
             disconnected,
-        );
-        Ok(())
-    }
-
-    fn handle_authorization_policy_changed(
-        &self,
-        tenant_id: &str,
-        app_id: i64,
-        user_id: i64,
-        policy_version: i64,
-        request_id: &str,
-        origin_node_id: Option<&str>,
-    ) -> Result<(), String> {
-        let event = UpdatesEvent::AuthorizationPolicyChanged {
-            tenant_id: tenant_id.to_string(),
-            app_id,
-            user_id,
-            policy_version,
-            request_id: request_id.to_string(),
-            origin_node_id: origin_node_id.map(str::to_string),
-        };
-        crate::updates::types::validate_policy_changed_event(&event)?;
-        let key = (tenant_id.to_string(), app_id, user_id);
-        let mut versions = self.authorization_policy_versions.write();
-        let previous = versions.get(&key).copied().unwrap_or(0);
-        if policy_version <= previous {
-            log::debug!(
-                "authorization_policy_changed ignored stale version: tenant_id={}, app_id={}, user_id={}, policy_version={}, previous_version={}, request_id={}, origin_node_id={:?}",
-                tenant_id,
-                app_id,
-                user_id,
-                policy_version,
-                previous,
-                request_id,
-                origin_node_id,
-            );
-            return Ok(());
-        }
-        versions.insert(key, policy_version);
-        if let Some(invalidator) = &self.authorization_policy_cache_invalidator {
-            invalidator.invalidate_authorization_policy(tenant_id, app_id, user_id, policy_version);
-        }
-        log::info!(
-            "authorization_policy_changed accepted: tenant_id={}, app_id={}, user_id={}, policy_version={}, request_id={}, origin_node_id={:?}",
-            tenant_id,
-            app_id,
-            user_id,
-            policy_version,
-            request_id,
-            origin_node_id,
         );
         Ok(())
     }

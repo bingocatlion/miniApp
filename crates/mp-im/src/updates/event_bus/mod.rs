@@ -1,5 +1,6 @@
 //! Updates event bus backends.
 
+pub mod authorization_policy;
 pub mod basu;
 pub mod batch;
 pub mod broker;

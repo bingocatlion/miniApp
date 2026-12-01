@@ -476,3 +476,4 @@
 | 2026-12-01 | BF-20261201-21 | 独立网关失去数据库权限后仍报告就绪 | IM 网关 / PostgreSQL | 运行探针未复查 worker 角色和 PTS 计数器权限 | 启动和就绪共用授权检查，实库验证丢失与恢复 | [详情](docs/bugfix/BugFix-20261201-im-gateway-database-readiness.md) |
 | 2026-12-01 | BF-20261201-22 | 独立网关关闭监听前未发布排空状态 | IM 网关 / 部署 | SIGTERM 直接触发 HTTP 关停 | 就绪与新升级返回 503，已有连接保留处理时间 | [详情](docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md) |
 | 2026-12-01 | BF-20261201-23 | PostgreSQL 端点登记结果与回读时间不同 | IM 设备令牌 / PostgreSQL | Linux 时钟带纳秒，数据库存储精度为微秒 | 登记及重新加密先统一时间精度，完整对象回读一致 | [详情](docs/bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md) |
+| 2026-12-01 | BF-20261201-24 | 同一租户的策略版本被不同 UUID 写法拆分 | IM Updates / 授权策略 | 消费者按 UUID 原始文本索引版本 | 共享消费者按解析后的 UUID 和应用、账号记录最高版本 | [详情](docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md) |

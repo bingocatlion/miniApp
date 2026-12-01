@@ -1117,20 +1117,36 @@ pub fn decode_event_msgpack(bytes: &[u8]) -> Result<UpdatesEvent, UpdatesStorage
 
 /// Validate a policy-version fan-out event before it reaches a node-local cache.
 pub fn validate_policy_changed_event(event: &UpdatesEvent) -> Result<(), String> {
+    validated_policy_change(event).map(|_| ())
+}
+
+/// A policy-version event whose tenant UUID and scope have been validated.
+pub(crate) struct ValidatedPolicyChange<'a> {
+    pub(crate) tenant_id: uuid::Uuid,
+    pub(crate) app_id: i64,
+    pub(crate) user_id: i64,
+    pub(crate) policy_version: i64,
+    pub(crate) request_id: &'a str,
+    pub(crate) origin_node_id: Option<&'a str>,
+}
+
+/// Validates and parses the scope for consumers without changing the wire event.
+pub(crate) fn validated_policy_change(
+    event: &UpdatesEvent,
+) -> Result<ValidatedPolicyChange<'_>, String> {
     let UpdatesEvent::AuthorizationPolicyChanged {
         tenant_id,
         app_id,
         user_id,
         policy_version,
         request_id,
-        ..
+        origin_node_id,
     } = event
     else {
         return Err("unexpected_updates_event_kind".to_string());
     };
-    if uuid::Uuid::parse_str(tenant_id).is_err() {
-        return Err("AUTHORIZATION_POLICY_TENANT_INVALID".to_string());
-    }
+    let tenant_id = uuid::Uuid::parse_str(tenant_id)
+        .map_err(|_| "AUTHORIZATION_POLICY_TENANT_INVALID".to_string())?;
     if *app_id <= 0 || *user_id <= 0 {
         return Err("AUTHORIZATION_POLICY_SCOPE_INVALID".to_string());
     }
@@ -1140,7 +1156,14 @@ pub fn validate_policy_changed_event(event: &UpdatesEvent) -> Result<(), String>
     if request_id.trim().is_empty() {
         return Err("AUTHORIZATION_POLICY_REQUEST_ID_REQUIRED".to_string());
     }
-    Ok(())
+    Ok(ValidatedPolicyChange {
+        tenant_id,
+        app_id: *app_id,
+        user_id: *user_id,
+        policy_version: *policy_version,
+        request_id,
+        origin_node_id: origin_node_id.as_deref(),
+    })
 }
 
 #[cfg(test)]
