@@ -9,7 +9,7 @@ rust-version.workspace = true
 [features]
 default = []
 server = [
-    "dep:async-trait", "dep:base64", "dep:chrono", "dep:dashmap", "dep:futures-util", "dep:im-protocol",
+    "dep:async-trait", "dep:base64", "dep:chrono", "dep:dashmap", "dep:futures-util", "dep:hex", "dep:im-protocol",
     "dep:log", "dep:mp-kernel", "mp-kernel/clock", "dep:parking_lot", "dep:prost", "dep:rand", "dep:rmp-serde", "dep:serde", "dep:sha2", "dep:thiserror",
     "dep:serde_json", "dep:tokio", "dep:tracing", "dep:uuid",
 ]
@@ -23,7 +23,7 @@ scylla-backend = ["server", "dep:bincode", "dep:scylla", "tokio/rt-multi-thread"
 redis-cache = ["server", "dep:mp-infra"]
 websocket = [
     "server", "dep:actix", "dep:actix-web", "dep:actix-web-actors", "dep:ed25519-dalek",
-    "dep:hex", "dep:tokio-util",
+    "dep:tokio-util",
 ]
 gateway-bin = [
     "websocket", "postgres", "external-push", "redis-cache", "actix-web/rustls-0_23",

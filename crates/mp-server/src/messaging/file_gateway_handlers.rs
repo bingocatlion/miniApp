@@ -10,7 +10,7 @@ use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
     ApiMethodId, FileBucketInfo, FileBucketPolicyValue, FileCheckMd5Response, FileContentTypeValue,
     FileDownloadRequest, FileDownloadResponse, FileEncryptTypeValue, FileGetFsConfigRequest,
-    FileGetFsConfigResponse, FileIdFormatValue, FileIdMeta, FileMultipartAbortRequest,
+    FileGetFsConfigResponse, FileIdFormatValue, FileMultipartAbortRequest,
     FileMultipartAbortResponse, FileMultipartCompleteRequest, FileMultipartCompleteResponse,
     FileMultipartInitRequest, FileMultipartInitResponse, FileMultipartUploadPartRequest,
     FileMultipartUploadPartResponse, FilePartInfo, FilePresignedDownloadRequest,
@@ -26,6 +26,7 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
+use mp_im::protocol::file_metadata::file_id_meta;
 use prost::Message;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -34,10 +35,10 @@ use crate::errors::AppError;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 use crate::models::file::{
-    parse_file_id_meta, AttachmentEncryptType, CompleteMultipartRequest, FileContentType,
-    FileIdFormat, FileMediaMetadataDto, FileMediaRelationDto, FileMediaRole, FileVariantType,
-    InitMultipartRequest, PartInfoDto, PresignedDownloadRequest, PresignedMultipartInitRequest,
-    PresignedMultipartRefreshRequest, PresignedUploadRequest, UploadPartRequest, UploadRequest,
+    AttachmentEncryptType, CompleteMultipartRequest, FileContentType, FileMediaMetadataDto,
+    FileMediaRelationDto, FileMediaRole, FileVariantType, InitMultipartRequest, PartInfoDto,
+    PresignedDownloadRequest, PresignedMultipartInitRequest, PresignedMultipartRefreshRequest,
+    PresignedUploadRequest, UploadPartRequest, UploadRequest,
 };
 #[cfg(feature = "database")]
 use crate::models::file::{ConfirmMultipartRequest, ConfirmUploadRequest};
@@ -171,15 +172,6 @@ fn to_proto_bucket_policy(value: &str) -> i32 {
     }
 }
 
-fn to_proto_encrypt_type(value: AttachmentEncryptType) -> i32 {
-    match value {
-        AttachmentEncryptType::None => FileEncryptTypeValue::FileEncryptTypeNone as i32,
-        AttachmentEncryptType::AesCbc => FileEncryptTypeValue::FileEncryptTypeAesCbc as i32,
-        AttachmentEncryptType::AesGcm => FileEncryptTypeValue::FileEncryptTypeAesGcm as i32,
-        AttachmentEncryptType::ChaCha20 => FileEncryptTypeValue::FileEncryptTypeChacha20 as i32,
-    }
-}
-
 fn from_proto_encrypt_type(value: Option<i32>) -> AttachmentEncryptType {
     match value {
         Some(v) if v == FileEncryptTypeValue::FileEncryptTypeAesCbc as i32 => {
@@ -192,20 +184,6 @@ fn from_proto_encrypt_type(value: Option<i32>) -> AttachmentEncryptType {
             AttachmentEncryptType::ChaCha20
         }
         _ => AttachmentEncryptType::None,
-    }
-}
-
-fn to_proto_content_type(value: FileContentType) -> i32 {
-    match value {
-        FileContentType::Unknown => FileContentTypeValue::FileContentTypeUnknown as i32,
-        FileContentType::Image => FileContentTypeValue::FileContentTypeImage as i32,
-        FileContentType::Video => FileContentTypeValue::FileContentTypeVideo as i32,
-        FileContentType::Audio => FileContentTypeValue::FileContentTypeAudio as i32,
-        FileContentType::Document => FileContentTypeValue::FileContentTypeDocument as i32,
-        FileContentType::Archive => FileContentTypeValue::FileContentTypeArchive as i32,
-        FileContentType::Text => FileContentTypeValue::FileContentTypeText as i32,
-        FileContentType::Gif => FileContentTypeValue::FileContentTypeGif as i32,
-        FileContentType::Other => FileContentTypeValue::FileContentTypeOther as i32,
     }
 }
 
@@ -267,23 +245,6 @@ fn i64_saturating_from_u64(value: u64) -> i64 {
     } else {
         value as i64
     }
-}
-
-fn file_id_format(file_id: &str) -> i32 {
-    parse_file_id_meta(file_id)
-        .map(|meta| match meta.format {
-            FileIdFormat::LegacyV1Underscore => {
-                FileIdFormatValue::FileIdFormatLegacyV1Underscore as i32
-            }
-            FileIdFormat::SdkV3Base64Url40bAppId => {
-                FileIdFormatValue::FileIdFormatSdkV3Base64url40bAppid as i32
-            }
-            FileIdFormat::SdkV4Base64Url48bAppIdBucket => {
-                FileIdFormatValue::FileIdFormatSdkV4Base64url48bAppidBucket as i32
-            }
-            FileIdFormat::SdkV5Media => FileIdFormatValue::FileIdFormatSdkV5Base64urlMedia as i32,
-        })
-        .unwrap_or(FileIdFormatValue::FileIdFormatUnspecified as i32)
 }
 
 fn to_proto_media_role(role: FileMediaRole) -> i32 {
@@ -453,24 +414,6 @@ fn to_proto_media_relation(
     })
 }
 
-fn build_file_id_meta(file_id: &str) -> Option<FileIdMeta> {
-    let meta = parse_file_id_meta(file_id)?;
-    Some(FileIdMeta {
-        file_id: file_id.to_string(),
-        format: file_id_format(file_id),
-        timestamp: Some(meta.timestamp),
-        user_hash_hex: Some(meta.user_hash_hex),
-        encrypt_type: Some(to_proto_encrypt_type(meta.encrypt_type)),
-        content_type: Some(to_proto_content_type(meta.content_type)),
-        file_uuid_hex: Some(meta.file_uuid_hex),
-        media_role: meta.media_role.map(to_proto_media_role),
-        relation_flags: meta.relation_flags,
-        variant_type: meta.variant_type.map(to_proto_variant_type),
-        variant_param_hash: meta.variant_param_hash,
-        source_uuid: meta.source_uuid,
-    })
-}
-
 pub struct FileGetFsConfigHandler {
     deps: FileGatewayDeps,
 }
@@ -636,7 +579,7 @@ impl RpcHandler for FileUploadHandler {
             md5: result.md5,
             download_url: Some(result.download_url),
             storage_mode: to_proto_storage_mode(&storage_mode_str),
-            file_id_meta: build_file_id_meta(&result.file_id),
+            file_id_meta: file_id_meta(&result.file_id),
             media_metadata: to_proto_media_metadata(stored_media_metadata),
             media_relation: to_proto_media_relation(stored_media_relation),
         }

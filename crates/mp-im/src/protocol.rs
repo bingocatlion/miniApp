@@ -24,6 +24,7 @@ pub mod delivery_ack;
 pub mod device_profile_postgres;
 pub mod dh_config;
 pub mod encrypted_file;
+pub mod file_metadata;
 #[cfg(any(feature = "postgres", feature = "scylla-backend"))]
 pub mod id_allocator;
 pub mod init_connection;

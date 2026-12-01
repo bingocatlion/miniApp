@@ -961,7 +961,9 @@ async fn handle_device_ready(
 
 协商 v2 的 WebSocket 完成认证后以 `Pending` 登记。例如首个请求是 `invokeWithoutUpdates(file.getFsConfig)`，该连接成为 `FileTransferOnly`，后续非文件请求返回 403。首个合法非文件请求会选定 `Normal`，后续文件请求返回 403。流式入口也遵守同一角色规则和推送闸门。
 
-文件协议宿主和 SDK 共用 `mp_kernel::im_file_id` 读取附件标识。`parse_binary_file_id` 返回 V3、V4 或 V5 的应用、文件和桶坐标，V5 还提供媒体关联字段。`parse_legacy_file_id` 保留旧式标识的哈希和文件 UUID 文本。迁移后的宿主用共享字段生成原 RPC 元数据，并沿用自己的文件授权和存储服务。 [格式示例](../../../crates/mp-kernel/tests/im_file_id.rs)
+文件协议宿主和 SDK 共用 `mp_kernel::im_file_id` 读取附件标识。`parse_binary_file_id` 返回 V3、V4 或 V5 的应用、文件和桶坐标，V5 还提供媒体关联字段。`parse_legacy_file_id` 保留旧式标识的哈希和文件 UUID 文本。 [格式示例](../../../crates/mp-kernel/tests/im_file_id.rs)
+
+宿主完成授权和对象写入后，可在 `FileUploadResponse` 中使用 `mp_im::protocol::file_metadata::file_id_meta(&result.file_id)`。共享函数解码标识并生成 `FileIdMeta`。例如 V5 请求的来源 UUID 为全零时，回执仍包含该 UUID。旧标识在回执中保留原哈希和文件 UUID 文本，格式未知时省略该元数据。 [兼容宿主调用](../../../crates/mp-server/src/messaging/file_gateway_handlers.rs) [格式与回执回归](../../../crates/mp-im/src/protocol/file_metadata.rs)
 
 宿主可注册 `protocol::encrypted_file::MessagesUploadEncryptedFileHandler` 处理旧附件引用 RPC。该入口校验会话和文件选择器，按原格式返回数字文件 ID、会话访问哈希及密钥指纹。文件字节由文件传输服务处理。`protocol::legacy_numeric_id` 也供旧消息数字 ID 回退使用。 [注册示例](../../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs) [回执用例](../../../crates/mp-im/src/protocol/encrypted_file.rs)
 
