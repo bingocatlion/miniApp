@@ -24,6 +24,8 @@ pub mod delivery_ack;
 pub mod device_profile_postgres;
 pub mod dh_config;
 pub mod encrypted_file;
+pub mod file_access;
+pub mod file_gateway;
 pub mod file_metadata;
 pub mod file_multipart;
 pub mod file_transfer;

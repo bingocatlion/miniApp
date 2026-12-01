@@ -4,12 +4,11 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    ApiMethodId, FileBucketInfo, FileBucketPolicyValue, FileCheckMd5Response, FileContentTypeValue,
-    FileEncryptTypeValue, FileGetFsConfigRequest, FileGetFsConfigResponse, FileIdFormatValue,
+    FileBucketInfo, FileBucketPolicyValue, FileCheckMd5Request, FileConfirmMultipartRequest,
+    FileConfirmUploadRequest, FileContentTypeValue, FileEncryptTypeValue,
     FileMultipartAbortRequest, FileMultipartCompleteRequest, FileMultipartInitRequest,
     FileMultipartUploadPartRequest, FilePartInfo, FilePresignedDownloadRequest,
     FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
@@ -17,13 +16,14 @@ use im_protocol::protocol::{
     FilePresignedMultipartRefreshResponse, FilePresignedPartUrl, FilePresignedUploadRequest,
     FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest,
 };
-#[cfg(feature = "database")]
-use im_protocol::protocol::{
-    FileCheckMd5Request, FileConfirmMultipartRequest, FileConfirmMultipartResponse,
-    FileConfirmUploadRequest, FileConfirmUploadResponse,
-};
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::RpcHandler;
+use mp_im::protocol::file_access::{ConfirmedFile, FileAccessHost, FileCapabilities, MatchingFile};
+pub use mp_im::protocol::file_access::{
+    FileCheckMd5Handler, FileConfirmMultipartHandler, FileConfirmUploadHandler,
+    FileGetFsConfigHandler, FilePresignedDownloadHandler, FilePresignedMultipartInitHandler,
+    FilePresignedMultipartRefreshHandler, FilePresignedUploadHandler,
+};
+use mp_im::protocol::file_gateway::file_handlers;
 use mp_im::protocol::file_multipart::{
     CompletedMultipartUpload, MultipartUploadHost, MultipartUploadSession,
 };
@@ -36,25 +36,22 @@ use mp_im::protocol::file_transfer::{
     UploadedFile,
 };
 pub use mp_im::protocol::file_transfer::{FileDownloadHandler, FileUploadHandler};
-use prost::Message;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::errors::AppError;
 use crate::messaging::connection_manager::ConnectionManager;
-use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
+use crate::messaging::gateway::method_registry::MethodRegistry;
 use crate::models::file::{
     AttachmentEncryptType, CompleteMultipartRequest, FileContentType, FileMediaMetadataDto,
     FileMediaRelationDto, FileMediaRole, FileVariantType, InitMultipartRequest, PartInfoDto,
     PresignedDownloadRequest, PresignedMultipartInitRequest, PresignedMultipartRefreshRequest,
-    PresignedUploadRequest, UploadPartRequest, UploadRequest,
+    PresignedPartUrl, PresignedUploadRequest, UploadPartRequest, UploadRequest,
 };
-#[cfg(feature = "database")]
 use crate::models::file::{ConfirmMultipartRequest, ConfirmUploadRequest};
 use crate::repository::{RepositoryError, UserRepository};
 use crate::services::file::FileService;
 
-#[derive(Clone)]
 struct FileGatewayDeps {
     file_service: Arc<RwLock<FileService>>,
     connection_manager: Arc<ConnectionManager>,
@@ -158,10 +155,6 @@ fn resolve_user_identity(
     })?;
 
     Ok((user.tenant_id, user_id))
-}
-
-fn decode_params<T: Message + Default>(params: &[u8]) -> ProtocolResult<T> {
-    T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
 }
 
 fn to_proto_storage_mode(value: &str) -> FileStorageModeValue {
@@ -415,113 +408,6 @@ fn to_proto_media_relation(
     })
 }
 
-pub struct FileGetFsConfigHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileGetFsConfigHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileGetFsConfigHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let _req = decode_params::<FileGetFsConfigRequest>(params)?;
-        let cfg = {
-            let runtime = build_runtime()?;
-            runtime.block_on(async {
-                let service = self.deps.file_service.read().await;
-                service.get_fs_config()
-            })
-        };
-
-        let buckets = cfg
-            .buckets
-            .into_iter()
-            .map(|bucket| FileBucketInfo {
-                name: bucket.name,
-                policy: to_proto_bucket_policy(&bucket.policy),
-            })
-            .collect();
-
-        Ok(FileGetFsConfigResponse {
-            storage_mode: to_proto_storage_mode(&cfg.storage_mode) as i32,
-            max_file_size: cfg.max_file_size,
-            allowed_mime_types: cfg.allowed_mime_types,
-            multipart_threshold: cfg.multipart_threshold,
-            buckets,
-            file_id_format: FileIdFormatValue::FileIdFormatSdkV4Base64url48bAppidBucket as i32,
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileGetFsConfig as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-pub struct FileCheckMd5Handler {
-    deps: FileGatewayDeps,
-}
-
-impl FileCheckMd5Handler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileCheckMd5Handler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        #[cfg(not(feature = "database"))]
-        {
-            let _ = params;
-            let _ = &self.deps;
-            return Ok(FileCheckMd5Response {
-                exists: false,
-                file_id: None,
-                encryption_key: None,
-            }
-            .encode_to_vec());
-        }
-
-        #[cfg(feature = "database")]
-        {
-            let req = decode_params::<FileCheckMd5Request>(params)?;
-            // Files are tenant-scoped (f2 task 6.15).
-            let (tenant_id, _user_id) = resolve_user_identity(&self.deps, context)?;
-            let result = block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                service.check_by_md5(tenant_id, &req.bucket, &req.md5).await
-            })?;
-
-            let (exists, file_id, encryption_key) = match result {
-                Some((file_id, encryption_key)) => (true, Some(file_id), encryption_key),
-                None => (false, None, None),
-            };
-
-            Ok(FileCheckMd5Response {
-                exists,
-                file_id,
-                encryption_key,
-            }
-            .encode_to_vec())
-        }
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileCheckMd5 as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
 impl FileTransferHost for FileGatewayDeps {
     /// Maps the verified protocol user to the platform storage account and tenant.
     fn resolve_actor(&self, context: &RpcContext) -> ProtocolResult<FileTransferActor> {
@@ -722,495 +608,241 @@ impl MultipartUploadHost for FileGatewayDeps {
     }
 }
 
-pub struct FilePresignedUploadHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FilePresignedUploadHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FilePresignedUploadHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FilePresignedUploadRequest>(params)?;
-        let media_metadata = from_proto_media_metadata(req.media_metadata);
-        let media_relation = from_proto_media_relation(req.media_relation);
-        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
-        let service_req = PresignedUploadRequest {
-            bucket: req.bucket,
-            filename: req.filename,
-            client_file_id: req.client_file_id,
-            size: req.size,
-            md5: req.md5,
-            encrypt_type: from_proto_encrypt_type(req.encrypt_type),
-            encryption_key: req.encryption_key,
-            expires_in: req.expires_in,
-            media_metadata,
-            media_relation,
-        };
-
-        let result = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service
-                .get_presigned_upload_url(user_id, tenant_id, service_req)
-                .await
-        })?;
-
-        Ok(FilePresignedUploadResponse {
-            file_id: result.file_id,
-            upload_url: result.upload_url,
-            expires_at: result.expires_at,
-            method: result.method,
-        }
-        .encode_to_vec())
+impl FileAccessHost for FileGatewayDeps {
+    /// Selects whether the platform supports stored file metadata.
+    fn supports_persisted_files(&self) -> bool {
+        cfg!(feature = "database")
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFilePresignedUpload as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FilePresignedDownloadHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FilePresignedDownloadHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FilePresignedDownloadHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FilePresignedDownloadRequest>(params)?;
-        let service_req = PresignedDownloadRequest {
-            bucket: req.bucket,
-            file_id: req.file_id,
-            expires_in: req.expires_in,
-        };
-
-        let result = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service.get_presigned_download_url(service_req).await
-        })?;
-
-        Ok(FilePresignedDownloadResponse {
-            file_id: result.file_id,
-            download_url: result.download_url,
-            expires_at: result.expires_at,
-            method: result.method,
-            direct_url: result.direct_url,
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFilePresignedDownload as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FilePresignedMultipartInitHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FilePresignedMultipartInitHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FilePresignedMultipartInitHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FilePresignedMultipartInitRequest>(params)?;
-        let media_metadata = from_proto_media_metadata(req.media_metadata);
-        let media_relation = from_proto_media_relation(req.media_relation);
-        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
-        let service_req = PresignedMultipartInitRequest {
-            bucket: req.bucket,
-            filename: req.filename,
-            client_file_id: req.client_file_id,
-            size: req.size,
-            md5: req.md5,
-            encrypt_type: from_proto_encrypt_type(req.encrypt_type),
-            encryption_key: req.encryption_key,
-            expires_in: req.expires_in,
-            media_metadata,
-            media_relation,
-        };
-
-        let result = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service
-                .init_presigned_multipart(user_id, tenant_id, service_req)
-                .await
-        })?;
-
-        let part_urls = result
-            .part_urls
-            .into_iter()
-            .map(|part| FilePresignedPartUrl {
-                part_number: part.part_number,
-                upload_url: part.upload_url,
-                expires_at: part.expires_at,
+    /// Adapts the platform's configured storage and visible bucket policies.
+    fn file_capabilities(&self, _context: &RpcContext) -> ProtocolResult<FileCapabilities> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let cfg = service.get_fs_config();
+            Ok(FileCapabilities {
+                storage_mode: to_proto_storage_mode(&cfg.storage_mode),
+                max_file_size: cfg.max_file_size,
+                allowed_mime_types: cfg.allowed_mime_types,
+                multipart_threshold: cfg.multipart_threshold,
+                buckets: cfg
+                    .buckets
+                    .into_iter()
+                    .map(|bucket| FileBucketInfo {
+                        name: bucket.name,
+                        policy: to_proto_bucket_policy(&bucket.policy),
+                    })
+                    .collect(),
             })
-            .collect();
-
-        Ok(FilePresignedMultipartInitResponse {
-            file_id: result.file_id,
-            upload_id: result.upload_id,
-            part_size: result.part_size,
-            total_parts: result.total_parts,
-            part_urls,
-        }
-        .encode_to_vec())
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFilePresignedMultipartInit as i32
+    /// Searches within the tenant of the authenticated file account.
+    fn check_md5(
+        &self,
+        context: &RpcContext,
+        request: FileCheckMd5Request,
+    ) -> ProtocolResult<Option<MatchingFile>> {
+        let (tenant_id, _) = resolve_user_identity(self, context)?;
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service
+                .check_by_md5(tenant_id, &request.bucket, &request.md5)
+                .await?;
+            Ok(result.map(|(file_id, encryption_key)| MatchingFile {
+                file_id,
+                encryption_key,
+            }))
+        })
     }
 
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FilePresignedMultipartRefreshHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FilePresignedMultipartRefreshHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FilePresignedMultipartRefreshHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FilePresignedMultipartRefreshRequest>(params)?;
-        let service_req = PresignedMultipartRefreshRequest {
-            bucket: req.bucket,
-            file_id: req.file_id,
-            upload_id: req.upload_id,
-            part_numbers: req.part_numbers,
-            expires_in: req.expires_in,
+    /// Reserves a single object and asks the configured storage for a signed PUT.
+    fn presign_upload(
+        &self,
+        context: &RpcContext,
+        request: FilePresignedUploadRequest,
+    ) -> ProtocolResult<FilePresignedUploadResponse> {
+        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
+        let upload = PresignedUploadRequest {
+            bucket: request.bucket,
+            filename: request.filename,
+            client_file_id: request.client_file_id,
+            size: request.size,
+            md5: request.md5,
+            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
+            encryption_key: request.encryption_key,
+            expires_in: request.expires_in,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
         };
-
-        let result = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service.refresh_presigned_multipart_urls(service_req).await
-        })?;
-
-        let part_urls = result
-            .part_urls
-            .into_iter()
-            .map(|part| FilePresignedPartUrl {
-                part_number: part.part_number,
-                upload_url: part.upload_url,
-                expires_at: part.expires_at,
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service
+                .get_presigned_upload_url(user_id, tenant_id, upload)
+                .await?;
+            Ok(FilePresignedUploadResponse {
+                file_id: result.file_id,
+                upload_url: result.upload_url,
+                expires_at: result.expires_at,
+                method: result.method,
             })
-            .collect();
-
-        Ok(FilePresignedMultipartRefreshResponse {
-            file_id: result.file_id,
-            upload_id: result.upload_id,
-            part_urls,
-        }
-        .encode_to_vec())
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFilePresignedMultipartRefresh as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileConfirmUploadHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileConfirmUploadHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileConfirmUploadHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        #[cfg(not(feature = "database"))]
-        let _ = params;
-
-        #[cfg(not(feature = "database"))]
-        {
-            let _ = &self.deps;
-            return Err(ProtocolError::RpcError {
-                code: 501,
-                message: "confirm upload requires database feature".to_string(),
-            });
-        }
-
-        #[cfg(feature = "database")]
-        {
-            let req = decode_params::<FileConfirmUploadRequest>(params)?;
-            let service_req = ConfirmUploadRequest {
-                bucket: req.bucket,
-                file_id: req.file_id,
-                etag: req.etag,
-                media_metadata: from_proto_media_metadata(req.media_metadata),
-                media_relation: from_proto_media_relation(req.media_relation),
-            };
-            let result = block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                service.confirm_upload(service_req).await
-            })?;
-
-            Ok(FileConfirmUploadResponse {
+    /// Signs an existing object's download through the platform file policy.
+    fn presign_download(
+        &self,
+        _context: &RpcContext,
+        request: FilePresignedDownloadRequest,
+    ) -> ProtocolResult<FilePresignedDownloadResponse> {
+        let download = PresignedDownloadRequest {
+            bucket: request.bucket,
+            file_id: request.file_id,
+            expires_in: request.expires_in,
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.get_presigned_download_url(download).await?;
+            Ok(FilePresignedDownloadResponse {
                 file_id: result.file_id,
-                status: "completed".to_string(),
-                message: Some(result.storage_path),
-            }
-            .encode_to_vec())
-        }
+                download_url: result.download_url,
+                expires_at: result.expires_at,
+                method: result.method,
+                direct_url: result.direct_url,
+            })
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileConfirmUpload as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileConfirmMultipartHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileConfirmMultipartHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileConfirmMultipartHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        #[cfg(not(feature = "database"))]
-        let _ = params;
-
-        #[cfg(not(feature = "database"))]
-        {
-            let _ = &self.deps;
-            return Err(ProtocolError::RpcError {
-                code: 501,
-                message: "confirm multipart requires database feature".to_string(),
-            });
-        }
-
-        #[cfg(feature = "database")]
-        {
-            let req = decode_params::<FileConfirmMultipartRequest>(params)?;
-            let service_req = ConfirmMultipartRequest {
-                bucket: req.bucket,
-                file_id: req.file_id,
-                upload_id: req.upload_id,
-                parts: to_part_info_dto(req.parts),
-                media_metadata: from_proto_media_metadata(req.media_metadata),
-                media_relation: from_proto_media_relation(req.media_relation),
-            };
-            let result = block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                service.confirm_multipart(service_req).await
-            })?;
-
-            Ok(FileConfirmMultipartResponse {
+    /// Initializes a signed multipart upload for the authenticated tenant and user.
+    fn presign_multipart_init(
+        &self,
+        context: &RpcContext,
+        request: FilePresignedMultipartInitRequest,
+    ) -> ProtocolResult<FilePresignedMultipartInitResponse> {
+        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
+        let upload = PresignedMultipartInitRequest {
+            bucket: request.bucket,
+            filename: request.filename,
+            client_file_id: request.client_file_id,
+            size: request.size,
+            md5: request.md5,
+            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
+            encryption_key: request.encryption_key,
+            expires_in: request.expires_in,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service
+                .init_presigned_multipart(user_id, tenant_id, upload)
+                .await?;
+            Ok(FilePresignedMultipartInitResponse {
                 file_id: result.file_id,
-                status: "completed".to_string(),
-                message: Some(result.storage_path),
-            }
-            .encode_to_vec())
-        }
+                upload_id: result.upload_id,
+                part_size: result.part_size,
+                total_parts: result.total_parts,
+                part_urls: to_wire_signed_parts(result.part_urls),
+            })
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileConfirmMultipart as i32
+    /// Reissues signed part URLs through the configured multipart backend.
+    fn presign_multipart_refresh(
+        &self,
+        _context: &RpcContext,
+        request: FilePresignedMultipartRefreshRequest,
+    ) -> ProtocolResult<FilePresignedMultipartRefreshResponse> {
+        let refresh = PresignedMultipartRefreshRequest {
+            bucket: request.bucket,
+            file_id: request.file_id,
+            upload_id: request.upload_id,
+            part_numbers: request.part_numbers,
+            expires_in: request.expires_in,
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.refresh_presigned_multipart_urls(refresh).await?;
+            Ok(FilePresignedMultipartRefreshResponse {
+                file_id: result.file_id,
+                upload_id: result.upload_id,
+                part_urls: to_wire_signed_parts(result.part_urls),
+            })
+        })
     }
 
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
+    /// Confirms that the object reached platform storage and returns its path.
+    fn confirm_upload(
+        &self,
+        _context: &RpcContext,
+        request: FileConfirmUploadRequest,
+    ) -> ProtocolResult<ConfirmedFile> {
+        let confirm = ConfirmUploadRequest {
+            bucket: request.bucket,
+            file_id: request.file_id,
+            etag: request.etag,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.confirm_upload(confirm).await?;
+            Ok(ConfirmedFile {
+                file_id: result.file_id,
+                storage_path: result.storage_path,
+            })
+        })
+    }
+
+    /// Commits directly uploaded parts through the platform file service.
+    fn confirm_multipart(
+        &self,
+        _context: &RpcContext,
+        request: FileConfirmMultipartRequest,
+    ) -> ProtocolResult<ConfirmedFile> {
+        let confirm = ConfirmMultipartRequest {
+            bucket: request.bucket,
+            file_id: request.file_id,
+            upload_id: request.upload_id,
+            parts: to_part_info_dto(request.parts),
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.confirm_multipart(confirm).await?;
+            Ok(ConfirmedFile {
+                file_id: result.file_id,
+                storage_path: result.storage_path,
+            })
+        })
     }
 }
 
+/// Converts storage-generated URLs to their Wire2 representation.
+fn to_wire_signed_parts(parts: Vec<PresignedPartUrl>) -> Vec<FilePresignedPartUrl> {
+    parts
+        .into_iter()
+        .map(|part| FilePresignedPartUrl {
+            part_number: part.part_number,
+            upload_url: part.upload_url,
+            expires_at: part.expires_at,
+        })
+        .collect()
+}
+
+/// Binds the shared file methods to the platform's storage and catalog.
 pub fn register_file_handlers(
     registry: &mut MethodRegistry,
     file_service: Arc<RwLock<FileService>>,
     connection_manager: Arc<ConnectionManager>,
     user_repo: Arc<dyn UserRepository>,
 ) {
-    let deps = FileGatewayDeps {
+    let storage = Arc::new(FileGatewayDeps {
         file_service,
         connection_manager,
         user_repo,
-    };
-
-    let storage = Arc::new(deps.clone());
-    let transfer_host: Arc<dyn FileTransferHost> = storage.clone();
-    let multipart_host: Arc<dyn MultipartUploadHost> = storage;
-    let handlers: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileGetFsConfig as i32,
-                name: "file.getFsConfig".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileGetFsConfigHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileCheckMd5 as i32,
-                name: "file.checkMd5".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileCheckMd5Handler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileUpload as i32,
-                name: "file.upload".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileUploadHandler::new(transfer_host.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileDownload as i32,
-                name: "file.download".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileDownloadHandler::new(transfer_host)),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileMultipartInit as i32,
-                name: "file.multipartInit".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileMultipartInitHandler::new(multipart_host.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileMultipartUploadPart as i32,
-                name: "file.multipartUploadPart".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileMultipartUploadPartHandler::new(multipart_host.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileMultipartComplete as i32,
-                name: "file.multipartComplete".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileMultipartCompleteHandler::new(multipart_host.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileMultipartAbort as i32,
-                name: "file.multipartAbort".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileMultipartAbortHandler::new(multipart_host)),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFilePresignedUpload as i32,
-                name: "file.presignedUpload".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FilePresignedUploadHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFilePresignedDownload as i32,
-                name: "file.presignedDownload".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FilePresignedDownloadHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFilePresignedMultipartInit as i32,
-                name: "file.presignedMultipartInit".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FilePresignedMultipartInitHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFilePresignedMultipartRefresh as i32,
-                name: "file.presignedMultipartRefresh".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FilePresignedMultipartRefreshHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileConfirmUpload as i32,
-                name: "file.confirmUpload".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileConfirmUploadHandler::new(deps.clone())),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiFileConfirmMultipart as i32,
-                name: "file.confirmMultipart".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(FileConfirmMultipartHandler::new(deps)),
-        ),
-    ];
-
-    for (meta, handler) in handlers {
+    });
+    for (meta, handler) in file_handlers(storage.clone(), storage.clone(), storage) {
         registry.register(meta, handler);
     }
 }

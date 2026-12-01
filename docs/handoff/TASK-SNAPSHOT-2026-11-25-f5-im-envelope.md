@@ -2390,3 +2390,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im::protocol::file_multipart` 持有初始化、上传分片、完成和取消的解码与回执。宿主接收完整 RPC 上下文，复用原文件服务的存储会话和状态写入。 [回归与接入](../bugfix/BugFix-20261201-im-file-multipart-boundary.md)
 - 独立分片生命周期契约通过。兼容宿主两个 V5 文件合同及 304 项消息回归通过。分片合同核对保存的媒体关系、ETag、最终对象路径及完成和取消后的状态。
 - 真实 Redis 下共享 IM 和网关 893 项通过。基础 `mp-im/server` 锁定构建、迁移依赖边界和 13 项 OpenSpec 校验通过。F5 保持 51/59。
+
+### 2026-12-01 · 兼容文件 RPC 目录进入共享基座
+
+- 文件配置、MD5、签名和确认的八个处理器及 14 个文件 RPC 的认证、审计注册属性进入 `mp-im`。兼容宿主复用原存储和目录属主校验。 [回归与接入](../bugfix/BugFix-20261201-im-file-gateway-boundary.md)
+- 独立文件访问契约、兼容宿主 3 项文件合同及 304 项消息回归通过。V5 直传合同覆盖单对象签名、分片链接刷新、完成及租户范围内查重。
+- 真实 Redis 下共享 IM 和网关 894 项通过。基础 `mp-im/server` 锁定构建、迁移依赖边界及 13 项 OpenSpec 校验通过。F5 保持 51/59。
+- 兼容宿主关闭数据库 feature 时也通过编译，编译器在其他模块报告 65 条告警。独立契约验证 MD5 空结果和确认 `501`。
+- 上一提交 `c2d5fd1f` 的远端 G2 七项全绿，镜像作业完成四项独立进程验收。下载归档的 SHA-256 与 CI 回执一致，日志含在线送达 1 条和重连补齐 5 条。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46589573106) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46589573028)

@@ -7,12 +7,19 @@ use async_trait::async_trait;
 use chrono::Utc;
 use im_protocol::{
     protocol::{
-        ApiMethodId, FileContentTypeValue, FileDownloadRequest, FileDownloadResponse,
-        FileEncryptTypeValue, FileMediaMetadata, FileMediaRelation, FileMediaRoleValue,
-        FileMultipartAbortRequest, FileMultipartAbortResponse, FileMultipartCompleteRequest,
-        FileMultipartCompleteResponse, FileMultipartInitRequest, FileMultipartInitResponse,
-        FileMultipartUploadPartRequest, FileMultipartUploadPartResponse, FileStorageModeValue,
-        FileUploadRequest, FileUploadResponse, FileVariantTypeValue,
+        ApiMethodId, FileCheckMd5Request, FileCheckMd5Response, FileConfirmMultipartRequest,
+        FileConfirmMultipartResponse, FileConfirmUploadRequest, FileConfirmUploadResponse,
+        FileContentTypeValue, FileDownloadRequest, FileDownloadResponse, FileEncryptTypeValue,
+        FileGetFsConfigRequest, FileGetFsConfigResponse, FileIdFormatValue, FileMediaMetadata,
+        FileMediaRelation, FileMediaRoleValue, FileMultipartAbortRequest,
+        FileMultipartAbortResponse, FileMultipartCompleteRequest, FileMultipartCompleteResponse,
+        FileMultipartInitRequest, FileMultipartInitResponse, FileMultipartUploadPartRequest,
+        FileMultipartUploadPartResponse, FilePartInfo, FilePresignedDownloadRequest,
+        FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
+        FilePresignedMultipartInitResponse, FilePresignedMultipartRefreshRequest,
+        FilePresignedMultipartRefreshResponse, FilePresignedUploadRequest,
+        FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest, FileUploadResponse,
+        FileVariantTypeValue,
     },
     rpc_context::RpcContext,
 };
@@ -37,7 +44,8 @@ use mp_server::{
     },
     services::FileService,
     storage::{
-        FileMetadata, PartInfo, RangeDownloadResult, StorageBackend, StorageError, StorageResult,
+        FileMetadata, PartInfo, PresignedUrl, RangeDownloadResult, StorageBackend, StorageError,
+        StorageResult,
     },
 };
 use prost::Message;
@@ -73,11 +81,22 @@ impl FileRepository for RpcFileRepository {
 
     async fn find_by_md5(
         &self,
-        _tenant_id: Uuid,
-        _bucket: &str,
-        _md5: &str,
+        tenant_id: Uuid,
+        bucket: &str,
+        md5: &str,
     ) -> Result<Option<FileEntity>, RepositoryError> {
-        Ok(None)
+        Ok(self
+            .files
+            .lock()
+            .unwrap()
+            .values()
+            .find(|file| {
+                file.tenant_id == tenant_id
+                    && file.bucket == bucket
+                    && file.md5_hash == md5
+                    && file.upload_status == UploadStatus::Completed
+            })
+            .cloned())
     }
 
     async fn create(&self, file: NewFileEntity) -> Result<FileEntity, RepositoryError> {
@@ -509,6 +528,41 @@ impl StorageBackend for RpcMemoryStorage {
         Ok(())
     }
 
+    async fn generate_presigned_upload_url(
+        &self,
+        bucket: &str,
+        file_id: &str,
+        expires_in: u64,
+    ) -> Result<PresignedUrl, StorageError> {
+        Ok(test_presigned_url(bucket, file_id, "PUT", "", expires_in))
+    }
+
+    async fn generate_presigned_download_url(
+        &self,
+        bucket: &str,
+        file_id: &str,
+        expires_in: u64,
+    ) -> Result<PresignedUrl, StorageError> {
+        Ok(test_presigned_url(bucket, file_id, "GET", "", expires_in))
+    }
+
+    async fn generate_presigned_part_url(
+        &self,
+        bucket: &str,
+        file_id: &str,
+        upload_id: &str,
+        part_number: i32,
+        expires_in: u64,
+    ) -> Result<PresignedUrl, StorageError> {
+        Ok(test_presigned_url(
+            bucket,
+            file_id,
+            "PUT",
+            &format!("?uploadId={upload_id}&partNumber={part_number}"),
+            expires_in,
+        ))
+    }
+
     async fn list_parts(
         &self,
         _bucket: &str,
@@ -852,5 +906,234 @@ fn file_multipart_rpc_preserves_v5_metadata_and_final_storage_status() {
     assert_eq!(
         rows[&canceled_session.file_id].upload_status,
         UploadStatus::Failed
+    );
+}
+
+/// Returns a predictable object-store URL for the compatibility RPC fixture.
+fn test_presigned_url(
+    bucket: &str,
+    file_id: &str,
+    method: &str,
+    query: &str,
+    expires_in: u64,
+) -> PresignedUrl {
+    PresignedUrl {
+        url: format!("https://files.example.test/{bucket}/{file_id}{query}"),
+        expires_at: 1_700_000_000 + expires_in as i64,
+        method: method.into(),
+    }
+}
+
+/// Runs native direct-storage and repository flows through the configured Wire2 method registry.
+#[test]
+fn file_access_rpc_round_trips_signed_operations_and_scoped_lookup() {
+    let mut config = test_filesystem_config();
+    config.storage_mode = StorageModeConfig::DirectS3;
+    config.s3.buckets = config.local.buckets.clone();
+    let storage = Arc::new(RpcMemoryStorage::default());
+    let repository = Arc::new(RpcFileRepository::default());
+    let registry = registry(
+        FileService::new(storage.clone(), config.clone(), repository, None),
+        user_repo(),
+    );
+    for (method, name, mutating) in [
+        (ApiMethodId::ApiFileGetFsConfig, "file.getFsConfig", false),
+        (ApiMethodId::ApiFileCheckMd5, "file.checkMd5", false),
+        (ApiMethodId::ApiFileUpload, "file.upload", true),
+        (ApiMethodId::ApiFileDownload, "file.download", false),
+        (
+            ApiMethodId::ApiFileMultipartInit,
+            "file.multipartInit",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFileMultipartUploadPart,
+            "file.multipartUploadPart",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFileMultipartComplete,
+            "file.multipartComplete",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFileMultipartAbort,
+            "file.multipartAbort",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFilePresignedUpload,
+            "file.presignedUpload",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFilePresignedDownload,
+            "file.presignedDownload",
+            false,
+        ),
+        (
+            ApiMethodId::ApiFilePresignedMultipartInit,
+            "file.presignedMultipartInit",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFilePresignedMultipartRefresh,
+            "file.presignedMultipartRefresh",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFileConfirmUpload,
+            "file.confirmUpload",
+            true,
+        ),
+        (
+            ApiMethodId::ApiFileConfirmMultipart,
+            "file.confirmMultipart",
+            true,
+        ),
+    ] {
+        let metadata = registry
+            .get_meta(method as i32)
+            .expect("registered file method");
+        assert_eq!(metadata.name, name);
+        assert_eq!(metadata.mutating, mutating);
+        assert!(metadata.requires_auth);
+        assert_eq!(metadata.revoke_time_limit, None);
+    }
+    let fs: FileGetFsConfigResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileGetFsConfig,
+        FileGetFsConfigRequest {},
+    );
+    assert_eq!(
+        fs.storage_mode(),
+        FileStorageModeValue::FileStorageModeDirectS3
+    );
+    assert_eq!(
+        fs.file_id_format(),
+        FileIdFormatValue::FileIdFormatSdkV4Base64url48bAppidBucket
+    );
+    assert_eq!(fs.buckets[0].name, "videos");
+
+    let new_id = || {
+        generate_file_id_v5(
+            mp_server::config::get_default_app_id(),
+            1001,
+            AttachmentEncryptType::None,
+            FileContentType::Video,
+            "videos",
+            FileMediaRole::Original,
+            0,
+            FileVariantType::Original,
+            0,
+            Uuid::new_v4(),
+        )
+    };
+    let uploaded: FilePresignedUploadResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFilePresignedUpload,
+        FilePresignedUploadRequest {
+            bucket: "videos".into(),
+            filename: "clip.mp4".into(),
+            size: 3,
+            md5: Some("fixture-checksum".into()),
+            client_file_id: new_id(),
+            expires_in: Some(30),
+            ..Default::default()
+        },
+    );
+    assert_eq!(uploaded.method, "PUT");
+    assert_eq!(uploaded.expires_at, 1_700_000_030);
+    storage
+        .objects
+        .lock()
+        .unwrap()
+        .insert(("videos".into(), uploaded.file_id.clone()), b"mp4".to_vec());
+    let confirmed: FileConfirmUploadResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileConfirmUpload,
+        FileConfirmUploadRequest {
+            bucket: "videos".into(),
+            file_id: uploaded.file_id.clone(),
+            ..Default::default()
+        },
+    );
+    assert_eq!(confirmed.status, "completed");
+    assert_eq!(
+        confirmed.message,
+        Some(format!("videos/{}", uploaded.file_id))
+    );
+    let md5: FileCheckMd5Response = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileCheckMd5,
+        FileCheckMd5Request {
+            bucket: "videos".into(),
+            md5: "fixture-checksum".into(),
+        },
+    );
+    assert!(md5.exists);
+    assert_eq!(md5.file_id.as_deref(), Some(uploaded.file_id.as_str()));
+    let downloaded: FilePresignedDownloadResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFilePresignedDownload,
+        FilePresignedDownloadRequest {
+            bucket: "videos".into(),
+            file_id: uploaded.file_id,
+            expires_in: Some(42),
+        },
+    );
+    assert_eq!(downloaded.method, "GET");
+    assert_eq!(downloaded.expires_at, 1_700_000_042);
+    assert!(downloaded
+        .download_url
+        .starts_with("https://files.example.test/videos/"));
+
+    let started: FilePresignedMultipartInitResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFilePresignedMultipartInit,
+        FilePresignedMultipartInitRequest {
+            bucket: "videos".into(),
+            filename: "clip.mp4".into(),
+            size: config.upload.part_size as i64 + 1,
+            client_file_id: new_id(),
+            expires_in: Some(30),
+            ..Default::default()
+        },
+    );
+    assert_eq!(started.total_parts, 2);
+    assert_eq!(started.part_urls.len(), 2);
+    let refreshed: FilePresignedMultipartRefreshResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFilePresignedMultipartRefresh,
+        FilePresignedMultipartRefreshRequest {
+            bucket: "videos".into(),
+            file_id: started.file_id.clone(),
+            upload_id: started.upload_id.clone(),
+            part_numbers: vec![2],
+            expires_in: Some(45),
+        },
+    );
+    assert_eq!(refreshed.part_urls.len(), 1);
+    assert_eq!(refreshed.part_urls[0].part_number, 2);
+    assert_eq!(refreshed.part_urls[0].expires_at, 1_700_000_045);
+    let completed: FileConfirmMultipartResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileConfirmMultipart,
+        FileConfirmMultipartRequest {
+            bucket: "videos".into(),
+            file_id: started.file_id.clone(),
+            upload_id: started.upload_id,
+            parts: vec![FilePartInfo {
+                part_number: 1,
+                etag: "fixture-etag".into(),
+                size: None,
+            }],
+            ..Default::default()
+        },
+    );
+    assert_eq!(completed.status, "completed");
+    assert_eq!(
+        completed.message,
+        Some(format!("videos/{}", started.file_id))
     );
 }

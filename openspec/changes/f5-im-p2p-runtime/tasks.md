@@ -134,6 +134,7 @@
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)
   - 2026-12-01 兼容分片上传四个 RPC 的方法 ID、解码及回执迁入 `mp-im`。宿主复用原文件服务，负责存储会话和状态写入。 [分片上传回归](../../../docs/bugfix/BugFix-20261201-im-file-multipart-boundary.md)
+  - 2026-12-01 文件配置、MD5、签名及确认八个 RPC 和 14 个文件方法的注册清单迁入 `mp-im`。原平台文件服务提供对象和租户适配。 [文件访问与注册回归](../../../docs/bugfix/BugFix-20261201-im-file-gateway-boundary.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -295,6 +296,7 @@
   - 2026-11-30 新增独立网关的双副本清单，验证 `mp-im` Service、8081 探针、`/ws/integrated` 和 `/v2/wire/keyset` 渲染。实际预发继续等待镜像和部署上下文。 [部署文档](../../../docs/detailed-design/ops/deployment.md#独立-im-网关)
   - 2026-12-01 独立网关在运行中复核 PTS 表访问和 worker 角色。镜像与源码包验收执行授权撤销、503、进程仍存活及恢复 200 的合同。 [权限故障复验](../../../docs/bugfix/BugFix-20261201-im-gateway-database-readiness.md)
   - 2026-12-01 独立网关在 SIGTERM 后进入 5 秒排空窗口。就绪与新 WebSocket 升级返回 503，原连接继续处理帧。部署清单用 2 秒探测间隔和 30 秒终止宽限期。 [进程与渲染合同](../../../docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md)
+  - 2026-12-01 提交 `c2d5fd1f` 的 Linux amd64 镜像通过 CI 的双副本 PostgreSQL、Redis 和 WSS 验收，另验证停机外推写回、数据库权限恢复和排空。下载的归档 SHA-256 为 `3be7f39201d210329f156ac07b476b8edf4aa08dec77643c17f99c28a1e90eb8`。实际 staging 部署继续跟踪。 [镜像验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573028)
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。
@@ -361,6 +363,7 @@
   - 2026-12-01 使用 `785a3e94` 源码包构建的迁移工具、Auth 和独立网关复测。10,000 条认证连接保持 30.006 秒，送达和本机 WebSocket 入队 p95 分别为 16.223 ms 和 0.213 ms。数据与源码包指纹已入库，PR 评审待完成。 [源码包回执](../../../perf/baseline/im.json)
   - 2026-12-01 三组基线与原始运行回执核对一致，归档 SHA-256 和包内 `SOURCE_REVISION` 一致。基线评审 PR #2 的唯一改动是 `perf/baseline/im.json`，GitHub 文件指纹与功能分支一致。草稿已建立，评审结果待登记。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
+  - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)
 - [x] 8.6 为种子工具增加 `seed sample-app --with-im`：在种子租户上调用 `im enable-host` 并创建两个演示宿主用户；验证重复执行幂等、两个用户可直接用于任务 8.1–8.3。依赖：f3 任务 13.1、13.2（种子工具，第 10 周）；本任务 3.2
   - 2026-11-28 实际 CLI 复用 production 宿主开通和用户映射。PG17 验证复跑后仍为一条映射、两个用户、零条预签发宿主会话。两名种子用户分别完成宿主会话、设备绑定、带设备签名的 OAuth 换凭据及真实 Wire2 认证。原生和真机的完整联调由 8.1–8.3 继续跟踪。
 ## 9. 消息信封 v2 补充设计接入
