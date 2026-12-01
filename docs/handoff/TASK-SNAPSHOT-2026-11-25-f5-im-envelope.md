@@ -2671,3 +2671,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 实际源码包移动目录时，原工作区复用 Cargo 目标目录会读取缓存中已消失的 SQL 路径。缓存清单现以编译包的 `CARGO_MANIFEST_DIR` 定位迁移文件，Cargo 监听使用相对路径。回归先移走原目录，再编译并核对两套迁移和 RLS 输入。 [回归](../bugfix/BugFix-20261202-migration-embedding-cache.md)
 - `mp-migrations` 的 26 项库测试及迁移锁合同通过，OpenSpec 严格校验通过 13 项。目录迁移回归已接入源码包验收命令。
 - F5 为 54/59。1.1 的兼容按 ID 查消息还有两个候选分支需要统一成员校验。近期查询接受应用内的发送记录，索引查询允许发送方读取群频道记录。下一步让两条分支都校验当时的有效成员资格。 [查询入口](../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs)
+
+### 2026-12-02 · 搬移源码包本机进程复验
+
+- 从 `c2f2d013` 构建 `mp-server`、`mp-im-gateway` 和 `mp-migrate`。移动源码包后，迁移 CLI 与原工作区共用 Cargo 目标目录，迁移锁回归通过。搬移后的源码包也通过 PostgreSQL 与 ScyllaDB 组合编译检查。
+- 使用包内二进制和本机 PostgreSQL 17.12、Redis，前五项进程合同通过。覆盖双独立网关实时收发和重连补齐、离线推送结果写回、数据库权限恢复、停机排空及平台凭据连接真实 WSS。 [复验入口](../../scripts/test/im-host-source-bundle-test.sh)
+- 第六项双 SDK 的 `AppSession.im()` 返回 `1002`。相同包内二进制重跑仍失败，兼容宿主测试入口也复现。目前这次运行未生成新的双 SDK G4 成功回执。此前本地 Docker 回执对应 `33be7943`。 [双 SDK 合同](../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs#L947) [Docker 回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
