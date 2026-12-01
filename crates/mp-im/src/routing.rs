@@ -17,6 +17,7 @@ pub mod rpc_audit;
 pub mod rpc_descriptor;
 pub mod rpc_registry;
 pub mod send;
+pub mod storage_management;
 pub mod tenant_scope;
 pub mod topic;
 pub mod transport_failure_handling;
