@@ -1034,20 +1034,39 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         auth_registrar.contains("ApiAuthLogout as i32"),
         "auth.logout must retain its dedicated authenticated registration"
     );
-    let auth_logout = auth
-        .split("struct AuthLogoutHandler")
+    assert!(
+        auth_registrar.contains("Box::new(AuthLogoutHandler::new(auth_service.clone()))")
+            && auth_registrar.contains("Box::new(UkAuthLogoutHandler::new(auth_service.clone()))"),
+        "both logout routes must use the host's authorization service"
+    );
+    let account_session = read("../mp-im/src/protocol/account_session.rs");
+    let auth_logout = account_session
+        .split("impl RpcHandler for AuthLogoutHandler")
         .nth(1)
         .expect("auth.logout handler must exist")
-        .split("struct AuthCheckPasswordHandler")
+        .split("impl RpcHandler for UkAuthLogoutHandler")
         .next()
         .expect("auth.logout handler boundary must exist");
+    let (before_success, _) = auth_logout
+        .split_once("Ok(Vec::new())")
+        .expect("auth.logout must return the standard empty success reply");
+    let (_, after_binding) = before_success
+        .split_once("auth_session_scope_from_context(context)?")
+        .expect("auth.logout must derive its durable scope from the gateway-bound context");
     assert!(
-        auth_logout.contains("logout_current_session_from_context"),
-        "auth.logout must derive its durable scope from the gateway-bound context"
-    );
-    assert!(
-        auth_logout.contains("Ok(Vec::new())"),
+        after_binding.contains("self.authority.logout_current(&scope)?"),
         "auth.logout must report success only after the durable coordinator completes"
+    );
+    let platform_logout = auth
+        .split("impl SessionLogout for AuthService")
+        .nth(1)
+        .expect("platform logout adapter must exist")
+        .split("\n}\n")
+        .next()
+        .expect("platform logout adapter boundary must exist");
+    assert!(
+        platform_logout.contains("block_on_auth(self.logout_current_session(scope))"),
+        "the host adapter must persist revocation for that same session scope"
     );
 
     // Keep account administration fail-closed and leave retired credential routes unregistered.
@@ -1118,11 +1137,11 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         "HTTP logout must use only middleware-bound scope and the durable coordinator"
     );
 
-    let tl_logout = auth
-        .split("pub(crate) struct UkAuthLogoutHandler")
+    let tl_logout = account_session
+        .split("impl RpcHandler for UkAuthLogoutHandler")
         .nth(1)
         .expect("TL logout handler must exist")
-        .split("struct AuthRefreshTokenHandler")
+        .split("pub struct AccountSetAuthorizationTtlHandler")
         .next()
         .expect("TL logout handler boundary must exist");
 
@@ -1130,6 +1149,7 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         ("HTTP logout", http_logout),
         ("auth.logout", auth_logout),
         ("tl.auth.logOut", tl_logout),
+        ("platform logout adapter", platform_logout),
     ] {
         for forbidden in [
             "revoke_current_session_with_outbox",
@@ -1146,13 +1166,15 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
             );
         }
     }
+    let (before_tl_ack, tl_ack) = tl_logout
+        .split_once("Ok(AuthLogOutResponse")
+        .expect("tl.auth.logOut must return its typed acknowledgement");
+    let (_, after_tl_binding) = before_tl_ack
+        .split_once("auth_session_scope_from_context(context)?")
+        .expect("tl.auth.logOut must derive its durable scope from the gateway-bound context");
     assert!(
-        tl_logout.contains("logout_current_session_from_context(context, &self.auth_service)?"),
-        "tl.auth.logOut must use the same gateway-bound durable coordinator as auth.logout"
-    );
-    assert!(
-        tl_logout.contains("Ok(AuthLogOutResponse")
-            && tl_logout.contains("auth_logged_out::Kind::AuthLoggedOut"),
+        after_tl_binding.contains("self.authority.logout_current(&scope)?")
+            && tl_ack.contains("auth_logged_out::Kind::AuthLoggedOut"),
         "tl.auth.logOut must return a typed acknowledgement after revoking the session"
     );
 
