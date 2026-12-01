@@ -4,10 +4,13 @@
 
 use super::*;
 use mp_im::routing::send::batch::{
-    authorize_forward_chats, decode_album_send, decode_forward_send, decode_media_send, media_body,
+    execute_batch_send, BatchSendHost, BatchSendPlan, BatchSendScope, LegacyBatchMethod,
 };
 use mp_im::routing::send::screenshot::LegacyScreenshotSend;
-use mp_im::routing::send::{encode_text_send_receipt, send_updates_receipt, LegacyTextSend};
+use mp_im::routing::send::{
+    encode_text_send_receipt, send_updates_receipt, LegacySendPeer, LegacyTextSend, SendOutcome,
+    WrittenUpdate,
+};
 
 pub struct MessagesSendMessageHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -414,86 +417,20 @@ impl MessagesSendMediaHandler {
 }
 
 impl RpcHandler for MessagesSendMediaHandler {
+    /// Runs the shared batch flow against the configured host repositories.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-        let (req, destination) =
-            decode_media_send(params, caller_id, normalized_context_app_id(context))?;
-        let (peer_type, peer_id) = destination.peer();
-        let target = destination.target(|chat_id| {
-            resolve_media_chat_recipients(
-                self.chat_participant_repo.as_ref(),
-                app_id,
-                chat_id,
-                caller_id,
-                "messages.sendMedia",
-            )
-        })?;
-        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
-        let plan = SendPlan {
-            app_id,
-            sender_id: caller_id,
-            sender_device_id: device_id,
-            target,
-            messages: vec![plan_message(
-                app_id,
-                caller_id,
-                "media",
-                peer_type,
-                peer_id,
-                media_body(&req.message),
-                None,
-                req.random_id,
-            )],
-            build_update: &build_update,
-        };
-        let (update, seq) = destination.batch_receipt(
-            self.send_store.accept(&plan)?,
-            |top_id, updates, publish_pending| {
-                if publish_pending {
-                    publish_after_commit(&self.updates_manager, updates);
-                }
-                let repos = SendDialogRepos {
-                    dialog_repo: &self.dialog_repo,
-                    contact_repo: self.contact_repo.as_ref(),
-                    channel_participant_repo: self.channel_participant_repo.as_ref(),
-                };
-                upsert_send_dialogs(
-                    &repos, app_id, caller_id, peer_type, peer_id, top_id, 1, updates,
-                )
+        let host = PlatformBatchSend {
+            admin_log: &self.admin_log,
+            updates_manager: &self.updates_manager,
+            dialogs: SendDialogRepos {
+                dialog_repo: &self.dialog_repo,
+                contact_repo: self.contact_repo.as_ref(),
+                channel_participant_repo: self.channel_participant_repo.as_ref(),
             },
-        )?;
-
-        debug!(
-            caller_id,
-            peer_id,
-            peer_type,
-            caption_len = req.message.len(),
-            "handling messages.sendMedia"
-        );
-
-        let payload = serde_json::json!({
-            "peer_id": peer_id,
-            "peer_type": peer_type,
-            "caption_len": req.message.len(),
-            "has_reply_to": req.reply_to.is_some(),
-            "random_id": req.random_id,
-        });
-        write_admin_log(
-            &self.admin_log,
-            peer_id,
-            peer_type,
-            caller_id,
-            "messages.send_media",
-            Some(payload),
-        );
-
-        Ok(MessagesSendMediaResponse {
-            result: Some(send_updates_receipt(update, seq)),
-        }
-        .encode_to_vec())
+            chat_participant_repo: self.chat_participant_repo.as_ref(),
+            store: self.send_store.as_ref(),
+        };
+        execute_batch_send(&host, context, LegacyBatchMethod::Media, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -579,95 +516,20 @@ impl MessagesSendMultiMediaHandler {
 }
 
 impl RpcHandler for MessagesSendMultiMediaHandler {
+    /// Runs the shared batch flow against the configured host repositories.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-        let (destination, items) =
-            decode_album_send(params, caller_id, normalized_context_app_id(context))?;
-        let media_count = items.len();
-        let (peer_type, peer_id) = destination.peer();
-        let target = destination.target(|chat_id| {
-            resolve_media_chat_recipients(
-                self.chat_participant_repo.as_ref(),
-                app_id,
-                chat_id,
-                caller_id,
-                "messages.sendMultiMedia",
-            )
-        })?;
-        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
-        let messages = items
-            .into_iter()
-            .map(|item| {
-                plan_message(
-                    app_id,
-                    caller_id,
-                    "media",
-                    peer_type,
-                    peer_id,
-                    media_body(&item.message),
-                    None,
-                    item.random_id,
-                )
-            })
-            .collect();
-        let plan = SendPlan {
-            app_id,
-            sender_id: caller_id,
-            sender_device_id: device_id,
-            target,
-            messages,
-            build_update: &build_update,
-        };
-        let (update, seq) = destination.batch_receipt(
-            self.send_store.accept(&plan)?,
-            |top_id, updates, publish_pending| {
-                if publish_pending {
-                    publish_after_commit(&self.updates_manager, updates);
-                }
-                let repos = SendDialogRepos {
-                    dialog_repo: &self.dialog_repo,
-                    contact_repo: self.contact_repo.as_ref(),
-                    channel_participant_repo: self.channel_participant_repo.as_ref(),
-                };
-                upsert_send_dialogs(
-                    &repos,
-                    app_id,
-                    caller_id,
-                    peer_type,
-                    peer_id,
-                    top_id,
-                    media_count as i32,
-                    updates,
-                )
+        let host = PlatformBatchSend {
+            admin_log: &self.admin_log,
+            updates_manager: &self.updates_manager,
+            dialogs: SendDialogRepos {
+                dialog_repo: &self.dialog_repo,
+                contact_repo: self.contact_repo.as_ref(),
+                channel_participant_repo: self.channel_participant_repo.as_ref(),
             },
-        )?;
-
-        debug!(
-            caller_id,
-            peer_id, peer_type, media_count, "handling messages.sendMultiMedia"
-        );
-
-        let payload = serde_json::json!({
-            "peer_id": peer_id,
-            "peer_type": peer_type,
-            "media_count": media_count,
-        });
-        write_admin_log(
-            &self.admin_log,
-            peer_id,
-            peer_type,
-            caller_id,
-            "messages.send_multi_media",
-            Some(payload),
-        );
-
-        Ok(MessagesSendMultiMediaResponse {
-            result: Some(send_updates_receipt(update, seq)),
-        }
-        .encode_to_vec())
+            chat_participant_repo: self.chat_participant_repo.as_ref(),
+            store: self.send_store.as_ref(),
+        };
+        execute_batch_send(&host, context, LegacyBatchMethod::Album, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -735,108 +597,20 @@ impl MessagesForwardMessagesHandler {
 }
 
 impl RpcHandler for MessagesForwardMessagesHandler {
+    /// Runs the shared batch flow against the configured host repositories.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-        let (req, source, destination) =
-            decode_forward_send(params, caller_id, normalized_context_app_id(context))?;
-        authorize_forward_chats(source, destination, |chat_id| {
-            let repository = self
-                .chat_participant_repo
-                .as_ref()
-                .ok_or_else(chat_access_denied)?;
-            require_chat_membership(repository, app_id, chat_id, caller_id)
-        })?;
-        let (source_peer_type, source_peer_id) = source.peer();
-        let (target_peer_type, target_peer_id) = destination.peer();
-        // Compatibility forwards to a chat only create the sender's account update.
-        let target = destination.target(|_| Ok(Vec::new()))?;
-        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
-        let messages = req
-            .id
-            .iter()
-            .enumerate()
-            .map(|(index, source_message_id)| {
-                plan_message(
-                    app_id,
-                    caller_id,
-                    "forward",
-                    target_peer_type,
-                    target_peer_id,
-                    format!("forward:{}:{}", source_peer_id, source_message_id),
-                    None,
-                    req.random_id.get(index).copied().unwrap_or(0),
-                )
-            })
-            .collect();
-        let plan = SendPlan {
-            app_id,
-            sender_id: caller_id,
-            sender_device_id: device_id,
-            target,
-            messages,
-            build_update: &build_update,
-        };
-        let (update, seq) = destination.batch_receipt(
-            self.send_store.accept(&plan)?,
-            |top_id, updates, publish_pending| {
-                if publish_pending {
-                    publish_after_commit(&self.updates_manager, updates);
-                }
-                // Compatibility forwards into a channel leave dialog snapshots untouched.
-                if target_peer_type != "channel" {
-                    let repos = SendDialogRepos {
-                        dialog_repo: &self.dialog_repo,
-                        contact_repo: self.contact_repo.as_ref(),
-                        channel_participant_repo: None,
-                    };
-                    upsert_send_dialogs(
-                        &repos,
-                        app_id,
-                        caller_id,
-                        target_peer_type,
-                        target_peer_id,
-                        top_id,
-                        req.id.len() as i32,
-                        updates,
-                    )?;
-                }
-                Ok(())
+        let host = PlatformBatchSend {
+            admin_log: &self.admin_log,
+            updates_manager: &self.updates_manager,
+            dialogs: SendDialogRepos {
+                dialog_repo: &self.dialog_repo,
+                contact_repo: self.contact_repo.as_ref(),
+                channel_participant_repo: None,
             },
-        )?;
-
-        debug!(
-            caller_id,
-            source_peer_id,
-            source_peer_type,
-            target_peer_id,
-            target_peer_type,
-            forwarded_count = req.id.len(),
-            "handling messages.forwardMessages"
-        );
-
-        let payload = serde_json::json!({
-            "from_peer_id": source_peer_id,
-            "from_peer_type": source_peer_type,
-            "to_peer_id": target_peer_id,
-            "to_peer_type": target_peer_type,
-            "forwarded_count": req.id.len(),
-        });
-        write_admin_log(
-            &self.admin_log,
-            target_peer_id,
-            target_peer_type,
-            caller_id,
-            "messages.forward_messages",
-            Some(payload),
-        );
-
-        Ok(MessagesForwardMessagesResponse {
-            result: Some(send_updates_receipt(update, seq)),
-        }
-        .encode_to_vec())
+            chat_participant_repo: self.chat_participant_repo.as_ref(),
+            store: self.send_store.as_ref(),
+        };
+        execute_batch_send(&host, context, LegacyBatchMethod::Forward, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -845,6 +619,123 @@ impl RpcHandler for MessagesForwardMessagesHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
+    }
+}
+
+/// Connects the shared batch handler to the existing transaction, fanout and audit services.
+struct PlatformBatchSend<'a> {
+    admin_log: &'a Arc<dyn AdminLogRepository + Send + Sync>,
+    updates_manager: &'a UpdatesManager,
+    dialogs: SendDialogRepos<'a>,
+    chat_participant_repo: Option<&'a Arc<dyn ChatParticipantRepository>>,
+    store: &'a dyn super::send_store::SendStore,
+}
+
+impl BatchSendHost for PlatformBatchSend<'_> {
+    /// Reads the compatibility default for connections without an application.
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
+    }
+
+    /// Authorizes the group and collects other recipients in the storage application.
+    fn media_recipients(
+        &self,
+        scope: BatchSendScope,
+        chat_id: i64,
+        method: LegacyBatchMethod,
+    ) -> ProtocolResult<Vec<i64>> {
+        resolve_media_chat_recipients(
+            self.chat_participant_repo,
+            scope.app_id,
+            chat_id,
+            scope.sender_id,
+            method.name(),
+        )
+    }
+
+    /// Checks membership in the sender's application before accepting a forward.
+    fn authorize_forward_chat(&self, scope: BatchSendScope, chat_id: i64) -> ProtocolResult<()> {
+        let repository = self.chat_participant_repo.ok_or_else(chat_access_denied)?;
+        require_chat_membership(repository, scope.app_id, chat_id, scope.sender_id)
+    }
+
+    /// Converts the shared plan into native message entities and uses the configured send store.
+    fn accept(&self, plan: BatchSendPlan) -> ProtocolResult<SendOutcome> {
+        use super::send_store::{SendPlan, UpdateTarget};
+        let (peer_type, peer_id) = plan.destination.peer();
+        let app_id = plan.scope.app_id;
+        let sender_id = plan.scope.sender_id;
+        let messages = plan
+            .messages
+            .into_iter()
+            .map(|item| {
+                plan_message(
+                    app_id,
+                    sender_id,
+                    plan.message_type,
+                    peer_type,
+                    peer_id,
+                    item.body,
+                    None,
+                    item.random_id,
+                )
+            })
+            .collect();
+        let build_update = |target: &UpdateTarget| plan.destination.batch_update(target.pts);
+        self.store.accept(&SendPlan {
+            app_id,
+            sender_id,
+            sender_device_id: plan.scope.device_id,
+            target: plan.target,
+            messages,
+            build_update: &build_update,
+        })
+    }
+
+    /// Sends notifications for records already committed by the transaction.
+    fn publish(&self, updates: &[WrittenUpdate]) {
+        super::send_store::publish_after_commit(self.updates_manager, updates);
+    }
+
+    /// Applies the stored position and unread count to the host's dialog snapshots.
+    fn update_dialogs(
+        &self,
+        scope: BatchSendScope,
+        destination: LegacySendPeer,
+        top_id: i64,
+        count: i32,
+        updates: &[WrittenUpdate],
+    ) -> ProtocolResult<()> {
+        let (peer_type, peer_id) = destination.peer();
+        upsert_send_dialogs(
+            &self.dialogs,
+            scope.app_id,
+            scope.sender_id,
+            peer_type,
+            peer_id,
+            top_id,
+            count,
+            updates,
+        )
+    }
+
+    /// Records the existing action through the host audit repository.
+    fn audit(
+        &self,
+        scope: BatchSendScope,
+        destination: LegacySendPeer,
+        action: &'static str,
+        payload: serde_json::Value,
+    ) {
+        let (peer_type, peer_id) = destination.peer();
+        write_admin_log(
+            self.admin_log,
+            peer_id,
+            peer_type,
+            scope.sender_id,
+            action,
+            Some(payload),
+        );
     }
 }
 

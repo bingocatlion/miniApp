@@ -2768,3 +2768,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 两个独立合同分别在未实现桩运行失败，随后验证批量可见性、去重、请求顺序，以及完整群资料在解码前检查租户绑定。`mp-im/server` 通过 810 项，原有 1 个文档示例标为忽略。 [合同](../../crates/mp-im/tests/legacy_chat_reads_contract.rs)
 - 兼容消息 RPC 通过 321 项，受限 PostgreSQL 17.12 合同通过 20 项。实库批量响应只含当前账号的可见群，并覆盖跨应用、非成员和已删除群。完整资料读取了两页共 202 名成员。Docker Desktop 探测超时，实库使用本机 PostgreSQL 进程。依赖隔离与 OpenSpec 严格校验通过。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 - F5 为 54/59。1.1 下一步核对单媒体和相册共用的发送计划、提交后投递与回包。性能基线 PR #2 已确认仍为开放草稿，尚无评审记录。 [发送入口](../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [基线评审](https://github.com/bingocatlion/miniApp/pull/2)
+
+### 2026-12-02 · 兼容批次发送编排
+
+- 单媒体、相册和转发共用 `mp-im` 的批次执行入口。共享层解析、授权并生成有序消息计划，根据持久化结果处理投递、会话更新、审计数据及回包。兼容宿主将计划映射到现有消息事务。 [接口与示例](../detailed-design/services/mp-im.md)
+- 独立频道相册合同先在未实现桩运行失败，随后验证应用、账号、设备、客户端幂等键顺序及原末条频道 PTS，重试不会再次发布或更新会话。`mp-im/server` 通过 811 项，原有 1 个文档示例标为忽略。 [独立合同](../../crates/mp-im/tests/legacy_batch_send_contract.rs)
+- 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 通过 14 项，覆盖媒体写入失败回滚、相册幂等、应用内两个群转发端点授权，以及频道转发提交消息和 outbox 后不修改会话。Docker Desktop 探测超时，使用本机独立的 PostgreSQL 进程。依赖隔离和 13 项 OpenSpec 严格校验通过。 [实库合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
+- F5 为 54/59。1.1 继续核对旧发送事务的存储接口和非事务后端编排。 [事务适配](../../crates/mp-server/src/messaging/message_ops_handlers/send_store.rs)

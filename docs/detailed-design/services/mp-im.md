@@ -100,7 +100,7 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容文本发送使用 `mp-im::routing::send::LegacyTextSend`。宿主用认证账号和连接应用解码请求，用 `target` 注入群成员授权，再将 `build_update` 作为原消息事务的回调。`receipt` 根据事务结果生成回执。幂等重试复用原消息 ID 和时间，只有首次发送会执行提交后发布和快照更新。共享构造器也供兼容媒体和转发使用。 [独立用例](../../../crates/mp-im/src/routing/send.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 
-兼容媒体、相册和转发分别调用 `routing::send::batch` 中的解码入口，按原顺序校验输入和解析对端。宿主用 `LegacySendPeer::target` 注入群成员查询，提交后调用 `batch_receipt`。频道回执保持零 SEQ，重试时使用批次末条的原 PTS。账号媒体回执继续发送 `UpdatePtsChanged`。 [验证入口](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
+兼容媒体、相册和转发共用 `mp-im::routing::send::batch::execute_batch_send`。宿主实现 `BatchSendHost`，提供群成员授权、批次提交、提交后投递、会话和审计接口。共享入口按请求顺序生成消息与幂等键，依据提交结果调用投递和会话接口并生成回包。频道回执的 SEQ 为零，重试取批次末条的原 PTS。账号媒体回执使用 `UpdatePtsChanged`。 [调用示例](../../../crates/mp-im/tests/legacy_batch_send_contract.rs) [实库合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
 兼容转发在构造写入计划前按消息所属应用核对调用方在来源群和目标群的成员资格。同群只核对一次，授权失败返回 403。转发到群继续保存来源引用，并为发送方写入账号更新。 [群转发回归](../../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
 

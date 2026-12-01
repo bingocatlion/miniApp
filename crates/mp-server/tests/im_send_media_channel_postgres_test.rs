@@ -357,6 +357,28 @@ fn should_allocate_no_pts_when_storing_a_forwarded_message_fails() {
     assert_eq!(fx.published(), 0);
 }
 
+/// Checks the post-commit branch for compatibility forwards into a channel.
+#[test]
+fn should_commit_channel_forward_without_updating_dialogs() {
+    // given
+    let fx = Fixture::new("legacy_channel_forward_dialogs");
+
+    // when
+    forward(&fx, channel_peer(CHANNEL), &[55], &[8381]).expect("channel forward");
+
+    // then
+    assert_eq!(fx.messages(), 1);
+    assert_eq!(fx.highest_counter(), 1);
+    assert_eq!(fx.outbox(), 1);
+    assert_eq!(
+        fx.count(&format!(
+            "SELECT count(*)::bigint AS n FROM ab_im.dialogs WHERE app_id = {}",
+            fx.app_id
+        )),
+        0
+    );
+}
+
 // ---------------------------------------------------------------- sendScreenshotNotification
 
 #[test]
