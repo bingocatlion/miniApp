@@ -4,6 +4,7 @@ use std::env;
 use std::sync::Arc;
 
 use actix_web::web;
+use mp_im::protocol::{parse_wire2_envelope_hosts, Wire2EnvelopeHost, WIRE2_ENVELOPE_HOSTS_ENV};
 use tokio::sync::RwLock;
 
 use crate::cluster::ClusterRuntime;
@@ -20,15 +21,18 @@ use crate::services::message_auth::MessageAuthService;
 use crate::services::user::UserIdAllocator;
 use crate::services::FileService;
 
-/// Parses the deployment's optional Wire2 v2 host allowlist before starting IM.
-fn wire2_envelope_hosts() -> Result<Vec<crate::messaging::wire2_auth::Wire2EnvelopeHost>, String> {
-    const VARIABLE: &str = "MP_WIRE2_ENVELOPE_V2_HOSTS";
-    let raw = match env::var(VARIABLE) {
-        Ok(raw) => raw,
-        Err(env::VarError::NotPresent) => return Ok(Vec::new()),
-        Err(error) => return Err(format!("{VARIABLE}: {error}")),
-    };
-    serde_json::from_str(&raw).map_err(|error| format!("{VARIABLE}: {error}"))
+/// Converts the compatibility host's optional environment setting into a Wire2 policy list.
+fn optional_wire2_hosts(
+    value: Result<String, env::VarError>,
+) -> std::io::Result<Vec<Wire2EnvelopeHost>> {
+    match value {
+        Ok(raw) => parse_wire2_envelope_hosts(&raw),
+        Err(env::VarError::NotPresent) => Ok(Vec::new()),
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{WIRE2_ENVELOPE_HOSTS_ENV} must be Unicode"),
+        )),
+    }
 }
 
 /// Resolves the PostgreSQL authority for a platform IM gateway.
@@ -89,6 +93,7 @@ pub async fn bootstrap_im(
         Arc<dyn crate::updates::push::provider::CredentialSource>,
     >,
 ) -> std::io::Result<ImRuntime> {
+    let wire2_envelope_hosts = optional_wire2_hosts(env::var(WIRE2_ENVELOPE_HOSTS_ENV))?;
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let platform_auth = platform_session_authenticator.is_some();
     let updates_config = crate::updates::config::UpdatesConfig::from_env();
@@ -116,8 +121,7 @@ pub async fn bootstrap_im(
             .parse()
             .unwrap_or(false),
         updates_state_store_path: env::var("UPDATES_STATE_STORE_PATH").ok(),
-        wire2_envelope_hosts: wire2_envelope_hosts()
-            .expect("Invalid IM envelope host configuration"),
+        wire2_envelope_hosts,
         #[cfg(feature = "diesel-backend")]
         platform_session_authenticator,
     };
@@ -320,5 +324,28 @@ mod tests {
         );
         drop(checked_out);
         assert!(reused.try_get().is_some(), "the shared connection is idle");
+    }
+}
+
+#[cfg(test)]
+mod envelope_config_tests {
+    use super::*;
+
+    /// The compatibility process can omit the allowlist to continue serving legacy Wire2.
+    #[test]
+    fn should_allow_an_omitted_compatibility_host_list() {
+        assert!(optional_wire2_hosts(Err(env::VarError::NotPresent))
+            .unwrap()
+            .is_empty());
+        assert!(optional_wire2_hosts(Ok("[]".into())).unwrap().is_empty());
+    }
+
+    /// The bootstrap receives an ordinary configuration error instead of panicking.
+    #[test]
+    fn should_return_invalid_input_for_a_malformed_host_list() {
+        let error = optional_wire2_hosts(Ok("[bad host]".into())).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains(WIRE2_ENVELOPE_HOSTS_ENV));
+        assert!(!error.to_string().contains("bad host"));
     }
 }

@@ -53,6 +53,10 @@ IM 网关 SHALL 提供独立的可执行产物和镜像，生产依赖不包含 
 - **WHEN** Auth 签发有效的 IM 设备凭据，两个独立网关实例共用已迁移的 PostgreSQL 及 Redis
 - **THEN** 两节点通过就绪检查，客户端可以分别在不同节点认证并收发私聊，网关切换后可恢复连接并补齐离线消息
 
+#### Scenario: 网关启动拒绝非法的 Wire2 宿主清单
+- **WHEN** 兼容或独立网关配置了格式错误、非法或重复绑定的 `MP_WIRE2_ENVELOPE_V2_HOSTS`
+- **THEN** 网关在监听前返回配置错误，错误正文只包含设置项名称和校验原因
+
 #### Scenario: PostgreSQL IM 宿主选择分发能力
 - **WHEN** `mp-server` 禁用默认 feature，并启用 `diesel-backend,im`
 - **THEN** 生产依赖不含 `mp-miniapp` 和 `mp-dist`，IM 凭据和设备注册仍注册，清单、清单令牌轮换、启动检查和 SDK 事件上报按未挂载路由响应

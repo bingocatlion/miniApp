@@ -969,7 +969,7 @@ WebSocket 关闭后的连接注销和恢复快照由协议服务的 Tokio 运行
 
 客户端和服务端通过当前连接的 `SessionHandle::has_capability` 查询 wire2 握手选中的能力。默认策略取客户端提出的能力和服务端支持能力的交集。重新建立连接时，以本次握手的选择为准。
 
-信封 v2 的 wire2 能力名为 `im.envelope.v2`。节点启动时读取 `MP_WIRE2_ENVELOPE_V2_HOSTS` 的 JSON 数组，缺省为空。每项使用 Wire2 握手的精确 `app_ref`、由宿主开通分配的协议 `app_id` 和拥有该绑定的 `tenant_id`。例如协议 app 91 的 SDK 使用 `app_demo_sandbox` 发起握手并提议信封能力时，节点可使用以下配置。
+信封 v2 的 Wire2 能力名为 `im.envelope.v2`。兼容宿主可以省略 `MP_WIRE2_ENVELOPE_V2_HOSTS`，独立网关需要至少一个宿主。两个入口都使用 `mp-im` 校验清单。非法或重复绑定在创建 IM 协议服务前返回配置错误，错误只包含设置名称和原因。每项使用握手的精确 `app_ref`、宿主的协议 `app_id` 和持有绑定的 `tenant_id`。以下示例将 `app_demo_sandbox` 绑定到协议 app 91。
 
 ```sh
 export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"tenant_id":"00000000-0000-0000-0000-000000000001"}]'

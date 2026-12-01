@@ -25,7 +25,10 @@ use mp_im::protocol::websocket::{
     gateway::{RedisEnvelopeRelay, Wire2WebSocketConfig, Wire2WebSocketGateway},
     keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
 };
-use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::protocol::{
+    parse_wire2_envelope_hosts, PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway,
+    WIRE2_ENVELOPE_HOSTS_ENV,
+};
 use mp_im::push::credential_source::PostgresCredentialSource;
 use mp_im::push::endpoint_outbox::{configured_poll_interval, DeviceTokenEndpointOutboxDispatcher};
 use mp_im::push::plain_dm;
@@ -81,18 +84,18 @@ impl Settings {
     /// Validates explicit credential sources and transport settings before accessing the database.
     fn from_env() -> io::Result<Self> {
         let secret = load_signing_key()?;
+        let hosts = parse_wire2_envelope_hosts(&required(WIRE2_ENVELOPE_HOSTS_ENV)?)?;
+        if hosts.is_empty() {
+            return Err(invalid(format!(
+                "{WIRE2_ENVELOPE_HOSTS_ENV} must contain a host"
+            )));
+        }
         let keys = ServerKeyManager::from_env()
             .map_err(|_| invalid("MP_WIRE2_SERVER_STATIC_KEYS is invalid"))?
             .ok_or_else(|| invalid("MP_WIRE2_SERVER_STATIC_KEYS must be configured"))?;
         let signed_keyset = required(SIGNED_KEYSET_ENV)?;
         resolve_key_set_document(&keys, Some(&signed_keyset), None)
             .map_err(|_| invalid("MP_WIRE2_SIGNED_KEYSET must contain the active Wire2 key"))?;
-        let hosts: Vec<Wire2EnvelopeHost> =
-            serde_json::from_str(&required("MP_WIRE2_ENVELOPE_V2_HOSTS")?)
-                .map_err(|_| invalid("MP_WIRE2_ENVELOPE_V2_HOSTS is invalid"))?;
-        if hosts.is_empty() {
-            return Err(invalid("MP_WIRE2_ENVELOPE_V2_HOSTS must contain a host"));
-        }
         let node_id = configured_cluster_node_label()
             .and_then(|label| label.parse::<u64>().ok())
             .filter(|id| (1..(1 << 53)).contains(id))

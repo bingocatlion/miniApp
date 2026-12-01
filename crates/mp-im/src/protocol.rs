@@ -1,6 +1,7 @@
 //! Wire2 gateway state shared by server hosts.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::sync::{Arc, OnceLock};
 
 use im_protocol::protocol::ApiMethodId;
@@ -270,6 +271,29 @@ pub struct Wire2EnvelopeHost {
     pub tenant_id: Uuid,
 }
 
+/// Deployment setting containing the JSON array of Wire2 application bindings.
+pub const WIRE2_ENVELOPE_HOSTS_ENV: &str = "MP_WIRE2_ENVELOPE_V2_HOSTS";
+
+/// Validates the host policy in memory before the gateway starts opening its storage.
+///
+/// An empty list lets compatibility hosts keep the legacy protocol enabled. An embedding
+/// that requires v2 hosts can require a nonempty list after parsing.
+pub fn parse_wire2_envelope_hosts(raw: &str) -> io::Result<Vec<Wire2EnvelopeHost>> {
+    let hosts: Vec<Wire2EnvelopeHost> = serde_json::from_str(raw).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{WIRE2_ENVELOPE_HOSTS_ENV} is invalid"),
+        )
+    })?;
+    Wire2EnvelopePolicy::new(&hosts).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{WIRE2_ENVELOPE_HOSTS_ENV}: {error}"),
+        )
+    })?;
+    Ok(hosts)
+}
+
 /// Immutable allowlist shared by Noise capability selection and credential verification.
 pub struct Wire2EnvelopePolicy(BTreeMap<String, (i64, Uuid)>);
 
@@ -381,6 +405,32 @@ impl std::fmt::Debug for Wire2Gateway {
 mod tests {
     use super::*;
     use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity};
+
+    /// Both roles parse the same valid bindings, including the compatibility empty list.
+    #[test]
+    fn should_parse_valid_wire2_host_bindings() {
+        assert!(parse_wire2_envelope_hosts("[]").unwrap().is_empty());
+        let raw = r#"[{"app_ref":"fixture_sandbox","app_id":9,
+            "tenant_id":"00000000-0000-0000-0000-000000000001"}]"#;
+        let hosts = parse_wire2_envelope_hosts(raw).unwrap();
+        assert_eq!(hosts.len(), 1);
+        assert_eq!(hosts[0].app_ref, "fixture_sandbox");
+        assert_eq!(hosts[0].app_id, 9);
+        assert_eq!(hosts[0].tenant_id, Uuid::from_u128(1));
+    }
+
+    #[rstest::rstest]
+    #[case::bad_json(r#"{"fixture_private_value":}"#)]
+    #[case::unknown_field(r#"[{"app_ref":"demo","app_id":9,"tenant_id":"00000000-0000-0000-0000-000000000001","fixture_private_value":true}]"#)]
+    #[case::zero_app(r#"[{"app_ref":"fixture_private_value","app_id":0,"tenant_id":"00000000-0000-0000-0000-000000000001"}]"#)]
+    #[case::nil_tenant(r#"[{"app_ref":"fixture_private_value","app_id":9,"tenant_id":"00000000-0000-0000-0000-000000000000"}]"#)]
+    #[case::untrimmed_reference(r#"[{"app_ref":" fixture_private_value","app_id":9,"tenant_id":"00000000-0000-0000-0000-000000000001"}]"#)]
+    fn should_reject_invalid_wire2_hosts_without_rendering_the_input(#[case] raw: &str) {
+        let error = parse_wire2_envelope_hosts(raw).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains(WIRE2_ENVELOPE_HOSTS_ENV));
+        assert!(!error.to_string().contains("fixture_private_value"));
+    }
 
     struct RejectsUnknownCredentials;
 
