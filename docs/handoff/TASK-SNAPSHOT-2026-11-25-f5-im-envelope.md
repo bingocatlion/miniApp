@@ -2328,3 +2328,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im` 负责按请求顺序筛选并合成结果。宿主以连接应用的协议 ID 索引补齐缺失项，复核私聊与群组可见性。共享库 871 项、兼容宿主 304 项与 PG17.12 RLS 合同 9 项通过。F5 为 51/59。 [回归记录](../bugfix/BugFix-20261201-im-indexed-get-messages.md)
 - 输入状态投递提交 `8fb1e34c` 的远端 G2 六项作业全部通过。 [远端 G2](https://github.com/bingocatlion/miniApp/actions/runs/46571745667)
+
+### 2026-12-01 · F5 8.4 性能基线进入评审
+
+- 三组本机单实例均保持 10,000 条认证连接至少 30 秒。逐条对照原始压测回执，验证 50 条消息送达及 100 个本机入队样本。迁移归档 SHA-256 与包内源提交均匹配。 [性能基线](../../perf/baseline/im.json)
+- 草稿 PR #2 的独立提交 `db4e647f` 只包含原基线文件，GitHub 返回的 blob 指纹与功能分支一致。评审尚无回执，F5 仍为 51/59。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
