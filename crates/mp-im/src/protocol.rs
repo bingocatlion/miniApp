@@ -1,6 +1,7 @@
 //! Wire2 gateway state shared by server hosts.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::sync::{Arc, OnceLock};
 
@@ -22,6 +23,7 @@ pub mod delivery_ack;
 #[cfg(feature = "postgres")]
 pub mod device_profile_postgres;
 pub mod dh_config;
+pub mod encrypted_file;
 #[cfg(any(feature = "postgres", feature = "scylla-backend"))]
 pub mod id_allocator;
 pub mod init_connection;
@@ -38,6 +40,13 @@ pub mod user_profile;
 pub use postgres_resume::PostgresResumeStore;
 #[cfg(feature = "websocket")]
 pub mod websocket;
+
+/// Maps an opaque legacy identifier into the existing nonnegative 63-bit wire range.
+pub fn legacy_numeric_id(input: &str) -> i64 {
+    let mut hasher = DefaultHasher::new();
+    input.hash(&mut hasher);
+    (hasher.finish() & i64::MAX as u64) as i64
+}
 
 /// Wire IDs retired by the platform. Both gateway modes reject them before authorization.
 pub const RETIRED_UPSTREAM_METHODS: &[u32] = &[

@@ -29,6 +29,7 @@ use std::{
 use std::{collections::BTreeSet, future::Future};
 
 use base64::Engine;
+use mp_im::protocol::legacy_numeric_id;
 use mp_im::routing::resolve_input_peer_with_default;
 use prost::Message;
 use tracing::{debug, error, info, warn};
@@ -40,26 +41,25 @@ use crate::observability::tracing::{
 use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_full, chat_participant,
     chat_participants, chat_photo, contact, contacts_blocked, contacts_contacts,
-    contacts_imported_contacts, dialog, encrypted_file, folder_peer, imported_contact,
-    input_contact, input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo,
-    input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
-    message_replies, message_views, messages_affected_messages, messages_chat_full, messages_chats,
-    messages_dialogs, messages_discussion_message, messages_message_views, messages_messages,
-    messages_peer_dialogs, messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo,
-    photos_photos, privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update,
-    uk_updates, updates_state, user, user_status, AccountChangePhoneRequest,
-    AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
-    AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
-    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
-    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
-    AccountGetPrivacyRequest, AccountGetPrivacyResponse, AccountGetTmpPasswordRequest,
-    AccountGetTmpPasswordResponse, AccountPrivacyRules, AccountPrivacyRulesCtor,
-    AccountResendPasswordEmailRequest, AccountResetAuthorizationRequest,
-    AccountResetNotifySettingsRequest, AccountSendChangePhoneCodeRequest,
-    AccountSendConfirmPhoneCodeRequest, AccountSendVerifyEmailCodeRequest,
-    AccountSendVerifyPhoneCodeRequest, AccountSetGlobalPrivacySettingsRequest,
-    AccountSetPrivacyRequest, AccountSetPrivacyResponse, AccountTmpPassword,
-    AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
+    contacts_imported_contacts, dialog, folder_peer, imported_contact, input_contact,
+    input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo, input_privacy_key,
+    input_privacy_rule, message_peer_reaction, message_reactions, message_replies, message_views,
+    messages_affected_messages, messages_chat_full, messages_chats, messages_dialogs,
+    messages_discussion_message, messages_message_views, messages_messages, messages_peer_dialogs,
+    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
+    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates,
+    updates_state, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
+    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
+    AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
+    AccountPrivacyRules, AccountPrivacyRulesCtor, AccountResendPasswordEmailRequest,
+    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
+    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
+    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
+    AccountSetGlobalPrivacySettingsRequest, AccountSetPrivacyRequest, AccountSetPrivacyResponse,
+    AccountTmpPassword, AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
     AccountUpdatePasswordSettingsRequest, AccountUpdateProfileRequest,
     AccountUpdateProfileResponse, AccountUpdateStatusRequest, AccountUpdateUsernameRequest,
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
@@ -75,16 +75,16 @@ use im_protocol::protocol::{
     ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
     ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
     ContactsUnblockResponse, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, DialogPeerFolderCtor,
-    EncryptedFile, EncryptedFileCtor, FolderPeer, FolderPeerCtor, FoldersEditPeerFoldersRequest,
-    FoldersEditPeerFoldersResponse, ImportedContact, ImportedContactCtor, InputContact, InputFile,
-    InputPeer, InputPhoto, InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions,
-    MessageReplies, MessageRepliesCtor, MessageViews, MessageViewsCtor, MessageZymixCtor,
-    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChatFull, MessagesChatFullCtor,
-    MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
-    MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesDialogs, MessagesDialogsCtor, MessagesDialogsSliceCtor,
-    MessagesDiscussionMessage, MessagesDiscussionMessageCtor, MessagesForwardMessagesResponse,
-    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    FolderPeer, FolderPeerCtor, FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse,
+    ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto,
+    InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageReplies,
+    MessageRepliesCtor, MessageViews, MessageViewsCtor, MessageZymixCtor, MessagesAffectedMessages,
+    MessagesAffectedMessagesCtor, MessagesChatFull, MessagesChatFullCtor, MessagesChats,
+    MessagesChatsCtor, MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
+    MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
+    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesDiscussionMessage,
+    MessagesDiscussionMessageCtor, MessagesForwardMessagesResponse, MessagesGetChatsRequest,
+    MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
     MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
     MessagesGetDialogsRequest, MessagesGetDiscussionMessageRequest,
@@ -113,8 +113,7 @@ use im_protocol::protocol::{
     MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
     MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
     MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
-    MessagesUpdatePinnedMessageResponse, MessagesUploadEncryptedFileRequest,
-    MessagesUploadEncryptedFileResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
+    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
     PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
     PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
     PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
@@ -1142,7 +1141,7 @@ fn protocol_message_id_from_entity(message: &MessageEntity) -> i32 {
         .and_then(|value| value.as_i64())
         .filter(|value| *value > 0)
         .map(clamp_i64_to_i32);
-    metadata_id.unwrap_or_else(|| clamp_i64_to_i32(stable_i64_hash(&message.id.to_string())))
+    metadata_id.unwrap_or_else(|| clamp_i64_to_i32(legacy_numeric_id(&message.id.to_string())))
 }
 
 fn metadata_app_id_from_keys(message: &MessageEntity, keys: &[&str]) -> Option<i64> {
@@ -2246,26 +2245,6 @@ fn list_visible_channels_for_app(
     Ok(channels)
 }
 
-fn upload_encrypted_file_response(
-    id: i64,
-    access_hash: i64,
-    size: i64,
-    key_fingerprint: i32,
-) -> Vec<u8> {
-    MessagesUploadEncryptedFileResponse {
-        result: Some(EncryptedFile {
-            kind: Some(encrypted_file::Kind::EncryptedFile(EncryptedFileCtor {
-                id,
-                access_hash,
-                size,
-                dc_id: 0,
-                key_fingerprint,
-            })),
-        }),
-    }
-    .encode_to_vec()
-}
-
 fn discussion_message_response(
     messages: Vec<UkMessage>,
     chats: Vec<Chat>,
@@ -2422,12 +2401,6 @@ fn validate_account_username(username: &str) -> ProtocolResult<String> {
     }
 
     Ok(normalized.to_string())
-}
-
-fn stable_i64_hash(input: &str) -> i64 {
-    let mut hasher = DefaultHasher::new();
-    input.hash(&mut hasher);
-    (hasher.finish() & 0x7fff_ffff_ffff_ffff) as i64
 }
 
 fn build_protocol_message_metadata(
@@ -3498,6 +3471,7 @@ pub use dialogs::*;
 pub use emoji_reactions::*;
 pub use history::*;
 pub use message_mutations::*;
+pub use mp_im::protocol::encrypted_file::MessagesUploadEncryptedFileHandler;
 pub use queries::*;
 pub use read_state::*;
 use registration::*;

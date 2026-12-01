@@ -963,6 +963,8 @@ async fn handle_device_ready(
 
 文件协议宿主和 SDK 共用 `mp_kernel::im_file_id` 读取附件标识。`parse_binary_file_id` 返回 V3、V4 或 V5 的应用、文件和桶坐标，V5 还提供媒体关联字段。`parse_legacy_file_id` 保留旧式标识的哈希和文件 UUID 文本。迁移后的宿主用共享字段生成原 RPC 元数据，并沿用自己的文件授权和存储服务。 [格式示例](../../../crates/mp-kernel/tests/im_file_id.rs)
 
+宿主可注册 `protocol::encrypted_file::MessagesUploadEncryptedFileHandler` 处理旧附件引用 RPC。该入口校验会话和文件选择器，按原格式返回数字文件 ID、会话访问哈希及密钥指纹。文件字节由文件传输服务处理。`protocol::legacy_numeric_id` 也供旧消息数字 ID 回退使用。 [注册示例](../../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs) [回执用例](../../../crates/mp-im/src/protocol/encrypted_file.rs)
+
 断线恢复使用原连接脱离时的角色和推送闸门。已打开闸门的主连接在 `SESSION(RESUMED)` 后重放未确认的 wire2 推送，随后可收实时推送。媒体连接恢复为 `FileTransferOnly`。其余 v2 连接以 `Pending` 重新选择角色并同步。更改 `im.envelope.v2` 协商结果时，原恢复令牌返回 `RESUME_BINDING_MISMATCH`，客户端可以用访问令牌重新认证。
 
 配置同一 IM PostgreSQL 的节点共享 `ab_im.wire2_resume_sessions`。v2 连接脱离并提交快照后，另一节点可以在五分钟内用同一应用引用和 Noise 设备公钥兑换令牌。数据库按三个绑定值原子取走记录，随后服务端按原授权重新验证。错误应用或设备得到拒绝，原绑定仍可兑换。令牌只保存 SHA-256 哈希。共享存储故障时，客户端可用访问令牌重新认证并续拉。

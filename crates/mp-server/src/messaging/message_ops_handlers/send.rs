@@ -1,4 +1,4 @@
-//! messages.sendMessage / sendScreenshotNotification / sendMedia / sendMultiMedia / uploadEncryptedFile / forwardMessages handlers.
+//! messages.sendMessage / sendScreenshotNotification / sendMedia / sendMultiMedia / forwardMessages handlers.
 //!
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
@@ -669,90 +669,6 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
 
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesSendmultimedia as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-#[derive(Default)]
-pub struct MessagesUploadEncryptedFileHandler;
-
-impl MessagesUploadEncryptedFileHandler {
-    /// Creates a legacy encrypted-file handler.
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl RpcHandler for MessagesUploadEncryptedFileHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesUploadEncryptedFileRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let peer = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let file = req.file.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "file is required".to_string(),
-        })?;
-
-        let chat_id = match peer.kind.as_ref() {
-            Some(im_protocol::protocol::input_encrypted_chat::Kind::InputEncryptedChat(inner)) => {
-                inner.chat_id
-            }
-            _ => 0,
-        };
-        if chat_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "invalid encrypted chat id".to_string(),
-            });
-        }
-
-        let (file_id, key_fingerprint) = match file.kind.as_ref() {
-            Some(
-                im_protocol::protocol::input_encrypted_file::Kind::InputEncryptedFileUploaded(
-                    inner,
-                ),
-            ) => (inner.id.as_str(), inner.key_fingerprint),
-            Some(im_protocol::protocol::input_encrypted_file::Kind::InputEncryptedFile(inner)) => {
-                (inner.id.as_str(), 0)
-            }
-            Some(
-                im_protocol::protocol::input_encrypted_file::Kind::InputEncryptedFileBigUploaded(
-                    inner,
-                ),
-            ) => (inner.id.as_str(), inner.key_fingerprint),
-            _ => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "unsupported encrypted file input".to_string(),
-                });
-            }
-        };
-        if file_id.trim().is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file id must not be empty".to_string(),
-            });
-        }
-
-        let generated_id = stable_i64_hash(file_id);
-        let generated_access_hash = stable_i64_hash(&format!("{}:{}", chat_id, file_id));
-        Ok(upload_encrypted_file_response(
-            generated_id,
-            generated_access_hash,
-            0,
-            key_fingerprint,
-        ))
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesUploadencryptedfile as i32
     }
 
     fn timeout(&self) -> Duration {
