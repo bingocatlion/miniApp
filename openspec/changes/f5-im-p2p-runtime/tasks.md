@@ -415,6 +415,7 @@
   - 2026-12-02 源码包与 ScyllaDB 平台合同为工作区测试宿主启用独立的小程序 SDK OAuth。包内进程的六项本机合同通过。双 SDK 在线收发 2 条、重连补齐 5 条、PTS 增量 5，兼容宿主复验一致。 [本机回执](../../../docs/gates/evidence/f5-local-source-20261202/receipt.json)
   - 2026-12-02 从 `06571798` 构建包内三个二进制。搬移后通过编译及七项本机进程合同，新增 NATS 端点模式的离线推送排空也通过。双 SDK 回执确认在线 2 条、断线补齐 5 条及 PTS 增量 5。 [新源码包回执](../../../docs/gates/evidence/f5-local-source-06571798/receipt.json)
   - 2026-12-02 从 `65691894` 构建并搬移源码包，复用包内四个产物通过八项本机进程合同。独立网关与 ScyllaDB 兼容宿主均验证了在线位置 1–2、重连补齐位置 3–7 及 PTS 增量 5。 [ScyllaDB 整包回执](../../../docs/gates/evidence/f5-local-source-scylla-65691894/receipt.json)
+  - 2026-12-02 从 `20892627` 导出源码，先搬移再构建。独立网关及 ScyllaDB 兼容宿主的八项本机合同通过。PostgreSQL 兼容 `MP_ROLE=im` 也通过受限账号的迁移、就绪和 WSS 升级检查。 [现行源码包回执](../../../docs/gates/evidence/f5-local-source-20892627/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)

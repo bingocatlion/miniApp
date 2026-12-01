@@ -2790,3 +2790,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 的媒体与频道合同通过 15 项，发送事务与 Wire2 合同通过 20 项。实库覆盖部分重叠相册返回 409、八路并发重试只提交一条消息，以及消息、Updates 和 outbox 三处故障的回滚。Docker Desktop 探测超时，实库运行在本机独立 PostgreSQL 进程。依赖隔离与 13 项 OpenSpec 严格校验通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
 - 构建前核对进程和 Git 忽略规则，再清理本仓库 `mp-server` 及 `mp-sdk-ffi` 的旧 dev 产物。可用空间从约 1.7 GiB 升到 5.1 GiB，完成重建和实库测试后约 2.1 GiB。
 - F5 仍为 54/59。1.1 继续以独立和兼容入口的现行装配核对可迁移边界，并复验源码包。 [源码包合同](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-02 · 搬移后构建并复验 IM 源码包
+
+- 从 `20892627` 导出并搬移源码，再构建独立网关、PostgreSQL 兼容宿主、ScyllaDB 兼容宿主及迁移工具。路由与依赖检查验证纯 IM 装配可脱离小程序业务库、分发库和 SDK。PostgreSQL 兼容 `MP_ROLE=im` 使用受限服务账号核对 95 条迁移、就绪检查和 TLS WebSocket 101。 [回执](../gates/evidence/f5-local-source-20892627/receipt.json)
+- 本机 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9 支撑全部八项包内进程合同。独立和 ScyllaDB 兼容网关的双 SDK 回执均确认在线位置 1–2、重连补齐位置 3–7、PTS 增量 5。
+- 磁盘容量不足时保留四个包内二进制和已完成的 SDK 测试程序，清理可重建的旧产物。双 SDK 首次运行缺少工作区的播种二进制，两项使用包内 `mp-server` 播种后均通过。临时链接、数据库进程和 ScyllaDB 虚拟机已回收。
+- F5 仍为 54/59。源码可迁移性已有当前版本的运行证据。1.1 继续处理兼容文本和截图发送的宿主编排，真机推送、物理双设备、性能评审和 G4 总验收仍按各自条目跟踪。 [兼容发送入口](../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
