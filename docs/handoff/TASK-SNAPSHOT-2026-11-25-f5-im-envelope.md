@@ -2487,3 +2487,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `33be7943` 构建独立网关 ARM64 镜像，使用默认非 root 用户和本地 Docker PostgreSQL 17.12、Redis 7.4.12。运行阶段虚拟机无外网默认路由。六项进程合同通过，含双副本就绪、切换补差、离线外推排空及权限恢复。
 - G3 用本地 Auth 取得凭据后完成逐条 WSS 地址校验、Noise XK 和私聊历史核对。G4 双 SDK 在线收发 2 条，断线补齐 5 条，PTS 增量 5。独立回环 Iroh 传输 1 KiB，抓包中无测试明文标记。 [验收回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
 - 按本地验收范围完成 6.1、6.2、8.1。F5 为 54/59。Kubernetes 预发阶段、真机结果和性能基线评审各自跟踪。
+
+### 2026-12-01 · 兼容投递性能组件迁入 IM 基座
+
+- `mp-im/server` 提供进程内连接池、滚动延迟监控与兼容模拟回执。兼容宿主从原路径导出同一组类型。原实现能发布连接指标，释放优化器后等待回收两份状态超时。共享 `PeriodicTask` 随最后一个所有者释放而退出。 [生命周期回归](../bugfix/BugFix-20261201-im-performance-monitor-lifecycle.md)
+- 基础 `server` 配置下 13 项通过，覆盖原 12 个用例与新增释放回归。六项属性测试把异步断言回传给测试运行器，并按实际登记和采样计算期望。真实 Redis 下共享 IM 与独立网关通过 947 项。
+- 兼容宿主通过 16 项启动、连接生命周期和回调回归。独立基础配置通过锁定编译。迁移依赖边界、CI 配置 21 项及 OpenSpec 严格校验 13 项通过。
+- 上轮代码 `33be7943` 的 G2 七个作业和镜像工作流均已通过。该阶段继续推进任务 1.1，F5 为 54/59。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46615545636) [镜像](https://github.com/bingocatlion/miniApp/actions/runs/46615545590)

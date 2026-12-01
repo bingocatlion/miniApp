@@ -10,6 +10,7 @@ pub mod history;
 pub mod models;
 pub mod offline;
 pub mod ordering;
+pub mod performance;
 pub mod rate_limiter;
 pub mod read_history;
 pub mod router;

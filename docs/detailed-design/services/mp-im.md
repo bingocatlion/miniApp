@@ -61,6 +61,19 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 `routing::secure_search` 接收已授权的 `SearchScope::new(app_id, user_id)`，由嵌入方提供消息记录、首屏读取和加密适配器。索引、联想词和重建归同一绑定。搜索及重建参数中的账号须与此绑定一致。消息范围包含本应用由当前账号发送的记录及其收到的私聊。重建成功后一次替换全量索引。兼容宿主保留现有构造调用、结果结构、仓储分页及 `AppError`。 [独立接入示例](../../../crates/mp-im/tests/secure_search_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/secure_search.rs)
 
+`mp_im::routing::performance` 提供进程内连接池、滚动延迟统计和兼容模拟投递。集成方可直接对采样的真实耗时调用 `PerformanceMonitor::record_delivery`。兼容优化器启动可选的周期统计，并在最后一个所有者释放时结束任务。原 `ProtocolServer::deliver_message_optimized` 使用模拟回执，实际消息沿 Wire2 投递链路运行。 [共享调用示例](../../../crates/mp-im/src/routing/performance.rs) [协议性能基线](../../../perf/baseline/im.json)
+
+例如，记录一次耗时 42 毫秒的成功投递后，可从同一实例读取统计。
+
+```rust
+use mp_im::routing::performance::PerformanceMonitor;
+use std::time::Duration;
+
+let monitor = PerformanceMonitor::new();
+monitor.record_delivery(Duration::from_millis(42), true).await;
+assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
+```
+
 兼容 `messages.readHistory` 调用 `mp-im::routing::read_history::read_legacy_history`。嵌入方传入连接上下文，并实现 `LegacyReadHistoryHost`，提供默认应用、成员核验、快照读写和 Updates 发布。共享库从连接确定存储应用和账号，私聊按账号归属读取会话，群聊先查成员。重复或较旧的位置返回 `pts_count=0`，无需分配 PTS 或再次发布。旧路径保留回执位置范围，信封 v2 路径使用完整 64 位 PTS。 [调用示例](../../../crates/mp-im/src/routing/read_history/tests.rs)
 
 仍注册的 `messages.readMessageContents` 使用 `mp-im::routing::read_history::contents::read_message_contents`。共享层校验消息 ID，并按同一个连接应用、账号和设备分配 PTS、标记内容已读及发布更新。宿主适配内容元数据仓储和 Updates 队列。 [调用示例](../../../crates/mp-im/src/routing/read_history/contents/tests.rs)

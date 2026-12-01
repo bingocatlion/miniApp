@@ -2172,17 +2172,14 @@ impl ProtocolServer {
             .await
     }
 
-    /// Deliver a message with performance optimization
-    ///
-    /// This method uses the performance optimizer to deliver messages with
-    /// sub-100ms latency targets through connection pooling and load balancing.
+    /// Runs the legacy delivery simulation with connection pooling and a timeout.
     ///
     /// # Arguments
     /// * `message` - Message to deliver
     /// * `target` - Target for message delivery
     ///
     /// # Returns
-    /// * Delivery result with timing information
+    /// * Simulated acknowledgement and timing information
     ///
     /// # Requirements
     /// Validates: Requirements 6.1
