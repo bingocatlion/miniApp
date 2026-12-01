@@ -1,6 +1,7 @@
 //! `message_ops_handlers` tests: read state.
 
 use super::*;
+use im_protocol::protocol::ChannelsReadHistoryResponse;
 use im_protocol::protocol::UpdateChatUserTypingCtor;
 
 #[test]
@@ -2188,6 +2189,108 @@ fn channels_read_history_records_channel_updates() {
 
     assert!(saw_inbox);
     assert!(saw_contents);
+}
+
+#[test]
+fn channels_read_history_allocates_both_positions_in_the_connected_app() {
+    // given
+    let default_app = crate::config::get_default_app_id();
+    let app_id = default_app + 8;
+    let channel_id = 999;
+    let state = make_updates_state();
+    state.next_channel_state_for_app(default_app, channel_id);
+    for _ in 0..4 {
+        state.next_channel_state_for_app(app_id, channel_id);
+    }
+    let handler = ChannelsReadHistoryHandler::new_with_manager(
+        Arc::new(StubDialogRepo::default()),
+        Arc::new(StubMessageRepo::default()),
+        Arc::new(UpdatesManager::in_memory_legacy(state.clone())),
+    );
+    let context = context_for_user_with_app(42, app_id, ApiMethodId::ApiChannelsReadhistory as i32);
+    let request = ChannelsReadHistoryRequest {
+        channel: Some(make_input_channel(channel_id)),
+        max_id: 77,
+    };
+
+    // when
+    handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    assert_eq!(
+        state
+            .get_channel_state_for_app(default_app, channel_id)
+            .unwrap()
+            .pts,
+        1
+    );
+    assert_eq!(
+        state
+            .get_channel_state_for_app(app_id, channel_id)
+            .unwrap()
+            .pts,
+        6
+    );
+    let updates = state.channel_updates_since_for_app(app_id, channel_id, 4);
+    assert!(matches!(
+        updates.updates.as_slice(),
+        [inbox, contents] if matches!(inbox.kind.as_ref(),
+            Some(uk_update::Kind::UpdateReadChannelInbox(update)) if update.pts == 5)
+            && matches!(contents.kind.as_ref(),
+                Some(uk_update::Kind::UpdateChannelReadMessagesContents(_)))
+    ));
+    assert!(state
+        .channel_updates_since_for_app(default_app, channel_id, 0)
+        .updates
+        .is_empty());
+}
+
+#[test]
+fn channels_read_history_catches_up_from_the_connected_app_storage_partition() {
+    // given
+    use im_protocol::protocol::updates_channel_difference::Kind;
+
+    let default_app = crate::config::get_default_app_id();
+    let app_id = default_app + 8;
+    let channel_id = 999;
+    let manager = Arc::new(UpdatesManager::with_new_backend_forced(make_updates_state()));
+    manager.next_channel_state_for_app(default_app, channel_id);
+    for _ in 0..4 {
+        manager.next_channel_state_for_app(app_id, channel_id);
+    }
+    let handler = ChannelsReadHistoryHandler::new_with_manager(
+        Arc::new(StubDialogRepo::default()),
+        Arc::new(StubMessageRepo::default()),
+        manager.clone(),
+    );
+    let context = context_for_user_with_app(42, app_id, ApiMethodId::ApiChannelsReadhistory as i32);
+    let request = ChannelsReadHistoryRequest {
+        channel: Some(make_input_channel(channel_id)),
+        max_id: 77,
+    };
+
+    // when
+    handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    let page = manager
+        .compute_get_channel_difference_for_app(app_id, channel_id, 4, 10)
+        .unwrap();
+    let Some(Kind::UpdatesChannelDifference(page)) = page.kind else {
+        panic!("expected the connected application's two entries");
+    };
+    assert_eq!(page.pts, 6);
+    assert!(matches!(page.other_updates.as_slice(), [inbox, contents]
+        if matches!(inbox.kind.as_ref(), Some(uk_update::Kind::UpdateReadChannelInbox(update))
+            if update.pts == 5)
+            && matches!(contents.kind.as_ref(),
+                Some(uk_update::Kind::UpdateChannelReadMessagesContents(_)))));
+    let default_page = manager
+        .compute_get_channel_difference_for_app(default_app, channel_id, 1, 10)
+        .unwrap();
+    assert!(
+        matches!(default_page.kind, Some(Kind::UpdatesChannelDifferenceEmpty(empty)) if empty.pts == 1)
+    );
 }
 
 #[test]

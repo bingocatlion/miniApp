@@ -2312,3 +2312,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容消息 RPC 组串行通过 299 项。严格 Clippy 在未改动的 `SharedResumeTake` 类型报 `large_enum_variant`。 [类型定义](../../crates/mp-im-protocol/src/server/session_auth.rs)
 - 基础 `mp-im/server` 锁定构建通过。发送 span 验收移到独立测试进程后，默认并行的 299 项 RPC 测试连续通过 10 轮。 [并行回归](../bugfix/BugFix-20261201-im-send-tracing-isolation.md) [已读提交 G2](https://github.com/bingocatlion/miniApp/actions/runs/46573119596)
 - 小程序 SDK OAuth 拆分提交 `77539ce5` 的远端 G2 六项作业全部通过。 [SDK OAuth G2](https://github.com/bingocatlion/miniApp/actions/runs/46569622913)
+
+### 2026-12-01 · 兼容频道已读按应用推进 PTS
+
+- `mp-im` 编排 `channels.readHistory`，实现频道选择、重复确认和两条已读更新。平台宿主注入成员查询及存储。频道差量和兼容消息 RPC 复用频道选择器。
+- 共享库 869 项通过，5 项原有用例保持忽略。兼容消息 RPC 默认并行 301 项通过。旧内存队列和共享存储的内存实现均确认当前应用推进 PTS 5、6，默认应用保持 PTS 1。F5 为 51/59。 [回归记录](../bugfix/BugFix-20261201-im-channel-read-history-scope.md)

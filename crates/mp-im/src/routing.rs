@@ -23,7 +23,10 @@ mod offline_property_tests;
 mod ordering_property_tests;
 
 use im_protocol::{
-    protocol::{input_peer, peer, InputPeer, Peer, PeerChannelCtor, PeerChatCtor, PeerUserCtor},
+    protocol::{
+        input_channel, input_peer, peer, InputChannel, InputPeer, Peer, PeerChannelCtor,
+        PeerChatCtor, PeerUserCtor,
+    },
     rpc_context::RpcContext,
     wire2::control::error_code,
     ProtocolError, ProtocolResult,
@@ -40,6 +43,16 @@ pub struct MethodMeta {
     pub requires_auth: bool,
     /// 撤回时限（秒），仅用于 deleteMessages 类方法
     pub revoke_time_limit: Option<u64>,
+}
+
+/// Resolves each supported wire channel selector to its compatibility ID.
+pub fn extract_channel_id(input: &InputChannel) -> Option<i64> {
+    match input.kind.as_ref()? {
+        input_channel::Kind::InputChannel(channel) => Some(channel.channel_id),
+        input_channel::Kind::InputChannelFromMessage(channel) => Some(channel.channel_id),
+        input_channel::Kind::InputExtendedChannel(channel) => channel.channel_id.parse().ok(),
+        _ => None,
+    }
 }
 
 /// Enforces the app already assigned to a platform-authenticated connection.

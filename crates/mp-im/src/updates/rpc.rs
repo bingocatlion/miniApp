@@ -2,15 +2,16 @@
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    input_channel, updates_difference, updates_state, InputChannel, InputExtendedChannelCtor,
-    SyncState, UpdatesChannelDifference, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
-    UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse, UpdatesState,
+    updates_difference, updates_state, SyncState, UpdatesChannelDifference, UpdatesDifference,
+    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    UpdatesState,
 };
 use im_protocol::RpcContext;
 use prost::Message;
 
 use super::types::GetStateContext;
+use crate::routing::extract_channel_id;
 
 /// Encodes the account state and attaches the baseline for a negotiated v2 connection.
 pub fn get_state(
@@ -152,18 +153,6 @@ fn legacy_read_projection(mut difference: UpdatesDifference) -> UpdatesDifferenc
     };
     updates.retain(|update| !update.is_canonical_read_receipt());
     difference
-}
-
-/// Reads the channel ID from each supported wire selector.
-fn extract_channel_id(channel: &InputChannel) -> Option<i64> {
-    match channel.kind.as_ref()? {
-        input_channel::Kind::InputChannel(inner) => Some(inner.channel_id),
-        input_channel::Kind::InputChannelFromMessage(inner) => Some(inner.channel_id),
-        input_channel::Kind::InputExtendedChannel(InputExtendedChannelCtor {
-            channel_id, ..
-        }) => channel_id.parse::<i64>().ok(),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

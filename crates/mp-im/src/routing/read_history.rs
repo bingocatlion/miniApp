@@ -12,6 +12,8 @@ use super::dialog_state::{read_history_is_already_applied, DialogData};
 use super::resolve_input_peer_with_default;
 use crate::updates::types::UpdateStateSnapshot;
 
+pub mod channel;
+
 /// Application, actor and dialog coordinates of a compatibility read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LegacyReadDialog {

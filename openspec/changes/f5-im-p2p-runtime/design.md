@@ -53,6 +53,8 @@ Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis �
 
 兼容 `messages.readHistory` 的旧版私聊和群聊由 `mp-im::routing::read_history` 编排。宿主提供群成员权限、会话仓储和 Updates 写入。共享路径按连接应用和账号读写，并在重复确认时沿用已有位置。旧版回执保留原位置范围，规范信封回执继续使用 64 位 PTS。
 
+兼容 `channels.readHistory` 的水位、频道 PTS 和两条已读更新由 `mp-im::routing::read_history::channel` 编排。宿主提供频道成员核验、仓储及 Updates 适配。分配、持久化和差量读取使用当前应用与频道，同一频道 ID 在其他应用保持独立。
+
 `mp-im::routing` 提供兼容协议的用户、群组和频道对端解析。`routing::history` 提供旧版历史的分页坐标和响应编码，兼容入口也用同一选择器识别显式的 V2 坐标。宿主负责应用映射、群组及频道成员权限和源仓储。
 
 兼容宿主和 SDK 共用 `mp-kernel::im_file_id` 解码文件标识。共享层提供 V3 到 V5 的二进制布局和旧式分隔字段。两端按原入口顺序判定格式，将数值和 UUID 转成各自的现有 API 类型。迁移包包括这份共享源代码。

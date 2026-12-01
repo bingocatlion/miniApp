@@ -122,6 +122,7 @@
   - 2026-12-01 授权策略版本跟踪与缓存失效接口进入 `mp-im`。消费者把合法的 UUID 写法归为同一租户，通过注入的本机缓存处理新版本。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md)
   - 2026-12-01 兼容宿主缓存失效后保留已观察到的版本。迟到的旧策略无法再次填充，新版本读取仍可恢复缓存。 [写回回归](../../../docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md)
   - 2026-12-01 旧版 `messages.readHistory` 私聊及群聊编排迁入 `mp-im`。兼容宿主注入成员查询、会话持久化及 Updates。共享测试覆盖应用和账号归属、重复确认、非正位置、频道拒绝及写失败。 [独立用例](../../../crates/mp-im/src/routing/read_history/tests.rs)
+  - 2026-12-01 `channels.readHistory` 编排迁入 `mp-im`。计数、入队与补差复用连接应用的频道分区。共享库 869 项与兼容宿主消息 RPC 301 项通过。 [频道回归](../../../docs/bugfix/BugFix-20261201-im-channel-read-history-scope.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

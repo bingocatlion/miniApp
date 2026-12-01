@@ -5,6 +5,9 @@
 use super::*;
 use mp_im::envelope::rpc::read_receipt::read_canonical_private_history;
 use mp_im::protocol::typing::legacy::{handle_set_typing, TypingRecipientPage, TypingRoom};
+use mp_im::routing::read_history::channel::{
+    read_channel_history, ChannelReadHistoryHost, ChannelReadScope,
+};
 use mp_im::routing::read_history::{
     ensure_positive_max_id, read_legacy_history, LegacyReadDialog, LegacyReadHistoryHost,
 };
@@ -320,122 +323,80 @@ impl ChannelsReadHistoryHandler {
     }
 }
 
-impl RpcHandler for ChannelsReadHistoryHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
+impl ChannelReadHistoryHost for ChannelsReadHistoryHandler {
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
+    }
 
-        let req = ChannelsReadHistoryRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        ensure_positive_max_id(req.max_id)?;
-
-        let channel_id = req
-            .channel
-            .as_ref()
-            .and_then(extract_channel_id)
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "invalid or missing channel".to_string(),
-            })?;
-
-        if let Some(channel_participant_repo) = self.channel_participant_repo.as_ref() {
-            let participant = block_on_repo(channel_participant_repo.get(channel_id, caller_id))?
+    fn require_participant(&self, scope: ChannelReadScope) -> ProtocolResult<()> {
+        if let Some(participants) = self.channel_participant_repo.as_ref() {
+            let participant = block_on_repo(participants.get(scope.channel_id, scope.user_id))?
                 .ok_or_else(channel_participant_required_error)?;
             if participant.role == ChannelParticipantRole::Banned {
                 return Err(channel_participant_required_error());
             }
         }
+        Ok(())
+    }
 
-        if let Some(existing) = self.dialog_repo.get_dialog(app_id, "channel", channel_id)? {
-            if read_history_is_already_applied(Some(&existing), req.max_id as i64) {
-                debug!(
-                    caller_id,
-                    channel_id,
-                    max_id = req.max_id,
-                    read_inbox_max = existing.read_inbox_max,
-                    "channels.readHistory is already applied"
-                );
-                let resp = ChannelsReadHistoryResponse { result: true };
-                return Ok(resp.encode_to_vec());
-            }
-        }
+    fn get_dialog(&self, scope: ChannelReadScope) -> ProtocolResult<Option<DialogData>> {
+        self.dialog_repo
+            .get_dialog(scope.app_id, "channel", scope.channel_id)
+    }
 
-        let inbox_state = self.updates_manager.next_channel_state(channel_id);
-        let pts = clamp_i64_to_i32(inbox_state.pts);
-        let (still_unread_count, final_dialog) = update_dialog_read_history_state(
+    fn next_channel_pts(&self, scope: ChannelReadScope) -> i64 {
+        self.updates_manager
+            .next_channel_state_for_app(scope.app_id, scope.channel_id)
+            .pts
+    }
+
+    fn update_dialog(
+        &self,
+        scope: ChannelReadScope,
+        max_id: i64,
+        pts: i64,
+    ) -> ProtocolResult<(i32, Option<DialogData>)> {
+        update_dialog_read_history_state(
             &self.dialog_repo,
             &self.message_repo,
-            app_id,
-            caller_id,
+            scope.app_id,
+            scope.user_id,
             None,
             "channel",
-            channel_id,
-            req.max_id as i64,
-            inbox_state.pts,
-        )?;
-
-        let inbox_update = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateReadChannelInbox(
-                UpdateReadChannelInboxCtor {
-                    folder_id: None,
-                    channel_id,
-                    max_id: req.max_id,
-                    still_unread_count,
-                    pts,
-                },
-            )),
-        };
-
-        let contents_update = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateChannelReadMessagesContents(
-                UpdateChannelReadMessagesContentsCtor {
-                    channel_id,
-                    top_msg_id: Some(req.max_id),
-                    saved_peer_id: None,
-                    messages: vec![req.max_id],
-                },
-            )),
-        };
-
-        self.updates_manager.record_channel_update_for_app_device(
-            app_id,
-            channel_id,
-            device_id,
-            inbox_state.pts,
-            0,
-            inbox_update,
-        );
-        let contents_state = self.updates_manager.next_channel_state(channel_id);
-        self.updates_manager.record_channel_update_for_app_device(
-            app_id,
-            channel_id,
-            device_id,
-            contents_state.pts,
-            0,
-            contents_update,
-        );
-        if let Some(dialog) = final_dialog.as_ref() {
-            record_dialog_state_update_for_user(
-                &self.updates_manager,
-                app_id,
-                caller_id,
-                device_id,
-                dialog,
-            );
-        }
-
-        debug!(
-            caller_id,
-            channel_id,
-            max_id = req.max_id,
+            scope.channel_id,
+            max_id,
             pts,
-            "handling channels.readHistory"
-        );
+        )
+    }
 
-        let resp = ChannelsReadHistoryResponse { result: true };
-        Ok(resp.encode_to_vec())
+    fn publish_channel_update(&self, scope: ChannelReadScope, pts: i64, update: UkUpdate) {
+        self.updates_manager.record_channel_update_for_app_device(
+            scope.app_id,
+            scope.channel_id,
+            scope.device_id,
+            pts,
+            0,
+            update,
+        );
+    }
+
+    fn publish_dialog_state(&self, scope: ChannelReadScope, dialog: &DialogData) {
+        record_dialog_state_update_for_user(
+            &self.updates_manager,
+            scope.app_id,
+            scope.user_id,
+            scope.device_id,
+            dialog,
+        );
+    }
+}
+
+impl RpcHandler for ChannelsReadHistoryHandler {
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        require_user_id(context)?;
+        let request = ChannelsReadHistoryRequest::decode(params)
+            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+        read_channel_history(self, context, &request)
     }
 
     fn method_id(&self) -> i32 {
