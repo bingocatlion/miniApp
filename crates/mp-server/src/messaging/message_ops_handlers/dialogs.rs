@@ -15,6 +15,9 @@ use mp_im::routing::dialog_state::pinned::{
     pinned_dialogs_response, top_from_recent,
 };
 use mp_im::routing::dialog_state::pinned::{resolve_dialog_pin_key, resolve_pin_order};
+use mp_im::routing::dialog_state::saved::{
+    saved_dialog_keys, saved_dialogs_not_modified, SavedDialogsPage,
+};
 use mp_im::routing::dialog_state::DialogPeerKey;
 use mp_im::routing::dialog_unread::{
     dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
@@ -1224,105 +1227,41 @@ impl RpcHandler for MessagesGetSavedDialogsHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesGetSavedDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.limit <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "limit must be positive".to_string(),
-            });
-        }
-        let caller_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
+
+        let caller_id = require_user_id(context)?;
         let app_id = normalized_context_app_id(context).ok_or_else(|| ProtocolError::RpcError {
             code: 400,
             message: "app_id is required".to_string(),
         })?;
-        let offset_peer = req
-            .offset_peer
-            .as_ref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "offset_peer is required".to_string(),
-            })?;
-        let (resolved_offset_peer, _) =
-            resolve_input_peer_with_default(offset_peer, caller_id, Some(app_id))?;
-        let resolved_parent_peer = if let Some(parent_peer) = req.parent_peer.as_ref() {
-            Some(resolve_input_peer_with_default(parent_peer, caller_id, Some(app_id))?.0)
-        } else {
-            None
-        };
-
-        let limit = req.limit.clamp(1, 100) as usize;
-        let mut chats = block_on_repo(self.chat_repo.list_by_user_for_app(app_id, caller_id))?
-            .into_iter()
-            .filter(|item| item.deleted_at.is_none())
-            .collect::<Vec<_>>();
-        let channels = list_visible_channels_for_app(
+        let page = SavedDialogsPage::from_request(&req, caller_id, app_id)?;
+        let items = load_saved_dialog_items(
+            &self.chat_repo,
             &self.channel_repo,
             &self.channel_participant_repo,
             app_id,
             caller_id,
         )?;
-
-        let mut items = Vec::with_capacity(chats.len() + channels.len());
-        items.extend(chats.drain(..).map(SavedDialogItem::Chat));
-        items.extend(channels.into_iter().map(SavedDialogItem::Channel));
-        items.sort_by(|left, right| {
-            right
-                .updated_at_ts()
-                .cmp(&left.updated_at_ts())
-                .then_with(|| right.id().cmp(&left.id()))
-        });
-
-        if let Some(parent_peer_kind) = resolved_parent_peer
-            .as_ref()
-            .and_then(|peer| peer.kind.as_ref())
-        {
-            match parent_peer_kind {
-                peer::Kind::PeerChat(parent_chat) => {
-                    items.retain(|item| matches!(item, SavedDialogItem::Chat(chat) if chat.id == parent_chat.chat_id));
-                }
-                peer::Kind::PeerChannel(parent_channel) => {
-                    items.retain(|item| matches!(item, SavedDialogItem::Channel(channel) if channel.id == parent_channel.channel_id));
-                }
-                _ => {}
-            }
-        }
-
-        if req.offset_id > 0 {
-            items.retain(|item| item.id() < req.offset_id as i64);
-        } else if let Some(offset_peer_kind) = resolved_offset_peer.kind.as_ref() {
-            match offset_peer_kind {
-                peer::Kind::PeerChat(offset_chat) => {
-                    items.retain(|item| item.id() < offset_chat.chat_id);
-                }
-                peer::Kind::PeerChannel(offset_channel) => {
-                    items.retain(|item| item.id() < offset_channel.channel_id);
-                }
-                _ => {}
-            }
-        }
-
-        let total_count = items.len();
-        let selected = items.into_iter().take(limit).collect::<Vec<_>>();
-        if req.hash != 0 && req.hash == saved_dialogs_content_hash(&selected) {
-            return Ok(MessagesGetSavedDialogsResponse {
-                result: Some(get_saved_dialogs_not_modified_response(total_count)),
-            }
-            .encode_to_vec());
-        }
-        let (top_message_by_dialog, messages) =
-            saved_dialog_messages(&selected, &self.message_repo, Some(app_id))?;
-        let users = saved_dialog_creator_users(&selected, &self.connection_manager);
-        Ok(MessagesGetSavedDialogsResponse {
-            result: Some(get_saved_dialogs_response(
+        let (total_count, selected) =
+            page.select(items, |item| (item.peer_key(), item.updated_at_ts()));
+        debug!(
+            app_id,
+            total_count,
+            selected = selected.len(),
+            "selected scoped saved dialog page"
+        );
+        let result = if req.hash != 0 && req.hash == saved_dialogs_content_hash(&selected) {
+            saved_dialogs_not_modified(total_count)
+        } else {
+            get_saved_dialogs_response(
                 &selected,
                 total_count,
-                users,
-                &top_message_by_dialog,
-                messages,
-                Some(app_id),
-            )),
+                &self.message_repo,
+                &self.connection_manager,
+                app_id,
+            )?
+        };
+        Ok(MessagesGetSavedDialogsResponse {
+            result: Some(result),
         }
         .encode_to_vec())
     }
@@ -1367,124 +1306,44 @@ impl RpcHandler for MessagesGetSavedDialogsByIdHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesGetSavedDialogsByIdRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.ids.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "ids must not be empty".to_string(),
-            });
-        }
-        let caller_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
+
+        let caller_id = require_user_id(context)?;
         let app_id = normalized_context_app_id(context).ok_or_else(|| ProtocolError::RpcError {
             code: 400,
             message: "app_id is required".to_string(),
         })?;
-        let resolved_parent_peer = if let Some(parent_peer) = req.parent_peer.as_ref() {
-            Some(resolve_input_peer_with_default(parent_peer, caller_id, Some(app_id))?.0)
+        let requested = saved_dialog_keys(&req, caller_id, app_id)?;
+        let mut visible = if requested.is_empty() {
+            HashMap::new()
         } else {
-            None
-        };
-
-        enum RequestedSavedPeer {
-            Chat(i64),
-            Channel(i64),
-        }
-        let mut requested_peers = Vec::new();
-        for input_peer in &req.ids {
-            let (resolved_peer, _) =
-                resolve_input_peer_with_default(input_peer, caller_id, Some(app_id))?;
-            match resolved_peer.kind {
-                Some(peer::Kind::PeerChat(chat_peer)) => {
-                    requested_peers.push(RequestedSavedPeer::Chat(chat_peer.chat_id))
-                }
-                Some(peer::Kind::PeerChannel(channel_peer)) => {
-                    requested_peers.push(RequestedSavedPeer::Channel(channel_peer.channel_id))
-                }
-                _ => {}
-            }
-        }
-
-        let mut chats_by_id =
-            block_on_repo(self.chat_repo.list_by_user_for_app(app_id, caller_id))?
-                .into_iter()
-                .filter(|item| item.deleted_at.is_none())
-                .map(|item| (item.id, item))
-                .collect::<HashMap<_, _>>();
-
-        let visible_channels = list_visible_channels_for_app(
-            &self.channel_repo,
-            &self.channel_participant_repo,
-            app_id,
-            caller_id,
-        )?;
-        let mut channels_by_id = visible_channels
+            load_saved_dialog_items(
+                &self.chat_repo,
+                &self.channel_repo,
+                &self.channel_participant_repo,
+                app_id,
+                caller_id,
+            )?
             .into_iter()
-            .map(|item| (item.id, item))
-            .collect::<HashMap<_, _>>();
-
-        let parent_chat_id =
-            resolved_parent_peer
-                .as_ref()
-                .and_then(|peer| match peer.kind.as_ref() {
-                    Some(peer::Kind::PeerChat(chat_peer)) => Some(chat_peer.chat_id),
-                    _ => None,
-                });
-        let parent_channel_id =
-            resolved_parent_peer
-                .as_ref()
-                .and_then(|peer| match peer.kind.as_ref() {
-                    Some(peer::Kind::PeerChannel(channel_peer)) => Some(channel_peer.channel_id),
-                    _ => None,
-                });
-
-        let mut seen_chat_ids = HashSet::new();
-        let mut seen_channel_ids = HashSet::new();
-        let mut selected: Vec<SavedDialogItem> = Vec::new();
-        for requested_peer in requested_peers {
-            match requested_peer {
-                RequestedSavedPeer::Chat(chat_id) => {
-                    if !seen_chat_ids.insert(chat_id) {
-                        continue;
-                    }
-                    if let Some(parent_chat_id) = parent_chat_id {
-                        if chat_id != parent_chat_id {
-                            continue;
-                        }
-                    }
-                    if let Some(chat) = chats_by_id.remove(&chat_id) {
-                        selected.push(SavedDialogItem::Chat(chat));
-                    }
-                }
-                RequestedSavedPeer::Channel(channel_id) => {
-                    if !seen_channel_ids.insert(channel_id) {
-                        continue;
-                    }
-                    if let Some(parent_channel_id) = parent_channel_id {
-                        if channel_id != parent_channel_id {
-                            continue;
-                        }
-                    }
-                    if let Some(channel) = channels_by_id.remove(&channel_id) {
-                        selected.push(SavedDialogItem::Channel(channel));
-                    }
-                }
-            }
-        }
-
-        let total_count = selected.len();
-        let (top_message_by_dialog, messages) =
-            saved_dialog_messages(&selected, &self.message_repo, Some(app_id))?;
-        let users = saved_dialog_creator_users(&selected, &self.connection_manager);
+            .map(|item| (item.peer_key(), item))
+            .collect::<HashMap<_, _>>()
+        };
+        let selected = requested
+            .into_iter()
+            .filter_map(|key| visible.remove(&key))
+            .collect::<Vec<_>>();
+        debug!(
+            app_id,
+            selected = selected.len(),
+            "selected scoped saved dialogs by ID"
+        );
         Ok(MessagesGetSavedDialogsByIdResponse {
             result: Some(get_saved_dialogs_response(
                 &selected,
-                total_count,
-                users,
-                &top_message_by_dialog,
-                messages,
-                Some(app_id),
-            )),
+                selected.len(),
+                &self.message_repo,
+                &self.connection_manager,
+                app_id,
+            )?),
         }
         .encode_to_vec())
     }

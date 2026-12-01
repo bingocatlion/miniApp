@@ -93,6 +93,8 @@ Updates 的实时保留调度由 `mp-im::updates::cleanup::scheduler` 提供。�
 
 `messages.getPeerDialogs` 的兼容结果按连接应用和会话双方读取最近私聊。PostgreSQL 在租户事务内筛选，ScyllaDB 按相同应用分别读取两个方向后按时间合并。旧连接和协商 Wire2 的 `result` 共享选择器和投影，规范快照附加在相同响应中。
 
+收藏会话的父对端、批量 ID 和游标经当前应用校验。父对端同时限定群或频道类型与编号。按列表中可见的带类型游标续页，无匹配行时按请求位置处理。宿主读取已授权的群和频道，`mp-im` 处理选择器、分页和协议回包。
+
 兼容 `messages.markDialogUnread` 与 `messages.getDialogUnreadMarks` 在相同生效应用下授权对端和父对端、读取及修改标记，并向该应用推进账号 Updates。共享层保留原有标记及对端格式。仓储对每个标记独立写入，避免两个设备同时修改不同会话时相互覆盖。默认应用可继续读取原隐私规则中的历史标记，单项清除优先于原规则；其他应用使用各自的标记分区。
 
 兼容 `messages.readHistory` 的旧版私聊和群聊由 `mp-im::routing::read_history` 编排。宿主提供群成员权限、会话仓储和 Updates 写入。共享路径按连接应用和账号读写，并在重复确认时沿用已有位置。旧版回执保留原位置范围，规范信封回执继续使用 64 位 PTS。

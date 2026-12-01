@@ -1735,6 +1735,215 @@ fn should_read_only_the_requested_private_dialog_head_under_the_im_app_role() {
     assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
 }
 
+/// Runs both saved-dialog RPCs through the restricted role and the typed cursor.
+#[test]
+fn should_scope_saved_dialogs_by_app_parent_type_and_cursor_under_the_im_app_role() {
+    use im_protocol::protocol::{
+        input_peer, messages_saved_dialogs, peer, saved_dialog, InputPeer, InputPeerChannelCtor,
+        InputPeerChatCtor, InputPeerSelfCtor, MessagesGetSavedDialogsByIdRequest,
+        MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
+        MessagesGetSavedDialogsResponse, SavedDialog,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::{ProtocolError, RpcContext};
+    use mp_server::messaging::connection_manager::ConnectionManager as ImConnectionManager;
+    use mp_server::messaging::message_ops_handlers::{
+        MessagesGetSavedDialogsByIdHandler, MessagesGetSavedDialogsHandler,
+    };
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository, DieselChatRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("saved_dialog_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 471);
+        bind_app(&mut conn, tenant, 472);
+        conn.batch_execute(r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id, max_participants, pts, updated_at)
+            VALUES (771, 471, 'visible group', 7, 200, 5, to_timestamp(300));
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id) VALUES (471, 771, 10);
+            INSERT INTO ab_im.channels (id, app_id, title, channel_type, creator_id, pts, updated_at)
+            VALUES (771, 471, 'owned channel', 'broadcast', 10, 6, to_timestamp(200)),
+                   (772, 471, 'member channel', 'broadcast', 7, 7, to_timestamp(100)),
+                   (773, 471, 'hidden channel', 'broadcast', 7, 8, to_timestamp(400));
+            INSERT INTO ab_im.channel_participants (app_id, channel_id, user_id, role)
+            VALUES (471, 772, 10, 'subscriber'), (472, 773, 10, 'subscriber');
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+    let chats = Arc::new(DieselChatRepository::new(pool.clone()));
+    let channels = Arc::new(DieselChannelRepository::new(pool.clone()));
+    let members = Arc::new(DieselChannelParticipantRepository::new(pool.clone()));
+    let messages = Arc::new(DieselMessageRepository::new(pool.clone()));
+    let manager = Arc::new(ImConnectionManager::new());
+    let list = MessagesGetSavedDialogsHandler::new(
+        chats.clone(),
+        channels.clone(),
+        members.clone(),
+        manager.clone(),
+        messages.clone(),
+    );
+    let by_id =
+        MessagesGetSavedDialogsByIdHandler::new(chats, channels, members, manager, messages);
+    let context = |method_id| {
+        RpcContext::builder()
+            .connection_id("saved-dialog-scope".into())
+            .session_id(1)
+            .request_id(1)
+            .device_id(5)
+            .user_id(Some(10))
+            .app_id(Some(471))
+            .tenant_id(Some(tenant.to_string()))
+            .method_id(method_id)
+            .build()
+    };
+    let group = |id, app| InputPeer {
+        kind: Some(input_peer::Kind::InputPeerChat(InputPeerChatCtor {
+            chat_id: id,
+            app_id: Some(app),
+        })),
+    };
+    let channel = |id, app| InputPeer {
+        kind: Some(input_peer::Kind::InputPeerChannel(InputPeerChannelCtor {
+            channel_id: id,
+            app_id: Some(app),
+            ..Default::default()
+        })),
+    };
+    let key = |dialog: &SavedDialog| {
+        let Some(saved_dialog::Kind::SavedDialog(dialog)) = dialog.kind.as_ref() else {
+            panic!("expected a saved dialog");
+        };
+        match dialog.peer.as_ref().and_then(|peer| peer.kind.as_ref()) {
+            Some(peer::Kind::PeerChat(peer)) if peer.app_id == Some(471) => ("chat", peer.chat_id),
+            Some(peer::Kind::PeerChannel(peer)) if peer.app_id == Some(471) => {
+                ("channel", peer.channel_id)
+            }
+            _ => panic!("expected app-scoped group or channel"),
+        }
+    };
+    let request = MessagesGetSavedDialogsRequest {
+        limit: 1,
+        offset_peer: Some(InputPeer {
+            kind: Some(input_peer::Kind::InputPeerSelf(InputPeerSelfCtor {})),
+        }),
+        ..Default::default()
+    };
+    let list_read = |request: &MessagesGetSavedDialogsRequest| {
+        list.handle(&context(list.method_id()), &request.encode_to_vec())
+    };
+    let bytes = list_read(&request).unwrap();
+    let response = MessagesGetSavedDialogsResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_saved_dialogs::Kind::MessagesSavedDialogsSlice(first)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected a slice from the visible group and channels");
+    };
+    assert_eq!(first.count, 3);
+    assert_eq!(
+        first.dialogs.iter().map(key).collect::<Vec<_>>(),
+        [("chat", 771)]
+    );
+    let bytes = list_read(&MessagesGetSavedDialogsRequest {
+        limit: 2,
+        offset_peer: Some(group(771, 471)),
+        ..request.clone()
+    })
+    .unwrap();
+    let response = MessagesGetSavedDialogsResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_saved_dialogs::Kind::MessagesSavedDialogs(second)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected the rest of the visible list");
+    };
+    assert_eq!(
+        second.dialogs.iter().map(key).collect::<Vec<_>>(),
+        [("channel", 771), ("channel", 772)]
+    );
+    for (offset_date, offset_id, expected) in [
+        (200, 0, vec![("channel", 772)]),
+        (0, 772, vec![("chat", 771), ("channel", 771)]),
+    ] {
+        let bytes = list_read(&MessagesGetSavedDialogsRequest {
+            limit: 10,
+            offset_date,
+            offset_id,
+            ..request.clone()
+        })
+        .unwrap();
+        let response = MessagesGetSavedDialogsResponse::decode(bytes.as_slice()).unwrap();
+        let Some(messages_saved_dialogs::Kind::MessagesSavedDialogs(page)) =
+            response.result.and_then(|value| value.kind)
+        else {
+            panic!("expected the complete page after the positional offset");
+        };
+        assert_eq!(page.dialogs.iter().map(key).collect::<Vec<_>>(), expected);
+    }
+    for foreign in [
+        MessagesGetSavedDialogsRequest {
+            offset_peer: Some(group(771, 472)),
+            ..request.clone()
+        },
+        MessagesGetSavedDialogsRequest {
+            parent_peer: Some(channel(771, 472)),
+            ..request
+        },
+    ] {
+        assert!(matches!(
+            list_read(&foreign),
+            Err(ProtocolError::RpcError { code: 403, .. })
+        ));
+    }
+    let requested = MessagesGetSavedDialogsByIdRequest {
+        parent_peer: Some(channel(771, 471)),
+        ids: vec![
+            group(771, 471),
+            channel(771, 471),
+            channel(771, 471),
+            channel(772, 471),
+        ],
+    };
+    let read = |request: &MessagesGetSavedDialogsByIdRequest| {
+        by_id.handle(&context(by_id.method_id()), &request.encode_to_vec())
+    };
+    let bytes = read(&requested).unwrap();
+    let response = MessagesGetSavedDialogsByIdResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_saved_dialogs::Kind::MessagesSavedDialogs(result)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected the only matching parent channel");
+    };
+    assert_eq!(
+        result.dialogs.iter().map(key).collect::<Vec<_>>(),
+        [("channel", 771)]
+    );
+    assert_eq!(result.chats.len(), 1);
+    assert_eq!(result.messages.len(), 1);
+    for foreign in [
+        MessagesGetSavedDialogsByIdRequest {
+            ids: vec![channel(771, 472)],
+            ..requested.clone()
+        },
+        MessagesGetSavedDialogsByIdRequest {
+            parent_peer: Some(channel(771, 472)),
+            ..requested
+        },
+    ] {
+        assert!(matches!(
+            read(&foreign),
+            Err(ProtocolError::RpcError { code: 403, .. })
+        ));
+    }
+    assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
+}
+
 /// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.
 #[test]
 fn should_scope_wire2_baseline_difference_and_inbox_statements_to_the_apps_tenant() {

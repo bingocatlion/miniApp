@@ -765,6 +765,75 @@ fn messages_get_saved_dialogs_parent_peer_channel_filters_items() {
 }
 
 #[test]
+fn should_limit_saved_dialogs_by_id_to_the_exact_parent_peer() {
+    let now = Utc::now();
+    let id = 612;
+    let chats = Arc::new(StubChatRepo::with_user_chats(
+        1,
+        vec![ChatEntity {
+            id,
+            title: "parent group".into(),
+            chat_type: ChatType::Private,
+            photo_id: None,
+            about: None,
+            creator_id: 1,
+            participant_count: 2,
+            max_participants: 200,
+            admin_rights_default: 0,
+            banned_rights_default: 0,
+            pts: 7,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+        }],
+    ));
+    let channels = Arc::new(StubChannelRepo::with_channels(vec![ChannelEntity {
+        id,
+        title: "same number channel".into(),
+        channel_type: ChannelType::Broadcast,
+        username: None,
+        photo_id: None,
+        about: None,
+        creator_id: 1,
+        participant_count: 3,
+        pts: 8,
+        slowmode_seconds: 0,
+        forum_enabled: false,
+        antispam_enabled: false,
+        join_request_required: false,
+        invite_link: None,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    }]));
+    let handler = MessagesGetSavedDialogsByIdHandler::new(
+        chats,
+        channels,
+        Arc::new(StubChannelParticipantRepo::default()),
+        Arc::new(ConnectionManager::new()),
+        make_message_repo(),
+    );
+    let ctx = context_for_user_with_app(1, 1, handler.method_id());
+    let request = MessagesGetSavedDialogsByIdRequest {
+        parent_peer: Some(make_input_peer_chat(id)),
+        ids: vec![make_input_peer_channel(id), make_input_peer_chat(id)],
+    };
+    let encoded = handler.handle(&ctx, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetSavedDialogsByIdResponse::decode(encoded.as_slice()).unwrap();
+    let Some(messages_saved_dialogs::Kind::MessagesSavedDialogs(result)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected the selected saved dialog");
+    };
+    assert_eq!(result.dialogs.len(), 1);
+    assert_eq!(result.chats.len(), 1);
+    assert!(matches!(result.chats[0].kind.as_ref(), Some(chat::Kind::Chat(chat)) if chat.id == id));
+    assert_eq!(result.messages.len(), 1);
+}
+
+#[test]
 fn messages_get_saved_dialogs_offset_peer_channel_filters_older_ids() {
     let now = Utc::now();
     let chat_repo: Arc<dyn ChatRepository> = Arc::new(StubChatRepo::with_user_chats(

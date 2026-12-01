@@ -43,12 +43,12 @@ use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
     contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
     input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
-    message_peer_reaction, message_reactions, messages_affected_messages, messages_chats,
-    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
-    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, user,
-    user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
-    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
-    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    message_peer_reaction, message_reactions, messages_affected_messages, messages_chats, peer,
+    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
+    received_notify_message, uk_message, uk_update, uk_updates, user, user_status,
+    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
+    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
+    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
     AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
     AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
@@ -90,8 +90,7 @@ use im_protocol::protocol::{
     MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
     MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
-    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
-    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
     MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
     MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
     MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
@@ -108,14 +107,13 @@ use im_protocol::protocol::{
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
-    PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
-    SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
-    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor, UpdatesCtor,
-    User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
-    UsersGetFullUserResponse, UsersUserFull,
+    PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, UkMessage,
+    UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
+    UpdateDeleteMessagesCtor, UpdateDialogStateCtor, UpdatesCtor, User, UserEmptyCtor, UserStatus,
+    UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 #[cfg(test)]
-use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs};
+use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs, saved_dialog};
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
@@ -239,10 +237,12 @@ enum SavedDialogItem {
 }
 
 impl SavedDialogItem {
-    fn id(&self) -> i64 {
+    /// Returns stable coordinates independently of the storage backend.
+    fn peer_key(&self) -> mp_im::routing::dialog_state::DialogPeerKey {
+        use mp_im::routing::dialog_state::DialogPeerKey;
         match self {
-            SavedDialogItem::Chat(chat) => chat.id,
-            SavedDialogItem::Channel(channel) => channel.id,
+            SavedDialogItem::Chat(chat) => DialogPeerKey::Chat(chat.id),
+            SavedDialogItem::Channel(channel) => DialogPeerKey::Channel(channel.id),
         }
     }
 
@@ -681,44 +681,6 @@ fn saved_dialog_default_top_message(item: &SavedDialogItem) -> i32 {
     match item {
         SavedDialogItem::Chat(chat) => clamp_i64_to_i32(chat.pts.max(0)),
         SavedDialogItem::Channel(channel) => clamp_i64_to_i32(channel.pts.max(0)),
-    }
-}
-
-fn saved_dialog_for_chat(
-    chat: &ChatEntity,
-    top_message: i32,
-    default_app_id: Option<i64>,
-) -> SavedDialog {
-    SavedDialog {
-        kind: Some(saved_dialog::Kind::SavedDialog(SavedDialogCtor {
-            pinned: None,
-            peer: Some(Peer {
-                kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                    chat_id: chat.id,
-                    app_id: default_app_id,
-                })),
-            }),
-            top_message: top_message.max(0),
-        })),
-    }
-}
-
-fn saved_dialog_for_channel(
-    channel: &ChannelEntity,
-    top_message: i32,
-    default_app_id: Option<i64>,
-) -> SavedDialog {
-    SavedDialog {
-        kind: Some(saved_dialog::Kind::SavedDialog(SavedDialogCtor {
-            pinned: None,
-            peer: Some(Peer {
-                kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                    channel_id: channel.id,
-                    app_id: default_app_id,
-                })),
-            }),
-            top_message: top_message.max(0),
-        })),
     }
 }
 
@@ -1183,77 +1145,48 @@ fn resolve_messages_peer_scope_for_app(
     Ok((chats, target_type, target_id, peer_for_messages))
 }
 
+/// Loads legacy top messages for the selected authorized dialogs only.
 fn saved_dialog_messages(
     items: &[SavedDialogItem],
     message_repo: &Arc<dyn MessageRepository>,
-    default_app_id: Option<i64>,
-) -> ProtocolResult<(HashMap<SavedDialogPinKey, i32>, Vec<UkMessage>)> {
-    let app_id = required_app_id(default_app_id);
+    app_id: i64,
+) -> ProtocolResult<(
+    HashMap<mp_im::routing::dialog_state::DialogPeerKey, i32>,
+    Vec<UkMessage>,
+)> {
     let mut top_message_by_dialog = HashMap::new();
     let mut messages = Vec::new();
     let mut seen_keys = HashSet::new();
     for item in items {
-        let (tag, key, target_type, target_id, peer, fallback_top_message) = match item {
-            SavedDialogItem::Chat(chat) => (
-                1_i8,
-                SavedDialogPinKey::Chat(chat.id),
-                "chat",
-                chat.id.to_string(),
-                Peer {
-                    kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                        chat_id: chat.id,
-                        app_id: default_app_id,
-                    })),
-                },
-                clamp_i64_to_i32(chat.pts.max(0)),
-            ),
-            SavedDialogItem::Channel(channel) => (
-                2_i8,
-                SavedDialogPinKey::Channel(channel.id),
-                "channel",
-                channel.id.to_string(),
-                Peer {
-                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                        channel_id: channel.id,
-                        app_id: default_app_id,
-                    })),
-                },
-                clamp_i64_to_i32(channel.pts.max(0)),
-            ),
-        };
-
+        let key = item.peer_key();
+        let (target_type, target_id) = key.storage_peer();
+        let target_id = target_id.to_string();
+        let peer = key.peer(Some(app_id));
         let latest_message = block_on_repo(message_repo.find_latest_by_target_for_app(
             app_id,
             target_type,
-            target_id.as_str(),
+            &target_id,
             1,
         ))?
         .into_iter()
         .next();
-
         if let Some(entity) = latest_message {
             let message_id = protocol_message_id_from_entity(&entity);
-            if message_id > 0 {
+            if let Some(message) =
+                uk_message_zymix_from_entity(&entity, Some(peer.clone()), Some(app_id))
+            {
                 top_message_by_dialog.insert(key, message_id);
-                if seen_keys.insert((tag, message_id, item.id())) {
-                    messages.push(UkMessage {
-                        kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
-                            id: message_id,
-                            from_id: protocol_sender_peer_from_entity(&entity, default_app_id),
-                            peer_id: Some(peer.clone()),
-                            date: clamp_i64_to_i32(entity.created_at.timestamp()),
-                            payload: entity.content,
-                        })),
-                    });
+                if seen_keys.insert((key, message_id)) {
+                    messages.push(message);
                 }
                 continue;
             }
         }
 
-        if fallback_top_message <= 0 || !seen_keys.insert((tag, fallback_top_message, item.id())) {
+        let fallback_top_message = saved_dialog_default_top_message(item);
+        if fallback_top_message <= 0 || !seen_keys.insert((key, fallback_top_message)) {
             continue;
         }
-
         top_message_by_dialog.insert(key, fallback_top_message);
         messages.push(UkMessage {
             kind: Some(uk_message::Kind::MessageEmpty(MessageEmptyCtor {
@@ -1333,84 +1266,64 @@ fn user_state_query_pending(method: &'static str) -> ProtocolError {
     }
 }
 
-fn get_saved_dialogs_not_modified_response(count: usize) -> MessagesSavedDialogs {
-    MessagesSavedDialogs {
-        kind: Some(
-            messages_saved_dialogs::Kind::MessagesSavedDialogsNotModified(
-                MessagesSavedDialogsNotModifiedCtor {
-                    count: clamp_i64_to_i32(count as i64),
-                },
-            ),
-        ),
-    }
-}
-
+/// Projects the authorized page using the shared wire builders.
 fn get_saved_dialogs_response(
     items: &[SavedDialogItem],
     total_count: usize,
-    users: Vec<User>,
-    top_message_by_dialog: &HashMap<SavedDialogPinKey, i32>,
-    messages: Vec<UkMessage>,
-    default_app_id: Option<i64>,
-) -> MessagesSavedDialogs {
+    message_repo: &Arc<dyn MessageRepository>,
+    connection_manager: &ConnectionManager,
+    app_id: i64,
+) -> ProtocolResult<MessagesSavedDialogs> {
+    use mp_im::routing::dialog_state::saved::{saved_dialog, saved_dialogs_result};
+    let (tops, messages) = saved_dialog_messages(items, message_repo, app_id)?;
+    let users = saved_dialog_creator_users(items, connection_manager);
     let dialogs = items
         .iter()
-        .map(|item| match item {
-            SavedDialogItem::Chat(chat) => saved_dialog_for_chat(
-                chat,
-                top_message_by_dialog
-                    .get(&SavedDialogPinKey::Chat(chat.id))
-                    .copied()
-                    .unwrap_or_else(|| saved_dialog_default_top_message(item)),
-                default_app_id,
-            ),
-            SavedDialogItem::Channel(channel) => saved_dialog_for_channel(
-                channel,
-                top_message_by_dialog
-                    .get(&SavedDialogPinKey::Channel(channel.id))
-                    .copied()
-                    .unwrap_or_else(|| saved_dialog_default_top_message(item)),
-                default_app_id,
-            ),
+        .map(|item| {
+            let key = item.peer_key();
+            let top = tops
+                .get(&key)
+                .copied()
+                .unwrap_or_else(|| saved_dialog_default_top_message(item));
+            saved_dialog(key, top, Some(app_id))
         })
-        .collect::<Vec<_>>();
+        .collect();
     let chats = items
         .iter()
         .map(|item| match item {
             SavedDialogItem::Chat(chat) => to_chat_result(chat),
             SavedDialogItem::Channel(channel) => to_channel_chat_result(channel),
         })
-        .collect::<Vec<_>>();
-    if total_count > items.len() {
-        return MessagesSavedDialogs {
-            kind: Some(messages_saved_dialogs::Kind::MessagesSavedDialogsSlice(
-                MessagesSavedDialogsSliceCtor {
-                    count: clamp_i64_to_i32(total_count as i64),
-                    dialogs,
-                    messages,
-                    chats,
-                    users,
-                },
-            )),
-        };
-    }
-    MessagesSavedDialogs {
-        kind: Some(messages_saved_dialogs::Kind::MessagesSavedDialogs(
-            MessagesSavedDialogsCtor {
-                dialogs,
-                messages,
-                chats,
-                users,
-            },
-        )),
-    }
+        .collect();
+    Ok(saved_dialogs_result(
+        dialogs,
+        messages,
+        chats,
+        users,
+        total_count,
+    ))
+}
+
+/// Combines visible group memberships and channel memberships or ownership in one app.
+fn load_saved_dialog_items(
+    chat_repo: &Arc<dyn ChatRepository>,
+    channel_repo: &Arc<dyn ChannelRepository>,
+    channel_participant_repo: &Arc<dyn ChannelParticipantRepository>,
+    app_id: i64,
+    caller_id: i64,
+) -> ProtocolResult<Vec<SavedDialogItem>> {
+    let chats = block_on_repo(chat_repo.list_by_user_for_app(app_id, caller_id))?;
+    let channels =
+        list_visible_channels_for_app(channel_repo, channel_participant_repo, app_id, caller_id)?;
+    Ok(chats
+        .into_iter()
+        .filter(|chat| chat.deleted_at.is_none())
+        .map(SavedDialogItem::Chat)
+        .chain(channels.into_iter().map(SavedDialogItem::Channel))
+        .collect())
 }
 
 /// Lists the channels a caller can read within one verified application.
-///
-/// This is intentionally separate from `list_visible_saved_channels`: legacy
-/// saved-dialog callers still need their own migration rather than inheriting
-/// a partially audited scope change.
 fn list_visible_channels_for_app(
     channel_repo: &Arc<dyn ChannelRepository>,
     channel_participant_repo: &Arc<dyn ChannelParticipantRepository>,

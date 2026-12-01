@@ -2656,3 +2656,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 本机通过 319 项兼容消息 RPC、17 项 PostgreSQL 17.12 租户合同、20 项发送与 Wire2 SDK 合同、2 项会话仓储合同。旧连接实库返回仍使用元数据编号的入站消息，SDK 同时核对规范页和兼容顶部。
 - 独立 `mp-im/server`、ScyllaDB 组合及存储一致性合同编译、迁移依赖检查和 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库待补。
 - F5 为 54/59。1.1 下一步核对兼容 `messages.getSavedDialogs` 和 `messages.getSavedDialogsById` 的游标与父对端应用范围。指定父群或父频道时需要同步约束匹配的会话类型和 ID。 [收藏会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 兼容收藏会话应用和对端范围
+
+- `messages.getSavedDialogs` 与 `messages.getSavedDialogsById` 共用应用、父对端和类型校验。有效游标按当前可见列表的顺序续页，保留日期和旧数字偏移。选择规则和回执迁入 `mp-im`。 [回归与示例](../bugfix/BugFix-20261202-im-saved-dialog-scope.md)
+- PostgreSQL 频道创建者列表、用户频道成员列表和批量频道读取在映射的租户事务内执行。宿主随后只读取当前页或指定条目的顶部消息和资料。
+- 本机通过 320 项兼容 RPC、18 项 PostgreSQL 17.12 租户合同、20 项发送与 Wire2 SDK、2 项会话仓储和 13 项频道媒体合同。实库覆盖同号群和频道续页、日期及旧数字偏移、父频道限定、四类显式异应用选择器和租户复位。
+- 独立 `mp-im/server`、兼容 ScyllaDB 组合和仓储合同编译、迁移依赖检查及 13 项 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库待补。
+- F5 为 54/59。1.1 下一步从生产 RPC 注册表、独立启动入口及源码包核对剩余宿主实现，按可迁移范围核验实际装配。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

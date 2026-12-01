@@ -1720,11 +1720,13 @@ impl ChannelRepository for DieselChannelRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let rows = channels::table
-                        .filter(channels::app_id.eq(app_id))
-                        .filter(channels::id.eq_any(&requested_ids))
-                        .filter(channels::deleted_at.is_null())
-                        .load::<ChannelRow>(&mut conn)?;
+                    let rows = read_in_app_scope(&mut conn, app_id, |tx| {
+                        Ok(channels::table
+                            .filter(channels::app_id.eq(app_id))
+                            .filter(channels::id.eq_any(&requested_ids))
+                            .filter(channels::deleted_at.is_null())
+                            .load::<ChannelRow>(tx)?)
+                    })?;
                     let mut by_id = HashMap::new();
                     for row in rows {
                         let entity = to_channel_entity(row)?;
@@ -1759,22 +1761,22 @@ impl ChannelRepository for DieselChannelRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let base = channels::app_id
-                        .eq(app_id)
-                        .and(channels::creator_id.eq(creator_id))
-                        .and(channels::deleted_at.is_null());
-                    let total = channels::table
-                        .filter(base)
-                        .count()
-                        .get_result::<i64>(&mut conn)?;
                     let (page, page_size, offset) = normalize_pagination(pagination);
-                    let rows = channels::table
-                        .filter(base)
-                        .order(channels::updated_at.desc())
-                        .then_order_by(channels::id.desc())
-                        .offset(offset)
-                        .limit(page_size as i64)
-                        .load::<ChannelRow>(&mut conn)?;
+                    let (total, rows) = read_in_app_scope(&mut conn, app_id, |tx| {
+                        let base = channels::app_id
+                            .eq(app_id)
+                            .and(channels::creator_id.eq(creator_id))
+                            .and(channels::deleted_at.is_null());
+                        let total = channels::table.filter(base).count().get_result::<i64>(tx)?;
+                        let rows = channels::table
+                            .filter(base)
+                            .order(channels::updated_at.desc())
+                            .then_order_by(channels::id.desc())
+                            .offset(offset)
+                            .limit(i64::from(page_size))
+                            .load::<ChannelRow>(tx)?;
+                        Ok((total, rows))
+                    })?;
                     Ok(PagedResult {
                         items: rows
                             .into_iter()
@@ -2695,21 +2697,25 @@ impl ChannelParticipantRepository for DieselChannelParticipantRepository {
 
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let base = channel_participants::app_id
-                        .eq(app_id)
-                        .and(channel_participants::user_id.eq(user_id_value))
-                        .and(channel_participants::role.ne("banned"));
-                    let total = channel_participants::table
-                        .filter(base)
-                        .count()
-                        .get_result::<i64>(&mut conn)?;
                     let (page, page_size, offset) = normalize_pagination(pagination);
-                    let rows = channel_participants::table
-                        .filter(base)
-                        .order(channel_participants::joined_at.desc())
-                        .offset(offset)
-                        .limit(page_size as i64)
-                        .load::<ChannelParticipantRow>(&mut conn)?;
+                    let (total, rows) = read_in_app_scope(&mut conn, app_id, |tx| {
+                        let base = channel_participants::app_id
+                            .eq(app_id)
+                            .and(channel_participants::user_id.eq(user_id_value))
+                            .and(channel_participants::role.ne("banned"));
+                        let total = channel_participants::table
+                            .filter(base)
+                            .count()
+                            .get_result::<i64>(tx)?;
+                        let rows = channel_participants::table
+                            .filter(base)
+                            .order(channel_participants::joined_at.desc())
+                            .then_order_by(channel_participants::channel_id.asc())
+                            .offset(offset)
+                            .limit(i64::from(page_size))
+                            .load::<ChannelParticipantRow>(tx)?;
+                        Ok((total, rows))
+                    })?;
                     Ok(PagedResult {
                         items: rows
                             .into_iter()

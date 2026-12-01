@@ -14,6 +14,7 @@ pub mod folders;
 pub mod list;
 pub mod peer_dialogs;
 pub mod pinned;
+pub mod saved;
 
 /// 对话数据模型
 #[derive(Debug, Clone, Serialize, Deserialize)]
