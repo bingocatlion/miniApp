@@ -11,6 +11,7 @@ use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
 use super::{
+    authorization::legacy_channel_id,
     models::{Message, MessageTarget, MessageType},
     ordering::{MessageOrderingManager, OrderingConfig, OrderingStats, TransportType},
     topic::ChannelTopic,
@@ -643,7 +644,7 @@ impl MessageRouter {
             delivery.stage = "offline_queue",
             chat.type = %(match &message.target {
                 MessageTarget::User(_) => "private",
-                MessageTarget::Group(group) if parse_channel_id_from_group(group).is_some() => "channel",
+                MessageTarget::Group(group) if legacy_channel_id(group).is_some() => "channel",
                 MessageTarget::Group(_) => "group",
                 _ => "other",
             }),
@@ -972,18 +973,6 @@ impl QueuedDeliveryState {
         stats.messages_queued += requeued as u64;
         Ok(delivered)
     }
-}
-
-/// Preserves labeling of historical offline queue metrics for unscoped channel topics.
-fn parse_channel_id_from_group(group: &str) -> Option<i64> {
-    let trimmed = group.trim();
-    if let Some(rest) = trimmed.strip_prefix("channel:") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    if let Some(rest) = trimmed.strip_prefix("channel/") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    None
 }
 
 #[cfg(test)]

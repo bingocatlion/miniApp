@@ -6,9 +6,14 @@ use crate::repository::chat_channel_traits::{
     ChannelParticipantRepository, ChatParticipantRepository,
 };
 use crate::repository::traits::UserRepository;
+use async_trait::async_trait;
 use casbin::CoreApi;
-use mp_im::routing::topic::ChannelTopic;
+use mp_im::routing::{
+    authorization::{self, MessageAuthorizationHost},
+    topic::ChannelTopic,
+};
 use std::sync::Arc;
+use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct MessageAuthService {
@@ -52,26 +57,9 @@ impl MessageAuthService {
         }
     }
 
-    // 验证用户是否有权发送消息到目标
+    /// Authorizes the compatibility target without an explicit application.
     pub async fn can_send_to_target(&self, sender_id: i64, target: &MessageTarget) -> bool {
-        match &self.backend {
-            MessageAuthBackend::Casbin(enforcer) => {
-                let permission = match target {
-                    MessageTarget::User(_) => "message:send:user",
-                    MessageTarget::Role(_) => "message:send:role",
-                    MessageTarget::Group(_) => "message:send:group",
-                    MessageTarget::Broadcast => "message:send:broadcast",
-                };
-
-                enforcer
-                    .enforce((sender_id.to_string(), permission))
-                    .unwrap_or(false)
-            }
-            MessageAuthBackend::Domain(ctx) => {
-                self.can_send_to_target_by_domain(ctx, sender_id, target)
-                    .await
-            }
-        }
+        self.can_send(sender_id, target, None).await
     }
 
     /// Authorizes a target in an explicit application scope.
@@ -81,201 +69,174 @@ impl MessageAuthService {
         app_id: i64,
         target: &MessageTarget,
     ) -> bool {
-        if app_id <= 0 {
-            return false;
-        }
-        if let MessageTarget::Group(group) = target {
-            if group.trim_start().starts_with("channel:") {
-                let Some(channel) = ChannelTopic::parse(group) else {
-                    return false;
-                };
-                if channel.app_id != app_id {
-                    return false;
-                }
-            }
-        }
+        self.can_send(sender_id, target, Some(app_id)).await
+    }
+
+    /// Selects the policy backend for the supplied scope.
+    async fn can_send(&self, sender_id: i64, target: &MessageTarget, app_id: Option<i64>) -> bool {
         match &self.backend {
             MessageAuthBackend::Casbin(enforcer) => {
-                let permission = match target {
-                    MessageTarget::User(_) => "message:send:user",
-                    MessageTarget::Role(_) => "message:send:role",
-                    MessageTarget::Group(_) => "message:send:group",
-                    MessageTarget::Broadcast => "message:send:broadcast",
-                };
+                if app_id.is_some_and(|app_id| {
+                    authorization::scoped_channel_target(app_id, target).is_err()
+                }) {
+                    return false;
+                }
                 enforcer
-                    .enforce((sender_id.to_string(), permission))
+                    .enforce((
+                        sender_id.to_string(),
+                        authorization::send_permission(target),
+                    ))
                     .unwrap_or(false)
             }
             MessageAuthBackend::Domain(ctx) => {
-                if let MessageTarget::Group(group) = target {
-                    if let Some(channel) = ChannelTopic::parse(group) {
-                        return ctx
-                            .channel_participant_repository
-                            .is_member_for_app(app_id, channel.channel_id, sender_id)
-                            .await
-                            .unwrap_or(false);
-                    }
-                }
-                self.can_send_to_target_by_domain(ctx, sender_id, target)
-                    .await
+                authorization::can_send_in_domain(ctx, sender_id, target, app_id).await
             }
         }
     }
 
-    // 验证用户是否有权接收特定类型的消息
+    /// Authorizes the recipient for the given compatibility message type.
     pub async fn can_receive_message_type(&self, user_id: i64, message_type: &MessageType) -> bool {
         match &self.backend {
-            MessageAuthBackend::Casbin(enforcer) => {
-                let permission = format!("message:receive:{:?}", message_type).to_lowercase();
-                enforcer
-                    .enforce((user_id.to_string(), &permission))
-                    .unwrap_or(false)
-            }
+            MessageAuthBackend::Casbin(enforcer) => enforcer
+                .enforce((
+                    user_id.to_string(),
+                    authorization::receive_permission(message_type),
+                ))
+                .unwrap_or(false),
             MessageAuthBackend::Domain(ctx) => {
-                let Some(user_uuid) = ctx.connection_manager.get_user_id_by_protocol_id(user_id)
-                else {
-                    return false;
-                };
-                let Ok(Some(user)) = ctx.user_repository.find_by_id(user_uuid).await else {
-                    return false;
-                };
-                if !is_active_user(&user) {
-                    return false;
-                }
-
-                match message_type {
-                    MessageType::Notification | MessageType::Alert | MessageType::StatusUpdate => {
-                        true
-                    }
-                    MessageType::Command => self.can_broadcast_by_domain(ctx, user_id),
-                }
+                authorization::can_receive_in_domain(ctx, user_id, message_type).await
             }
         }
     }
+}
 
-    async fn can_send_to_target_by_domain(
-        &self,
-        ctx: &DomainAuthContext,
-        sender_id: i64,
-        target: &MessageTarget,
-    ) -> bool {
-        let Some(sender_uuid) = ctx.connection_manager.get_user_id_by_protocol_id(sender_id) else {
-            return false;
+#[async_trait]
+impl MessageAuthorizationHost for DomainAuthContext {
+    /// Maps the protocol account through the platform directory and checks its lifecycle state.
+    async fn active_account_tenant(&self, user_id: i64) -> Option<Uuid> {
+        let platform_id = self
+            .connection_manager
+            .get_user_id_by_protocol_id(user_id)?;
+        let Ok(Some(user)) = self.user_repository.find_by_id(platform_id).await else {
+            return None;
         };
-        let Ok(Some(sender)) = ctx.user_repository.find_by_id(sender_uuid).await else {
-            return false;
+        (user.is_active && user.deleted_at.is_none()).then_some(user.tenant_id)
+    }
+
+    /// Reads membership with the same app and channel selected by the shared rules.
+    async fn is_channel_member(&self, channel: ChannelTopic, user_id: i64) -> bool {
+        self.channel_participant_repository
+            .is_member_for_app(channel.app_id, channel.channel_id, user_id)
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Reads historical channel membership using the compatibility repository method.
+    async fn is_legacy_channel_member(&self, channel_id: i64, user_id: i64) -> bool {
+        self.channel_participant_repository
+            .is_member(channel_id, user_id)
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Reads compatibility chat membership from the active platform backend.
+    async fn is_chat_member(&self, chat_id: i64, user_id: i64) -> bool {
+        self.chat_participant_repository
+            .is_member(chat_id, user_id)
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Preserves platform account identity when consulting the topic subscription directory.
+    fn is_subscribed_to_topic(&self, user_id: i64, topic: &str) -> bool {
+        self.connection_manager
+            .get_user_id_by_protocol_id(user_id)
+            .is_some_and(|platform_id| {
+                self.connection_manager
+                    .get_topic_subscribers(topic)
+                    .contains(&platform_id)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use casbin::MgmtApi;
+
+    /// Creates a local policy that grants the fixture account permission to send to groups.
+    async fn group_sender() -> MessageAuthService {
+        let model = casbin::DefaultModel::from_str(
+            "[request_definition]\nr = sub, obj\n[policy_definition]\np = sub, obj\n\
+             [policy_effect]\ne = some(where (p.eft == allow))\n[matchers]\nm = r.sub == p.sub && r.obj == p.obj",
+        )
+        .await
+        .unwrap();
+        let mut enforcer = casbin::Enforcer::new(model, casbin::MemoryAdapter::default())
+            .await
+            .unwrap();
+        enforcer
+            .add_policy(vec!["42".into(), "message:send:group".into()])
+            .await
+            .unwrap();
+        MessageAuthService::new(Arc::new(enforcer))
+    }
+
+    /// Requires a canonical channel address even when the policy permits group sends.
+    #[tokio::test]
+    async fn should_require_application_scope_on_channel_targets() {
+        let service = group_sender().await;
+        let canonical = MessageTarget::Group("channel:7:12".into());
+        let legacy = MessageTarget::Group("channel/12".into());
+        assert!(service.can_send_to_target_for_app(42, 7, &canonical).await);
+        assert!(!service.can_send_to_target_for_app(42, 8, &canonical).await);
+        assert!(service.can_send_to_target(42, &legacy).await);
+        assert!(
+            !service.can_send_to_target_for_app(42, 7, &legacy).await,
+            "an explicitly scoped send requires both app and channel IDs"
+        );
+    }
+
+    /// Checks the registered HTTP handler's channel response codes with a verified session.
+    #[actix_web::test]
+    async fn should_validate_channel_scope_at_the_http_entry_point() {
+        use crate::middleware::auth::AuthenticatedSession;
+        use actix_web::{http::StatusCode, test, web, App, HttpMessage};
+
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(Arc::new(ConnectionManager::new())))
+                .app_data(web::Data::new(Arc::new(group_sender().await)))
+                .service(crate::api::messages::send_message),
+        )
+        .await;
+        let session = AuthenticatedSession {
+            user_id: 42,
+            tenant_id: Uuid::from_u128(1),
+            app_id: 7,
+            device_id: 3,
+            protocol_session_id: 4,
+            auth_session_id: Uuid::from_u128(2),
         };
-        if !is_active_user(&sender) {
-            return false;
-        }
-
-        match target {
-            MessageTarget::User(target_user_id) => {
-                let Some(target_uuid) = ctx
-                    .connection_manager
-                    .get_user_id_by_protocol_id(*target_user_id)
-                else {
-                    return false;
-                };
-                let Ok(Some(target_user)) = ctx.user_repository.find_by_id(target_uuid).await
-                else {
-                    return false;
-                };
-                is_active_user(&target_user) && target_user.tenant_id == sender.tenant_id
-            }
-            MessageTarget::Group(group) => {
-                self.can_send_to_group_by_domain(ctx, sender_id, group)
-                    .await
-            }
-            MessageTarget::Role(role) => self.can_send_to_role_by_domain(ctx, sender_id, role),
-            MessageTarget::Broadcast => self.can_broadcast_by_domain(ctx, sender_id),
+        for (topic, expected) in [
+            (" channel/12", StatusCode::BAD_REQUEST),
+            ("channel:12", StatusCode::BAD_REQUEST),
+            ("channel:8:12", StatusCode::FORBIDDEN),
+            ("channel:7:12", StatusCode::OK),
+            ("team-notices", StatusCode::OK),
+        ] {
+            let request = test::TestRequest::post()
+                .uri("/messages/send")
+                .set_json(serde_json::json!({
+                    "message_type": MessageType::Notification,
+                    "target": MessageTarget::Group(topic.into()),
+                    "content": "fixture",
+                    "required_permissions": [],
+                }))
+                .to_request();
+            request.extensions_mut().insert(session.clone());
+            let response = test::call_service(&app, request).await;
+            assert_eq!(response.status(), expected, "target {topic}");
         }
     }
-
-    async fn can_send_to_group_by_domain(
-        &self,
-        ctx: &DomainAuthContext,
-        sender_id: i64,
-        group: &str,
-    ) -> bool {
-        if ChannelTopic::parse(group).is_some() {
-            return false;
-        }
-        if let Some(channel_id) = parse_channel_id(group) {
-            return ctx
-                .channel_participant_repository
-                .is_member(channel_id, sender_id)
-                .await
-                .unwrap_or(false);
-        }
-
-        if let Some(chat_id) = parse_chat_id(group) {
-            return ctx
-                .chat_participant_repository
-                .is_member(chat_id, sender_id)
-                .await
-                .unwrap_or(false);
-        }
-
-        is_user_subscribed_to_topic(ctx, sender_id, group)
-    }
-
-    fn can_send_to_role_by_domain(
-        &self,
-        ctx: &DomainAuthContext,
-        sender_id: i64,
-        role: &str,
-    ) -> bool {
-        let normalized_role = role.trim();
-        if normalized_role.is_empty() {
-            return false;
-        }
-
-        is_user_subscribed_to_topic(ctx, sender_id, normalized_role)
-            || is_user_subscribed_to_topic(ctx, sender_id, &format!("role:{}", normalized_role))
-            || is_user_subscribed_to_topic(ctx, sender_id, "admin")
-            || is_user_subscribed_to_topic(ctx, sender_id, "role:admin")
-    }
-
-    fn can_broadcast_by_domain(&self, ctx: &DomainAuthContext, sender_id: i64) -> bool {
-        is_user_subscribed_to_topic(ctx, sender_id, "admin")
-            || is_user_subscribed_to_topic(ctx, sender_id, "role:admin")
-            || is_user_subscribed_to_topic(ctx, sender_id, "broadcast:publisher")
-            || is_user_subscribed_to_topic(ctx, sender_id, "role:broadcast:publisher")
-    }
-}
-
-fn parse_channel_id(group: &str) -> Option<i64> {
-    let trimmed = group.trim();
-    if let Some(rest) = trimmed.strip_prefix("channel:") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    if let Some(rest) = trimmed.strip_prefix("channel/") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    None
-}
-
-fn parse_chat_id(group: &str) -> Option<i64> {
-    let trimmed = group.trim();
-    if let Some(rest) = trimmed.strip_prefix("chat:") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    if let Some(rest) = trimmed.strip_prefix("chat/") {
-        return rest.trim().parse::<i64>().ok();
-    }
-    None
-}
-
-fn is_user_subscribed_to_topic(ctx: &DomainAuthContext, user_id: i64, topic: &str) -> bool {
-    let Some(user_uuid) = ctx.connection_manager.get_user_id_by_protocol_id(user_id) else {
-        return false;
-    };
-    ctx.connection_manager
-        .get_topic_subscribers(topic)
-        .contains(&user_uuid)
-}
-
-fn is_active_user(user: &crate::repository::entities::UserEntity) -> bool {
-    user.is_active && user.deleted_at.is_none()
 }

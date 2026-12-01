@@ -337,6 +337,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 `routing::router::MessageRouter::new(config, host)` 接受 `Arc<dyn MessageRouterHost>`。宿主提供连接目录、协议账号映射、授权与投递。比如发送到角色 `support` 时，路由合并 `support` 与 `role:support` 的订阅者。接收权限与实际投递共用映射后的协议账号，首条消息经排序去重后立即投递。释放路由时取消队列清理任务。
 
+`routing::authorization::can_send_in_domain(host, sender_id, target, Some(app_id))` 从已验证应用校验发送目标。宿主实现 `MessageAuthorizationHost`，提供活动账号的租户、频道及群聊成员关系和在线订阅。明确应用的频道地址采用 `channel:7:42` 这样的完整范围。HTTP 入口和宿主策略共用 `scoped_channel_target`，频道成员仓储同时接收应用和频道 ID。历史无应用调用可以使用原有频道地址。 [独立调用示例](../../../crates/mp-im/src/routing/authorization.rs) [平台接线](../../../crates/mp-server/src/services/message_auth.rs)
+
 `routing::connection_manager::ConnectionManager` 随 `mp-im/websocket` 提供兼容连接目录。宿主可用 `ConnectionManager::<()>::new()` 创建目录，或通过 `new_with_metrics` 注入 `ConnectionMetricsSink`。`register_connection_entry` 接收由宿主填入的连接、设备和角色，`with_authorization_session` 接收已验证的应用和授权。按应用查询只返回有有效授权的正常连接。关闭一条授权时按应用、账号和授权 UUID 匹配，保留同设备上的其他授权。 [平台指标接入示例](../../../crates/mp-server/src/messaging/connection_manager.rs)
 
 宿主通过 `prepare_user_delivery` 记录更新，再用 `send_user_delivery` 在已选应用内发送同一包。离线时路由在进程内保存应用、原协议账号及更新包。重投复用包内 PTS 和 SEQ。连接账号重新绑定时，新的映射无法取得旧账号的待发送记录。

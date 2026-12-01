@@ -771,12 +771,7 @@ impl PermissionIntegrator {
         user_id: i64,
         target: &MessageTarget,
     ) -> Result<bool, ProtocolError> {
-        let permission = match target {
-            MessageTarget::User(_) => "message:send:user",
-            MessageTarget::Role(_) => "message:send:role",
-            MessageTarget::Group(_) => "message:send:group",
-            MessageTarget::Broadcast => "message:send:broadcast",
-        };
+        let permission = mp_im::routing::authorization::send_permission(target);
         self.enforce_check((
             user_id.to_string(),
             permission.to_string(),

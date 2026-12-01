@@ -4,7 +4,7 @@ use crate::middleware::auth::AuthenticatedSession;
 use crate::services::message_auth::MessageAuthService;
 use actix_web::{post, web, Error, HttpResponse};
 use chrono::Utc;
-use mp_im::routing::topic::ChannelTopic;
+use mp_im::routing::authorization::{scoped_channel_target, ScopedChannelError};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -34,14 +34,16 @@ pub async fn send_message(
         .get_protocol_user_id(&authenticated_session.user_id)
         .unwrap_or(authenticated_session.user_id);
 
-    if let MessageTarget::Group(group) = &message_request.target {
-        if group.trim_start().starts_with("channel:") {
-            let Some(channel) = ChannelTopic::parse(group) else {
-                return Ok(HttpResponse::BadRequest().json("invalid channel topic"));
-            };
-            if channel.app_id != authenticated_session.app_id {
-                return Ok(HttpResponse::Forbidden().json("channel topic belongs to another app"));
-            }
+    match scoped_channel_target(authenticated_session.app_id, &message_request.target) {
+        Ok(_) => {}
+        Err(ScopedChannelError::InvalidTopic) => {
+            return Ok(HttpResponse::BadRequest().json("invalid channel topic"));
+        }
+        Err(ScopedChannelError::OtherApplication) => {
+            return Ok(HttpResponse::Forbidden().json("channel topic belongs to another app"));
+        }
+        Err(ScopedChannelError::InvalidApplication) => {
+            return Ok(HttpResponse::Forbidden().json("无权向该目标发送消息"));
         }
     }
 
