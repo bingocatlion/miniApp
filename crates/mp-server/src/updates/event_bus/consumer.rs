@@ -38,6 +38,7 @@ use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyVersions
 use mp_im::updates::event_bus::batch::{
     process_pending_batch, PendingUpdatesBatch, ProcessedUpdatesBatch,
 };
+use mp_im::updates::event_bus::consumer::{consume_once, consume_once_async};
 use mp_im::updates::event_bus::device_lifecycle::DeviceLifecycle;
 use mp_im::updates::event_bus::dispatch::{UpdatesEventDispatcher, UpdatesEventHost};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
@@ -275,35 +276,23 @@ where
 
     /// 轮询并处理一批事件，返回处理事件数量。
     pub fn consume_once(&self, limit: usize) -> usize {
-        let batch = self.report_poll(self.event_consumer.poll_pending_batch(limit));
-        let count = self.consume_events(batch).acknowledge_blocking();
-        self.observe_backlog();
-        count
+        consume_once(
+            &self.event_consumer,
+            limit,
+            |batch| self.consume_events(batch),
+            self.backlog_observer(),
+        )
     }
 
-    /// 异步轮询并处理一批事件，返回处理事件数量。
-    ///
-    /// MQ 后端应优先使用该入口，避免在现有 Tokio runtime 内为异步客户端临时创建
-    /// 独立 runtime 导致真实 broker 请求超时。
+    /// Asynchronously processes a batch using the broker's deferred acknowledgements.
     pub async fn consume_once_async(&self, limit: usize) -> usize {
-        let batch = self.report_poll(self.event_consumer.poll_pending_batch_async(limit).await);
-        let count = self.consume_events(batch).acknowledge().await;
-        self.observe_backlog();
-        count
-    }
-
-    /// Observes polling failures separately from empty broker polls.
-    fn report_poll(
-        &self,
-        result: Result<PendingUpdatesBatch, UpdatesStorageError>,
-    ) -> PendingUpdatesBatch {
-        match result {
-            Ok(batch) => batch,
-            Err(error) => {
-                tracing::warn!(%error, "Updates event polling failed");
-                PendingUpdatesBatch::default()
-            }
-        }
+        consume_once_async(
+            &self.event_consumer,
+            limit,
+            |batch| self.consume_events(batch),
+            self.backlog_observer(),
+        )
+        .await
     }
 
     /// Applies a batch through the configured storage and platform adapters.
@@ -349,13 +338,11 @@ where
         )
     }
 
-    /// Reports broker backlog after the batch acknowledgements have run.
-    fn observe_backlog(&self) {
-        if let (Some(metrics), Some(backlog)) =
-            (&self.metrics, self.event_consumer.pending_events_len())
-        {
-            metrics.set_updates_backlog_current(backlog);
-        }
+    /// Provides the platform metric to the shared post-settlement observer.
+    fn backlog_observer(&self) -> Option<impl FnOnce(usize) + '_> {
+        self.metrics
+            .as_ref()
+            .map(|metrics| move |depth| metrics.set_updates_backlog_current(depth))
     }
 
     /// Records claim outcomes in the platform's Updates counters.

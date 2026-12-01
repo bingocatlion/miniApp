@@ -4,6 +4,7 @@ pub mod authorization_policy;
 pub mod basu;
 pub mod batch;
 pub mod broker;
+pub mod consumer;
 #[cfg(feature = "postgres")]
 pub mod dead_letter_postgres;
 pub mod dead_letter_replay_worker;

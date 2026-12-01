@@ -1609,24 +1609,19 @@ impl ProtocolServer {
             let updates_config = self.updates_manager.config();
             let consumer =
                 Arc::new(consumer.with_total_shards(updates_config.cluster_total_shards));
-            let batch_size = updates_config.consumer_batch_size;
-            let poll_interval = Duration::from_millis(updates_config.consumer_poll_interval_ms);
-            periodic_tasks.push(PeriodicTask::spawn(
-                "updates-consumer",
-                poll_interval,
-                move || {
+            periodic_tasks.push(mp_im::updates::event_bus::consumer::spawn_updates_consumer(
+                &updates_config,
+                move |limit| {
                     let consumer = Arc::clone(&consumer);
                     let system_metrics = system_metrics.clone();
                     async move {
-                        let processed = consumer.consume_once_async(batch_size).await;
-                        if processed > 0 {
-                            debug!("Event bus consumer processed {} events", processed);
-                        }
+                        let processed = consumer.consume_once_async(limit).await;
                         if let Some(metrics) = system_metrics {
                             metrics.set_updates_event_bus_dead_letter_queue_size(
                                 consumer.dead_letter_count(),
                             );
                         }
+                        processed
                     }
                 },
             ));

@@ -134,6 +134,7 @@
   - 2026-12-01 Updates 的补差超限、SEQ 溢出、PTS/QTS 和频道保留调度迁入 `mp-im/server`。任务 ID、保留边界和分片规则继续沿用既有配置。PostgreSQL 指标通过仓储计数。 [待处理队列回归](../../../docs/bugfix/BugFix-20261201-im-cleanup-queue-count.md)
   - 2026-12-01 Updates broker 回执处理迁入共享批处理。排序后的写入通过到达位置关联原回执，事件处理或死信保存成功后才确认。领取与写入之间的失败恢复继续跟踪。 [ACK 回归](../../../docs/bugfix/BugFix-20261201-im-mq-settlement.md)
   - 2026-12-02 兼容 Updates 的批内分派迁入 `mp-im`。PTS、QTS、频道和设备 SEQ 写入、设备生命周期及策略版本复用共享处理器。宿主注入仓储、推送桥、指标与平台控制处理。 [独立接入合同](../../../crates/mp-im/tests/updates_event_dispatch_contract.rs)
+  - 2026-12-02 Updates 的同步与异步单批消费、回执结算后积压采样及周期轮询入口迁入 `mp-im`。兼容宿主复用同一入口并注入批次处理、投递与指标。 [消费与停机合同](../../../crates/mp-im/src/updates/event_bus/consumer.rs)
   - 2026-12-01 PostgreSQL 原生计数路径把三类固定位置 Updates 的事件 ID、水位和日志放入同一事务。受限应用角色经原宿主入口验证事务回滚和原 ID 重投。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-postgres-fixed-update-replay.md)
   - 2026-12-01 PostgreSQL 两种适配器共用账号 PTS 和设备 QTS 的应用租户读取事务。兼容 RPC 与单连接池回归覆盖双租户隔离，频道差量的成员授权继续跟踪。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-postgres-updates-read-scope.md)
   - 2026-12-01 兼容频道差量在读取 PTS 前校验当前应用下的频道和成员。两个 PostgreSQL 适配器按应用租户读取频道日志，受限角色通过实际注册的 RPC 验证读取和拒绝路径。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-channel-difference-membership.md)

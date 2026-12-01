@@ -321,6 +321,8 @@ process_batch(events, max_retries, apply_event, |record| {
 
 `updates::event_bus::dispatch::UpdatesEventDispatcher` 可直接作为 `process_pending_batch` 的事件处理函数。它把解码后的批次交给共享写入器、设备队列生命周期和授权策略版本校验。自有宿主实现 `UpdatesEventHost` 提供在线或离线投递及平台控制事件处理，可选的回调接收设备补投数量和队列大小。兼容宿主保留原有推送桥、追踪上下文与管理事件处理。 [独立接入示例](../../../crates/mp-im/tests/updates_event_dispatch_contract.rs)
 
+`updates::event_bus::consumer` 提供 `consume_once` 和 `consume_once_async`。宿主传入 `UpdatesEventConsumer`、批次处理器和可选的积压指标回调。共享入口先处理批次，再结算符合条件的 broker 回执，最后采样积压。异步 broker 使用 `consume_once_async`。`spawn_updates_consumer` 按 `UpdatesConfig` 串行轮询，返回 `PeriodicTask`，宿主关闭投递桥前调用 `shutdown()` 等待当前批次结算。 [消费与停机示例](../../../crates/mp-im/src/updates/event_bus/consumer.rs)
+
 ```rust
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 

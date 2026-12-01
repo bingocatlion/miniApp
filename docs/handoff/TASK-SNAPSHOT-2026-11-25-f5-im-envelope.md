@@ -2736,3 +2736,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im` 接管兼容消费者的 14 种事件分派，复用写入、设备生命周期和授权策略版本处理。Basu 和 NATS 使用相同分派入口。宿主提供仓储、推送、追踪及平台控制处理。 [接入说明](../detailed-design/services/mp-im.md)
 - 独立合同先在未实现的分派处失败，实现后验证 QTS 确认在同一应用、账号和设备分区更新游标，并生成对应分片的清理任务。生产依赖图核对 `mp-im/server` 使用 `mp-im-protocol` 和 `mp-kernel`。 [合同](../../crates/mp-im/tests/updates_event_dispatch_contract.rs)
 - `mp-im/server` 通过 799 项，原有 1 个文档示例标为忽略。兼容宿主通过 108 项。两节点套件通过 12 项，其中 8 项在独立本机 NATS JetStream 2.10.26 上运行，覆盖写入后确认、WebSocket 投递、差量及独立授权策略范围。F5 仍为 54/59。 [两节点套件](../../crates/mp-server/tests/updates_shared_mq_two_node_test.rs)
+
+### 2026-12-02 · Updates 消费与停机
+
+- 同步与异步消费使用 `mp-im` 的共享轮询入口。事件处理和死信策略先完成，随后结算可确认的 broker 回执，再读取积压。兼容宿主把周期轮询纳入共享 `PeriodicTask`，沿用批次上限、轮询间隔及原有指标。 [接入说明](../detailed-design/services/mp-im.md)
+- 两个新合同先分别触发未实现桩，随后验证处理、ACK 与积压采样顺序，以及停机等待在途批次并停止下一次轮询。独立 `mp-im/server` 测试通过 801 项，原有 1 个文档示例标为忽略。 [合同](../../crates/mp-im/src/updates/event_bus/consumer.rs)
+- 兼容宿主 108 项通过。两节点合同 12 项通过，其中 8 项在本机 NATS JetStream 2.10.26 运行，覆盖已提交写入的 broker 确认、后台消费者和在线 WebSocket。Docker Desktop socket 本轮探测超时，JetStream 使用本机独立进程。F5 仍为 54/59。 [两节点合同](../../crates/mp-server/tests/updates_shared_mq_two_node_test.rs)
