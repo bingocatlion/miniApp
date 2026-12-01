@@ -1,0 +1,89 @@
+{
+  "sourceRevision": "33be794355c9dae7ee9ef3b3362cbbba09ceee45",
+  "docker": {
+    "engineVersion": "29.9.3",
+    "imageId": "sha256:406f4a6e363f9844bb7f7dc0bf09e00eacb4104289344c347f03d645f7892f1d",
+    "platform": "linux/arm64",
+    "user": "10001:10001",
+    "archiveSha256": "0c04ee8f8edfe322a69b26603f46560cb17dcfcd675e9d647669f29847774eb4"
+  },
+  "services": {
+    "postgres": "17.12",
+    "redis": "7.4.12",
+    "auth": "native-local-process"
+  },
+  "network": {
+    "wss": "loopback",
+    "dockerGuestDefaultRoute": false
+  },
+  "processContracts": {
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0
+  },
+  "twoReplicas": {
+    "live": 1,
+    "caught_up": 5
+  },
+  "g3": {
+    "appId": 714,
+    "checkedAt": "2026-12-01T09:37:55.040523+00:00",
+    "convSeq": 1,
+    "gate": "g3-im",
+    "messageRef": "01a230f7-c8ec-74e4-844e-b12281686856",
+    "verifiedEndpoint": "wss://127.0.0.1:54342/ws/integrated",
+    "wireMajor": 2
+  },
+  "g4": {
+    "checkedAt": "2026-12-01T09:38:03.174018+00:00",
+    "gate": "g4-im",
+    "gatewayMode": "packaged",
+    "offlineMessages": 5,
+    "offlinePositions": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "onlineMessages": 2,
+    "onlinePositions": [
+      1,
+      2
+    ],
+    "ptsDelta": 5,
+    "runRef": "01a230f7-e870-76f9-818e-7911d220453b",
+    "verifiedEndpoint": "wss://127.0.0.1:54540/ws/integrated",
+    "wireAppId": 2
+  },
+  "g4ContainerStartedAt": "2026-12-01T09:38:01+00:00",
+  "p2pPeerRevocation": {
+    "delivered": 1,
+    "removed": 1,
+    "scope_isolated": 1,
+    "old_proof_denied": 2
+  },
+  "offlinePushDrain": {
+    "provider_outcome": 1
+  },
+  "databaseReadiness": {
+    "permission_loss": 2,
+    "recovered": 2
+  },
+  "shutdownReadiness": {
+    "readiness": 503,
+    "upgrade": 503,
+    "existing_pong": 1
+  },
+  "irohLoopbackRelay": {
+    "streams": 2,
+    "wire_bytes": 25428,
+    "payload_bytes": 1024,
+    "marker_visible": 0
+  },
+  "healthyReadiness": {
+    "httpStatus": 200,
+    "im": "ok",
+    "redis": "ok"
+  }
+}

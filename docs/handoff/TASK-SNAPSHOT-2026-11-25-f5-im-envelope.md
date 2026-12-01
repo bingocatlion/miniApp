@@ -2481,3 +2481,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 ### 2026-12-01 · 验收范围调整为本地 Docker
 
 - G3/G4 使用本机 Docker、Auth 和本机客户端探针。实际 Kubernetes context、双副本部署和预发复验移交部署阶段。供应商真机和物理双设备结果独立跟踪。 [验收边界](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
+
+### 2026-12-01 · 本地 Docker 双副本与 G3/G4 验收
+
+- 从 `33be7943` 构建独立网关 ARM64 镜像，使用默认非 root 用户和本地 Docker PostgreSQL 17.12、Redis 7.4.12。运行阶段虚拟机无外网默认路由。六项进程合同通过，含双副本就绪、切换补差、离线外推排空及权限恢复。
+- G3 用本地 Auth 取得凭据后完成逐条 WSS 地址校验、Noise XK 和私聊历史核对。G4 双 SDK 在线收发 2 条，断线补齐 5 条，PTS 增量 5。独立回环 Iroh 传输 1 KiB，抓包中无测试明文标记。 [验收回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
+- 按本地验收范围完成 6.1、6.2、8.1。F5 为 54/59。Kubernetes 预发阶段、真机结果和性能基线评审各自跟踪。

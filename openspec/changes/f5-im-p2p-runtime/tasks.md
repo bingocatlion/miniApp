@@ -302,7 +302,7 @@
 
 > 2026-12-01 决定先在本地 Docker 验收 G3/G4。双网关、Auth、PostgreSQL、Redis 和 SDK 探针使用本机网络。实际 Kubernetes context 及预发复验登记为部署阶段后续事项。 [验收边界](../../../docs/gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
 
-- [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
+- [x] 6.1 本地 Docker 运行两个独立 IM 网关副本，通过 WSS 访问；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
   - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，`device_ids` 和 `protocol_id_allocators` 的旧启动 DDL 尝试写入 `public` 并被拒绝。切换内存协议存储后，分配器 DDL 仍阻止启动，日志也记录了 `public.billing_quotas` 的 DDL 权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
   - 2026-11-28 修复迁移后启动和 Rustls 提供者选择。Compose 中两真实网关用无 schema `CREATE` 权限的 PG17 登录启动，HTTPS 就绪 200 且 `checks.im=ok`，两端均完成 WSS 101。错误 Updates `search_path` 返回 503。两副本、8081 Service 和 TLS Ingress 的 Kubernetes 清单已渲染校验。实际预发仍待 Kubernetes 上下文、镜像与非本地 KMS。
   - 2026-11-29 修复预发两副本共享默认节点号的问题。Kustomize 清单启用两个分片并注入 Pod UID。两个真实 IM 进程通过 PG17 就绪检查后，在共享 Redis 中各自登记并订阅转发频道。独立合同验证 OAuth 认证的两个客户端分别接入两台网关，一条已提交私聊经 Redis 实时送达。 [验收记录](../../../docs/bugfix/BugFix-20261129-im-replica-identity.md)
@@ -311,10 +311,12 @@
   - 2026-12-01 独立网关在运行中复核 PTS 表访问和 worker 角色。镜像与源码包验收执行授权撤销、503、进程仍存活及恢复 200 的合同。 [权限故障复验](../../../docs/bugfix/BugFix-20261201-im-gateway-database-readiness.md)
   - 2026-12-01 独立网关在 SIGTERM 后进入 5 秒排空窗口。就绪与新 WebSocket 升级返回 503，原连接继续处理帧。部署清单用 2 秒探测间隔和 30 秒终止宽限期。 [进程与渲染合同](../../../docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md)
   - 2026-12-01 提交 `c2d5fd1f` 的 Linux amd64 镜像通过 CI 的双副本 PostgreSQL、Redis 和 WSS 验收，另验证停机外推写回、数据库权限恢复和排空。下载的归档 SHA-256 为 `3be7f39201d210329f156ac07b476b8edf4aa08dec77643c17f99c28a1e90eb8`。实际 staging 部署继续跟踪。 [镜像验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573028)
-- [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
+  - 2026-12-01 本地 Docker 双副本通过就绪、跨节点送达、节点切换后补齐 5 条、P2P 吊销、外推排空及数据库就绪恢复。 [本地 Docker 回执](../../../docs/gates/evidence/f5-local-docker-20261201/receipt.json)
+- [x] 6.2 G3 检查：在本地 Docker 网关以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise XK 握手、认证并收发一条消息；验证 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。
   - 2026-11-30 G3 预发输入声明预期 WSS 地址。独立 Auth、PG17、Redis 和真实独立网关验证，地址不符时在 Noise 握手前退出，匹配时完成私聊和历史校验并写入 `verifiedEndpoint`。预发回执待补。 [回归记录](../../../docs/bugfix/BugFix-20261130-g3-expected-im-endpoint.md)
+  - 2026-12-01 在本地镜像运行同一脚本，验证正确的回环 WSS 地址、Wire2 认证、消息送达及历史位置。 [G3 回执](../../../docs/gates/evidence/f5-local-docker-20261201/receipt.json)
 
 ## 7. P2P 服务端（第 9–12 周，BE3）
 
@@ -355,7 +357,7 @@
 
 ## 8. 与 C1 联调与 G4 闸口（第 11–14 周，BE3 + C1）
 
-- [ ] 8.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、连接、互发消息、断线重连补齐；验证联调脚本记录两端收发日志且无缺口。依赖：f6 任务 9.5；任务 6.2
+- [x] 8.1 本地 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、连接、互发消息、断线重连补齐；验证联调脚本记录两端收发日志且无缺口。依赖：f6 任务 9.5；任务 6.2
   - 两名 `seed sample-app --with-im` 种子用户使用 Rust `AppSession.im()` 完成实际 OAuth 换凭据、本地 WSS 互发及 5 条离线消息补齐。SQLite 在历史读取前已持久化消息和游标。宿主演示及预发联调日志继续验收。
   - 本地两账号验收加入实际 WSS 断链及 Wire2 恢复。当收件端报告 `CaughtUp` 时直接读取 SQLite，核对五条连续消息和 PTS 差值。`APP_IM_RESUME_DIFFERENCE_PASS` 记录两端在线互发、补齐数量及 PTS 差值。正式预发和宿主联调继续跟踪。
   - 本机 Auth、PG17 与 WSS 支撑 API 34 Android 模拟器的双宿主联调。通过生成绑定核对两次在线发送、五条离线消息回调及历史位置。正式预发继续验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
@@ -367,6 +369,7 @@
   - 2026-12-01 `--runtime-scylla` 完整通过 5 项进程合同。两个 SDK 使用包内 Auth 和 ScyllaDB 兼容进程，回执 `01a22e37-75c5-7041-a831-b278287c697f` 确认 `gatewayMode=packaged-scylla`、在线 2 条、断线补齐 5 条和 PTS 增量 5。正式预发须运行同一双宿主检查。 [验收回归](../../../docs/bugfix/BugFix-20261201-im-scylla-source-runtime.md)
   - 2026-12-01 对 `efe77925` 的交付归档复验 5 项包内进程合同。PostgreSQL 独立网关和 ScyllaDB 兼容宿主的双 SDK 回执均确认在线 2 条、断线补齐 5 条、PTS 增量 5。 [迁移包回执](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-01--小程序分发拆分后的-im-迁移包)
   - 2026-12-01 G4 探针支持校验预发 WSS 地址并在成功回执写入 `verifiedEndpoint`。两端均使用 `AppSession.im()` 的凭据通路完成校验，重连和续期使用同一地址约束。 [错误地址回归](../../../docs/bugfix/BugFix-20261201-g4-expected-im-endpoint.md)
+  - 2026-12-01 本地 Docker 镜像上的双 SDK 复验在线双向收发 2 条，重连补齐 5 条，PTS 增量 5。回执与 Docker 启动事件对应同一镜像。 [G4 回执](../../../docs/gates/evidence/f5-local-docker-20261201/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
@@ -378,6 +381,7 @@
   - 2026-12-01 三组基线与原始运行回执核对一致，归档 SHA-256 和包内 `SOURCE_REVISION` 一致。基线评审 PR #2 的唯一改动是 `perf/baseline/im.json`，GitHub 文件指纹与功能分支一致。草稿已建立，评审结果待登记。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
   - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)
+  - 2026-12-01 双宿主 IM、离线补齐、P2P 吊销和回环加密中继已有本地验证。供应商真机送达及物理双设备仍按 8.2、8.3 跟踪。 [本地 G4 验收](../../../docs/gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
 - [x] 8.6 为种子工具增加 `seed sample-app --with-im`：在种子租户上调用 `im enable-host` 并创建两个演示宿主用户；验证重复执行幂等、两个用户可直接用于任务 8.1–8.3。依赖：f3 任务 13.1、13.2（种子工具，第 10 周）；本任务 3.2
   - 2026-11-28 实际 CLI 复用 production 宿主开通和用户映射。PG17 验证复跑后仍为一条映射、两个用户、零条预签发宿主会话。两名种子用户分别完成宿主会话、设备绑定、带设备签名的 OAuth 换凭据及真实 Wire2 认证。原生和真机的完整联调由 8.1–8.3 继续跟踪。
 ## 9. 消息信封 v2 补充设计接入
