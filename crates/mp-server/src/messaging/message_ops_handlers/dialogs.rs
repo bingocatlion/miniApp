@@ -7,6 +7,7 @@ use mp_im::routing::dialog_state::pinned::{
     contains_message, is_pinned_snapshot_for, pinned_dialog, pinned_dialogs_response,
     top_from_recent,
 };
+use mp_im::routing::dialog_state::pinned::{resolve_dialog_pin_key, resolve_pin_order};
 use mp_im::routing::dialog_unread::{
     dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
     dialog_unread_mark_rule_variant, get_dialog_unread_marks_response, mark_dialog_unread_response,
@@ -1924,9 +1925,69 @@ impl RpcHandler for MessagesReorderPinnedSavedDialogsHandler {
 // Regular dialog pin handlers (toggleDialogPin / reorderPinnedDialogs / getPinnedDialogs)
 // ---------------------------------------------------------------------------
 
+/// Membership and peer repositories for compatibility pin mutations.
+#[derive(Clone)]
+pub struct DialogPinPeerAccess {
+    chat_repo: Arc<dyn ChatRepository>,
+    chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+    channel_repo: Arc<dyn ChannelRepository>,
+    channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+}
+
+impl DialogPinPeerAccess {
+    /// Creates an app-scoped peer access adapter for both pin write methods.
+    pub fn new(
+        chat_repo: Arc<dyn ChatRepository>,
+        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+        channel_repo: Arc<dyn ChannelRepository>,
+        channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+    ) -> Self {
+        Self {
+            chat_repo,
+            chat_participant_repo,
+            channel_repo,
+            channel_participant_repo,
+        }
+    }
+}
+
+/// Authorizes a compatibility group or channel using the same scope as the pinned list.
+fn authorize_pin_key(
+    access: Option<&DialogPinPeerAccess>,
+    app_id: i64,
+    caller_id: i64,
+    key: DialogPinKey,
+) -> ProtocolResult<()> {
+    if matches!(key, DialogPinKey::User(_)) {
+        return Ok(());
+    }
+    let access = access.ok_or_else(|| ProtocolError::RpcError {
+        code: 403,
+        message: "dialog peer access denied".into(),
+    })?;
+    let result = resolve_messages_peer_scope_for_app(
+        app_id,
+        caller_id,
+        &key.peer(Some(app_id)),
+        &access.chat_repo,
+        &access.chat_participant_repo,
+        &access.channel_repo,
+        &access.channel_participant_repo,
+    );
+    debug!(
+        app_id,
+        caller_id,
+        ?key,
+        allowed = result.is_ok(),
+        "checked dialog pin peer scope"
+    );
+    result.map(|_| ())
+}
+
 pub struct MessagesToggleDialogPinHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) updates_manager: Arc<UpdatesManager>,
+    peer_access: Option<DialogPinPeerAccess>,
 }
 
 impl MessagesToggleDialogPinHandler {
@@ -1954,7 +2015,14 @@ impl MessagesToggleDialogPinHandler {
         Self {
             dialog_repo,
             updates_manager,
+            peer_access: None,
         }
+    }
+
+    /// Supplies scoped membership checks for legacy group and channel pins.
+    pub fn with_peer_access(mut self, access: DialogPinPeerAccess) -> Self {
+        self.peer_access = Some(access);
+        self
     }
 }
 
@@ -1965,17 +2033,17 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         let caller_id = require_user_id(context)?;
         let app_id = normalized_context_app_id(context);
+        let effective_app_id = app_id.unwrap_or(caller_id);
         let input_dialog_peer = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
             code: 400,
             message: "peer is required".to_string(),
         })?;
         let wire2 = context.message_envelope_v2();
-        let key = resolve_dialog_pin_key(input_dialog_peer, caller_id, app_id, wire2)?.ok_or_else(
-            || ProtocolError::RpcError {
+        let key = resolve_dialog_pin_key(input_dialog_peer, caller_id, effective_app_id)?
+            .ok_or_else(|| ProtocolError::RpcError {
                 code: 400,
                 message: "folder peer is not supported for dialog pin".to_string(),
-            },
-        )?;
+            })?;
 
         let pinned = req.pinned.unwrap_or(false);
         if let (true, DialogPinKey::User(peer_id)) = (wire2, key) {
@@ -1995,36 +2063,26 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
                 return Ok(MessagesToggleDialogPinResponse { result: true }.encode_to_vec());
             }
         }
-        let (peer_type, peer_id) = dialog_pin_key_to_peer(&key);
+        authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, key)?;
+        let (peer_type, peer_id) = key.storage_peer();
         let owner_user_id = if peer_type == "user" {
             Some(caller_id)
         } else {
             None
         };
 
-        // Resolve effective app_id for dialogs storage
-        let effective_app_id = app_id.unwrap_or(caller_id);
-
-        if pinned {
-            // 获取下一个固定顺序值，将对话固定
-            let next_order = self.dialog_repo.get_next_pinned_order(effective_app_id)?;
-            // 先 upsert 确保对话存在，再更新 pinned_order
-            self.dialog_repo.update_pinned_order_for_owner(
-                effective_app_id,
-                owner_user_id,
-                &peer_type,
-                peer_id,
-                Some(next_order),
-            )?;
+        let rank = if pinned {
+            Some(self.dialog_repo.get_next_pinned_order(effective_app_id)?)
         } else {
-            self.dialog_repo.update_pinned_order_for_owner(
-                effective_app_id,
-                owner_user_id,
-                &peer_type,
-                peer_id,
-                None,
-            )?;
-        }
+            None
+        };
+        self.dialog_repo.update_pinned_order_for_owner(
+            effective_app_id,
+            owner_user_id,
+            peer_type,
+            peer_id,
+            rank,
+        )?;
         record_dialog_pinned_update_for_user(
             &self.updates_manager,
             effective_app_id,
@@ -2037,7 +2095,7 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
         if let Some(dialog) = self.dialog_repo.get_dialog_for_owner(
             effective_app_id,
             owner_user_id,
-            &peer_type,
+            peer_type,
             peer_id,
         )? {
             record_dialog_state_update_for_user(
@@ -2064,6 +2122,7 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
 pub struct MessagesReorderPinnedDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) updates_manager: Arc<UpdatesManager>,
+    peer_access: Option<DialogPinPeerAccess>,
 }
 
 impl MessagesReorderPinnedDialogsHandler {
@@ -2091,7 +2150,14 @@ impl MessagesReorderPinnedDialogsHandler {
         Self {
             dialog_repo,
             updates_manager,
+            peer_access: None,
         }
+    }
+
+    /// Supplies scoped membership checks for legacy group and channel pins.
+    pub fn with_peer_access(mut self, access: DialogPinPeerAccess) -> Self {
+        self.peer_access = Some(access);
+        self
     }
 }
 
@@ -2106,23 +2172,9 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
         let wire2 = context.message_envelope_v2();
         let force = req.force.unwrap_or(false);
 
-        // 解析请求中的 peer 顺序
-        let mut requested_peers: Vec<(String, i64)> = Vec::new();
-        let mut seen = HashSet::new();
-        let mut contains_other_peers = false;
-        for peer in &req.order {
-            if let Some(key) = resolve_dialog_pin_key(peer, caller_id, app_id, wire2)? {
-                contains_other_peers |= !matches!(key, DialogPinKey::User(_));
-                if seen.insert(key) {
-                    let (pt, pid) = dialog_pin_key_to_peer(&key);
-                    requested_peers.push((pt, pid));
-                }
-            } else {
-                contains_other_peers = true;
-            }
-        }
-
-        if wire2 {
+        let (mut order, contains_other_peers) =
+            resolve_pin_order(&req.order, caller_id, effective_app_id)?;
+        let scope = if wire2 {
             let scope = auth_session_scope_from_context(context)?;
             if !context.envelope_sync_gate_open() {
                 return Err(ProtocolError::RpcError {
@@ -2130,9 +2182,21 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
                     message: "SYNC_BASELINE_REQUIRED".into(),
                 });
             }
-            let dm_peers = requested_peers
+            Some(scope)
+        } else {
+            None
+        };
+        for key in &order {
+            authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, *key)?;
+        }
+
+        if let Some(scope) = scope {
+            let dm_peers = order
                 .iter()
-                .filter_map(|(peer_type, peer_id)| (peer_type == "user").then_some(*peer_id))
+                .filter_map(|key| match key {
+                    DialogPinKey::User(id) => Some(*id),
+                    _ => None,
+                })
                 .collect::<Vec<_>>();
             if let Some(entries) = self.dialog_repo.reorder_envelope_dm_pins(
                 &scope,
@@ -2152,37 +2216,38 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
             }
         }
 
-        let final_peers = if force {
-            requested_peers
-        } else {
-            // 合并模式：新请求的对话在前，原有固定对话中不在请求中的追加到末尾
+        if !force {
             let current =
                 self.dialog_repo
                     .get_pinned_dialogs_for_owner(effective_app_id, caller_id, 1000)?;
-            let mut merged = requested_peers.clone();
-            let requested_set: HashSet<(String, i64)> = requested_peers.into_iter().collect();
-            for d in current {
-                let pair = (d.peer_type.clone(), d.peer_id);
-                if !requested_set.contains(&pair) {
-                    merged.push(pair);
+            let mut seen: HashSet<_> = order.iter().copied().collect();
+            for row in &current {
+                if !is_pinned_snapshot_for(row, effective_app_id, caller_id) {
+                    continue;
+                }
+                let Some(key) = DialogPinKey::from_snapshot(row).filter(|key| seen.insert(*key))
+                else {
+                    continue;
+                };
+                match authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, key)
+                {
+                    Ok(()) => order.push(key),
+                    Err(ProtocolError::RpcError {
+                        code: 403 | 404, ..
+                    }) => continue,
+                    Err(error) => return Err(error),
                 }
             }
-            merged
-        };
+        }
 
-        let update_order = final_peers
+        let updates = order
             .iter()
-            .filter_map(|(peer_type, peer_id)| dialog_pin_key_from_peer(peer_type, *peer_id))
-            .collect::<Vec<_>>();
-
-        // 生成新的批量更新（pinned_order 从 1 开始递增）
-        let final_peer_keys = final_peers.clone();
-        let updates: Vec<(String, i64, i32)> = final_peers
-            .into_iter()
             .enumerate()
-            .map(|(idx, (pt, pid))| (pt, pid, idx as i32 + 1))
+            .map(|(index, key)| {
+                let (peer_type, peer_id) = key.storage_peer();
+                (peer_type.to_owned(), peer_id, (index + 1) as i32)
+            })
             .collect();
-
         self.dialog_repo.bulk_update_pinned_orders_for_owner(
             effective_app_id,
             caller_id,
@@ -2193,20 +2258,17 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
             effective_app_id,
             caller_id,
             context.device_id(),
-            update_order,
+            &order,
             Some(req.folder_id),
             app_id,
         );
-        for (peer_type, peer_id) in final_peer_keys {
-            let owner_user_id = if peer_type == "user" {
-                Some(caller_id)
-            } else {
-                None
-            };
+        for key in order {
+            let (peer_type, peer_id) = key.storage_peer();
+            let owner = matches!(key, DialogPinKey::User(_)).then_some(caller_id);
             if let Some(dialog) = self.dialog_repo.get_dialog_for_owner(
                 effective_app_id,
-                owner_user_id,
-                &peer_type,
+                owner,
+                peer_type,
                 peer_id,
             )? {
                 record_dialog_state_update_for_user(

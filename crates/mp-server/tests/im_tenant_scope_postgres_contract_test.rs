@@ -675,6 +675,188 @@ fn should_load_authorized_pinned_snapshots_and_exact_tops_under_the_im_app_role(
     assert!(other.chats.is_empty());
 }
 
+/// Both pin write methods enforce all app-bound permissions before changing ranks or updates.
+#[test]
+fn should_authorize_legacy_pin_writes_and_roll_back_a_failed_postgres_reorder() {
+    use im_protocol::protocol::{
+        input_dialog_peer, input_peer, InputDialogPeer, InputDialogPeerCtor, InputPeer,
+        InputPeerChannelCtor, InputPeerChatCtor, MessagesReorderPinnedDialogsRequest,
+        MessagesToggleDialogPinRequest,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::{ProtocolError, RpcContext};
+    use mp_server::messaging::message_ops_handlers::{
+        DialogPinPeerAccess, MessagesReorderPinnedDialogsHandler, MessagesToggleDialogPinHandler,
+    };
+    use mp_server::messaging::update_state::UpdateStateManager;
+    use mp_server::monitoring::SystemMetrics;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository, DieselContactRepository,
+    };
+    use mp_server::repository::ObservedDialogRepository;
+    use mp_server::updates::manager::UpdatesManager;
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_pin_write_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 441);
+        bind_app(&mut conn, tenant, 442);
+        conn.batch_execute(r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id)
+            VALUES (810, 441, 'Local group', 10), (812, 442, 'Other app group', 10);
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+            VALUES (441, 810, 10), (442, 812, 10);
+            INSERT INTO ab_im.channels (id, app_id, title, channel_type, creator_id)
+            VALUES (811, 441, 'Local channel', 'broadcast', 10);
+            INSERT INTO ab_im.dialogs (app_id, owner_user_id, peer_type, peer_id, pinned_order)
+            VALUES (441, 0, 'chat', 810, 4), (441, 99, 'chat', 810, 11),
+                   (441, 0, 'channel', 811, 6), (441, 0, 'chat', 812, 8);
+            CREATE FUNCTION ab_im.test_reject_legacy_pin_rank() RETURNS trigger
+            LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.peer_type = 'chat' AND NEW.peer_id = 810 AND NEW.pinned_order = 1 THEN
+                    RAISE EXCEPTION 'injected reorder write failure';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER test_reject_legacy_pin_rank BEFORE UPDATE OF pinned_order ON ab_im.dialogs
+            FOR EACH ROW EXECUTE FUNCTION ab_im.test_reject_legacy_pin_rank();
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+
+    let dialogs: Arc<dyn DialogRepository> = Arc::new(ObservedDialogRepository::new(
+        Arc::new(DieselDialogRepository::new(pool.clone())),
+        "postgresql",
+        Arc::new(SystemMetrics::default()),
+    ));
+    let contacts: Arc<dyn mp_server::repository::ContactRepository> =
+        Arc::new(DieselContactRepository::new(pool.clone()));
+    let access = DialogPinPeerAccess::new(
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool)),
+    );
+    let updates = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    let toggle = MessagesToggleDialogPinHandler::new_with_manager(
+        Arc::clone(&dialogs),
+        Arc::clone(&contacts),
+        Arc::clone(&updates),
+    )
+    .with_peer_access(access.clone());
+    let reorder = MessagesReorderPinnedDialogsHandler::new_with_manager(
+        Arc::clone(&dialogs),
+        contacts,
+        Arc::clone(&updates),
+    )
+    .with_peer_access(access);
+    let context = |method_id| {
+        RpcContext::builder()
+            .connection_id("legacy-pin-write-scope".into())
+            .session_id(1)
+            .device_id(1)
+            .user_id(Some(10))
+            .app_id(Some(441))
+            .tenant_id(Some(tenant.to_string()))
+            .request_id(1)
+            .method_id(method_id)
+            .build()
+    };
+    let selector = |kind| InputDialogPeer {
+        kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+            InputDialogPeerCtor {
+                peer: Some(InputPeer { kind: Some(kind) }),
+            },
+        )),
+    };
+    let group = |chat_id, app_id| {
+        selector(input_peer::Kind::InputPeerChat(InputPeerChatCtor {
+            chat_id,
+            app_id,
+        }))
+    };
+    let channel = || {
+        selector(input_peer::Kind::InputPeerChannel(InputPeerChannelCtor {
+            channel_id: 811,
+            access_hash: 0,
+            app_id: None,
+        }))
+    };
+    let pin = |peer| {
+        toggle.handle(
+            &context(toggle.method_id()),
+            &MessagesToggleDialogPinRequest {
+                pinned: Some(false),
+                peer: Some(peer),
+            }
+            .encode_to_vec(),
+        )
+    };
+    let set_order = |order, force| {
+        reorder.handle(
+            &context(reorder.method_id()),
+            &MessagesReorderPinnedDialogsRequest {
+                order,
+                force: Some(force),
+                folder_id: 0,
+            }
+            .encode_to_vec(),
+        )
+    };
+    let rank = |owner, kind, id| {
+        dialogs
+            .get_dialog_for_owner(441, owner, kind, id)
+            .unwrap()
+            .unwrap()
+            .pinned_order
+    };
+
+    assert!(matches!(
+        pin(group(812, None)),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert!(matches!(
+        pin(group(810, Some(442))),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert!(matches!(
+        set_order(vec![channel(), group(812, None)], true),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert_eq!(rank(None, "chat", 812), Some(8));
+    assert_eq!(rank(None, "channel", 811), Some(6));
+    assert_eq!(updates.compute_get_state(441, 10, 1).pts, 0);
+
+    set_order(vec![channel()], false).expect("merge visible pins");
+    assert_eq!(rank(None, "channel", 811), Some(1));
+    assert_eq!(rank(None, "chat", 810), Some(2));
+    assert_eq!(rank(Some(99), "chat", 810), Some(11));
+    assert_eq!(rank(None, "chat", 812), Some(8));
+    let pts = updates.compute_get_state(441, 10, 1).pts;
+    assert_eq!(pts, 3);
+
+    let failed = set_order(vec![group(810, None), channel()], true);
+    assert!(matches!(failed, Err(ProtocolError::InternalError(message))
+        if message.contains("injected reorder write failure")));
+    assert_eq!(rank(None, "channel", 811), Some(1));
+    assert_eq!(rank(None, "chat", 810), Some(2));
+    assert_eq!(updates.compute_get_state(441, 10, 1).pts, pts);
+
+    pin(group(810, None)).expect("authorized unpin");
+    assert_eq!(rank(None, "chat", 810), None);
+    assert_eq!(rank(Some(99), "chat", 810), Some(11));
+}
+
 /// Captures app-scoped legacy message reads and mutations under the real IM service role.
 #[tokio::test]
 async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {

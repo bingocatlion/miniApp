@@ -2479,6 +2479,39 @@ impl DialogRepository for ObservedDialogRepository {
         })
     }
 
+    /// Forwards the exact owner selection to the native pin writer.
+    fn update_pinned_order_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: Option<i64>,
+        peer_type: &str,
+        peer_id: i64,
+        pinned_order: Option<i32>,
+    ) -> ProtocolResult<()> {
+        self.observe("update", || {
+            self.inner.update_pinned_order_for_owner(
+                app_id,
+                owner_user_id,
+                peer_type,
+                peer_id,
+                pinned_order,
+            )
+        })
+    }
+
+    /// Keeps the backend's transaction boundary for an authorized reorder.
+    fn bulk_update_pinned_orders_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: i64,
+        updates: Vec<(String, i64, i32)>,
+    ) -> ProtocolResult<()> {
+        self.observe("update", || {
+            self.inner
+                .bulk_update_pinned_orders_for_owner(app_id, owner_user_id, updates)
+        })
+    }
+
     fn update_dialog_fields(
         &self,
         app_id: i64,

@@ -494,6 +494,36 @@ impl DialogRepository for ScyllaDialogRepository {
         .map_err(map_repo_error)
     }
 
+    /// Changes only the rank on the scoped dialog, leaving the other owners' rows and snapshot fields intact.
+    fn update_pinned_order_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: Option<i64>,
+        peer_type: &str,
+        peer_id: i64,
+        pinned_order: Option<i32>,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query("dialog_repository.scylladb.update_pinned_order_for_owner", || {
+            block_on_dialog(async {
+                let mut dialog = self.get_dialog_for_owner_async(app_id, owner_user_id, peer_type, peer_id).await?;
+                if dialog.is_none() && peer_type == "user" && owner_user_id.is_some() {
+                    dialog = self.get_dialog_for_owner_async(app_id, None, peer_type, peer_id).await?;
+                }
+                if let Some(dialog) = dialog {
+                    self.session
+                        .query_unpaged(
+                            "UPDATE dialogs SET pinned_order = ?, updated_at = ?
+                             WHERE app_id = ? AND owner_user_id = ? AND peer_type = ? AND peer_id = ? IF EXISTS",
+                            (pinned_order, Utc::now(), app_id, owner_to_storage_key(dialog.owner_user_id), peer_type, peer_id),
+                        )
+                        .await
+                        .map_err(|error| RepositoryError::Query(error.to_string()))?;
+                }
+                Ok(())
+            })
+        }).map_err(map_repo_error)
+    }
+
     fn update_dialog_fields(
         &self,
         app_id: i64,

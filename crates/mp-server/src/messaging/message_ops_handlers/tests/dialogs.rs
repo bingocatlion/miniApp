@@ -2531,6 +2531,41 @@ fn messages_toggle_dialog_pin_updates_dialog_repo_pinned_order() {
     assert_eq!(updated.pinned_order, Some(1));
 }
 
+/// A group pin requires membership in the app that owns the pinned snapshot.
+#[test]
+fn should_reject_group_pin_before_writing_order_or_updates_without_membership() {
+    let dialogs = Arc::new(StubDialogRepo::with_dialogs(vec![
+        derived_dialog_data_for_peer(81, None, "chat", 200, 0),
+    ]));
+    let updates = Arc::new(UpdatesManager::in_memory_legacy(make_updates_state()));
+    let handler = MessagesToggleDialogPinHandler::new_with_manager(
+        dialogs.clone(),
+        Arc::new(StubContactRepo::default()),
+        Arc::clone(&updates),
+    );
+    let request = protocol::MessagesToggleDialogPinRequest {
+        pinned: Some(true),
+        peer: Some(make_input_dialog_peer(make_input_peer_chat(200))),
+    };
+    let error = handler.handle(
+        &context_for_user_with_app(42, 81, handler.method_id()),
+        &request.encode_to_vec(),
+    );
+    assert!(matches!(
+        error,
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert_eq!(
+        dialogs
+            .get_dialog(81, "chat", 200)
+            .unwrap()
+            .unwrap()
+            .pinned_order,
+        None
+    );
+    assert_eq!(updates.compute_get_state(81, 42, 1).pts, 0);
+}
+
 #[test]
 fn messages_toggle_dialog_pin_writes_difference_update() {
     let dialog_repo = Arc::new(StubDialogRepo::with_dialogs(vec![
@@ -2690,6 +2725,61 @@ fn messages_toggle_dialog_pin_does_not_update_other_owner_private_dialog() {
     );
 }
 
+/// Supplies app-bound profiles for existing reorder tests.
+fn pin_access_fixture(app_id: i64, caller_id: i64) -> DialogPinPeerAccess {
+    let now = Utc::now();
+    let chat = ChatEntity {
+        id: 200,
+        title: "shared group".into(),
+        chat_type: ChatType::Private,
+        photo_id: None,
+        about: None,
+        creator_id: caller_id,
+        participant_count: 1,
+        max_participants: 200,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        pts: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let channel = ChannelEntity {
+        id: 300,
+        title: "shared channel".into(),
+        channel_type: ChannelType::Broadcast,
+        username: None,
+        photo_id: None,
+        about: None,
+        creator_id: caller_id,
+        participant_count: 1,
+        pts: 0,
+        slowmode_seconds: 0,
+        forum_enabled: false,
+        antispam_enabled: false,
+        join_request_required: false,
+        invite_link: None,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    DialogPinPeerAccess::new(
+        Arc::new(StubChatRepo::with_app_user_chats(vec![(
+            app_id,
+            caller_id,
+            vec![chat],
+        )])),
+        chat_participant_repo_with_member_for_app(app_id, 200, caller_id),
+        Arc::new(StubChannelRepo::with_unscoped_and_app_channels(
+            vec![],
+            vec![(app_id, vec![channel])],
+        )),
+        Arc::new(StubChannelParticipantRepo::default()),
+    )
+}
+
 #[test]
 fn messages_reorder_pinned_dialogs_merges_existing_when_not_forced() {
     let dialog_repo = Arc::new(StubDialogRepo::with_dialogs(vec![
@@ -2743,7 +2833,8 @@ fn messages_reorder_pinned_dialogs_merges_existing_when_not_forced() {
     let handler = MessagesReorderPinnedDialogsHandler::new(
         dialog_repo.clone(),
         Arc::new(StubContactRepo::default()),
-    );
+    )
+    .with_peer_access(pin_access_fixture(42, 42));
     let req = protocol::MessagesReorderPinnedDialogsRequest {
         force: Some(false),
         folder_id: 0,
@@ -2819,7 +2910,8 @@ fn messages_reorder_pinned_dialogs_writes_difference_update() {
         dialog_repo,
         Arc::new(StubContactRepo::default()),
         Arc::clone(&updates_manager),
-    );
+    )
+    .with_peer_access(pin_access_fixture(1001, 42));
     let app_id = 1001;
     let context = context_for_user_with_app(
         42,

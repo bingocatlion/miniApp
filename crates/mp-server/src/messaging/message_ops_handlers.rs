@@ -30,6 +30,7 @@ use std::{
 
 use base64::Engine;
 use mp_im::protocol::legacy_numeric_id;
+use mp_im::routing::dialog_state::pinned::{pin_order_update, pin_update, DialogPinKey};
 use mp_im::routing::resolve_input_peer_with_default;
 use prost::Message;
 use tracing::{debug, error, info, warn};
@@ -72,8 +73,8 @@ use im_protocol::protocol::{
     ContactsGetBlockedResponse, ContactsGetContactsRequest, ContactsGetContactsResponse,
     ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
     ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
-    ContactsUnblockResponse, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, FolderPeer,
-    FolderPeerCtor, FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse, ImportedContact,
+    ContactsUnblockResponse, Dialog, DialogCtor, FolderPeer, FolderPeerCtor,
+    FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse, ImportedContact,
     ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey,
     InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
     MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor,
@@ -114,10 +115,9 @@ use im_protocol::protocol::{
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
-    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogPinnedCtor,
-    UpdateDialogStateCtor, UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatesCtor, User,
-    UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
-    UsersGetFullUserResponse, UsersUserFull,
+    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor,
+    UpdateFolderPeersCtor, UpdatesCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
+    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -267,63 +267,6 @@ enum SavedDialogPinKey {
 // Dialog pin order (regular dialogs, not saved dialogs)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum DialogPinKey {
-    User(i64),
-    Chat(i64),
-    Channel(i64),
-}
-
-/// Resolves the dialog key, enforcing the authenticated host for Wire2 user peers.
-fn resolve_dialog_pin_key(
-    input_dialog_peer: &im_protocol::protocol::InputDialogPeer,
-    caller_id: i64,
-    default_app_id: Option<i64>,
-    require_same_app: bool,
-) -> ProtocolResult<Option<DialogPinKey>> {
-    match input_dialog_peer.kind.as_ref() {
-        Some(input_dialog_peer::Kind::InputDialogPeer(inner)) => {
-            let input_peer = inner.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "input dialog peer is missing peer".to_string(),
-            })?;
-            let (resolved_peer, _) =
-                resolve_input_peer_with_default(input_peer, caller_id, default_app_id)?;
-            let key = match resolved_peer.kind.as_ref() {
-                Some(peer::Kind::PeerUser(user))
-                    if require_same_app && user.app_id != default_app_id =>
-                {
-                    return Err(ProtocolError::RpcError {
-                        code: 403,
-                        message: "APP_ID_MISMATCH".into(),
-                    });
-                }
-                Some(peer::Kind::PeerUser(user)) => Some(DialogPinKey::User(user.user_id)),
-                Some(peer::Kind::PeerChat(chat)) => Some(DialogPinKey::Chat(chat.chat_id)),
-                Some(peer::Kind::PeerChannel(channel)) => {
-                    Some(DialogPinKey::Channel(channel.channel_id))
-                }
-                _ => None,
-            };
-            Ok(key)
-        }
-        Some(input_dialog_peer::Kind::InputDialogPeerFolder(_)) => Ok(None),
-        None => Err(ProtocolError::RpcError {
-            code: 400,
-            message: "invalid input dialog peer".to_string(),
-        }),
-    }
-}
-
-/// Convert DialogPinKey → (peer_type: String, peer_id: i64)
-fn dialog_pin_key_to_peer(key: &DialogPinKey) -> (String, i64) {
-    match key {
-        DialogPinKey::User(id) => ("user".to_string(), *id),
-        DialogPinKey::Chat(id) => ("chat".to_string(), *id),
-        DialogPinKey::Channel(id) => ("channel".to_string(), *id),
-    }
-}
-
 fn peer_to_dialog_coords(peer: &Peer) -> Option<(&'static str, i64)> {
     match peer.kind.as_ref()? {
         peer::Kind::PeerUser(user) => Some(("user", user.user_id)),
@@ -333,26 +276,9 @@ fn peer_to_dialog_coords(peer: &Peer) -> Option<(&'static str, i64)> {
     }
 }
 
+/// Builds a protocol peer using the shared legacy snapshot coordinates.
 fn dialog_data_to_peer(dialog: &DialogData, default_app_id: Option<i64>) -> Option<Peer> {
-    if dialog.peer_id <= 0 {
-        return None;
-    }
-    let kind = match dialog.peer_type.as_str() {
-        "user" => peer::Kind::PeerUser(PeerUserCtor {
-            user_id: dialog.peer_id,
-            app_id: default_app_id,
-        }),
-        "chat" => peer::Kind::PeerChat(PeerChatCtor {
-            chat_id: dialog.peer_id,
-            app_id: default_app_id,
-        }),
-        "channel" => peer::Kind::PeerChannel(PeerChannelCtor {
-            channel_id: dialog.peer_id,
-            app_id: default_app_id,
-        }),
-        _ => return None,
-    };
-    Some(Peer { kind: Some(kind) })
+    DialogPinKey::from_snapshot(dialog).map(|key| key.peer(default_app_id))
 }
 
 fn peer_to_folder_peer(peer: Peer, folder_id: i32) -> FolderPeer {
@@ -364,46 +290,7 @@ fn peer_to_folder_peer(peer: Peer, folder_id: i32) -> FolderPeer {
     }
 }
 
-fn dialog_pin_key_from_peer(peer_type: &str, peer_id: i64) -> Option<DialogPinKey> {
-    if peer_id <= 0 {
-        return None;
-    }
-    match peer_type {
-        "user" => Some(DialogPinKey::User(peer_id)),
-        "chat" => Some(DialogPinKey::Chat(peer_id)),
-        "channel" => Some(DialogPinKey::Channel(peer_id)),
-        _ => None,
-    }
-}
-
-fn dialog_pin_key_to_dialog_peer(key: DialogPinKey, default_app_id: Option<i64>) -> DialogPeer {
-    let peer = match key {
-        DialogPinKey::User(user_id) => Peer {
-            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                user_id,
-                app_id: default_app_id,
-            })),
-        },
-        DialogPinKey::Chat(chat_id) => Peer {
-            kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                chat_id,
-                app_id: default_app_id,
-            })),
-        },
-        DialogPinKey::Channel(channel_id) => Peer {
-            kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                channel_id,
-                app_id: default_app_id,
-            })),
-        },
-    };
-    DialogPeer {
-        kind: Some(im_protocol::protocol::dialog_peer::Kind::DialogPeer(
-            DialogPeerCtor { peer: Some(peer) },
-        )),
-    }
-}
-
+/// Advances the legacy account stream after one committed pin change.
 fn record_dialog_pinned_update_for_user(
     updates_manager: &Arc<UpdatesManager>,
     app_id: i64,
@@ -414,41 +301,24 @@ fn record_dialog_pinned_update_for_user(
     default_app_id: Option<i64>,
 ) {
     let state = updates_manager.next_user_state_for_app(app_id, user_id);
-    let update = UkUpdate {
-        kind: Some(uk_update::Kind::UpdateDialogPinned(
-            UpdateDialogPinnedCtor {
-                pinned: Some(pinned),
-                folder_id: None,
-                peer: Some(dialog_pin_key_to_dialog_peer(key, default_app_id)),
-            },
-        )),
-    };
+    let update = pin_update(key, pinned, default_app_id);
     updates_manager.record_user_update_for_app_device(
         app_id, user_id, device_id, state.pts, state.seq, update,
     );
 }
 
+/// Advances the legacy account stream after the authorized reorder commits.
 fn record_pinned_dialogs_update_for_user(
     updates_manager: &Arc<UpdatesManager>,
     app_id: i64,
     user_id: i64,
     device_id: i64,
-    order: Vec<DialogPinKey>,
+    order: &[DialogPinKey],
     folder_id: Option<i32>,
     default_app_id: Option<i64>,
 ) {
     let state = updates_manager.next_user_state_for_app(app_id, user_id);
-    let update = UkUpdate {
-        kind: Some(uk_update::Kind::UpdatePinnedDialogs(
-            UpdatePinnedDialogsCtor {
-                folder_id,
-                order: order
-                    .into_iter()
-                    .map(|key| dialog_pin_key_to_dialog_peer(key, default_app_id))
-                    .collect(),
-            },
-        )),
-    };
+    let update = pin_order_update(order, folder_id, default_app_id);
     updates_manager.record_user_update_for_app_device(
         app_id, user_id, device_id, state.pts, state.seq, update,
     );

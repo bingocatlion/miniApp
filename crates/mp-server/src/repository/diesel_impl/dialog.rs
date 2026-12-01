@@ -166,6 +166,40 @@ fn dialog_updated_at(timestamp: i64) -> chrono::DateTime<chrono::Utc> {
     chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0).unwrap_or_else(Utc::now)
 }
 
+/// Changes the rank alone, preferring the exact owner and falling back for historical private rows.
+fn write_pin_for_owner(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    app_id: i64,
+    owner_user_id: Option<i64>,
+    peer_type: &str,
+    peer_id: i64,
+    pinned_order: Option<i32>,
+) -> Result<(), RepositoryError> {
+    let now = crate::db_types::as_db_time(Utc::now());
+    let mut update = |owner| {
+        diesel::update(
+            dialogs::table
+                .filter(dialogs::tenant_id.eq(tenant_id))
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::owner_user_id.eq(owner))
+                .filter(dialogs::peer_type.eq(peer_type))
+                .filter(dialogs::peer_id.eq(peer_id))
+                .filter(dialogs::deleted_at.is_null()),
+        )
+        .set((
+            dialogs::pinned_order.eq(pinned_order),
+            dialogs::updated_at.eq(now),
+        ))
+        .execute(conn)
+    };
+    let affected = update(owner_to_db(owner_user_id))?;
+    if affected == 0 && peer_type == "user" && owner_user_id.is_some() {
+        update(SHARED_DIALOG_OWNER)?;
+    }
+    Ok(())
+}
+
 pub struct DieselDialogRepository {
     pool: DbPool,
 }
@@ -573,6 +607,64 @@ impl DialogRepository for DieselDialogRepository {
                 Ok(())
             })
         })
+    }
+
+    /// Updates an exact owner or the established shared group row inside the app transaction.
+    fn update_pinned_order_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: Option<i64>,
+        peer_type: &str,
+        peer_id: i64,
+        pinned_order: Option<i32>,
+    ) -> ProtocolResult<()> {
+        self.observe_slow_query(
+            "dialog_repository.diesel.update_pinned_order_for_owner",
+            || {
+                self.with_app(app_id, |conn, tenant_id| {
+                    write_pin_for_owner(
+                        conn,
+                        tenant_id,
+                        app_id,
+                        owner_user_id,
+                        peer_type,
+                        peer_id,
+                        pinned_order,
+                    )
+                })
+            },
+        )
+    }
+
+    /// Commits an authorized legacy reorder as one tenant-scoped transaction.
+    fn bulk_update_pinned_orders_for_owner(
+        &self,
+        app_id: i64,
+        owner_user_id: i64,
+        mut updates: Vec<(String, i64, i32)>,
+    ) -> ProtocolResult<()> {
+        // Lock overlapping rows in the same order without changing their assigned ranks.
+        updates.sort_by(|left, right| (&left.0, left.1).cmp(&(&right.0, right.1)));
+        self.observe_slow_query(
+            "dialog_repository.diesel.bulk_update_pinned_orders_for_owner",
+            || {
+                self.with_app(app_id, |conn, tenant_id| {
+                    for (peer_type, peer_id, rank) in updates {
+                        let owner = (peer_type == "user").then_some(owner_user_id);
+                        write_pin_for_owner(
+                            conn,
+                            tenant_id,
+                            app_id,
+                            owner,
+                            &peer_type,
+                            peer_id,
+                            Some(rank),
+                        )?;
+                    }
+                    Ok(())
+                })
+            },
+        )
     }
 
     fn update_dialog_fields(

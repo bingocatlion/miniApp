@@ -528,3 +528,4 @@
 | 2026-12-02 | BF-20261202-02 | 兼容转发缺少来源群和目标群的成员检查 | IM / `messages.forwardMessages` | 解析两个对端后直接构造写入计划 | 在连接应用中授权每个涉及的群，拒绝后无消息、PTS 和 outbox | [详情](docs/bugfix/BugFix-20261202-im-group-forward-app-scope.md) |
 | 2026-12-02 | BF-20261202-03 | 兼容手动未读标记跨应用串读 | IM / 会话标记 | 账号共用隐私规则列表，群和频道授权缺少应用范围 | 按应用及账号授权并独立写入单条标记，保留默认应用历史标记 | [详情](docs/bugfix/BugFix-20261202-im-dialog-unread-app-scope.md) |
 | 2026-12-02 | BF-20261202-04 | 兼容置顶列表附带错误会话的顶部消息 | IM / `messages.getPinnedDialogs` | 顶部消息只按单一收件人取最近记录，群和频道资料按裸 ID 读取 | 按当前应用授权，再用双方和精确顶部位置从会话取消息 | [详情](docs/bugfix/BugFix-20261202-im-pinned-dialog-scope.md) |
+| 2026-12-02 | BF-20261202-05 | 兼容置顶写入缺少群和频道授权 | IM / 兼容置顶 | 写入前未校验成员，按对端更新可能触及其他所有者 | 先校验全部请求对端并按目标快照写入，PG 重排事务回滚 | [详情](docs/bugfix/BugFix-20261202-im-pin-write-scope.md) |

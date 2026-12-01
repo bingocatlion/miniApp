@@ -335,6 +335,12 @@ pub(super) fn register_dialog_handlers(
     ));
 
     // --- regular dialog pin handlers ---
+    let pin_access = DialogPinPeerAccess::new(
+        Arc::clone(&deps.chat_repo),
+        Arc::clone(&deps.chat_participant_repo),
+        Arc::clone(&deps.channel_repo),
+        Arc::clone(&deps.channel_participant_repo),
+    );
 
     entries.push((
         MethodMeta {
@@ -344,11 +350,14 @@ pub(super) fn register_dialog_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(MessagesToggleDialogPinHandler::new_with_manager(
-            Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.contact_repo),
-            Arc::clone(&deps.updates_manager),
-        )),
+        Box::new(
+            MessagesToggleDialogPinHandler::new_with_manager(
+                Arc::clone(&deps.dialog_repo),
+                Arc::clone(&deps.contact_repo),
+                Arc::clone(&deps.updates_manager),
+            )
+            .with_peer_access(pin_access.clone()),
+        ),
     ));
 
     entries.push((
@@ -359,11 +368,14 @@ pub(super) fn register_dialog_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(MessagesReorderPinnedDialogsHandler::new_with_manager(
-            Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.contact_repo),
-            Arc::clone(&deps.updates_manager),
-        )),
+        Box::new(
+            MessagesReorderPinnedDialogsHandler::new_with_manager(
+                Arc::clone(&deps.dialog_repo),
+                Arc::clone(&deps.contact_repo),
+                Arc::clone(&deps.updates_manager),
+            )
+            .with_peer_access(pin_access),
+        ),
     ));
 
     entries.push((

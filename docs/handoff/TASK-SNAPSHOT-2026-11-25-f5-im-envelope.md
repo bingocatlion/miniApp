@@ -2627,3 +2627,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 置顶响应的快照范围、顶部选择和回执迁入 `mp-im`。群和频道按应用校验权限，私聊使用双方会话。精确顶部超出近期窗口时补查索引并复核会话，空顶部按发送时间选最新有效记录。旧协议保留账号应用编号回退。 [置顶回归](../bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
 - 本机通过 315 项兼容 RPC、13 项 PostgreSQL 17.12 租户合同和 13 项发送合同。受限角色测试覆盖另一应用的快照、同号外部私聊消息和 1,200 条窗口外的历史顶部。独立 `mp-im/server`、ScyllaDB 兼容组合编译、OpenSpec 严格校验及共享依赖检查通过。
 - F5 为 54/59。1.1 下一步核对 `messages.toggleDialogPin` 与 `messages.reorderPinnedDialogs` 的兼容群和频道写入授权，保留 Wire2 的规范私聊写入。
+
+### 2026-12-02 · 兼容置顶写入授权
+
+- 置顶和重排先核对连接应用内的显式对端及群、频道权限。非强制重排跳过已失权的历史快照。对端键、顺序解析和协议更新迁入 `mp-im`，Wire2 私聊继续走规范会话事务。 [写入回归](../bugfix/BugFix-20261202-im-pin-write-scope.md)
+- PostgreSQL 只更新目标快照的顺序字段，批量写入共用一个租户事务。生产指标包装层转交原生事务。ScyllaDB 的单行更新也使用完整快照主键。
+- 本机通过 316 项兼容消息 RPC、14 项 PostgreSQL 17.12 租户合同及 20 项发送和 Wire2 SDK 合同。实库覆盖指标包装后的拒绝和回滚、其他所有者的快照及 PTS。独立 `mp-im/server` 和 ScyllaDB 组合编译、OpenSpec 与依赖边界检查通过。
+- F5 为 54/59。1.1 下一步核对 `folders.editPeerFolders`。当前兼容入口逐项验证并立即写入，对端所属应用和群、频道权限需要在整批写入前校验。 [兼容文件夹入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)

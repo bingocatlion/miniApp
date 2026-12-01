@@ -104,6 +104,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `routing::dialog_state::pinned` 提供兼容置顶会话的范围校验和回执。例如私聊快照指向消息 31 时，宿主从双方会话中匹配 31。近期页没有这个位置时，宿主按应用查索引，再核对双方。群与频道的资料读取使用当前应用的成员资格或频道创建者资格。 [置顶实库用例](../../bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
 
+兼容置顶写入也使用同一模块的对端解析、去重及更新。例如调用方重排频道和群，宿主先在同一个应用校验两项权限，再提交完整顺序。任何显式对端失权时请求整体拒绝。非强制合并只追加仍有访问权的旧对端。 [写入与事务回归](../../bugfix/BugFix-20261202-im-pin-write-scope.md)
+
 兼容截图通知调用 `routing::send::screenshot::LegacyScreenshotSend`。`decode` 接收已认证账号和连接应用，校验私聊目标、回复 ID 与 `random_id`。`build_update` 生成 `MessageActionScreenshotTaken`，将发送方更新标记为出站。`receipt` 返回宿主提交的发送方更新，重复请求沿用原消息 ID 与零 SEQ。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [PostgreSQL 合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
 频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)
