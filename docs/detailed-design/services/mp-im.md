@@ -120,6 +120,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 兼容宿主使用 `CleanupCoordinator::spawn_managed` 和 `DeadLetterReplayWorker::spawn_managed` 持有维护任务。两者在阻塞池执行同步仓储操作，并在领取新任务前检查停机信号。停机等待当前清理或重放写回，然后关闭 Redis 投递。 [启动与停机示例](../../../crates/mp-server/src/messaging/protocol_server.rs)
 
+会话撤销、授权策略事件、授权自然过期、ScyllaDB 策略修复和审核 outbox 由 `mp_im::BackgroundWorkers` 按名称持有。宿主用 `spawn(name, future)` 登记每个工作循环，发送原停机信号后调用 `drain().await`，再关闭 Redis 投递和清理连接。若第一个停机调用在等待已领取的授权过期批次时被取消，下一次调用继续等待原句柄。完成写回后同名任务可在新一轮启动时登记。 [宿主接入](../../../crates/mp-server/src/messaging/protocol_server/dispatchers.rs)
+
 ```sh
 cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .

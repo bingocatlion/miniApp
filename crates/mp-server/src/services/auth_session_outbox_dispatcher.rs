@@ -117,15 +117,13 @@ impl AuthSessionOutboxDispatcher {
         let mut interval = tokio::time::interval(poll_interval.max(Duration::from_millis(1)));
         loop {
             tokio::select! {
+                biased;
+                _ = shutdown_rx.recv() => break,
                 _ = interval.tick() => {
                     if let Err(error) = self.dispatch_due(Utc::now(), batch_limit.max(1)).await {
                         warn!(error = %error, "authorization-session outbox dispatcher tick failed");
                     }
                 }
-                shutdown = shutdown_rx.recv() => match shutdown {
-                    Ok(()) | Err(broadcast::error::RecvError::Closed) => break,
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                },
             }
         }
     }

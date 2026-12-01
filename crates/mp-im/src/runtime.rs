@@ -1,6 +1,7 @@
 //! Shared lifecycle for IM services and their cluster registration.
 
 use std::{
+    collections::BTreeMap,
     future::Future,
     io,
     sync::{Arc, Once},
@@ -15,12 +16,113 @@ use tokio::{
 
 use crate::cluster::ClusterRuntime;
 
+/// Owns named gateway workers whose stop signal is supplied by their host.
+#[derive(Default)]
+pub struct BackgroundWorkers {
+    workers: parking_lot::Mutex<BTreeMap<&'static str, Arc<WorkerJoin>>>,
+}
+
+type WorkerJoin = Mutex<Option<JoinHandle<()>>>;
+
+impl BackgroundWorkers {
+    /// Starts one worker for a name until its owner rejoins it.
+    pub fn spawn(
+        &self,
+        name: &'static str,
+        worker: impl Future<Output = ()> + Send + 'static,
+    ) -> bool {
+        let mut workers = self.workers.lock();
+        let std::collections::btree_map::Entry::Vacant(entry) = workers.entry(name) else {
+            return false;
+        };
+        entry.insert(Arc::new(Mutex::new(Some(tokio::spawn(worker)))));
+        true
+    }
+
+    /// Reports whether the start cycle still owns this worker.
+    pub fn contains(&self, name: &'static str) -> bool {
+        self.workers.lock().contains_key(name)
+    }
+
+    /// Joins the registered workers after their host requests shutdown.
+    ///
+    /// Cancelling the wait leaves each unfinished worker registered for another drain.
+    pub async fn drain(&self) {
+        let workers: Vec<_> = self
+            .workers
+            .lock()
+            .iter()
+            .map(|(&name, worker)| (name, Arc::clone(worker)))
+            .collect();
+        for (name, worker) in workers {
+            join_worker(name, &worker).await;
+            let mut registered = self.workers.lock();
+            if registered
+                .get(name)
+                .is_some_and(|current| Arc::ptr_eq(current, &worker))
+            {
+                registered.remove(name);
+            }
+        }
+    }
+}
+
+/// Keeps the join handle owned until the wait finishes, including across cancellation.
+async fn join_worker(name: &'static str, worker: &WorkerJoin) {
+    let mut worker = worker.lock().await;
+    if let Some(handle) = worker.as_mut() {
+        if let Err(error) = handle.await {
+            tracing::warn!(task = name, %error, "IM worker exited unexpectedly");
+        }
+        *worker = None;
+    }
+}
+
+#[cfg(test)]
+mod background_worker_tests {
+    use super::BackgroundWorkers;
+    use std::{future::ready, sync::Arc, time::Duration};
+    use tokio::{sync::Notify, time::timeout};
+
+    /// An abandoned waiter keeps the original worker registered until it has completed.
+    #[tokio::test(start_paused = true)]
+    async fn should_keep_a_draining_worker_registered_until_it_finishes() {
+        let workers = BackgroundWorkers::default();
+        let processing = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        assert!(workers.spawn("expiry", {
+            let (processing, release) = (processing.clone(), release.clone());
+            async move {
+                processing.notify_one();
+                release.notified().await;
+            }
+        }));
+        processing.notified().await;
+        assert!(workers.spawn("moderation", ready(())));
+        assert!(!workers.spawn("expiry", ready(())));
+        assert!(timeout(Duration::from_millis(1), workers.drain())
+            .await
+            .is_err());
+        assert!(workers.contains("expiry"));
+        assert!(!workers.spawn("expiry", ready(())));
+        release.notify_one();
+        timeout(Duration::from_millis(1), workers.drain())
+            .await
+            .unwrap();
+        assert!(!workers.contains("expiry"));
+        assert!(!workers.contains("moderation"));
+        assert!(workers.spawn("expiry", ready(())));
+        workers.drain().await;
+        assert!(!workers.contains("expiry"));
+    }
+}
+
 /// Owns a periodic gateway task for one start cycle.
 #[derive(Debug)]
 pub struct PeriodicTask {
     name: &'static str,
     stop: watch::Sender<()>,
-    worker: Mutex<Option<JoinHandle<()>>>,
+    worker: WorkerJoin,
 }
 
 impl PeriodicTask {
@@ -106,13 +208,7 @@ impl PeriodicTask {
     /// Stops the worker and waits for the current tick to finish.
     pub async fn shutdown(&self) {
         self.request_stop();
-        let mut worker = self.worker.lock().await;
-        if let Some(handle) = worker.as_mut() {
-            if let Err(error) = handle.await {
-                tracing::warn!(task = self.name, %error, "Periodic IM worker exited unexpectedly");
-            }
-            *worker = None;
-        }
+        join_worker(self.name, &self.worker).await;
     }
 }
 

@@ -24,7 +24,7 @@ use mp_im::routing::broadcast::{
 };
 use mp_im::routing::rpc_registry::GatewayDispatchHandler;
 use mp_im::routing::topic::ChannelTopic;
-use mp_im::PeriodicTask;
+use mp_im::{BackgroundWorkers, PeriodicTask};
 
 #[cfg(feature = "diesel-backend")]
 use crate::db::DbPool;
@@ -37,6 +37,8 @@ const PROTOCOL_USER_MAX_ID: i64 = crate::messaging::protocol_id_allocator::USER_
 fn local_app_id_from_config() -> i64 {
     crate::config::get_default_app_id()
 }
+
+mod dispatchers;
 
 /// Optional P2P runtime wiring for handlers and call-state cleanup.
 #[cfg(feature = "im")]
@@ -451,29 +453,23 @@ pub struct ProtocolServer {
     /// Durable logout delivery worker, created only after native outbox wiring
     /// succeeds and started with the protocol lifecycle.
     auth_session_outbox_dispatcher: Option<Arc<AuthSessionOutboxDispatcher>>,
-    auth_session_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Durable authorization-policy change event worker.
     authorization_policy_event_outbox_dispatcher:
         Option<Arc<AuthorizationPolicyEventOutboxDispatcher>>,
-    authorization_policy_event_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Durable natural authorization-policy expiry worker.
     authorization_policy_expiry_dispatcher: Option<Arc<AuthorizationPolicyExpiryDispatcher>>,
-    authorization_policy_expiry_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Scylla-only durable policy repair worker (ADR-0022 O-5). It preserves fail-closed
     /// policy reads until interrupted cross-partition repairs resume.
     #[cfg(feature = "scylla-backend")]
     scylla_authorization_policy_repair_dispatcher:
         Option<Arc<ScyllaAuthorizationPolicyRepairDispatcher>>,
-    #[cfg(feature = "scylla-backend")]
-    scylla_authorization_policy_repair_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Native durable moderation event worker. Public report RPCs remain
     /// catalogued fail-closed until their full business acceptance exists.
     moderation_report_outbox_dispatcher: Option<Arc<ModerationReportOutboxDispatcher>>,
-    moderation_report_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Durable device-token endpoint invalidation worker.
     device_token_endpoint_outbox_dispatcher:
@@ -529,6 +525,9 @@ pub struct ProtocolServer {
 
     /// Serializes startup and shutdown and owns this cycle's periodic workers.
     periodic_tasks: tokio::sync::Mutex<Vec<PeriodicTask>>,
+
+    /// Owns revocation, policy and moderation dispatchers until they finish shutdown.
+    dispatcher_workers: BackgroundWorkers,
 
     /// Server state tracking
     is_running: RwLock<bool>,
@@ -672,21 +671,11 @@ impl ProtocolServer {
             wire2_gateway,
             account_security_service: None,
             auth_session_outbox_dispatcher: None,
-            auth_session_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             authorization_policy_event_outbox_dispatcher: None,
-            authorization_policy_event_outbox_worker_started: Arc::new(parking_lot::Mutex::new(
-                false,
-            )),
             authorization_policy_expiry_dispatcher: None,
-            authorization_policy_expiry_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             #[cfg(feature = "scylla-backend")]
             scylla_authorization_policy_repair_dispatcher: None,
-            #[cfg(feature = "scylla-backend")]
-            scylla_authorization_policy_repair_worker_started: Arc::new(parking_lot::Mutex::new(
-                false,
-            )),
             moderation_report_outbox_dispatcher: None,
-            moderation_report_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             device_token_endpoint_outbox_dispatcher: None,
             device_token_key_provider: Arc::new(UnavailableDeviceTokenEnvelopeKeyProvider),
             external_push_token_resolver: None,
@@ -716,6 +705,7 @@ impl ProtocolServer {
             #[cfg(test)]
             external_push_runtime_parts_for_test: Arc::new(parking_lot::Mutex::new(None)),
             periodic_tasks: tokio::sync::Mutex::new(Vec::new()),
+            dispatcher_workers: BackgroundWorkers::default(),
             is_running: RwLock::new(false),
             shutdown_tx: Some(shutdown_tx),
         })
@@ -1209,9 +1199,8 @@ impl ProtocolServer {
     /// Whether the Scylla authorization-policy repair worker is running (diagnostics; ADR-0022 O-5).
     #[cfg(feature = "scylla-backend")]
     pub fn scylla_authorization_policy_repair_worker_started(&self) -> bool {
-        *self
-            .scylla_authorization_policy_repair_worker_started
-            .lock()
+        self.dispatcher_workers
+            .contains(dispatchers::SCYLLA_POLICY_REPAIR)
     }
 
     /// Configures the native moderation-report dispatcher before server startup.
@@ -1360,17 +1349,20 @@ impl ProtocolServer {
 
     #[cfg(test)]
     fn moderation_report_outbox_worker_is_started_for_test(&self) -> bool {
-        *self.moderation_report_outbox_worker_started.lock()
+        self.dispatcher_workers
+            .contains(dispatchers::MODERATION_REPORT_OUTBOX)
     }
 
     #[cfg(test)]
     fn authorization_policy_event_outbox_worker_is_started_for_test(&self) -> bool {
-        *self.authorization_policy_event_outbox_worker_started.lock()
+        self.dispatcher_workers
+            .contains(dispatchers::AUTHORIZATION_POLICY_OUTBOX)
     }
 
     #[cfg(test)]
     fn authorization_policy_expiry_worker_is_started_for_test(&self) -> bool {
-        *self.authorization_policy_expiry_worker_started.lock()
+        self.dispatcher_workers
+            .contains(dispatchers::AUTHORIZATION_POLICY_EXPIRY)
     }
 
     #[cfg(test)]
@@ -1652,12 +1644,7 @@ impl ProtocolServer {
         self.start_external_push_retry_worker(external_push_runtime_parts, bridge);
         self.start_dead_letter_replay_worker();
         self.start_updates_cleanup_coordinator();
-        self.start_auth_session_outbox_dispatcher();
-        self.start_authorization_policy_event_outbox_dispatcher();
-        self.start_authorization_policy_expiry_dispatcher();
-        #[cfg(feature = "scylla-backend")]
-        self.start_scylla_authorization_policy_repair_dispatcher();
-        self.start_moderation_report_outbox_dispatcher();
+        self.start_dispatcher_workers();
         if let Some(dispatcher) = self.device_token_endpoint_outbox_dispatcher.clone() {
             periodic_tasks.push(dispatcher.spawn_managed(configured_poll_interval(), 64));
             info!("device-token endpoint outbox dispatcher started");
@@ -1682,160 +1669,6 @@ impl ProtocolServer {
             return bridge;
         }
         local
-    }
-
-    fn start_auth_session_outbox_dispatcher(&self) {
-        let Some(dispatcher) = self.auth_session_outbox_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("auth-session outbox dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self.auth_session_outbox_worker_started.lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = std::env::var("AUTH_SESSION_OUTBOX_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("authorization-session outbox dispatcher stopped");
-        });
-        info!("authorization-session outbox dispatcher started");
-    }
-
-    fn start_authorization_policy_event_outbox_dispatcher(&self) {
-        let Some(dispatcher) = self.authorization_policy_event_outbox_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("authorization-policy event outbox dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self.authorization_policy_event_outbox_worker_started.lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = std::env::var("AUTHORIZATION_POLICY_EVENT_OUTBOX_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("authorization-policy event outbox dispatcher stopped");
-        });
-        info!("authorization-policy event outbox dispatcher started");
-    }
-
-    fn start_authorization_policy_expiry_dispatcher(&self) {
-        let Some(dispatcher) = self.authorization_policy_expiry_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("authorization-policy expiry dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self.authorization_policy_expiry_worker_started.lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = std::env::var("AUTHORIZATION_POLICY_EXPIRY_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("authorization-policy expiry dispatcher stopped");
-        });
-        info!("authorization-policy expiry dispatcher started");
-    }
-
-    /// Spawn the Scylla authorization-policy repair worker once (ADR-0022 O-5).
-    #[cfg(feature = "scylla-backend")]
-    fn start_scylla_authorization_policy_repair_dispatcher(&self) {
-        let Some(dispatcher) = self.scylla_authorization_policy_repair_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("Scylla authorization-policy repair dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self
-            .scylla_authorization_policy_repair_worker_started
-            .lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = std::env::var("SCYLLA_AUTHORIZATION_POLICY_REPAIR_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("Scylla authorization-policy repair dispatcher stopped");
-        });
-        info!("Scylla authorization-policy repair dispatcher started");
-    }
-
-    fn start_moderation_report_outbox_dispatcher(&self) {
-        let Some(dispatcher) = self.moderation_report_outbox_dispatcher.clone() else {
-            return;
-        };
-        let Some(shutdown_rx) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            warn!("moderation-report outbox dispatcher skipped: shutdown channel unavailable");
-            return;
-        };
-        let mut started = self.moderation_report_outbox_worker_started.lock();
-        if *started {
-            return;
-        }
-        *started = true;
-        drop(started);
-
-        let poll_interval = std::env::var("MODERATION_REPORT_OUTBOX_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
-        tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown_rx, poll_interval, 64)
-                .await;
-            debug!("moderation-report outbox dispatcher stopped");
-        });
-        info!("moderation-report outbox dispatcher started");
     }
 
     fn build_external_push_runtime_parts(&self) -> Option<ExternalPushRuntimeParts> {
@@ -2030,16 +1863,6 @@ impl ProtocolServer {
         for task in &*periodic_tasks {
             task.request_stop();
         }
-        *self.auth_session_outbox_worker_started.lock() = false;
-        *self.authorization_policy_event_outbox_worker_started.lock() = false;
-        *self.authorization_policy_expiry_worker_started.lock() = false;
-        #[cfg(feature = "scylla-backend")]
-        {
-            *self
-                .scylla_authorization_policy_repair_worker_started
-                .lock() = false;
-        }
-        *self.moderation_report_outbox_worker_started.lock() = false;
         let retry_worker = self.external_push_retry_handle.lock().clone();
         if let Some(handle) = &retry_worker {
             handle.shutdown();
@@ -2065,6 +1888,7 @@ impl ProtocolServer {
                 slot.lock().take();
             }
         }
+        self.dispatcher_workers.drain().await;
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);
@@ -3195,6 +3019,91 @@ mod tests {
 
         assert!(!server.is_running().await);
         assert!(server.p2p_runtime_tasks.lock().is_empty());
+    }
+
+    #[derive(Default)]
+    struct BlockingPolicyExpiry {
+        claims: AtomicUsize,
+        committed: AtomicUsize,
+        processing: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl AuthorizationPolicyExpiryRepository for BlockingPolicyExpiry {
+        async fn claim_due(
+            &self,
+            lease_owner: &str,
+            now: chrono::DateTime<chrono::Utc>,
+            lease_duration: Duration,
+            _limit: usize,
+        ) -> Result<Vec<crate::repository::AuthorizationPolicyExpiryClaim>, RepositoryError>
+        {
+            self.claims.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![crate::repository::AuthorizationPolicyExpiryClaim {
+                scope: crate::repository::AuthorizationPolicyScope {
+                    tenant_id: Uuid::from_u128(1),
+                    app_id: 7,
+                    user_id: 11,
+                },
+                policy_version: 1,
+                due_at: now,
+                lease_owner: lease_owner.to_owned(),
+                lease_token: Uuid::from_u128(2),
+                lease_expires_at: now + chrono::Duration::from_std(lease_duration).unwrap(),
+            }])
+        }
+
+        async fn process_claim(
+            &self,
+            claim: &crate::repository::AuthorizationPolicyExpiryClaim,
+            _now: chrono::DateTime<chrono::Utc>,
+        ) -> Result<crate::repository::AuthorizationPolicyExpiryProcessOutcome, RepositoryError>
+        {
+            assert_eq!(claim.lease_token, Uuid::from_u128(2));
+            self.processing.notify_one();
+            self.release.notified().await;
+            self.committed.fetch_add(1, Ordering::SeqCst);
+            Ok(crate::repository::AuthorizationPolicyExpiryProcessOutcome {
+                revoked_sessions: Vec::new(),
+                next_due_at: None,
+            })
+        }
+    }
+
+    /// Shutdown waits for an already claimed policy to commit, even after its first waiter is cancelled.
+    #[tokio::test(start_paused = true)]
+    async fn should_drain_the_claimed_policy_expiry_before_finishing_shutdown() {
+        let _guard = protocol_server_test_lock();
+        let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
+        let _poll_interval =
+            EnvVarGuard::set("AUTHORIZATION_POLICY_EXPIRY_POLL_INTERVAL_MS", Some("10"));
+        let repository = Arc::new(BlockingPolicyExpiry::default());
+        let mut server = ProtocolServer::new(ProtocolServerConfig::default())
+            .await
+            .unwrap();
+        server.set_authorization_policy_expiry_repository(repository.clone());
+        server.start().await.unwrap();
+        timeout(Duration::from_secs(1), repository.processing.notified())
+            .await
+            .unwrap();
+
+        let first_stop = timeout(Duration::from_millis(50), server.request_shutdown()).await;
+        assert!(
+            first_stop.is_err(),
+            "shutdown returned before the claimed policy could commit"
+        );
+        assert!(server.is_running().await);
+        assert_eq!(repository.committed.load(Ordering::SeqCst), 0);
+
+        repository.release.notify_one();
+        timeout(Duration::from_secs(1), server.request_shutdown())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!server.is_running().await);
+        assert_eq!(repository.claims.load(Ordering::SeqCst), 1);
+        assert_eq!(repository.committed.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

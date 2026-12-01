@@ -70,6 +70,7 @@ impl AuthorizationPolicyExpiryDispatcher {
         };
         loop {
             tokio::select! {
+                biased;
                 _ = shutdown.recv() => break,
                 _ = tokio::time::sleep(interval) => {
                     if let Err(error) = self.dispatch_due(Utc::now(), limit).await {

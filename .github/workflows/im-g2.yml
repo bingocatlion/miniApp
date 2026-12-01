@@ -20,6 +20,11 @@ on:
       - 'crates/mp-server/src/p2p/**'
       - 'crates/mp-server/src/updates/**'
       - 'crates/mp-server/src/services/im_credentials.rs'
+      - 'crates/mp-server/src/services/auth_session_outbox_dispatcher.rs'
+      - 'crates/mp-server/src/services/authorization_policy_event_outbox_dispatcher.rs'
+      - 'crates/mp-server/src/services/authorization_policy_expiry_dispatcher.rs'
+      - 'crates/mp-server/src/services/moderation_report_outbox_dispatcher.rs'
+      - 'crates/mp-server/src/services/scylla_authorization_policy_repair_dispatcher.rs'
       - 'crates/mp-server/src/repository/scylla_impl/device_token_endpoint.rs'
       - 'crates/mp-server/src/repository/diesel_impl/sdk_*.rs'
       - 'crates/mp-server/src/surfaces/mod.rs'
@@ -180,6 +185,9 @@ jobs:
           scripts/test/run-cargo-test-strict.sh --label im-host-notice --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server messaging::message_router::tests
+          scripts/test/run-cargo-test-strict.sh --label im-host-dispatcher-shutdown --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server messaging::protocol_server::tests::should_drain_the_claimed_policy_expiry_before_finishing_shutdown -- --exact
           scripts/test/run-cargo-test-strict.sh --label im-host-startup --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server envelope_config_tests

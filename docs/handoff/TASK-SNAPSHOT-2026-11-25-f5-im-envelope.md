@@ -2425,3 +2425,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 修复同一账号和设备跨应用连接时收到其他应用广播的问题。账号通知、频道通知和路由通知共用共享包构造。位置分配、差量记录和在线投递使用同一应用范围。 [实现和隔离回归](../bugfix/BugFix-20261201-im-notice-broadcast-scope.md)
 - 真实 Redis 下共享 IM 与网关 899 项，兼容宿主 2 项路由、2 项广播及 304 项消息 RPC 通过。基础 `mp-im/server` 锁定编译、迁移依赖边界、21 项 CI 配置合同及 13 项 OpenSpec 校验通过。F5 为 51/59。
 - 复核 `aebb9bc2` 的远端兼容清单，登出源码合同通过，作业报告 `13/13 passed`。 [远端兼容验收](https://github.com/bingocatlion/miniApp/actions/runs/46597731061/job/142470947141)
+
+### 2026-12-01 · 兼容网关等待后台派发批次写回
+
+- 会话撤销 outbox、策略事件、自然过期、ScyllaDB 修复及审核 outbox 使用共享运行态保有派发句柄。收到停机信号后只完成已开始的批次。宿主在关闭 Redis 前等待任务；取消停机等待后可以继续等待同一任务。 [实现和回归](../bugfix/BugFix-20261201-im-dispatcher-shutdown-drain.md)
+- 真实 Redis 下共享 IM 和独立网关 900 项，兼容宿主协议 33 项及会话 outbox 2 项通过。基础 `mp-im/server` 和含 ScyllaDB 的兼容宿主编译成功。F5 为 51/59。
+- `aebb9bc2` 的七项 G2 和独立网关镜像均通过。双库 WSS 用例实际执行并通过，零跳过。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46597731061) [双库作业](https://github.com/bingocatlion/miniApp/actions/runs/46597731061/job/142470947013) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46597731055)
