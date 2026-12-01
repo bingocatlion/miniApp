@@ -70,6 +70,32 @@ test('the dedicated F5 gate runs the IM feature matrix and both strict runtime i
   assert.match(gate, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs "\$IM_INVENTORY"/);
 });
 
+test('the dedicated F5 gate covers shared wire and host startup changes with executable checks', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const owner of [
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    'crates/mp-im/**',
+    'crates/mp-im-protocol/**',
+    'crates/mp-server/src/messaging/**',
+    'crates/mp-server/src/im_bootstrap.rs',
+    'crates/mp-server/src/im_bootstrap/**',
+    'crates/mp-server/tests/im_*.rs',
+    'scripts/test/im-host-dependency-boundary.sh',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${owner}'`), `IM G2 must run when ${owner} changes`);
+  }
+  const shared = gate.split('\n  unit-contracts:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0] ?? '';
+  assert.match(shared, /cargo test --locked -p mp-im-protocol --no-default-features --features server --lib/);
+  assert.match(shared, /services:\s+redis:\s+image: redis:7/);
+  assert.match(shared, /MP_TEST_REDIS_URL: redis:\/\/127\.0\.0\.1:\$\{\{ job\.services\.redis\.ports\['6379'\] \}\}\/\s+run:/);
+  assert.match(shared, /cargo test --locked -p mp-im --features gateway-bin,scylla-backend --tests -- --include-ignored/);
+  assert.match(shared, /--bin mp-server messaging::message_ops_handlers::tests/);
+  assert.match(shared, /--bin mp-server envelope_config_tests/);
+  assert.match(shared, /bash scripts\/test\/im-host-dependency-boundary\.sh/);
+});
+
 test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
   const url = new URL('../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs', import.meta.url);
   const contract = readFileSync(url, 'utf8');

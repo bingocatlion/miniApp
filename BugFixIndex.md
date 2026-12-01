@@ -486,3 +486,4 @@
 | 2026-12-01 | BF-20261201-31 | 账号内容已读回执使用默认应用 PTS | IM 内容已读和账号差量 | 分配位置时省略连接应用 | 共享处理器统一元数据写入、分配和发布范围 | [详情](docs/bugfix/BugFix-20261201-im-content-read-app-scope.md) |
 | 2026-12-01 | BF-20261201-32 | 兼容按 ID 查询漏掉窗口外消息 | IM `messages.getMessages` | 最近查询有数量上限，PostgreSQL 账号查询使用默认应用 | 复用应用索引补查缺失 ID，验证成员范围及 PG17.12 RLS | [详情](docs/bugfix/BugFix-20261201-im-indexed-get-messages.md) |
 | 2026-12-01 | BF-20261201-33 | Wire2 宿主清单错误在启动后期才暴露 | IM 启动配置 | 两个入口分开解析，兼容入口用 expect | 共用清单校验，返回清单配置错误及脱敏原因 | [详情](docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md) |
+| 2026-12-01 | BF-20261201-34 | IM 核心改动漏触发专用 G2 | F5 CI / 协议与宿主 | 路径过滤逐文件维护，缺少共享库和宿主目录 | 扩展触发目录，运行协议、Redis、RPC 和启动配置合同 | [详情](docs/bugfix/BugFix-20261201-im-g2-trigger-coverage.md) |

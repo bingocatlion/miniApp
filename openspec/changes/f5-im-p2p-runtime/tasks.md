@@ -190,6 +190,7 @@
   - 2026-12-01 首轮默认构建通过。三个 IM 组合各暴露同一个 Redis 夹具编译问题，本地编译和 PostgreSQL 合同已复验修复。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md)
   - 2026-12-01 PG/JetStream 测试改用独立迁移库，ScyllaDB Wire2 用例改用独立迁移 keyspace，协议存储检查跟随 `mp-im` 共享实现。三个失败目标已本地复验。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)
   - 2026-12-01 提交 `7ac1675a` 的六个远端作业通过。迁移清单报告 `25/25 passed`，兼容清单报告 `13/13 passed`，严格执行器确认各目标无跳过。 [G2 检查表](../../../docs/gates/G2-f2.md#f5-im-门禁) [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
+  - 2026-12-01 提交 `150c1d58` 的六个远端作业通过。扩展 G2 触发路径并接入 Wire2 协议、真实 Redis、网关进程、兼容消息和启动配置回归。 [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46573119596) [门禁回归](../../../docs/bugfix/BugFix-20261201-im-g2-trigger-coverage.md)
 
 ## 3. 平台身份接入（第 4–8 周，BE3）
 

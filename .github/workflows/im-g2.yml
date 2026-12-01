@@ -5,23 +5,28 @@ on:
     branches: [master, 'feature/**']
     paths:
       - '.github/workflows/im-g2.yml'
-      - 'crates/mp-im/scylla/migrations/**'
-      - 'crates/mp-im-protocol/src/server/message_server.rs'
-      - 'crates/mp-im/src/push/delivery_bridge.rs'
-      - 'crates/mp-im/src/push/scylla_endpoints.rs'
-      - 'crates/mp-im/src/push/scylla_endpoints/**'
-      - 'crates/mp-im/src/updates/computation/realtime_push.rs'
-      - 'crates/mp-im/src/updates/types.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'crates/mp-im/**'
+      - 'crates/mp-im-protocol/**'
       - 'crates/mp-miniapp/Cargo.toml'
       - 'crates/mp-miniapp/src/sdk_oauth/**'
       - 'crates/mp-server/Cargo.toml'
       - 'crates/mp-server/scylla/migrations/**'
-      - 'crates/mp-server/src/messaging/message_ops_handlers/read_state.rs'
+      - 'crates/mp-server/src/im_bootstrap.rs'
+      - 'crates/mp-server/src/im_bootstrap/**'
+      - 'crates/mp-server/src/messaging/**'
+      - 'crates/mp-server/src/p2p/**'
+      - 'crates/mp-server/src/updates/**'
+      - 'crates/mp-server/src/services/im_credentials.rs'
       - 'crates/mp-server/src/repository/scylla_impl/device_token_endpoint.rs'
       - 'crates/mp-server/src/repository/diesel_impl/sdk_*.rs'
       - 'crates/mp-server/src/surfaces/mod.rs'
       - 'crates/mp-server/src/surfaces/sdk_*.rs'
       - 'crates/mp-server/tests/device_token_*_contract_test.rs'
+      - 'crates/mp-server/tests/im_*.rs'
+      - 'crates/mp-server/tests/im_*/**'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
       - 'crates/mp-server/tests/sdk_authorize_postgres_contract_test.rs'
       - 'crates/mp-server/tests/surface_chains_test.rs'
@@ -35,6 +40,7 @@ on:
       - 'scripts/migrate/scylla-migrations.sh'
       - 'scripts/migrate/test-env.sh'
       - 'scripts/migrate/test-env/**'
+      - 'scripts/test/im-host-dependency-boundary.sh'
       - 'scripts/test/run-im-contracts*.mjs'
       - 'scripts/test/run-cargo-test-strict.sh'
   workflow_dispatch:
@@ -116,6 +122,50 @@ jobs:
             cargo test --locked -p mp-server --no-default-features --features diesel-backend,im \
             --test surface_chains_test \
             -- --include-ignored --nocapture --test-threads=1
+
+  unit-contracts:
+    name: Shared IM and host unit contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Install PostgreSQL headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpq-dev
+      - name: Check the portable host dependency boundary
+        run: bash scripts/test/im-host-dependency-boundary.sh
+      - name: Run the Wire2 server protocol unit tests
+        run: cargo test --locked -p mp-im-protocol --no-default-features --features server --lib
+      - name: Run shared IM and gateway process tests
+        env:
+          MP_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/
+        run: |
+          scripts/test/run-cargo-test-strict.sh --label im-shared-unit -- \
+            cargo test --locked -p mp-im --features gateway-bin,scylla-backend --tests -- --include-ignored
+      - name: Run compatibility message and startup unit contracts
+        shell: bash
+        run: |
+          features=diesel-backend,im,mq-nats
+          scripts/test/run-cargo-test-strict.sh --label im-host-rpc --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server messaging::message_ops_handlers::tests
+          scripts/test/run-cargo-test-strict.sh --label im-host-startup --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server envelope_config_tests
 
   runtime-contracts:
     name: runtime-contracts (${{ matrix.inventory }})
