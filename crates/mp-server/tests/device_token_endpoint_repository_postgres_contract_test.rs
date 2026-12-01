@@ -74,7 +74,8 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
     use diesel::{Connection, PgConnection};
     use mp_server::repository::{
         DeviceTokenEndpointOutboxKind, DeviceTokenEndpointOwnerScope,
-        DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint,
+        DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, ReencryptDeviceTokenEndpoint,
+        RegisterDeviceTokenEndpoint,
     };
     use std::collections::BTreeSet;
 
@@ -135,12 +136,32 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
             .await
             .unwrap();
     }
+    let original_channel = admin.find(&second_channel).await.unwrap().unwrap();
+    let reencrypted = admin
+        .reencrypt(ReencryptDeviceTokenEndpoint {
+            key: second_channel.clone(),
+            expected_version: original_channel.version,
+            expected_token_key_version: original_channel.token_key_version,
+            expected_secret_key_version: original_channel.secret_key_version,
+            encrypted_token: vec![12, 34],
+            token_key_version: original_channel.token_key_version + 1,
+            encrypted_secret: original_channel.encrypted_secret,
+            secret_key_version: original_channel.secret_key_version,
+        })
+        .await
+        .unwrap();
+    assert_eq!(reencrypted.created_at, original_channel.created_at);
+    assert_eq!(
+        admin.find(&second_channel).await.unwrap(),
+        Some(reencrypted)
+    );
 
     let new = key(host, 2, "new-fcm");
-    independent
+    let registered = independent
         .register_for_device(contract::request(new.clone(), caller))
         .await
         .expect("register fresh token with a restricted IM role");
+    assert_eq!(admin.find(&new).await.unwrap(), Some(registered));
     let claim = DeviceTokenEndpointOwnerScope {
         tenant_id,
         app_id: host,

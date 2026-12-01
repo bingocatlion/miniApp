@@ -1,6 +1,6 @@
 //! Native PostgreSQL storage for the device-token endpoint aggregate.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::r2d2::{ConnectionManager, Pool};
@@ -185,7 +185,7 @@ impl PostgresDeviceTokenEndpoints {
                 let version = current.version.checked_add(1).ok_or_else(|| {
                     EndpointStoreError::Internal("endpoint version overflow".into())
                 })?;
-                let now = Utc::now();
+                let now = endpoint_write_time(Utc::now());
                 let affected = diesel::sql_query(update_endpoint_material_sql(dialect))
                     .bind::<Binary, _>(&request.encrypted_token)
                     .bind::<BigInt, _>(i64::from(request.token_key_version))
@@ -716,7 +716,7 @@ fn persist_registration(
         }
     }
 
-    let now = Utc::now();
+    let now = endpoint_write_time(Utc::now());
     let version = existing
         .as_ref()
         .map(|endpoint| endpoint.version.checked_add(1))
@@ -766,6 +766,11 @@ fn persist_registration(
         created_at,
         updated_at: now,
     })
+}
+
+/// Normalizes one sampled time for the endpoint row, outbox and returned aggregate.
+fn endpoint_write_time(now: DateTime<Utc>) -> DateTime<Utc> {
+    now.trunc_subsecs(6)
 }
 
 /// Compares the sealed registration state while leaving the immutable endpoint key in the caller.
@@ -2477,6 +2482,14 @@ impl super::endpoint_outbox::DeviceTokenOutboxStore for PostgresDeviceTokenEndpo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PostgreSQL endpoint times keep six fractional digits even on nanosecond clocks.
+    #[test]
+    fn should_normalize_endpoint_write_time_to_postgres_precision() {
+        let sampled = "2026-12-01T00:54:09.449088942Z".parse().unwrap();
+        let stored: DateTime<Utc> = "2026-12-01T00:54:09.449088Z".parse().unwrap();
+        assert_eq!(endpoint_write_time(sampled), stored);
+    }
 
     #[test]
     fn should_separate_postgres_outbox_projection_from_source_when_claiming_due() {

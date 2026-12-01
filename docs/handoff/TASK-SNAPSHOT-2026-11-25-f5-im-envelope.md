@@ -2228,3 +2228,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im` 提供消息总线载荷、分区键和发送调度。兼容宿主保留 NATS 连接，普通发布和持久 outbox 共用发送与指标。独立合同从未实现桩转为通过，覆盖分区键、MessagePack 往返、同步错误回传和 Tokio 异步发布。 [独立合同](../../crates/mp-im/tests/updates_broker_contract.rs)
 - 独立库和合同共 681 项通过。宿主适配器 17 项、含真实 NATS JetStream 的双节点 11 项通过，覆盖持久发布等待回执、在线 WebSocket 推送及消费积压。F5 为 48/59。
+
+### 2026-12-01 · 修复 Linux 镜像验收发现的端点时间精度差异
+
+- 提交 `563920f2` 的 AMD64 镜像构建通过。双容器联调在跨租户端点完整比较中失败，登记返回值含纳秒，PostgreSQL 回读精确到微秒。登记、换绑和重新加密统一到微秒。 [远端验收](https://github.com/bingocatlion/miniApp/actions/runs/46546171272)
+- 固定纳秒输入、独立套件和真实 Redis 合计 812 项通过。PG17.12 复验受限角色登记和重新加密的回读一致性。双 WSS 进程复验保留另一租户端点和待派发事件，在线送达一条并在切换后补齐五条。AMD64 修复版继续由镜像工作流验证，F5 为 48/59。 [修复与复现](../bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md)

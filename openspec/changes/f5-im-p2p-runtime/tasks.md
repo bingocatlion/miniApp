@@ -144,6 +144,7 @@
   - 2026-11-30 提交 `c5a28722` 的 macOS 原生三进程复验通过。PG17.12 和 Redis 下，独立 Auth 与两台 WSS 网关实测跨节点送达 1 条、换节点补齐 5 条、P2P 吊销和平台连接撤销。该提交的 Linux 镜像作业未分配 runner，执行步骤为 0。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46361290945)
   - 2026-11-30 Linux ARM64 全量发布构建发现迁移 crate 依赖的 RLS 豁免 JSON 被镜像上下文排除。精确放行文件并补工作流触发路径，最小容器构建复验通过。完整镜像和双网关继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
   - 2026-11-30 提交 `92724669` 通过生产 Dockerfile 的 Linux ARM64 完整构建。同一镜像 ID 的非 root 网关与独立 Auth、PG17.12 和 Redis 通过 WSS 就绪、跨节点实时送达 1 条、换节点补齐 5 条及 P2P 吊销。已导出 ELF 和镜像归档，验证 SHA-256 并在独立存储重新导入，镜像 ID 与 UID 10001 一致。AMD64 CI 运行步骤为 0，预发和远端门禁继续跟踪。 [产物回执](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
+  - 2026-12-01 提交 `563920f2` 通过 AMD64 生产镜像构建。双镜像联调发现 PostgreSQL 回读精度与仓储返回值不一致。登记和重新加密统一为微秒，完整端点比较继续纳入验收。 [修复与远端日志](../../../docs/bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 
