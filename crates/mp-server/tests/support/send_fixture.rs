@@ -157,6 +157,7 @@ impl Fixture {
             Arc::new(DieselMessageRepository::new(self.pool.clone())),
             Arc::new(DieselDialogRepository::new(self.pool.clone())),
         )
+        .with_chat_participants(self.chat_participants())
     }
 
     pub fn screenshot_handler(&self) -> MessagesSendScreenshotNotificationHandler {

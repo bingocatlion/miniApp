@@ -156,6 +156,7 @@
   - 2026-12-01 `messages.getMessagesViews` 参数、三类计数与回执迁入 `mp-im`。私聊复用双方的授权近期读取，保留重复项和原批次顺序。 [私聊计数回归](../../../docs/bugfix/BugFix-20261201-im-private-view-counts.md)
   - 2026-12-01 `messages.getFullChat` 校验、成员分页归并和回执迁入 `mp-im`。宿主按认证应用读取群资格、群资料和成员，PostgreSQL 复用映射租户事务。 [群资料回归](../../../docs/bugfix/BugFix-20261201-im-full-chat-app-scope.md)
   - 2026-12-02 兼容群文本、媒体、相册和撤回以消息写入的应用核对成员与分页读取接收者。群资料和投递复用共享分页归并。 [群投递回归](../../../docs/bugfix/BugFix-20261202-im-group-fanout-app-scope.md)
+  - 2026-12-02 兼容转发在写入前按应用核对来源群与目标群成员资格，延续引用载荷和群目标的发送方更新。 [群转发回归](../../../docs/bugfix/BugFix-20261202-im-group-forward-app-scope.md)
   - 2026-12-01 两种网关共用 `mp-im` 的 Wire2 宿主清单解析及绑定校验。独立进程验证在打开剩余依赖前拒绝重复，兼容宿主验证可省略清单及错误返回。 [启动配置回归](../../../docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md)
   - 2026-12-01 兼容文本发送的请求校验、投递目标、更新编码和幂等回执迁入 `mp-im`。兼容宿主注入群成员查询、消息事务、会话快照及审计。 [接入与回归](../../../docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
   - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)

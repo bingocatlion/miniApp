@@ -98,6 +98,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容媒体、相册和转发分别调用 `routing::send::batch` 中的解码入口，按原顺序校验输入和解析对端。宿主用 `LegacySendPeer::target` 注入群成员查询，提交后调用 `batch_receipt`。频道回执保持零 SEQ，重试时使用批次末条的原 PTS。账号媒体回执继续发送 `UpdatePtsChanged`。 [验证入口](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
+兼容转发在构造写入计划前按消息所属应用核对调用方在来源群和目标群的成员资格。同群只核对一次，授权失败返回 403。转发到群继续保存来源引用，并为发送方写入账号更新。 [群转发回归](../../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
+
 兼容截图通知调用 `routing::send::screenshot::LegacyScreenshotSend`。`decode` 接收已认证账号和连接应用，校验私聊目标、回复 ID 与 `random_id`。`build_update` 生成 `MessageActionScreenshotTaken`，将发送方更新标记为出站。`receipt` 返回宿主提交的发送方更新，重复请求沿用原消息 ID 与零 SEQ。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [PostgreSQL 合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
 频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)

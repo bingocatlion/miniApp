@@ -1945,6 +1945,36 @@ fn messages_upload_encrypted_file_returns_encrypted_file() {
     }
 }
 
+/// A forward involving either group endpoint must be authorized before writing.
+#[test]
+fn should_deny_group_forward_without_scoped_membership_for_either_endpoint() {
+    let repository = make_message_repo();
+    let handler = MessagesForwardMessagesHandler::new_with_manager(
+        make_admin_log(),
+        make_updates_manager(),
+        repository.clone(),
+        Arc::new(StubDialogRepo::default()),
+    );
+    let context = context_for_user_with_app(42, 621, handler.method_id());
+    for (source, destination) in [
+        (make_input_peer_chat(721), make_input_peer_user(77)),
+        (make_input_peer_user(77), make_input_peer_chat(722)),
+    ] {
+        let request = MessagesForwardMessagesRequest {
+            from_peer: Some(source),
+            to_peer: Some(destination),
+            id: vec![55],
+            random_id: vec![7201],
+            ..Default::default()
+        };
+        assert!(matches!(
+            handler.handle(&context, &request.encode_to_vec()),
+            Err(ProtocolError::RpcError { code: 403, .. })
+        ));
+    }
+    assert!(repository.by_id.read().unwrap().is_empty());
+}
+
 #[test]
 fn messages_forward_messages_to_channel_returns_update() {
     let handler = MessagesForwardMessagesHandler::new_with_manager(

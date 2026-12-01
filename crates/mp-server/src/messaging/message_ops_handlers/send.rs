@@ -4,7 +4,7 @@
 
 use super::*;
 use mp_im::routing::send::batch::{
-    decode_album_send, decode_forward_send, decode_media_send, media_body,
+    authorize_forward_chats, decode_album_send, decode_forward_send, decode_media_send, media_body,
 };
 use mp_im::routing::send::screenshot::LegacyScreenshotSend;
 use mp_im::routing::send::{encode_text_send_receipt, send_updates_receipt, LegacyTextSend};
@@ -684,6 +684,7 @@ pub struct MessagesForwardMessagesHandler {
     pub(super) updates_manager: Arc<UpdatesManager>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
+    chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
 }
 
@@ -718,8 +719,18 @@ impl MessagesForwardMessagesHandler {
             updates_manager,
             dialog_repo,
             contact_repo,
+            chat_participant_repo: None,
             send_store,
         }
+    }
+
+    /// Supplies the membership repository used to authorize group endpoints.
+    pub fn with_chat_participants(
+        mut self,
+        repository: Arc<dyn ChatParticipantRepository>,
+    ) -> Self {
+        self.chat_participant_repo = Some(repository);
+        self
     }
 }
 
@@ -731,6 +742,13 @@ impl RpcHandler for MessagesForwardMessagesHandler {
         let device_id = context.device_id();
         let (req, source, destination) =
             decode_forward_send(params, caller_id, normalized_context_app_id(context))?;
+        authorize_forward_chats(source, destination, |chat_id| {
+            let repository = self
+                .chat_participant_repo
+                .as_ref()
+                .ok_or_else(chat_access_denied)?;
+            require_chat_membership(repository, app_id, chat_id, caller_id)
+        })?;
         let (source_peer_type, source_peer_id) = source.peer();
         let (target_peer_type, target_peer_id) = destination.peer();
         // Compatibility forwards to a chat only create the sender's account update.
@@ -900,14 +918,7 @@ pub(super) fn resolve_chat_recipients(
     caller_id: i64,
     method: &str,
 ) -> ProtocolResult<Vec<i64>> {
-    let is_member =
-        block_on_repo(chat_participant_repo.is_member_for_app(app_id, chat_id, caller_id))?;
-    if !is_member {
-        return Err(ProtocolError::RpcError {
-            code: 403,
-            message: "chat access denied".to_string(),
-        });
-    }
+    require_chat_membership(chat_participant_repo, app_id, chat_id, caller_id)?;
     let members: Vec<i64> = collect_chat_member_user_ids(chat_participant_repo, app_id, chat_id)?
         .into_iter()
         .filter(|member| *member != caller_id)
@@ -921,6 +932,32 @@ pub(super) fn resolve_chat_recipients(
         "send chat fanout members resolved"
     );
     Ok(members)
+}
+
+/// Checks the sender's membership in the application used for the write.
+fn require_chat_membership(
+    repository: &Arc<dyn ChatParticipantRepository>,
+    app_id: i64,
+    chat_id: i64,
+    caller_id: i64,
+) -> ProtocolResult<()> {
+    let is_member = block_on_repo(repository.is_member_for_app(app_id, chat_id, caller_id))?;
+    debug!(
+        app_id,
+        chat_id, caller_id, is_member, "checked send chat membership"
+    );
+    if !is_member {
+        return Err(chat_access_denied());
+    }
+    Ok(())
+}
+
+/// Returns the same denial for missing group access regardless of the endpoint.
+fn chat_access_denied() -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 403,
+        message: "chat access denied".into(),
+    }
 }
 
 /// Runs `store.accept(plan)` inside the persist span and records the outcome on both spans.

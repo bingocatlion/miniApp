@@ -18,9 +18,9 @@ use im_protocol::protocol::{
     MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
 };
 use im_protocol::server::RpcHandler;
-use im_protocol::ProtocolResult;
+use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message as _;
-use send_fixture::{channel_peer, user_peer, Fixture, OTHER_SENDER, RECIPIENT, SENDER};
+use send_fixture::{channel_peer, chat_peer, user_peer, Fixture, OTHER_SENDER, RECIPIENT, SENDER};
 
 const CHANNEL: i64 = 900;
 
@@ -269,6 +269,67 @@ fn should_store_the_album_once_when_multi_media_random_ids_are_retried() {
 }
 
 // ---------------------------------------------------------------- forwardMessages
+
+/// Group forwards use the connection app for both endpoints before accepting a write.
+#[test]
+fn should_authorize_both_group_forward_endpoints_in_the_connection_app() {
+    let fx = Fixture::new("legacy_forward_group_app_scope");
+    let source = fx.create_chat_with_members(&[SENDER, OTHER_SENDER]);
+    let destination = fx.create_chat_with_members(&[SENDER, RECIPIENT]);
+    let foreign_only = fx.create_chat_with_members(&[OTHER_SENDER]);
+    let other_app = fx.app_id + 811;
+    pg_test_db::bind_test_apps(&fx.pool, &[other_app]);
+    fx.exec(&format!(
+        "INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id) \
+         VALUES ({other_app}, {foreign_only}, {SENDER})"
+    ));
+    let handler = fx.forward_handler();
+    let context = fx.context(SENDER, ApiMethodId::ApiMessagesForwardmessages);
+    let forward_group = |from, to, random_id| {
+        let request = MessagesForwardMessagesRequest {
+            from_peer: Some(chat_peer(from)),
+            to_peer: Some(chat_peer(to)),
+            id: vec![55],
+            random_id: vec![random_id],
+            ..Default::default()
+        };
+        handler.handle(&context, &request.encode_to_vec())
+    };
+
+    for (from, to) in [(foreign_only, destination), (source, foreign_only)] {
+        assert!(matches!(
+            forward_group(from, to, 8350),
+            Err(ProtocolError::RpcError { code: 403, .. })
+        ));
+    }
+    assert_eq!(fx.messages(), 0);
+    assert_eq!(fx.highest_counter(), 0);
+    assert_eq!(fx.all_pts_rows(), 0);
+    assert_eq!(fx.outbox(), 0);
+    assert_eq!(fx.published(), 0);
+
+    forward_group(source, destination, 8350).expect("forward between authorized groups");
+    let published = fx.published();
+    forward_group(source, destination, 8350).expect("idempotent group forward retry");
+    assert_eq!(fx.messages(), 1);
+    // Compatibility forwards allocate an ID and notify the sender with UpdatePtsChanged.
+    assert_eq!(fx.highest_counter(), 1);
+    assert_eq!(
+        fx.count("SELECT count(*)::bigint AS n FROM pts_counters"),
+        1
+    );
+    assert_eq!(fx.all_pts_rows(), 0);
+    assert_eq!(fx.outbox(), 1);
+    assert_eq!(fx.published(), published);
+    assert_eq!(
+        fx.count(&format!(
+            "SELECT count(*)::bigint AS n FROM protocol_messages \
+             WHERE app_id = {} AND target_id = '{destination}' AND content = 'forward:{source}:55'",
+            fx.app_id
+        )),
+        1
+    );
+}
 
 #[test]
 fn should_give_every_forwarded_message_its_own_id_when_two_forwards_follow_each_other() {

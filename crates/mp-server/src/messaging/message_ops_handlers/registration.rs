@@ -1368,7 +1368,8 @@ pub(super) fn register_send_handlers(
                 Arc::clone(&deps.message_repo),
                 Arc::clone(&deps.dialog_repo),
                 Some(Arc::clone(&deps.contact_repo)),
-            ),
+            )
+            .with_chat_participants(Arc::clone(&deps.chat_participant_repo)),
         ),
     ));
 }

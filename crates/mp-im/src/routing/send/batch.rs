@@ -98,6 +98,23 @@ pub fn decode_forward_send(
     Ok((request, source, destination))
 }
 
+/// Checks membership for each distinct group endpoint before the host persists a forward.
+pub fn authorize_forward_chats(
+    source: LegacySendPeer,
+    destination: LegacySendPeer,
+    mut authorize: impl FnMut(i64) -> ProtocolResult<()>,
+) -> ProtocolResult<()> {
+    if let LegacySendPeer::Chat(chat_id) = source {
+        authorize(chat_id)?;
+    }
+    if let LegacySendPeer::Chat(chat_id) = destination {
+        if destination != source {
+            authorize(chat_id)?;
+        }
+    }
+    Ok(())
+}
+
 /// Keeps the placeholder used by the compatibility store for blank media captions.
 pub fn media_body(caption: &str) -> String {
     if caption.trim().is_empty() {

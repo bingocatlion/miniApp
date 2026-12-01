@@ -2608,3 +2608,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 文本、媒体、相册和撤回按消息操作的应用授权成员并分页获取接收者。复用 `mp-im` 群名单归并。回归覆盖外应用成员被拒绝、消息保持原状及同租户不同应用的 Updates 隔离。 [群投递实现](../bugfix/BugFix-20261202-im-group-fanout-app-scope.md)
 - 本机兼容消息 RPC 311 项、PostgreSQL 17.12 租户合同 11 项、发送原子性与 Wire2 合同 20 项、OpenSpec 严格校验 13 项通过，ScyllaDB 组合编译及迁移依赖检查通过。F5 为 54/59。兼容 `messages.forwardMessages` 的群来源及目标仍缺少应用内成员授权，由 1.1 继续跟踪。
+
+### 2026-12-02 · 兼容群转发在写入前授权
+
+- `messages.forwardMessages` 使用共享路由按应用核对来源群和目标群。拒绝发生在消息、PTS 和 outbox 写入前，合法重试保持原有引用载荷和幂等。 [群转发实现](../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
+- 本机兼容消息 RPC 312 项、PostgreSQL 17.12 租户合同 11 项及媒体、频道、转发合同 13 项通过。独立 `mp-im/server`、ScyllaDB 兼容组合编译、迁移依赖检查和 OpenSpec 严格校验 13 项通过。
+- F5 为 54/59。1.1 下一步核对 `messages.markDialogUnread` 与 `messages.getDialogUnreadMarks` 的应用隔离。当前两个处理器仍调用无应用参数的对端授权，并按账号读写未读标记。 [兼容会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
