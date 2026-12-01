@@ -122,6 +122,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 会话撤销、授权策略事件、授权自然过期、ScyllaDB 策略修复和审核 outbox 由 `mp_im::BackgroundWorkers` 按名称持有。宿主用 `spawn(name, future)` 登记每个工作循环，发送原停机信号后调用 `drain().await`，再关闭 Redis 投递和清理连接。若第一个停机调用在等待已领取的授权过期批次时被取消，下一次调用继续等待原句柄。完成写回后同名任务可在新一轮启动时登记。 [宿主接入](../../../crates/mp-server/src/messaging/protocol_server/dispatchers.rs)
 
+P2P 通话过期清理和对等端吊销投递复用同一个运行态。注册 RPC 时保存后端适配，每次启动重新建立停机订阅。已排队的停机信号优先于 app 范围读取和下一批清理，已开始的批次完成后才退出。 [P2P 宿主接入](../../../crates/mp-server/src/messaging/protocol_server/p2p_runtime.rs) [清理循环示例](../../../crates/mp-im/tests/p2p_cleanup_shutdown_contract.rs)
+
 ```sh
 cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .

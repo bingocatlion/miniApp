@@ -95,7 +95,7 @@ impl ProtocolServer {
             .map(Duration::from_millis)
             .unwrap_or_else(|| Duration::from_secs(1));
         if self
-            .dispatcher_workers
+            .background_workers
             .spawn(name, run(shutdown.subscribe(), interval))
         {
             info!(worker = name, "dispatcher started");

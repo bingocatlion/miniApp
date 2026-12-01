@@ -603,7 +603,9 @@ async fn exercise_two_host_users(scenario: Scenario) {
     } else {
         None
     };
-    if !scenario.sends_dm() && !scenario.requires_peers() {
+    // Revocation scenarios drive the production workers. The delivery and call fixtures
+    // either pump their consumer explicitly or start both clustered gateways above.
+    if !scenario.sends_dm() && !scenario.call_signaling() {
         protocol.start_shared().await.unwrap();
     }
     let gateway =
@@ -1095,6 +1097,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
         close_socket(sender_socket).await;
         close_socket(recipient_socket).await;
         gateway.stop().await;
+        protocol.request_shutdown().await.unwrap();
         return;
     }
 

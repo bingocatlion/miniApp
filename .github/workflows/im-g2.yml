@@ -121,6 +121,14 @@ jobs:
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test sdk_authorize_postgres_contract_test --test surface_chains_test \
             -- --include-ignored --nocapture --test-threads=1
+      - name: Run the compatibility Wire2 peer revocation contract
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-peer-revocation-delivery --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+              --test im_platform_online_delivery_postgres_test \
+              should_deliver_peer_revocations_committed_out_of_id_order -- --exact --nocapture --test-threads=1
       - name: Run the dual-store message read contract
         if: matrix.name == 'im-scylla'
         env:
@@ -188,6 +196,9 @@ jobs:
           scripts/test/run-cargo-test-strict.sh --label im-host-dispatcher-shutdown --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server messaging::protocol_server::tests::should_drain_the_claimed_policy_expiry_before_finishing_shutdown -- --exact
+          scripts/test/run-cargo-test-strict.sh --label im-host-p2p-lifecycle --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server messaging::protocol_server::tests::test_p2p_call_cleanup
           scripts/test/run-cargo-test-strict.sh --label im-host-startup --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server envelope_config_tests

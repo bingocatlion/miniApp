@@ -5,7 +5,6 @@
 //! registered or configured. See docs/verification/migration/fed-notes.md.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 #[cfg(feature = "diesel-backend")]
 use im_protocol::server::{MessageServer, ServerStorage};
@@ -43,6 +42,22 @@ use crate::repository::DatabaseManager;
 use mp_im::p2p::peer_revocation::delivery::{
     deliver_peer_revocation, run_peer_revocation_delivery, PeerRevocationHost,
 };
+
+pub(super) const P2P_CALL_CLEANUP: &str = "P2P call cleanup";
+#[cfg(feature = "diesel-backend")]
+const P2P_PEER_REVOCATIONS: &str = "P2P peer revocation delivery";
+
+type CallCleanupStarter = Box<dyn Fn(&ProtocolServer) + Send + Sync>;
+
+/// Backend bindings reused by every gateway start cycle.
+#[derive(Default)]
+pub(super) struct P2pWorkers {
+    call_cleanup: Option<CallCleanupStarter>,
+    #[cfg(feature = "diesel-backend")]
+    peer_revocations: Option<
+        Arc<PlatformPeerRevocationHost<crate::messaging::protocol_storage::SharedServerStorage>>,
+    >,
+}
 
 /// Connects the platform's live app registry and scoped PostgreSQL reads to the shared poller.
 #[cfg(feature = "diesel-backend")]
@@ -121,6 +136,7 @@ pub(super) struct P2pCallCleanupAppScopeResolver {
 }
 
 impl P2pCallCleanupAppScopeResolver {
+    #[cfg(test)]
     pub(super) fn local_only(local_app_id: i64) -> Self {
         Self {
             local_app_id,
@@ -197,7 +213,7 @@ impl P2pCallCleanupAppScopeResolver {
 impl ProtocolServer {
     /// Registers P2P handlers against the same PostgreSQL authority as the platform sessions.
     pub(super) fn register_p2p_handlers(
-        &self,
+        &mut self,
         registry: &mut MethodRegistry,
         db_manager: &DatabaseManager,
         _connection_manager: Arc<ConnectionManager>,
@@ -210,6 +226,7 @@ impl ProtocolServer {
             .as_ref()
             .map(|authority| authority.postgres_pool())
             .or_else(|| db_manager.diesel_pool())
+            .cloned()
         {
             let peer_store = DieselP2pPeerStore::new(pool.clone())
                 .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
@@ -228,7 +245,7 @@ impl ProtocolServer {
             );
             let mailbox = Arc::new(P2pMailboxService::new(mailbox_store));
             register_p2p_mailbox_handlers(registry, Arc::clone(&mailbox));
-            self.register_p2p_call_cleanup_worker_with_scope_resolver(
+            self.configure_p2p_call_cleanup_worker_with_scope_resolver(
                 call_state_store.clone(),
                 P2pCallCleanupAppScopeResolver::with_tenant_app_mapping_repository(
                     self.resolved_local_app_id(),
@@ -247,7 +264,11 @@ impl ProtocolServer {
                 ),
                 Some(authority),
             );
-            self.register_p2p_peer_revocation_delivery(pool.clone(), _connection_manager);
+            self.p2p_workers.peer_revocations = Some(Arc::new(PlatformPeerRevocationHost {
+                server: self.message_server.clone(),
+                pool,
+                connections: _connection_manager,
+            }));
             return Ok(());
         }
 
@@ -272,38 +293,51 @@ impl ProtocolServer {
         Ok(())
     }
 
-    /// Polls committed peer revocations for apps connected on this protocol node.
-    #[cfg(feature = "diesel-backend")]
-    fn register_p2p_peer_revocation_delivery(
-        &self,
-        pool: crate::db::DbPool,
-        connections: Arc<ConnectionManager>,
-    ) {
-        let Some(shutdown) = self.shutdown_tx.as_ref().map(|tx| tx.subscribe()) else {
-            return;
-        };
-        let host = PlatformPeerRevocationHost {
-            server: self.message_server.clone(),
-            pool,
-            connections,
-        };
-        let task = tokio::spawn(async move {
-            run_peer_revocation_delivery(&host, shutdown).await;
-        });
-        self.p2p_runtime_tasks.lock().push(task);
+    /// Starts each configured P2P loop after the gateway's delivery bridge is ready.
+    pub(super) fn start_p2p_workers(&self) {
+        if let Some(start) = &self.p2p_workers.call_cleanup {
+            start(self);
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let (Some(host), Some(shutdown)) =
+            (&self.p2p_workers.peer_revocations, &self.shutdown_tx)
+        {
+            let host = Arc::clone(host);
+            let receiver = shutdown.subscribe();
+            self.background_workers
+                .spawn(P2P_PEER_REVOCATIONS, async move {
+                    run_peer_revocation_delivery(host.as_ref(), receiver).await;
+                });
+        }
     }
 
-    pub(super) fn register_p2p_call_cleanup_worker<C>(&self, store: C, local_app_id: i64)
+    /// Wires the in-memory host fixture to the same cleanup lifecycle as PostgreSQL.
+    #[cfg(test)]
+    pub(super) fn configure_p2p_call_cleanup_worker<C>(&mut self, store: C, local_app_id: i64)
     where
         C: P2pCallStateStore,
     {
-        self.register_p2p_call_cleanup_worker_with_scope_resolver(
+        self.configure_p2p_call_cleanup_worker_with_scope_resolver(
             store,
             P2pCallCleanupAppScopeResolver::local_only(local_app_id),
         );
     }
 
-    pub(super) fn register_p2p_call_cleanup_worker_with_scope_resolver<C>(
+    /// Retains the storage and scope resolver for the next and subsequent starts.
+    fn configure_p2p_call_cleanup_worker_with_scope_resolver<C>(
+        &mut self,
+        store: C,
+        scope_resolver: P2pCallCleanupAppScopeResolver,
+    ) where
+        C: P2pCallStateStore,
+    {
+        self.p2p_workers.call_cleanup = Some(Box::new(move |server| {
+            server.start_p2p_call_cleanup_worker(store.clone(), scope_resolver.clone());
+        }));
+    }
+
+    /// Creates one cleanup loop with the current cycle's configuration and metrics.
+    fn start_p2p_call_cleanup_worker<C>(
         &self,
         store: C,
         scope_resolver: P2pCallCleanupAppScopeResolver,
@@ -339,7 +373,7 @@ impl ProtocolServer {
         };
         let system_metrics = Arc::clone(&self.system_metrics);
         let cleanup_stats = Arc::clone(&self.p2p_call_cleanup_stats);
-        let handle = tokio::spawn(async move {
+        if self.background_workers.spawn(P2P_CALL_CLEANUP, async move {
             let result = worker
                 .run_until_shutdown_with_app_ids_async(
                     interval_duration,
@@ -359,27 +393,13 @@ impl ProtocolServer {
             if let Err(err) = result {
                 warn!("P2P call cleanup worker stopped with error: {}", err);
             }
-        });
-        self.p2p_runtime_tasks.lock().push(handle);
-        info!(
-            app_ids = ?config.app_ids,
-            retention_ms = config.retention_ms,
-            interval_ms = interval_duration.as_millis(),
-            "P2P call cleanup worker started"
-        );
-    }
-
-    pub(super) async fn drain_p2p_runtime_tasks(&self) {
-        let handles = {
-            let mut tasks = self.p2p_runtime_tasks.lock();
-            std::mem::take(&mut *tasks)
-        };
-        for handle in handles {
-            match tokio::time::timeout(Duration::from_secs(5), handle).await {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => warn!("P2P runtime task join failed: {}", err),
-                Err(_) => warn!("P2P runtime task did not stop before timeout"),
-            }
+        }) {
+            info!(
+                app_ids = ?config.app_ids,
+                retention_ms = config.retention_ms,
+                interval_ms = interval_duration.as_millis(),
+                "P2P call cleanup worker started"
+            );
         }
     }
 }

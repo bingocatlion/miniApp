@@ -508,9 +508,9 @@ pub struct ProtocolServer {
     /// Shared system metrics handle for runtime update instrumentation injection
     system_metrics: SharedSystemMetrics,
 
-    /// P2P call cleanup and node-local revocation delivery tasks (feature `im`).
+    /// P2P call cleanup and peer revocation bindings for each start cycle.
     #[cfg(feature = "im")]
-    p2p_runtime_tasks: Arc<parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    p2p_workers: p2p_runtime::P2pWorkers,
     #[cfg(feature = "im")]
     p2p_call_cleanup_stats: Arc<parking_lot::RwLock<P2pCallCleanupStats>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
@@ -526,8 +526,8 @@ pub struct ProtocolServer {
     /// Serializes startup and shutdown and owns this cycle's periodic workers.
     periodic_tasks: tokio::sync::Mutex<Vec<PeriodicTask>>,
 
-    /// Owns revocation, policy and moderation dispatchers until they finish shutdown.
-    dispatcher_workers: BackgroundWorkers,
+    /// Owns native dispatchers and P2P workers until they finish shutdown.
+    background_workers: BackgroundWorkers,
 
     /// Server state tracking
     is_running: RwLock<bool>,
@@ -694,7 +694,7 @@ impl ProtocolServer {
             default_handlers_registered: false,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
             #[cfg(feature = "im")]
-            p2p_runtime_tasks: Arc::new(parking_lot::Mutex::new(Vec::new())),
+            p2p_workers: p2p_runtime::P2pWorkers::default(),
             #[cfg(feature = "im")]
             p2p_call_cleanup_stats: Arc::new(parking_lot::RwLock::new(
                 P2pCallCleanupStats::default(),
@@ -705,7 +705,7 @@ impl ProtocolServer {
             #[cfg(test)]
             external_push_runtime_parts_for_test: Arc::new(parking_lot::Mutex::new(None)),
             periodic_tasks: tokio::sync::Mutex::new(Vec::new()),
-            dispatcher_workers: BackgroundWorkers::default(),
+            background_workers: BackgroundWorkers::default(),
             is_running: RwLock::new(false),
             shutdown_tx: Some(shutdown_tx),
         })
@@ -1045,6 +1045,10 @@ impl ProtocolServer {
 
         info!("Gateway registry initialized with chat + message-ops + file handlers");
         self.gateway_registry = Some(registry);
+        #[cfg(feature = "im")]
+        if self.is_running().await {
+            self.start_p2p_workers();
+        }
 
         Ok(())
     }
@@ -1199,7 +1203,7 @@ impl ProtocolServer {
     /// Whether the Scylla authorization-policy repair worker is running (diagnostics; ADR-0022 O-5).
     #[cfg(feature = "scylla-backend")]
     pub fn scylla_authorization_policy_repair_worker_started(&self) -> bool {
-        self.dispatcher_workers
+        self.background_workers
             .contains(dispatchers::SCYLLA_POLICY_REPAIR)
     }
 
@@ -1349,19 +1353,19 @@ impl ProtocolServer {
 
     #[cfg(test)]
     fn moderation_report_outbox_worker_is_started_for_test(&self) -> bool {
-        self.dispatcher_workers
+        self.background_workers
             .contains(dispatchers::MODERATION_REPORT_OUTBOX)
     }
 
     #[cfg(test)]
     fn authorization_policy_event_outbox_worker_is_started_for_test(&self) -> bool {
-        self.dispatcher_workers
+        self.background_workers
             .contains(dispatchers::AUTHORIZATION_POLICY_OUTBOX)
     }
 
     #[cfg(test)]
     fn authorization_policy_expiry_worker_is_started_for_test(&self) -> bool {
-        self.dispatcher_workers
+        self.background_workers
             .contains(dispatchers::AUTHORIZATION_POLICY_EXPIRY)
     }
 
@@ -1645,6 +1649,8 @@ impl ProtocolServer {
         self.start_dead_letter_replay_worker();
         self.start_updates_cleanup_coordinator();
         self.start_dispatcher_workers();
+        #[cfg(feature = "im")]
+        self.start_p2p_workers();
         if let Some(dispatcher) = self.device_token_endpoint_outbox_dispatcher.clone() {
             periodic_tasks.push(dispatcher.spawn_managed(configured_poll_interval(), 64));
             info!("device-token endpoint outbox dispatcher started");
@@ -1888,7 +1894,7 @@ impl ProtocolServer {
                 slot.lock().take();
             }
         }
-        self.dispatcher_workers.drain().await;
+        self.background_workers.drain().await;
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);
@@ -1906,8 +1912,6 @@ impl ProtocolServer {
         }
         #[cfg(feature = "diesel-backend")]
         self.stop_platform_revocations();
-        #[cfg(feature = "im")]
-        self.drain_p2p_runtime_tasks().await;
 
         // Mark as stopped
         {
@@ -3001,8 +3005,8 @@ mod tests {
     }
 
     #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn test_protocol_server_shutdown_drains_p2p_runtime_tasks() {
+    #[tokio::test(start_paused = true)]
+    async fn test_p2p_call_cleanup_shutdown_drains_runtime_tasks() {
         let _guard = protocol_server_test_lock();
         let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
         let config = ProtocolServerConfig::default();
@@ -3010,15 +3014,31 @@ mod tests {
         server.initialize().await.unwrap();
         server.start().await.unwrap();
         let mut shutdown_rx = server.shutdown_tx.as_ref().unwrap().subscribe();
-        let cleanup_task = tokio::spawn(async move {
-            let _ = shutdown_rx.recv().await;
-        });
-        server.p2p_runtime_tasks.lock().push(cleanup_task);
+        let release = Arc::new(tokio::sync::Notify::new());
+        let pending = release.clone();
+        let worker = p2p_runtime::P2P_CALL_CLEANUP;
+        assert!(server.background_workers.spawn(worker, async move {
+            shutdown_rx.recv().await.unwrap();
+            pending.notified().await;
+        }));
 
-        server.request_shutdown().await.unwrap();
+        for _ in 0..2 {
+            assert!(
+                timeout(Duration::from_millis(10), server.request_shutdown())
+                    .await
+                    .is_err()
+            );
+            assert!(server.background_workers.contains(worker));
+            assert!(server.is_running().await);
+        }
+        release.notify_one();
+        timeout(Duration::from_secs(1), server.request_shutdown())
+            .await
+            .unwrap()
+            .unwrap();
 
         assert!(!server.is_running().await);
-        assert!(server.p2p_runtime_tasks.lock().is_empty());
+        assert!(!server.background_workers.contains(worker));
     }
 
     #[derive(Default)]
@@ -3342,13 +3362,17 @@ mod tests {
         let _app_ids = EnvVarGuard::set("P2P_CALL_CLEANUP_APP_IDS", None);
         let _tenant_app_ids = EnvVarGuard::set("P2P_CALL_CLEANUP_TENANT_APP_IDS", None);
         let local_app_id = 600;
-        let server = ProtocolServer::new(ProtocolServerConfig::default())
+        let mut server = ProtocolServer::new(ProtocolServerConfig::default())
             .await
             .unwrap();
 
-        server.register_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
+        server.configure_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
+        server.start().await.unwrap();
 
-        assert!(server.p2p_runtime_tasks.lock().is_empty());
+        assert!(!server
+            .background_workers
+            .contains(p2p_runtime::P2P_CALL_CLEANUP));
+        server.request_shutdown().await.unwrap();
     }
 
     #[cfg(feature = "im")]
@@ -3362,18 +3386,22 @@ mod tests {
         let _app_ids = EnvVarGuard::set("P2P_CALL_CLEANUP_APP_IDS", None);
         let _tenant_app_ids = EnvVarGuard::set("P2P_CALL_CLEANUP_TENANT_APP_IDS", Some("-10"));
         let local_app_id = 600;
-        let server = ProtocolServer::new(ProtocolServerConfig::default())
+        let mut server = ProtocolServer::new(ProtocolServerConfig::default())
             .await
             .unwrap();
 
-        server.register_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
+        server.configure_p2p_call_cleanup_worker(MemoryP2pCallStateStore::default(), local_app_id);
+        server.start().await.unwrap();
 
-        assert!(server.p2p_runtime_tasks.lock().is_empty());
+        assert!(!server
+            .background_workers
+            .contains(p2p_runtime::P2P_CALL_CLEANUP));
+        server.request_shutdown().await.unwrap();
     }
 
     #[cfg(feature = "im")]
     #[tokio::test]
-    async fn test_p2p_call_cleanup_explicit_app_ids_override_local_scope() {
+    async fn test_p2p_call_cleanup_explicit_app_ids_override_local_scope_across_restarts() {
         let _guard = protocol_server_test_lock();
         let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
         let _cleanup_enabled = EnvVarGuard::set("P2P_CALL_CLEANUP_ENABLED", Some("true"));
@@ -3385,58 +3413,59 @@ mod tests {
         let _interval = EnvVarGuard::set("P2P_CALL_CLEANUP_INTERVAL_MS", Some("5"));
         let local_app_id = 600;
         let store = MemoryP2pCallStateStore::default();
-        for (app_id, call_id) in [
-            (600, "explicit-scope-local-app"),
-            (601, "explicit-scope-configured-app"),
-        ] {
-            store
-                .upsert_call_state(P2pCallStateRecord {
-                    call_id: call_id.to_string(),
-                    app_id,
-                    caller_account_id: 20,
-                    caller_device_id: 2001,
-                    targets: vec![p2p_call_cleanup_test_target(call_id, app_id, 21, 2002)],
-                    state: "ended".to_string(),
-                    updated_at: 1,
-                })
-                .await
-                .unwrap();
-        }
+        let ended_call = |app_id, call_id: &str| P2pCallStateRecord {
+            call_id: call_id.to_string(),
+            app_id,
+            caller_account_id: 20,
+            caller_device_id: 2001,
+            targets: vec![p2p_call_cleanup_test_target(call_id, app_id, 21, 2002)],
+            state: "ended".to_string(),
+            updated_at: 1,
+        };
+        store
+            .upsert_call_state(ended_call(local_app_id, "explicit-scope-local-app"))
+            .await
+            .unwrap();
+
         let mut server = ProtocolServer::new(ProtocolServerConfig::default())
             .await
             .unwrap();
         server.initialize().await.unwrap();
-        server.start().await.unwrap();
-
-        server.register_p2p_call_cleanup_worker(store.clone(), local_app_id);
-        tokio::time::timeout(Duration::from_millis(200), async {
-            loop {
-                if store
-                    .get_call_state(601, "explicit-scope-configured-app")
-                    .await
-                    .unwrap()
-                    .is_none()
-                {
-                    break;
+        server.configure_p2p_call_cleanup_worker(store.clone(), local_app_id);
+        for call_id in [
+            "explicit-scope-configured-app",
+            "explicit-scope-after-restart",
+        ] {
+            store
+                .upsert_call_state(ended_call(601, call_id))
+                .await
+                .unwrap();
+            assert!(!server
+                .background_workers
+                .contains(p2p_runtime::P2P_CALL_CLEANUP));
+            server.start().await.unwrap();
+            timeout(Duration::from_millis(200), async {
+                loop {
+                    if store.get_call_state(601, call_id).await.unwrap().is_none() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(1)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("explicit app cleanup should run");
-        server.request_shutdown().await.unwrap();
+            })
+            .await
+            .expect("explicit app cleanup should run in every start cycle");
+            server.request_shutdown().await.unwrap();
 
-        assert!(store
-            .get_call_state(600, "explicit-scope-local-app")
-            .await
-            .unwrap()
-            .is_some());
-        assert!(store
-            .get_call_state(601, "explicit-scope-configured-app")
-            .await
-            .unwrap()
-            .is_none());
-        assert!(server.p2p_runtime_tasks.lock().is_empty());
+            assert!(store
+                .get_call_state(local_app_id, "explicit-scope-local-app")
+                .await
+                .unwrap()
+                .is_some());
+            assert!(store.get_call_state(601, call_id).await.unwrap().is_none());
+            assert!(!server
+                .background_workers
+                .contains(p2p_runtime::P2P_CALL_CLEANUP));
+        }
     }
 
     #[cfg(feature = "im")]

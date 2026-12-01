@@ -572,7 +572,11 @@ where
         }
 
         loop {
-            let app_ids = dedupe_nonzero_app_ids(resolve_app_ids().await);
+            let app_ids = tokio::select! {
+                biased;
+                _ = shutdown_rx.recv() => return Ok(()),
+                app_ids = async { resolve_app_ids().await } => dedupe_nonzero_app_ids(app_ids),
+            };
             if !app_ids.is_empty() {
                 let _ = self
                     .run_once_for_app_ids(current_unix_timestamp_millis(), app_ids)
@@ -580,6 +584,7 @@ where
             }
             observe_stats(self.stats());
             tokio::select! {
+                biased;
                 _ = shutdown_rx.recv() => return Ok(()),
                 _ = tokio::time::sleep(interval_duration) => {}
             }

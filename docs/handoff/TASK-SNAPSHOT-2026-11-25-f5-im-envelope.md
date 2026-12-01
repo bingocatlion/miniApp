@@ -2431,3 +2431,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 会话撤销 outbox、策略事件、自然过期、ScyllaDB 修复及审核 outbox 使用共享运行态保有派发句柄。收到停机信号后只完成已开始的批次。宿主在关闭 Redis 前等待任务；取消停机等待后可以继续等待同一任务。 [实现和回归](../bugfix/BugFix-20261201-im-dispatcher-shutdown-drain.md)
 - 真实 Redis 下共享 IM 和独立网关 900 项，兼容宿主协议 33 项及会话 outbox 2 项通过。基础 `mp-im/server` 和含 ScyllaDB 的兼容宿主编译成功。F5 为 51/59。
 - `aebb9bc2` 的七项 G2 和独立网关镜像均通过。双库 WSS 用例实际执行并通过，零跳过。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46597731061) [双库作业](https://github.com/bingocatlion/miniApp/actions/runs/46597731061/job/142470947013) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46597731055)
+
+### 2026-12-01 · 兼容网关每轮启停托管 P2P 任务
+
+- 通话过期清理和对等端吊销投递每轮启动重新订阅停机信号。取消停机等待后可继续回收同一任务；清理器收到已排队的停机信号时跳过应用范围查询与批次。 [设计、接入和回归](../bugfix/BugFix-20261201-im-p2p-worker-lifecycle.md)
+- 真实 Redis 下共享 IM 与独立网关 901 项、兼容宿主 34 项通过。真实 PG17.12 和 Wire2 的乱序提交补发及证书轮换吊销均通过。`mp-im/server` 锁定编译、21 项 CI 配置合同与 13 项 OpenSpec 校验通过。F5 为 51/59。
+- `c95d8752` 的远端 G2 七项和独立网关镜像验收通过，ScyllaDB 与 PostgreSQL 的 WSS 步骤执行成功。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46599430036) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46599429961)
