@@ -207,6 +207,8 @@ Updates 消费者调用 `AuthorizationPolicyVersions::apply` 校验授权策略�
 
 嵌入兼容 Updates RPC 时，调用 `mp_im::updates::rpc` 的 `get_state`、`get_difference` 或 `get_channel_difference`。传入经过网关验证的 `RpcContext`、默认应用解析器及所需的读取回调。账号差量以认证连接的应用、账号和设备为范围，携带 `from_state` 时要求已协商信封 v2。旧差量保留已覆盖的 PTS，省略只适用于信封 v2 的已读更新。返回值是可直接发送的 Protobuf 响应。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)
 
+频道差量额外接收成员授权回调。回调以 `ChannelReadScope` 的应用、调用者和频道查询成员，授权成功后再读 PTS 与差量。兼容宿主从原有频道和成员仓储取得权限，受限 PostgreSQL 角色查询频道日志时复用应用租户事务。 [宿主实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+
 ```rust
 use mp_im::{
     routing::update_state::UpdateStateManager,

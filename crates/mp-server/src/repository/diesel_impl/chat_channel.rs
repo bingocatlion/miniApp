@@ -26,6 +26,8 @@ use crate::repository::{PagedResult, Pagination, RepositoryError};
 use crate::schema::{channel_participants, channels, chat_participants, chats};
 
 use super::like_utils::escape_like_contains_pattern;
+#[cfg(feature = "im")]
+use super::tenant_tx::{current_tenant, resolve_app_tenant, TenantTx};
 
 const BLOCKED_USERNAMES: &[&str] = &[
     "admin",
@@ -38,6 +40,29 @@ const BLOCKED_USERNAMES: &[&str] = &[
     "security",
     "help",
 ];
+
+/// Pins a mapped application's tenant for a channel visibility read.
+fn read_in_channel_scope<T: Default>(
+    conn: &mut DbConnection,
+    app_id: i64,
+    read: impl FnOnce(&mut DbConnection) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
+    #[cfg(feature = "im")]
+    {
+        let Some(tenant) = resolve_app_tenant(conn, app_id)? else {
+            return Ok(T::default());
+        };
+        if current_tenant(conn)?.is_some_and(|current| current != tenant) {
+            return Ok(T::default());
+        }
+        TenantTx::run(conn, tenant, read)
+    }
+    #[cfg(not(feature = "im"))]
+    {
+        let _ = app_id;
+        read(conn)
+    }
+}
 
 fn normalize_public_username(username: &str) -> String {
     username.trim().to_ascii_lowercase()
@@ -1608,13 +1633,15 @@ impl ChannelRepository for DieselChannelRepository {
             let pool = self.pool.clone();
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                let row = channels::table
-                    .filter(channels::app_id.eq(app_id))
-                    .filter(channels::id.eq(id_value))
-                    .filter(channels::deleted_at.is_null())
-                    .first::<ChannelRow>(&mut conn)
-                    .optional()?;
-                row.map(to_channel_entity).transpose()
+                read_in_channel_scope(&mut conn, app_id, |conn| {
+                    let row = channels::table
+                        .filter(channels::app_id.eq(app_id))
+                        .filter(channels::id.eq(id_value))
+                        .filter(channels::deleted_at.is_null())
+                        .first::<ChannelRow>(conn)
+                        .optional()?;
+                    row.map(to_channel_entity).transpose()
+                })
             })
             .await
             .map_err(|error| RepositoryError::Internal(error.to_string()))?
@@ -3052,14 +3079,16 @@ impl ChannelParticipantRepository for DieselChannelParticipantRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let role = channel_participants::table
-                        .filter(channel_participants::app_id.eq(app_id))
-                        .filter(channel_participants::channel_id.eq(channel_id_value))
-                        .filter(channel_participants::user_id.eq(user_id_value))
-                        .select(channel_participants::role)
-                        .first::<String>(&mut conn)
-                        .optional()?;
-                    Ok(role.map(|value| value != "banned").unwrap_or(false))
+                    read_in_channel_scope(&mut conn, app_id, |conn| {
+                        let role = channel_participants::table
+                            .filter(channel_participants::app_id.eq(app_id))
+                            .filter(channel_participants::channel_id.eq(channel_id_value))
+                            .filter(channel_participants::user_id.eq(user_id_value))
+                            .select(channel_participants::role)
+                            .first::<String>(conn)
+                            .optional()?;
+                        Ok(role.is_some_and(|value| value != "banned"))
+                    })
                 })
                 .await
                 .map_err(|error| RepositoryError::Internal(error.to_string()))?

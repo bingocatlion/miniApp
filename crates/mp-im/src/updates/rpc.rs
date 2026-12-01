@@ -2,8 +2,8 @@
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    updates_difference, updates_state, SyncState, UpdatesChannelDifference, UpdatesDifference,
-    UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    input_channel, updates_difference, updates_state, SyncState, UpdatesChannelDifference,
+    UpdatesDifference, UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
     UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
     UpdatesState,
 };
@@ -11,7 +11,9 @@ use im_protocol::RpcContext;
 use prost::Message;
 
 use super::types::GetStateContext;
-use crate::routing::extract_channel_id;
+use crate::routing::{
+    enforce_platform_app, extract_channel_id, read_history::channel::ChannelReadScope,
+};
 
 /// Encodes the account state and attaches the baseline for a negotiated v2 connection.
 pub fn get_state(
@@ -75,15 +77,16 @@ pub fn get_difference(
     Ok(response?.encode_to_vec())
 }
 
-/// Validates a channel difference and reads it in the current application's scope.
+/// Authorizes the caller in the connection's application before reading channel positions.
 pub fn get_channel_difference(
     context: &RpcContext,
     params: &[u8],
     default_app_id: impl FnOnce() -> i64,
+    authorize: impl FnOnce(ChannelReadScope) -> ProtocolResult<()>,
     read: impl FnOnce(i64, i64, i64, i32) -> ProtocolResult<UpdatesChannelDifference>,
     observe: impl FnOnce(),
 ) -> ProtocolResult<Vec<u8>> {
-    require_user(context)?;
+    let scope = account_scope(context, default_app_id)?;
 
     let request = UpdatesGetChannelDifferenceRequest::decode(params)
         .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
@@ -100,15 +103,39 @@ pub fn get_channel_difference(
         });
     }
 
-    let channel_id = request
+    let channel = request
         .channel
         .as_ref()
-        .and_then(extract_channel_id)
         .ok_or(ProtocolError::InvalidMessageFormat)?;
-    let app_id = normalized_app_id(context, default_app_id);
+    let channel_id = extract_channel_id(channel).ok_or(ProtocolError::InvalidMessageFormat)?;
+    enforce_platform_app(context, scope.app_id)?;
+    let requested_app = match channel.kind.as_ref() {
+        Some(input_channel::Kind::InputChannel(input)) => input.app_id,
+        Some(input_channel::Kind::InputChannelFromMessage(input)) => input.app_id,
+        _ => None,
+    };
+    if requested_app.is_some_and(|app_id| app_id != scope.app_id) {
+        return Err(ProtocolError::RpcError {
+            code: 403,
+            message: "PEER_APP_SCOPE_MISMATCH".into(),
+        });
+    }
     tracing::info!(method = "updates.getChannelDifference", "updates audit");
 
-    let difference = read(app_id, channel_id, i64::from(request.pts), request.limit);
+    let difference = authorize(ChannelReadScope {
+        app_id: scope.app_id,
+        user_id: scope.user_id,
+        device_id: scope.device_id,
+        channel_id,
+    })
+    .and_then(|()| {
+        read(
+            scope.app_id,
+            channel_id,
+            i64::from(request.pts),
+            request.limit,
+        )
+    });
     observe();
     Ok(UpdatesGetChannelDifferenceResponse {
         result: Some(difference?),

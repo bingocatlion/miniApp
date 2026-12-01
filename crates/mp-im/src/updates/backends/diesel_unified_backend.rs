@@ -955,14 +955,17 @@ impl DieselUpdatesBackend {
         let pk = key.to_db_key();
         let sql = "SELECT pts, app_id, channel_id, device_id, seq, message_data, \
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-            FROM channel_pts_messages WHERE partition_key = $1 AND pts > $2 ORDER BY pts ASC";
+            FROM channel_pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts > $3 ORDER BY pts ASC";
 
         self.with_conn("list_channel_messages", |conn| {
-            let rows: Vec<ChannelMessageRow> = sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(from_pts)
-                .load(conn)?;
-            Ok(rows.into_iter().map(channel_row_to_message).collect())
+            journal_pg::read_for_app(conn, "channel_pts_messages", key.app_id(), |conn| {
+                let rows: Vec<ChannelMessageRow> = sql_query(sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .bind::<BigInt, _>(from_pts)
+                    .load(conn)?;
+                Ok(rows.into_iter().map(channel_row_to_message).collect())
+            })
         })
     }
 
@@ -1373,14 +1376,17 @@ impl DieselUpdatesBackend {
         let pk = key.to_db_key();
         let sql = "SELECT pts, app_id, channel_id, device_id, seq, message_data, \
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-             FROM channel_pts_messages WHERE partition_key = $1 AND pts >= $2 AND pts <= $3 ORDER BY pts ASC";
+             FROM channel_pts_messages WHERE partition_key = $1 AND app_id = $2 AND pts >= $3 AND pts <= $4 ORDER BY pts ASC";
         self.with_conn("get_channel_range", |conn| {
-            let rows: Vec<ChannelMessageRow> = sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(min_pts)
-                .bind::<BigInt, _>(max_pts)
-                .load(conn)?;
-            Ok(rows.into_iter().map(channel_row_to_message).collect())
+            journal_pg::read_for_app(conn, "channel_pts_messages", key.app_id(), |conn| {
+                let rows: Vec<ChannelMessageRow> = sql_query(sql)
+                    .bind::<Text, _>(&pk)
+                    .bind::<BigInt, _>(key.app_id())
+                    .bind::<BigInt, _>(min_pts)
+                    .bind::<BigInt, _>(max_pts)
+                    .load(conn)?;
+                Ok(rows.into_iter().map(channel_row_to_message).collect())
+            })
         })
     }
 

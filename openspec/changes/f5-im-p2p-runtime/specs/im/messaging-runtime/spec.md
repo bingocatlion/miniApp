@@ -233,6 +233,11 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** 两个应用使用相同频道 ID，分别直接写入频道更新或消费总线事件
 - **THEN** `updates.getChannelDifference` 只使用认证连接所在应用的频道 PTS 和更新队列
 
+#### Scenario: 频道成员在受限 PostgreSQL 角色下读取补差
+- **WHEN** 当前应用的频道创建者或有效成员从已知 PTS 请求 `updates.getChannelDifference`
+- **THEN** 网关先校验频道可见性和成员身份，再按应用租户从该频道的日志读取差量
+- **AND** 非成员、被封禁成员和应用不匹配的请求在读取频道 PTS 前被拒绝
+
 #### Scenario: 兼容内存路径消费远端设备更新
 - **WHEN** 节点消费指定应用、账号和设备的 QTS 事件，且本机没有为该事件分配位置
 - **THEN** `updates.getState` 报告该设备当前 QTS，`updates.getDifference` 可返回对应更新，其他设备和应用的位置保持独立

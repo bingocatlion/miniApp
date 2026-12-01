@@ -512,3 +512,4 @@
 | 2026-12-01 | BF-20261201-57 | Updates 写入前已经确认 broker 消息 | IM Updates / JetStream | 解码器确认有效帧时业务处理尚未开始 | 有效帧按实际处理结果确认，批内保留原回执对应关系 | [详情](docs/bugfix/BugFix-20261201-im-mq-settlement.md) |
 | 2026-12-01 | BF-20261201-58 | PostgreSQL 固定 Updates 日志失败仍占用水位和事件 ID | IM Updates / PostgreSQL | 去重领取、水位与日志分别提交 | 原生 PostgreSQL 将三项写入合并到同一适用范围的事务，失败后重投原 ID | [详情](docs/bugfix/BugFix-20261201-im-postgres-fixed-update-replay.md) |
 | 2026-12-01 | BF-20261201-59 | PostgreSQL 受限角色读不到已提交的账号和设备差量 | IM Updates / PostgreSQL | 日志查询缺少事务内租户设置 | 两种 PostgreSQL 适配器共用应用租户事务，拒绝改写连接已固定的租户 | [详情](docs/bugfix/BugFix-20261201-im-postgres-updates-read-scope.md) |
+| 2026-12-01 | BF-20261201-60 | 频道补差读取前缺少成员授权 | IM Updates / 频道 | 旧 RPC 仅确认连接是否有账号 | 先检查当前应用的频道和成员，再在租户事务内读取频道 PTS 日志 | [详情](docs/bugfix/BugFix-20261201-im-channel-difference-membership.md) |

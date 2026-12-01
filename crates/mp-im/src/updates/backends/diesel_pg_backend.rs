@@ -717,19 +717,23 @@ impl DieselPgUpdatesBackend {
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
         let pk = key.to_db_key();
         let mut conn = self.connection()?;
-        let rows: Vec<ChannelMessageRow> = sql_query(
-            "SELECT pts, app_id, channel_id, device_id, seq, message_data, \
-                    pts_count, qts_count, target_device_id, account_seq, delivery_seq \
-             FROM channel_pts_messages \
-             WHERE partition_key = $1 AND pts > $2 \
-             ORDER BY pts ASC",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(from_pts)
-        .load(&mut conn)
-        .map_err(|e| {
-            UpdatesStorageError::QueryFailed(format!("pg list_channel_messages: {}", e))
-        })?;
+        let rows: Vec<ChannelMessageRow> =
+            journal_pg::read_for_app(&mut conn, "channel_pts_messages", key.app_id(), |conn| {
+                sql_query(
+                    "SELECT pts, app_id, channel_id, device_id, seq, message_data, \
+                        pts_count, qts_count, target_device_id, account_seq, delivery_seq \
+                 FROM channel_pts_messages \
+                 WHERE partition_key = $1 AND app_id = $2 AND pts > $3 \
+                 ORDER BY pts ASC",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .bind::<BigInt, _>(from_pts)
+                .load(conn)
+            })
+            .map_err(|e| {
+                UpdatesStorageError::QueryFailed(format!("pg list_channel_messages: {}", e))
+            })?;
         rows.into_iter().map(channel_row_to_message).collect()
     }
 

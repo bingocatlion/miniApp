@@ -3,6 +3,10 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[allow(dead_code)]
+#[path = "support/wire2_socket.rs"]
+mod wire2_socket;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -675,6 +679,204 @@ fn should_read_postgres_account_and_device_differences_as_im_app() {
     assert!(
         pinned.get_pts_range(other, 1, 1).is_err(),
         "a pinned tenant cannot be changed by a journal key"
+    );
+}
+
+/// Dispatches the registered channel-difference RPC through a restricted application role.
+#[test]
+fn should_read_postgres_channel_difference_only_for_authorized_members() {
+    use diesel::sql_types::BigInt;
+    use im_protocol::protocol::{
+        api_response, input_channel, updates_channel_difference, ApiMethodId, ApiRequest,
+        InputChannel, InputChannelCtor, UpdateDeleteChannelMessagesCtor,
+        UpdatesGetChannelDifferenceRequest, UpdatesGetChannelDifferenceResponse,
+    };
+    use im_protocol::{server::InMemoryServerStorage, RpcContext};
+    use mp_server::messaging::{
+        protocol_server::{ProtocolServer, ProtocolServerConfig},
+        protocol_storage::SharedServerStorage,
+    };
+    use mp_server::repository::DatabaseManager;
+    use prost::Message;
+
+    const CHILD_DATABASE: &str = "MP_TEST_CHANNEL_DIFFERENCE_DATABASE";
+    const CASE: &str = "should_read_postgres_channel_difference_only_for_authorized_members";
+    let Ok(owner_url) = std::env::var(CHILD_DATABASE) else {
+        let owner_url = fresh_updates_postgres_url("restricted_channel_difference");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE, "--nocapture"])
+            .env(CHILD_DATABASE, &owner_url)
+            .env(
+                "DATABASE_URL",
+                format!("{owner_url}&options=-c%20role%3Dab_im_app"),
+            )
+            .env("UPDATES_STORAGE_BACKEND", "diesel")
+            .env("UPDATES_COUNTER_MODE", "follow")
+            .env("UPDATES_EVENT_BUS_BACKEND", "basu")
+            .status()
+            .expect("run the gateway with an isolated database environment");
+        assert!(status.success(), "restricted channel difference: {status}");
+        return;
+    };
+
+    // given
+    let app_id = TEST_APPS[0];
+    let other_app = TEST_APPS[1];
+    let (channel_id, creator, member, banned, outsider) = (35, 61, 62, 63, 64);
+    let mut owner = mp_server::db::DbConnection::establish(&owner_url).unwrap();
+    diesel::sql_query(
+        "INSERT INTO ab_im.channels (id, title, channel_type, creator_id, app_id)
+         VALUES ($1, 'channel difference', 'broadcast', $2, $3)",
+    )
+    .bind::<BigInt, _>(channel_id)
+    .bind::<BigInt, _>(creator)
+    .bind::<BigInt, _>(app_id)
+    .execute(&mut owner)
+    .unwrap();
+    diesel::sql_query(
+        "INSERT INTO ab_im.channel_participants (channel_id, user_id, app_id, role)
+         VALUES ($1, $2, $3, 'subscriber'), ($1, $4, $3, 'banned')",
+    )
+    .bind::<BigInt, _>(channel_id)
+    .bind::<BigInt, _>(member)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(banned)
+    .execute(&mut owner)
+    .unwrap();
+    let backend = Arc::new(open_postgres_backend(&owner_url));
+    let partition = UpdatePartitionKey::Channel { app_id, channel_id };
+    let counters = DieselCountersFacade::new(backend.clone());
+    let update = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateDeleteChannelMessages(
+            UpdateDeleteChannelMessagesCtor {
+                channel_id,
+                messages: vec![76],
+                pts: 1,
+                pts_count: 1,
+            },
+        )),
+    };
+    counters.advance_pts_to(partition, 1).unwrap();
+    backend
+        .append_channel_message(
+            partition,
+            UpdateMessage::with_legacy_defaults(
+                app_id,
+                Some(channel_id),
+                creator,
+                1,
+                1,
+                0,
+                0,
+                update.clone(),
+            ),
+        )
+        .unwrap();
+
+    let app_url = std::env::var("DATABASE_URL").unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(&app_url))
+        .unwrap();
+    let role = diesel::select(diesel::dsl::sql::<diesel::sql_types::Text>("CURRENT_USER"))
+        .get_result::<String>(&mut *pool.get().unwrap())
+        .unwrap();
+    assert_eq!(role, "ab_im_app");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let mut gateway = ProtocolServer::new_with_storage(
+            ProtocolServerConfig::default(),
+            Arc::new(SharedServerStorage::new(Arc::new(
+                InMemoryServerStorage::new(),
+            ))),
+        )
+        .await
+        .unwrap();
+        wire2_socket::register_public_gateway(
+            &mut gateway,
+            Arc::new(DatabaseManager::with_diesel_pool(pool)),
+        )
+        .await;
+        let server = gateway.message_server().read().await;
+        let call = |user_id, session_app, requested_app| {
+            let method_id = ApiMethodId::ApiUpdatesGetchanneldifference as i32;
+            let request = UpdatesGetChannelDifferenceRequest {
+                channel: Some(InputChannel {
+                    kind: Some(input_channel::Kind::InputChannel(InputChannelCtor {
+                        channel_id,
+                        app_id: requested_app,
+                        ..Default::default()
+                    })),
+                }),
+                limit: 10,
+                ..Default::default()
+            };
+            let context = RpcContext::builder()
+                .connection_id("pg-channel-difference".to_owned())
+                .session_id(1)
+                .device_id(1)
+                .user_id(Some(user_id))
+                .app_id(Some(session_app))
+                .request_id(1)
+                .method_id(method_id)
+                .build();
+            server
+                .rpc_server()
+                .handle_request_with_context(
+                    &ApiRequest {
+                        method_id,
+                        app_id: session_app,
+                        request_id: 1,
+                        params: request.encode_to_vec(),
+                        ..Default::default()
+                    },
+                    &context,
+                )
+                .unwrap()
+                .result
+                .unwrap()
+        };
+        let denied = |result| {
+            assert!(matches!(result, api_response::Result::Error(error) if error.code == 403))
+        };
+
+        // when / then
+        for user_id in [outsider, banned] {
+            denied(call(user_id, app_id, None));
+        }
+        denied(call(member, other_app, None));
+        denied(call(member, app_id, Some(other_app)));
+        for user_id in [member, creator] {
+            let api_response::Result::Data(data) = call(user_id, app_id, Some(app_id)) else {
+                panic!("an authorized channel actor could not read the persisted update");
+            };
+            let response = UpdatesGetChannelDifferenceResponse::decode(data.as_slice()).unwrap();
+            let Some(updates_channel_difference::Kind::UpdatesChannelDifference(page)) =
+                response.result.unwrap().kind
+            else {
+                panic!("the channel log was not visible to the restricted application role");
+            };
+            assert_eq!(page.pts, 1);
+            assert_eq!(page.other_updates, vec![update.clone()]);
+        }
+        diesel::sql_query(
+            "DELETE FROM ab_im.channel_participants WHERE app_id = $1 AND channel_id = $2 AND user_id = $3",
+        )
+        .bind::<BigInt, _>(app_id)
+        .bind::<BigInt, _>(channel_id)
+        .bind::<BigInt, _>(member)
+        .execute(&mut owner)
+        .unwrap();
+        denied(call(member, app_id, Some(app_id)));
+    });
+    let compatibility = DieselPgUpdatesBackend::from_url(&app_url).unwrap();
+    assert_eq!(
+        compatibility.get_channel_range(partition, 1, 1).unwrap()[0].update,
+        update
     );
 }
 

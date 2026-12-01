@@ -907,6 +907,12 @@ impl ProtocolServer {
             account_security_service,
             db_manager.tenant_app_mapping_repository(),
         );
+        let channel_difference =
+            UpdatesGetChannelDifferenceHandler::new(self.updates_manager.clone())
+                .with_channel_repositories(
+                    Arc::clone(&channel_repo),
+                    Arc::clone(&channel_participant_repo),
+                );
         let msg_op_entries = register_message_op_handlers_with_manager(
             admin_log,
             self.updates_manager.clone(),
@@ -1038,6 +1044,7 @@ impl ProtocolServer {
                     Duration::from_secs(10),
                 )));
             }
+            rpc_server.register_handler(Box::new(channel_difference));
             debug!(
                 "Gateway handlers injected into RpcServer, total handlers={}",
                 rpc_server.handler_count()

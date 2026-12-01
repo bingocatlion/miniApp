@@ -275,7 +275,8 @@ fn get_channel_difference_handler_records_runtime_metrics_visible_in_prometheus_
 
     let handler = mp_server::messaging::updates_handlers::UpdatesGetChannelDifferenceHandler::new(
         Arc::clone(&manager),
-    );
+    )
+    .with_authorization(|_| Ok(()));
     let channel_difference = decode_handler_channel_difference(
         handler
             .handle(

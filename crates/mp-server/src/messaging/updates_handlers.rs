@@ -1,14 +1,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(not(feature = "diesel-backend"))]
-use im_protocol::error::ProtocolError;
-use im_protocol::error::ProtocolResult;
+use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::ApiMethodId;
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::RpcHandler;
+use mp_im::routing::read_history::channel::ChannelReadScope;
 use mp_im::updates::rpc;
 
+use crate::messaging::message_ops_handlers::block_on_repo;
+use crate::repository::chat_channel_traits::{ChannelParticipantRepository, ChannelRepository};
 use crate::updates::manager::UpdatesManager;
 
 fn classify_updates_request(elapsed: Duration, slow_request_ms: u64) -> (bool, &'static str) {
@@ -186,9 +187,11 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
 pub struct UpdatesGetChannelDifferenceHandler {
     updates_manager: Arc<UpdatesManager>,
     slow_request_ms: u64,
+    authorize: Box<dyn Fn(ChannelReadScope) -> ProtocolResult<()> + Send + Sync>,
 }
 
 impl UpdatesGetChannelDifferenceHandler {
+    /// Builds a handler that denies channel reads until a membership authority is attached.
     pub fn new(updates_manager: Arc<UpdatesManager>) -> Self {
         Self::with_slow_request_ms(
             updates_manager,
@@ -196,6 +199,7 @@ impl UpdatesGetChannelDifferenceHandler {
         )
     }
 
+    /// Sets the slow-request threshold for the unconfigured handler.
     pub fn with_slow_request_ms(
         updates_manager: Arc<UpdatesManager>,
         slow_request_ms: u64,
@@ -203,7 +207,53 @@ impl UpdatesGetChannelDifferenceHandler {
         Self {
             updates_manager,
             slow_request_ms,
+            authorize: Box::new(|_| Err(channel_access_denied())),
         }
+    }
+
+    /// Supplies the host authorization check required for channel difference.
+    pub fn with_authorization(
+        mut self,
+        authorize: impl Fn(ChannelReadScope) -> ProtocolResult<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.authorize = Box::new(authorize);
+        self
+    }
+
+    /// Checks visibility through the application's channel and participant repositories.
+    pub(super) fn with_channel_repositories(
+        self,
+        channels: Arc<dyn ChannelRepository>,
+        participants: Arc<dyn ChannelParticipantRepository>,
+    ) -> Self {
+        self.with_authorization(move |scope| {
+            let allowed = block_on_repo(async {
+                let Some(channel) = channels
+                    .find_by_id_for_app(scope.app_id, scope.channel_id)
+                    .await?
+                    .filter(|channel| channel.deleted_at.is_none())
+                else {
+                    return Ok(false);
+                };
+                Ok(channel.creator_id == scope.user_id
+                    || participants
+                        .is_member_for_app(scope.app_id, scope.channel_id, scope.user_id)
+                        .await?)
+            })?;
+            if allowed {
+                Ok(())
+            } else {
+                Err(channel_access_denied())
+            }
+        })
+    }
+}
+
+/// Returns the same denial for an inaccessible or absent channel.
+fn channel_access_denied() -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 403,
+        message: "CHANNEL_ACCESS_DENIED".into(),
     }
 }
 
@@ -226,6 +276,7 @@ impl RpcHandler for UpdatesGetChannelDifferenceHandler {
             context,
             params,
             crate::config::get_default_app_id,
+            |scope| (self.authorize)(scope),
             |app_id, channel_id, pts, limit| {
                 self.updates_manager
                     .compute_get_channel_difference_for_app(app_id, channel_id, pts, limit)
@@ -346,12 +397,13 @@ mod tests {
         UpdatesGetChannelDifferenceHandler::new(Arc::new(
             UpdatesManager::with_legacy_backend_forced(manager),
         ))
+        .with_authorization(|_| Ok(()))
     }
 
     fn channel_difference_handler_for_updates_manager(
         manager: UpdatesManager,
     ) -> UpdatesGetChannelDifferenceHandler {
-        UpdatesGetChannelDifferenceHandler::new(Arc::new(manager))
+        UpdatesGetChannelDifferenceHandler::new(Arc::new(manager)).with_authorization(|_| Ok(()))
     }
 
     fn shared_memory_trait_bundle() -> UpdatesTraitBundle {
@@ -1523,6 +1575,32 @@ mod tests {
             }
             other => panic!("unexpected difference kind: {:?}", other),
         }
+    }
+
+    #[test]
+    fn should_deny_channel_difference_when_membership_authority_is_missing() {
+        // given
+        let state = Arc::new(UpdateStateManager::new());
+        let channel_id = 781;
+        let head = state.next_channel_state(channel_id);
+        state.record_channel_update(channel_id, head.pts, UkUpdate { kind: None });
+        let handler = UpdatesGetChannelDifferenceHandler::new(Arc::new(
+            UpdatesManager::with_legacy_backend_forced(state),
+        ));
+        let request = UpdatesGetChannelDifferenceRequest {
+            channel: Some(make_input_channel(channel_id)),
+            limit: 10,
+            ..Default::default()
+        };
+
+        // when
+        let response = handler.handle(&context_for_user(100), &request.encode_to_vec());
+
+        // then
+        assert!(
+            matches!(response, Err(ProtocolError::RpcError { code: 403, message })
+            if message == "CHANNEL_ACCESS_DENIED")
+        );
     }
 
     #[test]

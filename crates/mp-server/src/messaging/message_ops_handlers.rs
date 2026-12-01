@@ -2335,7 +2335,8 @@ fn map_repository_error(err: RepositoryError) -> ProtocolError {
     }
 }
 
-fn block_on_repo<F, T>(future: F) -> ProtocolResult<T>
+/// Bridges a repository future for a synchronous compatibility handler.
+pub(super) fn block_on_repo<F, T>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = Result<T, RepositoryError>> + Send,
     T: Send,
