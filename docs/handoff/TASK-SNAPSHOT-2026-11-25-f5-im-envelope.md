@@ -2829,3 +2829,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 通过 818 项，原有 1 个文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。核对文件占用及 Git 忽略规则后，清理约 2.7 GiB 的旧 `mp-im`、`mp-server` dev 产物及约 725 MiB 未用的其他构建组合产物。
 - 兼容宿主 Updates 142 项、消息 RPC 321 项通过。Docker 探测超时，使用本机 PostgreSQL 17.12 通过媒体与频道 15 项、事务与 Wire2 20 项。实库确认消息、Updates 与 outbox 一并提交后发布，最后一次写入失败时回滚且无更新，频道发送及截图重试保留原行为。Cargo 已生成三个验证程序，随后编译附带的 `mp-server` 可执行文件时磁盘写满。回收本轮约 401 MiB 的临时及静态构建产物后，直接执行三个当轮程序并通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
 - F5 为 54/59。1.1 继续核对纯 IM 入口的协议注册与宿主注入，并从新提交导出、搬移和复验源码包。 [移植验收脚本](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-02 · `b3a77744` 源码包本机复验
+
+- 从 `b3a77744` 导出源码并搬移后构建独立网关、PostgreSQL 宿主、ScyllaDB 宿主和迁移工具，核对四个产物的 SHA-256。两种生产形态的依赖检查通过，迁移嵌入资源验证原始字节，`cargo check --locked -p mp-im --features server` 在包内通过。 [验收回执](../gates/evidence/f5-local-source-b3a77744/receipt.json)
+- 同提交的 SDK 联调程序构建通过。Docker 探测超时，本轮使用回环 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9。ScyllaDB 应用包内 12 条迁移，八项进程合同全部通过。两种网关的双 SDK 收发均验证在线位置 1–2、断线补齐 3–7、PTS 增量 5。
+- PostgreSQL 兼容 `MP_ROLE=im` 以受限角色通过就绪及 TLS WebSocket 101，迁移已应用 95 条，待执行为零。验收逐阶段清理可重建的编译产物，运行结束回收一次性服务、虚拟机和播种链接。核对回执中 SHA-256 和文件占用后，回收约 716 MiB 的五个临时二进制。 [本地 G4 证据](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
+- F5 为 54/59。1.1 的源码搬移和本机部署验证已有当前回执，兼容协议服务的群和频道处理器仍由宿主装配，继续核对共享注册与原仓储注入的边界。真机推送、物理双设备 P2P、性能评审及 G4 总验收仍按各自条目跟踪。 [兼容注册入口](../../crates/mp-server/src/messaging/protocol_server.rs)

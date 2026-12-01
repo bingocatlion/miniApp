@@ -187,6 +187,7 @@
   - 2026-12-02 兼容账号 PTS、账号 SEQ 和频道 PTS 的分配迁入 `mp-im`。同一账号和频道在不同应用拥有独立位置。宿主保留默认应用、兼容零位置应答及发送的错误返回。 [分配合同](../../../crates/mp-im/src/updates/write/positions.rs)
   - 2026-12-02 兼容旧版 QTS 分配和 L1 设备队列写入、待发批次读取与重放迁入 `mp-im`。宿主继续注入事件生产者、清理调度、指标和原生事务后端。 [设备队列合同](../../../crates/mp-im/src/updates/write/device_seq_queue.rs)
   - 2026-12-02 兼容事务提交后的账号推送、频道事件和零 PTS 通知使用 `mp-im` 的共享发布规则。账号状态的在线 SEQ 通知也由共享层构造。 [发布合同](../../../crates/mp-im/src/updates/write/committed.rs)
+  - 2026-12-02 从 `b3a77744` 搬移源码后构建四个包内产物，`cargo check --locked -p mp-im --features server` 与两个生产形态的依赖检查通过。PostgreSQL 兼容入口在受限角色下就绪并完成 TLS WebSocket 升级。 [搬移回执](../../../docs/gates/evidence/f5-local-source-b3a77744/receipt.json)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)
@@ -419,7 +420,8 @@
   - 2026-12-02 源码包与 ScyllaDB 平台合同为工作区测试宿主启用独立的小程序 SDK OAuth。包内进程的六项本机合同通过。双 SDK 在线收发 2 条、重连补齐 5 条、PTS 增量 5，兼容宿主复验一致。 [本机回执](../../../docs/gates/evidence/f5-local-source-20261202/receipt.json)
   - 2026-12-02 从 `06571798` 构建包内三个二进制。搬移后通过编译及七项本机进程合同，新增 NATS 端点模式的离线推送排空也通过。双 SDK 回执确认在线 2 条、断线补齐 5 条及 PTS 增量 5。 [新源码包回执](../../../docs/gates/evidence/f5-local-source-06571798/receipt.json)
   - 2026-12-02 从 `65691894` 构建并搬移源码包，复用包内四个产物通过八项本机进程合同。独立网关与 ScyllaDB 兼容宿主均验证了在线位置 1–2、重连补齐位置 3–7 及 PTS 增量 5。 [ScyllaDB 整包回执](../../../docs/gates/evidence/f5-local-source-scylla-65691894/receipt.json)
-  - 2026-12-02 从 `20892627` 导出源码，先搬移再构建。独立网关及 ScyllaDB 兼容宿主的八项本机合同通过。PostgreSQL 兼容 `MP_ROLE=im` 也通过受限账号的迁移、就绪和 WSS 升级检查。 [现行源码包回执](../../../docs/gates/evidence/f5-local-source-20892627/receipt.json)
+  - 2026-12-02 从 `20892627` 导出源码，先搬移再构建。独立网关及 ScyllaDB 兼容宿主的八项本机合同通过。PostgreSQL 兼容 `MP_ROLE=im` 也通过受限账号的迁移、就绪和 WSS 升级检查。 [源码包回执](../../../docs/gates/evidence/f5-local-source-20892627/receipt.json)
+  - 2026-12-02 从 `b3a77744` 搬移并构建的源码包通过八项本机进程合同。PostgreSQL 独立网关和 ScyllaDB 兼容宿主的双 SDK 回执均确认在线位置 1–2、离线补齐位置 3–7 和 PTS 增量 5。 [当前源码包回执](../../../docs/gates/evidence/f5-local-source-b3a77744/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
