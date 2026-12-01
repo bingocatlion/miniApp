@@ -924,6 +924,8 @@ async fn handle_device_ready(
 
 兼容和独立网关从已绑定的 Wire2 连接取得租户、应用、账号、设备及授权范围。首次认证与已验证的断线恢复共用同步会话补写逻辑。如果首次写入暂时失败，目标网关可在跨节点恢复后补齐该行。已有行的时间戳和首次同步状态保留。成功的 `getState` 响应入队后，共享分发器才释放同一授权的 `DeviceReady` 作业。 [活动写入](../../../crates/mp-im/src/envelope/activity.rs) [跨节点回归](../../../crates/mp-server/src/messaging/connection_adapter/tests/cross_node_resume.rs)
 
+嵌入兼容认证时，用 `protocol::legacy_auth::LegacySessionAuthenticator` 接收宿主的 `LegacySessionAuthority`。宿主校验令牌和有效会话，并提供已经验证的身份。基座复核 Wire2 v2 应用绑定，在恢复或在线检查时把原租户、应用、账号、设备与会话坐标交给同一授权服务。拒绝和授权服务故障映射为各自的协议状态。 [独立接入示例](../../../crates/mp-im/tests/legacy_auth_contract.rs)
+
 例如同设备授权 A 的最后活跃时间为 08:00，08:30 新建媒体连接仍保留 08:00。09:01 用 A 新建主连接并成功发送首个普通 RPC，A 刷新到当前数据库时间，同设备授权 B 保留自己的记录。
 
 协议节点每小时扫描本机可收实时推送的 v2 主连接。按租户、宿主、协议账号、设备和授权 UUID 去重，分租户和宿主每批最多 500 条。只有 `last_seen_at` 早于数据库当前时间一天的现有会话才更新。媒体、尚未开启闸门、旧版及已离线连接保留原记录。若同一授权的两条主连接持续在线，到达写入阈值时仍只刷新同一行。关闭时结束当前批次并停止调度。

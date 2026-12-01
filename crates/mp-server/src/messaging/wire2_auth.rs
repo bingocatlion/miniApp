@@ -13,11 +13,14 @@ use crate::services::AuthService;
 use im_protocol::server::session_auth::{
     AuthFuture, AuthenticatedIdentity, SessionAuthenticator, Wire2SessionAuth,
 };
-use im_protocol::wire2::auth::credentials_rejected;
 use im_protocol::wire2::control::Status;
 use im_protocol::ProtocolResult;
+pub use mp_im::protocol::legacy_auth::scope_of;
+use mp_im::protocol::legacy_auth::{
+    LegacyAuthorityError, LegacySessionAuthenticator, LegacySessionAuthority,
+};
 pub use mp_im::protocol::Wire2EnvelopeHost;
-use mp_im::protocol::{auth_unavailable, Wire2EnvelopePolicy, Wire2Gateway as GatewayRuntime};
+use mp_im::protocol::{Wire2EnvelopePolicy, Wire2Gateway as GatewayRuntime};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -27,18 +30,23 @@ mod platform_device;
 pub use platform_device::PlatformSessionAuthenticator;
 
 /// Verifies legacy gateway JWTs on a node without a configured platform authority.
-pub struct BackendSessionAuthenticator {
-    auth_service: Option<Arc<AuthService>>,
-    envelope_policy: Option<Arc<Wire2EnvelopePolicy>>,
-}
+pub struct BackendSessionAuthenticator(LegacySessionAuthenticator);
 
 impl BackendSessionAuthenticator {
-    /// Authenticator over the gateway auth service (`None` rejects every credential, fail closed).
+    /// Adapts the optional legacy credential service to the Wire2 runtime.
     pub fn new(auth_service: Option<Arc<AuthService>>) -> Self {
-        Self {
-            auth_service,
-            envelope_policy: None,
-        }
+        Self::with_policy(auth_service, None)
+    }
+
+    /// Uses the same application policy supplied during Wire2 negotiation.
+    fn with_policy(
+        auth_service: Option<Arc<AuthService>>,
+        policy: Option<Arc<Wire2EnvelopePolicy>>,
+    ) -> Self {
+        Self(LegacySessionAuthenticator::new(
+            auth_service.map(|authority| authority as Arc<dyn LegacySessionAuthority>),
+            policy,
+        ))
     }
 }
 
@@ -63,82 +71,67 @@ pub fn identity_from_claims(
     })
 }
 
-/// Authorization session scope of an identity (`None` when ids are malformed).
-pub fn scope_of(identity: &AuthenticatedIdentity) -> Option<AuthSessionScope> {
-    Some(AuthSessionScope {
-        tenant_id: Uuid::parse_str(&identity.tenant_id).ok()?,
-        app_id: identity.app_id,
-        user_id: identity.user_id,
-        device_id: identity.device_id,
-        protocol_session_id: identity.session_id,
-        auth_session_id: Uuid::parse_str(&identity.auth_session_id).ok()?,
-    })
+#[async_trait::async_trait]
+impl LegacySessionAuthority for AuthService {
+    /// Verifies legacy credentials through the host's active access-token service.
+    async fn verify(
+        &self,
+        access_token: &str,
+    ) -> Result<AuthenticatedIdentity, LegacyAuthorityError> {
+        #[cfg(feature = "diesel-backend")]
+        if jsonwebtoken::decode_header(access_token).is_ok_and(|header| {
+            header.typ.as_deref() == Some(crate::services::im_credentials::IM_JWT_TYPE)
+        }) {
+            return Err(LegacyAuthorityError::Unavailable);
+        }
+        let claims = self
+            .validate_active_access_token(access_token)
+            .await
+            .map_err(authority_error)?;
+        identity_from_claims(&claims).ok_or(LegacyAuthorityError::Rejected)
+    }
+
+    /// Keeps the active-session and authorization policy checks in the host's authority.
+    async fn revalidate(&self, scope: &AuthSessionScope) -> Result<(), LegacyAuthorityError> {
+        self.validate_active_scope(scope)
+            .await
+            .map_err(authority_error)
+    }
+}
+
+/// Classifies errors from the platform without passing the internal cause to clients.
+fn authority_error(error: crate::errors::ErrorCode) -> LegacyAuthorityError {
+    if error == crate::errors::ErrorCode::ServiceUnavailable {
+        LegacyAuthorityError::Unavailable
+    } else {
+        tracing::debug!(?error, "Wire2 legacy credentials rejected");
+        LegacyAuthorityError::Rejected
+    }
 }
 
 impl SessionAuthenticator for BackendSessionAuthenticator {
+    /// Passes access-token verification to the shared Wire2 authenticator.
     fn verify_access_token<'a>(
         &'a self,
         access_token: &'a str,
     ) -> AuthFuture<'a, AuthenticatedIdentity> {
-        Box::pin(async move {
-            #[cfg(feature = "diesel-backend")]
-            if jsonwebtoken::decode_header(access_token).is_ok_and(|header| {
-                header.typ.as_deref() == Some(crate::services::im_credentials::IM_JWT_TYPE)
-            }) {
-                return Err(auth_unavailable());
-            }
-            let Some(auth_service) = &self.auth_service else {
-                tracing::warn!(
-                    "wire2 credential presented before the gateway auth service was initialized"
-                );
-                return Err(auth_unavailable());
-            };
-            match auth_service
-                .validate_active_access_token(access_token)
-                .await
-            {
-                Ok(claims) => identity_from_claims(&claims).ok_or_else(credentials_rejected),
-                Err(crate::errors::ErrorCode::ServiceUnavailable) => Err(auth_unavailable()),
-                Err(error) => {
-                    tracing::debug!("wire2 access token rejected: {:?}", error);
-                    Err(credentials_rejected())
-                }
-            }
-        })
+        self.0.verify_access_token(access_token)
     }
 
-    /// Rejects credentials whose tenant or host differs from the negotiated v2 reference.
+    /// Checks the application's identity against the negotiation policy.
     fn verify_application_binding(
         &self,
         app_ref: &str,
         identity: &AuthenticatedIdentity,
         envelope_v2: bool,
     ) -> Result<(), Status> {
-        if envelope_v2
-            && self
-                .envelope_policy
-                .as_ref()
-                .is_some_and(|policy| !policy.matches_identity(app_ref, identity))
-        {
-            return Err(credentials_rejected());
-        }
-        Ok(())
+        self.0
+            .verify_application_binding(app_ref, identity, envelope_v2)
     }
 
+    /// Passes bound-session checks to the shared Wire2 authenticator.
     fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
-        Box::pin(async move {
-            if identity.platform_binding.is_some() {
-                return Err(auth_unavailable());
-            }
-            let (Some(auth_service), Some(scope)) = (&self.auth_service, scope_of(identity)) else {
-                return Err(credentials_rejected());
-            };
-            match auth_service.validate_active_scope(&scope).await {
-                Ok(()) => Ok(()),
-                Err(crate::errors::ErrorCode::ServiceUnavailable) => Err(auth_unavailable()),
-                Err(_) => Err(credentials_rejected()),
-            }
-        })
+        self.0.revalidate(identity)
     }
 }
 
@@ -174,10 +167,10 @@ impl Wire2Gateway {
             if let Some(platform) = &self.platform {
                 return Arc::new(platform.with_application_policy(envelope_policy));
             }
-            Arc::new(BackendSessionAuthenticator {
+            Arc::new(BackendSessionAuthenticator::with_policy(
                 auth_service,
                 envelope_policy,
-            })
+            ))
         })
     }
 }

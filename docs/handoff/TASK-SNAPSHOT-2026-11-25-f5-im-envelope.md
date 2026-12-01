@@ -2274,3 +2274,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 首轮远端迁移组的七个 Updates 目标合计通过 72 例。两个端点目标的失败定位到 PostgreSQL 角色和 ScyllaDB 共享队列。协议兼容组另有一处检查仍读取旧宿主路径。 [首轮运行](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)
 - PG17.12 与 JetStream 的两项 outbox 合同通过。ScyllaDB 5.4.9 在共享队列积压时复现失败，独立迁移 keyspace 复跑通过。协议迁移 23 项通过。F5 为 48/59，待完整远端回执。 [回归记录](../bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)
+
+### 2026-12-01 · 兼容 Wire2 认证适配归入 IM 基座
+
+- `LegacySessionAuthenticator` 接收宿主提供的凭据与会话验证接口。基座检查 v2 应用绑定、复核原会话坐标并返回协议状态。平台继续验证自己的访问令牌和会话策略。 [独立接入示例](../../crates/mp-im/tests/legacy_auth_contract.rs)
+- 独立套件 680 项单元测试通过，新增独立合同通过。兼容宿主通过 5 项认证和 3 项 TCP WebSocket 测试，覆盖凭据验证、可重试故障及恢复回放。F5 为 48/59，G2 继续运行。
