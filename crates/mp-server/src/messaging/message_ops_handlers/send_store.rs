@@ -163,294 +163,175 @@ pub(crate) use diesel_store::DieselSendStore;
 mod diesel_store {
     use super::*;
     use crate::repository::diesel_impl::message::{DieselMessageRepository, PreparedMessage};
-    use crate::repository::diesel_impl::tenant_tx::TenantTx;
     use crate::updates::backends::diesel_unified_backend::{
         append_channel_message_on, append_pts_message_on, next_counter_on,
         ACCOUNT_SEQ_COUNTERS_TABLE, PTS_COUNTERS_TABLE,
     };
     use crate::updates::manager::normalize_app_id;
-    use crate::updates::types::UpdatePartitionKey;
-    use crate::updates::write::{delivery_class_for_update, UpdateDeliveryClass};
-    use mp_im::routing::send::store::{
-        account_written_update, channel_written_update, sorted_recipients,
+    use crate::updates::types::{UpdateMessage, UpdatePartitionKey};
+    use mp_im::routing::send::store::transaction::{
+        accept_in_transaction, accept_with_concurrent_retry, PriorTransactionSend, SendTransaction,
+        TransactionSendError,
     };
-    use mp_im::routing::send::SendTarget;
 
-    /// Marker of a concurrent retry that committed first; the transaction rolls back and the send is retried.
-    const RACE: &str = "SEND_DEDUP_RACE";
-
-    /// One PostgreSQL transaction per send (see the module docs).
+    /// Runs each batch attempt within one PostgreSQL tenant transaction.
     pub(crate) struct DieselSendStore {
         pub(super) pool: crate::db::DbPool,
+    }
+
+    /// Carries typed send failures through Diesel's transaction and rollback boundary.
+    struct PgSendFailure(TransactionSendError<ProtocolError>);
+
+    impl From<diesel::result::Error> for PgSendFailure {
+        fn from(error: diesel::result::Error) -> Self {
+            Self(TransactionSendError::Storage(map_repository_error(
+                error.into(),
+            )))
+        }
     }
 
     impl SharedSendStore<NewMessageEntity> for DieselSendStore {
         fn accept(&self, plan: &SendPlan<'_>) -> ProtocolResult<SendOutcome> {
             if plan.messages.is_empty() {
                 return Err(ProtocolError::InternalError(
-                    "send plan without messages".to_string(),
+                    "send plan without messages".into(),
                 ));
             }
             let prepared = plan
                 .messages
                 .iter()
-                .map(|m| DieselMessageRepository::prepare(m.clone()))
+                .map(|message| DieselMessageRepository::prepare(message.clone()))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(map_repository_error)?;
-            for attempt in 0..2 {
-                let mut conn = self.pool.get().map_err(|e| {
-                    ProtocolError::InternalError(format!("send store connection: {e}"))
+            let result = accept_with_concurrent_retry(plan.app_id, plan.sender_id, || {
+                let mut conn = self.pool.get().map_err(|error| {
+                    TransactionSendError::Storage(ProtocolError::InternalError(format!(
+                        "send store connection: {error}"
+                    )))
                 })?;
-                let result = TenantTx::run_for_app(&mut conn, plan.app_id, |c, tenant_id| {
-                    accept_in_tx(c, plan, prepared.clone(), tenant_id)
-                });
-                match result {
-                    Err(RepositoryError::AlreadyExists(marker)) if marker == RACE => {
-                        debug!(
-                            app_id = plan.app_id,
-                            sender_id = plan.sender_id,
-                            attempt,
-                            "send dedup race: retrying"
-                        );
-                    }
-                    other => {
-                        if let Err(error) = &other {
-                            error!(app_id = plan.app_id, sender_id = plan.sender_id, error = %error, "send transaction rolled back");
-                        }
-                        return other.map_err(map_repository_error);
-                    }
-                }
-            }
-            Err(ProtocolError::InternalError(
-                "send dedup race did not settle".to_string(),
-            ))
-        }
-    }
-
-    fn conflict(detail: &str) -> RepositoryError {
-        RepositoryError::AlreadyExists(format!("REQUEST_CONFLICT: {detail}"))
-    }
-
-    /// Returns `Some(outcome)` when every message of the plan is an earlier send with the same content.
-    fn find_retry(
-        c: &mut diesel::PgConnection,
-        app_id: i64,
-        prepared: &[PreparedMessage],
-    ) -> Result<Option<SendOutcome>, RepositoryError> {
-        let mut priors = Vec::with_capacity(prepared.len());
-        for p in prepared {
-            priors.push(DieselMessageRepository::find_send_dedup(
-                c,
-                app_id,
-                p.sender(),
-                p.client_message_id(),
-            )?);
-        }
-        if priors.iter().all(Option::is_none) {
-            return Ok(None);
-        }
-        let mut ids = Vec::with_capacity(prepared.len());
-        let mut date = 0;
-        for (p, prior) in prepared.iter().zip(&priors) {
-            let Some(prior) = prior else {
-                info!(app_id, "send dedup: REQUEST_CONFLICT (partial retry)");
-                return Err(conflict("part of the client message ids were already used"));
-            };
-            if prior.content_hash.as_slice() != p.content_hash() {
-                info!(app_id, "send dedup: REQUEST_CONFLICT");
-                return Err(conflict(
-                    "client_message_id already used with different content",
-                ));
-            }
-            if ids.is_empty() {
-                date = prior.accepted_at.timestamp();
-            }
-            ids.push(i64::from(prior.protocol_message_id));
-        }
-        debug!(app_id, messages = ids.len(), "send dedup: idempotent retry");
-        Ok(Some(SendOutcome::Duplicate {
-            message_ids: ids,
-            date,
-        }))
-    }
-
-    /// Allocates `count` values of the pts counter of `key`.
-    fn next_pts_values(
-        c: &mut diesel::PgConnection,
-        key: UpdatePartitionKey,
-        count: usize,
-    ) -> Result<Vec<i64>, RepositoryError> {
-        (0..count)
-            .map(|_| next_counter_on(c, PTS_COUNTERS_TABLE, key).map_err(RepositoryError::from))
-            .collect()
-    }
-
-    /// Stores the messages with their ids; a concurrent retry that committed first rolls the transaction back.
-    fn store_messages(
-        c: &mut diesel::PgConnection,
-        prepared: Vec<PreparedMessage>,
-        ids: &[i64],
-        tenant_id: uuid::Uuid,
-    ) -> Result<(), RepositoryError> {
-        for (mut p, id) in prepared.into_iter().zip(ids) {
-            let protocol_message_id = i32::try_from(*id).map_err(|_| {
-                RepositoryError::Validation(format!("message id {id} exceeds int32"))
-            })?;
-            p.set_protocol_message_id(protocol_message_id);
-            let new_id = p.id();
-            let stored = DieselMessageRepository::accept_in_tx(c, p, tenant_id)?;
-            if stored.id != new_id {
-                return Err(RepositoryError::AlreadyExists(RACE.to_string()));
-            }
-        }
-        Ok(())
-    }
-
-    /// Users target: ids and pts in ascending user order (concurrent sends never lock counters in opposite
-    /// orders), messages + dedup + outbox, then one update per user; the sender's comes first.
-    fn accept_users_in_tx(
-        c: &mut diesel::PgConnection,
-        plan: &SendPlan<'_>,
-        recipients: &[i64],
-        prepared: Vec<PreparedMessage>,
-        tenant_id: uuid::Uuid,
-    ) -> Result<SendOutcome, RepositoryError> {
-        let app_id = normalize_app_id(plan.app_id);
-        let date = chrono::Utc::now().timestamp();
-        let count = prepared.len();
-        let user_key = |user_id: i64| UpdatePartitionKey::User { app_id, user_id };
-        let mut users = sorted_recipients(plan.sender_id, recipients);
-        users.push(plan.sender_id);
-        users.sort_unstable();
-        let mut allocated = Vec::with_capacity(users.len());
-        let mut ids = Vec::new();
-        for user_id in &users {
-            let is_sender = *user_id == plan.sender_id;
-            let values = next_pts_values(c, user_key(*user_id), if is_sender { count } else { 1 })?;
-            let seq = next_counter_on(c, ACCOUNT_SEQ_COUNTERS_TABLE, user_key(*user_id))?;
-            let pts = *values
-                .last()
-                .ok_or_else(|| RepositoryError::Internal("no pts allocated".to_string()))?;
-            if is_sender {
-                ids = values;
-            }
-            allocated.push((*user_id, pts, seq));
-        }
-        store_messages(c, prepared, &ids, tenant_id)?;
-
-        let mut updates = Vec::with_capacity(allocated.len());
-        for (user_id, pts, seq) in allocated {
-            let device_id = if user_id == plan.sender_id {
-                plan.sender_device_id.max(0)
-            } else {
-                0
-            };
-            let update = (plan.build_update)(&UpdateTarget {
-                user_id,
-                message_id: ids[0],
-                pts,
-                date,
+                mp_im::tenancy::run_for_app(
+                    &mut conn,
+                    plan.app_id,
+                    |app_id| {
+                        PgSendFailure(TransactionSendError::Storage(map_repository_error(
+                            RepositoryError::Validation(format!(
+                                "app_id {app_id} is not bound to a tenant"
+                            )),
+                        )))
+                    },
+                    |conn, tenant_id| {
+                        accept_in_transaction(
+                            &mut PgSendTransaction { conn, tenant_id },
+                            plan,
+                            normalize_app_id(plan.app_id),
+                            prepared.clone(),
+                        )
+                        .map_err(PgSendFailure)
+                    },
+                )
+                .map_err(|error| error.0)
             });
-            let written = account_written_update(
-                WritePtsResult {
-                    app_id,
-                    user_id,
-                    device_id,
-                    pts,
-                    seq,
+            result.map_err(|error| {
+                let error = map_send_failure(error);
+                error!(app_id = plan.app_id, sender_id = plan.sender_id, error = %error, "send transaction rolled back");
+                error
+            })
+        }
+    }
+
+    /// Maps the shared outcome to the platform's legacy RPC errors.
+    fn map_send_failure(error: TransactionSendError<ProtocolError>) -> ProtocolError {
+        match error {
+            TransactionSendError::Storage(error) => error,
+            TransactionSendError::Conflict(detail) => map_repository_error(
+                RepositoryError::AlreadyExists(format!("REQUEST_CONFLICT: {detail}")),
+            ),
+            TransactionSendError::ConcurrentRetry => {
+                ProtocolError::InternalError("send dedup race did not settle".into())
+            }
+            TransactionSendError::MessageIdOverflow(id) => map_repository_error(
+                RepositoryError::Validation(format!("message id {id} exceeds int32")),
+            ),
+            TransactionSendError::InvalidPlan(message) => {
+                map_repository_error(RepositoryError::Internal(message.into()))
+            }
+        }
+    }
+
+    /// Binds each shared storage operation to the same transaction and tenant.
+    struct PgSendTransaction<'a> {
+        conn: &'a mut diesel::PgConnection,
+        tenant_id: uuid::Uuid,
+    }
+
+    impl SendTransaction<PreparedMessage> for PgSendTransaction<'_> {
+        type Error = ProtocolError;
+
+        /// Checks for a previously committed message under the original client key.
+        fn find_prior(
+            &mut self,
+            app_id: i64,
+            message: &PreparedMessage,
+        ) -> ProtocolResult<Option<PriorTransactionSend>> {
+            let prior = DieselMessageRepository::find_send_dedup(
+                self.conn,
+                app_id,
+                message.sender(),
+                message.client_message_id(),
+            )
+            .map_err(map_repository_error)?;
+            Ok(prior.map(|prior| PriorTransactionSend {
+                message: ExistingSendMessage {
+                    id: i64::from(prior.protocol_message_id),
+                    date: prior.accepted_at.timestamp(),
                 },
-                update,
-            );
-            // Pts-less notifications (`UpdatePtsChanged`) were never part of the update log.
-            if written.message.pts_count > 0 {
-                append_pts_message_on(c, user_key(user_id), &written.message)?;
-            }
-            updates.push(written);
+                same_content: prior.content_hash.as_slice() == message.content_hash(),
+            }))
         }
-        let sender_position = updates
-            .iter()
-            .position(|w| w.user_id == plan.sender_id)
-            .ok_or_else(|| RepositoryError::Internal("sender update missing".to_string()))?;
-        let sender = updates.remove(sender_position);
-        updates.insert(0, sender);
-        info!(
-            app_id,
-            messages = count,
-            recipients = updates.len() - 1,
-            "send accepted in one transaction"
-        );
-        Ok(SendOutcome::Accepted {
-            message_ids: ids,
-            updates,
-            publish_pending: true,
-        })
-    }
 
-    /// Channel target: channel pts per message, messages + dedup + outbox, then one channel update row.
-    fn accept_channel_in_tx(
-        c: &mut diesel::PgConnection,
-        plan: &SendPlan<'_>,
-        channel_id: i64,
-        prepared: Vec<PreparedMessage>,
-        tenant_id: uuid::Uuid,
-    ) -> Result<SendOutcome, RepositoryError> {
-        let app_id = normalize_app_id(plan.app_id);
-        let date = chrono::Utc::now().timestamp();
-        let count = prepared.len();
-        let key = UpdatePartitionKey::Channel { app_id, channel_id };
-        let ids = next_pts_values(c, key, count)?;
-        store_messages(c, prepared, &ids, tenant_id)?;
-        let pts = *ids
-            .last()
-            .ok_or_else(|| RepositoryError::Internal("no channel pts allocated".to_string()))?;
-        let update = (plan.build_update)(&UpdateTarget {
-            user_id: 0,
-            message_id: ids[0],
-            pts,
-            date,
-        });
-        let written = channel_written_update(
-            app_id,
-            channel_id,
-            plan.sender_device_id.max(0),
-            pts,
-            update,
-        );
-        // The channel log only takes channel-class updates (same rule as `record_channel_update_for_app_device`);
-        // `UpdateChannelTooLong` is unclassified, so a plain channel send stores the message and its pts only.
-        if delivery_class_for_update(&written.message.update) == UpdateDeliveryClass::ChannelPts {
-            append_channel_message_on(c, key, &written.message)?;
+        /// Advances the PTS counter inside the current transaction.
+        fn next_pts(&mut self, key: UpdatePartitionKey) -> ProtocolResult<i64> {
+            next_counter_on(self.conn, PTS_COUNTERS_TABLE, key)
+                .map_err(|error| map_repository_error(error.into()))
         }
-        info!(
-            app_id,
-            channel_id,
-            messages = count,
-            "channel send accepted in one transaction"
-        );
-        Ok(SendOutcome::Accepted {
-            message_ids: ids,
-            updates: vec![written],
-            publish_pending: true,
-        })
-    }
 
-    /// The transaction body: dedup check, then the target-specific writes.
-    fn accept_in_tx(
-        c: &mut diesel::PgConnection,
-        plan: &SendPlan<'_>,
-        prepared: Vec<PreparedMessage>,
-        tenant_id: uuid::Uuid,
-    ) -> Result<SendOutcome, RepositoryError> {
-        if let Some(retry) = find_retry(c, plan.app_id, &prepared)? {
-            return Ok(retry);
+        /// Advances the account SEQ counter inside the current transaction.
+        fn next_account_seq(&mut self, key: UpdatePartitionKey) -> ProtocolResult<i64> {
+            next_counter_on(self.conn, ACCOUNT_SEQ_COUNTERS_TABLE, key)
+                .map_err(|error| map_repository_error(error.into()))
         }
-        match &plan.target {
-            SendTarget::Users { recipients } => {
-                accept_users_in_tx(c, plan, recipients, prepared, tenant_id)
-            }
-            SendTarget::Channel { channel_id } => {
-                accept_channel_in_tx(c, plan, *channel_id, prepared, tenant_id)
-            }
+
+        /// Delegates message, dedup and outbox writes to the native repository.
+        fn insert_message(
+            &mut self,
+            mut message: PreparedMessage,
+            id: i32,
+        ) -> ProtocolResult<bool> {
+            message.set_protocol_message_id(id);
+            let proposed_id = message.id();
+            let stored = DieselMessageRepository::accept_in_tx(self.conn, message, self.tenant_id)
+                .map_err(map_repository_error)?;
+            Ok(stored.id == proposed_id)
+        }
+
+        /// Appends to the appropriate PTS log in the same transaction.
+        fn append_update(
+            &mut self,
+            key: UpdatePartitionKey,
+            update: &UpdateMessage,
+        ) -> ProtocolResult<()> {
+            let stored = match key {
+                UpdatePartitionKey::User { .. } => append_pts_message_on(self.conn, key, update),
+                UpdatePartitionKey::Channel { .. } => {
+                    append_channel_message_on(self.conn, key, update)
+                }
+                _ => {
+                    return Err(ProtocolError::InternalError(
+                        "invalid send update partition".into(),
+                    ))
+                }
+            };
+            stored.map_err(|error| map_repository_error(error.into()))
         }
     }
 }

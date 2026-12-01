@@ -2782,3 +2782,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立合同先触发 `not yet implemented: accept shared non-transactional send`。实现后核对两条消息及三个账号更新的执行顺序、设备范围和回执。`mp-im/server` 通过 812 项，原有 1 个文档示例标为忽略。 [顺序合同](../../crates/mp-im/tests/legacy_send_store_contract.rs)
 - 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 的媒体及频道合同通过 15 项，发送事务和 Wire2 合同通过 20 项。新增相册部分重试用例确认返回 409，且消息、计数、outbox 和发布次数均维持前次提交的值。实库还覆盖并发重复请求和事务故障回滚。Docker Desktop 探测超时，本轮实库使用本机独立 PostgreSQL 进程。依赖隔离与 13 项 OpenSpec 严格校验通过。 [媒体与频道](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [发送事务](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
 - F5 为 54/59。1.1 下一步继续核对 PostgreSQL 事务内批次查重、按序分配和并发重试的可复用边界。 [事务适配](../../crates/mp-server/src/messaging/message_ops_handlers/send_store.rs)
+
+### 2026-12-02 · 兼容发送事务编排
+
+- `mp-im` 编排 PostgreSQL 兼容发送的批次查重、账号升序分配 PTS 与 SEQ、消息和 Updates 写入。宿主通过 `SendTransaction` 接入原生 SQL。并发重复写入用类型化结果标识，回滚后可重开一次事务。 [接口与示例](../detailed-design/services/mp-im.md)
+- 独立事务合同先触发 `not yet implemented: accept shared transactional send`。实现后核对整批查重、账号升序分配、消息与更新的写入顺序，以及发送方更新在回包首位。`mp-im/server` 通过 813 项，原有 1 个文档示例标为忽略。 [顺序合同](../../crates/mp-im/tests/legacy_send_transaction_contract.rs)
+- 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 的媒体与频道合同通过 15 项，发送事务与 Wire2 合同通过 20 项。实库覆盖部分重叠相册返回 409、八路并发重试只提交一条消息，以及消息、Updates 和 outbox 三处故障的回滚。Docker Desktop 探测超时，实库运行在本机独立 PostgreSQL 进程。依赖隔离与 13 项 OpenSpec 严格校验通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+- 构建前核对进程和 Git 忽略规则，再清理本仓库 `mp-server` 及 `mp-sdk-ffi` 的旧 dev 产物。可用空间从约 1.7 GiB 升到 5.1 GiB，完成重建和实库测试后约 2.1 GiB。
+- F5 仍为 54/59。1.1 继续以独立和兼容入口的现行装配核对可迁移边界，并复验源码包。 [源码包合同](../../scripts/test/im-host-source-bundle-test.sh)

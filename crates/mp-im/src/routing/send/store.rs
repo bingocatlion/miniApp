@@ -1,5 +1,7 @@
 //! Storage contracts and compatibility send sequencing.
 
+pub mod transaction;
+
 use im_protocol::protocol::UkUpdate;
 use im_protocol::{ProtocolError, ProtocolResult};
 
