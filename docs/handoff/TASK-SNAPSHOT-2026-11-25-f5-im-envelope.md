@@ -2614,3 +2614,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `messages.forwardMessages` 使用共享路由按应用核对来源群和目标群。拒绝发生在消息、PTS 和 outbox 写入前，合法重试保持原有引用载荷和幂等。 [群转发实现](../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
 - 本机兼容消息 RPC 312 项、PostgreSQL 17.12 租户合同 11 项及媒体、频道、转发合同 13 项通过。独立 `mp-im/server`、ScyllaDB 兼容组合编译、迁移依赖检查和 OpenSpec 严格校验 13 项通过。
 - F5 为 54/59。1.1 下一步核对 `messages.markDialogUnread` 与 `messages.getDialogUnreadMarks` 的应用隔离。当前两个处理器仍调用无应用参数的对端授权，并按账号读写未读标记。 [兼容会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 兼容会话手动未读标记按应用存储
+
+- `messages.markDialogUnread` 与 `messages.getDialogUnreadMarks` 按连接应用校验群、频道和父对端。标记编码和回执迁入 `mp-im`。新的逐条存储保留不同会话的并发修改，默认应用继续读取原隐私规则，已清除的同键历史值不会重新出现。 [未读标记回归](../bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)
+- 本机通过 314 项兼容消息 RPC、12 项 PostgreSQL 17.12 租户合同、13 项发送合同、迁移 0137 的应用及回滚复跑。迁移清单锁定校验、共享依赖检查与 OpenSpec 严格校验通过。
+- 独立 `mp-im/server` 与 ScyllaDB 兼容组合编译通过。Docker 本机引擎未响应，ScyllaDB 的新标记仓储实库验证待补。
+- F5 为 54/59。1.1 下一步核对 `messages.getPinnedDialogs` 的置顶会话和顶部消息。当前群、频道资料使用无应用参数的查询，私聊顶部候选按一个收件人加载。 [置顶会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)

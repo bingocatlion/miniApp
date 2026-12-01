@@ -3423,7 +3423,11 @@ fn messages_mark_dialog_unread_writes_difference_update() {
         updated_at: now,
         deleted_at: None,
     };
-    let chat_repo: Arc<dyn ChatRepository> = Arc::new(StubChatRepo::with_user_chats(1, vec![chat]));
+    let chat_repo: Arc<dyn ChatRepository> = Arc::new(StubChatRepo::with_app_user_chats(vec![(
+        1001,
+        1,
+        vec![chat],
+    )]));
     let mut by_chat = HashMap::new();
     by_chat.insert(
         702,
@@ -3439,7 +3443,7 @@ fn messages_mark_dialog_unread_writes_difference_update() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
-            app_id: None,
+            app_id: Some(1001),
             by_chat: RwLock::new(by_chat),
         });
     let updates_state = make_updates_state();
@@ -3669,6 +3673,102 @@ fn messages_get_dialog_unread_marks_returns_payload() {
     assert!(decoded.result.is_empty());
 }
 
+/// A device in another app cannot read or clear this app's manual unread mark.
+#[test]
+fn should_keep_manual_unread_marks_isolated_between_apps_for_the_same_account() {
+    let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
+    let chat_repo: Arc<dyn ChatRepository> = Arc::new(StubChatRepo::default());
+    let chat_members: Arc<dyn ChatParticipantRepository> =
+        Arc::new(StubChatParticipantRepo::default());
+    let channels: Arc<dyn ChannelRepository> = Arc::new(StubChannelRepo::default());
+    let channel_members: Arc<dyn ChannelParticipantRepository> =
+        Arc::new(StubChannelParticipantRepo::default());
+    let write = MessagesMarkDialogUnreadHandler::new(
+        Arc::clone(&contact_repo),
+        Arc::clone(&chat_repo),
+        Arc::clone(&chat_members),
+        Arc::clone(&channels),
+        Arc::clone(&channel_members),
+    );
+    let read = MessagesGetDialogUnreadMarksHandler::new(
+        contact_repo,
+        chat_repo,
+        chat_members,
+        channels,
+        channel_members,
+    );
+    let set_mark = |app, unread| {
+        let context = context_for_user_with_app(1, app, write.method_id());
+        write
+            .handle(
+                &context,
+                &protocol::MessagesMarkDialogUnreadRequest {
+                    peer: Some(make_input_dialog_peer(make_input_peer_user(2))),
+                    unread: Some(unread),
+                    parent_peer: None,
+                }
+                .encode_to_vec(),
+            )
+            .expect("write mark");
+    };
+    let read_marks = |app| {
+        let context = context_for_user_with_app(1, app, read.method_id());
+        let bytes = read
+            .handle(
+                &context,
+                &protocol::MessagesGetDialogUnreadMarksRequest::default().encode_to_vec(),
+            )
+            .expect("read marks");
+        protocol::MessagesGetDialogUnreadMarksResponse::decode(bytes.as_slice())
+            .expect("decode marks")
+            .result
+    };
+
+    set_mark(710, true);
+    assert_eq!(read_marks(710).len(), 1);
+    assert!(read_marks(711).is_empty());
+    set_mark(711, false);
+    assert_eq!(read_marks(710).len(), 1);
+    set_mark(710, false);
+    assert!(read_marks(710).is_empty());
+}
+
+/// The target and parent of a mark require membership in the writing app.
+#[test]
+fn should_reject_manual_unread_marks_for_a_group_in_another_app() {
+    let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
+    let updates = Arc::new(UpdatesManager::in_memory_legacy(make_updates_state()));
+    let handler = MessagesMarkDialogUnreadHandler::new_with_manager(
+        Arc::clone(&contact_repo),
+        Arc::new(StubChatRepo::default()),
+        chat_participant_repo_with_member_for_app(710, 701, 1),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        Arc::clone(&updates),
+    );
+    let context = context_for_user_with_app(1, 711, handler.method_id());
+    let group = make_input_peer_chat(701);
+    for (parent_peer, target) in [
+        (None, group.clone()),
+        (Some(group), make_input_peer_user(2)),
+    ] {
+        let bytes = protocol::MessagesMarkDialogUnreadRequest {
+            unread: Some(true),
+            parent_peer,
+            peer: Some(make_input_dialog_peer(target)),
+        }
+        .encode_to_vec();
+        assert!(matches!(
+            handler.handle(&context, &bytes),
+            Err(ProtocolError::RpcError { code: 403, .. })
+        ));
+    }
+    assert!(block_on_repo(contact_repo.get_dialog_unread_marks(711, 1))
+        .unwrap()
+        .is_empty());
+    assert_eq!(updates.compute_get_state(711, 1, 1).pts, 0);
+}
+
 #[test]
 fn messages_get_dialog_unread_marks_returns_persisted_marks() {
     let now = Utc::now();
@@ -3710,7 +3810,7 @@ fn messages_get_dialog_unread_marks_returns_persisted_marks() {
     let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
     block_on_repo(contact_repo.set_privacy_rules(
         1,
-        DIALOG_UNREAD_MARKS_KEY.to_string(),
+        mp_im::routing::dialog_unread::DIALOG_UNREAD_MARKS_KEY.to_string(),
         vec![
             PrivacyRuleEntity {
                 variant: "peer:user:2".to_string(),

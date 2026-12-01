@@ -457,6 +457,104 @@ fn should_scope_legacy_dialog_operations_to_the_apps_tenant() {
     });
 }
 
+/// Manual unread marks are isolated per app and keep concurrent per-peer changes.
+#[tokio::test]
+async fn should_keep_dialog_unread_marks_scoped_and_preserve_concurrent_peer_changes() {
+    use diesel::r2d2::{CustomizeConnection, Error};
+    use mp_im::routing::dialog_unread::DIALOG_UNREAD_MARKS_KEY;
+    use mp_server::repository::diesel_impl::DieselContactRepository;
+    use mp_server::repository::ContactRepository;
+
+    #[derive(Debug)]
+    struct ImAppRole;
+    impl CustomizeConnection<PgConnection, Error> for ImAppRole {
+        fn on_acquire(&self, conn: &mut PgConnection) -> Result<(), Error> {
+            conn.batch_execute("SET ROLE ab_im_app")
+                .map_err(Error::QueryError)
+        }
+    }
+
+    let url = pg_test_db::fresh_database_url("legacy_unread_mark_scope");
+    let default_app = mp_server::config::get_default_app_id();
+    let another_app = default_app + 731;
+    let foreign_app = default_app + 732;
+    let user = 11;
+    {
+        let mut conn = PgConnection::establish(&url).unwrap();
+        let tenant = resolve_app_tenant(&mut conn, default_app).unwrap().unwrap();
+        bind_app(&mut conn, tenant, another_app);
+        bind_app(&mut conn, Uuid::now_v7(), foreign_app);
+        conn.batch_execute(&format!(
+            "INSERT INTO ab_im.user_privacy_rules (app_id, owner_user_id, privacy_key, rule_order, rule_variant) \
+             VALUES ({default_app}, {user}, '{DIALOG_UNREAD_MARKS_KEY}', 0, 'peer:user:12'), \
+                    ({default_app}, {user}, '{DIALOG_UNREAD_MARKS_KEY}', 1, 'folder:3')"
+        ))
+        .unwrap();
+    }
+    let pool = Pool::builder()
+        .max_size(3)
+        .connection_customizer(Box::new(ImAppRole))
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let repository = DieselContactRepository::new(pool.clone());
+
+    assert_eq!(
+        repository
+            .get_dialog_unread_marks(default_app, user)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from(["folder:3".to_string(), "peer:user:12".to_string()])
+    );
+    assert!(repository
+        .get_dialog_unread_marks(another_app, user)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(repository
+        .get_dialog_unread_marks(foreign_app, user)
+        .await
+        .unwrap()
+        .is_empty());
+    let (first, second, third) = tokio::join!(
+        repository.set_dialog_unread_mark(another_app, user, "peer:user:12", true),
+        repository.set_dialog_unread_mark(another_app, user, "folder:3", true),
+        repository.set_dialog_unread_mark(default_app, user, "peer:user:12", false),
+    );
+    first.unwrap();
+    second.unwrap();
+    third.unwrap();
+    assert_eq!(
+        repository
+            .get_dialog_unread_marks(default_app, user)
+            .await
+            .unwrap(),
+        ["folder:3"]
+    );
+    assert_eq!(
+        repository
+            .get_dialog_unread_marks(another_app, user)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from(["folder:3".to_string(), "peer:user:12".to_string()])
+    );
+    assert!(repository
+        .get_dialog_unread_marks(foreign_app, user)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        count(
+            &mut pool.get().unwrap(),
+            "SELECT count(*)::bigint AS n FROM ab_im.dialog_unread_marks"
+        ),
+        0
+    );
+}
+
 /// Captures app-scoped legacy message reads and mutations under the real IM service role.
 #[tokio::test]
 async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {

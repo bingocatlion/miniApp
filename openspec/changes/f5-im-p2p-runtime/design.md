@@ -83,6 +83,8 @@ Updates 的实时保留调度由 `mp-im::updates::cleanup::scheduler` 提供。�
 
 兼容会话快照及其消息更新、已读水位、置顶排序和分页由 `mp-im::routing::dialog_state` 提供。原宿主路径重新导出同一数据类型和规则。宿主负责选取已授权的会话、仓储读写与 Updates 扇出。
 
+兼容 `messages.markDialogUnread` 与 `messages.getDialogUnreadMarks` 在相同生效应用下授权对端和父对端、读取及修改标记，并向该应用推进账号 Updates。共享层保留原有标记及对端格式。仓储对每个标记独立写入，避免两个设备同时修改不同会话时相互覆盖。默认应用可继续读取原隐私规则中的历史标记，单项清除优先于原规则；其他应用使用各自的标记分区。
+
 兼容 `messages.readHistory` 的旧版私聊和群聊由 `mp-im::routing::read_history` 编排。宿主提供群成员权限、会话仓储和 Updates 写入。共享路径按连接应用和账号读写，并在重复确认时沿用已有位置。旧版回执保留原位置范围，规范信封回执继续使用 64 位 PTS。
 
 兼容 `messages.readMessageContents` 也由 `mp-im` 编排。连接所属应用同时确定 PTS 分配、内容元数据更新和账号补差分区。宿主提供存储及发布接口，回执沿用原来的字段宽度及计数。

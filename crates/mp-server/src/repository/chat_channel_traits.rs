@@ -505,6 +505,32 @@ pub trait ContactRepository: Send + Sync {
         user_id: i64,
         privacy_key: &str,
     ) -> Result<Vec<PrivacyRuleEntity>, RepositoryError>;
+
+    /// Sets a single manual unread mark in the application's account partition.
+    #[cfg(feature = "im")]
+    async fn set_dialog_unread_mark(
+        &self,
+        _app_id: i64,
+        _user_id: i64,
+        _key: &str,
+        _unread: bool,
+    ) -> Result<(), RepositoryError> {
+        Err(RepositoryError::Configuration(
+            "dialog unread marks are unavailable".into(),
+        ))
+    }
+
+    /// Lists manual unread marks for the application's account.
+    #[cfg(feature = "im")]
+    async fn get_dialog_unread_marks(
+        &self,
+        _app_id: i64,
+        _user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        Err(RepositoryError::Configuration(
+            "dialog unread marks are unavailable".into(),
+        ))
+    }
 }
 
 // ============================================================================

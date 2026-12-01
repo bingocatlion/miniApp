@@ -420,6 +420,17 @@ diesel::table! {
 }
 
 diesel::table! {
+    ab_im.dialog_unread_marks (tenant_id, app_id, owner_user_id, mark_key) {
+        tenant_id -> Uuid,
+        app_id -> Int8,
+        owner_user_id -> Int8,
+        #[max_length = 64]
+        mark_key -> Varchar,
+        unread -> Bool,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::DocumentType;
 

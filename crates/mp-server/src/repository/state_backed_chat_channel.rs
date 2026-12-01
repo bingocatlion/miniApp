@@ -168,6 +168,8 @@ pub struct PersistedChatChannelState {
     #[serde(default)]
     pub privacy_rules: HashMap<String, Vec<PrivacyRuleEntity>>,
     #[serde(default)]
+    dialog_unread_marks: HashMap<String, HashMap<String, bool>>,
+    #[serde(default)]
     pub admin_logs: HashMap<i64, AdminLogEventEntity>,
     #[serde(default)]
     pub dialogs: HashMap<String, DialogData>,
@@ -197,6 +199,7 @@ impl Default for PersistedChatChannelState {
             contacts: HashMap::new(),
             blocked_users: HashMap::new(),
             privacy_rules: HashMap::new(),
+            dialog_unread_marks: HashMap::new(),
             admin_logs: HashMap::new(),
             dialogs: HashMap::new(),
             // Older nodes require these fields when they read a newly created snapshot.
@@ -1409,6 +1412,63 @@ impl<S: ChatChannelStateStorage + 'static> ContactRepository for StateBackedCont
                 .get(&user_scope_key(user_id, &normalized_key))
                 .cloned()
                 .unwrap_or_default())
+        })
+        .await
+    }
+    /// Updates a single mark in one state-storage mutation.
+    #[cfg(feature = "im")]
+    async fn set_dialog_unread_mark(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        key: &str,
+        unread: bool,
+    ) -> Result<(), RepositoryError> {
+        write_state(&self.storage, |state| {
+            let marks = state
+                .dialog_unread_marks
+                .entry(pair_key(app_id, user_id))
+                .or_default();
+            if unread || app_id == crate::config::get_default_app_id() {
+                marks.insert(key.to_string(), unread);
+            } else {
+                marks.remove(key);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Lists one account's marks, respecting clears of the inherited default-app values.
+    #[cfg(feature = "im")]
+    async fn get_dialog_unread_marks(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        use mp_im::routing::dialog_unread::{merge_legacy_marks, DIALOG_UNREAD_MARKS_KEY};
+
+        read_state(&self.storage, |state| {
+            let legacy = if app_id == crate::config::get_default_app_id() {
+                state
+                    .privacy_rules
+                    .get(&user_scope_key(user_id, DIALOG_UNREAD_MARKS_KEY))
+            } else {
+                None
+            };
+            let current = state.dialog_unread_marks.get(&pair_key(app_id, user_id));
+            Ok(merge_legacy_marks(
+                legacy
+                    .into_iter()
+                    .flatten()
+                    .map(|rule| rule.variant.clone()),
+                current
+                    .into_iter()
+                    .flatten()
+                    .map(|(key, value)| (key.clone(), *value)),
+            )
+            .into_iter()
+            .collect())
         })
         .await
     }

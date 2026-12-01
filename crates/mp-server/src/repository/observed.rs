@@ -1250,6 +1250,32 @@ impl ContactRepository for ObservedContactRepository {
         self.observe("read", self.inner.get_privacy_rules(user_id, privacy_key))
             .await
     }
+
+    /// Observes a single mark write without losing the application scope.
+    async fn set_dialog_unread_mark(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        key: &str,
+        unread: bool,
+    ) -> Result<(), RepositoryError> {
+        self.observe(
+            "update",
+            self.inner
+                .set_dialog_unread_mark(app_id, user_id, key, unread),
+        )
+        .await
+    }
+
+    /// Observes a scoped mark read.
+    async fn get_dialog_unread_marks(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        self.observe("read", self.inner.get_dialog_unread_marks(app_id, user_id))
+            .await
+    }
 }
 
 #[cfg(feature = "im")]

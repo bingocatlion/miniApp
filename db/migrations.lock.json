@@ -189,6 +189,8 @@
     "im/2026-12-01-000135_0135_im_delivery_receipt_ranges/down.sql": "22e7ef799e559e47a5aa01ba955787bb8f749613610344e7ebd5b8e273b92496",
     "im/2026-12-01-000135_0135_im_delivery_receipt_ranges/up.sql": "49b5417967b4b29945bc49929a39a0d5644077787819c618c0a18aeba1bcb3cc",
     "im/2026-12-01-000136_0136_im_device_seq_notifications/down.sql": "ff252d6f9735cc903e4cf5e213dc6165d945a2deeb5ef28af5717956aac640cc",
-    "im/2026-12-01-000136_0136_im_device_seq_notifications/up.sql": "33c02e88cc4ded4e4f42791ad95ac183c03c042ee610dbd8ff696ccf8c98ded9"
+    "im/2026-12-01-000136_0136_im_device_seq_notifications/up.sql": "33c02e88cc4ded4e4f42791ad95ac183c03c042ee610dbd8ff696ccf8c98ded9",
+    "im/2026-12-02-000137_0137_im_dialog_unread_marks/down.sql": "ccf9ec6c4ebdfb88d17ec62ec8e00d30f7adaa3e235507543caf75ade1d2f58e",
+    "im/2026-12-02-000137_0137_im_dialog_unread_marks/up.sql": "9c4507581d8a003ae4e1b98f254df50ebdd2b83a79e10becc8556cc01a2d900a"
   }
 }

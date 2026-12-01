@@ -3,6 +3,13 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::dialog_unread::{
+    dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
+    dialog_unread_mark_rule_variant, get_dialog_unread_marks_response, mark_dialog_unread_response,
+    parse_dialog_unread_mark_rule_variant, resolve_dialog_unread_mark_key, resolve_mark_peer,
+    unread_mark_update,
+};
+
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::{dialog_snapshot_scope, peer_dialog_push_ref};
@@ -1336,50 +1343,47 @@ impl RpcHandler for MessagesMarkDialogUnreadHandler {
             code: 400,
             message: "peer is required".to_string(),
         })?;
-        if let Some(parent_peer) = req.parent_peer.as_ref() {
-            let (resolved_parent_peer, _) = resolve_input_peer_with_default(
-                parent_peer,
+        let app_id = required_context_app_id(context);
+        let authorize = |peer: &Peer| {
+            resolve_messages_peer_scope_for_app(
+                app_id,
                 caller_id,
-                normalized_context_app_id(context),
-            )?;
-            resolve_messages_peer_scope(
-                caller_id,
-                &resolved_parent_peer,
+                peer,
                 &self.chat_repo,
                 &self.chat_participant_repo,
                 &self.channel_repo,
                 &self.channel_participant_repo,
-            )?;
+            )
+            .map(|_| ())
+        };
+        if let Some(parent) = req.parent_peer.as_ref() {
+            authorize(&resolve_mark_peer(parent, caller_id, app_id)?)?;
         }
-
-        let app_id =
-            normalized_context_app_id(context).unwrap_or_else(crate::config::get_default_app_id);
-        let default_app_id = normalized_context_app_id(context);
-        let mark_key = resolve_dialog_unread_mark_key(
-            input_dialog_peer,
-            caller_id,
-            default_app_id,
-            &self.chat_repo,
-            &self.chat_participant_repo,
-            &self.channel_repo,
-            &self.channel_participant_repo,
-        )?;
-        let mut keys = load_dialog_unread_mark_keys(&self.contact_repo, caller_id)?;
+        let key = resolve_dialog_unread_mark_key(input_dialog_peer, caller_id, app_id, authorize)?;
         let unread = req.unread.unwrap_or(true);
-        if unread {
-            keys.insert(mark_key);
-        } else {
-            keys.remove(&mark_key);
-        }
-        save_dialog_unread_mark_keys(&self.contact_repo, caller_id, &keys)?;
-        record_dialog_unread_mark_update_for_user(
-            &self.updates_manager,
+        debug!(
+            app_id,
+            caller_id,
+            ?key,
+            unread,
+            "setting dialog unread mark"
+        );
+        block_on_repo(self.contact_repo.set_dialog_unread_mark(
+            app_id,
+            caller_id,
+            &dialog_unread_mark_rule_variant(key),
+            unread,
+        ))?;
+        let state = self
+            .updates_manager
+            .next_user_state_for_app(app_id, caller_id);
+        self.updates_manager.record_user_update_for_app_device(
             app_id,
             caller_id,
             context.device_id(),
-            mark_key,
-            unread,
-            default_app_id,
+            state.pts,
+            state.seq,
+            unread_mark_update(key, unread, normalized_context_app_id(context)),
         );
         Ok(mark_dialog_unread_response(true))
     }
@@ -1428,52 +1432,46 @@ impl RpcHandler for MessagesGetDialogUnreadMarksHandler {
             .user_id()
             .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
 
-        let resolved_parent_peer = if let Some(parent_peer) = req.parent_peer.as_ref() {
-            let (resolved_parent_peer, _) = resolve_input_peer_with_default(
-                parent_peer,
+        let app_id = required_context_app_id(context);
+        let authorize = |peer: &Peer| {
+            resolve_messages_peer_scope_for_app(
+                app_id,
                 caller_id,
-                normalized_context_app_id(context),
-            )?;
-            resolve_messages_peer_scope(
-                caller_id,
-                &resolved_parent_peer,
+                peer,
                 &self.chat_repo,
                 &self.chat_participant_repo,
                 &self.channel_repo,
                 &self.channel_participant_repo,
-            )?;
-            Some(resolved_parent_peer)
-        } else {
-            None
+            )
+            .map(|_| ())
         };
-
-        let keys = load_dialog_unread_mark_keys(&self.contact_repo, caller_id)?;
+        let parent = req
+            .parent_peer
+            .as_ref()
+            .map(|input| {
+                let peer = resolve_mark_peer(input, caller_id, app_id)?;
+                authorize(&peer)?;
+                Ok::<_, ProtocolError>(peer)
+            })
+            .transpose()?;
+        let marks = block_on_repo(self.contact_repo.get_dialog_unread_marks(app_id, caller_id))?;
+        let keys: BTreeSet<_> = marks
+            .iter()
+            .filter_map(|value| parse_dialog_unread_mark_rule_variant(value))
+            .collect();
         let mut result = Vec::new();
         for key in keys {
-            if let Some(parent_peer) = resolved_parent_peer.as_ref() {
-                let Some(candidate_peer) =
-                    dialog_unread_mark_key_to_peer(key, normalized_context_app_id(context))
-                else {
-                    continue;
-                };
-                if candidate_peer.kind != parent_peer.kind {
-                    continue;
-                }
+            let candidate = dialog_unread_mark_key_to_peer(key, Some(app_id));
+            if parent.is_some() && candidate != parent {
+                continue;
             }
-            if let Some(candidate_peer) =
-                dialog_unread_mark_key_to_peer(key, normalized_context_app_id(context))
-            {
-                if resolve_messages_peer_scope(
-                    caller_id,
-                    &candidate_peer,
-                    &self.chat_repo,
-                    &self.chat_participant_repo,
-                    &self.channel_repo,
-                    &self.channel_participant_repo,
-                )
-                .is_err()
-                {
-                    continue;
+            if let Some(peer) = candidate {
+                match authorize(&peer) {
+                    Ok(()) => {}
+                    Err(ProtocolError::RpcError {
+                        code: 403 | 404, ..
+                    }) => continue,
+                    Err(error) => return Err(error),
                 }
             }
             result.push(dialog_unread_mark_key_to_dialog_peer(
@@ -1481,6 +1479,12 @@ impl RpcHandler for MessagesGetDialogUnreadMarksHandler {
                 normalized_context_app_id(context),
             ));
         }
+        debug!(
+            app_id,
+            caller_id,
+            marks = result.len(),
+            "loaded dialog unread marks"
+        );
         Ok(get_dialog_unread_marks_response(result))
     }
 

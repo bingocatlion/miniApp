@@ -10,6 +10,8 @@
 
 use async_trait::async_trait;
 use chrono::Utc;
+#[cfg(feature = "im")]
+use mp_im::routing::dialog_unread::{merge_legacy_marks, DIALOG_UNREAD_MARKS_KEY};
 use scylla::client::session::Session;
 use std::sync::Arc;
 
@@ -25,11 +27,17 @@ type PrivacyRuleRow = (i32, String, Option<String>, Option<String>);
 #[derive(Clone)]
 pub struct ScyllaContactRepository {
     session: Arc<Session>,
+    #[cfg(feature = "im")]
+    unread_marks_ready: Arc<tokio::sync::OnceCell<()>>,
 }
 
 impl ScyllaContactRepository {
     pub fn new(session: Arc<Session>) -> Self {
-        Self { session }
+        Self {
+            session,
+            #[cfg(feature = "im")]
+            unread_marks_ready: Arc::new(tokio::sync::OnceCell::new()),
+        }
     }
 
     async fn init_schema(&self) -> Result<(), RepositoryError> {
@@ -79,6 +87,28 @@ impl ScyllaContactRepository {
             .await
             .map_err(|e| RepositoryError::Query(e.to_string()))?;
 
+        Ok(())
+    }
+
+    /// Ensures the native mark table exists for both newly initialized and upgraded keyspaces.
+    #[cfg(feature = "im")]
+    async fn init_dialog_unread_marks(&self) -> Result<(), RepositoryError> {
+        self.unread_marks_ready
+            .get_or_try_init(|| async {
+                self.init_schema().await?;
+                self.session
+                    .query_unpaged(
+                        "CREATE TABLE IF NOT EXISTS dialog_unread_marks (
+                            app_id bigint, owner_user_id bigint, mark_key text, unread boolean,
+                            PRIMARY KEY ((app_id, owner_user_id), mark_key)
+                        )",
+                        &[],
+                    )
+                    .await
+                    .map_err(|error| RepositoryError::Query(error.to_string()))?;
+                Ok::<(), RepositoryError>(())
+            })
+            .await?;
         Ok(())
     }
 
@@ -522,5 +552,83 @@ impl ContactRepository for ScyllaContactRepository {
 
         })
         .await
+    }
+
+    /// Changes one native mark atomically, with a tombstone for legacy-app clears.
+    #[cfg(feature = "im")]
+    async fn set_dialog_unread_mark(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        key: &str,
+        unread: bool,
+    ) -> Result<(), RepositoryError> {
+        self.init_dialog_unread_marks().await?;
+        let result = if unread || app_id == crate::config::get_default_app_id() {
+            self.session
+                .query_unpaged(
+                    "INSERT INTO dialog_unread_marks (app_id, owner_user_id, mark_key, unread)
+                     VALUES (?, ?, ?, ?)",
+                    (app_id, user_id, key, unread),
+                )
+                .await
+        } else {
+            self.session
+                .query_unpaged(
+                    "DELETE FROM dialog_unread_marks WHERE app_id = ? AND owner_user_id = ? AND mark_key = ?",
+                    (app_id, user_id, key),
+                )
+                .await
+        };
+        result.map_err(|error| RepositoryError::Query(error.to_string()))?;
+        Ok(())
+    }
+
+    /// Loads exactly one application's native mark partition and optional default-app legacy rows.
+    #[cfg(feature = "im")]
+    async fn get_dialog_unread_marks(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        self.init_dialog_unread_marks().await?;
+        let mut legacy = Vec::new();
+        if app_id == crate::config::get_default_app_id() {
+            let rows = self
+                .session
+                .query_unpaged(
+                    "SELECT rule_variant FROM user_privacy_rules
+                     WHERE app_id = ? AND owner_user_id = ? AND privacy_key = ?",
+                    (app_id, user_id, DIALOG_UNREAD_MARKS_KEY),
+                )
+                .await
+                .map_err(|error| RepositoryError::Query(error.to_string()))?
+                .into_rows_result()
+                .map_err(|error| RepositoryError::Query(error.to_string()))?;
+            for row in rows
+                .rows::<(String,)>()
+                .map_err(|error| RepositoryError::Query(error.to_string()))?
+            {
+                legacy.push(
+                    row.map_err(|error| RepositoryError::Query(error.to_string()))?
+                        .0,
+                );
+            }
+        }
+        let rows = self.session
+            .query_unpaged(
+                "SELECT mark_key, unread FROM dialog_unread_marks WHERE app_id = ? AND owner_user_id = ?",
+                (app_id, user_id),
+            )
+            .await
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+            .into_rows_result()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+        let current = rows
+            .rows::<(String, bool)>()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+        Ok(merge_legacy_marks(legacy, current).into_iter().collect())
     }
 }

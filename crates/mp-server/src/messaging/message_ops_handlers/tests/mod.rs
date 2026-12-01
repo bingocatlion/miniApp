@@ -1181,11 +1181,14 @@ impl ChannelParticipantRepository for StubChannelParticipantRepo {
     }
 }
 
+type StubUnreadMarks = HashMap<(i64, i64), HashMap<String, bool>>;
+
 #[derive(Default)]
 struct StubContactRepo {
     by_user: RwLock<HashMap<i64, BTreeSet<i64>>>,
     blocked_by_user: RwLock<HashMap<i64, BTreeSet<i64>>>,
     privacy_rules: RwLock<HashMap<(i64, String), Vec<PrivacyRuleEntity>>>,
+    unread_marks: RwLock<StubUnreadMarks>,
 }
 
 type StubDialogKey = (i64, Option<i64>, String, i64);
@@ -1633,6 +1636,49 @@ impl ContactRepository for StubContactRepo {
             .get(&(user_id, privacy_key.to_string()))
             .cloned()
             .unwrap_or_default())
+    }
+    /// Persists a mark in a test application's account partition.
+    async fn set_dialog_unread_mark(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        key: &str,
+        unread: bool,
+    ) -> Result<(), RepositoryError> {
+        self.unread_marks
+            .write()
+            .expect("lock poisoned")
+            .entry((app_id, user_id))
+            .or_default()
+            .insert(key.to_string(), unread);
+        Ok(())
+    }
+
+    /// Reads partitioned values together with any inherited default-app marks.
+    async fn get_dialog_unread_marks(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        use mp_im::routing::dialog_unread::{merge_legacy_marks, DIALOG_UNREAD_MARKS_KEY};
+
+        let legacy = if app_id == crate::config::get_default_app_id() {
+            self.get_privacy_rules(user_id, DIALOG_UNREAD_MARKS_KEY)
+                .await?
+        } else {
+            Vec::new()
+        };
+        let marks = self.unread_marks.read().expect("lock poisoned");
+        let current = marks.get(&(app_id, user_id));
+        Ok(merge_legacy_marks(
+            legacy.into_iter().map(|rule| rule.variant),
+            current
+                .into_iter()
+                .flatten()
+                .map(|(key, value)| (key.clone(), *value)),
+        )
+        .into_iter()
+        .collect())
     }
 }
 

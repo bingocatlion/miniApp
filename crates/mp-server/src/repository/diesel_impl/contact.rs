@@ -11,6 +11,11 @@ use crate::repository::{
 };
 use crate::schema::{user_blocked_users, user_contacts, user_privacy_rules};
 
+#[cfg(feature = "im")]
+use super::tenant_tx::TenantTx;
+#[cfg(feature = "im")]
+use mp_im::routing::dialog_unread::postgres as unread_store;
+
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = user_contacts)]
 struct NewUserContactRow {
@@ -507,5 +512,53 @@ impl ContactRepository for DieselContactRepository {
             .map_err(|e| RepositoryError::Internal(e.to_string()))?
         })
         .await
+    }
+
+    /// Updates one unread mark using the same application and tenant as the RPC.
+    #[cfg(feature = "im")]
+    async fn set_dialog_unread_mark(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        key: &str,
+        unread: bool,
+    ) -> Result<(), RepositoryError> {
+        let pool = self.pool.clone();
+        let key = key.to_owned();
+        let default_app = app_id == crate::config::get_default_app_id();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run_for_app(&mut conn, app_id, |tx, tenant| {
+                unread_store::set_mark(tx, tenant, app_id, user_id, &key, unread, default_app)?;
+                Ok(())
+            })
+        })
+        .await
+        .map_err(|error| RepositoryError::Internal(error.to_string()))?
+    }
+
+    /// Reads the app's marks in a pinned tenant transaction.
+    #[cfg(feature = "im")]
+    async fn get_dialog_unread_marks(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Vec<String>, RepositoryError> {
+        let pool = self.pool.clone();
+        let default_app = app_id == crate::config::get_default_app_id();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run_for_app(&mut conn, app_id, |tx, tenant| {
+                Ok(unread_store::read_marks(
+                    tx,
+                    tenant,
+                    app_id,
+                    user_id,
+                    default_app,
+                )?)
+            })
+        })
+        .await
+        .map_err(|error| RepositoryError::Internal(error.to_string()))?
     }
 }

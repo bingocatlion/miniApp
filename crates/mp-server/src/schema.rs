@@ -1436,6 +1436,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     device_token_endpoints,
     device_token_key_retirement_audit,
     device_token_key_retirement_freeze,
+    dialog_unread_marks,
     dialogs,
     domain_inbox,
     domain_outbox,

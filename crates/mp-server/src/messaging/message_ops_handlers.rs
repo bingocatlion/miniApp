@@ -19,14 +19,14 @@
 //! account.confirmPasswordEmail、account.resendPasswordEmail、users.getFullUser、
 //! messages.sendMessage、messages.sendMedia、messages.forwardMessages 等方法。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::{
     collections::hash_map::DefaultHasher,
     hash::{Hash, Hasher},
 };
-use std::{collections::BTreeSet, future::Future};
 
 use base64::Engine;
 use mp_im::protocol::legacy_numeric_id;
@@ -70,18 +70,17 @@ use im_protocol::protocol::{
     ContactsGetBlockedResponse, ContactsGetContactsRequest, ContactsGetContactsResponse,
     ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
     ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
-    ContactsUnblockResponse, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, DialogPeerFolderCtor,
-    FolderPeer, FolderPeerCtor, FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse,
-    ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto,
-    InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
+    ContactsUnblockResponse, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, FolderPeer,
+    FolderPeerCtor, FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse, ImportedContact,
+    ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey,
+    InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
     MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor,
     MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
     MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
     MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesForwardMessagesResponse,
     MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
-    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
@@ -89,36 +88,35 @@ use im_protocol::protocol::{
     MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
     MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
     MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
-    MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse, MessagesPeerDialogs,
-    MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
-    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
-    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
-    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
-    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
-    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
-    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
-    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
-    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
-    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
-    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
-    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
-    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
-    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
-    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
-    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesMarkDialogUnreadRequest, MessagesPeerDialogs, MessagesPeerDialogsCtor,
+    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
+    MessagesReadMessageContentsRequest, MessagesReceivedMessagesRequest,
+    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
+    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
+    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse,
+    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationResponse,
+    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
+    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
+    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked,
+    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
+    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
+    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
+    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
+    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
+    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
+    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
+    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
     UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogPinnedCtor,
-    UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor, UpdateFolderPeersCtor,
-    UpdatePinnedDialogsCtor, UpdatesCtor, UpdatesState, UpdatesStateCtor, User, UserEmptyCtor,
-    UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse,
-    UsersUserFull,
+    UpdateDialogStateCtor, UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatesCtor,
+    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
+    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -262,14 +260,6 @@ impl SavedDialogItem {
 enum SavedDialogPinKey {
     Chat(i64),
     Channel(i64),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum DialogUnreadMarkKey {
-    User(i64),
-    Chat(i64),
-    Channel(i64),
-    Folder(i32),
 }
 
 // ---------------------------------------------------------------------------
@@ -489,50 +479,6 @@ fn record_folder_peers_update_for_user(
     state
 }
 
-fn load_dialog_unread_mark_keys(
-    contact_repo: &Arc<dyn ContactRepository>,
-    user_id: i64,
-) -> ProtocolResult<BTreeSet<DialogUnreadMarkKey>> {
-    let rules = block_on_repo(contact_repo.get_privacy_rules(user_id, DIALOG_UNREAD_MARKS_KEY))?;
-    let mut keys = BTreeSet::new();
-    for rule in rules {
-        let Some(key) = parse_dialog_unread_mark_rule_variant(&rule.variant) else {
-            continue;
-        };
-        keys.insert(key);
-    }
-    Ok(keys)
-}
-
-fn dialog_unread_mark_rule_variant(key: DialogUnreadMarkKey) -> String {
-    match key {
-        DialogUnreadMarkKey::User(user_id) => format!("peer:user:{}", user_id),
-        DialogUnreadMarkKey::Chat(chat_id) => format!("peer:chat:{}", chat_id),
-        DialogUnreadMarkKey::Channel(channel_id) => format!("peer:channel:{}", channel_id),
-        DialogUnreadMarkKey::Folder(folder_id) => format!("folder:{}", folder_id),
-    }
-}
-
-fn save_dialog_unread_mark_keys(
-    contact_repo: &Arc<dyn ContactRepository>,
-    user_id: i64,
-    keys: &BTreeSet<DialogUnreadMarkKey>,
-) -> ProtocolResult<()> {
-    let rules = keys
-        .iter()
-        .map(|key| PrivacyRuleEntity {
-            variant: dialog_unread_mark_rule_variant(*key),
-            user_ids: vec![],
-            chat_ids: vec![],
-        })
-        .collect::<Vec<_>>();
-    block_on_repo(contact_repo.set_privacy_rules(
-        user_id,
-        DIALOG_UNREAD_MARKS_KEY.to_string(),
-        rules,
-    ))
-}
-
 fn resolve_saved_dialog_pin_key(
     input_dialog_peer: &im_protocol::protocol::InputDialogPeer,
     caller_id: i64,
@@ -569,172 +515,6 @@ fn resolve_saved_dialog_pin_key(
             message: "invalid input dialog peer".to_string(),
         }),
     }
-}
-
-fn resolve_dialog_unread_mark_key(
-    input_dialog_peer: &im_protocol::protocol::InputDialogPeer,
-    caller_id: i64,
-    default_app_id: Option<i64>,
-    chat_repo: &Arc<dyn ChatRepository>,
-    chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
-    channel_repo: &Arc<dyn ChannelRepository>,
-    channel_participant_repo: &Arc<dyn ChannelParticipantRepository>,
-) -> ProtocolResult<DialogUnreadMarkKey> {
-    match input_dialog_peer.kind.as_ref() {
-        Some(input_dialog_peer::Kind::InputDialogPeer(inner)) => {
-            let input_peer = inner.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "input dialog peer is missing peer".to_string(),
-            })?;
-            let (resolved_peer, _) =
-                resolve_input_peer_with_default(input_peer, caller_id, default_app_id)?;
-            resolve_messages_peer_scope(
-                caller_id,
-                &resolved_peer,
-                chat_repo,
-                chat_participant_repo,
-                channel_repo,
-                channel_participant_repo,
-            )?;
-            match resolved_peer.kind.as_ref() {
-                Some(peer::Kind::PeerUser(user)) if user.user_id > 0 => {
-                    Ok(DialogUnreadMarkKey::User(user.user_id))
-                }
-                Some(peer::Kind::PeerChat(chat)) if chat.chat_id > 0 => {
-                    Ok(DialogUnreadMarkKey::Chat(chat.chat_id))
-                }
-                Some(peer::Kind::PeerChannel(channel)) if channel.channel_id > 0 => {
-                    Ok(DialogUnreadMarkKey::Channel(channel.channel_id))
-                }
-                _ => Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid input dialog peer".to_string(),
-                }),
-            }
-        }
-        Some(input_dialog_peer::Kind::InputDialogPeerFolder(folder)) => {
-            if folder.folder_id < 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "folder_id must be non-negative".to_string(),
-                });
-            }
-            Ok(DialogUnreadMarkKey::Folder(folder.folder_id))
-        }
-        None => Err(ProtocolError::RpcError {
-            code: 400,
-            message: "invalid input dialog peer".to_string(),
-        }),
-    }
-}
-
-fn parse_dialog_unread_mark_rule_variant(variant: &str) -> Option<DialogUnreadMarkKey> {
-    let mut parts = variant.split(':');
-    match parts.next()? {
-        "peer" => {
-            let peer_kind = parts.next()?;
-            let raw_id = parts.next()?;
-            if parts.next().is_some() {
-                return None;
-            }
-            let id = raw_id.parse::<i64>().ok()?;
-            if id <= 0 {
-                return None;
-            }
-            match peer_kind {
-                "user" => Some(DialogUnreadMarkKey::User(id)),
-                "chat" => Some(DialogUnreadMarkKey::Chat(id)),
-                "channel" => Some(DialogUnreadMarkKey::Channel(id)),
-                _ => None,
-            }
-        }
-        "folder" => {
-            let raw_id = parts.next()?;
-            if parts.next().is_some() {
-                return None;
-            }
-            let id = raw_id.parse::<i32>().ok()?;
-            if id < 0 {
-                return None;
-            }
-            Some(DialogUnreadMarkKey::Folder(id))
-        }
-        _ => None,
-    }
-}
-
-fn dialog_unread_mark_key_to_peer(
-    key: DialogUnreadMarkKey,
-    default_app_id: Option<i64>,
-) -> Option<Peer> {
-    match key {
-        DialogUnreadMarkKey::User(user_id) => Some(Peer {
-            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                user_id,
-                app_id: default_app_id,
-            })),
-        }),
-        DialogUnreadMarkKey::Chat(chat_id) => Some(Peer {
-            kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                chat_id,
-                app_id: default_app_id,
-            })),
-        }),
-        DialogUnreadMarkKey::Channel(channel_id) => Some(Peer {
-            kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                channel_id,
-                app_id: default_app_id,
-            })),
-        }),
-        DialogUnreadMarkKey::Folder(_) => None,
-    }
-}
-
-fn dialog_unread_mark_key_to_dialog_peer(
-    key: DialogUnreadMarkKey,
-    default_app_id: Option<i64>,
-) -> DialogPeer {
-    match key {
-        DialogUnreadMarkKey::Folder(folder_id) => DialogPeer {
-            kind: Some(im_protocol::protocol::dialog_peer::Kind::DialogPeerFolder(
-                DialogPeerFolderCtor { folder_id },
-            )),
-        },
-        _ => DialogPeer {
-            kind: Some(im_protocol::protocol::dialog_peer::Kind::DialogPeer(
-                DialogPeerCtor {
-                    peer: dialog_unread_mark_key_to_peer(key, default_app_id),
-                },
-            )),
-        },
-    }
-}
-
-fn record_dialog_unread_mark_update_for_user(
-    updates_manager: &Arc<UpdatesManager>,
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    mark_key: DialogUnreadMarkKey,
-    unread: bool,
-    default_app_id: Option<i64>,
-) {
-    let state = updates_manager.next_user_state_for_app(app_id, user_id);
-    let update = UkUpdate {
-        kind: Some(uk_update::Kind::UpdateDialogUnreadMark(
-            UpdateDialogUnreadMarkCtor {
-                unread: Some(unread),
-                peer: Some(dialog_unread_mark_key_to_dialog_peer(
-                    mark_key,
-                    default_app_id,
-                )),
-                saved_peer_id: None,
-            },
-        )),
-    };
-    updates_manager.record_user_update_for_app_device(
-        app_id, user_id, device_id, state.pts, state.seq, update,
-    );
 }
 
 fn dialog_for_chat(chat: &ChatEntity, top_message: i32, default_app_id: Option<i64>) -> Dialog {
@@ -1470,109 +1250,6 @@ fn load_private_dialog_messages(
     Ok(merged)
 }
 
-fn resolve_messages_peer_scope(
-    caller_id: i64,
-    peer: &Peer,
-    chat_repo: &Arc<dyn ChatRepository>,
-    chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
-    channel_repo: &Arc<dyn ChannelRepository>,
-    channel_participant_repo: &Arc<dyn ChannelParticipantRepository>,
-) -> ProtocolResult<(Vec<Chat>, &'static str, String, Option<Peer>)> {
-    let mut chats = Vec::new();
-    let (target_type, target_id, peer_for_messages) = match peer.kind.as_ref() {
-        Some(peer::Kind::PeerChat(chat_peer)) => {
-            if chat_peer.chat_id <= 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid chat id".to_string(),
-                });
-            }
-            let is_member =
-                block_on_repo(chat_participant_repo.is_member(chat_peer.chat_id, caller_id))?;
-            if !is_member {
-                return Err(ProtocolError::RpcError {
-                    code: 403,
-                    message: "chat access denied".to_string(),
-                });
-            }
-            if let Some(chat) = block_on_repo(chat_repo.find_by_id(chat_peer.chat_id))? {
-                if chat.deleted_at.is_none() {
-                    chats.push(to_chat_result(&chat));
-                }
-            }
-            (
-                "chat",
-                chat_peer.chat_id.to_string(),
-                Some(Peer {
-                    kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                        chat_id: chat_peer.chat_id,
-                        app_id: chat_peer.app_id,
-                    })),
-                }),
-            )
-        }
-        Some(peer::Kind::PeerUser(user_peer)) => {
-            if user_peer.user_id <= 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid user id".to_string(),
-                });
-            }
-            (
-                "user",
-                user_peer.user_id.to_string(),
-                Some(Peer {
-                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                        user_id: user_peer.user_id,
-                        app_id: user_peer.app_id,
-                    })),
-                }),
-            )
-        }
-        Some(peer::Kind::PeerChannel(channel_peer)) => {
-            if channel_peer.channel_id <= 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid channel id".to_string(),
-                });
-            }
-            let channel_id = channel_peer.channel_id;
-            let channel = block_on_repo(channel_repo.find_by_id(channel_id))?
-                .filter(|item| item.deleted_at.is_none())
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 404,
-                    message: "channel not found".to_string(),
-                })?;
-            let is_visible = channel.creator_id == caller_id
-                || block_on_repo(channel_participant_repo.is_member(channel_id, caller_id))?;
-            if !is_visible {
-                return Err(ProtocolError::RpcError {
-                    code: 403,
-                    message: "channel access denied".to_string(),
-                });
-            }
-            chats.push(to_channel_chat_result(&channel));
-            (
-                "channel",
-                channel_id.to_string(),
-                Some(Peer {
-                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                        channel_id,
-                        app_id: channel_peer.app_id,
-                    })),
-                }),
-            )
-        }
-        _ => {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "invalid peer".to_string(),
-            });
-        }
-    };
-    Ok((chats, target_type, target_id, peer_for_messages))
-}
-
 /// Resolves a message peer strictly within the authenticated application scope.
 fn resolve_messages_peer_scope_for_app(
     app_id: i64,
@@ -1888,14 +1565,6 @@ fn get_peer_dialogs_response(
         }),
         ..Default::default()
     }
-}
-
-fn get_dialog_unread_marks_response(result: Vec<DialogPeer>) -> Vec<u8> {
-    MessagesGetDialogUnreadMarksResponse { result }.encode_to_vec()
-}
-
-fn mark_dialog_unread_response(result: bool) -> Vec<u8> {
-    MessagesMarkDialogUnreadResponse { result }.encode_to_vec()
 }
 
 fn get_saved_dialogs_not_modified_response(count: usize) -> MessagesSavedDialogs {
@@ -2930,8 +2599,6 @@ fn clamp_i64_to_i32(value: i64) -> i32 {
         value as i32
     }
 }
-
-const DIALOG_UNREAD_MARKS_KEY: &str = "__dialog_unread_marks";
 
 fn now_ts() -> i64 {
     chrono::Utc::now().timestamp()

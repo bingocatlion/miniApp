@@ -7,6 +7,7 @@ pub mod chat_details;
 pub mod connection_manager;
 pub mod cross_platform_consistency;
 pub mod dialog_state;
+pub mod dialog_unread;
 pub mod envelope_read;
 pub mod history;
 pub mod message_deletion;
