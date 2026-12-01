@@ -288,11 +288,12 @@ jobs:
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-scylla-platform -- \
             cargo test --locked -p mp-server --no-default-features \
             --features diesel-backend,im,scylla-backend,redis-cache,mq-nats,miniapp-sdk-oauth \
-            --test im_platform_device_id_postgres_test -- \
+            --test im_platform_device_id_postgres_test --test storage_parity_contract_test -- \
             --exact --nocapture --test-threads=1 \
             should_deliver_and_resume_bound_im_with_scylla_repositories \
             should_persist_bound_p2p_with_scylla_repositories \
-            should_read_bound_im_timelines_with_scylla_repositories
+            should_read_bound_im_timelines_with_scylla_repositories \
+            scylla::scylla_recent_account_window_filters_app_before_limit
 
   im-runtime-contracts:
     runs-on: ubuntu-24.04

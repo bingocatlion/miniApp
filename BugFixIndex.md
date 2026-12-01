@@ -537,3 +537,4 @@
 | 2026-12-02 | BF-20261202-11 | 双宿主 SDK 在源码包验收中打开 IM 返回 1002 | IM 源码包 / G4 夹具 | 测试宿主缺少 `miniapp-sdk-oauth` | 测试构建特性、导出路由边界及本机双 SDK 进程合同 | [详情](docs/bugfix/BugFix-20261202-im-g4-fixture-sdk-oauth.md) |
 | 2026-12-02 | BF-20261202-12 | 按 ID 查询仍可读已退出群或频道中的发送记录 | IM 兼容消息查询 | 近期发送记录和应用索引未统一成员检查 | 近期与索引回归、受限 PostgreSQL 角色下的成员撤销及同号异应用记录 | [详情](docs/bugfix/BugFix-20261202-im-message-lookup-membership.md) |
 | 2026-12-02 | BF-20261202-13 | 非默认应用的兼容查消息漏掉旧私聊 | IM 兼容消息查询 / PostgreSQL | 最近账号查询按默认应用，旧消息仅在元数据存 ID | 应用 401 的旧 ID、异租户同 ID、无关私聊及租户谓词 | [详情](docs/bugfix/BugFix-20261202-im-legacy-account-message-lookup.md) |
+| 2026-12-02 | BF-20261202-14 | ScyllaDB 近期窗口可被其他应用记录挤占 | IM 兼容消息查询 / ScyllaDB | 按全局账号截断后才筛选应用 | 跨应用限额、自发消息去重和仅元数据 ID 的 CQL 合同 | [详情](docs/bugfix/BugFix-20261202-im-scylla-recent-account-window.md) |

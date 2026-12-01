@@ -493,6 +493,71 @@ mod scylla {
             .await;
     }
 
+    /// Reads an account's scoped messages before limiting either direction.
+    #[cfg(feature = "im")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scylla_recent_account_window_filters_app_before_limit() {
+        use mp_server::repository::{MessageRepository, NewMessageEntity};
+        let session = session("recent_account").await.expect("ScyllaDB fixture");
+        let repo = ScyllaMessageRepository::new(Arc::clone(&session));
+        for (app, sender, kind, recipient, position) in [
+            (1, 10, "chat", 99_i64, 31),
+            (1, 20, "user", 10, 32),
+            (1, 10, "user", 20, 33),
+            (1, 10, "user", 10, 34),
+            (2, 10, "user", 20, 35),
+            (2, 20, "user", 10, 36),
+            (1, 99, "chat", 10, 37),
+        ] {
+            let mut new = NewMessageEntity::new(
+                app,
+                sender,
+                "text".into(),
+                kind.into(),
+                position.to_string(),
+            );
+            new.target_id = Some(recipient.to_string());
+            new.protocol_message_id = (position != 33).then_some(position);
+            let row = repo.create(new).await.unwrap();
+            let created = DateTime::<Utc>::from_timestamp(i64::from(position), 0).unwrap();
+            session
+                .query_unpaged(
+                    "UPDATE protocol_messages SET created_at = ? WHERE id = ?",
+                    (created, row.id),
+                )
+                .await
+                .unwrap();
+            if position == 33 {
+                session
+                    .query_unpaged(
+                        "UPDATE protocol_messages SET metadata_json = ? WHERE id = ?",
+                        (
+                            serde_json::json!({"protocol_message_id": position}).to_string(),
+                            row.id,
+                        ),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        let rows = repo
+            .find_recent_by_user_for_app(1, 10, 4)
+            .await
+            .unwrap()
+            .expect("ScyllaDB scoped account window");
+        let order = rows
+            .iter()
+            .map(|row| row.content.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(order, ["34", "33", "32", "31"]);
+        assert!(rows.iter().all(|row| row.app_id == 1));
+        assert_eq!(rows[1].protocol_message_id, None);
+        assert_eq!(
+            rows[1].metadata.as_ref().unwrap()["protocol_message_id"],
+            33
+        );
+    }
+
     /// Confirms a recipient's other messages cannot displace either direction of a private dialog.
     #[cfg(feature = "im")]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

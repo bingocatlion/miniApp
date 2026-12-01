@@ -2695,3 +2695,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PostgreSQL 的兼容按 ID 查询复用应用租户事务读取最近账号记录。先匹配租户、应用、方向和有效状态，再应用数量上限。观测仓储转发原生能力，私聊分页共用相同范围。 [仓储及回归](../bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
 - 本机兼容 RPC 321 项及 PostgreSQL 17.12 租户合同 19 项通过。实际受限角色验证仅存在元数据的旧 ID、同号但异租户应用的记录及无关私聊。首次实库执行末尾报告数据库连接中断，释放旧构建产物后用同一组测试程序及全新实例复跑通过。
 - F5 为 54/59。1.1 下一步核对 ScyllaDB 的最近账号读取。现有兼容读取按全局账号截断，可能因其他应用的近期记录漏掉当前应用的旧 ID。 [ScyllaDB 账号读取](../../crates/mp-server/src/repository/scylla_impl/message.rs)
+
+### 2026-12-02 · ScyllaDB 最近账号窗口
+
+- ScyllaDB 兼容按 ID 查询已接入按应用读取的账号窗口。发出消息和收到的私聊使用独立分页查询，在统一的限额内按时间与 UUID 排序。重复的自发消息只占一个位置。 [实现与回归](../bugfix/BugFix-20261202-im-scylla-recent-account-window.md)
+- 本机窗口单测 1 项、兼容消息 RPC 321 项、CI 夹具 16 项及 OpenSpec 严格校验 13 项通过。真实 CQL 合同已编译、核对测试名并登记到 ScyllaDB 工作流。本机 Docker API 超时，旧 VM 镜像层已清理，当前没有本机 CQL 监听。 [CQL 合同](../../crates/mp-server/tests/storage_parity_contract_test.rs)
+- F5 为 54/59。1.1 继续核对兼容 RPC 装配和源码包，ScyllaDB 账号窗口的实库回执待补。

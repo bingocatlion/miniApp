@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use scylla::client::session::Session;
+use scylla::serialize::row::SerializeRow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -43,6 +44,57 @@ type OfflineRow = (Uuid, i64, String, DateTime<Utc>);
 const MESSAGE_SELECT_COLUMNS: &str = "id, app_id, protocol_message_id, sender_id, message_type, target_type, target_id, content, metadata_json, created_at";
 const OFFLINE_SELECT_COLUMNS: &str = "id, target_user_id, payload_json, updated_at";
 
+/// Keeps a bounded, application-scoped chronological window of message candidates.
+fn retain_recent_app_message(
+    recent: &mut BTreeMap<(DateTime<Utc>, Uuid), MessageEntity>,
+    app_id: i64,
+    limit: usize,
+    message: MessageEntity,
+) {
+    if message.app_id != app_id {
+        return;
+    }
+    recent.insert((message.created_at, message.id), message);
+    if recent.len() > limit {
+        recent.pop_first();
+    }
+}
+
+#[cfg(test)]
+mod recent_account_tests {
+    use super::*;
+
+    #[test]
+    fn recent_scylla_account_window_keeps_distinct_scoped_rows_before_limit() {
+        let mut recent = BTreeMap::new();
+        for (app_id, id) in [(1, 4), (2, 7), (1, 3), (1, 4), (1, 1), (2, 8)] {
+            retain_recent_app_message(
+                &mut recent,
+                1,
+                2,
+                MessageEntity {
+                    id: Uuid::from_u128(id as u128),
+                    app_id,
+                    protocol_message_id: None,
+                    sender_id: 10,
+                    message_type: "text".into(),
+                    target_type: "user".into(),
+                    target_id: Some("10".into()),
+                    content: String::new(),
+                    metadata: Some(serde_json::json!({"protocol_message_id": id})),
+                    created_at: DateTime::<Utc>::from_timestamp(id, 0).unwrap(),
+                },
+            );
+        }
+        let ids: Vec<_> = recent
+            .into_values()
+            .rev()
+            .map(|message| (message.app_id, message.id.as_u128()))
+            .collect();
+        assert_eq!(ids, [(1, 4), (1, 3)]);
+    }
+}
+
 #[derive(Clone)]
 pub struct ScyllaMessageRepository {
     session: Arc<Session>,
@@ -67,6 +119,32 @@ impl ScyllaMessageRepository {
             message_repository_slow_query_threshold(),
         );
         result
+    }
+
+    /// Streams one scoped direction into the shared chronological window.
+    async fn collect_recent_messages(
+        &self,
+        query: &str,
+        values: impl SerializeRow + Send,
+        app_id: i64,
+        limit: usize,
+        recent: &mut BTreeMap<(DateTime<Utc>, Uuid), MessageEntity>,
+    ) -> Result<(), RepositoryError> {
+        let mut rows = self
+            .session
+            .query_iter(query, values)
+            .await
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+            .rows_stream::<MessageRow>()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+        {
+            retain_recent_app_message(recent, app_id, limit, Self::row_to_entity(row)?);
+        }
+        Ok(())
     }
 
     async fn init_schema(&self) -> Result<(), RepositoryError> {
@@ -364,6 +442,52 @@ impl MessageRepository for ScyllaMessageRepository {
         .await
     }
 
+    /// Reads outgoing and private incoming rows scoped before ranking, including legacy IDs.
+    async fn find_recent_by_user_for_app(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        if app_id <= 0 || user_id <= 0 || limit == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        self.observe_slow_query(
+            "message_repository.scylladb.find_recent_by_user_for_app",
+            async {
+                self.init_schema().await?;
+                let outgoing = format!(
+                    "SELECT {MESSAGE_SELECT_COLUMNS} FROM protocol_messages \
+                     WHERE app_id = ? AND sender_id = ? ALLOW FILTERING"
+                );
+                let incoming = format!(
+                    "SELECT {MESSAGE_SELECT_COLUMNS} FROM protocol_messages \
+                     WHERE app_id = ? AND target_type = 'user' AND target_id = ? ALLOW FILTERING"
+                );
+                let mut recent = BTreeMap::new();
+                let limit = limit as usize;
+                self.collect_recent_messages(
+                    &outgoing,
+                    (app_id, user_id),
+                    app_id,
+                    limit,
+                    &mut recent,
+                )
+                .await?;
+                self.collect_recent_messages(
+                    &incoming,
+                    (app_id, user_id.to_string()),
+                    app_id,
+                    limit,
+                    &mut recent,
+                )
+                .await?;
+                Ok(Some(recent.into_values().rev().collect()))
+            },
+        )
+        .await
+    }
+
     async fn find_latest_by_target(
         &self,
         target_type: &str,
@@ -479,24 +603,14 @@ impl MessageRepository for ScyllaMessageRepository {
                         .into_iter()
                         .take(if caller_id == peer_id { 1 } else { 2 })
                 {
-                    let mut rows = self
-                        .session
-                        .query_iter(query.as_str(), (app_id, recipient.to_string(), sender))
-                        .await
-                        .map_err(|error| RepositoryError::Query(error.to_string()))?
-                        .rows_stream::<MessageRow>()
-                        .map_err(|error| RepositoryError::Query(error.to_string()))?;
-                    while let Some(row) = rows
-                        .try_next()
-                        .await
-                        .map_err(|error| RepositoryError::Query(error.to_string()))?
-                    {
-                        let message = Self::row_to_entity(row)?;
-                        recent.insert((message.created_at, message.id), message);
-                        if recent.len() > limit {
-                            recent.pop_first();
-                        }
-                    }
+                    self.collect_recent_messages(
+                        &query,
+                        (app_id, recipient.to_string(), sender),
+                        app_id,
+                        limit,
+                        &mut recent,
+                    )
+                    .await?;
                 }
                 Ok(Some(recent.into_values().rev().collect()))
             },
