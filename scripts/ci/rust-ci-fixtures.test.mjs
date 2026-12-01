@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const source = readFileSync(new URL('../../.github/workflows/rust.yml', import.meta.url), 'utf8');
@@ -38,6 +38,36 @@ test('the IM feature combinations run RPC contracts and the default server exclu
   assert.match(section, /if: matrix\.im_tests\s+env:[\s\S]*--test message_envelope_runtime_contract_test --test p2p_call_handler_test/);
   assert.match(section, /--test updates_write_storage_contract_test/);
   assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -Eq '\^mp-im\(-protocol\)\? '/);
+});
+
+test('the dedicated F5 gate runs the IM feature matrix and both strict runtime inventories', () => {
+  const path = new URL('../../.github/workflows/im-g2.yml', import.meta.url);
+  assert.ok(existsSync(path), 'the IM gate needs a workflow independent of the general Rust workflow');
+  const gate = readFileSync(path, 'utf8');
+  assert.match(gate, /branches: \[master, 'feature\/\*\*'\]/);
+  assert.match(gate, /workflow_dispatch:/);
+  for (const [name, features] of [
+    ['im', 'im'],
+    ['im-scylla', 'im,scylla-backend'],
+    ['im-nats', 'im,mq-nats'],
+  ]) {
+    assert.match(gate, new RegExp(`name: ${name}\\s+args: --features ${features}\\s+im_tests: true`));
+  }
+  assert.match(gate, /name: default\s+args: ''/);
+  assert.match(gate, /cargo check --locked -p mp-server --all-targets/);
+  assert.match(gate, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -Eq '\^mp-im\(-protocol\)\? '/);
+  for (const target of [
+    'message_envelope_runtime_contract_test',
+    'p2p_call_handler_test',
+    'feature_disabled_codes_test',
+    'updates_write_storage_contract_test',
+  ]) {
+    assert.ok(gate.includes(`--test ${target}`), `F5 gate must execute ${target}`);
+  }
+  assert.match(gate, /inventory: \[all, compatibility\]/);
+  assert.match(gate, /MP_TEST_ENV_NATS: '1'/);
+  assert.match(gate, /MP_TEST_ENV_SCYLLA: '1'/);
+  assert.match(gate, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs "\$IM_INVENTORY"/);
 });
 
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {

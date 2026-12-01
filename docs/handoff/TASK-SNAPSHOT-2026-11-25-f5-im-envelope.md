@@ -2254,3 +2254,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 显式事件 ID 和旧 SDK 的回退摘要保持原格式。宿主继续处理验签、序列化、租户事务和写入。`mp-miniapp` 6 项及 PostgreSQL 分发路由 3 项测试通过。 [回执测试](../../crates/mp-miniapp/tests/event_ingestion.rs)
 - Cargo 检查确认 IM 专用组合可排除小程序业务库，小程序业务库也可独立构建。已记录兼容宿主仍使用平台 SDK 授权查询及 `core,im` 迁移。F5 为 48/59。 [源码迁移边界](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
+### 2026-12-01 · 接入 F5 独立 CI 门禁
+
+- `im-g2` 在 Linux 检查四种构建配置，运行三个 IM 组合的 RPC 合同和 PostgreSQL 证书、邮箱合同。另设两个实库作业执行 IM 迁移与兼容清单。宽范围 Rust 工作流保持原状态。 [CI 定义](../../.github/workflows/im-g2.yml)
+- CI 配置与清单测试 13 项通过，`actionlint` 和 OpenSpec 验证通过。F5 为 48/59，待核验首次远端运行。 [F5 检查表](../gates/G2-f2.md#f5-im-门禁)

@@ -1,0 +1,113 @@
+name: im-g2
+
+on:
+  push:
+    branches: [master, 'feature/**']
+    paths:
+      - '.github/workflows/im-g2.yml'
+      - 'scripts/ci/rust-ci-fixtures.test.mjs'
+      - 'scripts/migrate/test-env.sh'
+      - 'scripts/migrate/test-env/**'
+      - 'scripts/test/run-im-contracts*.mjs'
+      - 'scripts/test/run-cargo-test-strict.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  feature-contracts:
+    name: feature-contracts (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            args: ''
+          - name: im
+            args: --features im
+            im_tests: true
+          - name: im-scylla
+            args: --features im,scylla-backend
+            im_tests: true
+          - name: im-nats
+            args: --features im,mq-nats
+            im_tests: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Install PostgreSQL headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libpq-dev
+      - name: Check the server feature combination
+        env:
+          CARGO_CHECK_ARGS: ${{ matrix.args }}
+        run: |
+          read -r -a args <<< "$CARGO_CHECK_ARGS"
+          cargo check --locked -p mp-server --all-targets "${args[@]}"
+      - name: Assert the default server excludes IM
+        if: matrix.name == 'default'
+        run: |
+          deps=$(cargo tree --locked -p mp-server --prefix none --edges normal,build --format '{p}')
+          if grep -Eq '^mp-im(-protocol)? ' <<< "$deps"; then
+            echo 'IM is present in the default mp-server dependency graph' >&2
+            exit 1
+          fi
+      - name: Run IM RPC contracts
+        if: matrix.im_tests
+        env:
+          CARGO_CHECK_ARGS: ${{ matrix.args }}
+        run: |
+          read -r -a args <<< "$CARGO_CHECK_ARGS"
+          scripts/test/run-cargo-test-strict.sh --label im-rpc -- \
+            cargo test --locked -p mp-server "${args[@]}" \
+            --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
+            --test feature_disabled_codes_test --test updates_write_storage_contract_test \
+            -- --include-ignored --nocapture --test-threads=1
+      - name: Run the P2P peer certificate and mailbox contracts with PostgreSQL
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-p2p-postgres -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+            --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
+            -- --include-ignored --nocapture --test-threads=1
+
+  runtime-contracts:
+    name: runtime-contracts (${{ matrix.inventory }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        inventory: [all, compatibility]
+    env:
+      MP_TEST_ENV_NATS: '1'
+      MP_TEST_ENV_SCYLLA: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install PostgreSQL headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libpq-dev
+      - name: Validate the F5 workflow and runtime inventory
+        run: node --test scripts/ci/rust-ci-fixtures.test.mjs scripts/test/run-im-contracts.test.mjs
+      - name: Run the IM runtime inventory with real services
+        env:
+          IM_INVENTORY: ${{ matrix.inventory }}
+        run: scripts/migrate/test-env.sh run -- node scripts/test/run-im-contracts.mjs "$IM_INVENTORY"
