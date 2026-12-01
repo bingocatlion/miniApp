@@ -56,8 +56,6 @@ use crate::updates::write::channel_writer::{
     ChannelUpdatesWriter, ChannelWriter, SupergroupDispatchMode,
 };
 use crate::updates::write::qts_writer::DeviceQtsWriter;
-use crate::updates::write::seq_deliverer::SeqDeliverer;
-use crate::updates::write::seq_drain::SeqDrainer;
 use crate::updates::write::supergroup_member_cache::SupergroupMemberCountCache;
 #[cfg(test)]
 use crate::updates::write::{build_write_pts_event, requires_immediate_difference_visibility};
@@ -66,6 +64,7 @@ use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;
 use mp_im::updates::write::delivery_acks::{DeliveryConfirmation, DeviceDeliveryAcks};
+use mp_im::updates::write::device_seq_queue::DeviceSeqQueue;
 use mp_im::updates::write::positions::UpdatePositionAllocator;
 
 /// Preserves ordinary local updates during MQ fallback and keeps durable notices pending.
@@ -765,40 +764,17 @@ impl UpdatesManager {
         updates: Vec<UkUpdate>,
     ) -> Result<WriteDeviceSeqResult, UpdatesStorageError> {
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let backend = self.new_backend.as_ref().ok_or_else(|| {
-            UpdatesStorageError::Unavailable(
-                "write_device_seq_update requires updates new_backend".to_string(),
-            )
-        })?;
-        let event_producer = self.event_bus_producer().ok_or_else(|| {
-            UpdatesStorageError::Unavailable(
-                "write_device_seq_update requires updates event bus producer".to_string(),
-            )
-        })?;
-        let deliverer = SeqDeliverer::new(
-            Arc::clone(&backend.delivery_seq_counter),
-            Arc::clone(&backend.seq_queue_store),
-            event_producer,
-        );
         let key = UpdatePartitionKey::Device {
             app_id,
             user_id,
             device_id,
         };
-        #[cfg(feature = "diesel")]
-        let output = match &self.postgres_fixed_writes {
-            Some(postgres) => deliverer.deliver_on_postgres(postgres, key, date, updates)?,
-            None => deliverer.deliver(app_id, user_id, device_id, date, updates)?,
-        };
-        #[cfg(not(feature = "diesel"))]
-        let output = deliverer.deliver(app_id, user_id, device_id, date, updates)?;
+        let output = self
+            .device_seq_queue()
+            .write(key, date, updates, || self.event_bus_producer())?;
         self.enqueue_seq_overflow_cleanup_if_needed(key, output.seq);
         self.record_updates_l1_write_metric(output.enqueued_messages.len() as u64);
-        self.refresh_l1_queue_size_metric(UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        });
+        self.refresh_l1_queue_size_metric(key);
 
         Ok(WriteDeviceSeqResult {
             app_id,
@@ -811,6 +787,14 @@ impl UpdatesManager {
         })
     }
 
+    /// Borrows the selected device queue, including the native transaction backend when available.
+    fn device_seq_queue(&self) -> DeviceSeqQueue<'_> {
+        let queue = DeviceSeqQueue::new(self.new_backend.as_ref());
+        #[cfg(feature = "diesel")]
+        let queue = queue.with_postgres(self.postgres_fixed_writes.as_deref());
+        queue
+    }
+
     /// Reads a queued L1 batch for the protocol bridge using the configured shared stores.
     pub(crate) fn pending_device_delivery_batch(
         &self,
@@ -818,15 +802,8 @@ impl UpdatesManager {
         first: i64,
         last: i64,
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
-        let backend = self.new_backend.as_ref().ok_or_else(|| {
-            UpdatesStorageError::Unavailable("device delivery batch requires a queue".into())
-        })?;
-        SeqDrainer::new(Arc::clone(&backend.seq_queue_store)).pending_delivery_batch(
-            backend.device_push_progress.as_ref(),
-            partition,
-            first,
-            last,
-        )
+        self.device_seq_queue()
+            .pending_batch(partition, first, last)
     }
 
     /// 重放 L1 设备定向投递队列中的未确认消息。
@@ -841,25 +818,13 @@ impl UpdatesManager {
         device_id: i64,
         after_seq: i64,
     ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
-        if after_seq < 0 {
-            return Err(UpdatesStorageError::QueryFailed(
-                "after_seq must be non-negative".to_string(),
-            ));
-        }
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let backend = self.new_backend.as_ref().ok_or_else(|| {
-            UpdatesStorageError::Unavailable(
-                "replay_device_seq_updates requires updates new_backend".to_string(),
-            )
-        })?;
         let partition = UpdatePartitionKey::Device {
             app_id,
             user_id,
             device_id,
         };
-        let drainer = SeqDrainer::new(Arc::clone(&backend.seq_queue_store));
-        drainer.on_device_online(partition)?;
-        let messages = drainer.drain_pending(partition, after_seq)?;
+        let messages = self.device_seq_queue().replay(partition, after_seq)?;
         self.record_updates_l1_replay_metric(messages.len() as u64);
         self.refresh_l1_queue_size_metric(partition);
         Ok(messages)
@@ -1356,19 +1321,14 @@ impl UpdatesManager {
 
     /// 分配 app+user 维度 QTS（兼容现有 E2EE 逻辑）。
     pub fn next_qts_for_app_user(&self, app_id: i64, user_id: i64) -> UpdateStateSnapshot {
-        let app_id = normalize_app_id(app_id);
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let qts = backend.qts_counter.next_qts(key).unwrap_or(0);
-            UpdateStateSnapshot {
+        self.position_allocator()
+            .next_legacy_qts(normalize_app_id(app_id), user_id)
+            .unwrap_or_else(|_| UpdateStateSnapshot {
                 pts: 0,
-                qts,
+                qts: 0,
                 seq: 0,
                 date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state.next_qts_for_app_user(app_id, user_id)
-        }
+            })
     }
 
     /// 记录 app+user 维度 QTS 更新（兼容现有 E2EE 逻辑）。

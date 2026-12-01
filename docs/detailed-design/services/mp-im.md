@@ -268,6 +268,8 @@ let snapshot = reader.get_state(
 
 `mp_im::updates::write::positions::UpdatePositionAllocator` 为兼容账号和频道分配写入位置，与 `UpdatesReader` 使用同一仓储或内存状态。传入已解析的应用 ID，例如 `UpdatePositionAllocator::new(&state, None).next_account(9, 42, 3)` 一次分配三个 PTS 位置和一个账号 SEQ。频道位置通过 `next_channel(9, 42)` 分配，每次推进一格。兼容宿主解析默认应用，并按原入口决定返回计数器错误或零位置。事务发送继续在同一 PostgreSQL 事务中分配位置并写入消息和 Updates。
 
+同一个分配器的 `next_legacy_qts(9, 42)` 推进旧版账号 QTS。兼容内存状态仍使用设备零，并回传该账号已有的 PTS 和 SEQ。仓储后端沿用账号 QTS 计数分区，真实设备收件箱的位置由各自的设备分区维护。
+
 `mp_im::updates::write::account::AccountPtsWriter` 处理同一范围内的兼容账号写入。嵌入方传入已验证的应用、账号和设备，以及已分配的位置。仓储直写入口 `persist` 也可在位置为零时分配新 PTS 和账号 SEQ。成功后返回存储携带的完整更新，供调用方发布。内存和零步长更新使用兼容事件路径。
 
 例如启用异步消费的宿主先用 `AccountPtsWriter::prepare` 构造删除消息事件，再调用 `record(&message, true)`。仓储先让这一更新对补差可见，再登记事件 ID。后续发布仍用同一条事件，消费端按 ID 去重。兼容宿主继续负责指标、追踪和保留清理。
@@ -280,7 +282,7 @@ let snapshot = reader.get_state(
 
 宿主配置 PostgreSQL 且计数跟随存储时，可向账号、设备和频道的写入器注入同一原生后端。账号分配的位置与日志同事务提交，设备和频道已有位置在各自日志提交时单调推进。两个适配器按分区应用固定写入事务的租户。 [受限角色实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 
-设备 SEQ 的直接入口使用 `SeqDeliverer::deliver_on_postgres`。原生后端在同一事务预留区间并保存整批，事件消费入口在同一事务领取去重 ID。两个 PostgreSQL 适配器以分区与应用条件读取和确认队列。 [设备批次回归](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+兼容宿主使用 `mp_im::updates::write::device_seq_queue::DeviceSeqQueue` 写入、重放和读取待发批次。例如嵌入方把已验证的 `UpdatePartitionKey::Device` 和事件生产者传给 `write(key, date, updates, || Some(producer))`。连接恢复用 `replay(key, after_seq)` 恢复在线保留状态并读取未确认记录。启用 `with_postgres` 后，直接写入由原生后端在同一事务预留区间并保存整批，提交后发布通知。事件消费入口在同一事务领取去重 ID。两个 PostgreSQL 适配器以分区与应用条件读取和确认队列。 [设备批次回归](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 
 兼容宿主向 `DeadLetterReplayWorker::with_postgres_device_seq` 注入同一原生后端。启用 `WriteDeviceSeqUpdate` 的重放白名单后，明确标记为原生事务失败且有源事件 ID 的记录使用相同的去重和分配事务。实库示例需要给专用本机 PostgreSQL 同时设置 `DATABASE_URL` 与 `MP_TEST_NATIVE_SEQ_REPLAY_DATABASE`，运行测试 `should_replay_failed_postgres_device_batch_with_other_pending_rows`。 [实库示例](../../../crates/mp-im/src/updates/event_bus/dead_letter_replay_worker.rs)
 

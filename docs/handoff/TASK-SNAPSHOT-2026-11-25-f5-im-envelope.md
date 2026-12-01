@@ -2813,3 +2813,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 通过 815 项，原有 1 个文档示例标为忽略。依赖隔离脚本及全部 13 项 OpenSpec 严格校验通过。检查 Git 忽略规则和文件占用后，清理本仓库 `mp-im` 与 `mp-server` 旧 dev 产物共 2.8 GiB，清理后一度可用约 5.9 GiB。
 - 兼容 Updates 管理器通过 142 项，兼容消息 RPC 通过 321 项。位置上限合同确认严格入口返回 `PTS_COUNTER_OVERFLOW`，旧入口返回零，账号 SEQ 仍为零。Docker Desktop 探测超时，使用本机 PostgreSQL 17.12 通过 15 项媒体与频道合同和 20 项发送事务与 Wire2 合同。 [宿主回归](../../crates/mp-server/src/updates/manager.rs) [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [发送事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
 - F5 为 54/59。1.1 继续处理兼容 QTS 分配和 L1 设备队列的宿主编排。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 兼容 QTS 分配与 L1 设备队列
+
+- 兼容 QTS 分配共用 `mp-im` 的位置分配器。内存中的设备零和仓储中的账号分区沿用现有形状。共享 L1 队列编排选择已配置的 PostgreSQL 原生事务或分步入队，发布已提交批次并提供待发批次读取和非破坏性重放。宿主继续注入生产者、监控和保留清理。 [接口与示例](../detailed-design/services/mp-im.md)
+- 两条独立合同先分别触发 `not yet implemented: write through the shared L1 device queue` 和 `not yet implemented: allocate the shared compatibility QTS position`。L1 合同检查完整批次、单条通知、按应用隔离和重放保留记录。QTS 合同检查旧账号位置、独立设备 QTS 及已有账号 PTS 和 SEQ。 [L1 合同](../../crates/mp-im/src/updates/write/device_seq_queue.rs) [QTS 合同](../../crates/mp-im/src/updates/write/positions.rs)
+- `mp-im/server` 通过 817 项，原有 1 个文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。确认本仓库构建产物可重建且无进程占用后，清理 2.8 GiB 的旧 `mp-im` 和 `mp-server` dev 产物。
+- 兼容 Updates 管理器 142 项和推送桥 18 项通过。Docker 探测超时后，使用本机 PostgreSQL 17.12 和 JetStream 2.10.26 完成四项定向实库合同。直接设备批次回滚时不推进序号，恢复后同应用读出位置 3–4，另一应用看不到历史不一致行。JetStream 拒绝通知后，重试发布同一范围一次。其余用例覆盖固定位置回滚重投、同步写入和受限角色补差。 [实库合同](../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+- F5 为 54/59。1.1 下一步处理提交后账号与频道 Updates 的发布选择。生产发送入口 `publish_committed_update` 仍由宿主决定发布账号推送、频道事件或零 PTS 的兼容通知。 [兼容发送发布入口](../../crates/mp-server/src/updates/manager.rs)

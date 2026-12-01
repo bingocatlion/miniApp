@@ -762,6 +762,16 @@ fn should_replay_postgres_device_seq_without_a_gap_after_batch_failure() {
     let direct = write_direct().unwrap();
     assert_eq!((direct.seq_start, direct.seq), (3, 4));
     assert_eq!(direct.enqueued_messages.len(), 2);
+    let resumed = manager
+        .replay_device_seq_updates(app_id, user_id, device_id, 2)
+        .unwrap();
+    assert_eq!(
+        resumed
+            .iter()
+            .map(|message| message.delivery_seq)
+            .collect::<Vec<_>>(),
+        [Some(3), Some(4)],
+    );
 
     // Older rows may predate app/partition validation. A same-tenant mismatch is still invisible.
     let inserted = diesel::sql_query(
@@ -775,6 +785,10 @@ fn should_replay_postgres_device_seq_without_a_gap_after_batch_failure() {
     .bind::<diesel::sql_types::Text, _>(key.to_db_key())
     .execute(&mut owner).unwrap();
     assert_eq!(inserted, 1);
+    assert!(manager
+        .replay_device_seq_updates(TEST_APPS[1], user_id, device_id, 0)
+        .unwrap()
+        .is_empty());
     assert_eq!(writer_storage.seq_queue_store.count(key).unwrap(), 3);
     assert_eq!(
         writer_storage
