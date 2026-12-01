@@ -31,13 +31,7 @@ impl LegacyBatchMethod {
     }
 }
 
-/// Authenticated account and storage coordinates of one send.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BatchSendScope {
-    pub app_id: i64,
-    pub sender_id: i64,
-    pub device_id: i64,
-}
+pub use super::SendScope as BatchSendScope;
 
 /// Content and client key for one message, in protocol request order.
 pub struct BatchSendMessage {

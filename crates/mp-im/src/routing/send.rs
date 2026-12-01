@@ -14,7 +14,16 @@ use crate::updates::types::UpdateMessage;
 
 pub mod batch;
 pub mod screenshot;
+pub mod single;
 pub mod store;
+
+/// Authenticated account and storage coordinates of one compatibility send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendScope {
+    pub app_id: i64,
+    pub sender_id: i64,
+    pub device_id: i64,
+}
 
 /// Where a send goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

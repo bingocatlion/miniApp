@@ -6,11 +6,11 @@ use super::*;
 use mp_im::routing::send::batch::{
     execute_batch_send, BatchSendHost, BatchSendPlan, BatchSendScope, LegacyBatchMethod,
 };
-use mp_im::routing::send::screenshot::LegacyScreenshotSend;
-use mp_im::routing::send::{
-    encode_text_send_receipt, send_updates_receipt, LegacySendPeer, LegacyTextSend, SendOutcome,
-    WrittenUpdate,
+use mp_im::routing::send::single::{
+    execute_screenshot_send, execute_text_send, SingleSendHost, SingleSendMessage,
 };
+use mp_im::routing::send::store::SendPlan as SharedSendPlan;
+use mp_im::routing::send::{LegacySendPeer, LegacyTextSend, SendOutcome, SendScope, WrittenUpdate};
 
 pub struct MessagesSendMessageHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -65,109 +65,6 @@ impl MessagesSendMessageHandler {
             send_store,
         }
     }
-
-    /// Sends a text message through the [`SendStore`](super::send_store::SendStore): one transaction on
-    /// PostgreSQL, deduplicated by `random_id` (AB-H-23/24). Updates are published after commit.
-    fn send_through_store(
-        &self,
-        caller_id: i64,
-        app_id: i64,
-        device_id: i64,
-        send: LegacyTextSend,
-        route_span: &tracing::Span,
-    ) -> ProtocolResult<Vec<u8>> {
-        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
-        let req = send.request();
-        let (peer_type, peer_id) = send.peer();
-        let target = {
-            let _route_guard = route_span.enter();
-            send.target(|chat_id| {
-                resolve_chat_recipients(
-                    &self.chat_participant_repo,
-                    app_id,
-                    chat_id,
-                    caller_id,
-                    "messages.sendMessage",
-                )
-            })?
-        };
-        route_span.record(
-            "chat.type",
-            tracing::field::display(normalize_im_chat_type(peer_type)),
-        );
-
-        let build_update = |target: &UpdateTarget| send.build_update(target);
-        let plan = SendPlan {
-            app_id,
-            sender_id: caller_id,
-            sender_device_id: device_id,
-            target,
-            messages: vec![plan_message(
-                app_id,
-                caller_id,
-                "text",
-                peer_type,
-                peer_id,
-                req.message.clone(),
-                None,
-                req.random_id,
-            )],
-            build_update: &build_update,
-        };
-
-        let outcome =
-            accept_with_persist_span(self.send_store.as_ref(), &plan, peer_type, route_span)?;
-        let (update, seq) = send.receipt(outcome, |message_id, updates, publish_pending| {
-            if publish_pending {
-                publish_after_commit(&self.updates_manager, updates);
-            }
-            self.upsert_send_dialogs(app_id, caller_id, peer_type, peer_id, message_id, updates)
-        })?;
-
-        debug!(
-            caller_id,
-            peer_id,
-            peer_type,
-            text_len = req.message.len(),
-            "handling messages.sendMessage"
-        );
-        let payload = serde_json::json!({
-            "peer_id": peer_id,
-            "peer_type": peer_type,
-            "message_len": req.message.len(),
-            "has_reply_to": req.reply_to.is_some(),
-            "random_id": req.random_id,
-        });
-        write_admin_log(
-            &self.admin_log,
-            peer_id,
-            peer_type,
-            caller_id,
-            "messages.send_message",
-            Some(payload),
-        );
-        Ok(encode_text_send_receipt(update, seq))
-    }
-
-    /// Updates the dialog snapshots after a send was committed (see [`upsert_send_dialogs`]).
-    fn upsert_send_dialogs(
-        &self,
-        app_id: i64,
-        caller_id: i64,
-        peer_type: &str,
-        peer_id: i64,
-        message_id: i64,
-        updates: &[super::send_store::WrittenUpdate],
-    ) -> ProtocolResult<()> {
-        let repos = SendDialogRepos {
-            dialog_repo: &self.dialog_repo,
-            contact_repo: self.contact_repo.as_ref(),
-            channel_participant_repo: self.channel_participant_repo.as_ref(),
-        };
-        upsert_send_dialogs(
-            &repos, app_id, caller_id, peer_type, peer_id, message_id, 1, updates,
-        )
-    }
 }
 
 impl RpcHandler for MessagesSendMessageHandler {
@@ -209,7 +106,19 @@ impl RpcHandler for MessagesSendMessageHandler {
             status = tracing::field::Empty,
             error.type = tracing::field::Empty
         );
-        self.send_through_store(caller_id, app_id, device_id, send, &route_span)
+        let host = PlatformSingleSend {
+            admin_log: &self.admin_log,
+            updates_manager: &self.updates_manager,
+            dialogs: SendDialogRepos {
+                dialog_repo: &self.dialog_repo,
+                contact_repo: self.contact_repo.as_ref(),
+                channel_participant_repo: self.channel_participant_repo.as_ref(),
+            },
+            chat_participant_repo: Some(&self.chat_participant_repo),
+            route_span: Some(&route_span),
+            store: self.send_store.as_ref(),
+        };
+        execute_text_send(&host, app_id, device_id, send)
     }
 
     fn method_id(&self) -> i32 {
@@ -248,90 +157,27 @@ impl MessagesSendScreenshotNotificationHandler {
 }
 
 impl RpcHandler for MessagesSendScreenshotNotificationHandler {
+    /// Runs the shared screenshot flow using the authenticated account and connection scope.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
-        let send =
-            LegacyScreenshotSend::decode(params, caller_id, normalized_context_app_id(context))?;
-        let recipient_user_id = send.recipient_id();
-        let reply_msg_id = send.reply_id();
-        let random_id = send.random_id();
-        let build_update = |target: &UpdateTarget| send.build_update(target);
-        let plan = SendPlan {
-            app_id,
-            sender_id: caller_id,
-            sender_device_id: device_id,
-            target: send.target(),
-            messages: vec![plan_message(
-                app_id,
-                caller_id,
-                "service",
-                "user",
-                recipient_user_id,
-                "screenshot_notification".to_string(),
-                Some(serde_json::json!({
-                    "reply_to_msg_id": reply_msg_id,
-                    "random_id": random_id,
-                    "service_action": "screenshot_taken",
-                })),
-                random_id,
-            )],
-            build_update: &build_update,
+        let sender_id = require_user_id(context)?;
+        let scope = SendScope {
+            app_id: required_context_app_id(context),
+            sender_id,
+            device_id: context.device_id(),
         };
-        let (sender_update, sender_seq) = send.receipt(
-            self.send_store.accept(&plan)?,
-            |message_id, updates, publish_pending| {
-                if publish_pending {
-                    publish_after_commit(&self.updates_manager, updates);
-                }
-                let (sender, recipients) = updates
-                    .split_first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                for recipient in recipients {
-                    upsert_dialog_snapshot(
-                        &self.dialog_repo,
-                        app_id,
-                        Some(recipient.user_id),
-                        "user",
-                        caller_id,
-                        message_id,
-                        None,
-                        1,
-                        recipient.pts,
-                    )?;
-                }
-                upsert_dialog_snapshot(
-                    &self.dialog_repo,
-                    app_id,
-                    Some(caller_id),
-                    "user",
-                    recipient_user_id,
-                    message_id,
-                    Some(message_id),
-                    0,
-                    sender.pts,
-                )
+        let host = PlatformSingleSend {
+            admin_log: &self.admin_log,
+            updates_manager: &self.updates_manager,
+            dialogs: SendDialogRepos {
+                dialog_repo: &self.dialog_repo,
+                contact_repo: None,
+                channel_participant_repo: None,
             },
-        )?;
-
-        write_admin_log(
-            &self.admin_log,
-            recipient_user_id,
-            "user",
-            caller_id,
-            "messages.send_screenshot_notification",
-            Some(serde_json::json!({
-                "reply_to_msg_id": reply_msg_id,
-                "random_id": random_id,
-            })),
-        );
-
-        Ok(MessagesSendScreenshotNotificationResponse {
-            result: Some(send_updates_receipt(sender_update, sender_seq)),
-        }
-        .encode_to_vec())
+            chat_participant_repo: None,
+            route_span: None,
+            store: self.send_store.as_ref(),
+        };
+        execute_screenshot_send(&host, scope, normalized_context_app_id(context), params)
     }
 
     fn method_id(&self) -> i32 {
@@ -619,6 +465,119 @@ impl RpcHandler for MessagesForwardMessagesHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
+    }
+}
+
+/// Connects a shared single send to native repositories and the text RPC's tracing spans.
+struct PlatformSingleSend<'a> {
+    admin_log: &'a Arc<dyn AdminLogRepository + Send + Sync>,
+    updates_manager: &'a UpdatesManager,
+    dialogs: SendDialogRepos<'a>,
+    chat_participant_repo: Option<&'a Arc<dyn ChatParticipantRepository>>,
+    route_span: Option<&'a tracing::Span>,
+    store: &'a super::send_store::SendStore,
+}
+
+impl SingleSendHost for PlatformSingleSend<'_> {
+    /// Resolves a group in the same application used to store the text message.
+    fn text_group_recipients(&self, scope: SendScope, chat_id: i64) -> ProtocolResult<Vec<i64>> {
+        let repository = self.chat_participant_repo.ok_or_else(chat_access_denied)?;
+        let _route_guard = self.route_span.map(tracing::Span::enter);
+        resolve_chat_recipients(
+            repository,
+            scope.app_id,
+            chat_id,
+            scope.sender_id,
+            "messages.sendMessage",
+        )
+    }
+
+    /// Attaches the native message representation and calls the configured send transaction.
+    fn accept(
+        &self,
+        destination: LegacySendPeer,
+        plan: SharedSendPlan<'_, SingleSendMessage>,
+    ) -> ProtocolResult<SendOutcome> {
+        let (peer_type, peer_id) = destination.peer();
+        let app_id = plan.app_id;
+        let sender_id = plan.sender_id;
+        let native = super::send_store::SendPlan {
+            app_id,
+            sender_id,
+            sender_device_id: plan.sender_device_id,
+            target: plan.target,
+            messages: plan
+                .messages
+                .into_iter()
+                .map(|message| {
+                    plan_message(
+                        app_id,
+                        sender_id,
+                        message.message_type,
+                        peer_type,
+                        peer_id,
+                        message.body,
+                        message.metadata,
+                        message.random_id,
+                    )
+                })
+                .collect(),
+            build_update: plan.build_update,
+        };
+        if let Some(route_span) = self.route_span {
+            route_span.record(
+                "chat.type",
+                tracing::field::display(normalize_im_chat_type(peer_type)),
+            );
+            accept_with_persist_span(self.store, &native, peer_type, route_span)
+        } else {
+            self.store.accept(&native)
+        }
+    }
+
+    /// Publishes the updates that the committed transaction left pending.
+    fn publish(&self, updates: &[WrittenUpdate]) {
+        super::send_store::publish_after_commit(self.updates_manager, updates);
+    }
+
+    /// Advances dialog positions using the repositories selected by the RPC.
+    fn update_dialogs(
+        &self,
+        scope: SendScope,
+        destination: LegacySendPeer,
+        top_id: i64,
+        updates: &[WrittenUpdate],
+    ) -> ProtocolResult<()> {
+        let (peer_type, peer_id) = destination.peer();
+        upsert_send_dialogs(
+            &self.dialogs,
+            scope.app_id,
+            scope.sender_id,
+            peer_type,
+            peer_id,
+            top_id,
+            1,
+            updates,
+        )
+    }
+
+    /// Persists the existing audit event through the platform audit service.
+    fn audit(
+        &self,
+        scope: SendScope,
+        destination: LegacySendPeer,
+        action: &'static str,
+        payload: serde_json::Value,
+    ) {
+        let (peer_type, peer_id) = destination.peer();
+        write_admin_log(
+            self.admin_log,
+            peer_id,
+            peer_type,
+            scope.sender_id,
+            action,
+            Some(payload),
+        );
     }
 }
 

@@ -2797,3 +2797,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 本机 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9 支撑全部八项包内进程合同。独立和 ScyllaDB 兼容网关的双 SDK 回执均确认在线位置 1–2、重连补齐位置 3–7、PTS 增量 5。
 - 磁盘容量不足时保留四个包内二进制和已完成的 SDK 测试程序，清理可重建的旧产物。双 SDK 首次运行缺少工作区的播种二进制，两项使用包内 `mp-server` 播种后均通过。临时链接、数据库进程和 ScyllaDB 虚拟机已回收。
 - F5 仍为 54/59。源码可迁移性已有当前版本的运行证据。1.1 继续处理兼容文本和截图发送的宿主编排，真机推送、物理双设备、性能评审和 G4 总验收仍按各自条目跟踪。 [兼容发送入口](../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
+
+### 2026-12-02 · 兼容文本与截图发送编排
+
+- 文本和截图通知使用 `mp-im::routing::send::single` 生成原生存储需要的计划，依据提交结果投递、推进会话、记录审计并回包。`mp-server` 提供群授权、原生消息和仓储接入，并接入原文本发送的认证、路由及持久化追踪。 [接口与示例](../detailed-design/services/mp-im.md)
+- 截图重试合同先触发 `not yet implemented: execute shared screenshot send`。实现后核对服务消息的原 ID、时间、截图动作、回复引用及零 SEQ，验证重试不重复发布或写快照。`mp-im/server` 通过 814 项，原有 1 个文档示例标为忽略。 [独立合同](../../crates/mp-im/tests/legacy_single_send_contract.rs)
+- 兼容消息 RPC 通过 321 项，包含文本认证、路由和持久化追踪。本机 PostgreSQL 17.12 的媒体与频道合同通过 15 项，发送事务和 Wire2 合同通过 20 项。截图重试复用原回执，截图写入失败未保存更新。文本合同覆盖并发重复发送和消息、Updates、outbox 写入失败后的回滚。Docker Desktop 探测超时，本轮实库使用原生 PostgreSQL。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+- 构建前核对已有验收回执、文件占用和可重建性，清理临时运行二进制及旧 `mp-im` 构建产物，可用空间从约 1.8 GiB 升至 3.5 GiB。构建期间另清理未被当次编译引用的 606.9 MiB 旧协议产物。
+- F5 为 54/59。1.1 继续核对兼容宿主的账号和频道 Updates 位置分配与写入装配。真机推送、物理双设备 P2P、性能基线评审和 G4 总验收分别由 8.2–8.5 跟踪。 [Updates 装配](../../crates/mp-server/src/updates/manager.rs) [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

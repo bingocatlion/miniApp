@@ -98,7 +98,7 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.deleteMessages` 在授权并删除指定存储记录后调用 `mp-im::routing::message_deletion::route_deletions`。嵌入方传入原请求 ID、已删除记录的会话坐标、调用者及群成员。返回值按账号给出可见消息 ID 和相关会话。例如两条私聊分别撤回给两个对端，各对端的补差只包含一条。 [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
-兼容文本发送使用 `mp-im::routing::send::LegacyTextSend`。宿主用认证账号和连接应用解码请求，用 `target` 注入群成员授权，再将 `build_update` 作为原消息事务的回调。`receipt` 根据事务结果生成回执。幂等重试复用原消息 ID 和时间，只有首次发送会执行提交后发布和快照更新。共享构造器也供兼容媒体和转发使用。 [独立用例](../../../crates/mp-im/src/routing/send.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
+兼容文本和截图通知使用 `mp-im::routing::send::single` 编排消息计划、提交后投递、会话更新和回执。`SingleSendHost` 提供群成员授权、原生存储、投递、快照与审计。文本保留认证、路由和持久化追踪。截图服务消息包含原回复引用、截图动作和客户端幂等键。首次提交后处理待发布的更新，然后推进快照。重试使用原消息 ID 和时间，回包 SEQ 为零。 [独立用例](../../../crates/mp-im/tests/legacy_single_send_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 
 兼容媒体、相册和转发共用 `mp-im::routing::send::batch::execute_batch_send`。宿主实现 `BatchSendHost`，提供群成员授权、批次提交、提交后投递、会话和审计接口。共享入口按请求顺序生成消息与幂等键，依据提交结果调用投递和会话接口并生成回包。频道回执的 SEQ 为零，重试取批次末条的原 PTS。账号媒体回执使用 `UpdatePtsChanged`。 [调用示例](../../../crates/mp-im/tests/legacy_batch_send_contract.rs) [实库合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
