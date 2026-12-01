@@ -266,6 +266,8 @@ let snapshot = reader.get_state(
 );
 ```
 
+`mp_im::updates::write::positions::UpdatePositionAllocator` 为兼容账号和频道分配写入位置，与 `UpdatesReader` 使用同一仓储或内存状态。传入已解析的应用 ID，例如 `UpdatePositionAllocator::new(&state, None).next_account(9, 42, 3)` 一次分配三个 PTS 位置和一个账号 SEQ。频道位置通过 `next_channel(9, 42)` 分配，每次推进一格。兼容宿主解析默认应用，并按原入口决定返回计数器错误或零位置。事务发送继续在同一 PostgreSQL 事务中分配位置并写入消息和 Updates。
+
 `mp_im::updates::write::account::AccountPtsWriter` 处理同一范围内的兼容账号写入。嵌入方传入已验证的应用、账号和设备，以及已分配的位置。仓储直写入口 `persist` 也可在位置为零时分配新 PTS 和账号 SEQ。成功后返回存储携带的完整更新，供调用方发布。内存和零步长更新使用兼容事件路径。
 
 例如启用异步消费的宿主先用 `AccountPtsWriter::prepare` 构造删除消息事件，再调用 `record(&message, true)`。仓储先让这一更新对补差可见，再登记事件 ID。后续发布仍用同一条事件，消费端按 ID 去重。兼容宿主继续负责指标、追踪和保留清理。

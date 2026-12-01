@@ -2805,3 +2805,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容消息 RPC 通过 321 项，包含文本认证、路由和持久化追踪。本机 PostgreSQL 17.12 的媒体与频道合同通过 15 项，发送事务和 Wire2 合同通过 20 项。截图重试复用原回执，截图写入失败未保存更新。文本合同覆盖并发重复发送和消息、Updates、outbox 写入失败后的回滚。Docker Desktop 探测超时，本轮实库使用原生 PostgreSQL。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
 - 构建前核对已有验收回执、文件占用和可重建性，清理临时运行二进制及旧 `mp-im` 构建产物，可用空间从约 1.8 GiB 升至 3.5 GiB。构建期间另清理未被当次编译引用的 606.9 MiB 旧协议产物。
 - F5 为 54/59。1.1 继续核对兼容宿主的账号和频道 Updates 位置分配与写入装配。真机推送、物理双设备 P2P、性能基线评审和 G4 总验收分别由 8.2–8.5 跟踪。 [Updates 装配](../../crates/mp-server/src/updates/manager.rs) [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 兼容账号和频道位置分配
+
+- 账号和频道通过 `mp-im::updates::write::positions::UpdatePositionAllocator` 使用仓储计数器或兼容内存状态。宿主继续解析默认应用，保留严格入口的错误传播和兼容入口的零位置应答。事务发送沿用原生事务内的分配和写入。 [接口与示例](../detailed-design/services/mp-im.md)
+- 独立分配合同先触发 `not yet implemented: allocate a shared account position`，覆盖同一应用的账号多格 PTS 与单个 SEQ、账号与频道的独立分区，以及使用相同数字 ID 的两个应用。宿主测试另向账号和频道的仓储位置分别注入上限，核对严格入口及兼容零回包。 [分配合同](../../crates/mp-im/src/updates/write/positions.rs)
+- `mp-im/server` 通过 815 项，原有 1 个文档示例标为忽略。依赖隔离脚本及全部 13 项 OpenSpec 严格校验通过。检查 Git 忽略规则和文件占用后，清理本仓库 `mp-im` 与 `mp-server` 旧 dev 产物共 2.8 GiB，清理后一度可用约 5.9 GiB。
+- 兼容 Updates 管理器通过 142 项，兼容消息 RPC 通过 321 项。位置上限合同确认严格入口返回 `PTS_COUNTER_OVERFLOW`，旧入口返回零，账号 SEQ 仍为零。Docker Desktop 探测超时，使用本机 PostgreSQL 17.12 通过 15 项媒体与频道合同和 20 项发送事务与 Wire2 合同。 [宿主回归](../../crates/mp-server/src/updates/manager.rs) [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [发送事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+- F5 为 54/59。1.1 继续处理兼容 QTS 分配和 L1 设备队列的宿主编排。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

@@ -66,6 +66,7 @@ use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;
 use mp_im::updates::write::delivery_acks::{DeliveryConfirmation, DeviceDeliveryAcks};
+use mp_im::updates::write::positions::UpdatePositionAllocator;
 
 /// Preserves ordinary local updates during MQ fallback and keeps durable notices pending.
 struct FallbackUpdatesProducer(Arc<InMemoryBasuEventBus>);
@@ -454,27 +455,13 @@ impl UpdatesManager {
         user_id: i64,
         count: i32,
     ) -> Result<UpdateStateSnapshot, UpdatesStorageError> {
-        let app_id = normalize_app_id(app_id);
-        let state = if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let pts = if count == 1 {
-                backend.pts_counter.next_pts(key)?
-            } else {
-                backend.pts_counter.advance_pts(key, count)?
-            };
-            let seq = backend.account_seq_counter.next_account_seq(key)?;
-            UpdateStateSnapshot {
-                pts,
-                qts: 0,
-                seq,
-                date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state
-                .next_state_for_app_user_with_pts_count(app_id, user_id, count)
-        };
-        tracing::debug!(target: "updates.manager", app_id, user_id, pts = state.pts, seq = state.seq, "user state allocated");
-        Ok(state)
+        self.position_allocator()
+            .next_account(normalize_app_id(app_id), user_id, count)
+    }
+
+    /// Borrows the write storage selected for this compatibility service.
+    fn position_allocator(&self) -> UpdatePositionAllocator<'_> {
+        UpdatePositionAllocator::new(&self.legacy_state, self.new_backend.as_ref())
     }
 
     /// True when a message send can allocate pts and write its updates inside the message's PostgreSQL
@@ -761,21 +748,8 @@ impl UpdatesManager {
         app_id: i64,
         channel_id: i64,
     ) -> Result<ChannelStateSnapshot, UpdatesStorageError> {
-        let app_id = normalize_app_id(app_id);
-        let state = if let Some(backend) = &self.new_backend {
-            let pts = backend
-                .pts_counter
-                .next_pts(UpdatePartitionKey::Channel { app_id, channel_id })?;
-            ChannelStateSnapshot {
-                pts,
-                date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state
-                .next_channel_state_for_app(app_id, channel_id)
-        };
-        tracing::debug!(target: "updates.manager", app_id, channel_id, pts = state.pts, "channel state allocated");
-        Ok(state)
+        self.position_allocator()
+            .next_channel(normalize_app_id(app_id), channel_id)
     }
 
     /// L1 单设备定向投递写入入口。
@@ -1177,19 +1151,10 @@ impl UpdatesManager {
 
     /// 分配频道维度状态（channel pts/date）。
     pub fn next_channel_state(&self, channel_id: i64) -> ChannelStateSnapshot {
-        if let Some(backend) = &self.new_backend {
-            let app_id = local_default_app_id();
-            let key = UpdatePartitionKey::Channel { app_id, channel_id };
-            let pts = backend.pts_counter.next_pts(key).unwrap_or(0);
-            ChannelStateSnapshot {
-                pts,
-                date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state.next_channel_state(channel_id)
-        }
+        self.next_channel_state_or_zero(local_default_app_id(), channel_id)
     }
 
+    /// Allocates channel state only when the legacy caller supplies positive IDs.
     pub fn next_channel_state_for_app(&self, app_id: i64, channel_id: i64) -> ChannelStateSnapshot {
         if app_id <= 0 || channel_id <= 0 {
             return ChannelStateSnapshot {
@@ -1197,19 +1162,17 @@ impl UpdatesManager {
                 date: current_unix_timestamp_seconds(),
             };
         }
-        if let Some(backend) = &self.new_backend {
-            let pts = backend
-                .pts_counter
-                .next_pts(UpdatePartitionKey::Channel { app_id, channel_id })
-                .unwrap_or(0);
-            ChannelStateSnapshot {
-                pts,
+        self.next_channel_state_or_zero(app_id, channel_id)
+    }
+
+    /// Preserves the zero-position response of the legacy infallible channel APIs.
+    fn next_channel_state_or_zero(&self, app_id: i64, channel_id: i64) -> ChannelStateSnapshot {
+        self.position_allocator()
+            .next_channel(app_id, channel_id)
+            .unwrap_or_else(|_| ChannelStateSnapshot {
+                pts: 0,
                 date: current_unix_timestamp_seconds(),
-            }
-        } else {
-            self.legacy_state
-                .next_channel_state_for_app(app_id, channel_id)
-        }
+            })
     }
 
     /// 记录频道维度更新（channel pts 队列）。
@@ -2586,6 +2549,51 @@ mod tests {
             "legacy update path (no storage trait bundle)"
         );
         assert!(!manager.transactional_send_supported());
+    }
+
+    /// A failed compatibility counter must surface through strict sends and leave account SEQ untouched.
+    #[test]
+    fn should_preserve_strict_and_legacy_responses_when_a_position_cannot_advance() {
+        let manager = UpdatesManager::from_config(UpdatesConfig {
+            storage_backend: crate::updates::config::UpdatesStorageBackend::Memory,
+            ..UpdatesConfig::default()
+        });
+        let app_id = local_default_app_id();
+        let id = 42;
+        let user = UpdatePartitionKey::User {
+            app_id,
+            user_id: id,
+        };
+        let channel = UpdatePartitionKey::Channel {
+            app_id,
+            channel_id: id,
+        };
+        let backend = manager.new_backend.as_ref().unwrap();
+        backend.pts_counter.advance_pts_to(user, i64::MAX).unwrap();
+        backend
+            .pts_counter
+            .advance_pts_to(channel, i64::MAX)
+            .unwrap();
+
+        assert!(matches!(
+            manager.try_next_user_state_for_app(app_id, id),
+            Err(UpdatesStorageError::QueryFailed(message)) if message == "PTS_COUNTER_OVERFLOW"
+        ));
+        let legacy = manager.next_user_state_for_app(app_id, id);
+        assert_eq!((legacy.pts, legacy.seq, legacy.qts), (0, 0, 0));
+        assert_eq!(
+            backend
+                .account_seq_counter
+                .current_account_seq(user)
+                .unwrap(),
+            0
+        );
+        assert!(matches!(
+            manager.try_next_channel_state_for_app(app_id, id),
+            Err(UpdatesStorageError::QueryFailed(message)) if message == "PTS_COUNTER_OVERFLOW"
+        ));
+        assert_eq!(manager.next_channel_state_for_app(app_id, id).pts, 0);
+        assert_eq!(manager.next_channel_state(id).pts, 0);
     }
 
     #[test]
