@@ -72,6 +72,30 @@ use mp_im::updates::write::account::AccountPtsWriter;
 /// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
 type DeliveryMsgIdMapKey = (i64, i64, i64, i64);
 
+/// Preserves ordinary local updates during MQ fallback and keeps durable notices pending.
+struct FallbackUpdatesProducer(Arc<InMemoryBasuEventBus>);
+
+#[async_trait::async_trait]
+impl UpdatesEventProducer for FallbackUpdatesProducer {
+    /// Keeps ordinary fallback publication available.
+    fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+        self.0.publish(event)
+    }
+
+    /// Local queueing cannot confirm a shared device notification.
+    fn publishes_immediately(&self) -> bool {
+        false
+    }
+
+    /// Defers confirmation until a worker with the requested shared bus takes the receipt.
+    async fn publish_confirmed(&self, _: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+        Err(UpdatesStorageError::Unavailable(
+            "durable device notification requires the shared bus; only Basu fallback is available"
+                .into(),
+        ))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WriteDeviceSeqResult {
     pub app_id: i64,
@@ -1888,6 +1912,11 @@ impl UpdatesManager {
 
     /// 返回当前 runtime 事件总线生产者（Basu/MQ 统一入口）。
     pub fn event_bus_producer(&self) -> Option<Arc<dyn UpdatesEventProducer>> {
+        if !matches!(self.config.event_bus.backend, EventBusBackend::Basu) {
+            if let Some(fallback) = self.basu_event_bus() {
+                return Some(Arc::new(FallbackUpdatesProducer(fallback)));
+            }
+        }
         #[cfg(feature = "mq-nats")]
         if let Some(metrics) = self.cloned_system_metrics() {
             if let Some(instance) = &self.runtime.event_bus_instance {
@@ -2001,7 +2030,7 @@ impl UpdatesManager {
                 backend.clone(),
                 Arc::clone(&self.qts_confirmed_tracker),
             )
-            .with_event_producer(self.runtime.event_bus_producer()?)
+            .with_event_producer(self.event_bus_producer()?)
             .with_authorization_policy_cache_invalidator(policy_cache_invalidator);
             #[cfg(feature = "diesel")]
             let consumer = consumer.with_postgres_fixed_writes(self.postgres_fixed_writes.clone());

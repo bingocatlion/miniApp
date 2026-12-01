@@ -154,6 +154,11 @@ pub trait MessageQueueAdapter: TopicManager + HealthCheck + Send + Sync {
     /// 发送单条消息
     async fn send_message(&self, topic: &str, message: Message) -> MqResult<Offset>;
 
+    /// Waits for broker acceptance when the ordinary send returns after local enqueueing.
+    async fn send_confirmed(&self, topic: &str, message: Message) -> MqResult<Offset> {
+        self.send_message(topic, message).await
+    }
+
     /// 批量发送消息
     async fn send_messages_batch(
         &self,

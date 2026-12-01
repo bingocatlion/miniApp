@@ -1653,6 +1653,18 @@ impl ProtocolServer {
             debug!("No event bus available, skipping event bus consumer task");
         }
 
+        #[cfg(feature = "diesel")]
+        if let (Some(postgres), Some(producer)) = (
+            self.updates_manager.native_postgres_updates(),
+            self.updates_manager.event_bus_producer(),
+        ) {
+            periodic_tasks.push(
+                mp_im::updates::event_bus::device_seq_notifications::spawn_device_seq_notifications(
+                    postgres, producer,
+                ),
+            );
+        }
+
         self.start_external_push_retry_worker(external_push_runtime_parts, bridge);
         self.start_dead_letter_replay_worker();
         self.start_updates_cleanup_coordinator();

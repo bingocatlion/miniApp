@@ -187,6 +187,8 @@
     "im/2026-11-30-000134_0134_p2p_host_revocation/down.sql": "b4488e239f2e2b0a22c04510c3c94b61c74696cbe7ff6d64a1b5daa55d4b5b7f",
     "im/2026-11-30-000134_0134_p2p_host_revocation/up.sql": "dfde4cfc37fb25d079ba2c884c339a26e07badc37d2fc4a613e94157a143d388",
     "im/2026-12-01-000135_0135_im_delivery_receipt_ranges/down.sql": "22e7ef799e559e47a5aa01ba955787bb8f749613610344e7ebd5b8e273b92496",
-    "im/2026-12-01-000135_0135_im_delivery_receipt_ranges/up.sql": "49b5417967b4b29945bc49929a39a0d5644077787819c618c0a18aeba1bcb3cc"
+    "im/2026-12-01-000135_0135_im_delivery_receipt_ranges/up.sql": "49b5417967b4b29945bc49929a39a0d5644077787819c618c0a18aeba1bcb3cc",
+    "im/2026-12-01-000136_0136_im_device_seq_notifications/down.sql": "ff252d6f9735cc903e4cf5e213dc6165d945a2deeb5ef28af5717956aac640cc",
+    "im/2026-12-01-000136_0136_im_device_seq_notifications/up.sql": "33c02e88cc4ded4e4f42791ad95ac183c03c042ee610dbd8ff696ccf8c98ded9"
   }
 }

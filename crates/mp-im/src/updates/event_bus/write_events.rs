@@ -32,6 +32,9 @@ pub struct WriteEventApplier<'a> {
 /// Identifies a native device transaction error whose original event ID can be retried.
 pub(super) const POSTGRES_DEVICE_SEQ_REPLAY_PREFIX: &str =
     "POSTGRES_DEVICE_SEQ_TRANSACTION_FAILED ";
+/// Identifies a notification error after the native device batch committed.
+pub(super) const POSTGRES_DEVICE_SEQ_PUBLICATION_PREFIX: &str =
+    "POSTGRES_DEVICE_SEQ_PUBLICATION_FAILED ";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EventClaimStatus {
@@ -265,7 +268,7 @@ impl<'a> WriteEventApplier<'a> {
                         .map_err(|_| ()),
                 );
             }
-            let Some(output) = result.map_err(|error| {
+            let output = result.map_err(|error| {
                 let reason = format_device_seq_claim_failure(
                     app_id,
                     user_id,
@@ -278,14 +281,29 @@ impl<'a> WriteEventApplier<'a> {
                 } else {
                     reason
                 }
-            })?
-            else {
+            })?;
+            if let Some(event_id) = event_id {
+                return super::device_seq_notifications::notify_inline(
+                    postgres,
+                    producer.as_ref(),
+                    key,
+                    event_id,
+                )
+                .map(|_| ())
+                .map_err(|error| {
+                    let reason = format_device_seq_write_failure(
+                        app_id,
+                        user_id,
+                        device_id,
+                        Some(event_id),
+                        EventClaimStatus::Claimed,
+                        error.to_string(),
+                    );
+                    format!("{POSTGRES_DEVICE_SEQ_PUBLICATION_PREFIX}{reason}")
+                });
+            }
+            let Some(output) = output else {
                 return Ok(());
-            };
-            let claim = if event_id.is_some() {
-                EventClaimStatus::Claimed
-            } else {
-                EventClaimStatus::NoEventId
             };
             return producer
                 .publish(output.notification(app_id, user_id, device_id))
@@ -295,7 +313,7 @@ impl<'a> WriteEventApplier<'a> {
                         user_id,
                         device_id,
                         event_id,
-                        claim,
+                        EventClaimStatus::NoEventId,
                         error.to_string(),
                     )
                 });

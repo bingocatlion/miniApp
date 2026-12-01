@@ -36,8 +36,8 @@ use crate::updates::traits::message_stores::{
 use crate::updates::traits::push_progress::DevicePushProgress;
 use crate::updates::traits::seq_queue::SeqQueueStore;
 use crate::updates::types::{
-    CleanupTask, CleanupTaskType, PushType, TaskStatus, UpdateMessage, UpdatePartitionKey,
-    UpdatesStorageError, WritePtsResult,
+    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdateMessage,
+    UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WritePtsResult,
 };
 use crate::updates::write::build_account_pts_message;
 use crate::updates::write::seq_deliverer::{
@@ -73,6 +73,22 @@ enum ScopedUpdatesWriteError {
 struct CounterValueRow {
     #[diesel(sql_type = BigInt)]
     counter_value: i64,
+}
+
+#[derive(QueryableByName)]
+pub(crate) struct PendingDeviceSeqNotification {
+    #[diesel(sql_type = Text)]
+    pub(crate) event_id: String,
+    #[diesel(sql_type = Text)]
+    pub(crate) device_seq_partition: String,
+}
+
+#[derive(QueryableByName)]
+struct DeviceSeqNotificationRange {
+    #[diesel(sql_type = BigInt)]
+    device_seq_first: i64,
+    #[diesel(sql_type = BigInt)]
+    device_seq_last: i64,
 }
 
 #[derive(Debug, QueryableByName)]
@@ -565,6 +581,14 @@ impl DieselUpdatesBackend {
                 .to_string(),
             event_dedup_ddl(),
             event_dedup_expires_at_index_ddl(),
+            "ALTER TABLE event_dedup ADD COLUMN IF NOT EXISTS device_seq_partition TEXT, \
+                ADD COLUMN IF NOT EXISTS device_seq_first BIGINT, \
+                ADD COLUMN IF NOT EXISTS device_seq_last BIGINT, \
+                ADD COLUMN IF NOT EXISTS device_seq_next_attempt BIGINT"
+                .to_string(),
+            "CREATE INDEX IF NOT EXISTS idx_event_dedup_device_seq_pending \
+                ON event_dedup (device_seq_next_attempt, event_id) WHERE device_seq_partition IS NOT NULL"
+                .to_string(),
             external_push_failures_ddl(),
             external_push_failures_due_index_ddl(),
             external_push_failures_scope_index_ddl(),
@@ -1045,8 +1069,130 @@ impl DieselUpdatesBackend {
             for message in &output.enqueued_messages {
                 enqueue_seq_on(conn, key, message, now, expires_at)?;
             }
+            if let Some(id) = event_id {
+                sql_query(
+                    "UPDATE event_dedup SET device_seq_partition = $2, device_seq_first = $3, \
+                     device_seq_last = $4, device_seq_next_attempt = $5 WHERE event_id = $1",
+                )
+                .bind::<Text, _>(id)
+                .bind::<Text, _>(key.to_db_key())
+                .bind::<BigInt, _>(seq_start)
+                .bind::<BigInt, _>(seq)
+                .bind::<BigInt, _>(now)
+                .execute(conn)?;
+            }
             Ok(Some(output))
         })
+    }
+
+    /// Lists only source IDs and scopes, leaving queue payload reads tenant-scoped.
+    pub(crate) fn pending_device_seq_notifications(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<PendingDeviceSeqNotification>, UpdatesStorageError> {
+        self.with_conn("list pending device notifications", |conn| {
+            sql_query(
+                "SELECT event_id, device_seq_partition FROM event_dedup \
+                 WHERE device_seq_partition IS NOT NULL AND expires_at > $1 \
+                 AND device_seq_next_attempt <= $1 ORDER BY device_seq_next_attempt, event_id LIMIT $2",
+            )
+            .bind::<BigInt, _>(unix_ts())
+            .bind::<BigInt, _>(limit)
+            .load(conn)
+        })
+    }
+
+    /// Delays a failed scope without blocking publication of other devices' notices.
+    pub(crate) fn defer_device_seq_notification(
+        &self,
+        receipt: &PendingDeviceSeqNotification,
+    ) -> Result<(), UpdatesStorageError> {
+        self.with_conn("defer committed device notification", |conn| {
+            let now = unix_ts();
+            sql_query(
+                "UPDATE event_dedup SET device_seq_next_attempt = $3 + 2 \
+                 WHERE event_id = $1 AND device_seq_partition = $2 AND device_seq_next_attempt <= $3",
+            )
+            .bind::<Text, _>(&receipt.event_id)
+            .bind::<Text, _>(&receipt.device_seq_partition)
+            .bind::<BigInt, _>(now)
+            .execute(conn)?;
+            Ok(())
+        })
+    }
+
+    /// Publishes the remaining rows of the original batch and clears its receipt only on success.
+    pub(crate) fn notify_device_seq(
+        &self,
+        key: UpdatePartitionKey,
+        event_id: &str,
+        mut publish: impl FnMut(UpdatesEvent) -> Result<(), UpdatesStorageError>,
+    ) -> Result<bool, UpdatesStorageError> {
+        use diesel::OptionalExtension;
+
+        let UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        } = key
+        else {
+            return Err(UpdatesStorageError::QueryFailed(
+                "device sequence requires a device partition".into(),
+            ));
+        };
+        let partition = key.to_db_key();
+        self.with_seq_queue_conn("publish device sequence notification", key, |conn| {
+            let now = unix_ts();
+            let range: Option<DeviceSeqNotificationRange> = sql_query(
+                "SELECT device_seq_first, device_seq_last FROM event_dedup \
+                 WHERE event_id = $1 AND device_seq_partition = $2 AND expires_at > $3 FOR UPDATE",
+            )
+            .bind::<Text, _>(event_id)
+            .bind::<Text, _>(&partition)
+            .bind::<BigInt, _>(now)
+            .get_result(conn)
+            .optional()?;
+            let Some(range) = range else {
+                return Ok(Ok(false));
+            };
+            let rows: Vec<SeqQueueRow> = sql_query(
+                "SELECT id, seq, app_id, user_id, device_id, message_data, pts_count, qts_count, \
+                        target_device_id, account_seq, delivery_seq, event_id FROM seq_queue \
+                 WHERE partition_key = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4 \
+                 AND delivery_seq BETWEEN $5 AND $6 AND expires_at > $7 \
+                 ORDER BY delivery_seq, id LIMIT 1",
+            )
+            .bind::<Text, _>(&partition)
+            .bind::<BigInt, _>(app_id)
+            .bind::<BigInt, _>(user_id)
+            .bind::<BigInt, _>(device_id)
+            .bind::<BigInt, _>(range.device_seq_first)
+            .bind::<BigInt, _>(range.device_seq_last)
+            .bind::<BigInt, _>(now)
+            .load(conn)?;
+            let message = seq_rows_to_messages(rows).into_iter().next();
+            let published = message.is_some();
+            if let Some(message) = message {
+                let event = UpdatesEvent::PushNotification(PushNotification {
+                    app_id,
+                    user_id,
+                    device_ids: vec![device_id],
+                    push_type: PushType::DeviceSeqUpdate,
+                    update_message: Some(message),
+                    seq: Some(range.device_seq_last),
+                });
+                if let Err(error) = publish(event) {
+                    return Ok(Err(error));
+                }
+            }
+            sql_query(
+                "UPDATE event_dedup SET device_seq_partition = NULL, device_seq_first = NULL, \
+                 device_seq_last = NULL, device_seq_next_attempt = NULL WHERE event_id = $1",
+            )
+            .bind::<Text, _>(event_id)
+            .execute(conn)?;
+            Ok(Ok(published))
+        })?
     }
 
     /// Writes already-positioned rows atomically within a single device partition.

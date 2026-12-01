@@ -273,6 +273,8 @@ let stats = migrator.migrate_partitions(&[UpdatePartitionKey::User { app_id, use
 
 `mp-im::updates::event_bus::dead_letter_replay_worker::DeadLetterReplayWorker` 接受宿主提供的 `DeadLetterStore`、Updates 仓储和重放配置。设备 SEQ 的重放需要通过 `new_with_runtime_parts` 传入事件生产者。宿主可用 `run_once(now)` 执行一次扫描，或持有 `spawn` 返回的关闭句柄运行周期任务。调用方可使用 `InMemoryDeadLetterStore`，或启用 `postgres` 后通过 `dead_letter_postgres::new_sql_store(pool)` 打开已迁移的 `ab_im.updates_dead_letters`。兼容入口仍通过原配置选择仓储。
 
+原生 PostgreSQL 消费已标识的设备批次时，迁移 0136 使去重记录同时承载待发布区间。宿主持有 `device_seq_notifications::spawn_device_seq_notifications(postgres, producer)` 返回的周期任务，停机时等待 `shutdown()`。进程内 Basu 可直接发布，共享总线通过 `UpdatesEventProducer::publish_confirmed` 确认后才结算。 [补发契约](../../bugfix/BugFix-20261201-im-postgres-device-seq-notification.md)
+
 `mp-im::updates::event_bus::batch::process_batch` 提供控制事件排序、分区内 PTS/QTS 写入顺序与重试。兼容消费者把应用事件与保存死信作为回调传入，平台继续记录队列指标。新死信 ID 采用 `dlq:<UUID>`，重放按存储的原 ID 查找历史记录。
 
 ```rust

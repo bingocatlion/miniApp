@@ -15,8 +15,19 @@ pub struct MqObservabilityLabels {
 }
 
 /// 更新事件生产者。
+#[async_trait]
 pub trait UpdatesEventProducer: Send + Sync {
     fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError>;
+
+    /// Reports whether ordinary publication confirms delivery before returning.
+    fn publishes_immediately(&self) -> bool {
+        true
+    }
+
+    /// Waits until the transport accepts an event from a durable publication record.
+    async fn publish_confirmed(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+        self.publish(event)
+    }
 }
 
 /// 更新事件消费者。
@@ -55,9 +66,20 @@ pub trait UpdatesEventConsumer: Send + Sync {
     }
 }
 
+#[async_trait]
 impl UpdatesEventProducer for Arc<dyn UpdatesEventProducer> {
     fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
         self.as_ref().publish(event)
+    }
+
+    /// Preserves whether the erased producer can publish synchronously.
+    fn publishes_immediately(&self) -> bool {
+        self.as_ref().publishes_immediately()
+    }
+
+    /// Preserves the actual confirmation semantics of the erased producer.
+    async fn publish_confirmed(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+        self.as_ref().publish_confirmed(event).await
     }
 }
 

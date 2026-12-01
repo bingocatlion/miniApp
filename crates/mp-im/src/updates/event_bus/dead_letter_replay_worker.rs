@@ -9,7 +9,9 @@ use tokio::sync::watch;
 use super::dead_letter_store::{
     now_unix_ts, DeadLetterRecord, DeadLetterReplayOutcome, DeadLetterStore,
 };
-use super::write_events::POSTGRES_DEVICE_SEQ_REPLAY_PREFIX;
+use super::write_events::{
+    POSTGRES_DEVICE_SEQ_PUBLICATION_PREFIX, POSTGRES_DEVICE_SEQ_REPLAY_PREFIX,
+};
 use crate::runtime::stop_requested;
 #[cfg(feature = "postgres")]
 use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
@@ -333,9 +335,12 @@ impl DeadLetterReplayWorker {
     }
 
     fn replay_event(&self, record: &DeadLetterRecord) -> Result<ReplayDecision, String> {
-        if record.reason.starts_with(POSTGRES_DEVICE_SEQ_REPLAY_PREFIX) {
+        let publication_only = record
+            .reason
+            .starts_with(POSTGRES_DEVICE_SEQ_PUBLICATION_PREFIX);
+        if publication_only || record.reason.starts_with(POSTGRES_DEVICE_SEQ_REPLAY_PREFIX) {
             #[cfg(feature = "postgres")]
-            return self.replay_postgres_device_seq(&record.event);
+            return self.replay_postgres_device_seq(&record.event, publication_only);
             #[cfg(not(feature = "postgres"))]
             return Err("POSTGRES_DEVICE_SEQ_REPLAY_BACKEND_REQUIRED".into());
         }
@@ -357,7 +362,11 @@ impl DeadLetterReplayWorker {
 
     /// Replays exactly the failed source event, independently of older rows or acknowledgements.
     #[cfg(feature = "postgres")]
-    fn replay_postgres_device_seq(&self, event: &UpdatesEvent) -> Result<ReplayDecision, String> {
+    fn replay_postgres_device_seq(
+        &self,
+        event: &UpdatesEvent,
+        publication_only: bool,
+    ) -> Result<ReplayDecision, String> {
         let UpdatesEvent::WriteDeviceSeqUpdate {
             app_id,
             user_id,
@@ -382,16 +391,23 @@ impl DeadLetterReplayWorker {
             user_id: *user_id,
             device_id: *device_id,
         };
-        let Some(output) = postgres
-            .persist_device_seq(key, *date, Some(event_id), updates)
-            .map_err(|error| error.to_string())?
-        else {
-            return Ok(ReplayDecision::ResolvedExisting);
-        };
-        producer
-            .publish(output.notification(*app_id, *user_id, *device_id))
-            .map_err(|error| error.to_string())?;
-        Ok(ReplayDecision::Replayed)
+        let committed = !publication_only
+            && postgres
+                .persist_device_seq(key, *date, Some(event_id), updates)
+                .map_err(|error| error.to_string())?
+                .is_some();
+        let published = super::device_seq_notifications::notify_inline(
+            postgres,
+            producer.as_ref(),
+            key,
+            event_id,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(if committed || published {
+            ReplayDecision::Replayed
+        } else {
+            ReplayDecision::ResolvedExisting
+        })
     }
 
     fn replay_pts(&self, message: &UpdateMessage) -> Result<ReplayDecision, String> {
@@ -1018,7 +1034,7 @@ mod tests {
         };
         let updates = [UkUpdate::default(), UkUpdate::default()];
         postgres
-            .persist_device_seq(key, 100, Some("previous"), &updates[..1])
+            .persist_device_seq(key, 100, None, &updates[..1])
             .unwrap()
             .unwrap();
         backend
@@ -1101,6 +1117,175 @@ mod tests {
             .unwrap()
             .iter()
             .all(|row| row.status == DeadLetterStatus::Resolved));
+
+        // A separate batch commits, but its online notification fails before publication.
+        struct UnavailableProducer;
+        impl UpdatesEventProducer for UnavailableProducer {
+            /// Rejects the notification after PostgreSQL commits the queue rows.
+            fn publish(&self, _: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+                Err(UpdatesStorageError::Unavailable(
+                    "injected publish failure".into(),
+                ))
+            }
+        }
+        let event_id = "post-commit-notify";
+        let unavailable: Arc<dyn UpdatesEventProducer> = Arc::new(UnavailableProducer);
+        let reason = WriteEventApplier::new(
+            WriteEventStorage::Repository(&backend),
+            Some(&unavailable),
+            &|_| {},
+        )
+        .with_postgres_fixed_writes(runtime.postgres_fixed_writes().as_deref())
+        .write_device_seq(9, 42, 7, 101, Some(event_id), &updates)
+        .unwrap_err();
+        assert_eq!(
+            backend
+                .delivery_seq_counter
+                .current_delivery_seq(key)
+                .unwrap(),
+            5
+        );
+        let event = UpdatesEvent::WriteDeviceSeqUpdate {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+            date: 101,
+            event_id: Some(event_id.into()),
+            updates: updates.to_vec(),
+        };
+        for id in ["dlq-publish-first", "dlq-publish-duplicate"] {
+            store
+                .save(DeadLetterRecord::pending(
+                    id.into(),
+                    event.clone(),
+                    0,
+                    reason.clone(),
+                    200,
+                ))
+                .unwrap();
+        }
+
+        let report = worker.run_once(200).await.unwrap();
+
+        assert_eq!((report.replayed, report.resolved), (1, 1));
+        assert_eq!(
+            backend
+                .delivery_seq_counter
+                .current_delivery_seq(key)
+                .unwrap(),
+            5
+        );
+        let events = bus.poll_batch(10).unwrap();
+        let [UpdatesEvent::PushNotification(notice)] = events.as_slice() else {
+            panic!("only the original committed batch should be notified");
+        };
+        assert_eq!(notice.seq, Some(5));
+        assert_eq!(notice.update_message.as_ref().unwrap().seq, 4);
+
+        // The production broker path must wait for real confirmation and survive a worker restart.
+        struct ConfirmingProducer {
+            bus: Arc<InMemoryBasuEventBus>,
+            attempted: tokio::sync::Notify,
+            reject: bool,
+        }
+        #[async_trait::async_trait]
+        impl UpdatesEventProducer for ConfirmingProducer {
+            /// Prevents the test from passing through the best-effort path.
+            fn publish(&self, _: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+                panic!("must wait for confirmation");
+            }
+
+            /// The write cannot observe the result of a regular asynchronous publication.
+            fn publishes_immediately(&self) -> bool {
+                false
+            }
+
+            /// Rejects or confirms the exact event received by this worker instance.
+            async fn publish_confirmed(
+                &self,
+                event: UpdatesEvent,
+            ) -> Result<(), UpdatesStorageError> {
+                self.attempted.notify_one();
+                if self.reject {
+                    return Err(UpdatesStorageError::Unavailable(
+                        "injected broker failure".into(),
+                    ));
+                }
+                self.bus.publish(event)
+            }
+        }
+        let producer = |reject| {
+            Arc::new(ConfirmingProducer {
+                bus: bus.clone(),
+                attempted: tokio::sync::Notify::new(),
+                reject,
+            })
+        };
+        let postgres = runtime.postgres_fixed_writes().unwrap();
+        let unavailable = producer(true);
+        let deferred: Arc<dyn UpdatesEventProducer> = unavailable.clone();
+        let writes = WriteEventApplier::new(
+            WriteEventStorage::Repository(&backend),
+            Some(&deferred),
+            &|_| {},
+        )
+        .with_postgres_fixed_writes(Some(&postgres));
+        writes
+            .write_device_seq(9, 42, 7, 102, Some("confirmed-retry"), &updates)
+            .unwrap();
+        assert!(bus.poll_batch(10).unwrap().is_empty());
+        let failed_dispatch =
+            super::super::device_seq_notifications::spawn_device_seq_notifications(
+                postgres.clone(),
+                unavailable.clone(),
+            );
+        tokio::time::timeout(Duration::from_secs(5), unavailable.attempted.notified())
+            .await
+            .unwrap();
+        failed_dispatch.shutdown().await;
+        assert!(bus.poll_batch(10).unwrap().is_empty());
+        assert_eq!(
+            backend
+                .delivery_seq_counter
+                .current_delivery_seq(key)
+                .unwrap(),
+            7
+        );
+
+        // One position was acknowledged while the original notice was waiting. Neither an older
+        // row nor a later batch can expand the original batch's covered range.
+        assert_eq!(backend.seq_queue_store.delete_before(key, 7).unwrap(), 6);
+        postgres
+            .persist_device_seq(key, 103, None, &updates[..1])
+            .unwrap()
+            .unwrap();
+        let recovered = producer(false);
+        let first = super::super::device_seq_notifications::spawn_device_seq_notifications(
+            postgres.clone(),
+            recovered.clone(),
+        );
+        let second = super::super::device_seq_notifications::spawn_device_seq_notifications(
+            postgres,
+            recovered.clone(),
+        );
+        tokio::time::timeout(Duration::from_secs(5), recovered.attempted.notified())
+            .await
+            .unwrap();
+        first.shutdown().await;
+        second.shutdown().await;
+        let events = bus.poll_batch(10).unwrap();
+        let [UpdatesEvent::PushNotification(notice)] = events.as_slice() else {
+            panic!("concurrent dispatchers must publish the remaining position only once");
+        };
+        assert_eq!(notice.seq, Some(7));
+        assert_eq!(notice.update_message.as_ref().unwrap().seq, 7);
+        assert_eq!(
+            backend
+                .delivery_seq_counter
+                .current_delivery_seq(key)
+                .unwrap(),
+            8
+        );
     }
 
     #[tokio::test]

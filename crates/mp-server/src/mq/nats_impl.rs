@@ -249,6 +249,18 @@ impl MessageQueueAdapter for NatsAdapter {
         }
     }
 
+    /// JetStream confirms storage in `send_message`. Core NATS requires a server round trip.
+    async fn send_confirmed(&self, topic: &str, message: Message) -> MqResult<Offset> {
+        let offset = self.send_message(topic, message).await?;
+        if self.jetstream.is_none() {
+            self.client
+                .flush()
+                .await
+                .map_err(|error| MqError::send(error.to_string()))?;
+        }
+        Ok(offset)
+    }
+
     async fn send_messages_batch(
         &self,
         topic: &str,

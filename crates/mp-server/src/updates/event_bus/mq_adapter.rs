@@ -142,11 +142,24 @@ impl MqEventProducerAdapter {
         &self,
         message: Message,
     ) -> Result<(), UpdatesStorageError> {
+        self.publish_message(message, true).await
+    }
+
+    /// Records the outcome at the point the selected publication mode can confirm it.
+    async fn publish_message(
+        &self,
+        message: Message,
+        confirmed: bool,
+    ) -> Result<(), UpdatesStorageError> {
         let topic = &self.topic;
         let backend = self.mq.backend_name();
         let bytes = message.size() as u64;
         let started_at = Instant::now();
-        let result = self.mq.send_message(topic, message).await;
+        let result = if confirmed {
+            self.mq.send_confirmed(topic, message).await
+        } else {
+            self.mq.send_message(topic, message).await
+        };
         let status = if result.is_ok() { "ok" } else { "error" };
         if let Some(metrics) = &self.metrics {
             metrics.record_mq_message_sent(topic, backend, status, elapsed_us(started_at), bytes);
@@ -174,12 +187,23 @@ impl MqEventProducerAdapter {
     }
 }
 
+#[async_trait::async_trait]
 impl UpdatesEventProducer for MqEventProducerAdapter {
     /// Schedules ordinary Updates publication using the same send and metrics as durable outboxes.
     fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
         let message = Self::event_message(&event)?;
         let producer = self.clone();
-        publish_best_effort(async move { producer.publish_message_with_broker_ack(message).await })
+        publish_best_effort(async move { producer.publish_message(message, false).await })
+    }
+
+    /// Ordinary publication dispatches before broker confirmation.
+    fn publishes_immediately(&self) -> bool {
+        false
+    }
+
+    /// Durable device notifications settle only after the real broker acknowledgement.
+    async fn publish_confirmed(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+        self.publish_with_broker_ack(event).await
     }
 }
 

@@ -800,6 +800,132 @@ fn should_replay_postgres_device_seq_without_a_gap_after_batch_failure() {
     let remaining = compatibility.get_after(key, 0, 10).unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].seq, 4);
+
+    #[cfg(feature = "mq-nats")]
+    if let Ok(endpoint) = std::env::var("MP_TEST_NATS_URL") {
+        let key = UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id: device_id + 1,
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(should_recover_device_notice_after_jetstream_rejects(
+                &endpoint,
+                &std::env::var("DATABASE_URL").unwrap(),
+                &writer_storage,
+                key,
+            ));
+    }
+}
+
+/// Exercises the actual JetStream writer with a missing stream, then restores it.
+#[cfg(feature = "mq-nats")]
+async fn should_recover_device_notice_after_jetstream_rejects(
+    endpoint: &str,
+    database_url: &str,
+    storage: &mp_server::updates::backends::UpdatesTraitBundle,
+    key: UpdatePartitionKey,
+) {
+    use mp_im::updates::event_bus::device_seq_notifications::spawn_device_seq_notifications;
+    use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
+    use mp_server::mq::{MqBackend, MqConfig, NatsAdapter, NatsConfig, TopicManager};
+    use mp_server::updates::event_bus::mq_adapter::MqEventProducerAdapter;
+    use mp_server::updates::traits::event_bus::UpdatesEventConsumer;
+
+    let UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    } = key
+    else {
+        unreachable!()
+    };
+    let topic = format!("device.notify.{}", uuid::Uuid::new_v4().simple());
+    let config = MqConfig::builder()
+        .backend(MqBackend::Nats)
+        .endpoint(endpoint)
+        .nats(NatsConfig {
+            use_jetstream: true,
+            ..Default::default()
+        })
+        .build()
+        .unwrap();
+    let adapter = Arc::new(NatsAdapter::new(&config).await.unwrap());
+    let broker = MqEventProducerAdapter::new(adapter.clone(), topic.clone());
+    let consumer = broker
+        .clone()
+        .with_consumer_group(Some("confirm-device-notice".into()))
+        .build_consumer();
+    let producer: Arc<dyn UpdatesEventProducer> = Arc::new(broker);
+    let postgres = Arc::new(open_postgres_backend(database_url));
+    let updates = [UkUpdate::default(), UkUpdate::default()];
+    let source_id = "native-device-notify-without-stream";
+    let writes = WriteEventApplier::new(
+        WriteEventStorage::Repository(storage),
+        Some(&producer),
+        &|_| {},
+    )
+    .with_postgres_fixed_writes(Some(&postgres));
+    writes
+        .write_device_seq(app_id, user_id, device_id, 125, Some(source_id), &updates)
+        .unwrap();
+    let dispatcher = spawn_device_seq_notifications(postgres.clone(), producer.clone());
+    let mut conn = mp_server::db::DbConnection::establish(database_url).unwrap();
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let failed = diesel::sql_query(
+                "SELECT 1 FROM ab_im.event_dedup WHERE event_id = $1 AND device_seq_next_attempt > created_at",
+            )
+            .bind::<diesel::sql_types::Text, _>(source_id)
+            .execute(&mut conn).unwrap();
+            if failed == 1 { break; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("the real broker must reject before its stream exists");
+    dispatcher.shutdown().await;
+    adapter.create_topic(&topic, 1, 1).await.unwrap();
+    let dispatcher = spawn_device_seq_notifications(postgres, producer);
+    let events = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let events = consumer.poll_batch_async(10).await.unwrap();
+            if !events.is_empty() {
+                break events;
+            }
+        }
+    })
+    .await
+    .expect("the worker should publish the original range on recovery");
+    dispatcher.shutdown().await;
+    let [UpdatesEvent::PushNotification(notice)] = events.as_slice() else {
+        panic!("unexpected broker events");
+    };
+    assert_eq!(notice.seq, Some(2));
+    assert_eq!(
+        notice.update_message.as_ref().unwrap().delivery_seq,
+        Some(1)
+    );
+    assert_eq!(
+        storage
+            .delivery_seq_counter
+            .current_delivery_seq(key)
+            .unwrap(),
+        2
+    );
+    assert_eq!(storage.seq_queue_store.count(key).unwrap(), 2);
+    assert_eq!(
+        diesel::sql_query(
+            "SELECT 1 FROM ab_im.event_dedup WHERE event_id = $1 AND device_seq_partition IS NULL",
+        )
+        .bind::<diesel::sql_types::Text, _>(source_id)
+        .execute(&mut conn)
+        .unwrap(),
+        1
+    );
+    assert!(consumer.poll_batch_async(10).await.unwrap().is_empty());
 }
 
 fn unique_suffix(test_name: &str) -> String {
