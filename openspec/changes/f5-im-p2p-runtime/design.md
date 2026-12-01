@@ -71,7 +71,7 @@ Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis �
 
 兼容宿主和 SDK 共用 `mp-kernel::im_file_id` 解码文件标识。共享层提供 V3 到 V5 的二进制布局和旧式分隔字段。两端按原入口顺序判定格式，将数值和 UUID 转成各自的现有 API 类型。迁移包包括这份共享源代码。
 
-兼容 `file.upload` 完成对象写入后，由 `mp-im` 将标识映射为 `FileIdMeta`。V1、V3、V4 和 V5 沿用原回执格式。宿主提供文件授权、仓储及对象存储。
+兼容 `file.upload` 和 `file.download` 由 `mp-im` 解码和回包。上传 `FileIdMeta` 来自已保存的标识，V1、V3、V4 和 V5 沿用原回执格式。下载同时校验两个范围端点是否存在，并用对象存储返回的范围生成回执。宿主实现 `FileTransferHost`，解析已验证账号并提供文件策略、仓储及对象存储。
 
 旧 `messages.uploadEncryptedFile` 的附件引用处理器由 `mp-im` 提供，归宿主注册并执行认证。文件引用和会话坐标沿用原有数值映射，三种选择器保持各自的密钥指纹。兼容消息的旧数字 ID 回退复用同一映射。
 

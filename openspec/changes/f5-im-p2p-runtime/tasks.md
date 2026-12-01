@@ -132,6 +132,7 @@
   - 2026-12-01 兼容截图通知的私聊校验、服务消息和重试回执迁入 `mp-im`。宿主继续注入消息事务、收发会话快照和审计。 [截图通知回归](../../../docs/bugfix/BugFix-20261201-im-legacy-screenshot-send-boundary.md)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
+  - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

@@ -9,15 +9,14 @@ use std::time::Duration;
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
     ApiMethodId, FileBucketInfo, FileBucketPolicyValue, FileCheckMd5Response, FileContentTypeValue,
-    FileDownloadRequest, FileDownloadResponse, FileEncryptTypeValue, FileGetFsConfigRequest,
-    FileGetFsConfigResponse, FileIdFormatValue, FileMultipartAbortRequest,
-    FileMultipartAbortResponse, FileMultipartCompleteRequest, FileMultipartCompleteResponse,
-    FileMultipartInitRequest, FileMultipartInitResponse, FileMultipartUploadPartRequest,
-    FileMultipartUploadPartResponse, FilePartInfo, FilePresignedDownloadRequest,
-    FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
+    FileEncryptTypeValue, FileGetFsConfigRequest, FileGetFsConfigResponse, FileIdFormatValue,
+    FileMultipartAbortRequest, FileMultipartAbortResponse, FileMultipartCompleteRequest,
+    FileMultipartCompleteResponse, FileMultipartInitRequest, FileMultipartInitResponse,
+    FileMultipartUploadPartRequest, FileMultipartUploadPartResponse, FilePartInfo,
+    FilePresignedDownloadRequest, FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
     FilePresignedMultipartInitResponse, FilePresignedMultipartRefreshRequest,
     FilePresignedMultipartRefreshResponse, FilePresignedPartUrl, FilePresignedUploadRequest,
-    FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest, FileUploadResponse,
+    FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest,
 };
 #[cfg(feature = "database")]
 use im_protocol::protocol::{
@@ -26,7 +25,11 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
-use mp_im::protocol::file_metadata::file_id_meta;
+use mp_im::protocol::file_transfer::{
+    DownloadedFile, DownloadedRange, FileTransferActor, FileTransferHost, FileTransferMedia,
+    UploadedFile,
+};
+pub use mp_im::protocol::file_transfer::{FileDownloadHandler, FileUploadHandler};
 use prost::Message;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -155,12 +158,12 @@ fn decode_params<T: Message + Default>(params: &[u8]) -> ProtocolResult<T> {
     T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
 }
 
-fn to_proto_storage_mode(value: &str) -> i32 {
+fn to_proto_storage_mode(value: &str) -> FileStorageModeValue {
     match value {
-        "local" => FileStorageModeValue::FileStorageModeLocal as i32,
-        "proxy_s3" => FileStorageModeValue::FileStorageModeProxyS3 as i32,
-        "direct_s3" => FileStorageModeValue::FileStorageModeDirectS3 as i32,
-        _ => FileStorageModeValue::FileStorageModeUnspecified as i32,
+        "local" => FileStorageModeValue::FileStorageModeLocal,
+        "proxy_s3" => FileStorageModeValue::FileStorageModeProxyS3,
+        "direct_s3" => FileStorageModeValue::FileStorageModeDirectS3,
+        _ => FileStorageModeValue::FileStorageModeUnspecified,
     }
 }
 
@@ -236,14 +239,6 @@ fn to_file_part_info(part: PartInfoDto) -> FilePartInfo {
         part_number: part.part_number,
         etag: part.etag,
         size: part.size,
-    }
-}
-
-fn i64_saturating_from_u64(value: u64) -> i64 {
-    if value > i64::MAX as u64 {
-        i64::MAX
-    } else {
-        value as i64
     }
 }
 
@@ -445,7 +440,7 @@ impl RpcHandler for FileGetFsConfigHandler {
             .collect();
 
         Ok(FileGetFsConfigResponse {
-            storage_mode: to_proto_storage_mode(&cfg.storage_mode),
+            storage_mode: to_proto_storage_mode(&cfg.storage_mode) as i32,
             max_file_size: cfg.max_file_size,
             allowed_mime_types: cfg.allowed_mime_types,
             multipart_threshold: cfg.multipart_threshold,
@@ -521,162 +516,111 @@ impl RpcHandler for FileCheckMd5Handler {
     }
 }
 
-pub struct FileUploadHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileUploadHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
+impl FileTransferHost for FileGatewayDeps {
+    /// Maps the verified protocol user to the platform storage account and tenant.
+    fn resolve_actor(&self, context: &RpcContext) -> ProtocolResult<FileTransferActor> {
+        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
+        Ok(FileTransferActor { tenant_id, user_id })
     }
-}
 
-impl RpcHandler for FileUploadHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileUploadRequest>(params)?;
-        let media_metadata = from_proto_media_metadata(req.media_metadata);
-        let media_relation = from_proto_media_relation(req.media_relation);
-        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
-
-        let upload_req = UploadRequest {
-            bucket: req.bucket,
-            filename: req.filename,
-            client_file_id: req.client_file_id,
-            encrypt_type: from_proto_encrypt_type(req.encrypt_type),
-            content_type: from_proto_content_type(req.content_type),
-            md5: req.md5,
-            encryption_key: req.encryption_key,
-            media_metadata,
-            media_relation,
+    /// Adapts an in-band upload to the platform file service and its storage policy.
+    fn upload(
+        &self,
+        actor: FileTransferActor,
+        request: FileUploadRequest,
+    ) -> ProtocolResult<UploadedFile> {
+        let upload = UploadRequest {
+            bucket: request.bucket,
+            filename: request.filename,
+            client_file_id: request.client_file_id,
+            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
+            content_type: from_proto_content_type(request.content_type),
+            md5: request.md5,
+            encryption_key: request.encryption_key,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
         };
 
-        let (result, storage_mode_str, stored_media_metadata, stored_media_relation) =
-            block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                if service.is_direct_s3_mode() {
-                    return Err(AppError::with_message(
-                        crate::errors::ErrorCode::InvalidParams,
-                        "direct_s3 mode requires API_FILE_PRESIGNED_UPLOAD",
-                    ));
-                }
-                let uploaded = service
-                    .upload_file(user_id, tenant_id, upload_req, req.data)
-                    .await?;
-                let storage_mode = service.get_fs_config().storage_mode;
-                let media_info = service.get_file_media_info(&uploaded.file_id).await?;
-                Ok((
-                    uploaded,
-                    storage_mode,
-                    media_info.media_metadata,
-                    media_info.media_relation,
-                ))
-            })?;
-
-        Ok(FileUploadResponse {
-            file_id: result.file_id.clone(),
-            storage_path: result.storage_path,
-            file_size: result.file_size,
-            md5: result.md5,
-            download_url: Some(result.download_url),
-            storage_mode: to_proto_storage_mode(&storage_mode_str),
-            file_id_meta: file_id_meta(&result.file_id),
-            media_metadata: to_proto_media_metadata(stored_media_metadata),
-            media_relation: to_proto_media_relation(stored_media_relation),
-        }
-        .encode_to_vec())
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            if service.is_direct_s3_mode() {
+                return Err(AppError::with_message(
+                    crate::errors::ErrorCode::InvalidParams,
+                    "direct_s3 mode requires API_FILE_PRESIGNED_UPLOAD",
+                ));
+            }
+            let uploaded = service
+                .upload_file(actor.user_id, actor.tenant_id, upload, request.data)
+                .await?;
+            let storage_mode = to_proto_storage_mode(&service.get_fs_config().storage_mode);
+            let media = service.get_file_media_info(&uploaded.file_id).await?;
+            Ok(UploadedFile {
+                file_id: uploaded.file_id,
+                storage_path: uploaded.storage_path,
+                file_size: uploaded.file_size,
+                md5: uploaded.md5,
+                download_url: uploaded.download_url,
+                storage_mode,
+                media: FileTransferMedia {
+                    metadata: to_proto_media_metadata(media.media_metadata),
+                    relation: to_proto_media_relation(media.media_relation),
+                },
+            })
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileUpload as i32
-    }
+    /// Reads files through the existing platform service and reports the actual range.
+    fn download(
+        &self,
+        actor: FileTransferActor,
+        file_id: &str,
+        bucket: &str,
+        range: Option<(i64, i64)>,
+    ) -> ProtocolResult<DownloadedFile> {
+        block_on_app(async {
+            use tokio::io::AsyncReadExt;
 
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileDownloadHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileDownloadHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileDownloadHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileDownloadRequest>(params)?;
-        let (_tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
-        let bucket = req.bucket.unwrap_or_else(|| "public".to_string());
-
-        if req.range_start.is_some() ^ req.range_end.is_some() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "range_start and range_end must be both set".to_string(),
-            });
-        }
-
-        if let (Some(start), Some(end)) = (req.range_start, req.range_end) {
-            let response = block_on_app(async {
-                use tokio::io::AsyncReadExt;
-
-                let service = self.deps.file_service.read().await;
-                let mut range = service
-                    .download_file_range(user_id, &req.file_id, &bucket, start, end)
+            let service = self.file_service.read().await;
+            let (data, range) = if let Some((start, end)) = range {
+                let mut downloaded = service
+                    .download_file_range(actor.user_id, file_id, bucket, start, end)
                     .await?;
                 let mut data = Vec::new();
-                range.stream.read_to_end(&mut data).await.map_err(|e| {
-                    AppError::with_message(
-                        crate::errors::ErrorCode::ServiceUnavailable,
-                        e.to_string(),
-                    )
-                })?;
-                let media_info = service.get_file_media_info(&req.file_id).await?;
-                Ok(FileDownloadResponse {
-                    data,
-                    content_type: None,
-                    is_partial: true,
-                    range_start: Some(i64_saturating_from_u64(range.start)),
-                    range_end: Some(i64_saturating_from_u64(range.end)),
-                    total_size: Some(i64_saturating_from_u64(range.total_size)),
-                    media_metadata: to_proto_media_metadata(media_info.media_metadata),
-                    media_relation: to_proto_media_relation(media_info.media_relation),
-                })
-            })?;
+                downloaded
+                    .stream
+                    .read_to_end(&mut data)
+                    .await
+                    .map_err(|e| {
+                        AppError::with_message(
+                            crate::errors::ErrorCode::ServiceUnavailable,
+                            e.to_string(),
+                        )
+                    })?;
+                let range = DownloadedRange {
+                    start: downloaded.start,
+                    end: downloaded.end,
+                    total_size: downloaded.total_size,
+                };
+                (data, Some(range))
+            } else {
+                (
+                    service
+                        .download_file(actor.user_id, file_id, bucket)
+                        .await?,
+                    None,
+                )
+            };
 
-            return Ok(response.encode_to_vec());
-        }
-
-        let (data, media_info) = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            let data = service
-                .download_file(user_id, &req.file_id, &bucket)
-                .await?;
-            let media_info = service.get_file_media_info(&req.file_id).await?;
-            Ok((data, media_info))
-        })?;
-
-        Ok(FileDownloadResponse {
-            data,
-            content_type: None,
-            is_partial: false,
-            range_start: None,
-            range_end: None,
-            total_size: None,
-            media_metadata: to_proto_media_metadata(media_info.media_metadata),
-            media_relation: to_proto_media_relation(media_info.media_relation),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileDownload as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
+            let media = service.get_file_media_info(file_id).await?;
+            Ok(DownloadedFile {
+                data,
+                range,
+                media: FileTransferMedia {
+                    metadata: to_proto_media_metadata(media.media_metadata),
+                    relation: to_proto_media_relation(media.media_relation),
+                },
+            })
+        })
     }
 }
 
@@ -721,7 +665,7 @@ impl RpcHandler for FileMultipartInitHandler {
             upload_id: result.upload_id,
             part_size: result.part_size,
             total_parts: result.total_parts,
-            storage_mode: to_proto_storage_mode(&storage_mode),
+            storage_mode: to_proto_storage_mode(&storage_mode) as i32,
             media_relation: to_proto_media_relation(stored_media_relation),
         }
         .encode_to_vec())
@@ -805,7 +749,7 @@ impl RpcHandler for FileMultipartCompleteHandler {
         Ok(FileMultipartCompleteResponse {
             file_id: result.file_id,
             storage_path: result.storage_path,
-            storage_mode: to_proto_storage_mode(&storage_mode),
+            storage_mode: to_proto_storage_mode(&storage_mode) as i32,
         }
         .encode_to_vec())
     }
@@ -1191,6 +1135,7 @@ pub fn register_file_handlers(
         user_repo,
     };
 
+    let transfer_host: Arc<dyn FileTransferHost> = Arc::new(deps.clone());
     let handlers: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
         (
             MethodMeta {
@@ -1220,7 +1165,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileUploadHandler::new(deps.clone())),
+            Box::new(FileUploadHandler::new(transfer_host.clone())),
         ),
         (
             MethodMeta {
@@ -1230,7 +1175,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileDownloadHandler::new(deps.clone())),
+            Box::new(FileDownloadHandler::new(transfer_host)),
         ),
         (
             MethodMeta {

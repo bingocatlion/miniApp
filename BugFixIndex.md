@@ -493,3 +493,4 @@
 | 2026-12-01 | BF-20261201-38 | 截图通知协议逻辑留在兼容宿主 | IM 服务消息 / 迁移 | 请求校验、编码和重试回执由宿主实现 | 迁入共享基座并增加数据库幂等回归 | [详情](docs/bugfix/BugFix-20261201-im-legacy-screenshot-send-boundary.md) |
 | 2026-12-01 | BF-20261201-39 | 旧加密附件引用处理器留在兼容宿主 | IM 文件协议 / 迁移 | 校验、数值 ID 映射和回执绑定宿主 | 迁入共享处理器，固定旧回执字段并检查三种选择器 | [详情](docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md) |
 | 2026-12-01 | BF-20261201-40 | 上传时重复解析文件 ID 元数据 | IM 文件协议 / 迁移 | 宿主分别解析标识格式与字段 | 共享投影解析一次，覆盖旧标识和三个二进制版本 | [详情](docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md) |
+| 2026-12-01 | BF-20261201-41 | 上传与下载 RPC 绑定到兼容宿主 | IM 文件协议 / 迁移 | Wire2 请求回执与平台文件服务在同一处理器实现 | 共享上传下载处理器，宿主提供账号和对象存储 | [详情](docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md) |

@@ -687,7 +687,7 @@ fn file_upload_and_download_rpc_return_persisted_v5_media_metadata() {
             &context(download_method),
             download_method,
             &FileDownloadRequest {
-                file_id: client_file_id,
+                file_id: client_file_id.clone(),
                 bucket: Some("videos".to_string()),
                 range_start: None,
                 range_end: None,
@@ -705,6 +705,30 @@ fn file_upload_and_download_rpc_return_persisted_v5_media_metadata() {
     );
     assert_eq!(
         download.media_relation.map(|relation| relation.source_uuid),
+        Some(source_uuid.to_string())
+    );
+
+    let range_raw = registry
+        .handle_request(
+            &context(download_method),
+            download_method,
+            &FileDownloadRequest {
+                file_id: client_file_id,
+                bucket: Some("videos".into()),
+                range_start: Some(10),
+                range_end: Some(99),
+            }
+            .encode_to_vec(),
+        )
+        .expect("file.download should return the available inclusive range");
+    let range = FileDownloadResponse::decode(range_raw.as_slice()).unwrap();
+    assert_eq!(range.data, b"bytes");
+    assert!(range.is_partial);
+    assert_eq!(range.range_start, Some(10));
+    assert_eq!(range.range_end, Some(14));
+    assert_eq!(range.total_size, Some(15));
+    assert_eq!(
+        range.media_relation.map(|relation| relation.source_uuid),
         Some(source_uuid.to_string())
     );
 }
