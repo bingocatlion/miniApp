@@ -9,6 +9,9 @@ use im_protocol::{
     protocol::{
         ApiMethodId, FileContentTypeValue, FileDownloadRequest, FileDownloadResponse,
         FileEncryptTypeValue, FileMediaMetadata, FileMediaRelation, FileMediaRoleValue,
+        FileMultipartAbortRequest, FileMultipartAbortResponse, FileMultipartCompleteRequest,
+        FileMultipartCompleteResponse, FileMultipartInitRequest, FileMultipartInitResponse,
+        FileMultipartUploadPartRequest, FileMultipartUploadPartResponse, FileStorageModeValue,
         FileUploadRequest, FileUploadResponse, FileVariantTypeValue,
     },
     rpc_context::RpcContext,
@@ -29,8 +32,8 @@ use mp_server::{
     },
     repository::{
         FileEntity, FileFilter, FileRepository, NewFileEntity, NewUserEntity, PagedResult,
-        Pagination, RepositoryError, UpdateFileEntity, UpdateUserEntity, UserEntity, UserFilter,
-        UserRepository,
+        Pagination, RepositoryError, UpdateFileEntity, UpdateUserEntity, UploadStatus, UserEntity,
+        UserFilter, UserRepository,
     },
     services::FileService,
     storage::{
@@ -730,5 +733,124 @@ fn file_upload_and_download_rpc_return_persisted_v5_media_metadata() {
     assert_eq!(
         range.media_relation.map(|relation| relation.source_uuid),
         Some(source_uuid.to_string())
+    );
+}
+
+/// Dispatches a file request through the compatibility registry.
+fn file_rpc<Response: Message + Default>(
+    registry: &MethodRegistry,
+    method: ApiMethodId,
+    request: impl Message,
+) -> Response {
+    let method_id = method as i32;
+    let bytes = registry
+        .handle_request(&context(method_id), method_id, &request.encode_to_vec())
+        .expect("file RPC should succeed");
+    Response::decode(bytes.as_slice()).expect("valid file RPC response")
+}
+
+/// Verifies the four registered lifecycle methods against the existing file service.
+#[test]
+fn file_multipart_rpc_preserves_v5_metadata_and_final_storage_status() {
+    let storage = Arc::new(RpcMemoryStorage::default());
+    let repository = Arc::new(RpcFileRepository::default());
+    let config = test_filesystem_config();
+    let part_size = config.upload.part_size;
+    let file_service = FileService::new(storage.clone(), config, repository.clone(), None);
+    let registry = registry(file_service, user_repo());
+    let initialize = || {
+        let source_uuid = Uuid::new_v4();
+        let file_id = generate_file_id_v5(
+            mp_server::config::get_default_app_id(),
+            1001,
+            AttachmentEncryptType::None,
+            FileContentType::Video,
+            "videos",
+            FileMediaRole::Original,
+            0,
+            FileVariantType::Original,
+            0,
+            source_uuid,
+        );
+        let response: FileMultipartInitResponse = file_rpc(
+            &registry,
+            ApiMethodId::ApiFileMultipartInit,
+            FileMultipartInitRequest {
+                bucket: "videos".into(),
+                filename: "clip.mp4".into(),
+                size: 3,
+                client_file_id: file_id.clone(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(response.file_id, file_id);
+        assert_eq!(response.part_size, part_size);
+        assert_eq!(response.total_parts, 1);
+        assert_eq!(
+            response.storage_mode(),
+            FileStorageModeValue::FileStorageModeLocal
+        );
+        assert_eq!(
+            response.media_relation.as_ref().unwrap().source_uuid,
+            source_uuid.to_string(),
+        );
+        response
+    };
+
+    let completed_session = initialize();
+    let uploaded: FileMultipartUploadPartResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileMultipartUploadPart,
+        FileMultipartUploadPartRequest {
+            file_id: completed_session.file_id.clone(),
+            upload_id: completed_session.upload_id.clone(),
+            part_number: 1,
+            part_data: b"mp4".to_vec(),
+        },
+    );
+    let part = uploaded.part.expect("uploaded part");
+    assert_eq!(part.part_number, 1);
+    assert_eq!(part.etag, format!("{:x}", md5::compute(b"mp4")));
+    assert_eq!(part.size, Some(3));
+    let completed: FileMultipartCompleteResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileMultipartComplete,
+        FileMultipartCompleteRequest {
+            file_id: completed_session.file_id.clone(),
+            upload_id: completed_session.upload_id,
+            bucket: "videos".into(),
+            parts: vec![part],
+        },
+    );
+    assert_eq!(completed.file_id, completed_session.file_id);
+    assert_eq!(
+        completed.storage_path,
+        format!("videos/{}", completed.file_id)
+    );
+    assert_eq!(
+        completed.storage_mode(),
+        FileStorageModeValue::FileStorageModeLocal
+    );
+
+    let canceled_session = initialize();
+    let canceled: FileMultipartAbortResponse = file_rpc(
+        &registry,
+        ApiMethodId::ApiFileMultipartAbort,
+        FileMultipartAbortRequest {
+            file_id: canceled_session.file_id.clone(),
+            upload_id: canceled_session.upload_id,
+            bucket: "videos".into(),
+        },
+    );
+    assert!(canceled.success);
+    assert!(storage.multipart.lock().unwrap().is_empty());
+    let rows = repository.files.lock().unwrap();
+    assert_eq!(
+        rows[&completed.file_id].upload_status,
+        UploadStatus::Completed
+    );
+    assert_eq!(
+        rows[&canceled_session.file_id].upload_status,
+        UploadStatus::Failed
     );
 }

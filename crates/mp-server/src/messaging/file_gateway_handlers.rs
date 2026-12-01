@@ -10,10 +10,9 @@ use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
     ApiMethodId, FileBucketInfo, FileBucketPolicyValue, FileCheckMd5Response, FileContentTypeValue,
     FileEncryptTypeValue, FileGetFsConfigRequest, FileGetFsConfigResponse, FileIdFormatValue,
-    FileMultipartAbortRequest, FileMultipartAbortResponse, FileMultipartCompleteRequest,
-    FileMultipartCompleteResponse, FileMultipartInitRequest, FileMultipartInitResponse,
-    FileMultipartUploadPartRequest, FileMultipartUploadPartResponse, FilePartInfo,
-    FilePresignedDownloadRequest, FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
+    FileMultipartAbortRequest, FileMultipartCompleteRequest, FileMultipartInitRequest,
+    FileMultipartUploadPartRequest, FilePartInfo, FilePresignedDownloadRequest,
+    FilePresignedDownloadResponse, FilePresignedMultipartInitRequest,
     FilePresignedMultipartInitResponse, FilePresignedMultipartRefreshRequest,
     FilePresignedMultipartRefreshResponse, FilePresignedPartUrl, FilePresignedUploadRequest,
     FilePresignedUploadResponse, FileStorageModeValue, FileUploadRequest,
@@ -25,6 +24,13 @@ use im_protocol::protocol::{
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
+use mp_im::protocol::file_multipart::{
+    CompletedMultipartUpload, MultipartUploadHost, MultipartUploadSession,
+};
+pub use mp_im::protocol::file_multipart::{
+    FileMultipartAbortHandler, FileMultipartCompleteHandler, FileMultipartInitHandler,
+    FileMultipartUploadPartHandler,
+};
 use mp_im::protocol::file_transfer::{
     DownloadedFile, DownloadedRange, FileTransferActor, FileTransferHost, FileTransferMedia,
     UploadedFile,
@@ -624,172 +630,95 @@ impl FileTransferHost for FileGatewayDeps {
     }
 }
 
-pub struct FileMultipartInitHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileMultipartInitHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileMultipartInitHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileMultipartInitRequest>(params)?;
-        let media_metadata = from_proto_media_metadata(req.media_metadata);
-        let media_relation = from_proto_media_relation(req.media_relation);
-        let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
-        let init_req = InitMultipartRequest {
-            bucket: req.bucket,
-            filename: req.filename,
-            client_file_id: req.client_file_id,
-            size: req.size,
-            encrypt_type: from_proto_encrypt_type(req.encrypt_type),
-            md5: req.md5,
-            encryption_key: req.encryption_key,
-            media_metadata,
-            media_relation,
+impl MultipartUploadHost for FileGatewayDeps {
+    /// Resolves the original uploader and starts the platform file session.
+    fn initialize(
+        &self,
+        context: &RpcContext,
+        request: FileMultipartInitRequest,
+    ) -> ProtocolResult<MultipartUploadSession> {
+        let (tenant_id, user_id) = resolve_user_identity(self, context)?;
+        let init = InitMultipartRequest {
+            bucket: request.bucket,
+            filename: request.filename,
+            client_file_id: request.client_file_id,
+            size: request.size,
+            encrypt_type: from_proto_encrypt_type(request.encrypt_type),
+            md5: request.md5,
+            encryption_key: request.encryption_key,
+            media_metadata: from_proto_media_metadata(request.media_metadata),
+            media_relation: from_proto_media_relation(request.media_relation),
         };
 
-        let (result, storage_mode, stored_media_relation) = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            let init = service.init_multipart(user_id, tenant_id, init_req).await?;
-            let storage_mode = service.get_fs_config().storage_mode;
-            let media_info = service.get_file_media_info(&init.file_id).await?;
-            Ok((init, storage_mode, media_info.media_relation))
-        })?;
-
-        Ok(FileMultipartInitResponse {
-            file_id: result.file_id,
-            upload_id: result.upload_id,
-            part_size: result.part_size,
-            total_parts: result.total_parts,
-            storage_mode: to_proto_storage_mode(&storage_mode) as i32,
-            media_relation: to_proto_media_relation(stored_media_relation),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileMultipartInit as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileMultipartUploadPartHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileMultipartUploadPartHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileMultipartUploadPartHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileMultipartUploadPartRequest>(params)?;
-        let upload_req = UploadPartRequest {
-            file_id: req.file_id,
-            upload_id: req.upload_id,
-            part_number: req.part_number,
-        };
-
-        let part = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service.upload_part(upload_req, req.part_data).await
-        })?;
-
-        Ok(FileMultipartUploadPartResponse {
-            part: Some(to_file_part_info(part)),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileMultipartUploadPart as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileMultipartCompleteHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileMultipartCompleteHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileMultipartCompleteHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileMultipartCompleteRequest>(params)?;
-        let complete_req = CompleteMultipartRequest {
-            file_id: req.file_id,
-            upload_id: req.upload_id,
-            bucket: req.bucket,
-            parts: to_part_info_dto(req.parts),
-        };
-
-        let (result, storage_mode) = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            let completed = service.complete_multipart(complete_req).await?;
-            let storage_mode = service.get_fs_config().storage_mode;
-            Ok((completed, storage_mode))
-        })?;
-
-        Ok(FileMultipartCompleteResponse {
-            file_id: result.file_id,
-            storage_path: result.storage_path,
-            storage_mode: to_proto_storage_mode(&storage_mode) as i32,
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileMultipartComplete as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-pub struct FileMultipartAbortHandler {
-    deps: FileGatewayDeps,
-}
-
-impl FileMultipartAbortHandler {
-    fn new(deps: FileGatewayDeps) -> Self {
-        Self { deps }
-    }
-}
-
-impl RpcHandler for FileMultipartAbortHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<FileMultipartAbortRequest>(params)?;
         block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service.abort_multipart(&req.file_id, &req.upload_id).await
-        })?;
-
-        Ok(FileMultipartAbortResponse { success: true }.encode_to_vec())
+            let service = self.file_service.read().await;
+            let session = service.init_multipart(user_id, tenant_id, init).await?;
+            let storage_mode = to_proto_storage_mode(&service.get_fs_config().storage_mode);
+            let media = service.get_file_media_info(&session.file_id).await?;
+            Ok(MultipartUploadSession {
+                file_id: session.file_id,
+                upload_id: session.upload_id,
+                part_size: session.part_size,
+                total_parts: session.total_parts,
+                storage_mode,
+                media_relation: to_proto_media_relation(media.media_relation),
+            })
+        })
     }
 
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiFileMultipartAbort as i32
+    /// Hands the existing upload session and part contents to the file service.
+    fn upload_part(
+        &self,
+        _context: &RpcContext,
+        request: FileMultipartUploadPartRequest,
+    ) -> ProtocolResult<FilePartInfo> {
+        let upload = UploadPartRequest {
+            file_id: request.file_id,
+            upload_id: request.upload_id,
+            part_number: request.part_number,
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let part = service.upload_part(upload, request.part_data).await?;
+            Ok(to_file_part_info(part))
+        })
     }
 
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
+    /// Commits parts using the existing file service and returns the stored path.
+    fn complete(
+        &self,
+        _context: &RpcContext,
+        request: FileMultipartCompleteRequest,
+    ) -> ProtocolResult<CompletedMultipartUpload> {
+        let complete = CompleteMultipartRequest {
+            file_id: request.file_id,
+            upload_id: request.upload_id,
+            bucket: request.bucket,
+            parts: to_part_info_dto(request.parts),
+        };
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let result = service.complete_multipart(complete).await?;
+            Ok(CompletedMultipartUpload {
+                file_id: result.file_id,
+                storage_path: result.storage_path,
+                storage_mode: to_proto_storage_mode(&service.get_fs_config().storage_mode),
+            })
+        })
+    }
+
+    /// Cancels the existing upload through its recorded storage location.
+    fn abort(
+        &self,
+        _context: &RpcContext,
+        request: FileMultipartAbortRequest,
+    ) -> ProtocolResult<()> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            service
+                .abort_multipart(&request.file_id, &request.upload_id)
+                .await
+        })
     }
 }
 
@@ -1135,7 +1064,9 @@ pub fn register_file_handlers(
         user_repo,
     };
 
-    let transfer_host: Arc<dyn FileTransferHost> = Arc::new(deps.clone());
+    let storage = Arc::new(deps.clone());
+    let transfer_host: Arc<dyn FileTransferHost> = storage.clone();
+    let multipart_host: Arc<dyn MultipartUploadHost> = storage;
     let handlers: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
         (
             MethodMeta {
@@ -1185,7 +1116,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileMultipartInitHandler::new(deps.clone())),
+            Box::new(FileMultipartInitHandler::new(multipart_host.clone())),
         ),
         (
             MethodMeta {
@@ -1195,7 +1126,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileMultipartUploadPartHandler::new(deps.clone())),
+            Box::new(FileMultipartUploadPartHandler::new(multipart_host.clone())),
         ),
         (
             MethodMeta {
@@ -1205,7 +1136,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileMultipartCompleteHandler::new(deps.clone())),
+            Box::new(FileMultipartCompleteHandler::new(multipart_host.clone())),
         ),
         (
             MethodMeta {
@@ -1215,7 +1146,7 @@ pub fn register_file_handlers(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(FileMultipartAbortHandler::new(deps.clone())),
+            Box::new(FileMultipartAbortHandler::new(multipart_host)),
         ),
         (
             MethodMeta {

@@ -967,6 +967,8 @@ async fn handle_device_ready(
 
 共享上传处理器从实际写入的文件 ID 生成 `FileIdMeta`。例如 V5 请求的来源 UUID 为全零时，回执仍包含该 UUID。旧标识保留原哈希和文件 UUID 文本，格式未知时省略该元数据。下载可省略桶名以使用 `public`，也可同时传入两个范围端点。例如客户端请求第 10 到 99 字节、文件只有 15 字节时，回执标记实际返回的第 10 到 14 字节。 [格式回归](../../../crates/mp-im/src/protocol/file_metadata.rs) [范围回归](../../../crates/mp-server/tests/file_v5_protocol_rpc_test.rs)
 
+分片上传宿主实现 `mp_im::protocol::file_multipart::MultipartUploadHost`，并将同一适配器交给四个 `FileMultipart*Handler::new`。每个方法以需要认证的方式注册，处理器将 RPC 上下文与已解码请求传给适配器。初始化使用实际分片规划和已保存媒体关系，上传分片回执带实际 ETag 和大小，完成返回已写入的对象路径。取消成功后回执为 `success=true`。 [独立接入示例](../../../crates/mp-im/tests/file_multipart_contract.rs) [兼容宿主注册](../../../crates/mp-server/src/messaging/file_gateway_handlers.rs)
+
 宿主可注册 `protocol::encrypted_file::MessagesUploadEncryptedFileHandler` 处理旧附件引用 RPC。该入口校验会话和文件选择器，按原格式返回数字文件 ID、会话访问哈希及密钥指纹。文件字节由文件传输服务处理。`protocol::legacy_numeric_id` 也供旧消息数字 ID 回退使用。 [注册示例](../../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs) [回执用例](../../../crates/mp-im/src/protocol/encrypted_file.rs)
 
 断线恢复使用原连接脱离时的角色和推送闸门。已打开闸门的主连接在 `SESSION(RESUMED)` 后重放未确认的 wire2 推送，随后可收实时推送。媒体连接恢复为 `FileTransferOnly`。其余 v2 连接以 `Pending` 重新选择角色并同步。更改 `im.envelope.v2` 协商结果时，原恢复令牌返回 `RESUME_BINDING_MISMATCH`，客户端可以用访问令牌重新认证。
