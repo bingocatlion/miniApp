@@ -15,6 +15,14 @@ use crate::updates::types::UpdateStateSnapshot;
 pub mod channel;
 pub mod contents;
 
+/// Distinguishes V2 read receipts from the legacy peer and max message ID.
+pub fn selects_canonical_read_receipt(request: &MessagesReadHistoryRequest) -> bool {
+    request.conversation.is_some()
+        || request.max_conv_seq != 0
+        || request.still_unread.is_some()
+        || request.max_hlc != 0
+}
+
 /// Application, actor and dialog coordinates of a compatibility read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LegacyReadDialog {

@@ -1981,14 +1981,6 @@ fn legacy_dialogs_result(
     MessagesDialogs { kind: Some(kind) }
 }
 
-/// Distinguishes V2 read receipts from the legacy peer and max message ID.
-pub(super) fn selects_canonical_read_receipt(request: &MessagesReadHistoryRequest) -> bool {
-    request.conversation.is_some()
-        || request.max_conv_seq != 0
-        || request.still_unread.is_some()
-        || request.max_hlc != 0
-}
-
 fn replies_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
     MessagesGetRepliesResponse {
         result: Some(MessagesMessages {

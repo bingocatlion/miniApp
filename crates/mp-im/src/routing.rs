@@ -3,6 +3,7 @@
 #[cfg(feature = "websocket")]
 pub mod connection_manager;
 pub mod dialog_state;
+pub mod envelope_read;
 pub mod history;
 pub mod models;
 pub mod offline;

@@ -28,6 +28,7 @@ on:
       - 'crates/mp-server/tests/im_*.rs'
       - 'crates/mp-server/tests/im_*/**'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
+      - 'crates/mp-server/tests/rpc_stub_inventory_contract_test.rs'
       - 'crates/mp-server/tests/sdk_authorize_postgres_contract_test.rs'
       - 'crates/mp-server/tests/surface_chains_test.rs'
       - 'crates/mp-server/tests/updates_shared_mq_two_node_test.rs'
@@ -115,6 +116,16 @@ jobs:
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test sdk_authorize_postgres_contract_test --test surface_chains_test \
             -- --include-ignored --nocapture --test-threads=1
+      - name: Run the dual-store message read contract
+        if: matrix.name == 'im-scylla'
+        env:
+          MP_TEST_ENV_SCYLLA: '1'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-dual-store-read --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,scylla-backend \
+              --test im_platform_device_id_postgres_test \
+              should_read_bound_im_timelines_with_scylla_repositories -- --exact --nocapture --test-threads=1
       - name: Check the portable IM OAuth route boundary
         if: matrix.name == 'im'
         run: |

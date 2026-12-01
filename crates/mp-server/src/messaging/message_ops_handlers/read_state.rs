@@ -12,7 +12,8 @@ use mp_im::routing::read_history::contents::{
     read_message_contents, ContentReadHost, ContentReadScope,
 };
 use mp_im::routing::read_history::{
-    ensure_positive_max_id, read_legacy_history, LegacyReadDialog, LegacyReadHistoryHost,
+    ensure_positive_max_id, read_legacy_history, selects_canonical_read_receipt, LegacyReadDialog,
+    LegacyReadHistoryHost,
 };
 
 pub struct MessagesReadDiscussionHandler {

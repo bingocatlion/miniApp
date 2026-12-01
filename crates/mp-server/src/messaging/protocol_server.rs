@@ -13,7 +13,7 @@
 //! - 1.5: Compatibility with existing Actix Web infrastructure
 
 use actix_web::web;
-#[cfg(any(test, all(feature = "diesel-backend", feature = "scylla-backend")))]
+#[cfg(test)]
 use im_protocol::server::rpc::RpcHandler;
 use mp_im::protocol::websocket::SocketCleanup;
 use mp_im::push::endpoint_outbox::{
@@ -327,83 +327,6 @@ async fn upsert_protocol_device_profile(
     })
     .await
     .map_err(|err| err.to_string())?
-}
-
-/// Uses PostgreSQL for negotiated envelope operations and retains native legacy handlers.
-#[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
-struct ScyllaEnvelopeRpc {
-    legacy: Box<dyn RpcHandler>,
-    envelope: Box<dyn RpcHandler>,
-}
-
-#[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
-impl ScyllaEnvelopeRpc {
-    /// Recognizes explicit history coordinates and private dialogs in a negotiated V2 request.
-    fn selects_envelope(&self, params: &[u8]) -> ProtocolResult<bool> {
-        use crate::messaging::message_ops_handlers::selects_canonical_read_receipt;
-        use im_protocol::protocol::{
-            input_dialog_peer, input_peer, ApiMethodId, MessagesGetPeerDialogsRequest,
-        };
-        use mp_im::routing::history::selects_canonical_history;
-
-        /// Decodes enough of the request to choose an existing RPC handler.
-        fn decode<M: prost::Message + Default>(params: &[u8]) -> ProtocolResult<M> {
-            M::decode(params).map_err(|error| ProtocolError::DecodingError(error.to_string()))
-        }
-
-        match ApiMethodId::try_from(self.envelope.method_id()) {
-            Ok(ApiMethodId::ApiMessagesGetdialogs) => Ok(true),
-            Ok(ApiMethodId::ApiMessagesGethistory) => {
-                Ok(selects_canonical_history(&decode(params)?))
-            }
-            Ok(ApiMethodId::ApiMessagesReadhistory) => {
-                Ok(selects_canonical_read_receipt(&decode(params)?))
-            }
-            Ok(ApiMethodId::ApiMessagesGetpeerdialogs) => {
-                let request: MessagesGetPeerDialogsRequest = decode(params)?;
-                Ok(request.session_ref.is_some()
-                    || !request.peers.iter().any(|peer| {
-                        let Some(input_dialog_peer::Kind::InputDialogPeer(dialog)) = &peer.kind
-                        else {
-                            return false;
-                        };
-                        matches!(
-                            dialog.peer.as_ref().and_then(|input| input.kind.as_ref()),
-                            Some(
-                                input_peer::Kind::InputPeerChat(_)
-                                    | input_peer::Kind::InputPeerExtendedChat(_)
-                                    | input_peer::Kind::InputPeerChannel(_)
-                                    | input_peer::Kind::InputPeerExtendedChannel(_)
-                                    | input_peer::Kind::InputPeerChannelFromMessage(_)
-                            )
-                        )
-                    }))
-            }
-            _ => Ok(false),
-        }
-    }
-}
-
-#[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
-impl RpcHandler for ScyllaEnvelopeRpc {
-    /// Dispatches the request using the protocol and coordinates selected by the caller.
-    fn handle(&self, context: &im_protocol::RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        if context.message_envelope_v2() && self.selects_envelope(params)? {
-            self.envelope.handle(context, params)
-        } else {
-            self.legacy.handle(context, params)
-        }
-    }
-
-    /// Preserves the registered method number.
-    fn method_id(&self) -> i32 {
-        self.legacy.method_id()
-    }
-
-    /// Preserves the compatibility RPC deadline.
-    fn timeout(&self) -> std::time::Duration {
-        self.legacy.timeout()
-    }
 }
 
 /// Configuration for the ProtocolServer
@@ -1023,10 +946,9 @@ impl ProtocolServer {
         for (meta, handler) in msg_op_entries {
             #[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
             let handler = match envelope_handlers.remove(&meta.method_id) {
-                Some(envelope) => Box::new(ScyllaEnvelopeRpc {
-                    legacy: handler,
-                    envelope,
-                }),
+                Some(envelope) => Box::new(mp_im::routing::envelope_read::EnvelopeReadRouter::new(
+                    handler, envelope,
+                )),
                 None => handler,
             };
             registry.register_catalogued("message_ops_handlers", meta, handler);

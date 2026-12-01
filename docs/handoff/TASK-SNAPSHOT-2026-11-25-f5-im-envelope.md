@@ -2411,3 +2411,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `auth.logout`、`auth.logOut` 和 `account.setAuthorizationTTL` 共用 `mp-im::protocol::account_session`。兼容宿主继续注入撤销事务、outbox、应用映射及授权策略存储。专用 G2 增加兼容宿主账号合同。 [实现与验收](../bugfix/BugFix-20261201-im-account-session-rpc-boundary.md)
 - 真实 Redis 下共享 IM 和网关 897 项、兼容宿主账号 29 项和消息 304 项通过。PostgreSQL 17 用四个实际 WebSocket 用例复验撤销成功和事务失败、TTL 写入范围和无效值拒绝。基础 `mp-im/server` 锁定构建、迁移依赖边界、21 项 CI 配置合同及 13 项 OpenSpec 校验通过。
 - GitHub API 确认仓库已公开，专用 G2 与独立网关镜像作业已启用。全工作区的 `rust.yml` 和 `sdk.yml` 仍为手动停用。F5 为 51/59。 [G4 验收记录](../gates/G4-f2.md)
+
+### 2026-12-01 · 双存储兼容网关共用信封读取路由
+
+- 兼容网关为四个会话、历史和已读 RPC 装配共享路由。路由按已认证连接的协商结果与请求坐标选择处理器。`im-scylla` 作业增加原生 ScyllaDB、PostgreSQL 信封与 SDK 的实际 WSS 回归。 [实现和契约](../bugfix/BugFix-20261201-im-dual-store-read-router.md)
+- 真实 Redis 下共享 IM 套件通过 898 项。Noise 合同覆盖已认证的旧连接与 V2 连接、64 位历史坐标、显式零值已读、会话引用优先及非法载荷。
+- `mp-im/server` 和 `mp-server` 的 `im,scylla-backend` 构建通过，后者同时编译实际双存储 WSS 合同。实际双存储回归由远端 `im-scylla` 作业验收。
+- 修复 `6dddafe4` 的兼容 RPC 清单中登出实现的定位，覆盖共用处理器、宿主装配和两种应答顺序。 [合同修复](../bugfix/BugFix-20261201-im-account-session-rpc-boundary.md)
+- 复核提交 `c48642ad` 的七项 G2 及独立网关镜像作业，均通过。F5 为 51/59。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46594332104) [独立网关镜像](https://github.com/bingocatlion/miniApp/actions/runs/46594331997)

@@ -69,6 +69,8 @@ Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis �
 
 `mp-im::routing` 提供兼容协议的用户、群组和频道对端解析。`routing::history` 提供旧版历史的分页坐标和响应编码，兼容入口也用同一选择器识别显式的 V2 坐标。宿主负责应用映射、群组及频道成员权限和源仓储。
 
+ScyllaDB 兼容宿主通过 `mp-im::routing::envelope_read` 选择四个会话和历史 RPC 的读路径。宿主在网关注册时传入 ScyllaDB 原生处理器及 PostgreSQL 信封处理器。共享层使用当前已认证连接的协商结果和请求坐标决定调用，并按原编号和时限注册。
+
 `mp-im::routing::history::lookup` 编排 `messages.getMessages`。共享层按连接应用和账号解码与排序。原最近记录保留对未建立原生索引的旧消息 ID 的兼容。未命中 ID 走宿主的应用索引，并复用现有的私聊、群组和频道可见性规则。
 
 兼容宿主和 SDK 共用 `mp-kernel::im_file_id` 解码文件标识。共享层提供 V3 到 V5 的二进制布局和旧式分隔字段。两端按原入口顺序判定格式，将数值和 UUID 转成各自的现有 API 类型。迁移包包括这份共享源代码。
