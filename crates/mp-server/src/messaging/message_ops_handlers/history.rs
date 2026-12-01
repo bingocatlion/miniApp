@@ -5,6 +5,7 @@
 use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
+use mp_im::routing::history::replies::{replies_response, LegacyRepliesQuery};
 use mp_im::routing::history::{history_response, selects_canonical_history, LegacyHistoryWindow};
 
 pub struct MessagesGetHistoryHandler {
@@ -163,32 +164,14 @@ impl MessagesGetRepliesHandler {
 }
 
 impl RpcHandler for MessagesGetRepliesHandler {
+    /// Authorizes the peer before reading replies in its legacy message ID space.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let app_id = required_explicit_context_app_id(context)?;
         let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetRepliesRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.msg_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "msg_id must be positive".to_string(),
-            });
-        }
-        if req.limit <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "limit must be positive".to_string(),
-            });
-        }
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
+        let query = LegacyRepliesQuery::decode(params)?;
+        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -200,22 +183,55 @@ impl RpcHandler for MessagesGetRepliesHandler {
                 &self.channel_participant_repo,
             )?;
 
-        let limit = req.limit.clamp(1, 100) as usize;
-        let mut messages = load_target_messages(
-            &self.message_repo,
+        let fetch_limit = (query.limit as usize * 6).clamp(30, 600);
+        let select_replies = |messages| {
+            query.select(
+                messages,
+                |row: &MessageEntity| row.metadata.as_ref(),
+                protocol_message_id_from_entity,
+            )
+        };
+        let messages = if let Some(peer::Kind::PeerUser(user)) = peer.kind {
+            let history = PrivateHistoryQuery {
+                tenant_id,
+                app_id,
+                caller_id,
+                peer_id: user.user_id,
+                before_id: query.window.before_id,
+                after_id: query.window.after_id,
+                skip: query.window.skip,
+                limit: query.limit,
+            };
+            match block_on_repo(
+                self.message_repo
+                    .read_private_replies(history, query.parent_id),
+            )? {
+                Some(replies) => replies,
+                None => select_replies(load_private_dialog_messages(
+                    &self.message_repo,
+                    app_id,
+                    caller_id,
+                    user.user_id,
+                    fetch_limit,
+                )?),
+            }
+        } else {
+            select_replies(load_target_messages(
+                &self.message_repo,
+                app_id,
+                target_type,
+                &target_id,
+                fetch_limit,
+            )?)
+        };
+        debug!(
             app_id,
-            target_type,
-            target_id.as_str(),
-            (limit.saturating_mul(6)).clamp(30, 600),
-        )?;
-        messages.retain(|item| message_is_reply_to(item, req.msg_id));
-        messages = LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset)
-            .select(messages, protocol_message_id_from_entity)
-            .collect();
+            returned = messages.len(),
+            "read legacy message replies"
+        );
 
         let result_messages = messages
             .into_iter()
-            .take(limit)
             .filter_map(|item| {
                 uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
             })

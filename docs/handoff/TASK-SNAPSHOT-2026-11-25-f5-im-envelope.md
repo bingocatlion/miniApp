@@ -2578,3 +2578,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `messages.deleteMessages` 删除已授权的选中 UUID。`mp-im` 依据实际删除结果向调用者、私聊对端及群成员分别生成 ID 列表，PTS 按各自收到的 ID 数分配。双私聊回归覆盖未知 ID、重复 ID 和重复请求。 [修复与回归](../bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md)
 - 本机兼容宿主消息 RPC 305 项、受限 PostgreSQL 17.12 租户合同 9 项通过。F5 为 54/59。
+
+### 2026-12-01 · 兼容私聊回复按双方读取
+
+- `messages.getReplies` 的解码校验、三种旧回复元数据及回包进入 `mp-im`。兼容网关先核对连接应用和对端。PostgreSQL 以双方账号和父消息筛选后对原生协议 ID 分页，未索引的历史 ID 继续走近期兼容读取。 [修复与回归](../bugfix/BugFix-20261201-im-private-replies-scope.md)
+- 本机兼容消息 RPC 306 项、受限 PostgreSQL 17.12 租户合同 10 项和 OpenSpec 严格校验 13 项通过。独立网关生产依赖树排除 `mp-server` 和 `mp-miniapp`。F5 为 54/59，1.1 继续跟踪其余兼容入口。

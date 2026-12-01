@@ -452,6 +452,81 @@ impl DieselMessageRepository {
         Ok(Self::to_entity(created))
     }
 
+    /// Reads the scoped PostgreSQL page, optionally selecting replies to one parent.
+    async fn read_private_page(
+        &self,
+        query: PrivateHistoryQuery,
+        reply_parent: Option<i32>,
+        operation: &'static str,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe_slow_query(operation, async {
+            let pool = self.pool.clone();
+            tokio::task::spawn_blocking(move || {
+                use diesel::dsl::{exists, select, sql};
+                use diesel::sql_types::{Bool, Text};
+                use protocol_messages::dsl as messages;
+
+                let mut conn = pool.get()?;
+                TenantTx::run(&mut conn, query.tenant_id, |tx| {
+                    let dialog = || {
+                        messages::protocol_messages
+                            .filter(messages::tenant_id.eq(query.tenant_id))
+                            .filter(messages::app_id.eq(query.app_id))
+                            .filter(messages::target_type.eq("user"))
+                            .filter(messages::content_state.eq("live"))
+                            .filter(
+                                messages::sender_protocol_user_id
+                                    .eq(query.caller_id)
+                                    .and(messages::target_id.eq(Some(query.peer_id.to_string())))
+                                    .or(messages::sender_protocol_user_id.eq(query.peer_id).and(
+                                        messages::target_id.eq(Some(query.caller_id.to_string())),
+                                    )),
+                            )
+                    };
+                    let mut page = dialog()
+                        .filter(messages::protocol_message_id.gt(query.after_id.max(0)))
+                        .into_boxed();
+                    if let Some(before_id) = query.before_id {
+                        page = page.filter(messages::protocol_message_id.lt(before_id));
+                    }
+                    if let Some(parent) = reply_parent {
+                        // Match legacy integer strings without casting malformed JSON.
+                        let matches_parent = || {
+                            sql::<Bool>(
+                                "EXISTS (SELECT 1 FROM unnest(ARRAY[metadata->>'reply_to_msg_id', \
+                                 metadata->>'reply_to_message_id', metadata#>>'{reply_to,msg_id}']) \
+                                 AS reply(parent) WHERE reply.parent ~ ",
+                            )
+                            .bind::<Text, _>(format!("^[+]?0*{parent}$"))
+                            .sql(")")
+                        };
+                        // The compatibility path resolves older IDs from metadata or storage UUIDs.
+                        let legacy_replies = dialog()
+                            .filter(matches_parent())
+                            .filter(messages::protocol_message_id.is_null().or(messages::protocol_message_id.le(0)));
+                        if select(exists(legacy_replies)).get_result::<bool>(tx)? {
+                            return Ok(None);
+                        }
+                        page = page.filter(matches_parent());
+                    }
+                    let rows = page
+                        .order((
+                            messages::protocol_message_id.desc(),
+                            messages::created_at.desc(),
+                            messages::id.desc(),
+                        ))
+                        .offset(i64::from(query.skip))
+                        .limit(i64::from(query.limit.min(100)))
+                        .load::<ProtocolMessageRow>(tx)?;
+                    Ok(Some(rows.into_iter().map(Self::to_entity).collect()))
+                })
+            })
+            .await
+            .map_err(|error| RepositoryError::Internal(error.to_string()))?
+        })
+        .await
+    }
+
     fn parse_offline(row: ProtocolOfflineMessageRow) -> Result<OfflineMessage, RepositoryError> {
         let _ = row.created_at;
         let _ = row.updated_at;
@@ -715,51 +790,33 @@ impl MessageRepository for DieselMessageRepository {
         .await
     }
 
-    /// Selects only the two DM directions and applies the page bounds before loading rows.
+    /// Applies native page bounds to the two private message directions.
     async fn read_private_history(
         &self,
         query: PrivateHistoryQuery,
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
-        self.observe_slow_query("message_repository.diesel.read_private_history", async {
-            let pool = self.pool.clone();
-            let rows = tokio::task::spawn_blocking(move || {
-                use protocol_messages::dsl as messages;
+        self.read_private_page(
+            query,
+            None,
+            "message_repository.diesel.read_private_history",
+        )
+        .await
+    }
 
-                let mut conn = pool.get()?;
-                TenantTx::run(&mut conn, query.tenant_id, |tx| {
-                    let mut page = messages::protocol_messages
-                        .filter(messages::tenant_id.eq(query.tenant_id))
-                        .filter(messages::app_id.eq(query.app_id))
-                        .filter(messages::target_type.eq("user"))
-                        .filter(messages::content_state.eq("live"))
-                        .filter(
-                            messages::sender_protocol_user_id
-                                .eq(query.caller_id)
-                                .and(messages::target_id.eq(Some(query.peer_id.to_string())))
-                                .or(messages::sender_protocol_user_id.eq(query.peer_id).and(
-                                    messages::target_id.eq(Some(query.caller_id.to_string())),
-                                )),
-                        )
-                        .filter(messages::protocol_message_id.gt(query.after_id.max(0)))
-                        .into_boxed();
-                    if let Some(before_id) = query.before_id {
-                        page = page.filter(messages::protocol_message_id.lt(before_id));
-                    }
-                    Ok(page
-                        .order((
-                            messages::protocol_message_id.desc(),
-                            messages::created_at.desc(),
-                            messages::id.desc(),
-                        ))
-                        .offset(i64::from(query.skip))
-                        .limit(i64::from(query.limit.min(100)))
-                        .load::<ProtocolMessageRow>(tx)?)
-                })
-            })
-            .await
-            .map_err(|error| RepositoryError::Internal(error.to_string()))??;
-            Ok(Some(rows.into_iter().map(Self::to_entity).collect()))
-        })
+    /// Applies the parent filter within the same authorized dialog before paging.
+    async fn read_private_replies(
+        &self,
+        query: PrivateHistoryQuery,
+        parent_id: i32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        if parent_id <= 0 {
+            return Ok(Some(Vec::new()));
+        }
+        self.read_private_page(
+            query,
+            Some(parent_id),
+            "message_repository.diesel.read_private_replies",
+        )
         .await
     }
 

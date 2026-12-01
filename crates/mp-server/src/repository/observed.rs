@@ -305,6 +305,16 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Preserves the inner repository's native private reply paging.
+    async fn read_private_replies(
+        &self,
+        query: PrivateHistoryQuery,
+        parent_id: i32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe("read", self.inner.read_private_replies(query, parent_id))
+            .await
+    }
+
     /// Records canonical history reads while preserving the verified native query.
     async fn read_envelope_history(
         &self,

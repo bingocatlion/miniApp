@@ -150,6 +150,7 @@
   - 2026-12-01 兼容 Rust 频道已读编排迁入 `mp-im`。计数、入队与补差复用连接应用的频道分区。共享库 869 项与兼容宿主消息 RPC 301 项通过。当前 Wire2 方法按 D10 退役。 [频道回归](../../../docs/bugfix/BugFix-20261201-im-channel-read-history-scope.md)
   - 2026-12-01 已注册的 `messages.readMessageContents` 编排迁入 `mp-im`。内容标记、位置分配和入队共用当前应用及账号。共享库 870 项与宿主 302 项通过。 [内容已读回归](../../../docs/bugfix/BugFix-20261201-im-content-read-app-scope.md)
   - 2026-12-01 `messages.getMessages` 的 ID 校验、补查和回包迁入 `mp-im`。连接应用的索引补齐最近窗口漏掉的可见消息。共享库 871 项、兼容宿主 304 项及 PostgreSQL 17.12 隔离合同 9 项通过。 [按 ID 查询回归](../../../docs/bugfix/BugFix-20261201-im-indexed-get-messages.md)
+  - 2026-12-01 `messages.getReplies` 的参数校验、旧回复关系和回包迁入 `mp-im`。兼容宿主按应用和账号配对读取私聊。PostgreSQL 在应用原生协议 ID 分页前筛选父消息，历史 ID 保留近期兼容读取。 [私聊回复回归](../../../docs/bugfix/BugFix-20261201-im-private-replies-scope.md)
   - 2026-12-01 两种网关共用 `mp-im` 的 Wire2 宿主清单解析及绑定校验。独立进程验证在打开剩余依赖前拒绝重复，兼容宿主验证可省略清单及错误返回。 [启动配置回归](../../../docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md)
   - 2026-12-01 兼容文本发送的请求校验、投递目标、更新编码和幂等回执迁入 `mp-im`。兼容宿主注入群成员查询、消息事务、会话快照及审计。 [接入与回归](../../../docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
   - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)

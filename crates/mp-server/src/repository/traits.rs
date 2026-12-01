@@ -1841,6 +1841,16 @@ pub trait MessageRepository: Send + Sync {
         Ok(None)
     }
 
+    /// Filters replies to one parent within the private dialog before applying its page.
+    /// Returns `None` when the page needs the compatibility reader.
+    async fn read_private_replies(
+        &self,
+        _query: PrivateHistoryQuery,
+        _parent_id: i32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        Ok(None)
+    }
+
     /// Reads a canonical PLAIN private conversation page when the backend supports Wire2.
     async fn read_envelope_history(
         &self,

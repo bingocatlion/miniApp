@@ -590,6 +590,70 @@ fn messages_get_replies_rejects_non_positive_msg_id() {
     }
 }
 
+/// Private replies must come from the selected conversation in both directions.
+#[test]
+fn should_read_private_replies_from_both_directions_and_exclude_other_conversations() {
+    let (app_id, caller, peer, outsider) = (615, 42, 77, 88);
+    let repository = make_message_repo();
+    for (app, sender, target, id, parent) in [
+        (app_id, caller, peer, 401, 300),
+        (app_id, peer, caller, 402, 300),
+        (app_id, outsider, peer, 403, 300),
+        (app_id, outsider, caller, 404, 300),
+        (app_id + 1, peer, caller, 405, 300),
+        (app_id, peer, caller, 406, 301),
+    ] {
+        repository.insert_app_protocol_message_with(
+            app,
+            "user",
+            target,
+            "fixture reply",
+            sender,
+            id,
+            "text",
+            Some(serde_json::json!({"reply_to_msg_id": parent})),
+            Utc::now(),
+        );
+    }
+    let handler = MessagesGetRepliesHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        repository,
+        mapped_tenant_app_mappings(),
+    );
+    let context =
+        context_for_user_with_app_and_tenant(caller, app_id, handler.method_id(), Uuid::new_v4());
+    let mut request = MessagesGetRepliesRequest {
+        peer: Some(make_input_peer_user(peer)),
+        msg_id: 300,
+        limit: 10,
+        ..Default::default()
+    };
+    let read = |request: &MessagesGetRepliesRequest| {
+        let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+        let reply = MessagesGetRepliesResponse::decode(response.as_slice()).unwrap();
+        let Some(messages_messages::Kind::MessagesMessages(page)) =
+            reply.result.and_then(|messages| messages.kind)
+        else {
+            panic!("expected compatibility replies page");
+        };
+        page.messages
+            .iter()
+            .map(|message| match message.kind.as_ref() {
+                Some(uk_message::Kind::MessageZymix(row)) => row.id,
+                _ => panic!("expected protocol message"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&request), [402, 401]);
+    request.offset_id = 402;
+    assert_eq!(read(&request), [401]);
+    request.add_offset = 1;
+    assert!(read(&request).is_empty());
+}
+
 #[test]
 fn messages_get_replies_requires_explicit_app_scope_before_decoding() {
     let handler = MessagesGetRepliesHandler::new(

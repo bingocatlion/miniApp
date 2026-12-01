@@ -95,32 +95,32 @@ use im_protocol::protocol::{
     MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
     MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
-    MessagesGetRecentReactionsRequest, MessagesGetRepliesRequest, MessagesGetRepliesResponse,
-    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
-    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
-    MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
-    MessagesGetUnreadMentionsRequest, MessagesGetUnreadMentionsResponse,
-    MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse, MessagesMessageViews,
-    MessagesMessageViewsCtor, MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs,
-    MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
-    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
-    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
-    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
-    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
-    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
-    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
-    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
-    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
-    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
-    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
-    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
-    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
-    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
-    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
-    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesGetRecentReactionsRequest, MessagesGetSavedDialogsByIdRequest,
+    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
+    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
+    MessagesGetTopReactionsRequest, MessagesGetUnreadMentionsRequest,
+    MessagesGetUnreadMentionsResponse, MessagesMarkDialogUnreadRequest,
+    MessagesMarkDialogUnreadResponse, MessagesMessageViews, MessagesMessageViewsCtor,
+    MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs, MessagesPeerDialogsCtor,
+    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
+    MessagesReadMessageContentsRequest, MessagesReceivedMessagesRequest,
+    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
+    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
+    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse,
+    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationResponse,
+    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
+    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
+    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked,
+    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
+    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
+    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
+    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
+    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
+    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
+    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
+    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
@@ -1259,34 +1259,7 @@ fn message_sender_id(message: &MessageEntity) -> Option<i64> {
 }
 
 fn message_is_reply_to(message: &MessageEntity, parent_msg_id: i32) -> bool {
-    if parent_msg_id <= 0 {
-        return false;
-    }
-    let parent = i64::from(parent_msg_id);
-    if message_metadata_i64(message, "reply_to_msg_id")
-        .filter(|value| *value == parent)
-        .is_some()
-    {
-        return true;
-    }
-    if message_metadata_i64(message, "reply_to_message_id")
-        .filter(|value| *value == parent)
-        .is_some()
-    {
-        return true;
-    }
-    message
-        .metadata
-        .as_ref()
-        .and_then(|meta| meta.get("reply_to"))
-        .and_then(|value| value.get("msg_id"))
-        .and_then(|value| {
-            value
-                .as_i64()
-                .or_else(|| value.as_u64().map(|raw| raw as i64))
-                .or_else(|| value.as_str().and_then(|raw| raw.parse::<i64>().ok()))
-        })
-        .is_some_and(|value| value == parent)
+    mp_im::routing::history::replies::is_reply_to(message.metadata.as_ref(), parent_msg_id)
 }
 
 fn message_mentions_user(message: &MessageEntity, user_id: i64) -> bool {
@@ -1520,7 +1493,7 @@ fn load_private_dialog_messages(
         if message.app_id != app_id {
             continue;
         }
-        let sender_id = message_sender_id(&message).unwrap_or_default();
+        let sender_id = message_sender_id(&message).unwrap_or(message.sender_id);
         let target_user_id = message_target_user_id(&message).unwrap_or_default();
         let outbound_match = sender_id == caller_id && target_user_id == peer_user_id;
         let inbound_match = sender_id == peer_user_id && target_user_id == caller_id;
@@ -1979,22 +1952,6 @@ fn legacy_dialogs_result(
         })
     };
     MessagesDialogs { kind: Some(kind) }
-}
-
-fn replies_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetRepliesResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
-        }),
-    }
-    .encode_to_vec()
 }
 
 fn unread_mentions_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {

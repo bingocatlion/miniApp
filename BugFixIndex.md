@@ -519,3 +519,4 @@
 | 2026-12-01 | BF-20261201-64 | 已提交的设备批次丢失在线通知 | IM / PostgreSQL 设备队列 | 事件去重与队列已提交，但缺少待发布区间及总线确认 | 随事务保存区间，同一通知由共享工作器确认后清除 | [详情](docs/bugfix/BugFix-20261201-im-postgres-device-seq-notification.md) |
 | 2026-12-01 | BF-20261201-65 | 关闭等待中断后跳过最后一次资源清理 | IM / 协议生命周期 | 宿主清理之前已标记停止 | 共享生命周期等周期任务和宿主清理结束后才允许重启 | [详情](docs/bugfix/BugFix-20261201-im-protocol-shutdown-cycle.md) |
 | 2026-12-01 | BF-20261201-66 | 兼容批量撤回的通知未按会话拆分 | IM / 账号补差 | 通过近期页和会话快照找接收人，复用完整请求 ID | 依据已删除的存储记录按账号及会话分发，并按各自数量推进 PTS | [详情](docs/bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md) |
+| 2026-12-01 | BF-20261201-67 | 私聊回复混入其他会话并遗漏入站消息 | IM / `messages.getReplies` | 单向按收件人加载最近消息 | 按应用、私聊双方和父消息筛选，PostgreSQL 在分页前执行完整条件 | [详情](docs/bugfix/BugFix-20261201-im-private-replies-scope.md) |

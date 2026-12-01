@@ -7,6 +7,7 @@ use im_protocol::protocol::{
 use prost::Message;
 
 pub mod lookup;
+pub mod replies;
 
 /// Exclusive message ID bounds and the number of matching rows to skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

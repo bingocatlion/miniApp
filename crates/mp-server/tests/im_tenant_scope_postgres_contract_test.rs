@@ -26,7 +26,7 @@ use mp_server::repository::diesel_impl::{
 };
 use mp_server::repository::{
     DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, HistoryDeleteScope, MessageRepository,
-    RepositoryError,
+    PrivateHistoryQuery, RepositoryError,
 };
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -611,6 +611,101 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
             .delete_by_protocol_message_ids(499, &[55])
             .await
             .is_err());
+    });
+}
+
+/// Checks that legacy private replies are scoped and filtered before SQL paging.
+#[tokio::test]
+async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_window() {
+    let url = pg_test_db::fresh_database_url("legacy_private_replies_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant_id = Uuid::now_v7();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, tenant_id, 411);
+        bind_app(&mut connection, tenant_id, 412);
+        bind_app(&mut connection, Uuid::now_v7(), 413);
+        connection.batch_execute(r#"
+            INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
+                target_id, message_type, protocol_message_id, client_message_id, content, content_hash, metadata)
+            SELECT mp_platform.uuid_v7(), app, sender, 'user', target, 'text', id,
+                id::text, id::text, sha256(id::text::bytea), meta::jsonb
+            FROM (VALUES
+                (411, 10, '20', 51, '{"reply_to_msg_id":50}'),
+                (411, 20, '10', 52, '{"reply_to_message_id":"+050"}'),
+                (411, 20, '10', 53, '{"reply_to":{"msg_id":50}}'),
+                (411, 10, '20', 54, '{"reply_to_msg_id":49}'),
+                (411, 30, '20', 55, '{"reply_to_msg_id":50}'),
+                (411, 20, '30', 56, '{"reply_to_msg_id":50}'),
+                (412, 20, '10', 57, '{"reply_to_msg_id":50}'),
+                (413, 20, '10', 58, '{"reply_to_msg_id":50}'),
+                (411, 10, '20', 59, '{"reply_to_msg_id":50.0}'),
+                (411, 20, '10', 60, '{"reply_to_msg_id":"50-x"}')
+            ) AS fixture(app, sender, target, id, meta)
+            UNION ALL
+            SELECT mp_platform.uuid_v7(), 411, 10, 'user', '20', 'text', id,
+                id::text, id::text, sha256(id::text::bytea), '{}'::jsonb
+            FROM generate_series(100, 750) AS recent(id);
+            INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
+                target_id, message_type, client_message_id, content, content_hash, metadata)
+            VALUES (mp_platform.uuid_v7(), 411, 20, 'user', '10', 'text', 'legacy-reply', '61',
+                sha256('61'::bytea), '{"reply_to_msg_id":48,"protocol_message_id":61}');
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+    let repository = DieselMessageRepository::new(pool.clone());
+    let query = PrivateHistoryQuery {
+        tenant_id,
+        app_id: 411,
+        caller_id: 10,
+        peer_id: 20,
+        before_id: None,
+        after_id: 0,
+        skip: 0,
+        limit: 2,
+    };
+    let read_ids = |query| {
+        let repository = &repository;
+        async move {
+            repository
+                .read_private_replies(query, 50)
+                .await
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|row| row.content.parse::<i32>().unwrap())
+                .collect::<Vec<_>>()
+        }
+    };
+    mp_server::assert_tenant_predicate!(pool, {
+        assert_eq!(read_ids(query).await, [53, 52]);
+        assert_eq!(
+            read_ids(PrivateHistoryQuery {
+                before_id: Some(53),
+                after_id: 51,
+                ..query
+            })
+            .await,
+            [52]
+        );
+        assert_eq!(
+            read_ids(PrivateHistoryQuery { skip: 2, ..query }).await,
+            [51]
+        );
+        assert!(read_ids(PrivateHistoryQuery {
+            app_id: 413,
+            ..query
+        })
+        .await
+        .is_empty());
+        assert!(repository
+            .read_private_replies(query, 48)
+            .await
+            .unwrap()
+            .is_none());
     });
 }
 
