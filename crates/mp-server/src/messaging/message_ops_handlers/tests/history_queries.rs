@@ -970,6 +970,91 @@ fn messages_get_recent_locations_returns_repository_messages() {
     ));
 }
 
+/// Both private history filters select rows from the authorized participant pair.
+#[test]
+fn should_scope_private_mentions_and_locations_to_the_selected_dialog() {
+    let (app_id, caller, peer, outsider) = (619, 42, 77, 88);
+    let repository = make_message_repo();
+    for (app, sender, target, id) in [
+        (app_id, caller, peer, 701),
+        (app_id, peer, caller, 702),
+        (app_id, outsider, peer, 703),
+        (app_id, outsider, caller, 704),
+        (app_id + 1, peer, caller, 705),
+        (app_id, peer, caller, 706),
+    ] {
+        repository.insert_app_protocol_message_with(
+            app, "user", target, "location fixture", sender, id, "text",
+            Some(serde_json::json!({"mentions": ["42"], "location": {}, "content_read_by_user_42": id == 706})), Utc::now(),
+        );
+    }
+    let mentions = MessagesGetUnreadMentionsHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        repository.clone(),
+        mapped_tenant_app_mappings(),
+    );
+    let locations = MessagesGetRecentLocationsHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        repository,
+        mapped_tenant_app_mappings(),
+    );
+    let tenant_id = Uuid::new_v4();
+    let call = |handler: &dyn RpcHandler, bytes: Vec<u8>| {
+        let context =
+            context_for_user_with_app_and_tenant(caller, app_id, handler.method_id(), tenant_id);
+        handler.handle(&context, &bytes).unwrap()
+    };
+    let mut request = MessagesGetUnreadMentionsRequest {
+        peer: Some(make_input_peer_user(peer)),
+        limit: 10,
+        ..Default::default()
+    };
+    let ids = |result: Option<MessagesMessages>| {
+        let Some(messages_messages::Kind::MessagesMessages(page)) =
+            result.and_then(|message| message.kind)
+        else {
+            panic!("expected compatibility messages page");
+        };
+        page.messages
+            .into_iter()
+            .map(|message| match message.kind {
+                Some(uk_message::Kind::MessageZymix(row)) => row.id,
+                _ => panic!("expected protocol message"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let read_mentions = |request: &MessagesGetUnreadMentionsRequest| {
+        let bytes = call(&mentions, request.encode_to_vec());
+        ids(MessagesGetUnreadMentionsResponse::decode(bytes.as_slice())
+            .unwrap()
+            .result)
+    };
+    let bytes = call(
+        &locations,
+        MessagesGetRecentLocationsRequest {
+            peer: Some(make_input_peer_user(peer)),
+            limit: 10,
+            hash: 0,
+        }
+        .encode_to_vec(),
+    );
+    let location_ids = ids(MessagesGetRecentLocationsResponse::decode(bytes.as_slice())
+        .unwrap()
+        .result);
+    assert_eq!(
+        (read_mentions(&request), location_ids),
+        (vec![702], vec![706, 702, 701])
+    );
+    request.top_msg_id = Some(701);
+    assert!(read_mentions(&request).is_empty());
+}
+
 #[test]
 fn messages_get_recent_locations_requires_explicit_app_scope_before_decoding() {
     let handler = MessagesGetRecentLocationsHandler::new(

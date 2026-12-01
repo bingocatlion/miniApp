@@ -2588,3 +2588,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `messages.getDiscussionMessage` 的参数、父消息与直接回复选择、旧版回复位置和未读计数移入 `mp-im`。PostgreSQL 按租户、应用和私聊双方筛选父消息及回复。历史 ID 继续走近期兼容读取。 [问题与回归](../bugfix/BugFix-20261201-im-private-discussion-scope.md)
 - 本机兼容消息 RPC 307 项、受限 PostgreSQL 17.12 租户合同 10 项、OpenSpec 严格校验 13 项及迁移依赖检查通过。F5 为 54/59。1.1 的其余兼容读取继续跟踪，其中 `messages.getUnreadMentions` 和 `messages.getRecentLocations` 仍在宿主实现。
+
+### 2026-12-01 · 兼容私聊未读提及和近期位置
+
+- 两个入口的解码、分类、分页和回执进入 `mp-im`。当前应用内的私聊候选先按双方筛选，PostgreSQL 在截取记录前执行范围条件。保留旧位置标记、账号已读标记及未索引 ID 的兼容行为。 [实现与回归](../bugfix/BugFix-20261201-im-private-filtered-history.md)
+- 本机兼容消息 RPC 308 项、受限 PostgreSQL 17.12 租户合同 10 项、OpenSpec 严格校验 13 项通过。`mp-im/server` 独立编译及迁移依赖检查通过。F5 为 54/59。兼容 `messages.getMessagesViews` 的私聊计数仍由宿主按单个收件人查找，继续由 1.1 跟踪。

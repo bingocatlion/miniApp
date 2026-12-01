@@ -171,8 +171,10 @@ pub struct DieselMessageRepository {
     pool: DbPool,
 }
 
-/// Selects either replies alone or their parent and replies in one SQL page.
-enum PrivateThread {
+/// Selects the requested projection within one private dialog.
+enum PrivateDialogPage {
+    Recent,
+    History,
     Replies(i32),
     Discussion(i32),
 }
@@ -458,11 +460,11 @@ impl DieselMessageRepository {
         Ok(Self::to_entity(created))
     }
 
-    /// Reads a scoped PostgreSQL history or thread page.
+    /// Applies the tenant, app, participants and live-content predicates for private reads.
     async fn read_private_page(
         &self,
         query: PrivateHistoryQuery,
-        thread: Option<PrivateThread>,
+        selection: PrivateDialogPage,
         operation: &'static str,
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
         self.observe_slow_query(operation, async {
@@ -489,17 +491,21 @@ impl DieselMessageRepository {
                                     )),
                             )
                     };
+                    if matches!(selection, PrivateDialogPage::Recent) {
+                        let rows = dialog()
+                            .order((messages::created_at.desc(), messages::id.desc()))
+                            .limit(i64::from(query.limit.min(800)))
+                            .load::<ProtocolMessageRow>(tx)?;
+                        return Ok(Some(rows.into_iter().map(Self::to_entity).collect()));
+                    }
                     let mut page = dialog()
                         .filter(messages::protocol_message_id.gt(query.after_id.max(0)))
                         .into_boxed();
                     if let Some(before_id) = query.before_id {
                         page = page.filter(messages::protocol_message_id.lt(before_id));
                     }
-                    if let Some(thread) = thread {
-                        let parent = match thread {
-                            PrivateThread::Replies(parent) | PrivateThread::Discussion(parent) => parent,
-                        };
-                        let include_parent = matches!(thread, PrivateThread::Discussion(_));
+                    if let PrivateDialogPage::Replies(parent) | PrivateDialogPage::Discussion(parent) = selection {
+                        let include_parent = matches!(selection, PrivateDialogPage::Discussion(_));
                         // Match legacy integer strings without casting malformed JSON.
                         let matches_reply = || {
                             sql::<Bool>(
@@ -814,7 +820,7 @@ impl MessageRepository for DieselMessageRepository {
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
         self.read_private_page(
             query,
-            None,
+            PrivateDialogPage::History,
             "message_repository.diesel.read_private_history",
         )
         .await
@@ -831,7 +837,7 @@ impl MessageRepository for DieselMessageRepository {
         }
         self.read_private_page(
             query,
-            Some(PrivateThread::Replies(parent_id)),
+            PrivateDialogPage::Replies(parent_id),
             "message_repository.diesel.read_private_replies",
         )
         .await
@@ -845,8 +851,34 @@ impl MessageRepository for DieselMessageRepository {
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
         self.read_private_page(
             query,
-            Some(PrivateThread::Discussion(parent_id)),
+            PrivateDialogPage::Discussion(parent_id),
             "message_repository.diesel.read_private_discussion",
+        )
+        .await
+    }
+
+    /// Applies the chronological limit after scoping both DM directions, including legacy IDs.
+    async fn read_recent_private_dialog(
+        &self,
+        tenant_id: Uuid,
+        app_id: i64,
+        caller_id: i64,
+        peer_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.read_private_page(
+            PrivateHistoryQuery {
+                tenant_id,
+                app_id,
+                caller_id,
+                peer_id,
+                before_id: None,
+                after_id: 0,
+                skip: 0,
+                limit,
+            },
+            PrivateDialogPage::Recent,
+            "message_repository.diesel.read_recent_private_dialog",
         )
         .await
     }

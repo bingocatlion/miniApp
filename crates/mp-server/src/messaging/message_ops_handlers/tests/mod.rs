@@ -106,6 +106,7 @@ use im_protocol::protocol::{
     UpdateUserTypingCtor, UpdatesGetDifferenceRequest, UserCtor, UserEmptyCtor, UserFullCtor,
     UsersGetFullUserRequest, UsersGetFullUserResponse, UsersUserFullCtor,
 };
+use im_protocol::protocol::{messages_messages, MessagesMessages};
 use im_protocol::RpcContext;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Write};

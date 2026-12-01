@@ -325,6 +325,23 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Preserves the native recent-dialog reader while recording repository metrics.
+    async fn read_recent_private_dialog(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        caller_id: i64,
+        peer_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe(
+            "read",
+            self.inner
+                .read_recent_private_dialog(tenant_id, app_id, caller_id, peer_id, limit),
+        )
+        .await
+    }
+
     /// Records canonical history reads while preserving the verified native query.
     async fn read_envelope_history(
         &self,

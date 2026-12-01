@@ -45,7 +45,7 @@ use im_protocol::protocol::{
     input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo, input_privacy_key,
     input_privacy_rule, message_peer_reaction, message_reactions, message_replies, message_views,
     messages_affected_messages, messages_chat_full, messages_chats, messages_dialogs,
-    messages_message_views, messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer,
+    messages_message_views, messages_peer_dialogs, messages_saved_dialogs, peer,
     peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
     received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, updates_state, user,
     user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
@@ -92,33 +92,30 @@ use im_protocol::protocol::{
     MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
     MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
-    MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
     MessagesGetRecentReactionsRequest, MessagesGetSavedDialogsByIdRequest,
     MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
     MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
-    MessagesGetTopReactionsRequest, MessagesGetUnreadMentionsRequest,
-    MessagesGetUnreadMentionsResponse, MessagesMarkDialogUnreadRequest,
+    MessagesGetTopReactionsRequest, MessagesMarkDialogUnreadRequest,
     MessagesMarkDialogUnreadResponse, MessagesMessageViews, MessagesMessageViewsCtor,
-    MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs, MessagesPeerDialogsCtor,
-    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
-    MessagesReadMessageContentsRequest, MessagesReceivedMessagesRequest,
-    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
-    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse,
-    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationResponse,
-    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
-    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked,
-    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesPeerDialogs, MessagesPeerDialogsCtor, MessagesReadDiscussionRequest,
+    MessagesReadHistoryRequest, MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
+    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
+    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
+    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
+    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
+    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
+    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
+    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
+    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
+    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
@@ -1260,54 +1257,18 @@ fn message_is_reply_to(message: &MessageEntity, parent_msg_id: i32) -> bool {
     mp_im::routing::history::replies::is_reply_to(message.metadata.as_ref(), parent_msg_id)
 }
 
+/// Classifies legacy mentions for dialog summaries.
 fn message_mentions_user(message: &MessageEntity, user_id: i64) -> bool {
-    if user_id <= 0 {
-        return false;
-    }
-    if message_content_read_by_user(message, user_id) {
-        return false;
-    }
-    let Some(metadata) = message.metadata.as_ref() else {
-        return message.content.contains('@');
-    };
-    if metadata
-        .get("mention_all")
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    let mentions = metadata
-        .get("mentions")
-        .or_else(|| metadata.get("mention_user_ids"));
-    if let Some(values) = mentions.and_then(|value| value.as_array()) {
-        if values.iter().any(|value| {
-            value
-                .as_i64()
-                .or_else(|| value.as_u64().map(|raw| raw as i64))
-                .or_else(|| value.as_str().and_then(|raw| raw.parse::<i64>().ok()))
-                .is_some_and(|id| id == user_id)
-        }) {
-            return true;
-        }
-    }
-    message.content.contains('@')
+    mp_im::routing::history::recent::is_unread_mention(
+        message.metadata.as_ref(),
+        &message.content,
+        user_id,
+    )
 }
 
-fn message_content_read_key(user_id: i64) -> String {
-    format!("content_read_by_user_{user_id}")
-}
-
+/// Reads the account's content acknowledgment for unread reactions.
 fn message_content_read_by_user(message: &MessageEntity, user_id: i64) -> bool {
-    if user_id <= 0 {
-        return false;
-    }
-    message
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.get(message_content_read_key(user_id)))
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
+    mp_im::routing::history::recent::content_read_by_user(message.metadata.as_ref(), user_id)
 }
 
 fn message_unread_reactions_count_for_user(message: &MessageEntity, user_id: i64) -> i64 {
@@ -1373,31 +1334,13 @@ fn message_unread_reactions_count(message: &MessageEntity) -> i64 {
         .unwrap_or(0)
 }
 
-fn message_is_recent_location(message: &MessageEntity) -> bool {
-    if message.message_type.eq_ignore_ascii_case("location")
-        || message.message_type.eq_ignore_ascii_case("geo")
-    {
-        return true;
-    }
-    let Some(metadata) = message.metadata.as_ref() else {
-        return message.content.to_ascii_lowercase().contains("[location]");
-    };
-    if metadata.get("location").is_some() {
-        return true;
-    }
-    if metadata.get("latitude").is_some() && metadata.get("longitude").is_some() {
-        return true;
-    }
-    if metadata
-        .get("media_type")
-        .and_then(|value| value.as_str())
-        .is_some_and(|value| {
-            value.eq_ignore_ascii_case("location") || value.eq_ignore_ascii_case("geo_point")
-        })
-    {
-        return true;
-    }
-    message.content.to_ascii_lowercase().contains("[location]")
+/// Orders compatibility history by effective protocol ID, then creation time.
+fn sort_history_rows(messages: &mut [MessageEntity]) {
+    messages.sort_by(|left, right| {
+        protocol_message_id_from_entity(right)
+            .cmp(&protocol_message_id_from_entity(left))
+            .then(right.created_at.cmp(&left.created_at))
+    });
 }
 
 fn load_target_messages(
@@ -1413,11 +1356,7 @@ fn load_target_messages(
         target_id,
         fetch_limit.clamp(1, 1200) as u32,
     ))?;
-    messages.sort_by(|left, right| {
-        protocol_message_id_from_entity(right)
-            .cmp(&protocol_message_id_from_entity(left))
-            .then(right.created_at.cmp(&left.created_at))
-    });
+    sort_history_rows(&mut messages);
     Ok(messages)
 }
 
@@ -1503,11 +1442,7 @@ fn load_private_dialog_messages(
         }
     }
 
-    merged.sort_by(|left, right| {
-        protocol_message_id_from_entity(right)
-            .cmp(&protocol_message_id_from_entity(left))
-            .then(right.created_at.cmp(&left.created_at))
-    });
+    sort_history_rows(&mut merged);
     if merged.len() > normalized_limit {
         merged.truncate(normalized_limit);
     }
@@ -1950,38 +1885,6 @@ fn legacy_dialogs_result(
         })
     };
     MessagesDialogs { kind: Some(kind) }
-}
-
-fn unread_mentions_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetUnreadMentionsResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
-        }),
-    }
-    .encode_to_vec()
-}
-
-fn recent_locations_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetRecentLocationsResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
-        }),
-    }
-    .encode_to_vec()
 }
 
 fn media_catalog_pending(method: &'static str) -> ProtocolError {

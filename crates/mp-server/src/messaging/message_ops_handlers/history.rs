@@ -6,6 +6,7 @@ use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
 use mp_im::routing::history::discussion::LegacyDiscussionQuery;
+use mp_im::routing::history::recent::{LegacyRecentMessage, LegacyRecentQuery};
 use mp_im::routing::history::replies::{replies_response, LegacyRepliesQuery};
 use mp_im::routing::history::{history_response, selects_canonical_history, LegacyHistoryWindow};
 
@@ -394,37 +395,14 @@ impl MessagesGetUnreadMentionsHandler {
 }
 
 impl RpcHandler for MessagesGetUnreadMentionsHandler {
+    /// Validates the connection scope before reading the filtered history page.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
-        let app_id =
-            context
-                .app_id()
-                .filter(|value| *value > 0)
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 400,
-                    message: "APP_ID_REQUIRED".to_string(),
-                })?;
-        let tenant_id = context
-            .tenant_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".to_string()))?
-            .parse()
-            .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))?;
+        let app_id = required_explicit_context_app_id(context)?;
+        let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetUnreadMentionsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.limit <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "limit must be positive".to_string(),
-            });
-        }
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
+        let query = LegacyRecentQuery::mentions(params)?;
+        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -436,34 +414,16 @@ impl RpcHandler for MessagesGetUnreadMentionsHandler {
                 &self.channel_participant_repo,
             )?;
 
-        let limit = req.limit.clamp(1, 100) as usize;
-        let mut messages = load_target_messages(
+        read_recent_page(
             &self.message_repo,
+            tenant_id,
             app_id,
-            target_type,
-            target_id.as_str(),
-            (limit.saturating_mul(8)).clamp(40, 800),
-        )?;
-        messages.retain(|item| {
-            message_sender_id(item).is_some_and(|sender_id| sender_id != caller_id)
-                && message_mentions_user(item, caller_id)
-        });
-        if let Some(top_msg_id) = req.top_msg_id.filter(|value| *value > 0) {
-            messages.retain(|item| protocol_message_id_from_entity(item) <= top_msg_id);
-        }
-        messages = LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset)
-            .select(messages, protocol_message_id_from_entity)
-            .collect();
-
-        let result_messages = messages
-            .into_iter()
-            .take(limit)
-            .filter_map(|item| {
-                uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-            })
-            .collect::<Vec<_>>();
-
-        Ok(unread_mentions_response(result_messages, chats))
+            caller_id,
+            (target_type, &target_id),
+            peer_for_messages,
+            chats,
+            query,
+        )
     }
 
     fn method_id(&self) -> i32 {
@@ -520,26 +480,14 @@ impl MessagesGetRecentLocationsHandler {
 }
 
 impl RpcHandler for MessagesGetRecentLocationsHandler {
+    /// Validates the connection scope before reading the filtered history page.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
         let app_id = required_explicit_context_app_id(context)?;
         let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetRecentLocationsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.limit <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "limit must be positive".to_string(),
-            });
-        }
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
+        let query = LegacyRecentQuery::locations(params)?;
+        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -551,24 +499,16 @@ impl RpcHandler for MessagesGetRecentLocationsHandler {
                 &self.channel_participant_repo,
             )?;
 
-        let limit = req.limit.clamp(1, 100) as usize;
-        let messages = load_target_messages(
+        read_recent_page(
             &self.message_repo,
+            tenant_id,
             app_id,
-            target_type,
-            target_id.as_str(),
-            (limit.saturating_mul(8)).clamp(40, 800),
-        )?;
-        let result_messages = messages
-            .into_iter()
-            .filter(message_is_recent_location)
-            .take(limit)
-            .filter_map(|item| {
-                uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-            })
-            .collect::<Vec<_>>();
-
-        Ok(recent_locations_response(result_messages, chats))
+            caller_id,
+            (target_type, &target_id),
+            peer_for_messages,
+            chats,
+            query,
+        )
     }
 
     fn method_id(&self) -> i32 {
@@ -578,4 +518,61 @@ impl RpcHandler for MessagesGetRecentLocationsHandler {
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
+}
+
+/// Reads the authorized peer, then delegates classification, paging and encoding to IM.
+#[allow(clippy::too_many_arguments)]
+fn read_recent_page(
+    repository: &Arc<dyn MessageRepository>,
+    tenant_id: uuid::Uuid,
+    app_id: i64,
+    caller_id: i64,
+    target: (&str, &str),
+    peer: Option<Peer>,
+    chats: Vec<Chat>,
+    query: LegacyRecentQuery,
+) -> ProtocolResult<Vec<u8>> {
+    let fetch_limit = query.fetch_limit();
+    let messages = match peer.as_ref().and_then(|peer| peer.kind.as_ref()) {
+        Some(peer::Kind::PeerUser(user)) => {
+            match block_on_repo(repository.read_recent_private_dialog(
+                tenant_id,
+                app_id,
+                caller_id,
+                user.user_id,
+                fetch_limit as u32,
+            ))? {
+                Some(mut messages) => {
+                    sort_history_rows(&mut messages);
+                    messages
+                }
+                None => load_private_dialog_messages(
+                    repository,
+                    app_id,
+                    caller_id,
+                    user.user_id,
+                    fetch_limit,
+                )?,
+            }
+        }
+        _ => load_target_messages(repository, app_id, target.0, target.1, fetch_limit)?,
+    };
+    let rows = query.select(messages, caller_id, |message| LegacyRecentMessage {
+        id: protocol_message_id_from_entity(message),
+        sender_id: message_sender_id(message)
+            .or((message.sender_id > 0).then_some(message.sender_id)),
+        content: &message.content,
+        message_type: &message.message_type,
+        metadata: message.metadata.as_ref(),
+    });
+    let result = rows
+        .iter()
+        .filter_map(|message| uk_message_zymix_from_entity(message, peer.clone(), Some(app_id)))
+        .collect::<Vec<_>>();
+    debug!(
+        app_id,
+        returned = result.len(),
+        "read filtered message history"
+    );
+    Ok(query.response(result, chats))
 }

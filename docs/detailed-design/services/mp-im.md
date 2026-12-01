@@ -84,6 +84,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.getDiscussionMessage` 通过 `mp-im::routing::history::discussion::LegacyDiscussionQuery` 校验父消息和对端，选择父消息与直接回复，并生成旧版回执。宿主提供已授权的对端、消息仓储和协议消息投影。原生 PostgreSQL 在选择完当前私聊的父消息和回复后返回最多 100 条。含未索引消息的私聊继续通过近期兼容读取还原历史 ID。回执位置和未读数量由当页消息计算。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/history.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
+兼容 `messages.getUnreadMentions` 和 `messages.getRecentLocations` 通过 `mp-im::routing::history::recent::LegacyRecentQuery` 校验参数、分类消息、分页和编码。PostgreSQL 在截取近期记录前按租户、应用及私聊双方筛选，也读取尚未索引的历史 ID。兼容仓储归并双方的有界近期记录。未读提及只选入站且当前账号未读的消息，再应用协议 ID 边界和偏移。近期位置可以包含两个方向。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/history.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+
 兼容 `messages.deleteMessages` 在授权并删除指定存储记录后调用 `mp-im::routing::message_deletion::route_deletions`。嵌入方传入原请求 ID、已删除记录的会话坐标、调用者及群成员。返回值按账号给出可见消息 ID 和相关会话。例如两条私聊分别撤回给两个对端，各对端的补差只包含一条。 [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
 兼容文本发送使用 `mp-im::routing::send::LegacyTextSend`。宿主用认证账号和连接应用解码请求，用 `target` 注入群成员授权，再将 `build_update` 作为原消息事务的回调。`receipt` 根据事务结果生成回执。幂等重试复用原消息 ID 和时间，只有首次发送会执行提交后发布和快照更新。共享构造器也供兼容媒体和转发使用。 [独立用例](../../../crates/mp-im/src/routing/send.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)

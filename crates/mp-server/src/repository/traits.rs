@@ -1861,6 +1861,19 @@ pub trait MessageRepository: Send + Sync {
         Ok(None)
     }
 
+    /// Returns recent visible rows from the two participants before applying content filters.
+    /// Returns `None` when the backend needs the compatibility reader.
+    async fn read_recent_private_dialog(
+        &self,
+        _tenant_id: uuid::Uuid,
+        _app_id: i64,
+        _caller_id: i64,
+        _peer_id: i64,
+        _limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        Ok(None)
+    }
+
     /// Reads a canonical PLAIN private conversation page when the backend supports Wire2.
     async fn read_envelope_history(
         &self,

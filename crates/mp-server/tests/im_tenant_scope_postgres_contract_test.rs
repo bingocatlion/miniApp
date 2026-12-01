@@ -644,7 +644,11 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
                 (412, 20, '10', 57, '{"reply_to_msg_id":50}'),
                 (413, 20, '10', 58, '{"reply_to_msg_id":50}'),
                 (411, 10, '20', 59, '{"reply_to_msg_id":50.0}'),
-                (411, 20, '10', 60, '{"reply_to_msg_id":"50-x"}')
+                (411, 20, '10', 60, '{"reply_to_msg_id":"50-x"}'),
+                (411, 30, '20', 901, '{}'),
+                (411, 30, '10', 902, '{}'),
+                (412, 20, '10', 903, '{}'),
+                (411, 20, '10', 904, '{}')
             ) AS fixture(app, sender, target, id, meta)
             UNION ALL
             SELECT mp_platform.uuid_v7(), 411, 10, 'user', '20', 'text', id,
@@ -742,6 +746,26 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
             .await
             .unwrap()
             .is_none());
+        let recent = repository
+            .read_recent_private_dialog(tenant_id, 411, 10, 20, 4)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            recent
+                .into_iter()
+                .map(|row| row.protocol_message_id.unwrap())
+                .collect::<Vec<_>>(),
+            [904, 750, 749, 748]
+        );
+        let unindexed = repository
+            .read_recent_private_dialog(tenant_id, 411, 10, 21, 1)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(unindexed.as_slice(), [row] if row.protocol_message_id.is_none() && row.content == "61")
+        );
     });
 }
 
