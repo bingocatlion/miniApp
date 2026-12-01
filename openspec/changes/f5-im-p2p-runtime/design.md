@@ -239,7 +239,7 @@ L1 投递器从共享 `DeliverySeqCounter` 原子预留整批序号后再写队�
 
 启动票据的格式、24 小时期效和摘要校验由 `mp-miniapp` 提供。启用分发时，宿主在原租户事务内复核设备与宿主状态，并持久化票据摘要。设备注册签发首次清单令牌。保留共用的凭据清理 worker，以处理历史启动票据及仍会签发的清单令牌。
 
-源码交付以已提交版本生成独立 Cargo workspace。导出器选择服务宿主、IM、协议、运行时公共库、迁移 CLI 和构建契约。导出清单排除小程序分发库和 SDK，锁文件由 Cargo 基于源锁更新。复用 Cargo 目标目录时，迁移脚本以当前工作区定位同一批迁移输入。运行合同从导出目录验收 `core,im` 迁移、平台凭据和双独立网关 WSS。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+源码交付以已提交版本生成独立 Cargo workspace。导出器选择服务宿主、IM、协议、运行时公共库、迁移 CLI 和构建契约。导出清单排除小程序分发库和 SDK，锁文件由 Cargo 基于源锁更新。复用 Cargo 目标目录时，缓存的迁移嵌入清单在编译包时按当前清单目录解析 SQL、锁文件和 RLS 契约。运行合同从导出目录验收 `core,im` 迁移、平台凭据和双独立网关 WSS。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
 
 同一运行合同接入两个已绑定的 SDK 实例。平台夹具处理启动、设备和 SDK 授权，把 IM 凭据交换交给包内 Auth。独立 WSS 网关处理 `AppSession.im()` 的在线互发和离线补齐。 [双宿主检查](../../../docs/detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
 

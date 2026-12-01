@@ -533,3 +533,4 @@
 | 2026-12-02 | BF-20261202-07 | 兼容会话列表计入不可见的群 | IM / `messages.getDialogs` | 依据共享快照总数并提前截断页 | 按应用内成员资格筛选，使用同一可见集合计数和分页，再加载页内消息 | [详情](docs/bugfix/BugFix-20261202-im-dialog-list-scope.md) |
 | 2026-12-02 | BF-20261202-08 | 指定私聊的顶部消息取到了第三方记录 | IM / `messages.getPeerDialogs` | 旧连接按收件人取最近消息 | 两种连接按当前应用和双方筛选后再选顶部，兼容旧编号和空会话 | [详情](docs/bugfix/BugFix-20261202-im-peer-dialog-head-scope.md) |
 | 2026-12-02 | BF-20261202-09 | 收藏会话选择器按裸 ID 匹配同号群和频道 | IM / 收藏会话 | 父对端只过滤同类分支，列表游标忽略应用和活动顺序 | 验证当前应用及类型，以可见列表顺序定位游标，显式读取保留请求顺序 | [详情](docs/bugfix/BugFix-20261202-im-saved-dialog-scope.md) |
+| 2026-12-02 | BF-20261202-10 | 复用 Cargo 目标目录时迁移清单引用已移动的源码 | IM 源码迁移 / Cargo 缓存 | 生成清单和输入监听保存绝对目录 | 编译时按当前清单目录解析迁移和 RLS 文件，监听使用相对路径 | [详情](docs/bugfix/BugFix-20261202-migration-embedding-cache.md) |

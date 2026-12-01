@@ -2664,3 +2664,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 本机通过 320 项兼容 RPC、18 项 PostgreSQL 17.12 租户合同、20 项发送与 Wire2 SDK、2 项会话仓储和 13 项频道媒体合同。实库覆盖同号群和频道续页、日期及旧数字偏移、父频道限定、四类显式异应用选择器和租户复位。
 - 独立 `mp-im/server`、兼容 ScyllaDB 组合和仓储合同编译、迁移依赖检查及 13 项 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库待补。
 - F5 为 54/59。1.1 下一步从生产 RPC 注册表、独立启动入口及源码包核对剩余宿主实现，按可迁移范围核验实际装配。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 生产注册与源码包构建审计
+
+- 独立网关声明 31 个一元方法，注册信封收发、同步、会话查询、推送设备和 P2P。兼容宿主与独立网关调用 `mp_im::start` 和 `mp_im::stop`，租户事务入口委托 `mp_im::tenancy::run_for_app`。 [独立注册](../../crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs) [兼容启动](../../crates/mp-server/src/im_bootstrap/runtime.rs)
+- 实际源码包移动目录时，原工作区复用 Cargo 目标目录会读取缓存中已消失的 SQL 路径。缓存清单现以编译包的 `CARGO_MANIFEST_DIR` 定位迁移文件，Cargo 监听使用相对路径。回归先移走原目录，再编译并核对两套迁移和 RLS 输入。 [回归](../bugfix/BugFix-20261202-migration-embedding-cache.md)
+- `mp-migrations` 的 26 项库测试及迁移锁合同通过，OpenSpec 严格校验通过 13 项。目录迁移回归已接入源码包验收命令。
+- F5 为 54/59。1.1 的兼容按 ID 查消息还有两个候选分支需要统一成员校验。近期查询接受应用内的发送记录，索引查询允许发送方读取群频道记录。下一步让两条分支都校验当时的有效成员资格。 [查询入口](../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs)

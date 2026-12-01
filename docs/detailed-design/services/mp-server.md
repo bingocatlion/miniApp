@@ -324,6 +324,8 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 在平台工作区运行 `python3 scripts/package/export-im-host.py output/im-host-source`，从当前 Git 提交导出到新目录。导出目录是独立 Cargo workspace，包含 `mp-server`、`mp-im`、协议、公共库、`mp-migrate`、PostgreSQL 迁移和编译所需的契约。目录内的 `README.md` 记录构建命令，`SOURCE_REVISION` 记录源提交。 [导出器](../../../scripts/package/export-im-host.py)
 
+例如把源码包从 `im-host-source` 移到另一目录后，可复用原来的 `CARGO_TARGET_DIR`。`mp-migrations` 生成的嵌入清单会在每次编译时从当前包路径加载迁移、锁文件和 RLS 契约。验收脚本会先检验缓存清单从旧目录切换后的编译结果。 [目录迁移示例](../../bugfix/BugFix-20261202-migration-embedding-cache.md)
+
 导出清单只选择生产目标，排除 `mp-miniapp`、`mp-dist`、SDK 和测试专用工作区成员。兼容宿主继续使用现有平台身份、设备、租户映射和 `core,im` 迁移。接入自有身份的项目使用各网关已有的身份和配置接入点。 [隔离构建合同](../../../scripts/test/im-host-source-bundle-test.sh)
 
 迁移依赖检查覆盖 PostgreSQL 兼容宿主、独立网关和组合 workspace。三种构建的生产与构建依赖均排除小程序业务、分发和 SDK。独立网关也排除 `mp-server`。启用 SDK OAuth 的小程序库单独检查，生产依赖保持与 IM 运行时分离。 [依赖检查](../../../scripts/test/im-host-dependency-boundary.sh)

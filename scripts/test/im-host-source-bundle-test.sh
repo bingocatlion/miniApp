@@ -24,6 +24,7 @@ case "$#:${1-}" in
 esac
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+python3 "$repo_root/scripts/test/migration-embedding-relocation-test.py"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/im-host-source-test.XXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
 if [[ -n ${CARGO_TARGET_DIR:-} && "$CARGO_TARGET_DIR" != /* ]]; then
