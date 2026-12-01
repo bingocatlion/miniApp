@@ -136,8 +136,9 @@
   - 2026-11-30 恢复兼容会话 RPC 的平台证据测试。两个网关验证 135 个退役编号，PG17 与 JetStream 验证 TTL 和登出链路，浏览器复验当前 WASM 登出。旧六库记录保留归档，未实测项保持待验收。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-platform-rpc-evidence.md)
   - 2026-11-30 退役 69 个频道及论坛 RPC、两个 HTTP 路由和 11 条菜单种子。兼容网关实测累计 204 个退役编号均返回状态 12。保留通用消息和历史补差入口，后台未使用的社交仓储继续清理。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-channel-forum-routes.md)
   - 2026-11-30 收尾退役社交仓储及 F2 暂留清单。按设计 Risks 保留旧消息读写和鉴权实际使用的 PostgreSQL 联系人及 ScyllaDB 联系人、群聊与频道仓储。历史 SQL 行与共享快照的原始字段保留，频道主题解析迁入 `mp-im`。`im` 和 `im,scylla-backend` 编译通过，源码检索为空。PG17、Redis 及 NATS JetStream 的 93 项集成合同通过，含 C04、C09、两类快照与 17 项 RPC 清单。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-social-storage.md)
-- [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
+- [x] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
   - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
+  - 2026-12-01 提交 `7ac1675a` 的四个矩阵作业通过。默认生产依赖图排除 IM，三个 IM 组合各执行 31 项 RPC 合同。 [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
 - [x] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。
   - 2026-11-30 独立网关的 v2 私聊使用现有 Redis 频道和消息格式。两个回环监听器在 PG17 和真实 Redis 上通过跨节点推送、Redis 分区时本机投递、恢复订阅和四条 PTS 补差。夹具注入测试凭据。独立套件共通过 564 项，实库与兼容套件共通过 28 项。独立进程、镜像和平台 Auth 双进程 WSS 仍待验收。
   - 2026-11-30 `mp-im-gateway` 已独立编译和启动，生产依赖图排除 `mp-server`。两条实库合同使用真实平台 Auth 签发的设备会话与 Bearer 凭据。各启动两个 WSS 进程，验证签名密钥发现、受限 PG17、Redis 节点登记与退出注销、`getState` 和跨进程恢复。独立套件 564 项通过。镜像构建遇到 Docker 守护进程无响应，平台 Auth 独立部署及同一次双进程收发补差仍待验收。
@@ -157,12 +158,13 @@
 - [x] 2.1 移植 IM 5 个测试（`im_alignment_repository_postgres_contract_test`、`im_message_visibility_scylla_contract_test`、`im_send_atomic_postgres_test`、`im_send_media_channel_postgres_test`、`im_tenant_scope_postgres_contract_test`），`[[test]] required-features=["im"]`；验证 `cargo test -p mp-server --features im --test im_*` 全绿（scylla 用例在 `im,scylla-backend` job）
   - 2026-11-24 本地四个 PostgreSQL 目标通过 36 例。Scylla 组合仍待实库验证。
   - 2026-11-27 使用 PostgreSQL 17.12 和 ScyllaDB 5.4.9 运行这五个目标，46 例全部通过。
-- [ ] 2.2 移植 updates 7 个测试（`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`）；验证对应 job 全绿
+- [x] 2.2 移植 updates 7 个测试（`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`）；验证对应 job 全绿
   - 2026-11-24 本地 PostgreSQL、Redis 7、NATS JetStream 组合验证六个目标共 41 例。Scylla updates runtime 和 parity 的 Scylla 侧待验证。
   - 2026-11-27 四种服务组合下七个本地目标共 59 例通过，包括真实 Scylla runtime 与 PostgreSQL/Scylla 两侧的 parity。远端 `rust.yml` 仍为 `disabled_manually`，对应 CI job 尚待验收。
   - 2026-11-27 真实 `ProtocolServer` 工厂已验证在 Tokio 中启动 ScyllaDB，并在服务对象释放后继续读写。Scylla runtime、NATS 双节点和双库 parity 复核 34 例通过。
   - 2026-11-30 提交 `b043dcbd` 的 ScyllaDB 5.4.9 runtime 12 项、PG17.12 与 Scylla 双库 parity 12 项通过。LWT 诊断和后端重开测试均显式执行。远端 CI 回执继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
   - 2026-12-01 PostgreSQL 17.12、ScyllaDB 5.4.9 和 Redis 通过 15 项 parity 合同，包含三种后端的并发预留。与这次修改相关的运行态、Redis 队列和确认用例共 48 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
+  - 2026-12-01 提交 `7ac1675a` 的实库迁移作业完整通过，包含七个 Updates 目标。 [迁移作业回执](https://github.com/bingocatlion/miniApp/actions/runs/46560469324/job/142346328846)
 - [x] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
   - 2026-11-24 本地带 `im` feature 按严格脚本执行，三个目标分别通过 6、9、1 例，无失败或跳过。证据见 `docs/gates/G4-f2.md`。
 - [x] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿
@@ -175,10 +177,11 @@
 - [x] 2.6 移植其余 `im` 门控测试（`authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`），测试夹具改用 `test_support` 直接造 IM 用户（design Risks）；验证 `run-cargo-test-strict.sh --features im` 无 Skipping、退出码 0
   - 2026-11-24 带 `im,redis-cache,mq-nats` 在本机严格运行 10 个目标，58 例通过。两项 JetStream 测试声明 `mq-nats` 并显式执行。Scylla 目标、任务 1.4 的旧证据处理和全量 IM 严格回归仍待完成。
   - 2026-11-30 `compatibility` 模式在 PostgreSQL 17.12、Redis、NATS JetStream 和 ScyllaDB 5.4.9 下输出 `13/13 passed`。66 例均执行，零失败、忽略、过滤或跳过。文件 RPC 直接注入用户仓储夹具，授权测试直接写会话或策略仓储，均无需旧 IM 登录入口。两个需显式启用的 NATS 合同已执行。远端 CI 回执由 2.7 跟踪。 [验收命令](../../../docs/gates/G4-f2.md#f5-任务-26-本地合同)
-- [ ] 2.7 G2 闸口（第 6 周）：提交 `--features im` 编译矩阵与上述测试的 CI 运行链接，确认无 `#[ignore]` 绕过；验证 G2 检查表中 f5 项勾选
+- [x] 2.7 G2 闸口（第 6 周）：提交 `--features im` 编译矩阵与上述测试的 CI 运行链接，确认无 `#[ignore]` 绕过；验证 G2 检查表中 f5 项勾选
   - 2026-12-01 独立 `im-g2` 工作流接入默认构建和三个 IM 组合，并分两个作业执行 25 个迁移合同、13 个兼容合同。现有通用 Rust 工作流保持停用状态。待核验远端回执。 [F5 检查表](../../../docs/gates/G2-f2.md#f5-im-门禁)
   - 2026-12-01 首轮默认构建通过。三个 IM 组合各暴露同一个 Redis 夹具编译问题，本地编译和 PostgreSQL 合同已复验修复。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md)
   - 2026-12-01 PG/JetStream 测试改用独立迁移库，ScyllaDB Wire2 用例改用独立迁移 keyspace，协议存储检查跟随 `mp-im` 共享实现。三个失败目标已本地复验。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)
+  - 2026-12-01 提交 `7ac1675a` 的六个远端作业通过。迁移清单报告 `25/25 passed`，兼容清单报告 `13/13 passed`，严格执行器确认各目标无跳过。 [G2 检查表](../../../docs/gates/G2-f2.md#f5-im-门禁) [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
 
 ## 3. 平台身份接入（第 4–8 周，BE3）
 

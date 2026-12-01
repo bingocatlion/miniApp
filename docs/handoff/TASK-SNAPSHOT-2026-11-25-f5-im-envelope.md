@@ -2279,3 +2279,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `LegacySessionAuthenticator` 接收宿主提供的凭据与会话验证接口。基座检查 v2 应用绑定、复核原会话坐标并返回协议状态。平台继续验证自己的访问令牌和会话策略。 [独立接入示例](../../crates/mp-im/tests/legacy_auth_contract.rs)
 - 独立套件 680 项单元测试通过，新增独立合同通过。兼容宿主通过 5 项认证和 3 项 TCP WebSocket 测试，覆盖凭据验证、可重试故障及恢复回放。F5 为 48/59，G2 继续运行。
+
+### 2026-12-01 · F5 独立 G2 门禁通过
+
+- 提交 `7ac1675a` 的默认及三个 IM feature 矩阵全部通过。四种实际服务支撑的迁移组和兼容组各通过 25 个及 13 个合同目标。 [远端运行](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
+- F5 任务 1.5、2.2、2.7 已验收，进度由 48/59 更新为 51/59。 [G2 检查表](../gates/G2-f2.md#f5-im-门禁)
