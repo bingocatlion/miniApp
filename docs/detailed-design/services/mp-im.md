@@ -319,6 +319,8 @@ process_batch(events, max_retries, apply_event, |record| {
 
 `mp-im::updates::event_bus::write_events::WriteEventApplier` 应用四类写入事件。它接受 Updates 仓储组合或旧状态、设备 SEQ 生产者和去重观测回调。设备 SEQ 在占用事件 ID 前检查生产者。仓储一旦领取事件，后续写入失败仍由批处理进入死信。
 
+`updates::event_bus::dispatch::UpdatesEventDispatcher` 可直接作为 `process_pending_batch` 的事件处理函数。它把解码后的批次交给共享写入器、设备队列生命周期和授权策略版本校验。自有宿主实现 `UpdatesEventHost` 提供在线或离线投递及平台控制事件处理，可选的回调接收设备补投数量和队列大小。兼容宿主保留原有推送桥、追踪上下文与管理事件处理。 [独立接入示例](../../../crates/mp-im/tests/updates_event_dispatch_contract.rs)
+
 ```rust
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 

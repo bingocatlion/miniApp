@@ -79,6 +79,28 @@ impl<'a> DeviceLifecycle<'a> {
         }
     }
 
+    /// Applies the event bus acknowledgement using its existing cleanup timestamp and errors.
+    pub(super) fn confirm_event_qts(
+        &self,
+        counter: &dyn QtsCounter,
+        partition: UpdatePartitionKey,
+        confirmed_qts: i64,
+    ) -> Result<(), String> {
+        if confirmed_qts < 0 {
+            return Err("CONFIRMED_QTS_INVALID".to_string());
+        }
+        confirm_qts(
+            counter,
+            partition,
+            confirmed_qts,
+            self.total_shards,
+            0,
+            |task| self.cleanup_task_store.save_task(task),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+    }
+
     /// 处理设备上线事件：恢复 L1 队列并补投未确认的设备级更新。
     pub fn online(
         &self,

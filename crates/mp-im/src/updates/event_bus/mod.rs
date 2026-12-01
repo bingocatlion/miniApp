@@ -11,6 +11,7 @@ pub mod dead_letter_store;
 pub mod device_lifecycle;
 #[cfg(feature = "postgres")]
 pub mod device_seq_notifications;
+pub mod dispatch;
 pub mod write_events;
 
 pub use basu::{BasuEventBus, InMemoryBasuEventBus};

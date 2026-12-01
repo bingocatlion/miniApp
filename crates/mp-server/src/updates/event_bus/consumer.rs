@@ -31,16 +31,15 @@ use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProduc
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
-use crate::updates::types::{
-    PushNotification, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError,
-};
+use crate::updates::types::{PushNotification, UpdatesEvent, UpdatesStorageError};
 use mp_im::push::dispatch::ExternalPushDispatch;
 use mp_im::push::event_delivery::ExternalPushWork;
 use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyVersions;
 use mp_im::updates::event_bus::batch::{
     process_pending_batch, PendingUpdatesBatch, ProcessedUpdatesBatch,
 };
-use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
+use mp_im::updates::event_bus::device_lifecycle::DeviceLifecycle;
+use mp_im::updates::event_bus::dispatch::{UpdatesEventDispatcher, UpdatesEventHost};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 use tracing::{instrument::WithSubscriber, Instrument};
 #[cfg(feature = "otel")]
@@ -323,15 +322,29 @@ where
         let writes = WriteEventApplier::new(storage, self.event_producer.as_ref(), &observe_claim);
         #[cfg(feature = "diesel")]
         let writes = writes.with_postgres_fixed_writes(self.postgres_fixed_writes.as_deref());
-        let lifecycle = DeviceLifecycle::new(
-            self.new_backend.as_ref(),
-            self.cleanup_task_store.as_ref(),
-            self.total_shards,
-        );
+        let dispatcher = UpdatesEventDispatcher {
+            writes,
+            devices: DeviceLifecycle::new(
+                self.new_backend.as_ref(),
+                self.cleanup_task_store.as_ref(),
+                self.total_shards,
+            ),
+            qts_counter: self.qts_counter.as_ref(),
+            policy_versions: &self.authorization_policy_versions,
+            policy_invalidator: self.authorization_policy_cache_invalidator.as_deref(),
+        };
+        let observe_replay = self.metrics.as_ref().map(|metrics| {
+            move |replayed, queue_size| {
+                metrics.record_updates_l1_replay(replayed as u64);
+                if let Some(size) = queue_size {
+                    metrics.set_updates_l1_queue_size(size);
+                }
+            }
+        });
         process_pending_batch(
             batch,
             self.max_retries,
-            |event| self.handle_event(&writes, &lifecycle, event),
+            |event| dispatcher.dispatch(event, self, observe_replay),
             |record| self.save_dead_letter(record),
         )
     }
@@ -376,123 +389,6 @@ where
         Ok(())
     }
 
-    /// Applies one ordered event through the compatibility host's storage and delivery services.
-    fn handle_event(
-        &self,
-        writes: &WriteEventApplier<'_>,
-        lifecycle: &DeviceLifecycle<'_>,
-        event: &UpdatesEvent,
-    ) -> Result<(), String> {
-        match event {
-            UpdatesEvent::WritePts(message) => writes.write_pts(message),
-            UpdatesEvent::WriteQts(message) => writes.write_qts(message),
-            UpdatesEvent::WriteChannel(message) => writes.write_channel(message),
-            UpdatesEvent::WriteDeviceSeqUpdate {
-                app_id,
-                user_id,
-                device_id,
-                date,
-                event_id,
-                updates,
-            } => writes.write_device_seq(
-                *app_id,
-                *user_id,
-                *device_id,
-                *date,
-                event_id.as_deref(),
-                updates,
-            ),
-            UpdatesEvent::QtsConfirmed {
-                app_id,
-                user_id,
-                device_id,
-                confirmed_qts,
-            } => self.handle_qts_confirmed(*app_id, *user_id, *device_id, *confirmed_qts),
-            UpdatesEvent::PushNotification(notification) => {
-                self.handle_push_notification(notification)
-            }
-            UpdatesEvent::TracedPushNotification {
-                notification,
-                traceparent,
-            } => self.handle_push_notification_with_parent(notification, Some(traceparent)),
-            UpdatesEvent::DeviceOnline {
-                app_id,
-                user_id,
-                device_id,
-            } => lifecycle.online(
-                *app_id,
-                *user_id,
-                *device_id,
-                self.metrics.as_ref().map(|metrics| {
-                    move |replayed, queue_size| {
-                        metrics.record_updates_l1_replay(replayed as u64);
-                        if let Some(size) = queue_size {
-                            metrics.set_updates_l1_queue_size(size);
-                        }
-                    }
-                }),
-                |notification| self.handle_push_notification(notification),
-            ),
-            UpdatesEvent::DeviceOffline {
-                app_id,
-                user_id,
-                device_id,
-            } => lifecycle.offline(*app_id, *user_id, *device_id),
-            UpdatesEvent::DeviceLogout {
-                app_id,
-                user_id,
-                device_id,
-            } => lifecycle.logout(*app_id, *user_id, *device_id),
-            UpdatesEvent::AdminDisconnectUserConnections {
-                app_id,
-                user_id,
-                request_id,
-                origin_node_id,
-            } => self.handle_admin_disconnect_user_connections(
-                *app_id,
-                *user_id,
-                request_id,
-                origin_node_id.as_deref(),
-            ),
-            UpdatesEvent::AuthorizationSessionRevoked {
-                app_id,
-                user_id,
-                auth_session_id,
-                request_id,
-                origin_node_id,
-            } => self.handle_authorization_session_revoked(
-                *app_id,
-                *user_id,
-                auth_session_id,
-                request_id,
-                origin_node_id.as_deref(),
-            ),
-            UpdatesEvent::AuthorizationPolicyChanged { .. } => {
-                self.authorization_policy_versions.apply(
-                    event,
-                    self.authorization_policy_cache_invalidator.as_deref(),
-                )
-            }
-            UpdatesEvent::ModerationReportCreated {
-                tenant_id,
-                app_id,
-                report_id,
-                target_type,
-                target_id,
-                report_status,
-                event_id,
-            } => self.handle_moderation_report_created(
-                tenant_id,
-                *app_id,
-                *report_id,
-                target_type,
-                target_id.as_deref(),
-                report_status,
-                event_id,
-            ),
-        }
-    }
-
     /// Validate and observe a moderation lifecycle event without delivering it
     /// to chat clients or mutating user update state.
     // Established signature; bundling these parameters into a struct would change its API.
@@ -530,13 +426,7 @@ where
         Ok(())
     }
 
-    /// 处理推送通知事件：投递到 WebSocket 连接。
-    ///
-    /// 用户离线时尝试通过外部推送服务（FCM/APNS）发送通知。
-    fn handle_push_notification(&self, notification: &PushNotification) -> Result<(), String> {
-        self.handle_push_notification_with_parent(notification, None)
-    }
-
+    /// Delivers through WebSocket and schedules offline push with the publisher's trace.
     fn handle_push_notification_with_parent(
         &self,
         notification: &PushNotification,
@@ -699,32 +589,6 @@ where
     }
 
     /// Ensures cleanup for the durable device acknowledgment using the host's repositories.
-    fn handle_qts_confirmed(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-        confirmed_qts: i64,
-    ) -> Result<(), String> {
-        if confirmed_qts < 0 {
-            return Err("CONFIRMED_QTS_INVALID".to_string());
-        }
-        confirm_qts(
-            self.qts_counter.as_ref(),
-            UpdatePartitionKey::Device {
-                app_id,
-                user_id,
-                device_id,
-            },
-            confirmed_qts,
-            self.total_shards,
-            0,
-            |task| self.cleanup_task_store.save_task(task),
-        )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
-    }
-
     fn handle_admin_disconnect_user_connections(
         &self,
         app_id: i64,
@@ -780,6 +644,65 @@ where
             disconnected,
         );
         Ok(())
+    }
+}
+
+impl<EC: UpdatesEventConsumer> UpdatesEventHost for WriteEventConsumer<EC> {
+    /// Retains the compatibility transport, push providers, and trace propagation.
+    fn deliver(
+        &self,
+        notification: &PushNotification,
+        traceparent: Option<&str>,
+    ) -> Result<(), String> {
+        self.handle_push_notification_with_parent(notification, traceparent)
+    }
+
+    /// Applies only platform control events emitted through the shared dispatcher.
+    fn handle_platform_event(&self, event: &UpdatesEvent) -> Result<(), String> {
+        match event {
+            UpdatesEvent::AdminDisconnectUserConnections {
+                app_id,
+                user_id,
+                request_id,
+                origin_node_id,
+            } => self.handle_admin_disconnect_user_connections(
+                *app_id,
+                *user_id,
+                request_id,
+                origin_node_id.as_deref(),
+            ),
+            UpdatesEvent::AuthorizationSessionRevoked {
+                app_id,
+                user_id,
+                auth_session_id,
+                request_id,
+                origin_node_id,
+            } => self.handle_authorization_session_revoked(
+                *app_id,
+                *user_id,
+                auth_session_id,
+                request_id,
+                origin_node_id.as_deref(),
+            ),
+            UpdatesEvent::ModerationReportCreated {
+                tenant_id,
+                app_id,
+                report_id,
+                target_type,
+                target_id,
+                report_status,
+                event_id,
+            } => self.handle_moderation_report_created(
+                tenant_id,
+                *app_id,
+                *report_id,
+                target_type,
+                target_id.as_deref(),
+                report_status,
+                event_id,
+            ),
+            _ => Err("unexpected_platform_updates_event".into()),
+        }
     }
 }
 
