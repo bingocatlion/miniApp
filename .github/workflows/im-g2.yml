@@ -121,14 +121,16 @@ jobs:
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test sdk_authorize_postgres_contract_test --test surface_chains_test \
             -- --include-ignored --nocapture --test-threads=1
-      - name: Run the compatibility Wire2 peer revocation contract
+      - name: Run the compatibility Wire2 revocation contracts
         if: matrix.name == 'im'
         run: |
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
-            --label im-peer-revocation-delivery --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            --label im-revocation-delivery --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --features im,redis-cache \
-              --test im_platform_online_delivery_postgres_test \
-              should_deliver_peer_revocations_committed_out_of_id_order -- --exact --nocapture --test-threads=1
+              --test im_platform_online_delivery_postgres_test -- --exact --nocapture --test-threads=1 \
+              should_deliver_peer_revocations_committed_out_of_id_order \
+              should_close_connection_within_60s_when_host_session_revoked \
+              should_close_revoked_connection_before_the_fallback_sweep
       - name: Run the dual-store message read contract
         if: matrix.name == 'im-scylla'
         env:

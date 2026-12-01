@@ -423,7 +423,8 @@ pub struct ProtocolServer {
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     platform_revocation_cache: parking_lot::RwLock<Option<mp_infra::cache::CacheClient>>,
     #[cfg(feature = "diesel-backend")]
-    platform_revocation_tasks: parking_lot::Mutex<Option<platform_revocation::PlatformRevocations>>,
+    platform_revocation_tasks:
+        parking_lot::Mutex<Option<Arc<platform_revocation::PlatformRevocations>>>,
 
     /// Redis namespace and identity for forwarding push to peers in this cluster.
     #[cfg(feature = "redis-cache")]
@@ -1895,6 +1896,8 @@ impl ProtocolServer {
             }
         }
         self.background_workers.drain().await;
+        #[cfg(feature = "diesel-backend")]
+        self.stop_platform_revocations().await;
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);
@@ -1910,9 +1913,6 @@ impl ProtocolServer {
                 }
             }
         }
-        #[cfg(feature = "diesel-backend")]
-        self.stop_platform_revocations();
-
         // Mark as stopped
         {
             let mut running = self.is_running.write().await;

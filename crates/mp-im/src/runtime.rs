@@ -68,7 +68,7 @@ impl BackgroundWorkers {
 }
 
 /// Keeps the join handle owned until the wait finishes, including across cancellation.
-async fn join_worker(name: &'static str, worker: &WorkerJoin) {
+pub(crate) async fn join_worker(name: &'static str, worker: &WorkerJoin) {
     let mut worker = worker.lock().await;
     if let Some(handle) = worker.as_mut() {
         if let Err(error) = handle.await {

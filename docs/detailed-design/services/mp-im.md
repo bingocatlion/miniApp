@@ -108,7 +108,7 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 首次供应商调用出现暂时故障时，派发器通过原有 PostgreSQL 失败仓储保存重试意图。重试锚定原始 PTS、设备和端点版本。网关的实时转发与外推使用不同队列。独立进程的定时重试消费继续由 F5 跟踪。
 
-使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，持有返回的任务句柄直到监听停止。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种网关共用授权检查。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。
+使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，退出时等待返回句柄的 `shutdown().await`，然后回收连接。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种入口的明确停机信号同时停止 Redis 监听和新的授权批次，正在处理的批次结束后任务退出。取消等待后可继续等待同一任务。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。 [接入示例](../../../crates/mp-im/tests/platform_revocation_shutdown_contract.rs)
 
 ### 独立可执行入口
 

@@ -685,7 +685,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         rate_limit_cleanup.shutdown().await;
         drop(worker_shutdown);
         tracing::debug!(target: "mp_im::gateway_telemetry", "IM background stop requested");
-        drop(revocations);
+        revocations.shutdown().await;
         if !gateway.drain(Duration::from_secs(5)).await {
             tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
         }

@@ -152,7 +152,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         &self.server
     }
 
-    /// Starts online checks for a platform-credentials-only gateway. Hold the result while serving.
+    /// Starts online checks for a platform-credentials-only gateway. Await the handle's shutdown before draining sockets.
     #[cfg(feature = "postgres")]
     pub fn start_platform_revocations(
         &self,

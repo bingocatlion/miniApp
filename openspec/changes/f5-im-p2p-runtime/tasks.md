@@ -121,6 +121,7 @@
   - 2026-12-01 账号、频道广播及路由通知的包构造进入 `mp-im`。通知在同一应用分配位置、记录差量和在线投递，宿主注入实际 Updates 仓储。 [广播和应用隔离合同](../../../crates/mp-im/tests/notice_broadcast_contract.rs)
   - 2026-12-01 会话撤销与授权、审核派发经 `mp-im` 托管停止和回收。兼容宿主等待已领取批次完成，再关闭 Redis。 [可恢复的停机等待](../../../docs/bugfix/BugFix-20261201-im-dispatcher-shutdown-drain.md)
   - 2026-12-01 P2P 通话过期清理及对等端吊销投递纳入兼容宿主每轮启停。共享清理器优先处理已排队的停机信号，宿主继续持有未结束的任务供下一次停机调用等待。 [启停回归](../../../docs/bugfix/BugFix-20261201-im-p2p-worker-lifecycle.md)
+  - 2026-12-01 共享 `PlatformRevocations` 持有在线授权复查与 Redis 唤醒监听。两个网关在连接回收前显式等待这一任务；兼容网关转发已有停机广播，Redis 监听随即退出。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-online-revocation-shutdown.md)
   - 2026-12-01 ScyllaDB 设备令牌、换绑与 outbox 仓储迁入 `mp-im`，兼容宿主通过原接口适配。12 条 CQL 按原顺序在空 keyspace 执行，ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。 [接入文档](../../../docs/detailed-design/services/mp-im.md#7-部署与运行)
   - 2026-12-01 小程序 SDK 的应用授权、授权码签发及兑换、刷新和重放处置迁入 `mp-miniapp`。平台与迁移宿主分别运行路由合同，PostgreSQL 17.12 验证 SDK 令牌回滚及迁移宿主的设备会话、Bearer 和 Wire2 连接。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#22-sdk-oauth)
   - 2026-12-01 兼容输入状态按应用及接收账号发布一条事件，接收节点从当前正常连接选设备并排除发起设备。协议套件 373 项、宿主输入状态 8 项及真实 JetStream 的投递合同通过。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-typing-account-scope.md)

@@ -45,11 +45,15 @@ impl ProtocolServer {
             authority.shared(),
             Some(shutdown.subscribe()),
         );
-        *self.platform_revocation_tasks.lock() = Some(revocations);
+        *self.platform_revocation_tasks.lock() = Some(Arc::new(revocations));
     }
 
-    /// Stops the active tasks before allowing another start cycle.
-    pub(super) fn stop_platform_revocations(&self) {
-        drop(self.platform_revocation_tasks.lock().take());
+    /// Joins the online checks while retaining the original handle if shutdown is interrupted.
+    pub(super) async fn stop_platform_revocations(&self) {
+        let tasks = self.platform_revocation_tasks.lock().clone();
+        if let Some(tasks) = tasks {
+            tasks.shutdown().await;
+            self.platform_revocation_tasks.lock().take();
+        }
     }
 }

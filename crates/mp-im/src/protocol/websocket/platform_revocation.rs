@@ -12,9 +12,10 @@ use tokio::{
     task::JoinHandle,
     time::MissedTickBehavior,
 };
+use tokio_util::sync::CancellationToken;
 
 use super::{actor::Wire2WebSocketLink, registry::Wire2Socket};
-use crate::protocol::platform_auth::PlatformSessionAuthenticator;
+use crate::{protocol::platform_auth::PlatformSessionAuthenticator, runtime::join_worker};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 const BATCH_SIZE: usize = 250;
@@ -64,9 +65,8 @@ impl PlatformSocket {
 
 /// Keeps each gateway's online authority checks running until shutdown or drop.
 pub struct PlatformRevocations {
-    sweep: JoinHandle<()>,
-    #[cfg(feature = "redis-cache")]
-    redis: Option<JoinHandle<()>>,
+    stop: CancellationToken,
+    worker: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl PlatformRevocations {
@@ -92,24 +92,72 @@ impl PlatformRevocations {
         shutdown: Option<broadcast::Receiver<()>>,
         #[cfg(feature = "redis-cache")] cache: Option<mp_infra::cache::CacheClient>,
     ) -> Self {
-        let signals = Arc::new(Notify::new());
-        Self {
-            sweep: tokio::spawn(sweep_loop(sockets, authority, signals.clone(), shutdown)),
+        let stop = CancellationToken::new();
+        let worker = tokio::spawn(run_workers(
+            sockets,
+            authority,
+            stop.clone(),
+            shutdown,
             #[cfg(feature = "redis-cache")]
-            redis: cache.map(|cache| tokio::spawn(listen(cache, signals))),
+            cache,
+        ));
+        Self {
+            stop,
+            worker: Mutex::new(Some(worker)),
         }
+    }
+
+    /// Stops intake and waits for the current authority batch and Redis listener to exit.
+    /// An interrupted waiter can call shutdown again to join the same worker.
+    pub async fn shutdown(&self) {
+        self.stop.cancel();
+        join_worker("online IM authorization", &self.worker).await;
     }
 }
 
 impl Drop for PlatformRevocations {
-    /// Cancels the sweep and listener when the owning gateway stops.
+    /// Aborts the worker if its owner is dropped without an explicit shutdown.
     fn drop(&mut self) {
-        self.sweep.abort();
-        #[cfg(feature = "redis-cache")]
-        if let Some(redis) = &self.redis {
-            redis.abort();
+        if let Some(worker) = self.worker.get_mut().as_ref() {
+            worker.abort();
         }
     }
+}
+
+/// Keeps the gateway stop signal, authority sweep and Redis listener inside one owned task.
+async fn run_workers(
+    sockets: Arc<PlatformSockets>,
+    authority: PlatformSessionAuthenticator,
+    stop: CancellationToken,
+    shutdown: Option<broadcast::Receiver<()>>,
+    #[cfg(feature = "redis-cache")] cache: Option<mp_infra::cache::CacheClient>,
+) {
+    let signals = Arc::new(Notify::new());
+    let relay_shutdown = async {
+        if let Some(mut receiver) = shutdown {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => {},
+                _ = receiver.recv() => stop.cancel(),
+            }
+        }
+    };
+    let sweep = sweep_loop(sockets, authority, signals.clone(), &stop);
+    #[cfg(feature = "redis-cache")]
+    {
+        let listener = async {
+            if let Some(cache) = cache {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => {},
+                    _ = listen(cache, signals) => {},
+                }
+            }
+        };
+        tokio::join!(biased; relay_shutdown, sweep, listener);
+    }
+    #[cfg(not(feature = "redis-cache"))]
+    tokio::join!(biased; relay_shutdown, sweep);
 }
 
 /// Rechecks the authoritative session without using Redis payloads as revocation instructions.
@@ -117,26 +165,22 @@ async fn sweep_loop(
     sockets: Arc<PlatformSockets>,
     authority: PlatformSessionAuthenticator,
     signals: Arc<Notify>,
-    mut shutdown: Option<broadcast::Receiver<()>>,
+    stop: &CancellationToken,
 ) {
     let mut timer = tokio::time::interval(SWEEP_INTERVAL);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let shutdown = async {
-        match shutdown.as_mut() {
-            Some(receiver) => {
-                let _ = receiver.recv().await;
-            }
-            None => std::future::pending().await,
-        }
-    };
-    tokio::pin!(shutdown);
     loop {
         tokio::select! {
-            _ = &mut shutdown => break,
+            biased;
+            _ = stop.cancelled() => break,
             _ = timer.tick() => {},
             _ = signals.notified() => {
                 // Coalesce bursts of committed receipts into one bounded sweep.
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {},
+                }
             },
         }
         let sockets: Vec<_> = sockets.lock().values().cloned().collect();
@@ -150,6 +194,9 @@ async fn sweep_loop(
             .flatten()
             .collect();
         for batch in current.chunks(BATCH_SIZE) {
+            if stop.is_cancelled() {
+                return;
+            }
             let identities = batch.iter().map(|(_, identity)| identity.clone()).collect();
             let positions = match authority.inactive_online_positions(identities).await {
                 Ok(positions) => positions,

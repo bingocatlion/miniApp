@@ -2437,3 +2437,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 通话过期清理和对等端吊销投递每轮启动重新订阅停机信号。取消停机等待后可继续回收同一任务；清理器收到已排队的停机信号时跳过应用范围查询与批次。 [设计、接入和回归](../bugfix/BugFix-20261201-im-p2p-worker-lifecycle.md)
 - 真实 Redis 下共享 IM 与独立网关 901 项、兼容宿主 34 项通过。真实 PG17.12 和 Wire2 的乱序提交补发及证书轮换吊销均通过。`mp-im/server` 锁定编译、21 项 CI 配置合同与 13 项 OpenSpec 校验通过。F5 为 51/59。
 - `c95d8752` 的远端 G2 七项和独立网关镜像验收通过，ScyllaDB 与 PostgreSQL 的 WSS 步骤执行成功。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46599430036) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46599429961)
+
+### 2026-12-01 · 两种网关等待在线授权任务退出
+
+- 在线授权复查和 Redis 唤醒监听共用停止信号。兼容网关的停机广播随即断开订阅，两个入口显式等待共享任务退出，再回收连接。 [接口和回归](../bugfix/BugFix-20261201-im-online-revocation-shutdown.md)
+- 真实 Redis 下共享 IM 与独立网关 902 项、CI 配置合同 21 项及 OpenSpec 严格校验 13 项通过。F5 为 51/59。
+- 本机 PostgreSQL 17.12、Redis 与 Wire2 四项通过。兼容宿主的定时复查和 Redis 唤醒均能撤销失效连接。独立网关跨节点实时送达 1 条、重连补齐 5 条并收到 P2P 吊销，SIGTERM 停机排空写回 1 条离线推送结果。基础 `mp-im/server` 与无 Redis 的双存储兼容宿主均通过锁定编译。
+- `802b11cb` 的独立网关镜像验收通过，G2 的兼容 Wire2 乱序吊销步骤通过。 [镜像验收](https://github.com/bingocatlion/miniApp/actions/runs/46603974671) [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46603974406)
