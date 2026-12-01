@@ -127,6 +127,7 @@
   - 2026-12-01 `messages.getMessages` 的 ID 校验、补查和回包迁入 `mp-im`。连接应用的索引补齐最近窗口漏掉的可见消息。共享库 871 项、兼容宿主 304 项及 PostgreSQL 17.12 隔离合同 9 项通过。 [按 ID 查询回归](../../../docs/bugfix/BugFix-20261201-im-indexed-get-messages.md)
   - 2026-12-01 两种网关共用 `mp-im` 的 Wire2 宿主清单解析及绑定校验。独立进程验证在打开剩余依赖前拒绝重复，兼容宿主验证可省略清单及错误返回。 [启动配置回归](../../../docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md)
   - 2026-12-01 兼容文本发送的请求校验、投递目标、更新编码和幂等回执迁入 `mp-im`。兼容宿主注入群成员查询、消息事务、会话快照及审计。 [接入与回归](../../../docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
+  - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

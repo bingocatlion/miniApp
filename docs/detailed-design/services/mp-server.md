@@ -326,6 +326,8 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 导出清单只选择生产目标，排除 `mp-miniapp`、`mp-dist`、SDK 和测试专用工作区成员。兼容宿主继续使用现有平台身份、设备、租户映射和 `core,im` 迁移。接入自有身份的项目使用各网关已有的身份和配置接入点。 [隔离构建合同](../../../scripts/test/im-host-source-bundle-test.sh)
 
+迁移依赖检查覆盖 PostgreSQL 兼容宿主、独立网关和组合 workspace。三种构建的生产与构建依赖均排除小程序业务、分发和 SDK。独立网关也排除 `mp-server`。启用 SDK OAuth 的小程序库单独检查，生产依赖保持与 IM 运行时分离。 [依赖检查](../../../scripts/test/im-host-dependency-boundary.sh)
+
 源码包携带兼容宿主和 `mp-im` 的 ScyllaDB CQL 迁移。包内的 `scripts/migrate/scylla-migrations.sh` 按原版本顺序列出需要执行的文件。用 `--no-default-features --features diesel-backend,im,scylla-backend,redis-cache,mq-nats` 构建，可按部署选择 PostgreSQL 或 ScyllaDB 兼容仓储。按包内说明配置 ScyllaDB keyspace 并应用全部版本化 CQL，包含启动时读取的 Casbin 策略表。平台身份与凭据签发使用 `DATABASE_URL` 指向的 PostgreSQL。独立网关使用 PostgreSQL 与 Redis。 [空库启动回归](../../bugfix/BugFix-20261201-im-scylla-casbin-migration.md)
 
 迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。`mp-miniapp` 留在小程序平台，承载清单、灰度、启动授权、启动票据规则和 SDK 事件校验。平台构建通过 `miniapp-distribution` 装配 HTTP 路由及专用持久化适配器，包括启动票据仓储。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)

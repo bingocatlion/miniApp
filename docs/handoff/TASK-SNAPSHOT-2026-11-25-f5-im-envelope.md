@@ -2350,3 +2350,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im::routing::send` 处理请求校验、投递目标和兼容回执。宿主继续提供群成员查询、消息事务、会话快照和审计。原消息 ID、时间和零 SEQ 用于幂等重试。
 - 真实 Redis 下的共享 IM 和网关测试通过 883 项，零忽略。兼容宿主消息组通过 304 项，含私聊、群聊、频道和核心发送 span。F5 保持 51/59。 [调用与回归](../bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
 - PostgreSQL 17.12 逐项运行发送事务和媒体频道套件，30 项通过。覆盖 SDK 收发与补差、并发幂等、失败回滚和提交后发布。基础 `mp-im/server` 构建和 IM 宿主依赖边界通过。
+
+### 2026-12-01 · 独立网关与迁移 workspace 依赖门禁
+
+- 专用 G2 检查五种生产依赖图。新增独立网关、兼容宿主与网关组合构建，以及启用 `sdk-oauth-postgres` 的小程序库。禁止依赖夹具覆盖兼容宿主拉入 SDK、网关拉入平台及 OAuth 库拉入 IM 协议。 [回归记录](../bugfix/BugFix-20261201-im-portable-dependency-gate.md)
+- 从 `d710ce3b` 导出全新 workspace 后，独立网关和组合迁移解析通过。源码包排除小程序和 SDK，保留锁定 IM 协议、迁移工具和存储依赖。F5 保持 51/59。
+- GitHub 在启动前拒绝 `d710ce3b` 的 G2 和镜像作业。检查注释指向付款状态或支出上限，未产出远端运行回执。 [G2 注释](https://github.com/bingocatlion/miniApp/actions/runs/46580276456/job/142412781117)

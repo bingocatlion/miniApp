@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const source = readFileSync(new URL('../../.github/workflows/rust.yml', import.meta.url), 'utf8');
 
@@ -127,6 +131,57 @@ test('the portable IM host excludes SDK OAuth and lets mp-miniapp own its applic
   const token = new URL('../../crates/mp-miniapp/src/sdk_oauth/token.rs', import.meta.url);
   assert.ok(existsSync(token), 'code redemption and refresh rotation must live in mp-miniapp');
   assert.match(readFileSync(token, 'utf8'), /FOR UPDATE OF f/);
+});
+
+test('the IM dependency gate rejects platform edges in all migration profiles', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'miniapp-im-dependency-'));
+  try {
+    writeFileSync(join(directory, 'cargo'), `#!/usr/bin/env bash
+case " $* " in
+  *" -p mp-server -p mp-im "*)
+    printf '%s\\n' 'mp-server v0.1.0' 'mp-im v0.1.0' 'mp-im-protocol v0.1.0' 'diesel v2.3.5' "$COMBINED_DEPENDENCY" ;;
+  *" -p mp-im "*)
+    printf '%s\\n' 'mp-im v0.1.0' 'mp-im-protocol v0.1.0' 'mp-migrations v0.1.0' "$GATEWAY_DEPENDENCY" ;;
+  *" -p mp-miniapp --features sdk-oauth-postgres "*)
+    printf '%s\\n' 'mp-miniapp v0.1.0' 'diesel v2.3.5' 'mp-dist v0.1.0' "$MINIAPP_OAUTH_DEPENDENCY" ;;
+  *" -p mp-miniapp "*)
+    printf '%s\\n' 'mp-miniapp v0.1.0' 'mp-dist v0.1.0' ;;
+  *" -p mp-server --no-default-features "*)
+    printf '%s\\n' 'mp-server v0.1.0' 'mp-im v0.1.0' 'mp-im-protocol v0.1.0' 'diesel v2.3.5' "$HOST_DEPENDENCY" ;;
+  *" -p mp-server "*)
+    printf '%s\\n' 'mp-server v0.1.0' 'mp-miniapp v0.1.0' 'mp-dist v0.1.0' ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o700 });
+    const gate = fileURLToPath(new URL('../test/im-host-dependency-boundary.sh', import.meta.url));
+    const run = (edge = {}) => spawnSync('bash', [gate], {
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+        HOST_DEPENDENCY: '',
+        GATEWAY_DEPENDENCY: '',
+        COMBINED_DEPENDENCY: '',
+        MINIAPP_OAUTH_DEPENDENCY: '',
+        ...edge,
+      },
+      encoding: 'utf8',
+    });
+    const clean = run();
+    assert.equal(clean.status, 0, clean.stderr);
+    for (const [edge, expected] of [
+      [{ HOST_DEPENDENCY: 'mp-sdk-core v0.1.0' }, /IM PostgreSQL host/],
+      [{ GATEWAY_DEPENDENCY: 'mp-server v0.1.0' }, /standalone IM gateway/],
+      [{ GATEWAY_DEPENDENCY: 'mp-miniapp-protocol v0.1.0' }, /standalone IM gateway/],
+      [{ COMBINED_DEPENDENCY: 'mp-sdk-core v0.1.0' }, /combined IM workspace/],
+      [{ MINIAPP_OAUTH_DEPENDENCY: 'mp-im-protocol v0.1.0' }, /miniapp business library/],
+    ]) {
+      const result = run(edge);
+      assert.equal(result.status, 1, `unexpected exit for ${JSON.stringify(edge)}: ${result.stderr}`);
+      assert.match(result.stderr, expected);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {
