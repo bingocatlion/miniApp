@@ -108,6 +108,7 @@
   - 2026-12-01 共享推送桥从设备队列重建 L1 投递批次。批次载荷齐全后才发送并登记回执。内存按序取页，ScyllaDB 在应用页大小前按投递游标筛选。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-batch-ack.md)
   - 2026-12-01 Wire2 按帧登记 L1 回执首尾位置。先确认后发批次时保留仍待发送的较早位置。PostgreSQL 执行 0135，ScyllaDB 初始化补充映射列。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-ack-ranges.md)
   - 2026-12-01 Wire2 在首个套接字写入前登记帧回执。立即到达的确认可以读取映射，仓储失败时帧留待重放。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-ack-registration.md)
+  - 2026-12-02 L1 帧回执登记、按 transport ID 结算与显式累计确认迁入 `mp-im`。兼容宿主注入设备分区和 Updates 仓储，继续记录指标。独立合同使用两个回执实例共享仓储，验证乱序清理和旧无起点映射重放。 [独立接入合同](../../../crates/mp-im/tests/device_delivery_acks_contract.rs)
   - 2026-12-01 兼容会话快照、消息状态更新、已读水位和列表分页迁入 `mp-im`。宿主通过原路径调用同一规则并持久化结果。 [独立调用示例](../../../crates/mp-im/tests/dialog_state_contract.rs)
   - 2026-12-01 兼容 Updates RPC 的连接范围、请求校验、差量分派和响应编码迁入 `mp-im`。宿主注入默认应用、读取仓储及计时回调。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)
   - 2026-12-01 旧版对端解析、历史分页和应答编码迁入 `mp-im`。私聊仓储、群组及频道历史、回复和未读提及复用分页坐标。 [独立调用示例](../../../crates/mp-im/tests/legacy_history_contract.rs)

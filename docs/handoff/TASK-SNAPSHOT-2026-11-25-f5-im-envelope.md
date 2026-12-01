@@ -2724,3 +2724,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `65691894` 导出并搬移源码包。包内 Auth、独立网关、迁移工具和 ScyllaDB 兼容宿主的编译特性及指纹已记录。测试夹具链接遇到磁盘空间不足后，保留四个包内产物，清理可重建缓存并串行构建夹具。
 - 本机 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和 ARM64 虚拟机内的 ScyllaDB 5.4.9 支撑八项进程合同，全部通过。双 SDK 分别通过独立网关和 ScyllaDB 兼容宿主核对在线位置 1–2、重连位置 3–7 及 PTS 增量 5。 [整包回执](../gates/evidence/f5-local-source-scylla-65691894/receipt.json)
 - F5 为 54/59。共享代码迁移、三平台真机推送、双原生设备 P2P、性能基线评审和 G4 总验收仍按清单跟踪。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · L1 设备投递回执共享
+
+- `mp-im` 持有兼容帧回执的登记、按 transport ID 结算与显式累计确认。`mp-server` 解析默认应用和设备分区，注入现有仓储，并根据游标推进结果记录指标。 [接入说明](../detailed-design/services/mp-im.md#7-部署与运行)
+- 独立合同先在未实现的帧登记处失败，实现后通过。两个独立实例复用同一仓储，确认位置 2–3 时保留位置 1 和 4，游标保持为 0。旧回执缺少起点时，原队列保留供重放。 [合同](../../crates/mp-im/tests/device_delivery_acks_contract.rs)
+- `mp-im/server` 测试 798 项通过，原有 1 项文档示例标为忽略。带两种存储 feature 的兼容宿主 Updates、推送桥及 ACK 测试 163 项通过。本机 PostgreSQL 17.12 回执范围合同和 transport ID 映射合同各通过 1 项。生产依赖图核对独立 `mp-im/server` 使用 `mp-im-protocol` 和 `mp-kernel`。F5 仍为 54/59。

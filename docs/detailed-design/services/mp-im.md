@@ -760,6 +760,8 @@ WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿�
 
 兼容网关使用 `protocol::delivery_ack::DeliveryAckHost` 接入 `messages.msgsAck` 和 `messages.receivedQueue`。前者在认证连接的应用、账号和设备范围内解析 transport ID。后者先确认设备 QTS，再按原兼容约定确认 L1 投递。平台适配器使用原 Updates 仓储和默认应用配置。消息信封 v2 仍通过 `messages.received` 保存已应用的收件箱位置。
 
+`updates::write::delivery_acks::DeviceDeliveryAcks` 接收宿主已解析的设备分区和 Updates 仓储。发送节点调用 `register_frame` 保存 transport ID 及其投递范围，任一接收节点可以调用 `confirm_frame` 结算。`confirm_seq` 处理旧版显式累计确认。结果同时返回当前游标、删除行数和游标是否推进，宿主据此更新指标。没有设备队列的兼容模式沿用本地映射，持久确认需要已配置的设备队列。 [独立接入示例](../../../crates/mp-im/tests/device_delivery_acks_contract.rs)
+
 `SeqDrainer::confirm_delivery` 先保存确认游标，再从该设备的 L1 队列删除已确认的记录。例如，游标 2 已保存且清理失败时，重试同一 ACK 会删除第 1、2 条，保留第 3 条。重复确认已清理的范围会返回删除 0 条。
 
 `SeqDeliverer` 在入队前按应用、账号和设备一次预留整批 L1 投递序号。`DeliverySeqCounter::advance_delivery_seq` 返回闭区间末尾，调用方用批次长度计算开始位置。内存、PostgreSQL、ScyllaDB 和 Redis 各自通过一次原子更新推进计数器。缓存写入和回退租约沿用同一个预留契约。 [并发示例](../../../crates/mp-server/tests/support/updates_store_parity_contract.rs)

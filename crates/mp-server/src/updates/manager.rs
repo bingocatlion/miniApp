@@ -1,6 +1,6 @@
 //! Updates 顶层编排器（第一阶段骨架）。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Instant;
@@ -43,9 +43,7 @@ use crate::updates::traits::callbacks::{
 };
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::QtsCounter;
-use crate::updates::traits::delivery_msg_id_map::{
-    DeliveryMsgIdMapping, DeliveryMsgIdReceipt, DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS,
-};
+use crate::updates::traits::delivery_msg_id_map::DeliveryMsgIdMapping;
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
@@ -67,10 +65,7 @@ use crate::updates::write::{delivery_class_for_update, UpdateDeliveryClass};
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;
-
-/// L1 设备定向投递写入结果。
-/// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
-type DeliveryMsgIdMapKey = (i64, i64, i64, i64);
+use mp_im::updates::write::delivery_acks::{DeliveryConfirmation, DeviceDeliveryAcks};
 
 /// Preserves ordinary local updates during MQ fallback and keeps durable notices pending.
 struct FallbackUpdatesProducer(Arc<InMemoryBasuEventBus>);
@@ -137,9 +132,7 @@ pub struct UpdatesManager {
     cleanup_task_store: Arc<dyn CleanupTaskStore>,
     // QTS 确认状态跟踪（confirmed_qts/deleted_qts，从 trait bundle 提取）
     qts_confirmed_tracker: Arc<dyn QtsCounter>,
-    // 过渡期 L1 ACK 映射：transport msg_id -> 帧覆盖的投递范围。
-    delivery_msg_id_map:
-        Arc<parking_lot::RwLock<HashMap<DeliveryMsgIdMapKey, DeliveryMsgIdReceipt>>>,
+    delivery_acks: DeviceDeliveryAcks,
 
     callback_provider: Arc<parking_lot::RwLock<SharedUpdatesCallbackProvider>>,
     system_metrics: Arc<parking_lot::RwLock<Option<Arc<SystemMetrics>>>>,
@@ -182,7 +175,7 @@ impl UpdatesManager {
             qts_confirmed_tracker: Arc::new(
                 crate::updates::backends::memory::MemoryQtsCounter::default(),
             ),
-            delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            delivery_acks: DeviceDeliveryAcks::default(),
             callback_provider: Arc::new(parking_lot::RwLock::new(Arc::new(
                 NoopUpdatesCallbackProvider,
             ))),
@@ -238,7 +231,7 @@ impl UpdatesManager {
             postgres_fixed_writes,
             cleanup_task_store,
             qts_confirmed_tracker,
-            delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            delivery_acks: DeviceDeliveryAcks::default(),
             callback_provider: Arc::new(parking_lot::RwLock::new(Arc::new(
                 NoopUpdatesCallbackProvider,
             ))),
@@ -272,7 +265,7 @@ impl UpdatesManager {
             postgres_fixed_writes: None,
             cleanup_task_store,
             qts_confirmed_tracker,
-            delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            delivery_acks: DeviceDeliveryAcks::default(),
             callback_provider: Arc::new(parking_lot::RwLock::new(Arc::new(
                 NoopUpdatesCallbackProvider,
             ))),
@@ -322,7 +315,7 @@ impl UpdatesManager {
             postgres_fixed_writes: None,
             cleanup_task_store,
             qts_confirmed_tracker,
-            delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            delivery_acks: DeviceDeliveryAcks::default(),
             callback_provider: Arc::new(parking_lot::RwLock::new(Arc::new(
                 NoopUpdatesCallbackProvider,
             ))),
@@ -351,7 +344,7 @@ impl UpdatesManager {
             qts_confirmed_tracker: Arc::new(
                 crate::updates::backends::memory::MemoryQtsCounter::default(),
             ),
-            delivery_msg_id_map: Arc::new(parking_lot::RwLock::new(HashMap::new())),
+            delivery_acks: DeviceDeliveryAcks::default(),
             callback_provider: Arc::new(parking_lot::RwLock::new(Arc::new(
                 NoopUpdatesCallbackProvider,
             ))),
@@ -908,53 +901,23 @@ impl UpdatesManager {
         device_id: i64,
         acked_seq: i64,
     ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
-        self.confirm_delivery_position(app_id, user_id, device_id, acked_seq, None)
+        let partition = delivery_ack_partition(app_id, user_id, device_id);
+        let confirmed =
+            DeviceDeliveryAcks::confirm_seq(self.new_backend.as_ref(), partition, acked_seq)?;
+        Ok(self.observe_delivery_confirmation(partition, confirmed))
     }
 
-    /// Applies either an explicit cumulative ACK or the range covered by one frame.
-    fn confirm_delivery_position(
+    /// Records host metrics after the shared device queue settles an ACK.
+    fn observe_delivery_confirmation(
         &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-        acked_seq: i64,
-        first: Option<i64>,
-    ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
-        if acked_seq < 0 {
-            return Err(UpdatesStorageError::QueryFailed(
-                "acked_seq must be non-negative".to_string(),
-            ));
-        }
-        let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let backend = self.new_backend.as_ref().ok_or_else(|| {
-            UpdatesStorageError::Unavailable(
-                "confirm_delivery requires updates new_backend".to_string(),
-            )
-        })?;
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        let drainer = SeqDrainer::new(Arc::clone(&backend.seq_queue_store));
-        let progress = backend.device_push_progress.as_ref();
-        let confirmed = match first {
-            Some(first) => drainer.confirm_delivery_range(progress, partition, first..=acked_seq),
-            None => drainer.confirm_delivery(progress, partition, acked_seq),
-        }?;
-        if confirmed.last_pushed_seq > confirmed.previous_seq {
+        partition: UpdatePartitionKey,
+        confirmed: DeliveryConfirmation,
+    ) -> ConfirmDeliveryResult {
+        if confirmed.advanced {
             self.record_updates_l1_ack_metric();
         }
         self.refresh_l1_queue_size_metric(partition);
-
-        Ok(ConfirmDeliveryResult {
-            app_id,
-            user_id,
-            device_id,
-            acked_seq,
-            last_pushed_seq: confirmed.last_pushed_seq,
-            deleted_count: confirmed.deleted_count,
-        })
+        confirmed.result
     }
 
     /// Registers a caller-supplied cumulative delivery position for a transport ID.
@@ -978,39 +941,13 @@ impl UpdatesManager {
         msg_id: i64,
         range: RangeInclusive<i64>,
     ) -> Result<DeliveryMsgIdMapping, UpdatesStorageError> {
-        if msg_id <= 0 {
-            return Err(UpdatesStorageError::QueryFailed(
-                "msg_id must be positive".to_string(),
-            ));
-        }
-        if *range.start() <= 0 || range.is_empty() {
-            return Err(UpdatesStorageError::QueryFailed(
-                "invalid L1 receipt range".to_string(),
-            ));
-        }
-        let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let created_at = current_unix_timestamp_seconds();
-        let mapping = DeliveryMsgIdMapping {
-            app_id,
-            user_id,
-            device_id,
+        self.delivery_acks.register_frame(
+            self.new_backend.as_ref(),
+            delivery_ack_partition(app_id, user_id, device_id),
             msg_id,
-            delivery_seq: *range.end(),
-            created_at,
-            expires_at: created_at.saturating_add(DEFAULT_DELIVERY_MSG_ID_TTL_SECONDS),
-        };
-        let receipt = DeliveryMsgIdReceipt {
-            mapping,
-            delivery_seq_start: Some(*range.start()),
-        };
-        if let Some(backend) = &self.new_backend {
-            backend.delivery_msg_id_map_store.put_receipt(receipt)?;
-        } else {
-            self.delivery_msg_id_map
-                .write()
-                .insert((app_id, user_id, device_id, msg_id), receipt);
-        }
-        Ok(mapping)
+            range,
+            current_unix_timestamp_seconds(),
+        )
     }
 
     /// 使用 transport `msg_id` 确认 L1 设备投递。
@@ -1021,43 +958,11 @@ impl UpdatesManager {
         device_id: i64,
         msg_id: i64,
     ) -> Result<ConfirmDeliveryResult, UpdatesStorageError> {
-        if msg_id <= 0 {
-            return Err(UpdatesStorageError::QueryFailed(
-                "msg_id must be positive".to_string(),
-            ));
-        }
-        let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        let receipt = if let Some(backend) = &self.new_backend {
-            backend
-                .delivery_msg_id_map_store
-                .get_receipt(app_id, user_id, device_id, msg_id)?
-        } else {
-            self.delivery_msg_id_map
-                .read()
-                .get(&(app_id, user_id, device_id, msg_id))
-                .copied()
-        }
-        .ok_or_else(|| {
-            UpdatesStorageError::QueryFailed(format!(
-                "delivery msg_id mapping not found: app_id={app_id} user_id={user_id} device_id={device_id} msg_id={msg_id}"
-            ))
-        })?;
-        let Some(first) = receipt.delivery_seq_start else {
-            tracing::debug!(
-                app_id,
-                user_id,
-                device_id,
-                "legacy L1 receipt leaves queue for replay"
-            );
-            return self.confirm_delivery(app_id, user_id, device_id, 0);
-        };
-        self.confirm_delivery_position(
-            app_id,
-            user_id,
-            device_id,
-            receipt.mapping.delivery_seq,
-            Some(first),
-        )
+        let partition = delivery_ack_partition(app_id, user_id, device_id);
+        let confirmed =
+            self.delivery_acks
+                .confirm_frame(self.new_backend.as_ref(), partition, msg_id)?;
+        Ok(self.observe_delivery_confirmation(partition, confirmed))
     }
 
     /// 发布设备上线事件（用于连接建立后的同步/推送恢复）。
@@ -2460,6 +2365,16 @@ fn normalize_device_id(device_id: i64) -> i64 {
 
 fn normalize_scope_ids(app_id: i64, device_id: i64) -> (i64, i64) {
     (normalize_app_id(app_id), normalize_device_id(device_id))
+}
+
+/// Resolves the host's legacy default IDs before accessing the shared receipt service.
+fn delivery_ack_partition(app_id: i64, user_id: i64, device_id: i64) -> UpdatePartitionKey {
+    let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
+    UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    }
 }
 
 #[cfg(test)]
