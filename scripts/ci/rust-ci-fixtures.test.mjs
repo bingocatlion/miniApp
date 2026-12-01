@@ -133,6 +133,15 @@ test('the portable IM host excludes SDK OAuth and lets mp-miniapp own its applic
   assert.match(readFileSync(token, 'utf8'), /FOR UPDATE OF f/);
 });
 
+test('app-bound IM process fixtures compile the checkout with MiniApp SDK OAuth', () => {
+  const bundle = readFileSync(new URL('../test/im-host-source-bundle-test.sh', import.meta.url), 'utf8');
+  const checkoutFeatures = bundle.match(/^    test_features=(\S+)$/m)?.[1].split(',');
+  assert.ok(checkoutFeatures?.includes('miniapp-sdk-oauth'), 'bundle checkout fixture needs SDK grant routes');
+  const scylla = source.split('- name: Verify bound platform IM with Scylla repositories\n')[1]?.split('\n  im-runtime-contracts:')[0];
+  const scyllaFeatures = scylla?.match(/--features (\S+)\s+\\\n/)?.[1].split(',');
+  assert.ok(scyllaFeatures?.includes('miniapp-sdk-oauth'), 'Scylla platform fixture needs SDK grant routes');
+});
+
 test('the IM dependency gate rejects platform edges in all migration profiles', () => {
   const directory = mkdtempSync(join(tmpdir(), 'miniapp-im-dependency-'));
   try {

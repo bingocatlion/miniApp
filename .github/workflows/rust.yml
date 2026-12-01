@@ -287,7 +287,7 @@ jobs:
         run: |
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-scylla-platform -- \
             cargo test --locked -p mp-server --no-default-features \
-            --features diesel-backend,im,scylla-backend,redis-cache,mq-nats \
+            --features diesel-backend,im,scylla-backend,redis-cache,mq-nats,miniapp-sdk-oauth \
             --test im_platform_device_id_postgres_test -- \
             --exact --nocapture --test-threads=1 \
             should_deliver_and_resume_bound_im_with_scylla_repositories \

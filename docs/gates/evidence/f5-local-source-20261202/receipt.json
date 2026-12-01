@@ -1,0 +1,60 @@
+{
+  "sourceRevision": "8b3294414b232dd23467b20e6dd0d062c87f9f91",
+  "runtime": "local native processes",
+  "platformFixtureFeatures": "diesel-backend,im,redis-cache,mq-nats,miniapp-sdk-oauth",
+  "processContracts": {
+    "passed": 6,
+    "failed": 0,
+    "ignored": 0,
+    "markers": [
+      "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5",
+      "STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1",
+      "STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2",
+      "STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1",
+      "STANDALONE_PLATFORM_WSS_PROCESS_PASS"
+    ]
+  },
+  "packagedG4": {
+    "checkedAt": "2026-12-01T18:37:15.770165+00:00",
+    "gate": "g4-im",
+    "gatewayMode": "packaged",
+    "offlineMessages": 5,
+    "offlinePositions": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "onlineMessages": 2,
+    "onlinePositions": [
+      1,
+      2
+    ],
+    "ptsDelta": 5,
+    "runRef": "01a232e5-9225-73eb-a483-07644aefad86",
+    "verifiedEndpoint": "wss://127.0.0.1:59485/ws/integrated",
+    "wireAppId": 2
+  },
+  "compatibilityG4": {
+    "checkedAt": "2026-12-01T18:36:02.943684+00:00",
+    "gate": "g4-im",
+    "offlineMessages": 5,
+    "offlinePositions": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "onlineMessages": 2,
+    "onlinePositions": [
+      1,
+      2
+    ],
+    "ptsDelta": 5,
+    "runRef": "01a232e4-756f-761a-9a28-024ba67f849f",
+    "verifiedEndpoint": "wss://127.0.0.1:59109/ws",
+    "wireAppId": 2
+  }
+}

@@ -534,3 +534,4 @@
 | 2026-12-02 | BF-20261202-08 | 指定私聊的顶部消息取到了第三方记录 | IM / `messages.getPeerDialogs` | 旧连接按收件人取最近消息 | 两种连接按当前应用和双方筛选后再选顶部，兼容旧编号和空会话 | [详情](docs/bugfix/BugFix-20261202-im-peer-dialog-head-scope.md) |
 | 2026-12-02 | BF-20261202-09 | 收藏会话选择器按裸 ID 匹配同号群和频道 | IM / 收藏会话 | 父对端只过滤同类分支，列表游标忽略应用和活动顺序 | 验证当前应用及类型，以可见列表顺序定位游标，显式读取保留请求顺序 | [详情](docs/bugfix/BugFix-20261202-im-saved-dialog-scope.md) |
 | 2026-12-02 | BF-20261202-10 | 复用 Cargo 目标目录时迁移清单引用已移动的源码 | IM 源码迁移 / Cargo 缓存 | 生成清单和输入监听保存绝对目录 | 编译时按当前清单目录解析迁移和 RLS 文件，监听使用相对路径 | [详情](docs/bugfix/BugFix-20261202-migration-embedding-cache.md) |
+| 2026-12-02 | BF-20261202-11 | 双宿主 SDK 在源码包验收中打开 IM 返回 1002 | IM 源码包 / G4 夹具 | 测试宿主缺少 `miniapp-sdk-oauth` | 测试构建特性、导出路由边界及本机双 SDK 进程合同 | [详情](docs/bugfix/BugFix-20261202-im-g4-fixture-sdk-oauth.md) |

@@ -102,7 +102,8 @@ if [[ "$scylla_runtime" == false ]]; then
 fi
 
 if [[ "$runtime" == true ]]; then
-    test_features=diesel-backend,im,redis-cache,mq-nats
+    # The checkout fixture issues SDK grants. The exported Auth only exchanges IM credentials.
+    test_features=diesel-backend,im,redis-cache,mq-nats,miniapp-sdk-oauth
     if [[ "$scylla_runtime" == true ]]; then
         cargo build --locked -p mp-server --no-default-features \
             --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server \

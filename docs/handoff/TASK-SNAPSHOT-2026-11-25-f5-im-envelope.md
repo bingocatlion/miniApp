@@ -2677,3 +2677,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `c2f2d013` 构建 `mp-server`、`mp-im-gateway` 和 `mp-migrate`。移动源码包后，迁移 CLI 与原工作区共用 Cargo 目标目录，迁移锁回归通过。搬移后的源码包也通过 PostgreSQL 与 ScyllaDB 组合编译检查。
 - 使用包内二进制和本机 PostgreSQL 17.12、Redis，前五项进程合同通过。覆盖双独立网关实时收发和重连补齐、离线推送结果写回、数据库权限恢复、停机排空及平台凭据连接真实 WSS。 [复验入口](../../scripts/test/im-host-source-bundle-test.sh)
 - 第六项双 SDK 的 `AppSession.im()` 返回 `1002`。相同包内二进制重跑仍失败，兼容宿主测试入口也复现。目前这次运行未生成新的双 SDK G4 成功回执。此前本地 Docker 回执对应 `33be7943`。 [双 SDK 合同](../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs#L947) [Docker 回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
+
+### 2026-12-02 · 恢复源码包双 SDK 进程验收
+
+- 小程序 OAuth 从生产 IM 宿主拆分后，`--no-default-features` 的测试宿主漏开 SDK 授权码和令牌入口。源码包脚本和 ScyllaDB 平台合同已为工作区测试宿主补齐 `miniapp-sdk-oauth`。包内 Auth 的路由清单和生产依赖通过独立检查。 [夹具回归](../bugfix/BugFix-20261202-im-g4-fixture-sdk-oauth.md)
+- 本机 PostgreSQL 17.12、Redis 与包内进程的六项合同全部通过。双 SDK 的源码包和兼容入口均核对在线位置 1–2、重连补齐位置 3–7、PTS 增量 5，并验证实际连接的 WSS 地址。ScyllaDB 包内组合通过编译检查。 [本机回执](../gates/evidence/f5-local-source-20261202/receipt.json)
+- F5 为 54/59。1.1 继续处理兼容按 ID 查消息时的群组和频道成员校验。三通道真机推送、原生设备 P2P、性能基线评审及最终 G4 仍待各自验收。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
