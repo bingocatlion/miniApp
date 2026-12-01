@@ -761,38 +761,59 @@ impl DieselPgUpdatesBackend {
 
     // ─── Seq Queue Store ──────────────────────────────────────
 
-    fn enqueue_internal(
+    /// Runs a legacy-adapter device operation under the same tenant policy as native storage.
+    fn with_seq_queue_conn<T>(
+        &self,
+        op: &str,
+        key: UpdatePartitionKey,
+        operation: impl FnOnce(&mut diesel::pg::PgConnection) -> diesel::QueryResult<T>,
+    ) -> Result<T, UpdatesStorageError> {
+        let mut conn = self.connection()?;
+        journal_pg::in_app_transaction(&mut conn, "seq_queue", key.app_id(), operation)
+            .map_err(|error| UpdatesStorageError::QueryFailed(format!("pg {op}: {error}")))
+    }
+
+    /// Writes all rows of an existing reservation together.
+    fn enqueue_batch_internal(
         &self,
         key: UpdatePartitionKey,
-        msg: UpdateMessage,
+        messages: &[UpdateMessage],
     ) -> Result<(), UpdatesStorageError> {
+        if messages.is_empty() {
+            return Ok(());
+        }
         let pk = key.to_db_key();
-        let payload = encode_uk_update(&msg.update);
         let now = unix_ts();
         let expires_at = now.saturating_add(self.seq_queue_ttl.as_secs() as i64);
-        let mut conn = self.connection()?;
-        sql_query(
-            "INSERT INTO seq_queue \
-             (partition_key, seq, app_id, user_id, device_id, message_data, \
-              pts_count, qts_count, target_device_id, account_seq, delivery_seq, expires_at, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(msg.seq)
-        .bind::<BigInt, _>(msg.app_id)
-        .bind::<BigInt, _>(msg.user_id)
-        .bind::<BigInt, _>(msg.device_id)
-        .bind::<Bytea, _>(&payload)
-        .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-        .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-        .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-        .bind::<Nullable<BigInt>, _>(msg.account_seq)
-        .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-        .bind::<BigInt, _>(expires_at)
-        .bind::<BigInt, _>(now)
-        .execute(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg enqueue: {}", e)))?;
-        Ok(())
+        self.with_seq_queue_conn("enqueue", key, |conn| {
+            for msg in messages {
+                if key.app_id() != msg.app_id {
+                    return Err(diesel::result::Error::NotFound);
+                }
+                let payload = encode_uk_update(&msg.update);
+                sql_query(
+                    "INSERT INTO seq_queue \
+                     (partition_key, seq, app_id, user_id, device_id, message_data, \
+                      pts_count, qts_count, target_device_id, account_seq, delivery_seq, expires_at, created_at) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                )
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(msg.seq)
+                .bind::<BigInt, _>(msg.app_id)
+                .bind::<BigInt, _>(msg.user_id)
+                .bind::<BigInt, _>(msg.device_id)
+                .bind::<Bytea, _>(&payload)
+                .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
+                .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
+                .bind::<Nullable<BigInt>, _>(msg.target_device_id)
+                .bind::<Nullable<BigInt>, _>(msg.account_seq)
+                .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
+                .bind::<BigInt, _>(expires_at)
+                .bind::<BigInt, _>(now)
+                .execute(conn)?;
+            }
+            Ok(())
+        })
     }
 
     fn dequeue_batch_internal(
@@ -803,20 +824,18 @@ impl DieselPgUpdatesBackend {
         let pk = key.to_db_key();
         let now = unix_ts();
         let limit = limit.max(1) as i64;
-        let mut conn = self.connection()?;
-        // 1) 清理过期条目
-        sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND expires_at <= $2")
-            .bind::<Text, _>(&pk)
-            .bind::<BigInt, _>(now)
-            .execute(&mut conn)
-            .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg dequeue prune: {}", e)))?;
-        // 2) 读取并删除（使用 CTE 保证原子性）
-        let rows: Vec<SeqQueueRow> = sql_query(
-            "WITH dequeued AS ( \
+        let rows: Vec<SeqQueueRow> = self.with_seq_queue_conn("dequeue", key, |conn| {
+            sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $3 AND expires_at <= $2")
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(now)
+                .bind::<BigInt, _>(key.app_id())
+                .execute(conn)?;
+            sql_query(
+                "WITH dequeued AS ( \
                  SELECT id, seq, app_id, user_id, device_id, message_data, \
                         pts_count, qts_count, target_device_id, account_seq, delivery_seq \
                  FROM seq_queue \
-                 WHERE partition_key = $1 \
+                 WHERE partition_key = $1 AND app_id = $3 \
                  ORDER BY seq ASC, id ASC \
                  LIMIT $2 \
                  FOR UPDATE SKIP LOCKED \
@@ -828,11 +847,12 @@ impl DieselPgUpdatesBackend {
                        seq_queue.user_id, seq_queue.device_id, seq_queue.message_data, \
                        seq_queue.pts_count, seq_queue.qts_count, seq_queue.target_device_id, \
                        seq_queue.account_seq, seq_queue.delivery_seq",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(limit)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg dequeue: {}", e)))?;
+            )
+            .bind::<Text, _>(&pk)
+            .bind::<BigInt, _>(limit)
+            .bind::<BigInt, _>(key.app_id())
+                .load(conn)
+        })?;
         rows.into_iter().map(seq_row_to_message).collect()
     }
 
@@ -1342,7 +1362,7 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         key: UpdatePartitionKey,
         message: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
-        self.enqueue_internal(key, message)
+        self.enqueue_batch_internal(key, &[message])
     }
     fn dequeue_batch(
         &self,
@@ -1356,10 +1376,7 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         key: UpdatePartitionKey,
         messages: Vec<UpdateMessage>,
     ) -> Result<(), UpdatesStorageError> {
-        for message in messages {
-            self.enqueue_internal(key, message)?;
-        }
-        Ok(())
+        self.enqueue_batch_internal(key, &messages)
     }
 
     fn get_after(
@@ -1371,12 +1388,12 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         let pk = key.to_db_key();
         let now = unix_ts();
         let limit = limit.max(1) as i64;
-        let mut conn = self.connection()?;
-        let rows: Vec<SeqQueueRow> = sql_query(
+        let rows: Vec<SeqQueueRow> = self.with_seq_queue_conn("get_after", key, |conn| {
+            sql_query(
             "SELECT id, seq, app_id, user_id, device_id, message_data, \
                     pts_count, qts_count, target_device_id, account_seq, delivery_seq \
              FROM seq_queue \
-             WHERE partition_key = $1 AND delivery_seq IS NOT NULL AND delivery_seq > $2 AND expires_at > $3 \
+             WHERE partition_key = $1 AND app_id = $5 AND delivery_seq IS NOT NULL AND delivery_seq > $2 AND expires_at > $3 \
              ORDER BY delivery_seq ASC, id ASC \
              LIMIT $4",
         )
@@ -1384,24 +1401,26 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         .bind::<BigInt, _>(after_seq)
         .bind::<BigInt, _>(now)
         .bind::<BigInt, _>(limit)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg get_after: {}", e)))?;
+        .bind::<BigInt, _>(key.app_id())
+                .load(conn)
+        })?;
         rows.into_iter().map(seq_row_to_message).collect()
     }
 
     fn count(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let now = unix_ts();
-        let mut conn = self.connection()?;
-        let rows: Vec<CounterValueRow> = sql_query(
-            "SELECT COUNT(*)::BIGINT AS counter_value \
+        let rows: Vec<CounterValueRow> = self.with_seq_queue_conn("count", key, |conn| {
+            sql_query(
+                "SELECT COUNT(*)::BIGINT AS counter_value \
              FROM seq_queue \
-             WHERE partition_key = $1 AND expires_at > $2",
-        )
-        .bind::<Text, _>(&pk)
-        .bind::<BigInt, _>(now)
-        .load(&mut conn)
-        .map_err(|e| UpdatesStorageError::QueryFailed(format!("pg count seq_queue: {}", e)))?;
+             WHERE partition_key = $1 AND app_id = $3 AND expires_at > $2",
+            )
+            .bind::<Text, _>(&pk)
+            .bind::<BigInt, _>(now)
+            .bind::<BigInt, _>(key.app_id())
+            .load(conn)
+        })?;
         Ok(rows
             .first()
             .map(|row| row.counter_value as u64)
@@ -1414,15 +1433,13 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         before_seq: i64,
     ) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
-        let mut conn = self.connection()?;
-        let affected_rows =
-            sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND delivery_seq IS NOT NULL AND delivery_seq < $2")
+        let affected_rows = self.with_seq_queue_conn("delete_before", key, |conn| {
+            sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $3 AND delivery_seq IS NOT NULL AND delivery_seq < $2")
                 .bind::<Text, _>(&pk)
                 .bind::<BigInt, _>(before_seq)
-                .execute(&mut conn)
-                .map_err(|e| {
-                    UpdatesStorageError::QueryFailed(format!("pg delete_before seq_queue: {}", e))
-                })?;
+                .bind::<BigInt, _>(key.app_id())
+                .execute(conn)
+        })?;
         Ok(affected_rows as u64)
     }
 
@@ -1431,57 +1448,57 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
         key: UpdatePartitionKey,
         range: std::ops::RangeInclusive<i64>,
     ) -> Result<u64, UpdatesStorageError> {
-        let mut conn = self.connection()?;
-        let affected_rows = sql_query(
-            "DELETE FROM seq_queue WHERE partition_key = $1 AND delivery_seq BETWEEN $2 AND $3",
-        )
-        .bind::<Text, _>(key.to_db_key())
-        .bind::<BigInt, _>(*range.start())
-        .bind::<BigInt, _>(*range.end())
-        .execute(&mut conn)
-        .map_err(|error| {
-            UpdatesStorageError::QueryFailed(format!("pg delete delivery range: {error}"))
+        let affected_rows = self.with_seq_queue_conn("delete_delivery_range", key, |conn| {
+            sql_query(
+                "DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $4 AND delivery_seq BETWEEN $2 AND $3",
+            )
+            .bind::<Text, _>(key.to_db_key())
+            .bind::<BigInt, _>(*range.start())
+            .bind::<BigInt, _>(*range.end())
+            .bind::<BigInt, _>(key.app_id())
+                .execute(conn)
         })?;
         Ok(affected_rows as u64)
     }
 
     fn delete_all(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
-        let mut conn = self.connection()?;
-        let affected_rows = sql_query("DELETE FROM seq_queue WHERE partition_key = $1")
-            .bind::<Text, _>(&pk)
-            .execute(&mut conn)
-            .map_err(|e| {
-                UpdatesStorageError::QueryFailed(format!("pg delete_all seq_queue: {}", e))
-            })?;
+        let affected_rows = self.with_seq_queue_conn("delete_all", key, |conn| {
+            sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $2")
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .execute(conn)
+        })?;
         Ok(affected_rows as u64)
     }
 
     fn set_ttl(&self, key: UpdatePartitionKey, ttl: u64) -> Result<(), UpdatesStorageError> {
         let pk = key.to_db_key();
         let expires_at = unix_ts().saturating_add(ttl as i64);
-        let mut conn = self.connection()?;
-        sql_query("UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2")
+        self.with_seq_queue_conn("set_ttl", key, |conn| {
+            sql_query(
+                "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2 AND app_id = $3",
+            )
             .bind::<BigInt, _>(expires_at)
             .bind::<Text, _>(&pk)
-            .execute(&mut conn)
-            .map_err(|e| {
-                UpdatesStorageError::QueryFailed(format!("pg set_ttl seq_queue: {}", e))
-            })?;
+            .bind::<BigInt, _>(key.app_id())
+            .execute(conn)
+        })?;
         Ok(())
     }
 
     fn persist(&self, key: UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
         let pk = key.to_db_key();
         let far_future = i64::MAX / 2;
-        let mut conn = self.connection()?;
-        sql_query("UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2")
+        self.with_seq_queue_conn("persist", key, |conn| {
+            sql_query(
+                "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2 AND app_id = $3",
+            )
             .bind::<BigInt, _>(far_future)
             .bind::<Text, _>(&pk)
-            .execute(&mut conn)
-            .map_err(|e| {
-                UpdatesStorageError::QueryFailed(format!("pg persist seq_queue: {}", e))
-            })?;
+            .bind::<BigInt, _>(key.app_id())
+            .execute(conn)
+        })?;
         Ok(())
     }
 

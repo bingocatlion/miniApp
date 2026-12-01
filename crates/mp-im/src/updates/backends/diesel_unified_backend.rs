@@ -29,7 +29,7 @@ use crate::updates::traits::counters::{
 use crate::updates::traits::delivery_msg_id_map::{
     DeliveryMsgIdMapStore, DeliveryMsgIdMapping, DeliveryMsgIdReceipt,
 };
-use crate::updates::traits::event_dedup::EventDedupStore;
+use crate::updates::traits::event_dedup::{event_dedup_expiry, EventDedupStore};
 use crate::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
 };
@@ -40,6 +40,9 @@ use crate::updates::types::{
     UpdatesStorageError, WritePtsResult,
 };
 use crate::updates::write::build_account_pts_message;
+use crate::updates::write::seq_deliverer::{
+    delivery_seq_start, device_seq_batch_len, prepare_device_seq, SeqDeliverOutput,
+};
 
 // ─── 连接池类型别名 ──────────────────────────────────────────
 
@@ -988,38 +991,82 @@ impl DieselUpdatesBackend {
 
     // ─── Seq Queue ────────────────────────────────────────────
 
-    fn enqueue_internal(
+    /// Binds all partition-specific queue operations to the application's tenant.
+    fn with_seq_queue_conn<T>(
+        &self,
+        op: &str,
+        key: UpdatePartitionKey,
+        mut operation: impl FnMut(&mut DbConnection) -> diesel::QueryResult<T>,
+    ) -> Result<T, UpdatesStorageError> {
+        self.with_conn(op, |conn| {
+            journal_pg::in_app_transaction(conn, "seq_queue", key.app_id(), &mut operation)
+        })
+    }
+
+    /// Claims the source event and reserves and stores an entire device batch in one transaction.
+    pub(crate) fn persist_device_seq(
         &self,
         key: UpdatePartitionKey,
-        msg: UpdateMessage,
+        date: i64,
+        event_id: Option<&str>,
+        updates: &[UkUpdate],
+    ) -> Result<Option<SeqDeliverOutput>, UpdatesStorageError> {
+        let UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        } = key
+        else {
+            return Err(UpdatesStorageError::QueryFailed(
+                "device sequence requires a device partition".into(),
+            ));
+        };
+        let count = device_seq_batch_len(updates)?;
+        self.with_seq_queue_conn("commit device sequence batch", key, |conn| {
+            if let Some(id) = event_id {
+                if !claim_event_on(conn, id, event_dedup_expiry())? {
+                    return Ok(None);
+                }
+            }
+            let seq = advance_counter_by_on(conn, DELIVERY_SEQ_COUNTERS_TABLE, key, count)?;
+            let seq_start =
+                delivery_seq_start(seq, count).ok_or(diesel::result::Error::RollbackTransaction)?;
+            let output = prepare_device_seq(
+                app_id,
+                user_id,
+                device_id,
+                date,
+                updates.to_vec(),
+                seq_start,
+                seq,
+            );
+            let now = unix_ts();
+            let expires_at = now.saturating_add(self.seq_queue_ttl.as_secs() as i64);
+            for message in &output.enqueued_messages {
+                enqueue_seq_on(conn, key, message, now, expires_at)?;
+            }
+            Ok(Some(output))
+        })
+    }
+
+    /// Writes already-positioned rows atomically within a single device partition.
+    fn enqueue_batch_internal(
+        &self,
+        key: UpdatePartitionKey,
+        messages: &[UpdateMessage],
     ) -> Result<(), UpdatesStorageError> {
-        let pk = key.to_db_key();
-        let payload = encode_uk_update(&msg.update);
+        if messages.is_empty() {
+            return Ok(());
+        }
         let now = unix_ts();
         let expires_at = now.saturating_add(self.seq_queue_ttl.as_secs() as i64);
-
-        let sql = "INSERT INTO seq_queue \
-            (partition_key, seq, app_id, user_id, device_id, message_data, \
-             pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id, expires_at, created_at) \
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)";
-
-        self.with_conn("enqueue", |conn| {
-            sql_query(sql)
-                .bind::<Text, _>(&pk)
-                .bind::<BigInt, _>(msg.seq)
-                .bind::<BigInt, _>(msg.app_id)
-                .bind::<BigInt, _>(msg.user_id)
-                .bind::<BigInt, _>(msg.device_id)
-                .bind::<PayloadSqlType, _>(&payload)
-                .bind::<Nullable<Int4>, _>(Some(msg.pts_count))
-                .bind::<Nullable<Int4>, _>(Some(msg.qts_count))
-                .bind::<Nullable<BigInt>, _>(msg.target_device_id)
-                .bind::<Nullable<BigInt>, _>(msg.account_seq)
-                .bind::<Nullable<BigInt>, _>(msg.delivery_seq)
-                .bind::<Nullable<Text>, _>(msg.event_id.as_deref())
-                .bind::<BigInt, _>(expires_at)
-                .bind::<BigInt, _>(now)
-                .execute(conn)?;
+        self.with_seq_queue_conn("enqueue device rows", key, |conn| {
+            for message in messages {
+                if key.app_id() != message.app_id {
+                    return Err(diesel::result::Error::NotFound);
+                }
+                enqueue_seq_on(conn, key, message, now, expires_at)?;
+            }
             Ok(())
         })
     }
@@ -1035,18 +1082,19 @@ impl DieselUpdatesBackend {
 
         {
             // PG: prune expired → CTE + FOR UPDATE SKIP LOCKED → DELETE + RETURNING
-            self.with_conn("dequeue_batch", |conn| {
-                sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND expires_at <= $2")
+            self.with_seq_queue_conn("dequeue_batch", key, |conn| {
+                sql_query("DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $3 AND expires_at <= $2")
                     .bind::<Text, _>(&pk)
                     .bind::<BigInt, _>(now)
-                    .execute(conn)?;
+                    .bind::<BigInt, _>(key.app_id())
+                .execute(conn)?;
 
                 let rows: Vec<SeqQueueRow> = sql_query(
                     "WITH dequeued AS ( \
                          SELECT id, seq, app_id, user_id, device_id, message_data, \
                                 pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
                          FROM seq_queue \
-                         WHERE partition_key = $1 \
+                         WHERE partition_key = $1 AND app_id = $3 \
                          ORDER BY seq ASC, id ASC \
                          LIMIT $2 \
                          FOR UPDATE SKIP LOCKED \
@@ -1061,6 +1109,7 @@ impl DieselUpdatesBackend {
                 )
                 .bind::<Text, _>(&pk)
                 .bind::<BigInt, _>(limit)
+                .bind::<BigInt, _>(key.app_id())
                 .load(conn)?;
 
                 Ok(seq_rows_to_messages(rows))
@@ -1420,13 +1469,14 @@ impl DieselUpdatesBackend {
         let limit = limit.max(1) as i64;
         let sql = "SELECT id, seq, app_id, user_id, device_id, message_data, \
                    pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id \
-            FROM seq_queue WHERE partition_key = $1 AND delivery_seq IS NOT NULL AND delivery_seq > $2 AND expires_at > $3 ORDER BY delivery_seq ASC, id ASC LIMIT $4";
-        self.with_conn("get_after", |conn| {
+            FROM seq_queue WHERE partition_key = $1 AND app_id = $5 AND delivery_seq IS NOT NULL AND delivery_seq > $2 AND expires_at > $3 ORDER BY delivery_seq ASC, id ASC LIMIT $4";
+        self.with_seq_queue_conn("get_after", key, |conn| {
             let rows: Vec<SeqQueueRow> = sql_query(sql)
                 .bind::<Text, _>(&pk)
                 .bind::<BigInt, _>(after_seq)
                 .bind::<BigInt, _>(now)
                 .bind::<BigInt, _>(limit)
+                .bind::<BigInt, _>(key.app_id())
                 .load(conn)?;
             Ok(seq_rows_to_messages(rows))
         })
@@ -1438,11 +1488,12 @@ impl DieselUpdatesBackend {
     ) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
         let now = unix_ts();
-        let sql = "SELECT COUNT(*)::BIGINT AS counter_value FROM seq_queue WHERE partition_key = $1 AND expires_at > $2";
-        self.with_conn("count_seq_queue", |conn| {
+        let sql = "SELECT COUNT(*)::BIGINT AS counter_value FROM seq_queue WHERE partition_key = $1 AND app_id = $3 AND expires_at > $2";
+        self.with_seq_queue_conn("count_seq_queue", key, |conn| {
             let rows: Vec<CounterValueRow> = sql_query(sql)
                 .bind::<Text, _>(&pk)
                 .bind::<BigInt, _>(now)
+                .bind::<BigInt, _>(key.app_id())
                 .load(conn)?;
             Ok(rows.first().map(|r| r.counter_value as u64).unwrap_or(0))
         })
@@ -1454,11 +1505,12 @@ impl DieselUpdatesBackend {
         before_seq: i64,
     ) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
-        let sql = "DELETE FROM seq_queue WHERE partition_key = $1 AND delivery_seq IS NOT NULL AND delivery_seq < $2";
-        self.with_conn("delete_seq_before", |conn| {
+        let sql = "DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $3 AND delivery_seq IS NOT NULL AND delivery_seq < $2";
+        self.with_seq_queue_conn("delete_seq_before", key, |conn| {
             let count = sql_query(sql)
                 .bind::<Text, _>(&pk)
                 .bind::<BigInt, _>(before_seq)
+                .bind::<BigInt, _>(key.app_id())
                 .execute(conn)?;
             Ok(count as u64)
         })
@@ -1466,9 +1518,12 @@ impl DieselUpdatesBackend {
 
     fn delete_all_seq_internal(&self, key: UpdatePartitionKey) -> Result<u64, UpdatesStorageError> {
         let pk = key.to_db_key();
-        let sql = "DELETE FROM seq_queue WHERE partition_key = $1";
-        self.with_conn("delete_all_seq", |conn| {
-            let count = sql_query(sql).bind::<Text, _>(&pk).execute(conn)?;
+        let sql = "DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $2";
+        self.with_seq_queue_conn("delete_all_seq", key, |conn| {
+            let count = sql_query(sql)
+                .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
+                .execute(conn)?;
             Ok(count as u64)
         })
     }
@@ -1480,11 +1535,12 @@ impl DieselUpdatesBackend {
     ) -> Result<(), UpdatesStorageError> {
         let pk = key.to_db_key();
         let expires_at = unix_ts().saturating_add(ttl_seconds as i64);
-        let sql = "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2";
-        self.with_conn("set_seq_ttl", |conn| {
+        let sql = "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2 AND app_id = $3";
+        self.with_seq_queue_conn("set_seq_ttl", key, |conn| {
             sql_query(sql)
                 .bind::<BigInt, _>(expires_at)
                 .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
                 .execute(conn)?;
             Ok(())
         })
@@ -1493,11 +1549,12 @@ impl DieselUpdatesBackend {
     fn persist_seq_internal(&self, key: UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
         let pk = key.to_db_key();
         let far_future = i64::MAX / 2;
-        let sql = "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2";
-        self.with_conn("persist_seq", |conn| {
+        let sql = "UPDATE seq_queue SET expires_at = $1 WHERE partition_key = $2 AND app_id = $3";
+        self.with_seq_queue_conn("persist_seq", key, |conn| {
             sql_query(sql)
                 .bind::<BigInt, _>(far_future)
                 .bind::<Text, _>(&pk)
+                .bind::<BigInt, _>(key.app_id())
                 .execute(conn)?;
             Ok(())
         })
@@ -1933,17 +1990,14 @@ impl SeqQueueStore for DieselUpdatesBackend {
         key: UpdatePartitionKey,
         message: UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
-        self.enqueue_internal(key, message)
+        self.enqueue_batch_internal(key, &[message])
     }
     fn enqueue_batch(
         &self,
         key: UpdatePartitionKey,
         messages: Vec<UpdateMessage>,
     ) -> Result<(), UpdatesStorageError> {
-        for msg in messages {
-            self.enqueue_internal(key, msg)?;
-        }
-        Ok(())
+        self.enqueue_batch_internal(key, &messages)
     }
     fn get_after(
         &self,
@@ -1976,14 +2030,15 @@ impl SeqQueueStore for DieselUpdatesBackend {
         key: UpdatePartitionKey,
         range: std::ops::RangeInclusive<i64>,
     ) -> Result<u64, UpdatesStorageError> {
-        self.with_conn("delete_delivery_range", |conn| {
+        self.with_seq_queue_conn("delete_delivery_range", key, |conn| {
             let count = sql_query(
-                "DELETE FROM seq_queue WHERE partition_key = $1 AND delivery_seq BETWEEN $2 AND $3",
+                "DELETE FROM seq_queue WHERE partition_key = $1 AND app_id = $4 AND delivery_seq BETWEEN $2 AND $3",
             )
             .bind::<Text, _>(key.to_db_key())
             .bind::<BigInt, _>(*range.start())
             .bind::<BigInt, _>(*range.end())
-            .execute(conn)?;
+            .bind::<BigInt, _>(key.app_id())
+                .execute(conn)?;
             Ok(count as u64)
         })
     }
@@ -2707,6 +2762,39 @@ fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsg
             expires_at: row.expires_at,
         },
     }
+}
+
+/// Inserts a prepared row in the caller's device-queue transaction.
+fn enqueue_seq_on(
+    conn: &mut DbConnection,
+    key: UpdatePartitionKey,
+    message: &UpdateMessage,
+    now: i64,
+    expires_at: i64,
+) -> diesel::QueryResult<()> {
+    let pk = key.to_db_key();
+    let payload = encode_uk_update(&message.update);
+    let sql = "INSERT INTO seq_queue \
+        (partition_key, seq, app_id, user_id, device_id, message_data, \
+         pts_count, qts_count, target_device_id, account_seq, delivery_seq, event_id, expires_at, created_at) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)";
+    sql_query(sql)
+        .bind::<Text, _>(&pk)
+        .bind::<BigInt, _>(message.seq)
+        .bind::<BigInt, _>(message.app_id)
+        .bind::<BigInt, _>(message.user_id)
+        .bind::<BigInt, _>(message.device_id)
+        .bind::<PayloadSqlType, _>(&payload)
+        .bind::<Nullable<Int4>, _>(Some(message.pts_count))
+        .bind::<Nullable<Int4>, _>(Some(message.qts_count))
+        .bind::<Nullable<BigInt>, _>(message.target_device_id)
+        .bind::<Nullable<BigInt>, _>(message.account_seq)
+        .bind::<Nullable<BigInt>, _>(message.delivery_seq)
+        .bind::<Nullable<Text>, _>(message.event_id.as_deref())
+        .bind::<BigInt, _>(expires_at)
+        .bind::<BigInt, _>(now)
+        .execute(conn)?;
+    Ok(())
 }
 
 /// Adds a positive delta to a counter on the caller's connection.

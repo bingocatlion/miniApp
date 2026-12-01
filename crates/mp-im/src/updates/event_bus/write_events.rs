@@ -64,7 +64,7 @@ impl<'a> WriteEventApplier<'a> {
         }
     }
 
-    /// Uses the co-located PostgreSQL counter, journal and dedup stores for fixed positions.
+    /// Uses the co-located PostgreSQL counter, journal and dedup stores for native writes.
     ///
     /// The host selects this only when the repository bundle follows the same native storage.
     #[cfg(feature = "postgres")]
@@ -245,6 +245,52 @@ impl<'a> WriteEventApplier<'a> {
         let producer = self
             .producer
             .ok_or_else(|| "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_UPDATE".to_string())?;
+        #[cfg(feature = "postgres")]
+        if let Some(postgres) = self.postgres_fixed_writes {
+            let key = UpdatePartitionKey::Device {
+                app_id,
+                user_id,
+                device_id,
+            };
+            let result = postgres.persist_device_seq(key, date, event_id, updates);
+            if event_id.is_some() {
+                (self.observe_claim)(
+                    result
+                        .as_ref()
+                        .map(|output| output.is_some())
+                        .map_err(|_| ()),
+                );
+            }
+            let Some(output) = result.map_err(|error| {
+                format_device_seq_claim_failure(
+                    app_id,
+                    user_id,
+                    device_id,
+                    event_id,
+                    error.to_string(),
+                )
+            })?
+            else {
+                return Ok(());
+            };
+            let claim = if event_id.is_some() {
+                EventClaimStatus::Claimed
+            } else {
+                EventClaimStatus::NoEventId
+            };
+            return producer
+                .publish(output.notification(app_id, user_id, device_id))
+                .map_err(|error| {
+                    format_device_seq_write_failure(
+                        app_id,
+                        user_id,
+                        device_id,
+                        event_id,
+                        claim,
+                        error.to_string(),
+                    )
+                });
+        }
         let claim = self.claim(backend, event_id).map_err(|reason| {
             format_device_seq_claim_failure(app_id, user_id, device_id, event_id, reason)
         })?;

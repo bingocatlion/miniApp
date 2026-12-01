@@ -764,15 +764,19 @@ impl UpdatesManager {
             Arc::clone(&backend.seq_queue_store),
             event_producer,
         );
+        let key = UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        };
+        #[cfg(feature = "diesel")]
+        let output = match &self.postgres_fixed_writes {
+            Some(postgres) => deliverer.deliver_on_postgres(postgres, key, date, updates)?,
+            None => deliverer.deliver(app_id, user_id, device_id, date, updates)?,
+        };
+        #[cfg(not(feature = "diesel"))]
         let output = deliverer.deliver(app_id, user_id, device_id, date, updates)?;
-        self.enqueue_seq_overflow_cleanup_if_needed(
-            UpdatePartitionKey::Device {
-                app_id,
-                user_id,
-                device_id,
-            },
-            output.seq,
-        );
+        self.enqueue_seq_overflow_cleanup_if_needed(key, output.seq);
         self.record_updates_l1_write_metric(output.enqueued_messages.len() as u64);
         self.refresh_l1_queue_size_metric(UpdatePartitionKey::Device {
             app_id,

@@ -600,6 +600,208 @@ fn should_commit_synchronous_postgres_updates_with_their_positions() {
     assert_eq!(watermarks(), (2, 1, 1, 1));
 }
 
+/// A native PostgreSQL consumer can retry the same device batch after a partial insert fails.
+#[test]
+fn should_replay_postgres_device_seq_without_a_gap_after_batch_failure() {
+    use mp_server::updates::{
+        config::{CounterMode, UpdatesConfig, UpdatesStorageBackend},
+        manager::UpdatesManager,
+        traits::event_bus::UpdatesEventConsumer,
+    };
+
+    const PHASE: &str = "MP_TEST_DEVICE_SEQ_PHASE";
+    const OWNER: &str = "MP_TEST_DEVICE_SEQ_OWNER_DATABASE";
+    const CASE: &str = "should_replay_postgres_device_seq_without_a_gap_after_batch_failure";
+    let Ok(phase) = std::env::var(PHASE) else {
+        let owner = fresh_updates_postgres_url("device_seq_replay");
+        let url = format!("{owner}&options=-c%20role%3Dab_im_app");
+        let mut setup = mp_server::db::DbConnection::establish(&owner).unwrap();
+        setup
+            .batch_execute(
+                "ALTER TABLE ab_im.seq_queue ADD CONSTRAINT test_device_seq_block CHECK (seq <> 2)",
+            )
+            .unwrap();
+        let run = |phase: &str, database: &str| {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", CASE, "--nocapture"])
+                .env(PHASE, phase)
+                .env(OWNER, &owner)
+                .env("DATABASE_URL", database)
+                .status()
+                .expect("run the isolated native Updates host");
+            assert!(status.success(), "device sequence {phase}: {status}");
+        };
+        // The original writer must reach the second insert in the batch.
+        run(
+            "rollback",
+            &format!(
+                "{url}%20-c%20ab.tenant_id%3D{}",
+                pg_test_db::DEFAULT_TEST_TENANT
+            ),
+        );
+        setup
+            .batch_execute("ALTER TABLE ab_im.seq_queue DROP CONSTRAINT test_device_seq_block")
+            .unwrap();
+        run("replay", &url);
+        return;
+    };
+
+    // given
+    let manager = UpdatesManager::from_config(UpdatesConfig {
+        storage_backend: UpdatesStorageBackend::Diesel,
+        counter_mode: CounterMode::FollowStorage,
+        ..Default::default()
+    });
+    let app_id = TEST_APPS[0];
+    let (user_id, device_id) = (47, 52);
+    let key = UpdatePartitionKey::Device {
+        app_id,
+        user_id,
+        device_id,
+    };
+    let event = UpdatesEvent::WriteDeviceSeqUpdate {
+        app_id,
+        user_id,
+        device_id,
+        date: 123,
+        event_id: Some("device-native-replay-1".into()),
+        updates: vec![UkUpdate::default(), UkUpdate::default()],
+    };
+    let consumer = manager
+        .build_event_consumer()
+        .expect("native Updates consumer");
+    let bus = manager.basu_event_bus().expect("local event bus");
+    let writer_storage = manager.trait_bundle().expect("native shared storage");
+
+    // when
+    bus.publish(event.clone()).unwrap();
+    if phase == "replay" {
+        bus.publish(event).unwrap();
+    }
+    assert_eq!(
+        consumer.consume_once(10),
+        if phase == "replay" { 2 } else { 1 }
+    );
+
+    // then
+    let notifications = bus.poll_batch(10).unwrap();
+    let current = writer_storage
+        .delivery_seq_counter
+        .current_delivery_seq(key)
+        .unwrap();
+    if phase == "rollback" {
+        let owner = open_postgres_backend(&std::env::var(OWNER).unwrap());
+        let pending = owner.get_after(key, 0, 10).unwrap();
+        assert_eq!(
+            (current, pending.len(), notifications.len()),
+            (0, 0, 0),
+            "a failed second insert must roll back the sequence reservation and first row"
+        );
+        return;
+    }
+
+    assert_eq!(current, 2);
+    let rows = writer_storage
+        .seq_queue_store
+        .get_after(key, 0, 10)
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|row| row.delivery_seq).collect::<Vec<_>>(),
+        [Some(1), Some(2)]
+    );
+    let [UpdatesEvent::PushNotification(notice)] = notifications.as_slice() else {
+        panic!("the replay and duplicate must emit exactly one notification");
+    };
+    assert_eq!(notice.push_type, PushType::DeviceSeqUpdate);
+    assert_eq!(notice.device_ids, vec![device_id]);
+    assert_eq!(notice.seq, Some(2));
+    assert_eq!(notice.update_message.as_ref().unwrap().seq, 1);
+    assert_eq!(
+        writer_storage
+            .seq_queue_store
+            .delete_delivery_range(key, 1..=1)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        writer_storage
+            .seq_queue_store
+            .get_after(key, 0, 10)
+            .unwrap()[0]
+            .seq,
+        2
+    );
+
+    // The direct host entry point uses the same reservation and transactional insert.
+    let mut owner = mp_server::db::DbConnection::establish(&std::env::var(OWNER).unwrap()).unwrap();
+    owner.batch_execute(
+        "ALTER TABLE ab_im.seq_queue ADD CONSTRAINT test_device_seq_direct_block CHECK (seq <> 4)",
+    ).unwrap();
+    let write_direct = || {
+        manager.write_device_seq_update(
+            app_id,
+            user_id,
+            device_id,
+            124,
+            vec![UkUpdate::default(), UkUpdate::default()],
+        )
+    };
+    assert!(write_direct().is_err());
+    assert_eq!(
+        writer_storage
+            .delivery_seq_counter
+            .current_delivery_seq(key)
+            .unwrap(),
+        2
+    );
+    assert_eq!(writer_storage.seq_queue_store.count(key).unwrap(), 1);
+    assert!(bus.poll_batch(10).unwrap().is_empty());
+    owner
+        .batch_execute("ALTER TABLE ab_im.seq_queue DROP CONSTRAINT test_device_seq_direct_block")
+        .unwrap();
+    let direct = write_direct().unwrap();
+    assert_eq!((direct.seq_start, direct.seq), (3, 4));
+    assert_eq!(direct.enqueued_messages.len(), 2);
+
+    // Older rows may predate app/partition validation. A same-tenant mismatch is still invisible.
+    let inserted = diesel::sql_query(
+        "INSERT INTO ab_im.seq_queue
+             (partition_key, seq, app_id, user_id, device_id, message_data, expires_at, created_at, delivery_seq)
+         SELECT partition_key, 5, $1, user_id, device_id, message_data, expires_at, created_at, 5
+         FROM ab_im.seq_queue WHERE app_id = $2 AND partition_key = $3 AND seq = 2",
+    )
+    .bind::<diesel::sql_types::BigInt, _>(TEST_APPS[1])
+    .bind::<diesel::sql_types::BigInt, _>(app_id)
+    .bind::<diesel::sql_types::Text, _>(key.to_db_key())
+    .execute(&mut owner).unwrap();
+    assert_eq!(inserted, 1);
+    assert_eq!(writer_storage.seq_queue_store.count(key).unwrap(), 3);
+    assert_eq!(
+        writer_storage
+            .seq_queue_store
+            .delete_delivery_range(key, 5..=5)
+            .unwrap(),
+        0
+    );
+
+    let compatibility =
+        DieselPgUpdatesBackend::from_url(&std::env::var("DATABASE_URL").unwrap()).unwrap();
+    assert_eq!(compatibility.count(key).unwrap(), 3);
+    let other_app = UpdatePartitionKey::Device {
+        app_id: TEST_APPS[1],
+        user_id,
+        device_id,
+    };
+    assert!(compatibility
+        .get_after(other_app, 0, 10)
+        .unwrap()
+        .is_empty());
+    assert_eq!(compatibility.delete_delivery_range(key, 2..=3).unwrap(), 2);
+    let remaining = compatibility.get_after(key, 0, 10).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].seq, 4);
+}
+
 fn unique_suffix(test_name: &str) -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

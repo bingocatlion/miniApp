@@ -240,6 +240,8 @@ let snapshot = reader.get_state(
 
 宿主配置 PostgreSQL 且计数跟随存储时，可向账号、设备和频道的写入器注入同一原生后端。账号分配的位置与日志同事务提交，设备和频道已有位置在各自日志提交时单调推进。两个适配器按分区应用固定写入事务的租户。 [受限角色实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 
+设备 SEQ 的直接入口使用 `SeqDeliverer::deliver_on_postgres`。原生后端在同一事务预留区间并保存整批，事件消费入口在同一事务领取去重 ID。两个 PostgreSQL 适配器以分区与应用条件读取和确认队列。 [设备批次回归](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
 
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。
