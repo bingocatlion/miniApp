@@ -1598,7 +1598,7 @@ mod tests {
         {
             let mut message_server = protocol_server.message_server().write().await;
             message_server.rpc_server_mut().register_handler(Box::new(
-                crate::messaging::auth_handlers::AuthLogoutHandler::new(Arc::clone(&auth_service)),
+                crate::messaging::auth_handlers::AuthLogoutHandler::new(auth_service.clone()),
             ));
         }
         let protocol_server = Arc::new(protocol_server);

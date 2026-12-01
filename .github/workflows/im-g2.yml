@@ -156,10 +156,13 @@ jobs:
         run: |
           scripts/test/run-cargo-test-strict.sh --label im-shared-unit -- \
             cargo test --locked -p mp-im --features gateway-bin,scylla-backend --tests -- --include-ignored
-      - name: Run compatibility message and startup unit contracts
+      - name: Run compatibility account, message, and startup unit contracts
         shell: bash
         run: |
           features=diesel-backend,im,mq-nats
+          scripts/test/run-cargo-test-strict.sh --label im-host-account --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server messaging::auth_handlers::tests -- --nocapture
           scripts/test/run-cargo-test-strict.sh --label im-host-rpc --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server messaging::message_ops_handlers::tests

@@ -17,6 +17,7 @@ use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, 
 use im_protocol::{ProtocolError, ProtocolResult};
 use uuid::Uuid;
 
+pub mod account_session;
 pub mod auth_scope;
 pub mod connection;
 pub mod delivery_ack;

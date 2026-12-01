@@ -40,16 +40,24 @@ use im_protocol::protocol::{
     AuthSentCodeTypeSmsCtor, Authorization, AuthorizationCtor, DataJson, DataJsonCtor,
     InputPasskeyCredentialPublicKeyCtor, InputPasskeyResponseLoginCtor, User, UserCtor,
 };
+#[cfg(test)]
 use im_protocol::protocol::{
-    auth_logged_out, AccountSetAuthorizationTtlRequest, AccountSetAuthorizationTtlResponse,
-    ApiMethodId, AuthExportAuthorizationRequest, AuthLogOutResponse, AuthLoggedOut,
-    AuthLoggedOutCtor, AuthResetAuthorizationsRequest,
+    AccountSetAuthorizationTtlRequest, AccountSetAuthorizationTtlResponse,
+};
+use im_protocol::protocol::{
+    ApiMethodId, AuthExportAuthorizationRequest, AuthResetAuthorizationsRequest,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 #[cfg(test)]
 use im_protocol::server::MessageServer;
+use mp_im::protocol::account_session::{
+    AccountSetAuthorizationTtlHandler, AuthorizationTtlAuthority, SessionLogout,
+};
+pub(crate) use mp_im::protocol::account_session::{AuthLogoutHandler, UkAuthLogoutHandler};
+use mp_im::protocol::auth_scope::AuthSessionScope;
 use prost::Message;
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::errors::ErrorCode;
@@ -228,20 +236,6 @@ fn map_error_code(err: ErrorCode) -> ProtocolError {
 }
 
 pub(crate) use mp_im::protocol::auth_scope::auth_session_scope_from_context;
-
-fn authorization_policy_scope_from_context(
-    context: &RpcContext,
-) -> ProtocolResult<(AuthorizationPolicyScope, Uuid)> {
-    let session_scope = auth_session_scope_from_context(context)?;
-    Ok((
-        AuthorizationPolicyScope {
-            tenant_id: session_scope.tenant_id,
-            app_id: session_scope.app_id,
-            user_id: session_scope.user_id,
-        },
-        session_scope.auth_session_id,
-    ))
-}
 
 fn block_on_authorization_policy<F, T>(future: F) -> ProtocolResult<T>
 where
@@ -464,59 +458,42 @@ fn login_token_store_key(token: &[u8]) -> String {
     token.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Production Account Security adapter for the durable TTL aggregate.
-///
-/// Registration proves the gateway path only; the remediation checklist still
-/// tracks its remaining cluster, observability, recovery, and SDK evidence.
-struct AccountSetAuthorizationTtlHandler {
+/// Adapts the shared policy RPC to platform tenant mapping and storage.
+struct PlatformAuthorizationTtl {
     account_security: Arc<AccountSecurityService>,
     tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
 }
 
-impl AccountSetAuthorizationTtlHandler {
-    fn new(
-        account_security: Arc<AccountSecurityService>,
-        tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-    ) -> Self {
-        Self {
-            account_security,
-            tenant_app_mappings,
-        }
+impl AuthorizationTtlAuthority for PlatformAuthorizationTtl {
+    /// Checks the live tenant and application mapping using the platform repository.
+    fn require_tenant_app(&self, context: &RpcContext) -> ProtocolResult<()> {
+        require_tenant_app_scope(context, &*self.tenant_app_mappings).map(|_| ())
+    }
+
+    /// Applies the existing policy aggregate to the verified authorization scope.
+    fn set_authorization_ttl(&self, scope: &AuthSessionScope, days: i32) -> ProtocolResult<()> {
+        block_on_authorization_policy(self.account_security.set_authorization_ttl(
+            AuthorizationPolicyScope {
+                tenant_id: scope.tenant_id,
+                app_id: scope.app_id,
+                user_id: scope.user_id,
+            },
+            days,
+            scope.auth_session_id,
+        ))
+        .map(|_| ())
     }
 }
 
-impl RpcHandler for AccountSetAuthorizationTtlHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let (scope, actor_session_id) = authorization_policy_scope_from_context(context)?;
-        require_tenant_app_scope(context, &*self.tenant_app_mappings).map_err(
-            |error| match error {
-                ProtocolError::AuthenticationFailed(message)
-                    if message == "TENANT_APP_SCOPE_MISMATCH" =>
-                {
-                    ProtocolError::RpcError { code: 403, message }
-                }
-                other => other,
-            },
-        )?;
-        let request = AccountSetAuthorizationTtlRequest::decode(params)
-            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
-
-        block_on_authorization_policy(self.account_security.set_authorization_ttl(
-            scope,
-            request.authorization_ttl_days,
-            actor_session_id,
-        ))?;
-
-        Ok(AccountSetAuthorizationTtlResponse { result: true }.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAccountSetauthorizationttl as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
+/// Wires the shared TTL handler to the supplied platform authorities.
+fn authorization_ttl_handler(
+    account_security: Arc<AccountSecurityService>,
+    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+) -> AccountSetAuthorizationTtlHandler {
+    AccountSetAuthorizationTtlHandler::new(Arc::new(PlatformAuthorizationTtl {
+        account_security,
+        tenant_app_mappings,
+    }))
 }
 
 /// Register the durable account-security policy mutation handlers.
@@ -534,7 +511,7 @@ pub fn register_account_security_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(AccountSetAuthorizationTtlHandler::new(
+        Box::new(authorization_ttl_handler(
             account_security,
             tenant_app_mappings,
         )),
@@ -1407,72 +1384,10 @@ impl RpcHandler for AuthCancelCodeHandler {
     }
 }
 
-/// Revoke the gateway-bound authorization session and persist its durable
-/// invalidation intents. The context, not the request payload, is authoritative.
-pub(crate) fn logout_current_session_from_context(
-    context: &RpcContext,
-    auth_service: &AuthService,
-) -> ProtocolResult<()> {
-    let scope = auth_session_scope_from_context(context)?;
-    block_on_auth(auth_service.logout_current_session(&scope)).map(|_| ())
-}
-
-pub(crate) struct AuthLogoutHandler {
-    auth_service: Arc<AuthService>,
-}
-
-impl AuthLogoutHandler {
-    pub(crate) fn new(auth_service: Arc<AuthService>) -> Self {
-        Self { auth_service }
-    }
-}
-
-impl RpcHandler for AuthLogoutHandler {
-    fn handle(&self, context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        logout_current_session_from_context(context, &self.auth_service)?;
-        Ok(Vec::new())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthLogout as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
-}
-
-/// Runs the legacy TL logout route through the same durable coordinator as
-/// `auth.logout`; identity only comes from the gateway-bound context.
-pub(crate) struct UkAuthLogoutHandler {
-    auth_service: Arc<AuthService>,
-}
-
-impl UkAuthLogoutHandler {
-    pub(crate) fn new(auth_service: Arc<AuthService>) -> Self {
-        Self { auth_service }
-    }
-}
-
-impl RpcHandler for UkAuthLogoutHandler {
-    fn handle(&self, context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        logout_current_session_from_context(context, &self.auth_service)?;
-        Ok(AuthLogOutResponse {
-            result: Some(AuthLoggedOut {
-                kind: Some(auth_logged_out::Kind::AuthLoggedOut(
-                    AuthLoggedOutCtor::default(),
-                )),
-            }),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUkAuthLogout as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
+impl SessionLogout for AuthService {
+    /// Uses the platform's durable revocation and outbox coordinator.
+    fn logout_current(&self, scope: &AuthSessionScope) -> ProtocolResult<()> {
+        block_on_auth(self.logout_current_session(scope)).map(|_| ())
     }
 }
 
@@ -2223,7 +2138,7 @@ mod tests {
     #[test]
     fn should_return_true_after_durable_policy_aggregate_when_context_is_server_verified() {
         let repository = Arc::new(RecordingAuthorizationPolicyRepository::default());
-        let handler = AccountSetAuthorizationTtlHandler::new(
+        let handler = authorization_ttl_handler(
             Arc::new(AccountSecurityService::new(repository.clone())),
             mappings(true),
         );
@@ -2250,7 +2165,7 @@ mod tests {
     #[test]
     fn should_return_401_without_policy_side_effect_when_server_scope_is_missing() {
         let repository = Arc::new(RecordingAuthorizationPolicyRepository::default());
-        let handler = AccountSetAuthorizationTtlHandler::new(
+        let handler = authorization_ttl_handler(
             Arc::new(AccountSecurityService::new(repository.clone())),
             mappings(true),
         );
@@ -2278,7 +2193,7 @@ mod tests {
     #[test]
     fn should_return_400_without_policy_side_effect_when_ttl_is_invalid() {
         let repository = Arc::new(RecordingAuthorizationPolicyRepository::default());
-        let handler = AccountSetAuthorizationTtlHandler::new(
+        let handler = authorization_ttl_handler(
             Arc::new(AccountSecurityService::new(repository.clone())),
             mappings(true),
         );
@@ -2303,7 +2218,7 @@ mod tests {
             failure_message: Some("policy store unavailable".to_string()),
             ..Default::default()
         });
-        let handler = AccountSetAuthorizationTtlHandler::new(
+        let handler = authorization_ttl_handler(
             Arc::new(AccountSecurityService::new(repository.clone())),
             mappings(true),
         );
@@ -2361,7 +2276,7 @@ mod tests {
     #[test]
     fn should_return_403_without_decoding_or_writing_when_tenant_app_mapping_is_missing() {
         let repository = Arc::new(RecordingAuthorizationPolicyRepository::default());
-        let handler = AccountSetAuthorizationTtlHandler::new(
+        let handler = authorization_ttl_handler(
             Arc::new(AccountSecurityService::new(repository.clone())),
             mappings(false),
         );

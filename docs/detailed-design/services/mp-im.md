@@ -412,6 +412,8 @@ curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
 
 SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate` 认证。已认证的 `auth.logout` 和 `auth.logOut` 继续处理会话退出。
 
+兼容宿主通过 `mp_im::protocol::account_session` 接入上述两个登出方法和 `account.setAuthorizationTTL`。`AuthLogoutHandler` 与 `UkAuthLogoutHandler` 共用一个 `SessionLogout`，从网关已绑定的连接提取会话。宿主确认撤销及 outbox 已持久化后，前者返回空应答，后者返回 TL `auth.loggedOut`。`AccountSetAuthorizationTtlHandler` 使用 `AuthorizationTtlAuthority`，先复核当前租户与应用映射，再解码并写入该授权账号的策略。例如设备已绑定到应用 A，在应用 B 的映射校验失败时，网关返回 403，策略仓储不会收到写入。其他宿主可注入自己的授权仓储后注册这些方法。 [独立接入示例](../../../crates/mp-im/tests/account_session_contract.rs)
+
 平台同时退役了 `matchmaking.create` 至 `matchmaking.search`（500–506）、`bots.sendCustomRequest` 和 `bots.getBotCommands`。例如，旧客户端在 Noise 会话建立后发送方法 500，兼容网关和独立网关均返回 Wire2 状态 12 `METHOD_NOT_SUPPORTED`。原匹配 HTTP 路径返回 404。协议文件保留这些编号，数据库升级沿用现有迁移。
 
 旧应用层预密钥和秘密聊天 RPC 沿用同一退役响应。调用 `e2ee.getKeyBundle` 或 `messages.sendEncrypted` 会收到状态 12。私聊使用 Noise 加密传输和普通消息信封，设备间加密数据使用证书 P2P 的直连或邮箱。

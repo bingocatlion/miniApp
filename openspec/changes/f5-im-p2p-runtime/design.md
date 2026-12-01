@@ -47,6 +47,8 @@
 
 兼容凭据的 Wire2 鉴权流程由 `mp-im::protocol::legacy_auth` 提供。基座匹配协商后的 v2 租户与应用，并将恢复时的原会话坐标交给宿主授权服务。`mp-server` 适配原访问令牌、有效会话仓储和策略。平台签发的 IM JWT 仍由平台设备授权入口验证。
 
+已认证的 `auth.logout`、`auth.logOut` 和 `account.setAuthorizationTTL` 使用 `mp-im::protocol::account_session`。共享处理器只接受网关已绑定的授权坐标，并保留两个登出方法各自的应答格式。更新 TTL 时先核对当前租户和应用，再解码请求。`mp-server` 提供耐久撤销、outbox、应用映射及授权策略写入。独立宿主可在接入这些授权服务后注册相同处理器。
+
 Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis 配置中心随 `redis-cache` 启用，保留原键名、版本和通知格式。每个实例有独立的通知来源标识，释放实例后结束其订阅。迁移工具接收源与目标 `UpdatesTraitBundle` 及调用方选定的分区。平台兼容入口继续导出原路径。
 
 兼容消息路由由 `mp-im::routing::router` 提供。宿主通过 `MessageRouterHost` 提供连接目录、授权查询和协议投递。频道地址中的 app ID 同时传给权限检查和频道投递。路由持有进程内队列、排序及清理任务，共享实现可以用基础 `server` feature 独立构建。

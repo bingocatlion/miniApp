@@ -2405,3 +2405,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容宿主通过实际注册表和本地文件后端验证 9 项旧版上传回归，另有 304 项消息回归及 3 项 V5 文件合同通过。
 - 真实 Redis 下共享 IM 与网关 896 项、基础 `mp-im/server` 锁定构建、迁移依赖边界和 13 项 OpenSpec 校验通过。F5 保持 51/59。
 - 上一提交 `df6b3bae` 的 G2 七项与镜像 CI 均通过。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46591717538) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46591717644)
+
+### 2026-12-01 · Wire2 登出与授权 TTL 进入共享基座
+
+- `auth.logout`、`auth.logOut` 和 `account.setAuthorizationTTL` 共用 `mp-im::protocol::account_session`。兼容宿主继续注入撤销事务、outbox、应用映射及授权策略存储。专用 G2 增加兼容宿主账号合同。 [实现与验收](../bugfix/BugFix-20261201-im-account-session-rpc-boundary.md)
+- 真实 Redis 下共享 IM 和网关 897 项、兼容宿主账号 29 项和消息 304 项通过。PostgreSQL 17 用四个实际 WebSocket 用例复验撤销成功和事务失败、TTL 写入范围和无效值拒绝。基础 `mp-im/server` 锁定构建、迁移依赖边界、21 项 CI 配置合同及 13 项 OpenSpec 校验通过。
+- GitHub API 确认仓库已公开，专用 G2 与独立网关镜像作业已启用。全工作区的 `rust.yml` 和 `sdk.yml` 仍为手动停用。F5 为 51/59。 [G4 验收记录](../gates/G4-f2.md)
