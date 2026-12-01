@@ -2477,3 +2477,7 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 Redis 下共享 IM 和独立网关通过 934 项，包含多连接去重、同号账号的应用隔离、文件传输连接排除和最后一条连接注销。
 - 兼容宿主通过 5 项回归，含 Noise 握手后的应用隔离和原未读适配。基础 `mp-im/server`、PostgreSQL、ScyllaDB、NATS 兼容宿主组合通过锁定编译。迁移依赖边界、CI 配置合同 21 项和 OpenSpec 严格校验 13 项通过。
 - 核对 GitHub 仓库为公开，仓库级 Actions 权限已启用。提交 `0f7468da` 的 G2 七个作业成功，Linux amd64 镜像已生成。F5 为 51/59。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46611558063) [镜像](https://github.com/bingocatlion/miniApp/actions/runs/46611558193)
+
+### 2026-12-01 · 验收范围调整为本地 Docker
+
+- G3/G4 使用本机 Docker、Auth 和本机客户端探针。实际 Kubernetes context、双副本部署和预发复验移交部署阶段。供应商真机和物理双设备结果独立跟踪。 [验收边界](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)

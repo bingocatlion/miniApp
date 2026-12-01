@@ -300,6 +300,8 @@
 
 ## 6. G3 闸口：协议服务可连（第 9–10 周，BE3）
 
+> 2026-12-01 决定先在本地 Docker 验收 G3/G4。双网关、Auth、PostgreSQL、Redis 和 SDK 探针使用本机网络。实际 Kubernetes context 及预发复验登记为部署阶段后续事项。 [验收边界](../../../docs/gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
+
 - [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
   - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，`device_ids` 和 `protocol_id_allocators` 的旧启动 DDL 尝试写入 `public` 并被拒绝。切换内存协议存储后，分配器 DDL 仍阻止启动，日志也记录了 `public.billing_quotas` 的 DDL 权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
   - 2026-11-28 修复迁移后启动和 Rustls 提供者选择。Compose 中两真实网关用无 schema `CREATE` 权限的 PG17 登录启动，HTTPS 就绪 200 且 `checks.im=ok`，两端均完成 WSS 101。错误 Updates `search_path` 返回 503。两副本、8081 Service 和 TLS Ingress 的 Kubernetes 清单已渲染校验。实际预发仍待 Kubernetes 上下文、镜像与非本地 KMS。
