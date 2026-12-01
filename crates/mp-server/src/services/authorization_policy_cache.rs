@@ -11,40 +11,56 @@ use crate::updates::event_bus::consumer::AuthorizationPolicyCacheInvalidator;
 /// A scope-isolated cache for the latest authorization policy read by a node.
 #[derive(Clone, Default)]
 pub struct AuthorizationPolicyCache {
-    entries: Arc<RwLock<HashMap<AuthorizationPolicyScope, AuthorizationPolicyEntity>>>,
+    entries: Arc<RwLock<HashMap<AuthorizationPolicyScope, PolicyCacheEntry>>>,
+}
+
+enum PolicyCacheEntry {
+    Present(AuthorizationPolicyEntity),
+    Invalidated(i64),
+}
+
+impl PolicyCacheEntry {
+    /// Returns the newest version this cache has seen for the scope.
+    fn version(&self) -> i64 {
+        match self {
+            Self::Present(policy) => policy.version,
+            Self::Invalidated(version) => *version,
+        }
+    }
 }
 
 impl AuthorizationPolicyCache {
-    /// Store a policy only when it is not older than the cached version.
+    /// Stores a policy at or above the latest observed version for its scope.
     pub fn put(&self, policy: AuthorizationPolicyEntity) {
         let mut entries = self.entries.write();
         let should_replace = entries
             .get(&policy.scope)
-            .map(|current| policy.version >= current.version)
-            .unwrap_or(true);
+            .is_none_or(|current| policy.version >= current.version());
         if should_replace {
-            entries.insert(policy.scope.clone(), policy);
+            entries.insert(policy.scope.clone(), PolicyCacheEntry::Present(policy));
         }
     }
 
     /// Read one policy by its complete tenant/app/user scope.
     pub fn get(&self, scope: &AuthorizationPolicyScope) -> Option<AuthorizationPolicyEntity> {
-        self.entries.read().get(scope).cloned()
+        match self.entries.read().get(scope) {
+            Some(PolicyCacheEntry::Present(policy)) => Some(policy.clone()),
+            _ => None,
+        }
     }
 
-    /// Evict only when the event version reaches the cached version.
+    /// Records the invalidated version even when the scope has no cached policy.
     pub fn invalidate_if_version_at_most(
         &self,
         scope: &AuthorizationPolicyScope,
         policy_version: i64,
     ) {
         let mut entries = self.entries.write();
-        let should_remove = entries
+        let should_invalidate = entries
             .get(scope)
-            .map(|current| current.version <= policy_version)
-            .unwrap_or(false);
-        if should_remove {
-            entries.remove(scope);
+            .is_none_or(|current| current.version() <= policy_version);
+        if should_invalidate {
+            entries.insert(scope.clone(), PolicyCacheEntry::Invalidated(policy_version));
         }
     }
 }

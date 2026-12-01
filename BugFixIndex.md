@@ -477,3 +477,4 @@
 | 2026-12-01 | BF-20261201-22 | 独立网关关闭监听前未发布排空状态 | IM 网关 / 部署 | SIGTERM 直接触发 HTTP 关停 | 就绪与新升级返回 503，已有连接保留处理时间 | [详情](docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md) |
 | 2026-12-01 | BF-20261201-23 | PostgreSQL 端点登记结果与回读时间不同 | IM 设备令牌 / PostgreSQL | Linux 时钟带纳秒，数据库存储精度为微秒 | 登记及重新加密先统一时间精度，完整对象回读一致 | [详情](docs/bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md) |
 | 2026-12-01 | BF-20261201-24 | 同一租户的策略版本被不同 UUID 写法拆分 | IM Updates / 授权策略 | 消费者按 UUID 原始文本索引版本 | 共享消费者按解析后的 UUID 和应用、账号记录最高版本 | [详情](docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md) |
+| 2026-12-01 | BF-20261201-25 | 缓存失效后迟到的旧策略可写回 | IM Updates / 授权策略缓存 | 移除缓存值时丢失已失效的版本 | 按作用域保留最新版本，拒绝旧数据库结果 | [详情](docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md) |

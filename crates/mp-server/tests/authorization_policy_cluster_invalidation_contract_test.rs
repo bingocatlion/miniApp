@@ -194,6 +194,34 @@ fn should_share_policy_version_across_equivalent_tenant_uuid_spellings() {
     );
 }
 
+/// A read that completes after a cluster invalidation cannot repopulate an older policy.
+#[test]
+fn should_reject_late_policy_cache_fill_after_newer_cluster_invalidation() {
+    use mp_server::repository::{AuthorizationPolicyEntity, AuthorizationPolicyScope};
+    use mp_server::services::authorization_policy_cache::AuthorizationPolicyCache;
+
+    let scope = AuthorizationPolicyScope {
+        tenant_id: Uuid::new_v4(),
+        app_id: 11,
+        user_id: 22,
+    };
+    let cache = AuthorizationPolicyCache::default();
+    let actor = Uuid::new_v4();
+    let old = AuthorizationPolicyEntity::new(scope.clone(), 30, 2, actor);
+    let current = AuthorizationPolicyEntity::new(scope.clone(), 60, 3, actor);
+
+    cache.invalidate_if_version_at_most(&scope, current.version);
+    cache.put(old);
+    assert!(
+        cache.get(&scope).is_none(),
+        "a late version 2 response must not refill a cache invalidated at version 3"
+    );
+
+    cache.put(current.clone());
+    cache.invalidate_if_version_at_most(&scope, current.version - 1);
+    assert_eq!(cache.get(&scope), Some(current));
+}
+
 #[test]
 fn should_invalidate_policy_cache_once_when_newer_version_arrives() {
     use mp_server::messaging::update_state::UpdateStateManager;
