@@ -107,7 +107,7 @@ Updates 的实时保留调度由 `mp-im::updates::cleanup::scheduler` 提供。�
 
 ScyllaDB 兼容宿主通过 `mp-im::routing::envelope_read` 选择四个会话和历史 RPC 的读路径。宿主在网关注册时传入 ScyllaDB 原生处理器及 PostgreSQL 信封处理器。共享层使用当前已认证连接的协商结果和请求坐标决定调用，并按原编号和时限注册。
 
-`mp-im::routing::history::lookup` 编排 `messages.getMessages`。共享层按连接应用和账号解码与排序。原最近记录保留对未建立原生索引的旧消息 ID 的兼容。未命中 ID 走宿主的应用索引。两条路径对每个候选验证持久记录和目标应用。私聊检查双方身份，群组和频道使用宿主提供的当前会话权限。一次请求复用已读取的群组及频道权限范围。
+`mp-im::routing::history::lookup` 编排 `messages.getMessages`。共享层按连接应用和账号解码与排序。PostgreSQL 最近账号记录在租户事务内按连接应用读取，再应用数量上限。最近记录保留对未建立原生索引的旧消息 ID 的兼容。未命中 ID 走宿主的应用索引。两条路径对每个候选验证持久记录和目标应用。私聊检查双方身份，群组和频道使用宿主提供的当前会话权限。一次请求复用已读取的群组及频道权限范围。
 
 `mp-im::routing::history::replies` 提供 `messages.getReplies` 的参数校验、旧数据回复关系和回执编码。宿主提供授权范围和仓储。PostgreSQL 私聊在同一租户和应用内匹配双方、父消息与有效内容，筛选后分页。其他兼容查询沿用有界近期记录，并在应用偏移前匹配回复关系。
 

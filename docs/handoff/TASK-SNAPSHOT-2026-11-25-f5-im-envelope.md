@@ -2689,3 +2689,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 近期候选和应用索引按同一规则校验记录应用、目标应用和当前会话权限。规则位于 `mp-im`，兼容宿主按请求复用群与频道查询。私聊继续按发送方或收件方读取。 [改动与回归](../bugfix/BugFix-20261202-im-message-lookup-membership.md)
 - 本机兼容消息 RPC 321 项、受限 PostgreSQL 17.12 租户合同 19 项通过。实库撤销本应用群和频道的成员资格后，仅返回私聊，另一租户应用的同号成员记录不产生授权。
 - F5 为 54/59。1.1 的下一步核对非默认应用没有原生索引的旧私聊。当前近期账号查询仍调用默认应用仓储入口。 [PostgreSQL 最近查询](../../crates/mp-server/src/repository/diesel_impl/message.rs)
+
+### 2026-12-02 · 非默认应用的旧消息 ID
+
+- PostgreSQL 的兼容按 ID 查询复用应用租户事务读取最近账号记录。先匹配租户、应用、方向和有效状态，再应用数量上限。观测仓储转发原生能力，私聊分页共用相同范围。 [仓储及回归](../bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
+- 本机兼容 RPC 321 项及 PostgreSQL 17.12 租户合同 19 项通过。实际受限角色验证仅存在元数据的旧 ID、同号但异租户应用的记录及无关私聊。首次实库执行末尾报告数据库连接中断，释放旧构建产物后用同一组测试程序及全新实例复跑通过。
+- F5 为 54/59。1.1 下一步核对 ScyllaDB 的最近账号读取。现有兼容读取按全局账号截断，可能因其他应用的近期记录漏掉当前应用的旧 ID。 [ScyllaDB 账号读取](../../crates/mp-server/src/repository/scylla_impl/message.rs)

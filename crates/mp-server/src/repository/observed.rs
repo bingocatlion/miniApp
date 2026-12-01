@@ -252,6 +252,21 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Preserves the backend's application-scoped account read and records its outcome.
+    async fn find_recent_by_user_for_app(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe(
+            "read",
+            self.inner
+                .find_recent_by_user_for_app(app_id, user_id, limit),
+        )
+        .await
+    }
+
     /// Preserves the inner repository's scoped private message feed.
     async fn find_private_by_user_for_app(
         &self,

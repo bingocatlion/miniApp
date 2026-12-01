@@ -1042,9 +1042,11 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
     use im_protocol::server::rpc::RpcHandler;
     use im_protocol::RpcContext;
     use mp_server::messaging::message_ops_handlers::MessagesGetMessagesHandler;
+    use mp_server::monitoring::SystemMetrics;
     use mp_server::repository::diesel_impl::{
         DieselChannelParticipantRepository, DieselChannelRepository, DieselChatRepository,
     };
+    use mp_server::repository::ObservedMessageRepository;
     use prost::Message;
 
     let url = pg_test_db::fresh_database_url("legacy_message_sql_scope");
@@ -1067,6 +1069,15 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
                           (402, 10, '20', 55, 'tenant B outgoing'),
                           (402, 20, '10', 56, 'tenant B reply'))
                   AS fixtures(app, sender, target, message_id, body);
+             INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
+                  target_id, message_type, client_message_id, content, content_hash, metadata)
+             SELECT mp_platform.uuid_v7(), app, sender, 'user', '20', 'text', legacy_id::text,
+                    body, sha256(body::bytea), jsonb_build_object('protocol_message_id', legacy_id)
+             FROM (VALUES (401, 10, 58, 'tenant A legacy outgoing'),
+                          (402, 10, 58, 'tenant B legacy outgoing'),
+                          (402, 10, 59, 'tenant B legacy only'),
+                          (401, 30, 60, 'unrelated legacy conversation'))
+                  AS legacy(app, sender, legacy_id, body);
              SET ROLE ab_im_app;"
         ).unwrap();
         assert_eq!(
@@ -1082,7 +1093,11 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
         Arc::new(DieselChatRepository::new(pool.clone())),
         Arc::new(DieselChannelRepository::new(pool.clone())),
         Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
-        Arc::new(DieselMessageRepository::new(pool.clone())),
+        Arc::new(ObservedMessageRepository::new(
+            Arc::new(DieselMessageRepository::new(pool.clone())),
+            "postgresql",
+            Arc::new(SystemMetrics::default()),
+        )),
     );
     let context = RpcContext::builder()
         .connection_id("indexed-message-sql-scope".into())
@@ -1094,7 +1109,7 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
         .method_id(ApiMethodId::ApiMessagesGetmessages as i32)
         .build();
     let request = MessagesGetMessagesRequest {
-        id: [57, 55]
+        id: [59, 57, 58, 60, 55]
             .into_iter()
             .map(|id| InputMessage {
                 kind: Some(input_message::Kind::InputMessageId(InputMessageIdCtor {
@@ -1110,12 +1125,27 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
     else {
         panic!("expected the compatibility messages page");
     };
-    assert!(
-        matches!(page.messages.as_slice(), [message] if matches!(message.kind.as_ref(),
-        Some(uk_message::Kind::MessageZymix(row)) if row.id == 55 && row.payload == "tenant A outgoing"))
+    let found = page
+        .messages
+        .iter()
+        .map(|message| match message.kind.as_ref() {
+            Some(uk_message::Kind::MessageZymix(row)) => (row.id, row.payload.as_str()),
+            _ => panic!("unexpected compatibility message"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found,
+        [(58, "tenant A legacy outgoing"), (55, "tenant A outgoing")]
     );
 
     mp_server::assert_tenant_predicate!(pool, {
+        let account = repository
+            .find_recent_by_user_for_app(401, 10, 500)
+            .await
+            .unwrap()
+            .expect("PostgreSQL supports scoped account windows");
+        assert_eq!(account.len(), 3);
+        assert!(account.iter().all(|row| row.app_id == 401));
         let messages = repository
             .find_by_protocol_message_ids(401, &[55, 59])
             .await

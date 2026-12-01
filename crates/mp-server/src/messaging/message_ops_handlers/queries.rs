@@ -182,15 +182,24 @@ impl MessagesGetMessagesHandler {
         let MessageLookupScope { app_id, user_id } = scope;
         let requested: HashSet<_> = ids.iter().copied().collect();
         let mut found = HashMap::new();
-        let own = block_on_repo(
+        let own = match block_on_repo(
             self.message_repo
-                .find_by_user(user_id, Pagination::new(1, 500)),
-        )?;
+                .find_recent_by_user_for_app(app_id, user_id, 500),
+        )? {
+            Some(rows) => rows,
+            None => {
+                block_on_repo(
+                    self.message_repo
+                        .find_by_user(user_id, Pagination::new(1, 500)),
+                )?
+                .items
+            }
+        };
         let collect = |found: &mut HashMap<i32, UkMessage>, rows| {
             self.collect_lookup_rows(scope, groups, &requested, found, rows)?;
             Ok::<_, ProtocolError>(found.len() == requested.len())
         };
-        if collect(&mut found, own.items)? {
+        if collect(&mut found, own)? {
             return Ok(found);
         }
 

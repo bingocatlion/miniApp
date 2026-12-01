@@ -536,3 +536,4 @@
 | 2026-12-02 | BF-20261202-10 | 复用 Cargo 目标目录时迁移清单引用已移动的源码 | IM 源码迁移 / Cargo 缓存 | 生成清单和输入监听保存绝对目录 | 编译时按当前清单目录解析迁移和 RLS 文件，监听使用相对路径 | [详情](docs/bugfix/BugFix-20261202-migration-embedding-cache.md) |
 | 2026-12-02 | BF-20261202-11 | 双宿主 SDK 在源码包验收中打开 IM 返回 1002 | IM 源码包 / G4 夹具 | 测试宿主缺少 `miniapp-sdk-oauth` | 测试构建特性、导出路由边界及本机双 SDK 进程合同 | [详情](docs/bugfix/BugFix-20261202-im-g4-fixture-sdk-oauth.md) |
 | 2026-12-02 | BF-20261202-12 | 按 ID 查询仍可读已退出群或频道中的发送记录 | IM 兼容消息查询 | 近期发送记录和应用索引未统一成员检查 | 近期与索引回归、受限 PostgreSQL 角色下的成员撤销及同号异应用记录 | [详情](docs/bugfix/BugFix-20261202-im-message-lookup-membership.md) |
+| 2026-12-02 | BF-20261202-13 | 非默认应用的兼容查消息漏掉旧私聊 | IM 兼容消息查询 / PostgreSQL | 最近账号查询按默认应用，旧消息仅在元数据存 ID | 应用 401 的旧 ID、异租户同 ID、无关私聊及租户谓词 | [详情](docs/bugfix/BugFix-20261202-im-legacy-account-message-lookup.md) |

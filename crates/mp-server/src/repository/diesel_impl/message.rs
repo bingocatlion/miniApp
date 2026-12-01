@@ -180,6 +180,28 @@ enum PrivateDialogPage {
 }
 
 impl DieselMessageRepository {
+    /// Selects live outgoing and private incoming records in a mapped account scope.
+    fn live_account_messages(
+        tenant: Uuid,
+        app: i64,
+        user: i64,
+    ) -> protocol_messages::BoxedQuery<'static, diesel::pg::Pg> {
+        use protocol_messages::dsl as messages;
+
+        messages::protocol_messages
+            .filter(messages::tenant_id.eq(tenant))
+            .filter(messages::app_id.eq(app))
+            .filter(messages::content_state.eq("live"))
+            .filter(
+                messages::sender_protocol_user_id
+                    .eq(user)
+                    .or(messages::target_type
+                        .eq("user")
+                        .and(messages::target_id.eq(Some(user.to_string())))),
+            )
+            .into_boxed()
+    }
+
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -664,6 +686,40 @@ impl MessageRepository for DieselMessageRepository {
         .await
     }
 
+    /// Reads the connected application's recent account rows before applying the limit.
+    async fn find_recent_by_user_for_app(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        if user_id <= 0 || limit == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        self.observe_slow_query(
+            "message_repository.diesel.find_recent_by_user_for_app",
+            async {
+                let pool = self.pool.clone();
+                tokio::task::spawn_blocking(move || {
+                    let mut conn = pool.get()?;
+                    TenantTx::run_for_app(&mut conn, app_id, |tx, tenant_id| {
+                        let page = Self::live_account_messages(tenant_id, app_id, user_id)
+                            .order((
+                                protocol_messages::created_at.desc(),
+                                protocol_messages::id.desc(),
+                            ))
+                            .limit(i64::from(limit))
+                            .load::<ProtocolMessageRow>(tx)?;
+                        Ok(Some(page.into_iter().map(Self::to_entity).collect()))
+                    })
+                })
+                .await
+                .map_err(|error| RepositoryError::Internal(error.to_string()))?
+            },
+        )
+        .await
+    }
+
     /// Reads the native app-scoped DM feed used to reconstruct pre-existing conversations.
     async fn find_private_by_user_for_app(
         &self,
@@ -681,16 +737,8 @@ impl MessageRepository for DieselMessageRepository {
                     let mut conn = pool.get()?;
                     TenantTx::run_for_app(&mut conn, app_id, |tx, tenant_id| {
                         let rows = || {
-                            messages::protocol_messages
-                                .filter(messages::tenant_id.eq(tenant_id))
-                                .filter(messages::app_id.eq(app_id))
+                            Self::live_account_messages(tenant_id, app_id, user_id)
                                 .filter(messages::target_type.eq("user"))
-                                .filter(messages::content_state.eq("live"))
-                                .filter(
-                                    messages::sender_protocol_user_id
-                                        .eq(user_id)
-                                        .or(messages::target_id.eq(Some(user_id.to_string()))),
-                                )
                         };
                         let total = rows().count().get_result(tx)?;
                         let page = rows()

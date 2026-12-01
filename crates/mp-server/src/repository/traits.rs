@@ -1805,6 +1805,18 @@ pub trait MessageRepository: Send + Sync {
         pagination: Pagination,
     ) -> Result<PagedResult<MessageEntity>, RepositoryError>;
 
+    /// Reads a bounded account window inside one app, when the backend supports it.
+    ///
+    /// Includes outgoing messages and incoming private messages. Callers authorize group targets.
+    async fn find_recent_by_user_for_app(
+        &self,
+        _app_id: i64,
+        _user_id: i64,
+        _limit: u32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        Ok(None)
+    }
+
     /// Reads an application's private messages involving the account, if scoped paging is supported.
     async fn find_private_by_user_for_app(
         &self,
