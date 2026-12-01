@@ -5148,6 +5148,7 @@ dependencies = [
  "hex",
  "jsonwebtoken",
  "log",
+ "md5 0.8.1",
  "moka",
  "mp-im-protocol",
  "mp-infra",

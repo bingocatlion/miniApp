@@ -96,7 +96,7 @@ pub fn file_handlers(
 }
 
 /// Applies the common authentication policy and uses the handler's method ID.
-fn registered(
+pub(super) fn registered(
     name: &str,
     mutating: bool,
     handler: impl RpcHandler + 'static,

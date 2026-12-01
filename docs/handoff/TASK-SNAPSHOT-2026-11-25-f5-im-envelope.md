@@ -2398,3 +2398,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 Redis 下共享 IM 和网关 894 项通过。基础 `mp-im/server` 锁定构建、迁移依赖边界及 13 项 OpenSpec 校验通过。F5 保持 51/59。
 - 兼容宿主关闭数据库 feature 时也通过编译，编译器在其他模块报告 65 条告警。独立契约验证 MD5 空结果和确认 `501`。
 - 上一提交 `c2d5fd1f` 的远端 G2 七项全绿，镜像作业完成四项独立进程验收。下载归档的 SHA-256 与 CI 回执一致，日志含在线送达 1 条和重连补齐 5 条。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46589573106) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46589573028)
+
+### 2026-12-01 · 旧版上传和下载 RPC 进入共享基座
+
+- 八个 `upload.*` 方法共用 `mp-im::protocol::legacy_upload`。活动会话按租户、应用和账号隔离，完成失败保留同会话的已接受回执。唯一已完成别名支持同租户和应用的接收方，多个账号重用同号时按各自账号解析。别名目录随进程持有。 [实现和回归](../bugfix/BugFix-20261201-im-legacy-upload-scope.md)
+- 兼容宿主通过实际注册表和本地文件后端验证 9 项旧版上传回归，另有 304 项消息回归及 3 项 V5 文件合同通过。
+- 真实 Redis 下共享 IM 与网关 896 项、基础 `mp-im/server` 锁定构建、迁移依赖边界和 13 项 OpenSpec 校验通过。F5 保持 51/59。
+- 上一提交 `df6b3bae` 的 G2 七项与镜像 CI 均通过。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46591717538) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46591717644)

@@ -33,6 +33,7 @@ pub mod file_transfer;
 pub mod id_allocator;
 pub mod init_connection;
 pub mod legacy_auth;
+pub mod legacy_upload;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;
 #[cfg(feature = "postgres")]

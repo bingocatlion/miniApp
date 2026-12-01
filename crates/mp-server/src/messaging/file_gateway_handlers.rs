@@ -157,7 +157,8 @@ fn resolve_user_identity(
     Ok((user.tenant_id, user_id))
 }
 
-fn to_proto_storage_mode(value: &str) -> FileStorageModeValue {
+/// Maps the platform storage configuration to the shared file protocol enum.
+pub(super) fn to_proto_storage_mode(value: &str) -> FileStorageModeValue {
     match value {
         "local" => FileStorageModeValue::FileStorageModeLocal,
         "proxy_s3" => FileStorageModeValue::FileStorageModeProxyS3,

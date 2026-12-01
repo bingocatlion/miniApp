@@ -135,6 +135,7 @@
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)
   - 2026-12-01 兼容分片上传四个 RPC 的方法 ID、解码及回执迁入 `mp-im`。宿主复用原文件服务，负责存储会话和状态写入。 [分片上传回归](../../../docs/bugfix/BugFix-20261201-im-file-multipart-boundary.md)
   - 2026-12-01 文件配置、MD5、签名及确认八个 RPC 和 14 个文件方法的注册清单迁入 `mp-im`。原平台文件服务提供对象和租户适配。 [文件访问与注册回归](../../../docs/bugfix/BugFix-20261201-im-file-gateway-boundary.md)
+  - 2026-12-01 legacy `upload.*` 八个 RPC 迁入 `mp-im`。活动上传按租户、应用和账号隔离，保留同范围的唯一已完成别名读取。完成失败保留原会话及回执。 [旧版上传回归](../../../docs/bugfix/BugFix-20261201-im-legacy-upload-scope.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

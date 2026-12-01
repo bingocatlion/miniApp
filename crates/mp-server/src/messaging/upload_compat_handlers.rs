@@ -1,48 +1,23 @@
-//! upload.* 协议兼容处理器
-//!
-//! 目标：将 legacy `upload.*` RPC 路径复用到现有 FileService + StorageBackend，
-//! 避免继续走 misc stub 软成功分支。
+//! Platform identity and storage adapter for the shared legacy upload RPCs.
 
-use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use uuid::Uuid;
+use std::sync::Arc;
 
-use base64::{
-    engine::general_purpose::{
-        STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD,
-    },
-    Engine as _,
-};
-use chrono::Utc;
 use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::protocol::file_hash::Kind as FileHashKind;
-use im_protocol::protocol::input_file_location::Kind as InputFileLocationKind;
-use im_protocol::protocol::input_web_file_location::Kind as InputWebFileLocationKind;
-use im_protocol::protocol::storage_file_type::Kind as StorageFileTypeKind;
-use im_protocol::protocol::upload_cdn_file::Kind as UploadCdnFileKind;
-use im_protocol::protocol::upload_file::Kind as UploadFileKind;
-use im_protocol::protocol::upload_web_file::Kind as UploadWebFileKind;
 use im_protocol::protocol::{
-    ApiMethodId, FileHash, FileHashCtor, StorageFileType, StorageFileUnknownCtor, UploadCdnFile,
-    UploadCdnFileCtor, UploadFile, UploadFileCtor, UploadGetCdnFileHashesRequest,
-    UploadGetCdnFileHashesResponse, UploadGetCdnFileRequest, UploadGetCdnFileResponse,
-    UploadGetFileHashesRequest, UploadGetFileHashesResponse, UploadGetFileRequest,
-    UploadGetFileResponse, UploadGetWebFileRequest, UploadGetWebFileResponse,
-    UploadReuploadCdnFileRequest, UploadReuploadCdnFileResponse, UploadSaveBigFilePartRequest,
-    UploadSaveBigFilePartResponse, UploadSaveFilePartRequest, UploadSaveFilePartResponse,
-    UploadWebFile, UploadWebFileCtor,
+    FileMultipartCompleteRequest, FileMultipartUploadPartRequest, FilePartInfo,
 };
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::RpcHandler;
-use prost::Message;
+use mp_im::protocol::file_multipart::MultipartUploadSession;
+use mp_im::protocol::file_transfer::FileTransferActor;
+use mp_im::protocol::legacy_upload::{legacy_upload_handlers, LegacyUploadHost};
 use tokio::io::AsyncReadExt;
 use tokio::sync::RwLock;
 
 use crate::errors::{AppError, ErrorCode};
 use crate::messaging::connection_manager::ConnectionManager;
-use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
+use crate::messaging::file_gateway_handlers::to_proto_storage_mode;
+use crate::messaging::gateway::method_registry::MethodRegistry;
 use crate::models::file::{
     generate_file_id, AttachmentEncryptType, CompleteMultipartRequest, FileContentType,
     InitMultipartRequest, PartInfoDto, UploadPartRequest,
@@ -50,31 +25,13 @@ use crate::models::file::{
 use crate::repository::{RepositoryError, UserRepository};
 use crate::services::file::FileService;
 
-#[derive(Clone)]
 struct UploadCompatDeps {
     file_service: Arc<RwLock<FileService>>,
     connection_manager: Arc<ConnectionManager>,
     user_repo: Arc<dyn UserRepository>,
 }
 
-#[derive(Debug, Clone)]
-struct MultipartCompatSession {
-    backend_file_id: String,
-    upload_id: String,
-    bucket: String,
-    part_size: u64,
-    total_parts: Option<i32>,
-    parts: HashMap<i32, PartInfoDto>,
-}
-
-#[derive(Default)]
-struct UploadCompatState {
-    sessions: HashMap<String, MultipartCompatSession>,
-    client_to_backend_file_id: HashMap<String, String>,
-}
-
-const CDN_HASH_CHUNK_SIZE: i32 = 128 * 1024;
-
+/// Converts a platform file or storage error to its existing RPC status.
 fn map_app_error(err: AppError) -> ProtocolError {
     let code = err.code.http_status().as_u16() as i32;
     let message = err
@@ -83,6 +40,7 @@ fn map_app_error(err: AppError) -> ProtocolError {
     ProtocolError::RpcError { code, message }
 }
 
+/// Converts a platform account lookup failure to its existing RPC status.
 fn map_repository_error(err: RepositoryError) -> ProtocolError {
     match err {
         RepositoryError::NotFound(message) => ProtocolError::RpcError { code: 404, message },
@@ -92,6 +50,7 @@ fn map_repository_error(err: RepositoryError) -> ProtocolError {
     }
 }
 
+/// Creates the isolated runtime for synchronous compatibility dispatch.
 fn build_runtime() -> ProtocolResult<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -99,6 +58,7 @@ fn build_runtime() -> ProtocolResult<tokio::runtime::Runtime> {
         .map_err(|e| ProtocolError::InternalError(format!("runtime build failed: {}", e)))
 }
 
+/// Runs a platform storage operation outside any active async runtime.
 fn block_on_app<F, T>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = Result<T, AppError>> + Send,
@@ -122,6 +82,7 @@ where
     }
 }
 
+/// Runs an account lookup outside any active async runtime.
 fn block_on_repo<F, T>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = Result<T, RepositoryError>> + Send,
@@ -145,274 +106,69 @@ where
     }
 }
 
-fn decode_params<T: Message + Default>(params: &[u8]) -> ProtocolResult<T> {
-    T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
-}
-
-fn require_protocol_user_id(context: &RpcContext) -> ProtocolResult<i64> {
-    context
-        .user_id()
-        .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))
-}
-
-fn resolve_user_id(deps: &UploadCompatDeps, context: &RpcContext) -> ProtocolResult<i64> {
-    let protocol_user_id = require_protocol_user_id(context)?;
-    let user_id = deps
-        .connection_manager
-        .get_user_id_by_protocol_id(protocol_user_id)
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 404,
-            message: "protocol user mapping not found".to_string(),
+impl LegacyUploadHost for UploadCompatDeps {
+    /// Resolves the protocol user to the platform's tenant and storage account.
+    fn actor(&self, context: &RpcContext) -> ProtocolResult<FileTransferActor> {
+        let protocol_user_id = context
+            .user_id()
+            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
+        let user_id = self
+            .connection_manager
+            .get_user_id_by_protocol_id(protocol_user_id)
+            .ok_or_else(|| ProtocolError::RpcError {
+                code: 404,
+                message: "protocol user mapping not found".into(),
+            })?;
+        let user = block_on_repo(self.user_repo.find_by_id(user_id))?.ok_or_else(|| {
+            ProtocolError::RpcError {
+                code: 404,
+                message: "user not found".into(),
+            }
         })?;
-
-    let user_exists = block_on_repo(deps.user_repo.find_by_id(user_id))?.is_some();
-    if !user_exists {
-        return Err(ProtocolError::RpcError {
-            code: 404,
-            message: "user not found".to_string(),
-        });
+        Ok(FileTransferActor {
+            tenant_id: user.tenant_id,
+            user_id,
+        })
     }
 
-    Ok(user_id)
-}
-
-/// Tenant and user id of the caller; files are tenant-scoped (f2 task 6.15).
-fn resolve_user_tenant(
-    deps: &UploadCompatDeps,
-    context: &RpcContext,
-) -> ProtocolResult<(Uuid, i64)> {
-    let user_id = resolve_user_id(deps, context)?;
-    let user = block_on_repo(deps.user_repo.find_by_id(user_id))?.ok_or_else(|| {
-        ProtocolError::RpcError {
-            code: 404,
-            message: "user not found".to_string(),
-        }
-    })?;
-    Ok((user.tenant_id, user_id))
-}
-
-fn pick_upload_bucket(fs_buckets: &[String]) -> String {
-    for preferred in ["default", "public", "private"] {
-        if fs_buckets.iter().any(|candidate| candidate == preferred) {
-            return preferred.to_string();
-        }
-    }
-    fs_buckets
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "default".to_string())
-}
-
-fn candidate_download_buckets(fs_buckets: &[String]) -> Vec<String> {
-    let mut candidates = Vec::new();
-    for fixed in ["default", "public", "private"] {
-        if !candidates.iter().any(|item| item == fixed) {
-            candidates.push(fixed.to_string());
-        }
-    }
-    for bucket in fs_buckets {
-        if !bucket.is_empty() && !candidates.iter().any(|item| item == bucket) {
-            candidates.push(bucket.clone());
-        }
-    }
-    candidates
-}
-
-fn extract_file_id_from_location(
-    location: &im_protocol::protocol::InputFileLocation,
-) -> Option<String> {
-    match &location.kind {
-        Some(InputFileLocationKind::InputEncryptedFileLocation(v)) => {
-            (!v.id.is_empty()).then(|| v.id.clone())
-        }
-        Some(InputFileLocationKind::InputDocumentFileLocation(v)) => {
-            (!v.id.is_empty()).then(|| v.id.clone())
-        }
-        Some(InputFileLocationKind::InputSecureFileLocation(v)) => {
-            (!v.id.is_empty()).then(|| v.id.clone())
-        }
-        Some(InputFileLocationKind::InputPhotoFileLocation(v)) => {
-            (!v.id.is_empty()).then(|| v.id.clone())
-        }
-        Some(InputFileLocationKind::InputPhotoLegacyFileLocation(v)) => {
-            (!v.id.is_empty()).then(|| v.id.clone())
-        }
-        Some(InputFileLocationKind::InputPeerPhotoFileLocation(v)) => {
-            (!v.photo_id.is_empty()).then(|| v.photo_id.clone())
-        }
-        Some(InputFileLocationKind::InputFileLocation(v)) => {
-            (!v.volume_id.is_empty()).then(|| v.volume_id.clone())
-        }
-        _ => None,
-    }
-}
-
-fn parse_file_id_from_web_url(url: &str) -> Option<String> {
-    let path = if let Some(scheme_pos) = url.find("://") {
-        let after_scheme = &url[(scheme_pos + 3)..];
-        if let Some(path_start) = after_scheme.find('/') {
-            let with_query = &after_scheme[path_start..];
-            with_query
-                .split('?')
-                .next()
-                .unwrap_or(with_query)
-                .to_string()
-        } else {
-            "/".to_string()
-        }
-    } else {
-        url.split('?').next().unwrap_or(url).to_string()
-    };
-
-    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
-    if segments.len() >= 4
-        && segments[0] == "api"
-        && segments[1] == "fs"
-        && segments[2] == "download"
-        && !segments[3].is_empty()
-    {
-        return Some(segments[3].to_string());
+    /// Reports the bucket names in the current storage configuration.
+    fn buckets(&self) -> ProtocolResult<Vec<String>> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            Ok(service
+                .get_fs_config()
+                .buckets
+                .into_iter()
+                .map(|bucket| bucket.name)
+                .collect())
+        })
     }
 
-    if segments.len() >= 5
-        && segments[0] == "api"
-        && segments[1] == "v1"
-        && segments[2] == "files"
-        && segments[4] == "download"
-        && !segments[3].is_empty()
-    {
-        return Some(segments[3].to_string());
-    }
-
-    None
-}
-
-fn push_distinct_non_empty_candidate(candidates: &mut Vec<String>, candidate: String) {
-    let trimmed = candidate.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-
-    if candidates.iter().any(|existing| existing == trimmed) {
-        return;
-    }
-
-    candidates.push(trimmed.to_string());
-}
-
-fn token_candidate_strings(file_token: &[u8]) -> Vec<String> {
-    let mut candidates = Vec::new();
-
-    if let Ok(raw) = std::str::from_utf8(file_token) {
-        push_distinct_non_empty_candidate(&mut candidates, raw.to_string());
-        if let Ok(decoded) = BASE64_URL_SAFE_NO_PAD.decode(raw) {
-            if let Ok(decoded_utf8) = String::from_utf8(decoded) {
-                push_distinct_non_empty_candidate(&mut candidates, decoded_utf8);
-            }
-        }
-        if let Ok(decoded) = BASE64_STANDARD.decode(raw) {
-            if let Ok(decoded_utf8) = String::from_utf8(decoded) {
-                push_distinct_non_empty_candidate(&mut candidates, decoded_utf8);
-            }
-        }
-    }
-
-    candidates
-}
-
-fn parse_file_id_candidates_from_token(file_token: &[u8]) -> Vec<String> {
-    let token_candidates = token_candidate_strings(file_token);
-    let mut file_id_candidates = Vec::new();
-
-    for candidate in token_candidates {
-        if let Some(parsed) = parse_file_id_from_web_url(&candidate) {
-            push_distinct_non_empty_candidate(&mut file_id_candidates, parsed);
-        }
-        push_distinct_non_empty_candidate(&mut file_id_candidates, candidate);
-    }
-
-    file_id_candidates
-}
-
-fn build_file_hash(offset: i64, bytes: &[u8]) -> FileHash {
-    let digest = md5::compute(bytes);
-    FileHash {
-        kind: Some(FileHashKind::FileHash(FileHashCtor {
-            offset,
-            limit: bytes.len() as i32,
-            hash: digest.0.to_vec(),
-        })),
-    }
-}
-
-fn unknown_file_type() -> StorageFileType {
-    StorageFileType {
-        kind: Some(StorageFileTypeKind::StorageFileUnknown(
-            StorageFileUnknownCtor {},
-        )),
-    }
-}
-
-fn current_unix_time_i32() -> i32 {
-    let ts = Utc::now().timestamp();
-    if ts > i64::from(i32::MAX) {
-        i32::MAX
-    } else if ts < i64::from(i32::MIN) {
-        i32::MIN
-    } else {
-        ts as i32
-    }
-}
-
-fn sort_parts(parts: &HashMap<i32, PartInfoDto>) -> Vec<PartInfoDto> {
-    let mut items: Vec<PartInfoDto> = parts.values().cloned().collect();
-    items.sort_by_key(|item| item.part_number);
-    items
-}
-
-struct UploadSaveFilePartCompatHandler {
-    deps: UploadCompatDeps,
-    state: Arc<Mutex<UploadCompatState>>,
-}
-
-impl UploadSaveFilePartCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self { deps, state }
-    }
-
-    fn get_or_create_session(
+    /// Starts the legacy provisional upload with a platform-generated file ID.
+    fn start(
         &self,
-        tenant_id: Uuid,
-        user_id: i64,
+        actor: FileTransferActor,
+        bucket: &str,
         client_file_id: &str,
-    ) -> ProtocolResult<MultipartCompatSession> {
-        if let Ok(guard) = self.state.lock() {
-            if let Some(session) = guard.sessions.get(client_file_id) {
-                return Ok(session.clone());
-            }
-        }
-
-        let (bucket, init) = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            let fs = service.get_fs_config();
-            let fs_buckets: Vec<String> = fs.buckets.into_iter().map(|item| item.name).collect();
-            let bucket = pick_upload_bucket(&fs_buckets);
-            let init = service
+    ) -> ProtocolResult<MultipartUploadSession> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let session = service
                 .init_multipart(
-                    user_id,
-                    tenant_id,
+                    actor.user_id,
+                    actor.tenant_id,
                     InitMultipartRequest {
-                        bucket: bucket.clone(),
-                        filename: format!("upload_compat_{}", client_file_id),
+                        bucket: bucket.into(),
+                        filename: format!("upload_compat_{client_file_id}"),
                         client_file_id: generate_file_id(
                             crate::services::file::file_id_namespace(),
-                            user_id,
+                            actor.user_id,
                             AttachmentEncryptType::None,
                             FileContentType::Unknown,
-                            &bucket,
+                            bucket,
                         ),
                         size: 1,
-                        encrypt_type: Default::default(),
+                        encrypt_type: AttachmentEncryptType::None,
                         md5: None,
                         encryption_key: None,
                         media_metadata: None,
@@ -420,696 +176,101 @@ impl UploadSaveFilePartCompatHandler {
                     },
                 )
                 .await?;
-            Ok((bucket, init))
-        })?;
-
-        let created = MultipartCompatSession {
-            backend_file_id: init.file_id.clone(),
-            upload_id: init.upload_id.clone(),
-            bucket,
-            part_size: init.part_size.max(1),
-            total_parts: None,
-            parts: HashMap::new(),
-        };
-
-        if let Ok(mut guard) = self.state.lock() {
-            guard
-                .client_to_backend_file_id
-                .insert(client_file_id.to_string(), init.file_id);
-            guard
-                .sessions
-                .entry(client_file_id.to_string())
-                .or_insert_with(|| created.clone());
-        }
-
-        Ok(created)
+            let storage_mode = to_proto_storage_mode(&service.get_fs_config().storage_mode);
+            Ok(MultipartUploadSession {
+                file_id: session.file_id,
+                upload_id: session.upload_id,
+                part_size: session.part_size,
+                total_parts: session.total_parts,
+                storage_mode,
+                media_relation: None,
+            })
+        })
     }
 
-    fn update_part_and_maybe_complete(
+    /// Writes a part through the existing platform multipart operation.
+    fn save_part(&self, request: FileMultipartUploadPartRequest) -> ProtocolResult<FilePartInfo> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let part = service
+                .upload_part(
+                    UploadPartRequest {
+                        file_id: request.file_id,
+                        upload_id: request.upload_id,
+                        part_number: request.part_number,
+                    },
+                    request.part_data,
+                )
+                .await?;
+            Ok(FilePartInfo {
+                part_number: part.part_number,
+                etag: part.etag,
+                size: part.size,
+            })
+        })
+    }
+
+    /// Completes the platform upload and commits its file record.
+    fn complete(&self, request: FileMultipartCompleteRequest) -> ProtocolResult<()> {
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            service
+                .complete_multipart(CompleteMultipartRequest {
+                    file_id: request.file_id,
+                    upload_id: request.upload_id,
+                    bucket: request.bucket,
+                    parts: request
+                        .parts
+                        .into_iter()
+                        .map(|part| PartInfoDto {
+                            part_number: part.part_number,
+                            etag: part.etag,
+                            size: part.size,
+                        })
+                        .collect(),
+                })
+                .await?;
+            Ok(())
+        })
+    }
+
+    /// Reads the requested inclusive range from the selected platform bucket.
+    fn read_range(
         &self,
-        client_file_id: &str,
-        part: PartInfoDto,
-        bytes_len: usize,
-        total_parts: Option<i32>,
-        allow_short_chunk_completion: bool,
-    ) -> Option<CompleteMultipartRequest> {
-        let mut guard = self.state.lock().ok()?;
-        let session = guard.sessions.get_mut(client_file_id)?;
-        if let Some(total) = total_parts {
-            if total > 0 {
-                session.total_parts = Some(total);
-            }
-        }
-
-        session.parts.insert(part.part_number, part);
-        let part_size = session.part_size as usize;
-        let reached_total = session
-            .total_parts
-            .map(|total| total > 0 && session.parts.len() as i32 >= total)
-            .unwrap_or(false);
-        let likely_last_chunk = bytes_len < part_size;
-        let should_complete = reached_total || (allow_short_chunk_completion && likely_last_chunk);
-
-        if !should_complete {
-            return None;
-        }
-
-        let backend_file_id = session.backend_file_id.clone();
-        let request = CompleteMultipartRequest {
-            file_id: backend_file_id.clone(),
-            upload_id: session.upload_id.clone(),
-            bucket: session.bucket.clone(),
-            parts: sort_parts(&session.parts),
-        };
-
-        guard
-            .client_to_backend_file_id
-            .insert(client_file_id.to_string(), backend_file_id);
-        guard.sessions.remove(client_file_id);
-        Some(request)
-    }
-}
-
-impl RpcHandler for UploadSaveFilePartCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadSaveFilePartRequest>(params)?;
-        let client_file_id = req.file_id.trim().to_string();
-        if client_file_id.is_empty() || req.file_part < 0 || req.bytes.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_id/file_part/bytes are required".to_string(),
-            });
-        }
-
-        let (tenant_id, user_id) = resolve_user_tenant(&self.deps, context)?;
-        let session = self.get_or_create_session(tenant_id, user_id, &client_file_id)?;
-
-        let upload_req = UploadPartRequest {
-            file_id: session.backend_file_id.clone(),
-            upload_id: session.upload_id.clone(),
-            part_number: req.file_part + 1,
-        };
-
-        let part = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            service.upload_part(upload_req, req.bytes.clone()).await
-        })?;
-
-        if let Some(complete_req) =
-            self.update_part_and_maybe_complete(&client_file_id, part, req.bytes.len(), None, true)
-        {
-            let _ = block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                service.complete_multipart(complete_req).await
-            })?;
-        }
-
-        Ok(UploadSaveFilePartResponse { result: true }.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadSavefilepart as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-struct UploadSaveBigFilePartCompatHandler {
-    inner: UploadSaveFilePartCompatHandler,
-}
-
-impl UploadSaveBigFilePartCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self {
-            inner: UploadSaveFilePartCompatHandler::new(deps, state),
-        }
-    }
-}
-
-impl RpcHandler for UploadSaveBigFilePartCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadSaveBigFilePartRequest>(params)?;
-        let client_file_id = req.file_id.trim().to_string();
-        if client_file_id.is_empty()
-            || req.file_part < 0
-            || req.file_total_parts <= 0
-            || req.bytes.is_empty()
-        {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_id/file_part/file_total_parts/bytes are required".to_string(),
-            });
-        }
-
-        let (tenant_id, user_id) = resolve_user_tenant(&self.inner.deps, context)?;
-        let session = self
-            .inner
-            .get_or_create_session(tenant_id, user_id, &client_file_id)?;
-
-        let upload_req = UploadPartRequest {
-            file_id: session.backend_file_id.clone(),
-            upload_id: session.upload_id.clone(),
-            part_number: req.file_part + 1,
-        };
-
-        let part = block_on_app(async {
-            let service = self.inner.deps.file_service.read().await;
-            service.upload_part(upload_req, req.bytes.clone()).await
-        })?;
-
-        if let Some(complete_req) = self.inner.update_part_and_maybe_complete(
-            &client_file_id,
-            part,
-            req.bytes.len(),
-            Some(req.file_total_parts),
-            false,
-        ) {
-            let _ = block_on_app(async {
-                let service = self.inner.deps.file_service.read().await;
-                service.complete_multipart(complete_req).await
-            })?;
-        }
-
-        Ok(UploadSaveBigFilePartResponse { result: true }.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadSavebigfilepart as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-struct UploadGetFileCompatHandler {
-    deps: UploadCompatDeps,
-    state: Arc<Mutex<UploadCompatState>>,
-}
-
-impl UploadGetFileCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self { deps, state }
-    }
-
-    fn resolve_backend_file_id(&self, candidate: &str) -> String {
-        if let Ok(guard) = self.state.lock() {
-            if let Some(mapped) = guard.client_to_backend_file_id.get(candidate) {
-                return mapped.clone();
-            }
-        }
-        candidate.to_string()
-    }
-
-    fn download_range(
-        &self,
-        user_id: i64,
+        actor: FileTransferActor,
         file_id: &str,
-        offset: i64,
-        limit: i32,
+        bucket: &str,
+        start: i64,
+        end: i64,
     ) -> ProtocolResult<Vec<u8>> {
-        let fs_buckets = block_on_app(async {
-            let service = self.deps.file_service.read().await;
-            Ok(service
-                .get_fs_config()
-                .buckets
-                .into_iter()
-                .map(|bucket| bucket.name)
-                .collect::<Vec<_>>())
-        })?;
-        let candidates = candidate_download_buckets(&fs_buckets);
-        let end = offset
-            .saturating_add(i64::from(limit))
-            .saturating_sub(1)
-            .max(offset);
-
-        let mut last_err: Option<ProtocolError> = None;
-        for bucket in candidates {
-            let attempt = block_on_app(async {
-                let service = self.deps.file_service.read().await;
-                let mut range = service
-                    .download_file_range(user_id, file_id, &bucket, offset, end)
-                    .await?;
-                let mut data = Vec::new();
-                range.stream.read_to_end(&mut data).await.map_err(|e| {
-                    AppError::with_message(ErrorCode::ServiceUnavailable, e.to_string())
-                })?;
-                Ok(data)
-            });
-            match attempt {
-                Ok(bytes) => return Ok(bytes),
-                Err(err) => last_err = Some(err),
-            }
-        }
-
-        Err(last_err.unwrap_or_else(|| ProtocolError::RpcError {
-            code: 404,
-            message: "file not found".to_string(),
-        }))
-    }
-}
-
-impl RpcHandler for UploadGetFileCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadGetFileRequest>(params)?;
-        if req.limit <= 0 || req.offset < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "location/offset/limit are required".to_string(),
-            });
-        }
-        let location = req.location.ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "location is required".to_string(),
-        })?;
-        let raw_file_id =
-            extract_file_id_from_location(&location).ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "location does not contain backend file_id".to_string(),
+        block_on_app(async {
+            let service = self.file_service.read().await;
+            let mut range = service
+                .download_file_range(actor.user_id, file_id, bucket, start, end)
+                .await?;
+            let mut data = Vec::new();
+            range.stream.read_to_end(&mut data).await.map_err(|error| {
+                AppError::with_message(ErrorCode::ServiceUnavailable, error.to_string())
             })?;
-        let backend_file_id = self.resolve_backend_file_id(&raw_file_id);
-        let user_id = resolve_user_id(&self.deps, context)?;
-        let bytes = self.download_range(user_id, &backend_file_id, req.offset, req.limit)?;
-
-        let upload_file = UploadFile {
-            kind: Some(UploadFileKind::UploadFile(UploadFileCtor {
-                r#type: Some(unknown_file_type()),
-                mtime: current_unix_time_i32(),
-                bytes,
-            })),
-        };
-
-        Ok(UploadGetFileResponse {
-            result: Some(upload_file),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadGetfile as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
+            Ok(data)
+        })
     }
 }
 
-struct UploadGetWebFileCompatHandler {
-    deps: UploadCompatDeps,
-    state: Arc<Mutex<UploadCompatState>>,
-}
-
-impl UploadGetWebFileCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self { deps, state }
-    }
-}
-
-impl RpcHandler for UploadGetWebFileCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadGetWebFileRequest>(params)?;
-        if req.limit <= 0 || req.offset < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "location/offset/limit are required".to_string(),
-            });
-        }
-        let location = req.location.ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "location is required".to_string(),
-        })?;
-
-        let raw_file_id = match location.kind {
-            Some(InputWebFileLocationKind::InputWebFileLocation(loc)) => {
-                parse_file_id_from_web_url(&loc.url)
-            }
-            _ => None,
-        }
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "inputWebFileLocation.url does not contain supported file path".to_string(),
-        })?;
-
-        let get_file_handler =
-            UploadGetFileCompatHandler::new(self.deps.clone(), Arc::clone(&self.state));
-        let backend_file_id = get_file_handler.resolve_backend_file_id(&raw_file_id);
-        let user_id = resolve_user_id(&self.deps, context)?;
-        let bytes = get_file_handler.download_range(
-            user_id,
-            &backend_file_id,
-            i64::from(req.offset),
-            req.limit,
-        )?;
-
-        let upload_web_file = UploadWebFile {
-            kind: Some(UploadWebFileKind::UploadWebFile(UploadWebFileCtor {
-                size: bytes.len() as i32,
-                mime_type: "application/octet-stream".to_string(),
-                file_type: Some(unknown_file_type()),
-                mtime: current_unix_time_i32(),
-                bytes,
-            })),
-        };
-
-        Ok(UploadGetWebFileResponse {
-            result: Some(upload_web_file),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadGetwebfile as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(30)
-    }
-}
-
-struct UploadGetFileHashesCompatHandler;
-
-impl RpcHandler for UploadGetFileHashesCompatHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadGetFileHashesRequest>(params)?;
-        if req.location.is_none() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "location is required".to_string(),
-            });
-        }
-        Ok(UploadGetFileHashesResponse {
-            result: Vec::<FileHash>::new(),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadGetfilehashes as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-struct UploadGetCdnFileCompatHandler {
-    deps: UploadCompatDeps,
-    state: Arc<Mutex<UploadCompatState>>,
-}
-
-impl UploadGetCdnFileCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self { deps, state }
-    }
-}
-
-impl RpcHandler for UploadGetCdnFileCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadGetCdnFileRequest>(params)?;
-        if req.file_token.is_empty() || req.limit <= 0 || req.offset < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_token/offset/limit are required".to_string(),
-            });
-        }
-
-        let file_id_candidates = parse_file_id_candidates_from_token(&req.file_token);
-        if file_id_candidates.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_token does not contain supported file identifier".to_string(),
-            });
-        }
-        let get_file_handler =
-            UploadGetFileCompatHandler::new(self.deps.clone(), Arc::clone(&self.state));
-        let user_id = resolve_user_id(&self.deps, context)?;
-        let mut last_err: Option<ProtocolError> = None;
-        let mut bytes: Option<Vec<u8>> = None;
-
-        for raw_file_id in file_id_candidates {
-            let backend_file_id = get_file_handler.resolve_backend_file_id(&raw_file_id);
-            match get_file_handler.download_range(user_id, &backend_file_id, req.offset, req.limit)
-            {
-                Ok(payload) => {
-                    bytes = Some(payload);
-                    break;
-                }
-                Err(err) => {
-                    last_err = Some(err);
-                }
-            }
-        }
-
-        let bytes = bytes.ok_or_else(|| {
-            last_err.unwrap_or(ProtocolError::RpcError {
-                code: 404,
-                message: "File not found".to_string(),
-            })
-        })?;
-
-        let result = UploadCdnFile {
-            kind: Some(UploadCdnFileKind::UploadCdnFile(UploadCdnFileCtor {
-                bytes,
-            })),
-        };
-
-        Ok(UploadGetCdnFileResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadGetcdnfile as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-struct UploadReuploadCdnFileCompatHandler;
-
-impl RpcHandler for UploadReuploadCdnFileCompatHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadReuploadCdnFileRequest>(params)?;
-        if req.file_token.is_empty() || req.request_token.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_token/request_token are required".to_string(),
-            });
-        }
-
-        Ok(UploadReuploadCdnFileResponse {
-            result: Vec::<FileHash>::new(),
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadReuploadcdnfile as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-struct UploadGetCdnFileHashesCompatHandler {
-    deps: UploadCompatDeps,
-    state: Arc<Mutex<UploadCompatState>>,
-}
-
-impl UploadGetCdnFileHashesCompatHandler {
-    fn new(deps: UploadCompatDeps, state: Arc<Mutex<UploadCompatState>>) -> Self {
-        Self { deps, state }
-    }
-}
-
-impl RpcHandler for UploadGetCdnFileHashesCompatHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = decode_params::<UploadGetCdnFileHashesRequest>(params)?;
-        if req.file_token.is_empty() || req.offset < 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_token/offset are required".to_string(),
-            });
-        }
-
-        let file_id_candidates = parse_file_id_candidates_from_token(&req.file_token);
-        if file_id_candidates.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "file_token does not contain supported file identifier".to_string(),
-            });
-        }
-        let get_file_handler =
-            UploadGetFileCompatHandler::new(self.deps.clone(), Arc::clone(&self.state));
-        let user_id = resolve_user_id(&self.deps, context)?;
-        let mut last_err: Option<ProtocolError> = None;
-        let mut bytes: Option<Vec<u8>> = None;
-
-        for raw_file_id in file_id_candidates {
-            let backend_file_id = get_file_handler.resolve_backend_file_id(&raw_file_id);
-            match get_file_handler.download_range(
-                user_id,
-                &backend_file_id,
-                req.offset,
-                CDN_HASH_CHUNK_SIZE,
-            ) {
-                Ok(payload) => {
-                    bytes = Some(payload);
-                    break;
-                }
-                Err(err) => {
-                    last_err = Some(err);
-                }
-            }
-        }
-
-        let bytes = bytes.ok_or_else(|| {
-            last_err.unwrap_or(ProtocolError::RpcError {
-                code: 404,
-                message: "File not found".to_string(),
-            })
-        })?;
-
-        let result = if bytes.is_empty() {
-            Vec::new()
-        } else {
-            vec![build_file_hash(req.offset, &bytes)]
-        };
-
-        Ok(UploadGetCdnFileHashesResponse { result }.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUploadGetcdnfilehashes as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
+/// Registers the shared legacy file handlers under the platform RPC catalog owner.
 pub fn register_upload_compat_handlers(
     registry: &mut MethodRegistry,
     file_service: Arc<RwLock<FileService>>,
     connection_manager: Arc<ConnectionManager>,
     user_repo: Arc<dyn UserRepository>,
 ) {
-    let deps = UploadCompatDeps {
+    let host = Arc::new(UploadCompatDeps {
         file_service,
         connection_manager,
         user_repo,
-    };
-    let state = Arc::new(Mutex::new(UploadCompatState::default()));
-
-    let handlers: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadSavefilepart as i32,
-                name: "upload.saveFilePart".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadSaveFilePartCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadSavebigfilepart as i32,
-                name: "upload.saveBigFilePart".to_string(),
-                mutating: true,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadSaveBigFilePartCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadGetfile as i32,
-                name: "upload.getFile".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadGetFileCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadGetwebfile as i32,
-                name: "upload.getWebFile".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadGetWebFileCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadGetfilehashes as i32,
-                name: "upload.getFileHashes".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadGetFileHashesCompatHandler),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadGetcdnfile as i32,
-                name: "upload.getCdnFile".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadGetCdnFileCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadReuploadcdnfile as i32,
-                name: "upload.reuploadCdnFile".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadReuploadCdnFileCompatHandler),
-        ),
-        (
-            MethodMeta {
-                method_id: ApiMethodId::ApiUploadGetcdnfilehashes as i32,
-                name: "upload.getCdnFileHashes".to_string(),
-                mutating: false,
-                requires_auth: true,
-                revoke_time_limit: None,
-            },
-            Box::new(UploadGetCdnFileHashesCompatHandler::new(
-                deps.clone(),
-                Arc::clone(&state),
-            )),
-        ),
-    ];
-
-    for (meta, handler) in handlers {
-        registry.register(meta, handler);
+    });
+    for (metadata, handler) in legacy_upload_handlers(host) {
+        registry.register(metadata, handler);
     }
 }
 
@@ -1120,24 +281,33 @@ mod tests {
         BucketConfig, BucketPolicy, FileSystemConfig, LocalStorageConfig, S3StorageConfig,
         StorageModeConfig, UploadLimitsConfig,
     };
+    use crate::messaging::gateway::{
+        audit::GatewayAuditLogger,
+        rate_limiter::{RateLimitConfig, RateLimiter},
+    };
     use crate::models::file::{
         generate_file_id, AttachmentEncryptType, FileContentType, UploadRequest,
     };
     use crate::repository::{
         FileEntity, FileFilter, FileRepository, NewFileEntity, PagedResult, Pagination,
-        UpdateFileEntity, UserEntity, UserFilter,
+        UpdateFileEntity, UploadStatus, UserEntity, UserFilter,
     };
     use crate::storage::{LocalStorageBackend, StorageBackend};
     use async_trait::async_trait;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE_NO_PAD, Engine as _};
     use chrono::Utc;
     use im_protocol::protocol::{
         file_hash::Kind as FileHashKind, input_file_location::Kind as InputFileLocationKind,
-        input_web_file_location::Kind as InputWebFileLocationKind, InputDocumentFileLocationCtor,
+        input_web_file_location::Kind as InputWebFileLocationKind,
+        upload_cdn_file::Kind as UploadCdnFileKind, upload_file::Kind as UploadFileKind,
+        upload_web_file::Kind as UploadWebFileKind, ApiMethodId, InputDocumentFileLocationCtor,
         InputFileLocation, InputWebFileLocation, InputWebFileLocationCtor,
         UploadGetCdnFileHashesRequest, UploadGetCdnFileHashesResponse, UploadGetCdnFileRequest,
-        UploadGetCdnFileResponse, UploadGetFileResponse, UploadGetWebFileResponse,
-        UploadReuploadCdnFileRequest, UploadReuploadCdnFileResponse,
+        UploadGetCdnFileResponse, UploadGetFileRequest, UploadGetFileResponse,
+        UploadGetWebFileRequest, UploadGetWebFileResponse, UploadReuploadCdnFileRequest,
+        UploadReuploadCdnFileResponse, UploadSaveBigFilePartRequest, UploadSaveFilePartRequest,
     };
+    use prost::Message;
     use std::collections::HashMap;
     use std::sync::RwLock as StdRwLock;
     use tempfile::TempDir;
@@ -1566,16 +736,30 @@ mod tests {
 
     struct TestHarness {
         _temp_dir: TempDir,
-        deps: UploadCompatDeps,
-        state: Arc<Mutex<UploadCompatState>>,
+        deps: Arc<UploadCompatDeps>,
+        files: Arc<StubFileRepo>,
+        registry: MethodRegistry,
+    }
+
+    impl TestHarness {
+        /// Dispatches through the platform registration and authentication policies.
+        fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+            self.registry
+                .handle_request(context, context.method_id(), params)
+        }
     }
 
     fn test_context(method_id: i32) -> RpcContext {
+        test_context_for_user(method_id, 1001)
+    }
+
+    /// Creates a verified RPC context for a fixture tenant account.
+    fn test_context_for_user(method_id: i32, user_id: i64) -> RpcContext {
         RpcContext::builder()
             .connection_id("upload-compat-test".to_string())
             .session_id(1)
             .device_id(1)
-            .user_id(Some(1001))
+            .user_id(Some(user_id))
             .app_id(Some(1))
             .request_id(1)
             .method_id(method_id)
@@ -1618,16 +802,16 @@ mod tests {
             .await
             .expect("local storage init should succeed");
 
-        let file_repo: Arc<dyn FileRepository> = Arc::new(StubFileRepo::default());
+        let files = Arc::new(StubFileRepo::default());
         let file_service = Arc::new(RwLock::new(FileService::new(
             storage_backend,
             fs_config,
-            file_repo,
+            files.clone(),
             None,
         )));
 
         let user_repo = Arc::new(StubUserRepo::default());
-        user_repo.insert(UserEntity {
+        let uploader = UserEntity {
             id: 1001,
             tenant_id: TEST_TENANT,
             username: "upload_tester".to_string(),
@@ -1640,22 +824,39 @@ mod tests {
             created_at: Utc::now(),
             updated_at: Utc::now(),
             deleted_at: None,
+        };
+        user_repo.insert(uploader.clone());
+        user_repo.insert(UserEntity {
+            id: 1002,
+            username: "upload_recipient".into(),
+            email: "upload_recipient@example.com".into(),
+            ..uploader
         });
 
         let connection_manager = Arc::new(ConnectionManager::new());
         connection_manager.set_protocol_user_id(1001_i64, 1001_i64);
+        connection_manager.set_protocol_user_id(1002_i64, 1002_i64);
 
-        let deps = UploadCompatDeps {
+        let deps = Arc::new(UploadCompatDeps {
             file_service,
             connection_manager,
             user_repo,
-        };
-        let state = Arc::new(Mutex::new(UploadCompatState::default()));
-
+        });
+        let mut registry = MethodRegistry::new(
+            Arc::new(RateLimiter::new(RateLimitConfig::default())),
+            Arc::new(GatewayAuditLogger::new()),
+        );
+        register_upload_compat_handlers(
+            &mut registry,
+            deps.file_service.clone(),
+            deps.connection_manager.clone(),
+            deps.user_repo.clone(),
+        );
         TestHarness {
             _temp_dir: temp_dir,
             deps,
-            state,
+            files,
+            registry,
         }
     }
 
@@ -1692,33 +893,19 @@ mod tests {
         uploaded.file_id
     }
 
-    #[test]
-    fn parse_file_id_from_supported_urls() {
-        assert_eq!(
-            parse_file_id_from_web_url("/api/fs/download/file_a"),
-            Some("file_a".to_string())
-        );
-        assert_eq!(
-            parse_file_id_from_web_url("https://x.y/api/fs/download/file_b?token=1"),
-            Some("file_b".to_string())
-        );
-        assert_eq!(
-            parse_file_id_from_web_url("/api/v1/files/file_c/download"),
-            Some("file_c".to_string())
-        );
-        assert_eq!(
-            parse_file_id_from_web_url("https://x.y/api/v1/files/file_d/download?x=1"),
-            Some("file_d".to_string())
-        );
-        assert_eq!(parse_file_id_from_web_url("/unsupported/path"), None);
+    /// Reads the sole fixture object and verifies its persisted upload status.
+    fn fixture_object(harness: &TestHarness, status: UploadStatus) -> String {
+        let files = harness.files.by_id.read().expect("file repository lock");
+        assert_eq!(files.len(), 1);
+        let file = files.values().next().expect("persisted fixture file");
+        assert_eq!(file.upload_status, status);
+        file.file_id.clone()
     }
 
     #[tokio::test]
     async fn upload_get_file_reads_input_document_location() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler =
-            UploadGetFileCompatHandler::new(harness.deps.clone(), Arc::clone(&harness.state));
 
         let request = UploadGetFileRequest {
             precise: None,
@@ -1737,7 +924,7 @@ mod tests {
             limit: 3,
         };
 
-        let response_bytes = handler
+        let response_bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetfile as i32),
                 &request.encode_to_vec(),
@@ -1758,8 +945,6 @@ mod tests {
     async fn upload_get_web_file_reads_supported_url() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler =
-            UploadGetWebFileCompatHandler::new(harness.deps.clone(), Arc::clone(&harness.state));
 
         let request = UploadGetWebFileRequest {
             location: Some(InputWebFileLocation {
@@ -1774,7 +959,7 @@ mod tests {
             limit: 5,
         };
 
-        let response_bytes = handler
+        let response_bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetwebfile as i32),
                 &request.encode_to_vec(),
@@ -1794,10 +979,6 @@ mod tests {
     #[tokio::test]
     async fn save_big_file_part_completes_only_when_total_parts_reached() {
         let harness = build_harness().await;
-        let handler = UploadSaveBigFilePartCompatHandler::new(
-            harness.deps.clone(),
-            Arc::clone(&harness.state),
-        );
         let context = test_context(ApiMethodId::ApiUploadSavebigfilepart as i32);
 
         let first = UploadSaveBigFilePartRequest {
@@ -1806,16 +987,10 @@ mod tests {
             file_total_parts: 2,
             bytes: b"ab".to_vec(),
         };
-        handler
+        harness
             .handle(&context, &first.encode_to_vec())
             .expect("first part should succeed");
-        {
-            let guard = harness.state.lock().expect("lock poisoned");
-            assert!(
-                guard.sessions.contains_key("client-big-file-id"),
-                "multipart session should remain open after first big part"
-            );
-        }
+        let pending_file_id = fixture_object(&harness, UploadStatus::Uploading);
 
         let second = UploadSaveBigFilePartRequest {
             file_id: "client-big-file-id".to_string(),
@@ -1823,22 +998,12 @@ mod tests {
             file_total_parts: 2,
             bytes: b"cd".to_vec(),
         };
-        handler
+        harness
             .handle(&context, &second.encode_to_vec())
             .expect("second part should succeed");
 
-        let backend_file_id = {
-            let guard = harness.state.lock().expect("lock poisoned");
-            assert!(
-                !guard.sessions.contains_key("client-big-file-id"),
-                "multipart session should be removed after completion"
-            );
-            guard
-                .client_to_backend_file_id
-                .get("client-big-file-id")
-                .cloned()
-                .expect("client file id should map to backend file id")
-        };
+        let backend_file_id = fixture_object(&harness, UploadStatus::Completed);
+        assert_eq!(backend_file_id, pending_file_id);
 
         let service = harness.deps.file_service.read().await;
         let payload = service
@@ -1851,8 +1016,6 @@ mod tests {
     #[tokio::test]
     async fn save_file_part_completes_on_short_chunk() {
         let harness = build_harness().await;
-        let handler =
-            UploadSaveFilePartCompatHandler::new(harness.deps.clone(), Arc::clone(&harness.state));
         let context = test_context(ApiMethodId::ApiUploadSavefilepart as i32);
 
         let request = UploadSaveFilePartRequest {
@@ -1861,22 +1024,11 @@ mod tests {
             bytes: b"xy".to_vec(),
         };
 
-        handler
+        harness
             .handle(&context, &request.encode_to_vec())
             .expect("saveFilePart should succeed");
 
-        let backend_file_id = {
-            let guard = harness.state.lock().expect("lock poisoned");
-            assert!(
-                !guard.sessions.contains_key("client-short-file-id"),
-                "short chunk should finalize upload session"
-            );
-            guard
-                .client_to_backend_file_id
-                .get("client-short-file-id")
-                .cloned()
-                .expect("client file id should map to backend file id")
-        };
+        let backend_file_id = fixture_object(&harness, UploadStatus::Completed);
 
         let service = harness.deps.file_service.read().await;
         let payload = service
@@ -1884,21 +1036,44 @@ mod tests {
             .await
             .expect("completed short upload should be downloadable");
         assert_eq!(payload, b"xy".to_vec());
+        drop(service);
+
+        let request = UploadGetFileRequest {
+            location: Some(InputFileLocation {
+                kind: Some(InputFileLocationKind::InputDocumentFileLocation(
+                    InputDocumentFileLocationCtor {
+                        id: "client-short-file-id".into(),
+                        ..Default::default()
+                    },
+                )),
+            }),
+            limit: 2,
+            ..Default::default()
+        };
+        let bytes = harness
+            .handle(
+                &test_context_for_user(ApiMethodId::ApiUploadGetfile as i32, 1002),
+                &request.encode_to_vec(),
+            )
+            .expect("another account in the same tenant and app can read the completed alias");
+        let response = UploadGetFileResponse::decode(bytes.as_slice()).unwrap();
+        match response.result.unwrap().kind.unwrap() {
+            UploadFileKind::UploadFile(file) => assert_eq!(file.bytes, b"xy"),
+            _ => panic!("expected UploadFileCtor payload"),
+        }
     }
 
     #[tokio::test]
     async fn upload_get_cdn_file_validates_and_returns_compat_payload() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler =
-            UploadGetCdnFileCompatHandler::new(harness.deps.clone(), Arc::clone(&harness.state));
 
         let bad = UploadGetCdnFileRequest {
             file_token: Vec::new(),
             offset: 0,
             limit: 0,
         };
-        let bad_result = handler.handle(
+        let bad_result = harness.handle(
             &test_context(ApiMethodId::ApiUploadGetcdnfile as i32),
             &bad.encode_to_vec(),
         );
@@ -1912,7 +1087,7 @@ mod tests {
             offset: 1,
             limit: 3,
         };
-        let good_bytes = handler
+        let good_bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetcdnfile as i32),
                 &good.encode_to_vec(),
@@ -1929,15 +1104,15 @@ mod tests {
         }
     }
 
-    #[test]
-    fn upload_reupload_cdn_file_validates_and_returns_empty_hashes() {
-        let handler = UploadReuploadCdnFileCompatHandler;
+    #[tokio::test]
+    async fn upload_reupload_cdn_file_validates_and_returns_empty_hashes() {
+        let harness = build_harness().await;
 
         let bad = UploadReuploadCdnFileRequest {
             file_token: Vec::new(),
             request_token: Vec::new(),
         };
-        let bad_result = handler.handle(
+        let bad_result = harness.handle(
             &test_context(ApiMethodId::ApiUploadReuploadcdnfile as i32),
             &bad.encode_to_vec(),
         );
@@ -1950,7 +1125,7 @@ mod tests {
             file_token: vec![1],
             request_token: vec![2],
         };
-        let good_bytes = handler
+        let good_bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadReuploadcdnfile as i32),
                 &good.encode_to_vec(),
@@ -1965,17 +1140,13 @@ mod tests {
     async fn upload_get_cdn_file_hashes_returns_digest_for_existing_file() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler = UploadGetCdnFileHashesCompatHandler::new(
-            harness.deps.clone(),
-            Arc::clone(&harness.state),
-        );
 
         let request = UploadGetCdnFileHashesRequest {
             file_token: file_id.into_bytes(),
             offset: 0,
         };
 
-        let bytes = handler
+        let bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetcdnfilehashes as i32),
                 &request.encode_to_vec(),
@@ -1998,8 +1169,6 @@ mod tests {
     async fn upload_get_cdn_file_accepts_base64url_token() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler =
-            UploadGetCdnFileCompatHandler::new(harness.deps.clone(), Arc::clone(&harness.state));
 
         let encoded = BASE64_URL_SAFE_NO_PAD.encode(file_id.as_bytes());
         let request = UploadGetCdnFileRequest {
@@ -2008,7 +1177,7 @@ mod tests {
             limit: 5,
         };
 
-        let bytes = handler
+        let bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetcdnfile as i32),
                 &request.encode_to_vec(),
@@ -2029,10 +1198,6 @@ mod tests {
     async fn upload_get_cdn_file_hashes_accepts_base64url_token() {
         let harness = build_harness().await;
         let file_id = upload_fixture_file(&harness, b"hello").await;
-        let handler = UploadGetCdnFileHashesCompatHandler::new(
-            harness.deps.clone(),
-            Arc::clone(&harness.state),
-        );
 
         let encoded = BASE64_URL_SAFE_NO_PAD.encode(file_id.as_bytes());
         let request = UploadGetCdnFileHashesRequest {
@@ -2040,7 +1205,7 @@ mod tests {
             offset: 0,
         };
 
-        let bytes = handler
+        let bytes = harness
             .handle(
                 &test_context(ApiMethodId::ApiUploadGetcdnfilehashes as i32),
                 &request.encode_to_vec(),
