@@ -2464,3 +2464,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `SecureSearchManager::new` 接收宿主认证后的 `SearchScope`。索引写入及查询结果按应用和参与者核验，联想词来自同一索引。重建成功才替换当前索引。 [实现与回归](../bugfix/BugFix-20261201-im-search-scope.md)
 - RED 用例以合成消息验证范围检查，旧实现未返回 `PermissionDenied`，该用例失败。G2 增加兼容搜索单元及属性测试目标。
 - GREEN 通过 35 项宿主搜索和存储回归，包含原 32 项及新增的 3 项范围用例。G2 的搜索过滤器本机实跑 19 项，PostgreSQL、ScyllaDB、NATS 宿主组合通过锁定编译，CI 配置合同 21 项和 OpenSpec 严格校验 13 项通过。F5 为 51/59。
+
+### 2026-12-01 · 兼容搜索迁入 IM 基座
+
+- `mp-im/server` 提供按应用与账号绑定的索引、结果过滤、联想词与原子重建。兼容宿主传入原仓储分页和加密适配，并继续返回 `AppError` 与原序列化页面。 [独立接入合同](../../../crates/mp-im/tests/secure_search_contract.rs) [宿主适配](../../../crates/mp-server/src/messaging/secure_search.rs)
+- 基础 `mp-im/server` 的独立接入合同通过。真实 Redis 下共享 IM 与独立网关 933 项通过，零失败、零跳过。迁移依赖边界和 13 项 OpenSpec 严格校验通过。
+- 兼容宿主同一组 35 项搜索与存储测试全部通过，名称与迁移前逐项一致。F5 为 51/59。

@@ -26,7 +26,7 @@
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
   src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发]
-  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、跨端一致性、传输故障处理、存储保留评估、更新状态、RPC 注册与准入]
+  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、跨端一致性、传输故障处理、存储保留评估、兼容搜索、更新状态、RPC 注册与准入]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
@@ -59,7 +59,7 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 `routing::storage_management::StorageManager` 接收消息页读取器和完整性校验器，共享候选筛选、保留策略、容量估算和统计更新。兼容宿主按原分页读取消息，将完整记录交给现有校验器并保留 `AppError` 映射。兼容结果的 `messages_deleted` 与 `storage_freed_bytes` 表示评估值。 [共享接入示例](../../../crates/mp-im/tests/storage_management_contract.rs)
 
-宿主兼容搜索用 `SearchScope::new(app_id, user_id)` 接收已认证的应用和账号，再用此范围构造 `SecureSearchManager`。索引、联想词和重建归同一绑定。搜索及重建参数中的账号须与此绑定一致。消息范围允许本应用由当前账号发送的记录及其收到的私聊。重建在完整替换前保留当前可读索引。 [宿主接入示例](../../../crates/mp-server/src/messaging/secure_search.rs)
+`routing::secure_search` 接收已授权的 `SearchScope::new(app_id, user_id)`，由嵌入方提供消息记录、首屏读取和加密适配器。索引、联想词和重建归同一绑定。搜索及重建参数中的账号须与此绑定一致。消息范围包含本应用由当前账号发送的记录及其收到的私聊。重建成功后一次替换全量索引。兼容宿主保留现有构造调用、结果结构、仓储分页及 `AppError`。 [独立接入示例](../../../crates/mp-im/tests/secure_search_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/secure_search.rs)
 
 兼容 `messages.readHistory` 调用 `mp-im::routing::read_history::read_legacy_history`。嵌入方传入连接上下文，并实现 `LegacyReadHistoryHost`，提供默认应用、成员核验、快照读写和 Updates 发布。共享库从连接确定存储应用和账号，私聊按账号归属读取会话，群聊先查成员。重复或较旧的位置返回 `pts_count=0`，无需分配 PTS 或再次发布。旧路径保留回执位置范围，信封 v2 路径使用完整 64 位 PTS。 [调用示例](../../../crates/mp-im/src/routing/read_history/tests.rs)
 
