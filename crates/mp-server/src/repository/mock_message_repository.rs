@@ -233,6 +233,26 @@ impl MessageRepository for MockMessageRepository {
         Ok(before.saturating_sub(messages.len()))
     }
 
+    /// Removes only selected UUIDs under the in-memory repository's write lock.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut messages = self.messages.lock().unwrap();
+        let mut removed = Vec::new();
+        for id in storage_ids {
+            if messages
+                .get(id)
+                .is_some_and(|message| message.app_id == app_id)
+            {
+                messages.remove(id);
+                removed.push(*id);
+            }
+        }
+        Ok(removed)
+    }
+
     async fn delete_history(
         &self,
         scope: HistoryDeleteScope,

@@ -846,6 +846,40 @@ impl MessageRepository for DieselMessageRepository {
         .await
     }
 
+    /// Deletes the authorized UUIDs in one application transaction and returns the actual result.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        if storage_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.observe_slow_query(
+            "message_repository.diesel.delete_selected_messages",
+            async move {
+                let pool = self.pool.clone();
+                let ids = storage_ids.to_vec();
+                tokio::task::spawn_blocking(move || {
+                    let mut conn = pool.get()?;
+                    TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
+                        Ok(diesel::delete(
+                            protocol_messages::table
+                                .filter(protocol_messages::tenant_id.eq(tenant_id))
+                                .filter(protocol_messages::app_id.eq(app_id))
+                                .filter(protocol_messages::id.eq_any(ids)),
+                        )
+                        .returning(protocol_messages::id)
+                        .get_results(conn)?)
+                    })
+                })
+                .await
+                .map_err(|error| RepositoryError::Internal(error.to_string()))?
+            },
+        )
+        .await
+    }
+
     async fn delete_history(
         &self,
         scope: HistoryDeleteScope,

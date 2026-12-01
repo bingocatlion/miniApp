@@ -80,6 +80,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `messages.getMessages` 使用 `mp-im::routing::history::lookup::get_messages` 校验应用、限制批量大小、去重及按请求顺序编码。宿主提供最近记录和协议 ID 索引两个查询入口。索引只补查缺失 ID，按连接应用和账号筛选可见消息。最近记录入口保留旧消息标识兼容，并优先返回已有结果。 [调用示例](../../../crates/mp-im/src/routing/history/lookup/tests.rs)
 
+兼容 `messages.deleteMessages` 在授权并删除指定存储记录后调用 `mp-im::routing::message_deletion::route_deletions`。嵌入方传入原请求 ID、已删除记录的会话坐标、调用者及群成员。返回值按账号给出可见消息 ID 和相关会话。例如两条私聊分别撤回给两个对端，各对端的补差只包含一条。 [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
+
 兼容文本发送使用 `mp-im::routing::send::LegacyTextSend`。宿主用认证账号和连接应用解码请求，用 `target` 注入群成员授权，再将 `build_update` 作为原消息事务的回调。`receipt` 根据事务结果生成回执。幂等重试复用原消息 ID 和时间，只有首次发送会执行提交后发布和快照更新。共享构造器也供兼容媒体和转发使用。 [独立用例](../../../crates/mp-im/src/routing/send.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 
 兼容媒体、相册和转发分别调用 `routing::send::batch` 中的解码入口，按原顺序校验输入和解析对端。宿主用 `LegacySendPeer::target` 注入群成员查询，提交后调用 `batch_receipt`。频道回执保持零 SEQ，重试时使用批次末条的原 PTS。账号媒体回执继续发送 `UpdatePtsChanged`。 [验证入口](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)

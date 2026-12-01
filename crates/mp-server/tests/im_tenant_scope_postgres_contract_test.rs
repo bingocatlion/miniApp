@@ -570,13 +570,23 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
             updated[0].metadata.as_ref().unwrap()["read_state"],
             "checked"
         );
+        let foreign = repository
+            .find_by_protocol_message_ids(402, &[55])
+            .await
+            .unwrap();
+        let selected = [updated[0].id, foreign[0].id, updated[0].id];
         assert_eq!(
             repository
-                .delete_by_protocol_message_ids(401, &[55])
+                .delete_selected_messages(401, &selected)
                 .await
                 .unwrap(),
-            1
+            [updated[0].id]
         );
+        assert!(repository
+            .delete_selected_messages(401, &selected)
+            .await
+            .unwrap()
+            .is_empty());
         let deleted = repository
             .delete_history(
                 HistoryDeleteScope::new(401, "user", "20", 57).for_private_participant(10),

@@ -8,6 +8,7 @@ pub mod cross_platform_consistency;
 pub mod dialog_state;
 pub mod envelope_read;
 pub mod history;
+pub mod message_deletion;
 pub mod models;
 pub mod offline;
 pub mod ordering;

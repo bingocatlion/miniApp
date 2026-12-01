@@ -560,6 +560,62 @@ impl MessageRepository for ScyllaMessageRepository {
         .await
     }
 
+    /// Claims each scoped row once before removing its lookup indexes.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        use scylla::value::{CqlValue, Row};
+
+        self.init_schema().await?;
+        let mut removed = Vec::new();
+        for &id in storage_ids {
+            let Some(entity) = self
+                .find_by_id(id)
+                .await?
+                .filter(|message| message.app_id == app_id)
+            else {
+                continue;
+            };
+            let result = self
+                .session
+                .query_unpaged(
+                    "DELETE FROM protocol_messages WHERE id = ? IF app_id = ?",
+                    (id, app_id),
+                )
+                .await
+                .map_err(|error| RepositoryError::Query(error.to_string()))?;
+            let row = result
+                .into_rows_result()
+                .map_err(|error| RepositoryError::Query(error.to_string()))?
+                .maybe_first_row::<Row>()
+                .map_err(|error| RepositoryError::Query(error.to_string()))?;
+            match row.as_ref().and_then(|row| row.columns.first()) {
+                Some(Some(CqlValue::Boolean(false))) => continue,
+                Some(Some(CqlValue::Boolean(true))) => removed.push(id),
+                _ => {
+                    return Err(RepositoryError::Query(
+                        "selected message deletion did not return [applied]".into(),
+                    ))
+                }
+            }
+            if let Some(protocol_id) = entity.protocol_message_id {
+                self.session.query_unpaged(
+                    "DELETE FROM protocol_messages_by_protocol_id WHERE app_id = ? AND protocol_message_id = ? AND id = ?",
+                    (app_id, protocol_id, id),
+                ).await.map_err(|error| RepositoryError::Query(error.to_string()))?;
+            }
+            if let Some(target_id) = entity.target_id {
+                self.session.query_unpaged(
+                    "DELETE FROM protocol_messages_by_target WHERE app_id = ? AND target_type = ? AND target_id = ? AND created_at = ? AND id = ?",
+                    (app_id, entity.target_type, target_id, entity.created_at, id),
+                ).await.map_err(|error| RepositoryError::Query(error.to_string()))?;
+            }
+        }
+        Ok(removed)
+    }
+
     async fn delete_history(
         &self,
         scope: HistoryDeleteScope,

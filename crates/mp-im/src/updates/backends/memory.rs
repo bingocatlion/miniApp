@@ -37,8 +37,23 @@ pub struct MemoryPtsCounter {
 
 impl PtsCounter for MemoryPtsCounter {
     fn next_pts(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
+        self.advance_pts(key, 1)
+    }
+
+    /// Reserves a complete account PTS range under the same partition lock.
+    fn advance_pts(&self, key: UpdatePartitionKey, count: i32) -> Result<i64, UpdatesStorageError> {
+        if count <= 0 {
+            return Err(UpdatesStorageError::QueryFailed(format!(
+                "pts_count must be positive, got {count}"
+            )));
+        }
         let mut counters = self.counters.write();
-        let next = counters.get(&key).copied().unwrap_or(0) + 1;
+        let next = counters
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(i64::from(count))
+            .ok_or_else(|| UpdatesStorageError::QueryFailed("PTS_COUNTER_OVERFLOW".into()))?;
         counters.insert(key, next);
         Ok(next)
     }

@@ -1863,6 +1863,17 @@ pub trait MessageRepository: Send + Sync {
         protocol_message_ids: &[i32],
     ) -> Result<usize, RepositoryError>;
 
+    /// Deletes only the pre-authorized storage rows in this application and returns the removed UUIDs.
+    async fn delete_selected_messages(
+        &self,
+        _app_id: i64,
+        _storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Err(RepositoryError::Configuration(
+            "selected message deletion is not implemented by this repository".into(),
+        ))
+    }
+
     /// Delete and return messages belonging to exactly one app/peer history.
     /// Implementations must enforce every field of `scope` natively.
     async fn delete_history(

@@ -1604,18 +1604,11 @@ struct StubMessageRepo {
 }
 
 impl StubMessageRepo {
+    /// Matches native repositories by preferring the first-class protocol message ID.
     fn protocol_message_id(message: &MessageEntity) -> Option<i32> {
-        message
-            .metadata
-            .as_ref()
-            .and_then(|meta| meta.get("protocol_message_id"))
-            .and_then(|value| {
-                value
-                    .as_i64()
-                    .or_else(|| value.as_u64().map(|v| v as i64))
-                    .or_else(|| value.as_str().and_then(|v| v.parse::<i64>().ok()))
-            })
-            .and_then(|value| i32::try_from(value).ok())
+        message.protocol_message_id.or_else(|| {
+            NewMessageEntity::protocol_message_id_from_metadata(message.metadata.as_ref())
+        })
     }
 
     // Established signature; bundling these parameters into a struct would change its API.
@@ -1937,6 +1930,36 @@ impl MessageRepository for StubMessageRepo {
                 });
         }
         Ok(before.saturating_sub(messages.len()))
+    }
+
+    /// Removes scoped fixture records and their target indexes together.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut messages = self.by_id.write().expect("lock poisoned");
+        let mut removed = Vec::new();
+        for id in storage_ids {
+            if messages
+                .get(id)
+                .is_some_and(|message| message.app_id == app_id)
+            {
+                messages.remove(id);
+                removed.push(*id);
+            }
+        }
+        if !removed.is_empty() {
+            let ids: HashSet<_> = removed.iter().copied().collect();
+            self.by_target
+                .write()
+                .expect("lock poisoned")
+                .retain(|_, indexed| {
+                    indexed.retain(|id| !ids.contains(id));
+                    !indexed.is_empty()
+                });
+        }
+        Ok(removed)
     }
 
     async fn merge_metadata_by_protocol_message_id(

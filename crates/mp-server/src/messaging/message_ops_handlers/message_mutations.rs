@@ -3,6 +3,7 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::message_deletion::{route_deletions, DeletedMessage, MessageDeletionPeer};
 
 pub struct DeleteMessagesHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -84,118 +85,117 @@ impl RpcHandler for DeleteMessagesHandler {
         );
 
         let app_id = required_explicit_context_app_id(context)?;
-        ensure_delete_messages_permissions(
+        let selected = authorized_delete_messages(
             &self.message_repo,
             self.chat_participant_repo.as_ref(),
             app_id,
             caller_id,
             ids,
         )?;
-        let affected_dialogs = deleted_message_affected_dialogs(
-            &self.dialog_repo,
-            &self.message_repo,
-            app_id,
-            caller_id,
-            ids,
-        )?;
-        let private_fanout_user_ids = if revoke {
-            private_delete_fanout_user_ids(&self.message_repo, app_id, caller_id, ids)?
-        } else {
+        let selected_ids: Vec<_> = selected.iter().map(|message| message.id).collect();
+        let affected_dialogs = if selected_ids.is_empty() {
             Vec::new()
-        };
-        let chat_fanout_user_ids = if revoke {
-            chat_delete_fanout_user_ids(
-                self.chat_participant_repo.as_ref(),
-                &affected_dialogs,
+        } else {
+            deleted_message_affected_dialogs(
+                &self.dialog_repo,
+                &self.message_repo,
+                app_id,
                 caller_id,
+                ids,
             )?
-        } else {
-            Vec::new()
         };
-        let deleted_count = block_on_repo(
-            self.message_repo
-                .delete_by_protocol_message_ids(app_id, ids.as_slice()),
-        )?;
-        let changed_dialogs = recalculate_deleted_message_dialogs(
-            &self.updates_manager,
-            &self.dialog_repo,
-            &self.message_repo,
-            app_id,
-            caller_id,
-            affected_dialogs,
-        )?;
+        let mut members = HashMap::new();
+        if let Some(repo) = self.chat_participant_repo.as_ref().filter(|_| revoke) {
+            let chats: HashSet<_> = selected.iter().filter_map(message_target_chat_id).collect();
+            for chat_id in chats {
+                members.insert(chat_id, collect_chat_member_user_ids(repo, chat_id)?);
+            }
+        }
+        let deleted: HashSet<_> = if selected_ids.is_empty() {
+            HashSet::new()
+        } else {
+            block_on_repo(
+                self.message_repo
+                    .delete_selected_messages(app_id, &selected_ids),
+            )?
+            .into_iter()
+            .collect()
+        };
+        let changed_dialogs = if deleted.is_empty() {
+            Vec::new()
+        } else {
+            recalculate_deleted_message_dialogs(
+                &self.updates_manager,
+                &self.dialog_repo,
+                &self.message_repo,
+                app_id,
+                caller_id,
+                affected_dialogs,
+            )?
+        };
+        let committed = selected
+            .iter()
+            .filter(|message| deleted.contains(&message.id))
+            .map(|message| {
+                let peer = match message_target_chat_id(message) {
+                    Some(chat_id) => MessageDeletionPeer::Chat(chat_id),
+                    None => MessageDeletionPeer::Private {
+                        sender: message_sender_id(message),
+                        recipient: message_target_user_id(message),
+                    },
+                };
+                DeletedMessage {
+                    id: protocol_message_id_from_entity(message),
+                    peer,
+                }
+            });
+        let batch = route_deletions(ids, committed, caller_id, revoke, &members);
+        let mut pts = 0;
+        let mut pts_count = 0;
+        for (user_id, changes) in batch {
+            let (device_id, count) = (
+                if caller_id == user_id {
+                    context.device_id()
+                } else {
+                    0
+                },
+                clamp_i64_to_i32(changes.ids.len() as i64),
+            );
+            let position = record_delete_messages_update_for_user(
+                &self.updates_manager,
+                app_id,
+                user_id,
+                device_id,
+                &changes.ids,
+                count,
+            );
+            if user_id == caller_id {
+                pts = position;
+                pts_count = count;
+            }
+            for dialog in &changed_dialogs {
+                if dialog.app_id == app_id
+                    && changes.includes_dialog(&dialog.peer_type, dialog.peer_id)
+                    && dialog.owner_user_id.is_none_or(|owner| owner == user_id)
+                {
+                    record_dialog_state_update_for_user(
+                        &self.updates_manager,
+                        app_id,
+                        user_id,
+                        device_id,
+                        dialog,
+                    );
+                }
+            }
+        }
         info!(
             app_id,
             caller_id,
             requested_count = ids.len(),
-            deleted_count,
+            deleted_count = deleted.len(),
             revoke,
-            "messages.deleteMessages removed repository messages"
+            "messages.deleteMessages removed selected messages"
         );
-
-        let pts_count = deleted_count as i32;
-        let pts = if deleted_count > 0 {
-            let pts = record_delete_messages_update_for_user(
-                &self.updates_manager,
-                app_id,
-                caller_id,
-                context.device_id(),
-                ids,
-                pts_count,
-            );
-            for dialog in &changed_dialogs {
-                record_dialog_state_update_for_user(
-                    &self.updates_manager,
-                    app_id,
-                    caller_id,
-                    context.device_id(),
-                    dialog,
-                );
-            }
-            for target_user_id in private_fanout_user_ids {
-                record_delete_messages_update_for_user(
-                    &self.updates_manager,
-                    app_id,
-                    target_user_id,
-                    0,
-                    ids,
-                    pts_count,
-                );
-                for dialog in dialog_states_for_delete_fanout_user(&changed_dialogs, target_user_id)
-                {
-                    record_dialog_state_update_for_user(
-                        &self.updates_manager,
-                        app_id,
-                        target_user_id,
-                        0,
-                        dialog,
-                    );
-                }
-            }
-            for target_user_id in chat_fanout_user_ids {
-                record_delete_messages_update_for_user(
-                    &self.updates_manager,
-                    app_id,
-                    target_user_id,
-                    0,
-                    ids,
-                    pts_count,
-                );
-                for dialog in dialog_states_for_delete_fanout_user(&changed_dialogs, target_user_id)
-                {
-                    record_dialog_state_update_for_user(
-                        &self.updates_manager,
-                        app_id,
-                        target_user_id,
-                        0,
-                        dialog,
-                    );
-                }
-            }
-            pts
-        } else {
-            0
-        };
 
         if revoke {
             let payload = serde_json::json!({ "ids": ids, "count": ids.len() });

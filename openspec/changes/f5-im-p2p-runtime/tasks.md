@@ -140,6 +140,7 @@
   - 2026-12-01 原生 PostgreSQL 设备批次的自动死信重放复用源事件 ID 和批次事务。已有队列记录与确认水位时仍能补入失败批次，重复记录复用去重结果。后端暂不可用时保留后续重试。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-postgres-device-seq-dead-letter-replay.md)
   - 2026-12-01 带源事件 ID 的设备 SEQ 批次同时保存待发布区间。共享工作器按总线确认结算，重启后继续补发仍可投递的原区间。 [迁移与本机回归](../../../docs/bugfix/BugFix-20261201-im-postgres-device-seq-notification.md)
   - 2026-12-01 两种网关的周期任务和启停状态改用 `mp-im::ProtocolLifecycle`。兼容宿主在清理全部结束后才释放周期，取消等待后可从原周期继续收尾。 [退出回归](../../../docs/bugfix/BugFix-20261201-im-protocol-shutdown-cycle.md)
+  - 2026-12-01 兼容批量撤回按实际删除的存储 UUID 和会话生成接收者范围。每账号只发布本会话的消息 ID 和 PTS 区间。宿主消息 RPC 305 项及 PostgreSQL 租户合同 9 项通过。 [共享撤回路由](../../../docs/bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md)
   - 2026-12-01 ScyllaDB 设备令牌、换绑与 outbox 仓储迁入 `mp-im`，兼容宿主通过原接口适配。12 条 CQL 按原顺序在空 keyspace 执行，ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。 [接入文档](../../../docs/detailed-design/services/mp-im.md#7-部署与运行)
   - 2026-12-01 小程序 SDK 的应用授权、授权码签发及兑换、刷新和重放处置迁入 `mp-miniapp`。平台与迁移宿主分别运行路由合同，PostgreSQL 17.12 验证 SDK 令牌回滚及迁移宿主的设备会话、Bearer 和 Wire2 连接。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#22-sdk-oauth)
   - 2026-12-01 兼容输入状态按应用及接收账号发布一条事件，接收节点从当前正常连接选设备并排除发起设备。协议套件 373 项、宿主输入状态 8 项及真实 JetStream 的投递合同通过。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-typing-account-scope.md)

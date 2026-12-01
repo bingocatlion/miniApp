@@ -428,7 +428,17 @@ impl UpdatesManager {
     /// Logs and returns pts/seq 0 when a counter fails (callers then let `write_pts_update` allocate). The send
     /// path uses [`Self::try_next_user_state_for_app`], which returns the error instead.
     pub fn next_user_state_for_app(&self, app_id: i64, user_id: i64) -> UpdateStateSnapshot {
-        self.try_next_user_state_for_app(app_id, user_id)
+        self.next_user_state_with_pts_count(app_id, user_id, 1)
+    }
+
+    /// Allocates the account PTS coverage advertised by an account deletion update.
+    pub(crate) fn next_user_state_with_pts_count(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        count: i32,
+    ) -> UpdateStateSnapshot {
+        self.try_next_user_state_with_count(app_id, user_id, count)
             .unwrap_or_else(|e| {
                 tracing::error!(target: "updates.manager", app_id, user_id, "next_user_state_for_app failed: {e}");
                 UpdateStateSnapshot { pts: 0, qts: 0, seq: 0, date: current_unix_timestamp_seconds() }
@@ -441,10 +451,24 @@ impl UpdatesManager {
         app_id: i64,
         user_id: i64,
     ) -> Result<UpdateStateSnapshot, UpdatesStorageError> {
+        self.try_next_user_state_with_count(app_id, user_id, 1)
+    }
+
+    /// Keeps the real PTS increment aligned with the update's covered count.
+    fn try_next_user_state_with_count(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        count: i32,
+    ) -> Result<UpdateStateSnapshot, UpdatesStorageError> {
         let app_id = normalize_app_id(app_id);
         let state = if let Some(backend) = &self.new_backend {
             let key = UpdatePartitionKey::User { app_id, user_id };
-            let pts = backend.pts_counter.next_pts(key)?;
+            let pts = if count == 1 {
+                backend.pts_counter.next_pts(key)?
+            } else {
+                backend.pts_counter.advance_pts(key, count)?
+            };
             let seq = backend.account_seq_counter.next_account_seq(key)?;
             UpdateStateSnapshot {
                 pts,
@@ -453,7 +477,8 @@ impl UpdatesManager {
                 date: current_unix_timestamp_seconds(),
             }
         } else {
-            self.legacy_state.next_state_for_app_user(app_id, user_id)
+            self.legacy_state
+                .next_state_for_app_user_with_pts_count(app_id, user_id, count)
         };
         tracing::debug!(target: "updates.manager", app_id, user_id, pts = state.pts, seq = state.seq, "user state allocated");
         Ok(state)

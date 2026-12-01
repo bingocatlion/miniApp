@@ -348,6 +348,19 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Preserves scoped deletion through the metrics wrapper.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[uuid::Uuid],
+    ) -> Result<Vec<uuid::Uuid>, RepositoryError> {
+        self.observe(
+            "delete",
+            self.inner.delete_selected_messages(app_id, storage_ids),
+        )
+        .await
+    }
+
     async fn merge_metadata_by_protocol_message_id(
         &self,
         app_id: i64,

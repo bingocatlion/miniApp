@@ -766,6 +766,87 @@ fn messages_delete_messages_revoke_fanouts_private_peer_delete_update() {
     ));
 }
 
+/// Each recipient sees only the committed deletion IDs from its own conversation.
+#[test]
+fn should_scope_legacy_revoke_batches_to_each_private_recipient() {
+    use crate::updates::types::UpdatePartitionKey;
+
+    let app_id = 615;
+    let caller = 42;
+    let recipients = [(71, 9101), (72, 9102)];
+    let updates = make_updates_manager_with_new_backend();
+    let messages = make_message_repo();
+    for (recipient, id) in recipients {
+        block_on_repo(messages.create(NewMessageEntity {
+            id: Uuid::new_v4(),
+            app_id,
+            protocol_message_id: Some(id),
+            sender_id: caller,
+            message_type: "text".into(),
+            target_type: "user".into(),
+            target_id: Some(recipient.to_string()),
+            content: "fixture text".into(),
+            metadata: Some(serde_json::json!({"protocol_sender_id": caller})),
+        }))
+        .unwrap();
+    }
+    let handler = DeleteMessagesHandler::new_with_manager(
+        make_admin_log(),
+        messages,
+        Arc::new(StubDialogRepo::default()),
+        updates.clone(),
+    );
+    let request = MessagesDeleteMessagesRequest {
+        id: vec![9102, 9999, 9101, 9102],
+        revoke: Some(true),
+    };
+    let context = context_for_user_with_app(caller, app_id, handler.method_id());
+    let response = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let receipt = MessagesDeleteMessagesResponse::decode(response.as_slice()).unwrap();
+
+    let storage = updates.trait_bundle().unwrap();
+    for (user_id, expected) in recipients
+        .into_iter()
+        .map(|(peer, id)| (peer, vec![id]))
+        .chain([(caller, vec![9102, 9101])])
+    {
+        let key = UpdatePartitionKey::User { app_id, user_id };
+        let rows = storage.pts_message_store.get_pts_range(key, 1, 10).unwrap();
+        let [row] = rows.as_slice() else {
+            let pending = updates
+                .basu_event_bus()
+                .map(|bus| bus.poll_batch(10).unwrap());
+            panic!("expected one delete update for {user_id}, got {rows:?}; PTS={:?}; receipt={receipt:?}; events={pending:?}", storage.pts_counter.current_pts(key));
+        };
+        let Some(uk_update::Kind::UpdateDeleteMessages(update)) = row.update.kind.as_ref() else {
+            panic!("expected a delete update for {user_id}");
+        };
+        assert_eq!(update.messages, expected, "account {user_id}");
+        assert_eq!(
+            update.pts_count as usize,
+            expected.len(),
+            "account {user_id}"
+        );
+        assert_eq!(
+            row.pts,
+            expected.len() as i64,
+            "account {user_id} watermark"
+        );
+    }
+    handler.handle(&context, &request.encode_to_vec()).unwrap();
+    for user_id in [caller, 71, 72] {
+        let key = UpdatePartitionKey::User { app_id, user_id };
+        assert_eq!(
+            storage
+                .pts_message_store
+                .get_pts_range(key, 1, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}
+
 #[test]
 fn messages_delete_messages_revoke_fanouts_chat_member_delete_update() {
     let app_id = 615_i64;

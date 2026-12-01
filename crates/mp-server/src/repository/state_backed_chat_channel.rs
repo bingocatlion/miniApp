@@ -2433,6 +2433,29 @@ impl<S: ChatChannelStateStorage + 'static> MessageRepository for StateBackedMess
         .await
     }
 
+    /// Returns the storage rows removed from this application in one state update.
+    async fn delete_selected_messages(
+        &self,
+        app_id: i64,
+        storage_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        write_state(&self.storage, |state| {
+            let mut removed = Vec::new();
+            for id in storage_ids {
+                if state
+                    .messages
+                    .get(id)
+                    .is_some_and(|message| message.app_id == app_id)
+                {
+                    state.messages.remove(id);
+                    removed.push(*id);
+                }
+            }
+            Ok(removed)
+        })
+        .await
+    }
+
     async fn delete_history(
         &self,
         scope: HistoryDeleteScope,

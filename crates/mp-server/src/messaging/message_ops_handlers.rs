@@ -2669,69 +2669,6 @@ fn deleted_message_affected_dialogs(
     Ok(affected_dialogs)
 }
 
-fn private_delete_fanout_user_ids(
-    message_repo: &Arc<dyn MessageRepository>,
-    app_id: i64,
-    caller_id: i64,
-    protocol_message_ids: &[i32],
-) -> ProtocolResult<Vec<i64>> {
-    if protocol_message_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let deleted_ids = protocol_message_ids
-        .iter()
-        .copied()
-        .map(i64::from)
-        .collect::<HashSet<_>>();
-    let mut recipients = HashSet::new();
-    let candidates = block_on_repo(message_repo.find_by_user(caller_id, Pagination::new(1, 1200)))?;
-    for message in candidates.items {
-        if message.app_id != app_id || !message.target_type.eq_ignore_ascii_case("user") {
-            continue;
-        }
-        if !deleted_ids.contains(&i64::from(protocol_message_id_from_entity(&message))) {
-            continue;
-        }
-        if let Some(sender_id) = message_sender_id(&message)
-            .filter(|sender_id| *sender_id > 0 && *sender_id != caller_id)
-        {
-            recipients.insert(sender_id);
-        }
-        if let Some(target_user_id) = message_target_user_id(&message)
-            .filter(|target_user_id| *target_user_id > 0 && *target_user_id != caller_id)
-        {
-            recipients.insert(target_user_id);
-        }
-    }
-    let mut recipients = recipients.into_iter().collect::<Vec<_>>();
-    recipients.sort_unstable();
-    Ok(recipients)
-}
-
-fn chat_delete_fanout_user_ids(
-    chat_participant_repo: Option<&Arc<dyn ChatParticipantRepository>>,
-    affected_dialogs: &[DialogData],
-    caller_id: i64,
-) -> ProtocolResult<Vec<i64>> {
-    let Some(chat_participant_repo) = chat_participant_repo else {
-        return Ok(Vec::new());
-    };
-    let mut recipients = HashSet::new();
-    for dialog in affected_dialogs {
-        if !dialog.peer_type.eq_ignore_ascii_case("chat") {
-            continue;
-        }
-        for user_id in collect_chat_member_user_ids(chat_participant_repo, dialog.peer_id)? {
-            if user_id > 0 && user_id != caller_id {
-                recipients.insert(user_id);
-            }
-        }
-    }
-    let mut recipients = recipients.into_iter().collect::<Vec<_>>();
-    recipients.sort_unstable();
-    Ok(recipients)
-}
-
 fn delete_messages_permission_error() -> ProtocolError {
     ProtocolError::RpcError {
         code: 403,
@@ -2760,21 +2697,28 @@ fn caller_can_access_private_message(message: &MessageEntity, caller_id: i64) ->
     message_target_user_id(message) == Some(caller_id)
 }
 
-fn ensure_delete_messages_permissions(
+/// Returns the native records authorized for deletion in the connection application.
+fn authorized_delete_messages(
     message_repo: &Arc<dyn MessageRepository>,
     chat_participant_repo: Option<&Arc<dyn ChatParticipantRepository>>,
     app_id: i64,
     caller_id: i64,
     protocol_message_ids: &[i32],
-) -> ProtocolResult<()> {
+) -> ProtocolResult<Vec<MessageEntity>> {
     let messages =
         block_on_repo(message_repo.find_by_protocol_message_ids(app_id, protocol_message_ids))?;
+    let requested: HashSet<_> = protocol_message_ids.iter().copied().collect();
 
-    for message in messages {
-        if caller_can_access_private_message(&message, caller_id) {
+    for message in &messages {
+        if message.app_id != app_id
+            || !requested.contains(&protocol_message_id_from_entity(message))
+        {
+            return Err(delete_messages_permission_error());
+        }
+        if caller_can_access_private_message(message, caller_id) {
             continue;
         }
-        if let Some(chat_id) = message_target_chat_id(&message) {
+        if let Some(chat_id) = message_target_chat_id(message) {
             let Some(chat_participant_repo) = chat_participant_repo else {
                 return Err(delete_messages_permission_error());
             };
@@ -2785,21 +2729,7 @@ fn ensure_delete_messages_permissions(
         }
         return Err(delete_messages_permission_error());
     }
-    Ok(())
-}
-
-fn dialog_states_for_delete_fanout_user(
-    changed_dialogs: &[DialogData],
-    target_user_id: i64,
-) -> impl Iterator<Item = &DialogData> {
-    changed_dialogs.iter().filter(move |dialog| {
-        if dialog.peer_type.eq_ignore_ascii_case("user") {
-            dialog.peer_id != target_user_id
-                && (dialog.owner_user_id == Some(target_user_id) || dialog.owner_user_id.is_none())
-        } else {
-            true
-        }
-    })
+    Ok(messages)
 }
 
 fn recalculate_dialog_unread_count(
@@ -2957,7 +2887,7 @@ fn record_delete_messages_update_for_user(
     ids: &[i32],
     pts_count: i32,
 ) -> i32 {
-    let state = updates_manager.next_user_state_for_app(app_id, user_id);
+    let state = updates_manager.next_user_state_with_pts_count(app_id, user_id, pts_count);
     let pts = clamp_i64_to_i32(state.pts);
     let update = UkUpdate {
         kind: Some(uk_update::Kind::UpdateDeleteMessages(

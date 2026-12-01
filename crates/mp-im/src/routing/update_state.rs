@@ -117,6 +117,16 @@ impl UpdateStateManager {
 
     /// Allocates an independent PTS and SEQ for this application and account.
     pub fn next_state_for_app_user(&self, app_id: i64, user_id: i64) -> UpdateStateSnapshot {
+        self.next_state_for_app_user_with_pts_count(app_id, user_id, 1)
+    }
+
+    /// Advances one outgoing account event by its covered number of PTS positions.
+    pub fn next_state_for_app_user_with_pts_count(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        count: i32,
+    ) -> UpdateStateSnapshot {
         let key = (self.normalize_app_id(app_id), user_id);
         let mut guard = self.inner.write();
         let state = match guard.entry(key) {
@@ -127,7 +137,7 @@ impl UpdateStateManager {
             }
         };
 
-        state.pts = state.pts.saturating_add(1);
+        state.pts = state.pts.saturating_add(i64::from(count.max(1)));
         state.seq = state.seq.saturating_add(1);
         state.date = current_timestamp_secs();
 

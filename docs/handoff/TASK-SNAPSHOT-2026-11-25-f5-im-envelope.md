@@ -2573,3 +2573,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im::ProtocolLifecycle` 管理兼容宿主和独立网关的周期任务。兼容入口把死信重放及保留清理纳入同一停止周期，平台回调提供关闭信号和资源清理。取消等待后原周期继续占用，重试清理完成才允许重新启动。 [关闭回归](../bugfix/BugFix-20261201-im-protocol-shutdown-cycle.md)
 - 兼容宿主 34 项测试通过。本机独立进程 3 项回归覆盖 PostgreSQL 权限丢失后恢复、排空期间拒绝升级且保有已有 WebSocket、离线推送写回。F5 为 54/59。
+
+### 2026-12-01 · 兼容撤回按接收账号分发
+
+- `messages.deleteMessages` 删除已授权的选中 UUID。`mp-im` 依据实际删除结果向调用者、私聊对端及群成员分别生成 ID 列表，PTS 按各自收到的 ID 数分配。双私聊回归覆盖未知 ID、重复 ID 和重复请求。 [修复与回归](../bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md)
+- 本机兼容宿主消息 RPC 305 项、受限 PostgreSQL 17.12 租户合同 9 项通过。F5 为 54/59。
