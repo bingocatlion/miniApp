@@ -2212,3 +2212,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 旧版进程在撤销 worker 授权后仍返回 200。修复后，丢失 worker 或 PTS 计数器更新权限各触发 503，存活和 Redis 状态正常。两次恢复授权均重新就绪。源码包和镜像验收新增该进程合同。 [实库回归](../bugfix/BugFix-20261201-im-gateway-database-readiness.md)
 - 独立套件 811 项和 PG17、Redis、WSS 进程合同 4 项通过。双宿主 G4 回执 `01a22ee3-f1da-7015-b461-90bbee9c245c` 核对实际 WSS 地址、在线两条和离线补齐五条。F5 为 48/59，实际预发仍由 6.1 验收。
+
+### 2026-12-01 · 刷新 IM 基座迁移包和部署边界
+
+- 从 `2efd2758` 导出 `im-host-source-2efd2758.tar.gz`。归档 SHA-256 为 `457235a8b98f91119a46b9972347c3c05c292e1d72ebad23d3ed9cd96a980873`。复验双向生产依赖、包内二进制及路由。IM 专用宿主保留设备注册和凭据入口，小程序清单、轮换、启动和事件入口由平台构建装配。 [迁移说明](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+- 包内迁移工具、Auth 进程和两个独立 WSS 网关在 PostgreSQL 17.12 与 Redis 上通过实时送达及重连补差。记录 `live=1 caught_up=5`，并通过已读回执、P2P 撤销和节点间吊销通知检查。F5 为 48/59。
+- 双宿主 SDK 回执 `01a22eee-5e9b-703d-bde6-be0f60af6fee` 确认 `gatewayMode=packaged`、在线两条、断线补齐五条、PTS 增量 5。导出目录移动后，迁移工具及 ScyllaDB、Redis、NATS 兼容宿主的编译检查通过。 [隔离构建与运行合同](../../scripts/test/im-host-source-bundle-test.sh)

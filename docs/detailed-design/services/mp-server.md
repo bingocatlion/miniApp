@@ -310,6 +310,14 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 兼容 IM 入口由 `im_bootstrap::ImHost` 装配。它选择运行网关的角色并提供就绪探针、Wire2 路由、平台凭据、推送凭据和维护任务。Auth 角色可单独签发凭据，`im` 或 `all` 角色才启动兼容网关。关闭 feature 时，适配器报告 `checks.im=disabled`，公开面仍由原路由返回 3800。 [装配入口](../../../crates/mp-server/src/im_bootstrap.rs)
 
+1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
+2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
+3. `ImHost::stop()` 通过 `mp_im::stop` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。协议停止报错时仍执行节点注销。
+4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
+5. `ImHost::drain_socket_cleanup()` 等待 HTTP 结束后的断连清理与恢复快照。释放 Redis 连接，flush tracing，正常退出。
+
+## 10.1 IM 宿主与小程序业务
+
 默认构建开启 `miniapp-distribution`，装配清单、清单令牌轮换、启动检查、发布快照仓储和 SDK 事件上报。选择 `--no-default-features --features diesel-backend,im` 时，IM 宿主保留设备注册、设备会话和 IM 凭据接入。清单、轮换、启动检查和事件上报返回 404 / 1002，并使用通用 HTTP 配额。设备注册仍按现有契约返回首个清单令牌。 [业务库接入](mp-miniapp.md#21-分发规则的独立接入)
 
 ### PostgreSQL IM 源码迁移
@@ -322,6 +330,14 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。`mp-miniapp` 留在小程序平台，承载清单、灰度、启动授权、启动票据规则和 SDK 事件校验。平台构建通过 `miniapp-distribution` 装配 HTTP 路由及专用持久化适配器，包括启动票据仓储。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
 
+| 部署方式 | 设备会话和 IM 凭据 | Wire2 |
+| --- | --- | --- |
+| 独立网关 | `mp-server` 的 `MP_ROLE=auth` | `mp-im-gateway` |
+| 兼容网关 | `mp-server` 的 `MP_ROLE=auth` | `mp-server` 的 `MP_ROLE=im` |
+| 单进程兼容宿主 | `mp-server` 的 `MP_ROLE=all` | 同一进程 |
+
+签发 IM 凭据的宿主通过 `IM_WIRE2_ENDPOINT` 下发客户端实际连接的 Wire2 地址。独立网关和签发宿主使用同一份 IM JWT 签名密钥。 [部署配置](../ops/deployment.md#31-预发-im-部署清单)
+
 新增的小程序分发规则放在 `mp-miniapp`，由平台宿主注入授权、仓储和外部服务。当前 IM 源码包携带完整的 `core,im` 数据库迁移，其中 `core` 会建立 `mp_miniapp` 等平台 schema。有历史数据的部署继续通过 worker 角色清理已过期的启动票据和设备注册产生的清单令牌。 [现有 core 迁移](../../../db/migrations/core/2026-10-30-000005_0005_mp_miniapp/up.sql) [凭据清理](mp-dist.md)
 
 `mp-im-protocol/proto/api.proto` 和 `types.proto` 属于 `im.protocol`。新增小程序平台的 Protobuf API 时，使用独立 protobuf package 及自己的 `api.proto` 和 `types.proto`。平台现有 HTTP 契约位于 `mp-contract`。 [IM 协议](../../../crates/mp-im-protocol/proto/api.proto)
@@ -329,12 +345,6 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 在原工作区执行 `bash scripts/test/im-host-source-bundle-test.sh --runtime` 可运行源码包的实际联调。`DATABASE_URL` 指向可创建测试数据库的隔离 PostgreSQL，`MP_TEST_REDIS_URL` 指向隔离 Redis。移动导出目录后，用包内的 `mp-migrate` 建表、用包内 `mp-server` 的 Auth 角色签发凭据，再验收独立 WSS 网关的双节点收发和 SDK 双宿主重连。 [数据库夹具](../../../scripts/migrate/test-env.sh)
 
 用 `--runtime-scylla` 时，额外提供 `SCYLLA_CONTACT_POINTS`、已应用包内 CQL 的隔离 `SCYLLA_KEYSPACE` 和隔离的 `MP_TEST_NATS_URL`。脚本从迁移后的目录链接兼容宿主，通过 HTTPS 读取并验证签名密钥。两个 SDK 向包内 Auth 换凭据，再通过 WSS 复验在线互发及断线补齐。该路径的回执为 `gatewayMode=packaged-scylla`。 [运行检查](../../../scripts/test/im-host-source-bundle-test.sh)
-
-1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
-2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
-3. `ImHost::stop()` 通过 `mp_im::stop` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。协议停止报错时仍执行节点注销。
-4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
-5. `ImHost::drain_socket_cleanup()` 等待 HTTP 结束后的断连清理与恢复快照。释放 Redis 连接，flush tracing，正常退出。
 
 ## 11. 配置键（本文件新增部分）
 
