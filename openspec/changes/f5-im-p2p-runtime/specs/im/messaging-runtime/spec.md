@@ -64,6 +64,15 @@ IM 网关 SHALL 提供独立的可执行产物和镜像，生产依赖不包含 
 - **THEN** `mp-server`、`mp-im-gateway` 和 `mp-migrate` 可使用导出锁文件构建，业务分发库和 SDK 目录不在源码包中
 - **AND** 契约目录、IM 协议、角色、RLS 与 `core,im` 迁移可从该源码包读取
 
+### Requirement: 可迁移宿主独立装配小程序 SDK 授权
+
+默认平台构建 SHALL 装配小程序 SDK 授权码及令牌入口，应用、宿主绑定和用户同意由小程序域校验。迁移构建使用 `diesel-backend,im`，SHALL 提供平台设备会话及 IM 凭据交换，通过平台身份验证已有用户令牌。
+
+#### Scenario: 迁移构建与平台构建公开各自的 OAuth 路由
+
+- **WHEN** 分别构建迁移宿主与平台宿主
+- **THEN** 两种构建均可提供 IM 凭据交换，SDK 授权码和设备令牌兑换入口仅由启用小程序 SDK 授权的构建注册
+
 ### Requirement: IM 与小程序的 Wire2 业务协议各自演进
 
 IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 Wire2 业务协议时 SHALL 使用单独的 `api.proto`、`types.proto`、版本化 protobuf package、生成模块和描述符。共享网关分发的方法号 MUST 在 Wire2 方法清单中唯一。

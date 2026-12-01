@@ -5303,10 +5303,12 @@ name = "mp-miniapp"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "diesel",
  "mp-dist",
  "mp-kernel",
  "serde",
  "sha2 0.10.9",
+ "subtle",
  "tracing",
  "uuid",
 ]

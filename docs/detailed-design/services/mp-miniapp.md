@@ -13,6 +13,7 @@ mp-miniapp/src/
   distribution.rs    发布快照、清单可见性、灰度选版、启动许可
   events.rs          SDK 事件校验
   launch_ticket.rs   启动票据格式、签发期限与摘要校验
+  sdk_oauth/         应用授权、授权码兑换、令牌刷新与重放处置
   registry.rs        [新] MiniAppService：create/update/delete/suspend/unsuspend/secret_rotate/i18n_put/capabilities_request
   ids.rs             [新] app_id 生成、alias 校验
   version.rs         [新] VersionService：upload/list/get/download/withdraw（submit 由 mp-review 调用）
@@ -43,6 +44,12 @@ SDK 事件入口用 `mp-miniapp::events::SdkEvent::parse` 校验应用 ID、事�
 小程序启动通过授权后，由 `mp-miniapp::launch_ticket::LaunchTicket::issue(now)` 签发 24 小时票据。宿主将 `ticket.token.hash()`、`ticket.expires_at` 和设备绑定写入租户事务，响应中交付 `ticket.token.expose()`。读取时用 `LaunchTicket::presented_hash` 验证票据格式，然后按租户、设备、摘要和有效期查询。启动票据仓储随 `miniapp-distribution` 装配。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_ticket_policy.rs)
 
 默认平台构建开启 `miniapp-distribution`。仅需 PostgreSQL IM 宿主时，可用 `cargo build --locked -p mp-server --no-default-features --features diesel-backend,im --bin mp-server`。该组合保留设备注册与 IM 凭据入口，清单、轮换、启动检查与事件上报返回 404 / 1002。设备注册仍交付现有 DTO 中的首次清单令牌。 [IM 宿主构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
+
+### 2.2 SDK OAuth
+
+启用 `mp-miniapp/sdk-oauth-postgres` 可使用 `sdk_oauth::postgres::issue_sdk_code` 签发授权码，并用 `sdk_oauth::token::{redeem_sdk_code, refresh_sdk_token}` 兑换和刷新。调用方打开真实的 Auth 租户事务，并用同一连接处理设备会话复核及 outbox 写入。
+
+例如收到已验证设备的 code 兑换请求时，宿主先检查客户端配额，再在同一租户事务调用 `redeem_sdk_code`。库锁定当前授权码、验证 S256，并复核应用绑定和同意。随后写入令牌哈希并回调宿主的 `SdkTokenEffects::write_event`。回调失败会回滚令牌写入。授权码重放和刷新族重放均按现有策略处理。 [实库调用示例](../../../crates/mp-server/tests/sdk_authorize_postgres_contract_test.rs)
 
 ## 3. app_id 与别名
 

@@ -335,7 +335,7 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 | `mp-server` → `mp-im` → `mp-im-protocol` | 复用 HTTP 宿主和 IM API，承载消息、同步、P2P 与 Wire2 协议 |
 | 平台宿主装配 → `mp-miniapp` → `mp-dist` | 装配小程序分发与启动业务，使用领域规则和分桶算法 |
 
-迁移包省去小程序领域库和分发路由，保留兼容身份与 `core,im` 数据库迁移。沿用小程序 SDK 用户授权时，原授权码和令牌入口仍查询应用、宿主绑定与同意记录。把平台装配移到上层入口时，这些查询要随平台授权适配器迁移，并保持 IM 凭据交换的租户、账号、宿主和设备校验。
+迁移包保留兼容身份与 `core,im` 数据库迁移。平台默认通过 `miniapp-sdk-oauth` 装配 `/oauth2/authorize` 和设备凭据方式的 `/oauth2/token`，由 `mp-miniapp` 处理小程序授权和令牌生命周期。迁移宿主的 Auth 可验证平台已签发的用户令牌，并用当前设备会话换取 IM 凭据。未启用小程序授权的宿主对这两条小程序 OAuth 请求返回 404 / 1002。 [SDK 授权接入](mp-miniapp.md#22-sdk-oauth)
 
 | 部署方式 | 设备会话和 IM 凭据 | Wire2 |
 | --- | --- | --- |

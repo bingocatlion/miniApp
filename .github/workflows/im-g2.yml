@@ -8,10 +8,18 @@ on:
       - 'crates/mp-im/scylla/migrations/**'
       - 'crates/mp-im/src/push/scylla_endpoints.rs'
       - 'crates/mp-im/src/push/scylla_endpoints/**'
+      - 'crates/mp-miniapp/Cargo.toml'
+      - 'crates/mp-miniapp/src/sdk_oauth/**'
+      - 'crates/mp-server/Cargo.toml'
       - 'crates/mp-server/scylla/migrations/**'
       - 'crates/mp-server/src/repository/scylla_impl/device_token_endpoint.rs'
+      - 'crates/mp-server/src/repository/diesel_impl/sdk_*.rs'
+      - 'crates/mp-server/src/surfaces/mod.rs'
+      - 'crates/mp-server/src/surfaces/sdk_*.rs'
       - 'crates/mp-server/tests/device_token_*_contract_test.rs'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
+      - 'crates/mp-server/tests/sdk_authorize_postgres_contract_test.rs'
+      - 'crates/mp-server/tests/surface_chains_test.rs'
       - 'crates/mp-server/tests/support/device_token_endpoint_outbox_cluster_contract.rs'
       - 'crates/mp-server/tests/support/scylla_migrations.rs'
       - 'db/migrations/im/**'
@@ -87,12 +95,20 @@ jobs:
             --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
             --test feature_disabled_codes_test --test updates_write_storage_contract_test \
             -- --include-ignored --nocapture --test-threads=1
-      - name: Run the P2P peer certificate and mailbox contracts with PostgreSQL
+      - name: Run P2P and SDK OAuth contracts with PostgreSQL
         if: matrix.name == 'im'
         run: |
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-p2p-postgres -- \
             cargo test --locked -p mp-server --features im,redis-cache \
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
+            --test sdk_authorize_postgres_contract_test --test surface_chains_test \
+            -- --include-ignored --nocapture --test-threads=1
+      - name: Check the portable IM OAuth route boundary
+        if: matrix.name == 'im'
+        run: |
+          scripts/test/run-cargo-test-strict.sh --label im-portable-routes -- \
+            cargo test --locked -p mp-server --no-default-features --features diesel-backend,im \
+            --test surface_chains_test \
             -- --include-ignored --nocapture --test-threads=1
 
   runtime-contracts:

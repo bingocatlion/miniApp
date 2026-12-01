@@ -228,7 +228,7 @@ async fn routes_json_lists_mounted_methods_for_coverage_report() {
 
 /// The PostgreSQL IM profile keeps identity routes independently of the distribution feature.
 #[actix_web::test]
-async fn route_catalog_applies_the_miniapp_distribution_feature() {
+async fn route_catalog_applies_the_miniapp_features() {
     let routes = surfaces::collect_routes(&SurfaceChains::offline());
     let entries = routes.as_array().unwrap();
     let mounted = |id: &str| entries.iter().any(|route| route["id"] == id);
@@ -241,6 +241,9 @@ async fn route_catalog_applies_the_miniapp_distribution_feature() {
     ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
     }
+    for id in ["oauth.authorize", "oauth.token.device"] {
+        assert_eq!(mounted(id), cfg!(feature = "miniapp-sdk-oauth"), "{id}");
+    }
     assert_eq!(
         mounted("dist.device.register"),
         cfg!(feature = "diesel-backend")
@@ -249,4 +252,37 @@ async fn route_catalog_applies_the_miniapp_distribution_feature() {
         mounted("oauth.im.credentials"),
         cfg!(all(feature = "diesel-backend", feature = "im"))
     );
+}
+
+/// Real OAuth routes reject uncredentialed SDK callers only in the platform build.
+#[actix_web::test]
+async fn sdk_oauth_routes_follow_the_platform_feature() {
+    let chains = SurfaceChains::offline();
+    let roles = BTreeSet::from([RoleSurface::OAuth]);
+    let app = atest::init_service(App::new().configure(|cfg| {
+        surfaces::configure(cfg, &roles, &chains, surfaces::mount_all);
+    }))
+    .await;
+    let requests = [
+        atest::TestRequest::post()
+            .uri("/oauth2/authorize")
+            .set_json(serde_json::json!({
+                "client_id": "ignored.sdk", "scope": "openid", "code_challenge": "ignored"
+            })),
+        atest::TestRequest::post().uri("/oauth2/token").set_form([
+            ("client_id", "ignored.sdk"),
+            ("grant_type", "authorization_code"),
+        ]),
+    ];
+    let expected = if cfg!(feature = "miniapp-sdk-oauth") {
+        (401, Some(1102))
+    } else {
+        (404, Some(1002))
+    };
+    for request in requests {
+        let response = atest::call_service(&app, request.to_request()).await;
+        let status = response.status().as_u16();
+        let body: serde_json::Value = atest::read_body_json(response).await;
+        assert_eq!((status, body["code"].as_i64()), expected, "{body}");
+    }
 }

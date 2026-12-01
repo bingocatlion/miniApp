@@ -111,9 +111,10 @@ def production_manifest(text, member):
     if member != "crates/mp-server":
         return projected
     projected = replace_definition(
-        projected, r'^default = \["miniapp-distribution",', 'default = ["diesel-backend",'
+        projected, r'^default = \["miniapp-distribution", "miniapp-sdk-oauth",', 'default = ["diesel-backend",'
     )
     projected = replace_definition(projected, r'^miniapp-distribution = \[[^\n]*\]\n', "")
+    projected = replace_definition(projected, r'^miniapp-sdk-oauth = \[[^\n]*\]\n', "")
     projected = replace_definition(projected, r'^mp-miniapp = \{[^\n]*\}\n', "")
     projected = replace_definition(projected, r'^\[package\]$', "[package]\nautobins = false")
     # The shared Rust source has cfgs for the platform profile. Cargo still checks all other features.
@@ -123,7 +124,7 @@ name = "mp-server"
 path = "src/main.rs"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("miniapp-distribution"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("miniapp-distribution", "miniapp-sdk-oauth"))'] }
 '''
 
 

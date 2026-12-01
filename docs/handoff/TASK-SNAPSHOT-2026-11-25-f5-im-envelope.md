@@ -2290,3 +2290,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - ScyllaDB 设备槽位、端点和失效 outbox 迁入 `mp-im`。兼容宿主继续通过原仓储接口访问。原生实现接收已选定 keyspace 的会话，并实现共享登记及 outbox 合同。
 - 空 keyspace 实际执行 12 条 CQL，顺序及文件内容与拆分前一致。ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。测试由原生适配接力宿主写入的 outbox 租约。独立 `scylla-backend,push-tokens` 套件通过 734 项单测，配置和清单合同 18 项通过。F5 为 51/59。
 - 提交 `955552a4` 的 ScyllaDB 实库仓储一致性合同额外通过 15 项。该提交的隔离导出包含两组 CQL 共 12 条前向迁移，Cargo 锁定元数据通过，归档排除 `mp-miniapp` 与 `mp-dist`。 [本次远端 G2](https://github.com/bingocatlion/miniApp/actions/runs/46567008609)
+
+### 2026-12-01 · 小程序 SDK OAuth 独立装配
+
+- 平台默认的 `miniapp-sdk-oauth` 注册 SDK 授权码及设备令牌兑换。应用、宿主绑定、同意及令牌生命周期移入 `mp-miniapp`。宿主保留租户事务、授权复核和同事务 outbox。
+- PostgreSQL 17.12 的平台授权合同 5 项和路由合同 4 项通过。阻断 outbox 写入时，HTTP 返回 503，令牌写入回滚。恢复权限后可用原授权码完成兑换。
+- 迁移构建的 4 项路由合同和 4 项 IM 凭据及 Wire2 合同通过。隔离导出的锁文件和生产依赖树通过，包含 IM 及宿主依赖。F5 为 51/59。 [宿主迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)

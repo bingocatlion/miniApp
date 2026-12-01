@@ -92,6 +92,17 @@ test('native Scylla device token persistence is owned by the standalone IM crate
   assert.doesNotMatch(host, /query_unpaged|apply_lwt/);
 });
 
+test('the portable IM host excludes SDK OAuth and lets mp-miniapp own its application policy', () => {
+  const host = readFileSync(new URL('../../crates/mp-server/src/surfaces/mod.rs', import.meta.url), 'utf8');
+  const library = new URL('../../crates/mp-miniapp/src/sdk_oauth/postgres.rs', import.meta.url);
+  assert.match(host, /#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*\{\s*sdk_authorize::mount\(_cfg, scope_prefix\);\s*sdk_token::mount\(_cfg, scope_prefix\);\s*\}/);
+  assert.ok(existsSync(library), 'the small-program grant policy must live in mp-miniapp');
+  assert.match(readFileSync(library, 'utf8'), /JOIN mp_release\.miniapp_host_binding/);
+  const token = new URL('../../crates/mp-miniapp/src/sdk_oauth/token.rs', import.meta.url);
+  assert.ok(existsSync(token), 'code redemption and refresh rotation must live in mp-miniapp');
+  assert.match(readFileSync(token, 'utf8'), /FOR UPDATE OF f/);
+});
+
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {
   const section = job('test-features');
   assert.match(section, /name: Run IM PostgreSQL contracts\s+if: matrix\.name == 'im'/);

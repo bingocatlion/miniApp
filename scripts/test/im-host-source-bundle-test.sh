@@ -83,12 +83,12 @@ for binary in ("mp-server", "mp-im-gateway", "mp-migrate"):
 
 server = artifacts["mp-server"]
 assert {"diesel-backend", "im"}.issubset(server["features"])
-assert {"redis-cache", "miniapp-distribution"}.isdisjoint(server["features"])
+assert {"redis-cache", "miniapp-distribution", "miniapp-sdk-oauth"}.isdisjoint(server["features"])
 assert {"gateway-bin", "redis-cache"}.issubset(artifacts["mp-im-gateway"]["features"])
 routes = json.loads(subprocess.check_output([server["executable"], "routes", "--json"]))
 ids = {route["id"] for route in routes}
 assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids)
-assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch"}.isdisjoint(ids), ids
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch", "oauth.authorize", "oauth.token.device"}.isdisjoint(ids), ids
 PY
 
 cd "$fixture"
@@ -118,11 +118,11 @@ records = (json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines
           if record["reason"] == "compiler-artifact" and record.get("executable")
           and record["target"]["name"] == "mp-server"]
 assert {"scylla-backend", "redis-cache", "mq-nats"}.issubset(host["features"])
-assert "miniapp-distribution" not in host["features"]
+assert {"miniapp-distribution", "miniapp-sdk-oauth"}.isdisjoint(host["features"])
 routes = json.loads(subprocess.check_output([host["executable"], "routes", "--json"]))
 ids = {route["id"] for route in routes}
 assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids), ids
-assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch"}.isdisjoint(ids), ids
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch", "oauth.authorize", "oauth.token.device"}.isdisjoint(ids), ids
 shutil.copy2(host["executable"], sys.argv[2])
 PY
         test_features+=,scylla-backend

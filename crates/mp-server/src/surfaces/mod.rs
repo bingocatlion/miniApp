@@ -38,9 +38,9 @@ pub mod oauth;
 pub mod oauth_jwks;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod push_credentials;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_authorize;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_token;
 pub mod state;
 pub mod tenancy;
@@ -217,8 +217,11 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     }
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Oauth && scope_prefix == "/oauth2" {
-        sdk_authorize::mount(_cfg, scope_prefix);
-        sdk_token::mount(_cfg, scope_prefix);
+        #[cfg(feature = "miniapp-sdk-oauth")]
+        {
+            sdk_authorize::mount(_cfg, scope_prefix);
+            sdk_token::mount(_cfg, scope_prefix);
+        }
         device_session::mount(_cfg, scope_prefix);
         #[cfg(feature = "redis-cache")]
         device_challenge::mount(_cfg, scope_prefix);

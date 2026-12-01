@@ -946,7 +946,7 @@ fn add_retry_after_header(headers: &mut header::HeaderMap, retry_secs: u64) {
 }
 
 /// Failure of a client quota check performed after verifying OAuth authority.
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-sdk-oauth")]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum OAuthTokenQuotaError {
     #[error("OAuth client quota exceeded")]
@@ -959,7 +959,7 @@ pub(crate) enum OAuthTokenQuotaError {
     Unavailable,
 }
 
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-sdk-oauth")]
 impl OAuthTokenQuotaError {
     /// Preserves the OAuth error body and throttle headers across the scope middleware.
     pub(crate) fn error_response(&self) -> HttpResponse {
@@ -982,7 +982,7 @@ impl OAuthTokenQuotaError {
 }
 
 /// Checks the configured client window after device and app verification on a blocking worker.
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) fn check_oauth_token_client(
     tenant: uuid::Uuid,
     client: &str,

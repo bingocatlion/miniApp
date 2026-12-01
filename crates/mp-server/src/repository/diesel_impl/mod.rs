@@ -76,7 +76,9 @@ pub mod release_snapshot;
 mod report;
 #[cfg(feature = "diesel-backend")]
 mod revocation;
+#[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_authorize;
+#[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_token;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;

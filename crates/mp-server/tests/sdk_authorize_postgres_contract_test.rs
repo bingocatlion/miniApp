@@ -321,6 +321,55 @@ async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
     assert!(unchanged.ok);
 }
 
+/// Keeps the authorization code redeemable when the Auth outbox cannot accept issuance.
+#[actix_web::test]
+async fn should_roll_back_sdk_token_and_keep_code_issued_on_outbox_failure() {
+    let Fixture {
+        mut owner,
+        tenant,
+        client_id,
+        session,
+        verifier,
+        ..
+    } = fixture();
+    let app = oauth_app!(verifier);
+    let (status, response) = authorize!(
+        &app,
+        session,
+        json!({
+            "client_id": client_id, "scope": "im.session",
+            "code_challenge": CHALLENGE, "code_challenge_method": "S256"
+        })
+    );
+    assert_eq!(status, 200, "{response}");
+    let code = response["data"]["code"].as_str().expect("SDK code");
+    owner
+        .batch_execute("REVOKE INSERT ON mp_analytics.analytics_outbox FROM mp_auth_app")
+        .unwrap();
+
+    let denied =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(denied.status().as_u16(), 503);
+    let state = diesel::sql_query(format!(
+        "SELECT
+          (SELECT count(*) = 1 FROM mp_auth.authorization_code
+           WHERE tenant_id = '{tenant}' AND state = 'issued')
+          AND NOT EXISTS (SELECT 1 FROM mp_auth.access_token WHERE tenant_id = '{tenant}')
+          AND NOT EXISTS (SELECT 1 FROM mp_analytics.analytics_outbox
+                          WHERE tenant_id = '{tenant}' AND event = 'TokenIssued') AS ok"
+    ))
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(state.ok);
+
+    owner
+        .batch_execute("GRANT INSERT ON mp_analytics.analytics_outbox TO mp_auth_app")
+        .unwrap();
+    let retried =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(retried.status().as_u16(), 200);
+}
+
 /// Rejects a different device and PKCE proof, and revokes the token chain on a real replay.
 #[actix_web::test]
 async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay() {
