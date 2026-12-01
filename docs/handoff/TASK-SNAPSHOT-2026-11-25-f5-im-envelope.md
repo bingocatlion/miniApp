@@ -2683,3 +2683,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 小程序 OAuth 从生产 IM 宿主拆分后，`--no-default-features` 的测试宿主漏开 SDK 授权码和令牌入口。源码包脚本和 ScyllaDB 平台合同已为工作区测试宿主补齐 `miniapp-sdk-oauth`。包内 Auth 的路由清单和生产依赖通过独立检查。 [夹具回归](../bugfix/BugFix-20261202-im-g4-fixture-sdk-oauth.md)
 - 本机 PostgreSQL 17.12、Redis 与包内进程的六项合同全部通过。双 SDK 的源码包和兼容入口均核对在线位置 1–2、重连补齐位置 3–7、PTS 增量 5，并验证实际连接的 WSS 地址。ScyllaDB 包内组合通过编译检查。 [本机回执](../gates/evidence/f5-local-source-20261202/receipt.json)
 - F5 为 54/59。1.1 继续处理兼容按 ID 查消息时的群组和频道成员校验。三通道真机推送、原生设备 P2P、性能基线评审及最终 G4 仍待各自验收。 [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 按消息 ID 查询的成员资格
+
+- 近期候选和应用索引按同一规则校验记录应用、目标应用和当前会话权限。规则位于 `mp-im`，兼容宿主按请求复用群与频道查询。私聊继续按发送方或收件方读取。 [改动与回归](../bugfix/BugFix-20261202-im-message-lookup-membership.md)
+- 本机兼容消息 RPC 321 项、受限 PostgreSQL 17.12 租户合同 19 项通过。实库撤销本应用群和频道的成员资格后，仅返回私聊，另一租户应用的同号成员记录不产生授权。
+- F5 为 54/59。1.1 的下一步核对非默认应用没有原生索引的旧私聊。当前近期账号查询仍调用默认应用仓储入口。 [PostgreSQL 最近查询](../../crates/mp-server/src/repository/diesel_impl/message.rs)

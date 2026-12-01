@@ -2,6 +2,8 @@
 //!
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
+use std::cell::OnceCell;
+
 use super::*;
 use mp_im::routing::chat_details::{
     decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember, FullChatMemberRole,
@@ -118,12 +120,64 @@ impl MessagesGetMessagesHandler {
     }
 }
 
+/// Caches the ordered group targets for both stages of one message lookup.
+#[derive(Default)]
+struct MessageLookupGroups {
+    chats: OnceCell<ProtocolResult<Vec<i64>>>,
+    channels: OnceCell<ProtocolResult<Vec<i64>>>,
+}
+
 impl MessagesGetMessagesHandler {
+    /// Loads current chat memberships scoped to the connection's application.
+    fn lookup_chat_ids<'a>(
+        &self,
+        scope: MessageLookupScope,
+        groups: &'a MessageLookupGroups,
+    ) -> ProtocolResult<&'a [i64]> {
+        groups
+            .chats
+            .get_or_init(|| {
+                let chats = block_on_repo(
+                    self.chat_repo
+                        .list_by_user_for_app(scope.app_id, scope.user_id),
+                )?;
+                Ok(chats
+                    .into_iter()
+                    .filter(|chat| chat.deleted_at.is_none())
+                    .map(|chat| chat.id)
+                    .collect())
+            })
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
+    /// Loads active channels visible through ownership or current membership.
+    fn lookup_channel_ids<'a>(
+        &self,
+        scope: MessageLookupScope,
+        groups: &'a MessageLookupGroups,
+    ) -> ProtocolResult<&'a [i64]> {
+        groups
+            .channels
+            .get_or_init(|| {
+                let channels = list_visible_channels_for_app(
+                    &self.channel_repo,
+                    &self.channel_participant_repo,
+                    scope.app_id,
+                    scope.user_id,
+                )?;
+                Ok(channels.into_iter().map(|channel| channel.id).collect())
+            })
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
     /// Looks up recent rows, including legacy records without a native protocol ID.
     fn recent_messages(
         &self,
         scope: MessageLookupScope,
         ids: &[i32],
+        groups: &MessageLookupGroups,
     ) -> ProtocolResult<HashMap<i32, UkMessage>> {
         let MessageLookupScope { app_id, user_id } = scope;
         let requested: HashSet<_> = ids.iter().copied().collect();
@@ -132,51 +186,44 @@ impl MessagesGetMessagesHandler {
             self.message_repo
                 .find_by_user(user_id, Pagination::new(1, 500)),
         )?;
-        collect_lookup_rows(app_id, &requested, &mut found, own.items);
-
-        if found.len() < requested.len() {
-            let incoming = block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                app_id,
-                "user",
-                &user_id.to_string(),
-                500,
-            ))?;
-            collect_lookup_rows(app_id, &requested, &mut found, incoming);
+        let collect = |found: &mut HashMap<i32, UkMessage>, rows| {
+            self.collect_lookup_rows(scope, groups, &requested, found, rows)?;
+            Ok::<_, ProtocolError>(found.len() == requested.len())
+        };
+        if collect(&mut found, own.items)? {
+            return Ok(found);
         }
 
-        if found.len() < requested.len() {
-            let chats = block_on_repo(self.chat_repo.list_by_user_for_app(app_id, user_id))?;
-            for chat in chats.into_iter().filter(|chat| chat.deleted_at.is_none()) {
-                let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                    app_id,
-                    "chat",
-                    &chat.id.to_string(),
-                    300,
-                ))?;
-                collect_lookup_rows(app_id, &requested, &mut found, rows);
-                if found.len() == requested.len() {
-                    break;
-                }
+        let incoming = block_on_repo(self.message_repo.find_latest_by_target_for_app(
+            app_id,
+            "user",
+            &user_id.to_string(),
+            500,
+        ))?;
+        if collect(&mut found, incoming)? {
+            return Ok(found);
+        }
+
+        for chat_id in self.lookup_chat_ids(scope, groups)? {
+            let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
+                app_id,
+                "chat",
+                &chat_id.to_string(),
+                300,
+            ))?;
+            if collect(&mut found, rows)? {
+                return Ok(found);
             }
         }
-
-        if found.len() < requested.len() {
-            for channel in list_visible_channels_for_app(
-                &self.channel_repo,
-                &self.channel_participant_repo,
+        for channel_id in self.lookup_channel_ids(scope, groups)? {
+            let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
                 app_id,
-                user_id,
-            )? {
-                let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                    app_id,
-                    "channel",
-                    &channel.id.to_string(),
-                    300,
-                ))?;
-                collect_lookup_rows(app_id, &requested, &mut found, rows);
-                if found.len() == requested.len() {
-                    break;
-                }
+                "channel",
+                &channel_id.to_string(),
+                300,
+            ))?;
+            if collect(&mut found, rows)? {
+                break;
             }
         }
         Ok(found)
@@ -187,92 +234,65 @@ impl MessagesGetMessagesHandler {
         &self,
         scope: MessageLookupScope,
         ids: &[i32],
+        groups: &MessageLookupGroups,
     ) -> ProtocolResult<HashMap<i32, UkMessage>> {
-        let MessageLookupScope { app_id, user_id } = scope;
         let requested: HashSet<_> = ids.iter().copied().collect();
-        let rows = block_on_repo(self.message_repo.find_by_protocol_message_ids(app_id, ids))?;
-        let caller_target = user_id.to_string();
-        let mut chats = None;
-        let mut channels = None;
+        let rows = block_on_repo(
+            self.message_repo
+                .find_by_protocol_message_ids(scope.app_id, ids),
+        )?;
         let mut found = HashMap::new();
+        self.collect_lookup_rows(scope, groups, &requested, &mut found, rows)?;
+        Ok(found)
+    }
 
-        for row in rows.into_iter().filter(|row| row.app_id == app_id) {
+    /// Keeps the first authorized and projectable row for each requested protocol ID.
+    fn collect_lookup_rows(
+        &self,
+        scope: MessageLookupScope,
+        groups: &MessageLookupGroups,
+        requested: &HashSet<i32>,
+        found: &mut HashMap<i32, UkMessage>,
+        rows: Vec<MessageEntity>,
+    ) -> ProtocolResult<()> {
+        for row in rows {
             let id = protocol_message_id_from_entity(&row);
             if !requested.contains(&id) || found.contains_key(&id) {
                 continue;
             }
-            let target = row.target_id.as_deref().unwrap_or_default();
-            let visible = row.sender_id == user_id
-                || match row.target_type.as_str() {
-                    "user" => target == caller_target,
-                    "chat" => {
-                        if chats.is_none() {
-                            chats = Some(
-                                block_on_repo(
-                                    self.chat_repo.list_by_user_for_app(app_id, user_id),
-                                )?
-                                .into_iter()
-                                .filter(|chat| chat.deleted_at.is_none())
-                                .map(|chat| chat.id.to_string())
-                                .collect::<HashSet<_>>(),
-                            );
-                        }
-                        chats.as_ref().is_some_and(|chats| chats.contains(target))
-                    }
-                    "channel" => {
-                        if channels.is_none() {
-                            channels = Some(
-                                list_visible_channels_for_app(
-                                    &self.channel_repo,
-                                    &self.channel_participant_repo,
-                                    app_id,
-                                    user_id,
-                                )?
-                                .into_iter()
-                                .map(|channel| channel.id.to_string())
-                                .collect::<HashSet<_>>(),
-                            );
-                        }
-                        channels
-                            .as_ref()
-                            .is_some_and(|channels| channels.contains(target))
-                    }
-                    _ => false,
-                };
-            if visible {
-                if let Some(message) = uk_message_zymix_from_entity(&row, None, Some(app_id)) {
+            let Some(target) = peer_from_message_target(&row, Some(scope.app_id)) else {
+                continue;
+            };
+            if scope.can_read(
+                row.app_id,
+                row.sender_id,
+                &target,
+                |chat_id| Ok(self.lookup_chat_ids(scope, groups)?.contains(&chat_id)),
+                |channel_id| {
+                    Ok(self
+                        .lookup_channel_ids(scope, groups)?
+                        .contains(&channel_id))
+                },
+            )? {
+                if let Some(message) =
+                    uk_message_zymix_from_entity(&row, Some(target), Some(scope.app_id))
+                {
                     found.insert(id, message);
                 }
             }
         }
-        Ok(found)
-    }
-}
-
-/// Keeps the first projectable result for each requested ID in one application.
-fn collect_lookup_rows(
-    app_id: i64,
-    requested: &HashSet<i32>,
-    found: &mut HashMap<i32, UkMessage>,
-    rows: impl IntoIterator<Item = MessageEntity>,
-) {
-    for row in rows.into_iter().filter(|row| row.app_id == app_id) {
-        let id = protocol_message_id_from_entity(&row);
-        if requested.contains(&id) && !found.contains_key(&id) {
-            if let Some(message) = uk_message_zymix_from_entity(&row, None, Some(app_id)) {
-                found.insert(id, message);
-            }
-        }
+        Ok(())
     }
 }
 
 impl RpcHandler for MessagesGetMessagesHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        let groups = MessageLookupGroups::default();
         get_messages(
             context,
             params,
-            |scope, ids| self.recent_messages(scope, ids),
-            |scope, ids| self.indexed_messages(scope, ids),
+            |scope, ids| self.recent_messages(scope, ids, &groups),
+            |scope, ids| self.indexed_messages(scope, ids, &groups),
         )
     }
 

@@ -1189,6 +1189,106 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
     });
 }
 
+/// Revoking membership hides both chat and channel messages from the original sender.
+#[tokio::test]
+async fn should_hide_legacy_message_ids_after_current_app_group_membership_ends() {
+    use im_protocol::protocol::{
+        input_message, messages_messages, uk_message, ApiMethodId, InputMessage,
+        InputMessageIdCtor, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetMessagesHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository, DieselChatRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_message_group_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, Uuid::now_v7(), 491);
+        bind_app(&mut conn, Uuid::now_v7(), 492);
+        conn.batch_execute(r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id)
+            VALUES (771, 491, 'current chat', 20);
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+            VALUES (491, 771, 10), (492, 771, 10);
+            INSERT INTO ab_im.channels (id, app_id, title, channel_type, creator_id)
+            VALUES (772, 491, 'current channel', 'broadcast', 20);
+            INSERT INTO ab_im.channel_participants (app_id, channel_id, user_id, role)
+            VALUES (491, 772, 10, 'subscriber'), (492, 772, 10, 'subscriber');
+            INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
+                       target_id, message_type, protocol_message_id, client_message_id, content, content_hash)
+            SELECT mp_platform.uuid_v7(), 491, 10, kind, target, 'text', message_id,
+                   message_id::text, kind, sha256(kind::bytea)
+            FROM (VALUES ('chat', '771', 55), ('channel', '772', 56), ('user', '20', 57))
+                 AS fixtures(kind, target, message_id);
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+    let handler = MessagesGetMessagesHandler::new(
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(DieselMessageRepository::new(pool.clone())),
+    );
+    let context = RpcContext::builder()
+        .connection_id("legacy-message-group-scope".into())
+        .session_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(491))
+        .request_id(1)
+        .method_id(ApiMethodId::ApiMessagesGetmessages as i32)
+        .build();
+    let request = MessagesGetMessagesRequest {
+        id: [55, 56, 57]
+            .map(|id| InputMessage {
+                kind: Some(input_message::Kind::InputMessageId(InputMessageIdCtor {
+                    id,
+                })),
+            })
+            .to_vec(),
+    }
+    .encode_to_vec();
+    let read_ids = || {
+        let bytes = handler.handle(&context, &request).unwrap();
+        let response = MessagesGetMessagesResponse::decode(bytes.as_slice()).unwrap();
+        let Some(messages_messages::Kind::MessagesMessages(page)) =
+            response.result.and_then(|value| value.kind)
+        else {
+            panic!("expected the compatibility messages page");
+        };
+        page.messages
+            .into_iter()
+            .map(|message| match message.kind {
+                Some(uk_message::Kind::MessageZymix(row)) => row.id,
+                _ => panic!("unexpected compatibility message"),
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read_ids(), [55, 56, 57]);
+    pool.get().unwrap().batch_execute(
+        "RESET ROLE;
+         DELETE FROM ab_im.chat_participants WHERE app_id = 491 AND chat_id = 771 AND user_id = 10;
+         DELETE FROM ab_im.channel_participants WHERE app_id = 491 AND channel_id = 772 AND user_id = 10;
+         SET ROLE ab_im_app;",
+    ).unwrap();
+    assert_eq!(read_ids(), [57]);
+    assert_eq!(
+        count(
+            &mut pool.get().unwrap(),
+            "SELECT count(*)::bigint AS n FROM ab_im.protocol_messages"
+        ),
+        0
+    );
+}
+
 /// Checks that legacy private replies are scoped and filtered before SQL paging.
 #[tokio::test]
 async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_window() {

@@ -150,6 +150,7 @@
   - 2026-12-01 兼容 Rust 频道已读编排迁入 `mp-im`。计数、入队与补差复用连接应用的频道分区。共享库 869 项与兼容宿主消息 RPC 301 项通过。当前 Wire2 方法按 D10 退役。 [频道回归](../../../docs/bugfix/BugFix-20261201-im-channel-read-history-scope.md)
   - 2026-12-01 已注册的 `messages.readMessageContents` 编排迁入 `mp-im`。内容标记、位置分配和入队共用当前应用及账号。共享库 870 项与宿主 302 项通过。 [内容已读回归](../../../docs/bugfix/BugFix-20261201-im-content-read-app-scope.md)
   - 2026-12-01 `messages.getMessages` 的 ID 校验、补查和回包迁入 `mp-im`。连接应用的索引补齐最近窗口漏掉的可见消息。共享库 871 项、兼容宿主 304 项及 PostgreSQL 17.12 隔离合同 9 项通过。 [按 ID 查询回归](../../../docs/bugfix/BugFix-20261201-im-indexed-get-messages.md)
+  - 2026-12-02 近期和索引候选共享当前群及频道可见性校验。兼容 RPC 321 项、PostgreSQL 租户合同 19 项通过，覆盖应用内成员撤销及异租户应用同号成员记录。 [成员回归](../../../docs/bugfix/BugFix-20261202-im-message-lookup-membership.md)
   - 2026-12-01 `messages.getReplies` 的参数校验、旧回复关系和回包迁入 `mp-im`。兼容宿主按应用和账号配对读取私聊。PostgreSQL 在应用原生协议 ID 分页前筛选父消息，历史 ID 保留近期兼容读取。 [私聊回复回归](../../../docs/bugfix/BugFix-20261201-im-private-replies-scope.md)
   - 2026-12-01 `messages.getDiscussionMessage` 的参数校验、父消息与直接回复选择及回执计算迁入 `mp-im`。PostgreSQL 共用私聊双向读取范围，回执依据当前页。 [讨论查询回归](../../../docs/bugfix/BugFix-20261201-im-private-discussion-scope.md)
   - 2026-12-01 `messages.getUnreadMentions`、`messages.getRecentLocations` 的分类、分页和回执迁入 `mp-im`。私聊候选按当前应用及双方筛选，PostgreSQL 在截取近期窗口之前执行范围条件。 [提及及位置回归](../../../docs/bugfix/BugFix-20261201-im-private-filtered-history.md)

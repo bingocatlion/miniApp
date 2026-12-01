@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use im_protocol::protocol::{
-    input_message, InputMessage, MessagesGetMessagesRequest, MessagesGetMessagesResponse, UkMessage,
+    input_message, peer, InputMessage, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
+    Peer, UkMessage,
 };
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
@@ -17,6 +18,34 @@ const MAX_MESSAGE_IDS: usize = 200;
 pub struct MessageLookupScope {
     pub app_id: i64,
     pub user_id: i64,
+}
+
+impl MessageLookupScope {
+    /// Checks the resolved target against current visibility in the connected application.
+    pub fn can_read(
+        self,
+        message_app_id: i64,
+        sender_id: i64,
+        target: &Peer,
+        chat_visible: impl FnOnce(i64) -> ProtocolResult<bool>,
+        channel_visible: impl FnOnce(i64) -> ProtocolResult<bool>,
+    ) -> ProtocolResult<bool> {
+        if message_app_id != self.app_id {
+            return Ok(false);
+        }
+        match target.kind.as_ref() {
+            Some(peer::Kind::PeerUser(user)) if user.app_id == Some(self.app_id) => {
+                Ok(sender_id == self.user_id || user.user_id == self.user_id)
+            }
+            Some(peer::Kind::PeerChat(chat)) if chat.app_id == Some(self.app_id) => {
+                chat_visible(chat.chat_id)
+            }
+            Some(peer::Kind::PeerChannel(channel)) if channel.app_id == Some(self.app_id) => {
+                channel_visible(channel.channel_id)
+            }
+            _ => Ok(false),
+        }
+    }
 }
 
 /// Retrieves authorized compatibility messages in request order.

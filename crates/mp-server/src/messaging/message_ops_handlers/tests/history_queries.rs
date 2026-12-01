@@ -1444,6 +1444,63 @@ fn messages_get_messages_finds_older_scoped_ids_without_returning_unrelated_rows
 }
 
 #[test]
+fn should_check_current_membership_for_recent_and_indexed_outgoing_group_messages() {
+    let now = Utc::now();
+    let messages = make_message_repo();
+    for (kind, target, id, time) in [
+        ("chat", 700, 9001, now + chrono::Duration::seconds(600)),
+        ("channel", 701, 9002, now),
+        ("user", 77, 9003, now + chrono::Duration::seconds(600)),
+    ] {
+        messages.insert_app_protocol_message(9, kind, target, kind, 42, id, time);
+    }
+    for index in 1..=500 {
+        messages.insert_app_protocol_message(
+            10,
+            "user",
+            77,
+            "other app",
+            42,
+            10_000 + index,
+            now + chrono::Duration::seconds(index),
+        );
+    }
+    let handler = MessagesGetMessagesHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        messages,
+    );
+    let request = MessagesGetMessagesRequest {
+        id: [9001, 9002, 9003]
+            .into_iter()
+            .map(|id| im_protocol::protocol::InputMessage {
+                kind: Some(im_protocol::protocol::input_message::Kind::InputMessageId(
+                    im_protocol::protocol::InputMessageIdCtor { id },
+                )),
+            })
+            .collect(),
+    };
+    let context = context_for_user_with_app(42, 9, handler.method_id());
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetMessagesResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_messages::Kind::MessagesMessages(page)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected a private message result");
+    };
+    let ids: Vec<_> = page
+        .messages
+        .iter()
+        .filter_map(|message| match message.kind.as_ref() {
+            Some(uk_message::Kind::MessageZymix(message)) => Some(message.id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, [9003]);
+}
+
+#[test]
 fn messages_get_messages_checks_app_membership_for_indexed_chat_and_channel_rows() {
     // given
     let now = Utc::now();
