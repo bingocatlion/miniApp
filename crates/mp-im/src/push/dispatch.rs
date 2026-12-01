@@ -305,7 +305,7 @@ impl<R: DispatchTargets + ?Sized> ExternalPushDispatch<'_, R> {
 /// Preserves the tracing labels used by existing IM dashboards.
 fn push_type_name(push_type: PushType) -> &'static str {
     match push_type {
-        PushType::Realtime => "realtime",
+        PushType::Realtime | PushType::RealtimeAccount { .. } => "realtime",
         PushType::PtsUpdate => "pts_update",
         PushType::QtsUpdate => "qts_update",
         PushType::ChannelUpdate => "channel_update",

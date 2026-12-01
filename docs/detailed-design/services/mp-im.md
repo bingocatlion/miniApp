@@ -839,6 +839,8 @@ Redis 跨节点推送频道使用逻辑地址 `mp:im:cluster:push`。例如节�
 
 兼容网关调用 `mp_im::protocol::typing::legacy::handle_set_typing` 处理私聊、群聊和频道输入状态。宿主传入群聊和频道成员查询及实时发布适配器。成员页带原始扫描数，以便跳过无合格接收方的页并继续查找。基座过滤发送者、去重接收方并保留频道话题坐标。该 RPC 沿用同步方法和 5 秒时限。 [独立调用示例](../../../crates/mp-im/tests/legacy_typing_contract.rs)
 
+每个接收账号产生一条 `RealtimeAccount` 通知。兼容网关在接收总线事件时按已认证的应用和账号选择本机正常连接，排除请求来源设备，并按设备去重。例如目标应用的设备 11、12 在线且请求来自 12 时，仅设备 11 收到输入状态。同账号在其他应用的设备不参与投递。通知的 PTS、QTS 和 SEQ 为零。 [总线联调](../../../crates/mp-server/tests/updates_shared_mq_two_node_test.rs)
+
 健康检查只有在对应节点记录仍与读取时一致的情况下才更新状态和报告变更。心跳和显式状态更新也按单节点比较后写入，冲突时重新读取。查询节点所持分片时从共享分片映射生成结果，分片变更只更新分片键。例如分片 2 从节点 10 转给节点 20 后，两个实例的节点查询均按新映射返回分片 2 的归属。
 
 `initConnection` 从已认证的 RPC 上下文取得租户、应用、用户与设备标识。独立与兼容宿主共用 `protocol::device_profile_postgres::PostgresDeviceProfileStore`。它在租户事务中访问 `ab_im.device_profile_records`。原生 `INSERT … RETURNING` 返回本次写入的设备资料和版本。冲突更新保留 `created_at`，推进 `last_seen_at` 和 `version`。兼容宿主也可通过原有 ScyllaDB 仓储接入相同资料模型。

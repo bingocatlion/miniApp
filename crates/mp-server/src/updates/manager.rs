@@ -29,6 +29,7 @@ use crate::updates::cleanup::executor::CleanupMetrics;
 use crate::updates::computation::get_state::{
     build_get_state_context, build_updates_state_from_computed,
 };
+use crate::updates::computation::realtime_push::build_account_realtime_push_event;
 use crate::updates::computation::realtime_push::push_realtime as compute_realtime_push;
 use crate::updates::config::{EventBusBackend, UpdatesConfig};
 use crate::updates::event_bus::consumer::AuthorizationPolicyCacheInvalidator;
@@ -1569,6 +1570,37 @@ impl UpdatesManager {
                 Some(self.push_realtime_for_app_device(app_id, user_id, device_id, update.clone()));
         }
         packet
+    }
+
+    /// Publishes one transient account event for delivery to scoped online sessions.
+    pub(crate) fn push_realtime_to_live_account(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        exclude_device_id: i64,
+        update: UkUpdate,
+    ) {
+        let app_id = normalize_app_id(app_id);
+        if app_id <= 0
+            || user_id <= 0
+            || delivery_class_for_update(&update) != UpdateDeliveryClass::RealtimeOnly
+        {
+            tracing::debug!(app_id, user_id, "rejected invalid realtime account update");
+            return;
+        }
+        let exclude_device_id = (exclude_device_id > 0).then_some(exclude_device_id);
+        tracing::debug!(
+            app_id,
+            user_id,
+            ?exclude_device_id,
+            "publishing realtime account update"
+        );
+        self.publish_event_best_effort(build_account_realtime_push_event(
+            app_id,
+            user_id,
+            exclude_device_id,
+            update,
+        ));
     }
 
     /// 实时推送（默认 device_id=0，允许丢失，不落盘）。

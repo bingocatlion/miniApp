@@ -53,7 +53,7 @@ pub fn evaluate_external_push(notification: &PushNotification) -> ExternalPushDe
     if super::delivery_bridge::push_targets(notification).is_err() {
         return ExternalPushDecision::Skip("invalid_device_seq_target");
     }
-    if notification.push_type == PushType::Realtime {
+    if notification.push_type.is_realtime() {
         return ExternalPushDecision::Skip("realtime");
     }
 

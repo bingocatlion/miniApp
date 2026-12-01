@@ -118,6 +118,7 @@
   - 2026-12-01 兼容 Wire2 认证的协议状态、v2 应用绑定及授权复核迁入 `mp-im`。宿主提供已验证的旧凭据身份和对应会话状态。 [独立接入示例](../../../crates/mp-im/tests/legacy_auth_contract.rs)
   - 2026-12-01 ScyllaDB 设备令牌、换绑与 outbox 仓储迁入 `mp-im`，兼容宿主通过原接口适配。12 条 CQL 按原顺序在空 keyspace 执行，ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。 [接入文档](../../../docs/detailed-design/services/mp-im.md#7-部署与运行)
   - 2026-12-01 小程序 SDK 的应用授权、授权码签发及兑换、刷新和重放处置迁入 `mp-miniapp`。平台与迁移宿主分别运行路由合同，PostgreSQL 17.12 验证 SDK 令牌回滚及迁移宿主的设备会话、Bearer 和 Wire2 连接。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#22-sdk-oauth)
+  - 2026-12-01 兼容输入状态按应用及接收账号发布一条事件，接收节点从当前正常连接选设备并排除发起设备。协议套件 373 项、宿主输入状态 8 项及真实 JetStream 的投递合同通过。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-typing-account-scope.md)
   - 2026-12-01 授权策略版本跟踪与缓存失效接口进入 `mp-im`。消费者把合法的 UUID 写法归为同一租户，通过注入的本机缓存处理新版本。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md)
   - 2026-12-01 兼容宿主缓存失效后保留已观察到的版本。迟到的旧策略无法再次填充，新版本读取仍可恢复缓存。 [写回回归](../../../docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过

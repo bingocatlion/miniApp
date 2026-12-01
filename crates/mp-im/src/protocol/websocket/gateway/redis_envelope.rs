@@ -151,7 +151,7 @@ struct TypingDelivery {
 
 enum PeerDelivery {
     AccountPts(UpdateMessage),
-    Typing(UpdateMessage),
+    Typing(UpdateMessage, Option<i64>),
 }
 
 /// Reuses both wire variants emitted by compatibility nodes.
@@ -276,7 +276,7 @@ async fn deliver_local<S: ServerStorage + 'static>(
                     let _ = peer.try_send(PeerPublication::Typing(typing.clone()));
                 }
                 if let Some(message) = typing.notification.update_message {
-                    deliver_typing(&gateway, message).await;
+                    deliver_typing(&gateway, message, None).await;
                 }
             }
             else => return,
@@ -288,13 +288,19 @@ async fn deliver_local<S: ServerStorage + 'static>(
 async fn deliver_typing<S: ServerStorage + 'static>(
     gateway: &Wire2WebSocketGateway<S>,
     message: UpdateMessage,
+    excluded_device_id: Option<i64>,
 ) {
     let packet = build_updates_packet(vec![message.update], chrono::Utc::now().timestamp(), 0);
     let delivered = gateway
         .message_server()
         .read()
         .await
-        .broadcast_update_to_user_for_app_with_msg_ids(message.user_id, message.app_id, packet)
+        .broadcast_update_to_user_for_app_except_device(
+            message.user_id,
+            message.app_id,
+            excluded_device_id,
+            packet,
+        )
         .await;
     tracing::debug!(
         app_id = message.app_id,
@@ -369,7 +375,7 @@ fn peer_update(event: ClusterPush, node_id: u64) -> Option<PeerDelivery> {
     {
         return None;
     }
-    if notification.push_type == PushType::Realtime {
+    if notification.push_type.is_realtime() {
         if notification.device_ids != [0] && !notification.device_ids.is_empty() {
             return None;
         }
@@ -380,7 +386,7 @@ fn peer_update(event: ClusterPush, node_id: u64) -> Option<PeerDelivery> {
             && matches!(message.update.kind.as_ref(), Some(uk_update::Kind::UpdateUserTyping(typing))
                 if typing.user_id > 0 && typing.user_id != message.user_id
                 && typing.action.as_ref().is_some_and(|action| action.kind.is_some())))
-            .then_some(PeerDelivery::Typing(message));
+            .then_some(PeerDelivery::Typing(message, notification.push_type.realtime_excluded_device()));
     }
     if notification.push_type != PushType::PtsUpdate
         || !notification.device_ids.is_empty()
@@ -465,8 +471,8 @@ async fn receive_peer<S: ServerStorage + 'static>(
                 };
                 let message = match message {
                     PeerDelivery::AccountPts(message) => message,
-                    PeerDelivery::Typing(message) => {
-                        deliver_typing(&gateway, message).await;
+                    PeerDelivery::Typing(message, excluded_device_id) => {
+                        deliver_typing(&gateway, message, excluded_device_id).await;
                         continue;
                     }
                 };

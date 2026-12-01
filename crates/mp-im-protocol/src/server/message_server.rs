@@ -1296,7 +1296,7 @@ impl<S: ServerStorage> MessageServer<S> {
         user_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<usize> {
-        self.broadcast_update_to_user_devices(user_id, None, updates)
+        self.broadcast_update_to_user_devices(user_id, None, None, updates)
             .await
     }
 
@@ -1307,7 +1307,19 @@ impl<S: ServerStorage> MessageServer<S> {
         app_id: i64,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<usize> {
-        self.broadcast_update_to_user_devices(user_id, Some(app_id), updates)
+        self.broadcast_update_to_user_devices(user_id, Some(app_id), None, updates)
+            .await
+    }
+
+    /// Broadcasts to normal connections in one application while omitting the sender device.
+    pub async fn broadcast_update_to_user_for_app_except_device(
+        &self,
+        user_id: i64,
+        app_id: i64,
+        excluded_device_id: Option<i64>,
+        updates: crate::protocol::UkUpdates,
+    ) -> crate::error::ProtocolResult<usize> {
+        self.broadcast_update_to_user_devices(user_id, Some(app_id), excluded_device_id, updates)
             .await
     }
 
@@ -1316,6 +1328,7 @@ impl<S: ServerStorage> MessageServer<S> {
         &self,
         user_id: i64,
         app_id: Option<i64>,
+        excluded_device_id: Option<i64>,
         updates: crate::protocol::UkUpdates,
     ) -> crate::error::ProtocolResult<usize> {
         use futures::future::join_all;
@@ -1337,6 +1350,7 @@ impl<S: ServerStorage> MessageServer<S> {
         let device_ids: HashSet<i64> = connections
             .into_iter()
             .map(|context| context.device_id)
+            .filter(|device_id| Some(*device_id) != excluded_device_id)
             .collect();
         let tasks: Vec<_> = device_ids
             .into_iter()
@@ -2812,6 +2826,61 @@ mod tests {
         assert_eq!(reached, 1);
         assert_eq!(app_a_sent.lock().unwrap().len(), 1);
         assert_eq!(app_b_sent.lock().unwrap().len(), 0);
+    }
+
+    /// Realtime fan-out selects live application sessions and omits the initiating device.
+    #[tokio::test]
+    async fn account_realtime_broadcast_omits_sender_device_and_other_application() {
+        use crate::server::{ConnectionContext, DeviceContext};
+
+        let server = MessageServer::new(
+            Arc::new(InMemoryServerStorage::new()),
+            ServerConfig::default(),
+        );
+        let mut receivers = Vec::new();
+        for (connection_id, app_id, device_id) in [
+            ("typing-receive", 900, 8011),
+            ("typing-excluded", 900, 8012),
+            ("typing-foreign-app", 901, 8013),
+        ] {
+            let connection = MockConnection::with_id(connection_id, vec![]);
+            receivers.push(connection.sent_frames());
+            let context = DeviceContext::new(device_id, connection);
+            server.online_registry().register_connection_context(
+                ConnectionContext::from_device_context(
+                    connection_id.to_owned(),
+                    device_id,
+                    ConnectionRole::Normal,
+                    &context,
+                ),
+            );
+            server
+                .bind_authenticated_connection(
+                    connection_id,
+                    device_id,
+                    device_id,
+                    7011,
+                    app_id,
+                    format!("session-{connection_id}"),
+                    format!("tenant-{app_id}"),
+                )
+                .expect("authenticated connection must be registered");
+        }
+
+        let update = crate::message::UpdateBuilder::new(1, 100, 1)
+            .build_new_message(1001, 101, 201, "scoped realtime packet".into())
+            .unwrap();
+        let delivered = server
+            .broadcast_update_to_user_for_app_except_device(7011, 900, Some(8012), update)
+            .await
+            .expect("realtime broadcast must succeed");
+
+        assert_eq!(delivered, 1);
+        let send_counts: Vec<_> = receivers
+            .iter()
+            .map(|sent| sent.lock().unwrap().len())
+            .collect();
+        assert_eq!(send_counts, [1, 0, 0]);
     }
 
     #[tokio::test]

@@ -471,6 +471,8 @@ pub enum PushType {
     SupergroupUpdate,
     /// 实时临时状态 — 允许丢失，不存储。
     Realtime,
+    /// Resolves live account devices on each delivery node and omits the source device.
+    RealtimeAccount { exclude_device_id: Option<i64> },
     /// L1 设备定向投递 — 已写入目标设备队列，等待 ACK/补投。
     DeviceSeqUpdate,
 }
@@ -767,6 +769,19 @@ impl WireUpdateMessage {
 }
 
 impl PushType {
+    /// Reports whether the notification is online-only and may be dropped.
+    pub fn is_realtime(self) -> bool {
+        matches!(self, Self::Realtime | Self::RealtimeAccount { .. })
+    }
+
+    /// Returns the device omitted by a live account broadcast.
+    pub fn realtime_excluded_device(self) -> Option<i64> {
+        match self {
+            Self::RealtimeAccount { exclude_device_id } => exclude_device_id,
+            _ => None,
+        }
+    }
+
     fn to_wire(self) -> u8 {
         match self {
             Self::PtsUpdate => 0,
@@ -775,10 +790,11 @@ impl PushType {
             Self::SupergroupUpdate => 3,
             Self::Realtime => 4,
             Self::DeviceSeqUpdate => 5,
+            Self::RealtimeAccount { .. } => 6,
         }
     }
 
-    fn from_wire(v: u8) -> Result<Self, UpdatesStorageError> {
+    fn from_wire(v: u8, device_ids: &mut Vec<i64>) -> Result<Self, UpdatesStorageError> {
         match v {
             0 => Ok(Self::PtsUpdate),
             1 => Ok(Self::QtsUpdate),
@@ -786,6 +802,19 @@ impl PushType {
             3 => Ok(Self::SupergroupUpdate),
             4 => Ok(Self::Realtime),
             5 => Ok(Self::DeviceSeqUpdate),
+            6 => {
+                let exclude_device_id = match device_ids.as_slice() {
+                    [] => None,
+                    [device_id] if *device_id > 0 => Some(*device_id),
+                    _ => {
+                        return Err(UpdatesStorageError::Codec(
+                            "invalid realtime exclusion".into(),
+                        ))
+                    }
+                };
+                device_ids.clear();
+                Ok(Self::RealtimeAccount { exclude_device_id })
+            }
             _ => Err(UpdatesStorageError::Codec(format!("unknown PushType: {v}"))),
         }
     }
@@ -796,7 +825,12 @@ impl WirePushNotification {
         Self {
             app_id: n.app_id,
             user_id: n.user_id,
-            device_ids: n.device_ids.clone(),
+            device_ids: match n.push_type {
+                PushType::RealtimeAccount { exclude_device_id } => {
+                    exclude_device_id.into_iter().collect()
+                }
+                _ => n.device_ids.clone(),
+            },
             push_type: n.push_type.to_wire(),
             update_message: n
                 .update_message
@@ -808,12 +842,13 @@ impl WirePushNotification {
 
     // Public library API consumes the wire struct; renaming to into_* would break callers (bin-only lint).
     #[allow(clippy::wrong_self_convention)]
-    pub fn to_domain(self) -> Result<PushNotification, UpdatesStorageError> {
+    pub fn to_domain(mut self) -> Result<PushNotification, UpdatesStorageError> {
+        let push_type = PushType::from_wire(self.push_type, &mut self.device_ids)?;
         Ok(PushNotification {
             app_id: self.app_id,
             user_id: self.user_id,
             device_ids: self.device_ids,
-            push_type: PushType::from_wire(self.push_type)?,
+            push_type,
             update_message: self.update_message.map(|m| m.to_domain()).transpose()?,
             seq: self.seq,
         })
@@ -1608,9 +1643,12 @@ mod tests {
             PushType::SupergroupUpdate,
             PushType::Realtime,
             PushType::DeviceSeqUpdate,
+            PushType::RealtimeAccount {
+                exclude_device_id: None,
+            },
         ] {
             let wire = pt.to_wire();
-            let restored = PushType::from_wire(wire).unwrap();
+            let restored = PushType::from_wire(wire, &mut Vec::new()).unwrap();
             assert_eq!(pt, restored);
         }
     }

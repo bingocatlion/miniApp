@@ -986,10 +986,6 @@ fn messages_read_mentions_fails_closed_without_scoped_state() {
 fn messages_set_typing_user_records_update_for_target() {
     let updates_state = make_updates_state();
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
-    updates_manager.set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([(
-        9002,
-        vec![1, 2],
-    )])));
     let handler = MessagesSetTypingHandler::new_with_manager(
         Arc::clone(&updates_manager),
         Arc::new(StubChatParticipantRepo::default()),
@@ -1026,10 +1022,12 @@ fn messages_set_typing_user_records_update_for_target() {
         crate::updates::types::UpdatesEvent::PushNotification(notification) => {
             assert_eq!(notification.app_id, 1);
             assert_eq!(notification.user_id, 9002);
-            assert_eq!(notification.device_ids, vec![2]);
+            assert!(notification.device_ids.is_empty());
             assert_eq!(
                 notification.push_type,
-                crate::updates::types::PushType::Realtime
+                crate::updates::types::PushType::RealtimeAccount {
+                    exclude_device_id: Some(1)
+                }
             );
             let update_message = notification
                 .update_message
@@ -1064,10 +1062,6 @@ fn messages_set_typing_user_non_default_app_emits_realtime_without_difference_vi
     let app_id = 600;
     let sender_user_id = 9001;
     let target_user_id = 9002;
-    updates_manager.set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([(
-        target_user_id,
-        vec![1, 2],
-    )])));
     let handler = MessagesSetTypingHandler::new_with_manager(
         Arc::clone(&updates_manager),
         Arc::new(StubChatParticipantRepo::default()),
@@ -1138,10 +1132,12 @@ fn messages_set_typing_user_non_default_app_emits_realtime_without_difference_vi
         crate::updates::types::UpdatesEvent::PushNotification(notification) => {
             assert_eq!(notification.app_id, app_id);
             assert_eq!(notification.user_id, target_user_id);
-            assert_eq!(notification.device_ids, vec![2]);
+            assert!(notification.device_ids.is_empty());
             assert_eq!(
                 notification.push_type,
-                crate::updates::types::PushType::Realtime
+                crate::updates::types::PushType::RealtimeAccount {
+                    exclude_device_id: Some(1)
+                }
             );
         }
         other => panic!("unexpected updates event: {:?}", other),
@@ -1152,10 +1148,6 @@ fn messages_set_typing_user_non_default_app_emits_realtime_without_difference_vi
 fn messages_set_typing_channel_records_realtime_for_channel_members() {
     let updates_state = make_updates_state();
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
-    updates_manager.set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([
-        (9002, vec![20]),
-        (9003, vec![30]),
-    ])));
     let handler = MessagesSetTypingHandler::new_with_manager(
         Arc::clone(&updates_manager),
         Arc::new(StubChatParticipantRepo::default()),
@@ -1229,10 +1221,12 @@ fn messages_set_typing_channel_records_realtime_for_channel_members() {
         match event {
             crate::updates::types::UpdatesEvent::PushNotification(notification) => {
                 assert_eq!(notification.app_id, 1);
-                assert!(matches!(notification.device_ids.as_slice(), [20] | [30]));
+                assert!(notification.device_ids.is_empty());
                 assert_eq!(
                     notification.push_type,
-                    crate::updates::types::PushType::Realtime
+                    crate::updates::types::PushType::RealtimeAccount {
+                        exclude_device_id: Some(1)
+                    }
                 );
                 target_users.insert(notification.user_id);
                 let update_message = notification
@@ -1263,10 +1257,6 @@ fn messages_set_typing_channel_records_realtime_for_channel_members() {
 fn messages_set_typing_chat_records_realtime_for_chat_members() {
     let updates_state = make_updates_state();
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
-    updates_manager.set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([
-        (9002, vec![20]),
-        (9003, vec![30]),
-    ])));
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
             by_chat: RwLock::new(HashMap::from([(
@@ -1337,10 +1327,12 @@ fn messages_set_typing_chat_records_realtime_for_chat_members() {
         match event {
             crate::updates::types::UpdatesEvent::PushNotification(notification) => {
                 assert_eq!(notification.app_id, 1);
-                assert!(matches!(notification.device_ids.as_slice(), [20] | [30]));
+                assert!(notification.device_ids.is_empty());
                 assert_eq!(
                     notification.push_type,
-                    crate::updates::types::PushType::Realtime
+                    crate::updates::types::PushType::RealtimeAccount {
+                        exclude_device_id: Some(1)
+                    }
                 );
                 target_users.insert(notification.user_id);
                 let update_message = notification
@@ -1367,8 +1359,6 @@ fn messages_set_typing_chat_records_realtime_for_chat_members() {
 fn messages_set_typing_channel_skips_banned_members() {
     let updates_state = make_updates_state();
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
-    updates_manager
-        .set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([(9003, vec![30])])));
     let handler = MessagesSetTypingHandler::new_with_manager(
         Arc::clone(&updates_manager),
         Arc::new(StubChatParticipantRepo::default()),
@@ -1434,10 +1424,12 @@ fn messages_set_typing_channel_skips_banned_members() {
     match &events[0] {
         crate::updates::types::UpdatesEvent::PushNotification(notification) => {
             assert_eq!(notification.user_id, 9003);
-            assert_eq!(notification.device_ids, vec![30]);
+            assert!(notification.device_ids.is_empty());
             assert_eq!(
                 notification.push_type,
-                crate::updates::types::PushType::Realtime
+                crate::updates::types::PushType::RealtimeAccount {
+                    exclude_device_id: Some(1)
+                }
             );
         }
         other => panic!("unexpected updates event: {:?}", other),
@@ -1480,8 +1472,6 @@ fn messages_set_typing_rejects_invalid_peer() {
 fn messages_set_typing_channel_records_channel_update() {
     let updates_state = make_updates_state();
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
-    updates_manager
-        .set_callback_provider(Arc::new(TestOnlineDeviceProvider::new([(9002, vec![20])])));
     let handler = MessagesSetTypingHandler::new_with_manager(
         Arc::clone(&updates_manager),
         Arc::new(StubChatParticipantRepo::default()),
@@ -1543,10 +1533,12 @@ fn messages_set_typing_channel_records_channel_update() {
     match &events[0] {
         crate::updates::types::UpdatesEvent::PushNotification(notification) => {
             assert_eq!(notification.user_id, 9002);
-            assert_eq!(notification.device_ids, vec![20]);
+            assert!(notification.device_ids.is_empty());
             assert_eq!(
                 notification.push_type,
-                crate::updates::types::PushType::Realtime
+                crate::updates::types::PushType::RealtimeAccount {
+                    exclude_device_id: Some(1)
+                }
             );
             let update_message = notification
                 .update_message

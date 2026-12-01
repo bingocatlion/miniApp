@@ -760,6 +760,18 @@ async fn register_online_device(
     device_id: i64,
     sent_count: Arc<AtomicUsize>,
 ) {
+    register_online_device_in_app(server, storage, APP_ID, user_id, device_id, sent_count).await;
+}
+
+/// Registers an authenticated live socket under the requested application.
+async fn register_online_device_in_app(
+    server: &Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>,
+    storage: &Arc<SharedServerStorage>,
+    app_id: i64,
+    user_id: i64,
+    device_id: i64,
+    sent_count: Arc<AtomicUsize>,
+) {
     storage
         .store_device_record(DeviceRecord {
             device_id,
@@ -774,7 +786,7 @@ async fn register_online_device(
 
     let mut context =
         DeviceContext::new(device_id, RecordingConnection::new(device_id, sent_count));
-    context.app_id = Some(APP_ID);
+    context.app_id = Some(app_id);
     let guard = server.read().await;
     guard.online_registry().register_device(context);
     guard
@@ -1641,9 +1653,9 @@ async fn node2_real_nats_push_reaches_message_server_online_device() {
         Arc::new(MemoryQtsCounter::default()) as Arc<dyn QtsCounter>,
         Arc::new(MemoryCleanupTaskStore::default()) as Arc<dyn CleanupTaskStore>,
     )
-    .with_push_delivery(
-        Arc::new(ConnectionManagerPushBridge::new(message_server)) as Arc<dyn PushDeliveryBridge>
-    )
+    .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(Arc::clone(
+        &message_server,
+    ))) as Arc<dyn PushDeliveryBridge>)
     .with_metrics(Arc::clone(&metrics))
     .with_total_shards(2);
 
@@ -1667,6 +1679,69 @@ async fn node2_real_nats_push_reaches_message_server_online_device() {
         metrics.updates.push_delivered_total.load(Ordering::Relaxed),
         1
     );
+    assert_eq!(metrics.updates.push_failed_total.load(Ordering::Relaxed), 0);
+
+    let excluded_device = DEVICE_ID + 1;
+    let excluded = Arc::new(AtomicUsize::new(0));
+    register_online_device(
+        &message_server,
+        &storage,
+        USER_ID,
+        excluded_device,
+        Arc::clone(&excluded),
+    )
+    .await;
+    let other_application = Arc::new(AtomicUsize::new(0));
+    register_online_device_in_app(
+        &message_server,
+        &storage,
+        APP_ID + 1,
+        USER_ID,
+        DEVICE_ID + 2,
+        Arc::clone(&other_application),
+    )
+    .await;
+
+    use im_protocol::protocol::{
+        send_message_action, uk_update, SendMessageAction, SendMessageTypingActionCtor,
+        UpdateUserTypingCtor,
+    };
+    let typing = UkUpdate {
+        kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
+            user_id: USER_ID + 1,
+            action: Some(SendMessageAction {
+                kind: Some(send_message_action::Kind::SendMessageTypingAction(
+                    SendMessageTypingActionCtor {},
+                )),
+            }),
+            top_msg_id: None,
+        })),
+    };
+    let account_event =
+        mp_im::updates::computation::realtime_push::build_account_realtime_push_event(
+            APP_ID,
+            USER_ID,
+            Some(excluded_device),
+            typing,
+        );
+    node1_producer
+        .publish(account_event)
+        .expect("node-1 account typing publish should succeed");
+
+    let consumed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let count = consumer.consume_once_async(10).await;
+            if count != 0 {
+                break count;
+            }
+        }
+    })
+    .await
+    .expect("node-2 must receive the account typing event");
+    assert_eq!(consumed, 1);
+    assert_eq!(delivered.load(Ordering::Relaxed), 2);
+    assert_eq!(excluded.load(Ordering::Relaxed), 0);
+    assert_eq!(other_application.load(Ordering::Relaxed), 0);
     assert_eq!(metrics.updates.push_failed_total.load(Ordering::Relaxed), 0);
 
     node1_adapter

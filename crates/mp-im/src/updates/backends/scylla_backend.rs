@@ -2810,7 +2810,7 @@ fn external_push_failure_push_type_to_store(push_type: PushType) -> &'static str
         PushType::QtsUpdate => "qts_update",
         PushType::ChannelUpdate => "channel_update",
         PushType::SupergroupUpdate => "supergroup_update",
-        PushType::Realtime => "realtime",
+        PushType::Realtime | PushType::RealtimeAccount { .. } => "realtime",
         PushType::DeviceSeqUpdate => "device_seq_update",
     }
 }

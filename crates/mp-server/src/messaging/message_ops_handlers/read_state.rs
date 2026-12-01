@@ -771,12 +771,8 @@ impl RpcHandler for MessagesSetTypingHandler {
                 }
             },
             |app, target, device, update| {
-                let _ = self.updates_manager.push_realtime_online_for_app(
-                    app,
-                    target,
-                    Some(device),
-                    update,
-                );
+                self.updates_manager
+                    .push_realtime_to_live_account(app, target, device, update);
             },
         )
     }

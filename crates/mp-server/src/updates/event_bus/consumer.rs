@@ -501,10 +501,15 @@ where
         notification: &PushNotification,
         traceparent: Option<&str>,
     ) -> Result<(), String> {
+        let push_type_label = if notification.push_type.is_realtime() {
+            "realtime"
+        } else {
+            normalize_push_type(notification.push_type)
+        };
         let push_span = tracing::info_span!(
             PUSH_ENQUEUE_SPAN,
             delivery.stage = "push_enqueue",
-            push.type = %normalize_push_type(notification.push_type),
+            push.type = %push_type_label,
             push.channel = "websocket",
             status = tracing::field::Empty,
             error.type = tracing::field::Empty
@@ -530,7 +535,7 @@ where
                         if is_visible_message_notification(notification) {
                             metrics.im.record_message_delivered("websocket");
                         }
-                        if notification.push_type == PushType::Realtime {
+                        if notification.push_type.is_realtime() {
                             metrics.record_updates_l0_realtime_sent();
                         }
                     }
@@ -555,7 +560,7 @@ where
                                     .im
                                     .record_message_failed("delivery_error", "websocket");
                             }
-                            if notification.push_type == PushType::Realtime {
+                            if notification.push_type.is_realtime() {
                                 metrics.record_updates_l0_realtime_dropped();
                             }
                         }
@@ -590,7 +595,7 @@ where
                         .im
                         .record_message_failed("delivery_error", "websocket");
                 }
-                if notification.push_type == PushType::Realtime {
+                if notification.push_type.is_realtime() {
                     metrics.record_updates_l0_realtime_dropped();
                 }
             }

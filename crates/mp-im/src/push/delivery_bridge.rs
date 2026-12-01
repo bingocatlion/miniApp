@@ -258,9 +258,10 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
 
             if target_all_devices {
                 let delivered = server
-                    .broadcast_update_to_user_for_app_with_msg_ids(
+                    .broadcast_update_to_user_for_app_except_device(
                         notification.user_id,
                         app_id,
+                        notification.push_type.realtime_excluded_device(),
                         updates,
                     )
                     .await
@@ -454,6 +455,32 @@ where
 
 /// Validates a notification before dispatch. `None` denotes an account broadcast.
 pub fn push_targets(notification: &PushNotification) -> Result<Option<&[i64]>, &'static str> {
+    if let PushType::RealtimeAccount { exclude_device_id } = notification.push_type {
+        if notification.app_id <= 0
+            || notification.user_id <= 0
+            || !notification.device_ids.is_empty()
+            || notification.seq.is_some()
+            || exclude_device_id.is_some_and(|id| id <= 0)
+            || !notification.update_message.as_ref().is_some_and(|message| {
+                message.app_id == notification.app_id
+                    && message.user_id == notification.user_id
+                    && message.device_id == 0
+                    && message.target_device_id.is_none()
+                    && message.pts == 0
+                    && message.qts == 0
+                    && message.seq == 0
+                    && message.pts_count == 0
+                    && message.qts_count == 0
+                    && message.account_seq.is_none()
+                    && message.delivery_seq.is_none()
+                    && crate::updates::write::delivery_class_for_update(&message.update)
+                        == crate::updates::write::UpdateDeliveryClass::RealtimeOnly
+            })
+        {
+            return Err("REALTIME_ACCOUNT_SCOPE_INVALID");
+        }
+        return Ok(None);
+    }
     if notification.device_ids.is_empty() || notification.device_ids.iter().any(|id| *id <= 0) {
         if notification.push_type == PushType::DeviceSeqUpdate {
             return Err("DEVICE_SEQ_TARGET_REQUIRED");
@@ -475,7 +502,7 @@ pub fn push_targets(notification: &PushNotification) -> Result<Option<&[i64]>, &
 /// Uses the existing bounded telemetry labels without formatting message contents.
 fn normalize_push_type(push_type: PushType) -> &'static str {
     match push_type {
-        PushType::Realtime => "realtime",
+        PushType::Realtime | PushType::RealtimeAccount { .. } => "realtime",
         PushType::PtsUpdate => "pts_update",
         PushType::QtsUpdate => "qts_update",
         PushType::ChannelUpdate => "channel_update",

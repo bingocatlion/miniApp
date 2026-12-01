@@ -21,7 +21,6 @@ use crate::repository::{
     NewUserEntity, PagedResult, Pagination, TenantAppMappingEntity, TenantAppMappingFilter,
     TenantAppMappingRepository, UpdateUserEntity, UserEntity, UserFilter, UserRepository,
 };
-use crate::updates::traits::callbacks::UpdatesCallbackProvider;
 use crate::updates::traits::event_bus::UpdatesEventConsumer;
 use base64::Engine;
 use chrono::Utc;
@@ -2414,32 +2413,6 @@ fn context_for_user_session(
         .request_id(1)
         .method_id(method_id)
         .build()
-}
-
-#[derive(Debug)]
-struct TestOnlineDeviceProvider {
-    device_ids_by_user: HashMap<i64, Vec<i64>>,
-}
-
-impl TestOnlineDeviceProvider {
-    fn new(entries: impl IntoIterator<Item = (i64, Vec<i64>)>) -> Self {
-        Self {
-            device_ids_by_user: entries.into_iter().collect(),
-        }
-    }
-}
-
-impl UpdatesCallbackProvider for TestOnlineDeviceProvider {
-    fn unread_count(&self, _app_id: i64, _user_id: i64) -> i32 {
-        0
-    }
-
-    fn user_device_ids(&self, _app_id: i64, user_id: i64) -> Vec<i64> {
-        self.device_ids_by_user
-            .get(&user_id)
-            .cloned()
-            .unwrap_or_default()
-    }
 }
 
 fn make_input_peer_user(user_id: i64) -> InputPeer {
