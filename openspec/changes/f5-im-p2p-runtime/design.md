@@ -131,6 +131,8 @@ L1 投递器从共享 `DeliverySeqCounter` 原子预留整批序号后再写队�
 
 小程序业务规则放在独立 `mp-miniapp` 库。发布快照、清单可见性、灰度选版与启动许可先迁入 `distribution`，复用 `mp-dist` 的分桶规则。平台宿主处理认证、快照读取、票据签发和 HTTP 错误映射。后续把平台宿主装配作为上层入口，支持其他项目独立复用通用服务和 IM 接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 
+可迁移源码组合为 `mp-server`、`mp-im`、`mp-im-protocol` 与所需公共依赖和迁移。平台装配依赖 `mp-miniapp`，业务库独立测试。SDK 授权码和令牌入口仍通过平台数据库读取小程序授权，随后应由平台授权适配器承担。IM 凭据交换继续绑定租户、账号、宿主及设备。 [宿主依赖边界](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
 `mp-server` 的 `miniapp-distribution` feature 控制清单、清单令牌轮换、启动检查、发布快照仓储及缓存、SDK 事件上报。默认平台构建开启它。`diesel-backend,im` 可独立选择 PostgreSQL、IM、设备注册和凭据装配。两种构建共用 API 目录，各自只注册已启用的路由。设备注册保留首次清单令牌。启用分发时，`mp-miniapp` 校验 SDK 事件，PostgreSQL 宿主执行原有限流和写入事务。
 
 启动票据的格式、24 小时期效和摘要校验由 `mp-miniapp` 提供。启用分发时，宿主在原租户事务内复核设备与宿主状态，并持久化票据摘要。设备注册签发首次清单令牌。保留共用的凭据清理 worker，以处理历史启动票据及仍会签发的清单令牌。

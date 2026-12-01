@@ -104,6 +104,7 @@
   - 2026-12-01 从 `efe77925` 的交付归档解压并链接常规 IM 宿主、独立网关、迁移工具及 ScyllaDB 兼容宿主。两种宿主的实际路由均保留设备注册和 IM 凭据。清单、轮换、启动和事件入口随平台分发构建装配。 [迁移包复验](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-01--小程序分发拆分后的-im-迁移包)
   - 2026-12-01 `mp-im` 的 L1 设备投递器及缓存号段按批预留连续位置。内存、PostgreSQL、ScyllaDB 和 Redis 支持批量更新，两个并发写者的批次范围互不重叠。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
   - 2026-12-01 启动票据的格式、期限和摘要校验进入 `mp-miniapp`，签发与查询仓储随 `miniapp-distribution` 编译。宿主继续负责租户事务、授权复核和历史过期凭据清理。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_ticket_policy.rs)
+  - 2026-12-01 SDK 事件重试摘要进入 `mp-miniapp`。固定回执覆盖显式、未传和空事件 ID，PostgreSQL 分发路由 3 项合同通过。迁移依赖图保持 `mp-server` 与 `mp-im` 可组合构建，小程序 SDK 授权适配器继续留在兼容宿主。 [源码迁移边界](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
   - 2026-12-01 共享推送桥从设备队列重建 L1 投递批次。批次载荷齐全后才发送并登记回执。内存按序取页，ScyllaDB 在应用页大小前按投递游标筛选。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-batch-ack.md)
   - 2026-12-01 Wire2 按帧登记 L1 回执首尾位置。先确认后发批次时保留仍待发送的较早位置。PostgreSQL 执行 0135，ScyllaDB 初始化补充映射列。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-ack-ranges.md)
   - 2026-12-01 Wire2 在首个套接字写入前登记帧回执。立即到达的确认可以读取映射，仓储失败时帧留待重放。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-ack-registration.md)

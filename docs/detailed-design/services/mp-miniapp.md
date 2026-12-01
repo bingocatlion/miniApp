@@ -38,6 +38,8 @@ mp-miniapp/src/
 
 SDK 事件入口用 `mp-miniapp::events::SdkEvent::parse` 校验应用 ID、事件类型、时间及版本号，并取得规范事件名。宿主校验签名、限制每个宿主密钥的速率并解析租户内应用。收件记录和分析 outbox 使用同一个事务。 [独立调用示例](../../../crates/mp-miniapp/tests/event_ingestion.rs)
 
+宿主调用 `SdkEvent::dedup_key` 生成重试摘要。摘要绑定宿主与设备，优先使用非空 SDK 事件 ID。旧 SDK 缺省或传空 ID 时，使用原事件类型、应用 ID 和 UTC 毫秒时间。写入适配器把摘要编码成既有十六进制格式。
+
 小程序启动通过授权后，由 `mp-miniapp::launch_ticket::LaunchTicket::issue(now)` 签发 24 小时票据。宿主将 `ticket.token.hash()`、`ticket.expires_at` 和设备绑定写入租户事务，响应中交付 `ticket.token.expose()`。读取时用 `LaunchTicket::presented_hash` 验证票据格式，然后按租户、设备、摘要和有效期查询。启动票据仓储随 `miniapp-distribution` 装配。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_ticket_policy.rs)
 
 默认平台构建开启 `miniapp-distribution`。仅需 PostgreSQL IM 宿主时，可用 `cargo build --locked -p mp-server --no-default-features --features diesel-backend,im --bin mp-server`。该组合保留设备注册与 IM 凭据入口，清单、轮换、启动检查与事件上报返回 404 / 1002。设备注册仍交付现有 DTO 中的首次清单令牌。 [IM 宿主构建合同](../../../scripts/test/im-host-dependency-boundary.sh)

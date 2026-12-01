@@ -50,3 +50,33 @@ fn should_drop_events_with_invalid_report_fields() {
         assert!(SdkEvent::parse(kind, app, time, version, now).is_none());
     }
 }
+
+/// Keeps persisted retry keys stable with both supported SDK event ID formats.
+#[test]
+fn should_reproduce_existing_outbox_retry_keys() {
+    let now = DateTime::<Utc>::from_timestamp(1_796_042_400, 0).unwrap();
+    let app = PublicIdKind::MiniApp.encode(10_001);
+    let kind = "update_applied";
+    let event = SdkEvent::parse(kind, &app, &now.to_rfc3339(), 7, now).unwrap();
+    let host = Uuid::from_u128(72);
+    let device = [0x2a; 32];
+
+    for (reference, expected) in [
+        (
+            Some("sdk-applied"),
+            "a3da0ce0dcb17baa61865a8893000ed7641a07c26578ff1d527cd467cfe72767",
+        ),
+        (
+            None,
+            "1d06a51439489d9386456f7ebc2c1eadb3b7560b4d33b584e2def6c12760deb3",
+        ),
+        (
+            Some(""),
+            "1d06a51439489d9386456f7ebc2c1eadb3b7560b4d33b584e2def6c12760deb3",
+        ),
+    ] {
+        let key = event.dedup_key(host, &device, kind, reference);
+        let actual: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(actual, expected);
+    }
+}

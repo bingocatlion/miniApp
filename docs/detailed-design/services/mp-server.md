@@ -330,6 +330,13 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。`mp-miniapp` 留在小程序平台，承载清单、灰度、启动授权、启动票据规则和 SDK 事件校验。平台构建通过 `miniapp-distribution` 装配 HTTP 路由及专用持久化适配器，包括启动票据仓储。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
 
+| 依赖边界 | 职责 |
+| --- | --- |
+| `mp-server` → `mp-im` → `mp-im-protocol` | 复用 HTTP 宿主和 IM API，承载消息、同步、P2P 与 Wire2 协议 |
+| 平台宿主装配 → `mp-miniapp` → `mp-dist` | 装配小程序分发与启动业务，使用领域规则和分桶算法 |
+
+迁移包省去小程序领域库和分发路由，保留兼容身份与 `core,im` 数据库迁移。沿用小程序 SDK 用户授权时，原授权码和令牌入口仍查询应用、宿主绑定与同意记录。把平台装配移到上层入口时，这些查询要随平台授权适配器迁移，并保持 IM 凭据交换的租户、账号、宿主和设备校验。
+
 | 部署方式 | 设备会话和 IM 凭据 | Wire2 |
 | --- | --- | --- |
 | 独立网关 | `mp-server` 的 `MP_ROLE=auth` | `mp-im-gateway` |

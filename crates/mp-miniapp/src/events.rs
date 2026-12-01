@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 use mp_kernel::ids::PublicIdKind;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// Maximum size of one signed distribution event batch.
@@ -19,6 +20,27 @@ pub struct SdkEvent {
 }
 
 impl SdkEvent {
+    /// Builds the persisted retry key from the original event kind and optional SDK ID.
+    pub fn dedup_key(
+        &self,
+        host: Uuid,
+        device: &[u8; 32],
+        kind: &str,
+        reference: Option<&str>,
+    ) -> [u8; 32] {
+        let mut digest = Sha256::new();
+        digest.update(host.as_bytes());
+        digest.update(device);
+        if let Some(reference) = reference.filter(|value| !value.is_empty()) {
+            digest.update(reference.as_bytes());
+        } else {
+            digest.update(kind.as_bytes());
+            digest.update(self.app_id.as_bytes());
+            digest.update(self.timestamp.timestamp_millis().to_be_bytes());
+        }
+        digest.finalize().into()
+    }
+
     /// Accepts supported event types, canonical app IDs and in-range SDK timestamps.
     pub fn parse(
         kind: &str,

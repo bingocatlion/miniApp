@@ -10,7 +10,6 @@ use diesel::{
 use mp_contract::{DistEventsBatchRequest, DistEventsBatchRequestEvents};
 use mp_miniapp::events::SdkEvent;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
@@ -77,26 +76,17 @@ impl<'a> Candidate<'a> {
             };
             payload["reason"] = json!(reason);
         }
-        let mut digest = Sha256::new();
-        digest.update(host.as_bytes());
-        digest.update(device);
-        if let Some(reference) = self
-            .event
-            .event_id
-            .as_deref()
-            .filter(|value| !value.is_empty())
-        {
-            digest.update(reference.as_bytes());
-        } else {
-            digest.update(self.event.r#type.as_bytes());
-            digest.update(self.parsed.app_id.as_bytes());
-            digest.update(self.parsed.timestamp.timestamp_millis().to_be_bytes());
-        }
+        let dedup_key = self.parsed.dedup_key(
+            host,
+            &device,
+            &self.event.r#type,
+            self.event.event_id.as_deref(),
+        );
         NewAnalyticsOutbox {
             event: self.parsed.name.into(),
             ts: self.parsed.timestamp,
             payload,
-            dedup_key: Some(hex::encode(digest.finalize())),
+            dedup_key: Some(hex::encode(dedup_key)),
         }
     }
 }

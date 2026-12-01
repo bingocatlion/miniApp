@@ -2249,3 +2249,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `1a5b259d` 的生产 AMD64 镜像通过四项远端进程合同。实际 Auth、PostgreSQL 和 Redis 下，两个容器验证实时送达 1 条、切换后补齐 5 条、P2P 吊销、端点租户隔离及停机排空。 [CI 回执](https://github.com/bingocatlion/miniApp/actions/runs/46550477619)
 - 下载的镜像归档 SHA-256 为 `62848f493a633f3b7271f0561f6c6fae19272b711856f9827562c5ef95a4ab79`。镜像 ID 为 `sha256:91a5a6fd7a499e21f476ecc8bef0d96e87611a7cc95292926036187aa46ba2b8`。从归档配置核对了 Linux AMD64、非 root 身份 `10001:10001` 及网关入口。
 - `25569da2` 的源码包与隔离构建目录的 1,021 个文件逐一匹配。归档 SHA-256 为 `fa619086be89246967fe79ef40e9a0c3456bdf83621984e6e9b3cc8292041b21`。独立构建、宿主路由及迁移目录移动后的 ScyllaDB、Redis、NATS 组合检查均通过。F5 为 48/59，预发集群由任务 6.1 实际验收。 [源码包合同](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-01 · 小程序 SDK 事件重试规则迁入业务库
+
+- 显式事件 ID 和旧 SDK 的回退摘要保持原格式。宿主继续处理验签、序列化、租户事务和写入。`mp-miniapp` 6 项及 PostgreSQL 分发路由 3 项测试通过。 [回执测试](../../crates/mp-miniapp/tests/event_ingestion.rs)
+- Cargo 检查确认 IM 专用组合可排除小程序业务库，小程序业务库也可独立构建。已记录兼容宿主仍使用平台 SDK 授权查询及 `core,im` 迁移。F5 为 48/59。 [源码迁移边界](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
