@@ -39,6 +39,7 @@ use mp_server::services::{
 };
 use prost::Message;
 use scylla::client::{session::Session, session_builder::SessionBuilder};
+use std::fs;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -74,18 +75,49 @@ impl DeviceTokenEnvelopeKeyProvider for FixtureKey {
     }
 }
 
-/// Opens the required disposable Scylla keyspace.
-async fn scylla_session() -> Arc<Session> {
+/// Prepares an isolated migrated keyspace because the outbox workers claim across tenants.
+async fn scylla_session() -> (Arc<Session>, String) {
     let points = std::env::var("SCYLLA_CONTACT_POINTS").expect("requires SCYLLA_CONTACT_POINTS");
-    let keyspace = std::env::var("SCYLLA_KEYSPACE").expect("requires SCYLLA_KEYSPACE");
-    Arc::new(
-        SessionBuilder::new()
-            .known_nodes(&points.split(',').collect::<Vec<_>>())
-            .use_keyspace(keyspace, true)
-            .build()
-            .await
-            .unwrap(),
-    )
+    let session = SessionBuilder::new()
+        .known_nodes(&points.split(',').collect::<Vec<_>>())
+        .build()
+        .await
+        .expect("connect to disposable Scylla server");
+    let keyspace = format!("wire2_push_{}", Uuid::new_v4().simple());
+    session
+        .query_unpaged(
+            format!("CREATE KEYSPACE {keyspace} WITH replication = {{'class': 'SimpleStrategy', 'replication_factor': 1}}"),
+            (),
+        )
+        .await
+        .expect("create isolated Wire2 device-token keyspace");
+    session.use_keyspace(&keyspace, true).await.unwrap();
+
+    let mut migrations = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/scylla/migrations"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("up.scylla.cql"))
+        .filter(|path| path.is_file())
+        .collect::<Vec<_>>();
+    migrations.sort();
+    for migration in migrations {
+        let source = fs::read_to_string(&migration).unwrap();
+        let statements = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("--"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for statement in statements
+            .split(';')
+            .map(str::trim)
+            .filter(|sql| !sql.is_empty())
+        {
+            session
+                .query_unpaged(statement, ())
+                .await
+                .unwrap_or_else(|error| panic!("apply {}: {error}", migration.display()));
+        }
+    }
+    (Arc::new(session), keyspace)
 }
 
 /// Exchanges one encrypted request and checks the correlation on the sealed reply.
@@ -163,7 +195,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         )
         .with_test_writer()
         .init();
-    let session = scylla_session().await;
+    let (session, keyspace) = scylla_session().await;
     scylla_impl::init_schema(&session).await.unwrap();
     let tenant_id = Uuid::new_v4();
     let app_id = (tenant_id.as_u128() % 1_000_000_000_000_000) as i64 + 100;
@@ -682,4 +714,8 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
 
     close_socket(&mut sibling_socket).await;
     listener.stop().await;
+    session
+        .query_unpaged(format!("DROP KEYSPACE {keyspace}"), ())
+        .await
+        .expect("drop the Wire2 device-token fixture keyspace");
 }

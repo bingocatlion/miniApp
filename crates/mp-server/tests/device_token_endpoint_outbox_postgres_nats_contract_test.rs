@@ -2,15 +2,15 @@
 
 #[path = "support/device_token_endpoint_outbox_cluster_contract.rs"]
 mod cluster_contract;
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use diesel::r2d2::{ConnectionManager, Pool};
 use futures_util::StreamExt;
-use mp_server::db::DbConnection;
 use mp_server::mq::{
     MessageQueueAdapter, MqBackend, MqConfig, NatsAdapter, NatsConfig, TopicManager,
 };
@@ -27,14 +27,9 @@ use uuid::Uuid;
 
 const APP_ID: i64 = 904;
 
-/// Open the task-owned PostgreSQL pool selected by the runner's database URL.
+/// Migrate a fresh database so the worker role and outbox belong to this test.
 fn postgres_pool() -> mp_server::db::DbPool {
-    let database_url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL is required for the PostgreSQL/NATS endpoint-outbox contract");
-    Pool::builder()
-        .max_size(1)
-        .build(ConnectionManager::<DbConnection>::new(database_url))
-        .expect("build PostgreSQL endpoint-outbox pool")
+    pg_test_db::fresh_pool("device_endpoint_outbox_nats", 1)
 }
 
 /// Proves a PostgreSQL endpoint outbox is settled only after JetStream accepts

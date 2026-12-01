@@ -214,7 +214,13 @@ fn message_ops_handlers_do_not_call_legacy_dialog_delete_or_count() {
 
 #[test]
 fn protocol_storage_postgres_records_slow_query_observability() {
-    let source = production_source_before_tests("src/messaging/protocol_storage.rs");
+    let host = production_source_before_tests("src/messaging/protocol_storage.rs");
+    assert!(
+        host.contains("pub use mp_im::protocol::storage::{")
+            && host.contains("build_protocol_storage"),
+        "the compatibility host must use the instrumented shared protocol storage"
+    );
+    let source = production_source_before_tests("../mp-im/src/protocol/storage.rs");
 
     assert!(
         source.contains("DEFAULT_PROTOCOL_STORAGE_SLOW_QUERY_MS"),

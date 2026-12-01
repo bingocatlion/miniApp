@@ -177,6 +177,7 @@
 - [ ] 2.7 G2 闸口（第 6 周）：提交 `--features im` 编译矩阵与上述测试的 CI 运行链接，确认无 `#[ignore]` 绕过；验证 G2 检查表中 f5 项勾选
   - 2026-12-01 独立 `im-g2` 工作流接入默认构建和三个 IM 组合，并分两个作业执行 25 个迁移合同、13 个兼容合同。现有通用 Rust 工作流保持停用状态。待核验远端回执。 [F5 检查表](../../../docs/gates/G2-f2.md#f5-im-门禁)
   - 2026-12-01 首轮默认构建通过。三个 IM 组合各暴露同一个 Redis 夹具编译问题，本地编译和 PostgreSQL 合同已复验修复。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md)
+  - 2026-12-01 PG/JetStream 测试改用独立迁移库，ScyllaDB Wire2 用例改用独立迁移 keyspace，协议存储检查跟随 `mp-im` 共享实现。三个失败目标已本地复验。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)
 
 ## 3. 平台身份接入（第 4–8 周，BE3）
 

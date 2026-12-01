@@ -5,6 +5,11 @@ on:
     branches: [master, 'feature/**']
     paths:
       - '.github/workflows/im-g2.yml'
+      - 'crates/mp-server/scylla/migrations/**'
+      - 'crates/mp-server/tests/device_token_*_contract_test.rs'
+      - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
+      - 'crates/mp-server/tests/support/device_token_endpoint_outbox_cluster_contract.rs'
+      - 'db/migrations/im/**'
       - 'scripts/ci/rust-ci-fixtures.test.mjs'
       - 'scripts/migrate/test-env.sh'
       - 'scripts/migrate/test-env/**'

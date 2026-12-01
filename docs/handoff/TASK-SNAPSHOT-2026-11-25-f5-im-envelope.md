@@ -2269,3 +2269,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 首轮 G2 的默认构建及依赖检查通过。三个 IM 组合暴露平台设备合同无条件访问 Redis 夹具的问题。修复后，仅启用 `redis-cache` 的合同链接外部网关夹具。 [首轮 CI](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)
 - 两种带 NATS 的设备合同组合编译通过，覆盖有 Redis 和无 Redis。真实 PG17.12 下，无 Redis 的设备凭据、Noise 认证与重连合同通过。F5 为 48/59，完整矩阵由后续远端回执验收。 [回归记录](../bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md)
+
+### 2026-12-01 · 修复 F5 实库验收隔离
+
+- 首轮远端迁移组的七个 Updates 目标合计通过 72 例。两个端点目标的失败定位到 PostgreSQL 角色和 ScyllaDB 共享队列。协议兼容组另有一处检查仍读取旧宿主路径。 [首轮运行](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)
+- PG17.12 与 JetStream 的两项 outbox 合同通过。ScyllaDB 5.4.9 在共享队列积压时复现失败，独立迁移 keyspace 复跑通过。协议迁移 23 项通过。F5 为 48/59，待完整远端回执。 [回归记录](../bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)

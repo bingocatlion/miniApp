@@ -479,3 +479,4 @@
 | 2026-12-01 | BF-20261201-24 | 同一租户的策略版本被不同 UUID 写法拆分 | IM Updates / 授权策略 | 消费者按 UUID 原始文本索引版本 | 共享消费者按解析后的 UUID 和应用、账号记录最高版本 | [详情](docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md) |
 | 2026-12-01 | BF-20261201-25 | 缓存失效后迟到的旧策略可写回 | IM Updates / 授权策略缓存 | 移除缓存值时丢失已失效的版本 | 按作用域保留最新版本，拒绝旧数据库结果 | [详情](docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md) |
 | 2026-12-01 | BF-20261201-26 | IM 无 Redis 的构建矩阵无法编译设备合同 | F5 CI / 平台设备夹具 | 包内与双进程网关夹具无条件链接 Redis | 按 `redis-cache` 编译进程夹具，显式请求缺少依赖时失败 | [详情](docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md) |
+| 2026-12-01 | BF-20261201-27 | G2 实库合同缺角色、共享队列串扰与源码路径过期 | F5 CI / 设备令牌 / 协议存储 | 合同依赖基准库和共享 keyspace，静态检查指向旧宿主文件 | 每个用例迁移隔离数据库，检查共享观测实现与宿主转发 | [详情](docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md) |
