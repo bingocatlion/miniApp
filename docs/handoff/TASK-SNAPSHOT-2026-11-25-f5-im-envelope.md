@@ -2304,3 +2304,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 协议套件 373 项及兼容宿主输入状态 8 项通过。JetStream 2.10.26 实测同应用接收设备收到一帧，发起设备和另一应用的同账号设备均无新增帧。原定向通知与无差量持久化合同均通过。 [范围回归](../bugfix/BugFix-20261201-im-typing-account-scope.md)
 - 提交 `8fb1e34c` 的共享 IM 库通过 839 项单测，4 项环境用例保持忽略。JetStream 2.10.26 双节点套件 11 项全部通过。 [该提交的远端 G2](https://github.com/bingocatlion/miniApp/actions/runs/46571745667)
 - ScyllaDB 迁移提交 `955552a4` 的 G2 六项作业全部通过，迁移和兼容清单分别完成 25/25 和 13/13。F5 保持 51/59。 [远端记录](https://github.com/bingocatlion/miniApp/actions/runs/46567008609)
+
+### 2026-12-01 · 兼容已读回执进入共享运行时
+
+- `mp-im` 编排旧版 `messages.readHistory` 的对端解析、成员核验、重复确认、位置分配和回执。宿主提供原会话、消息仓储及 Updates 适配。独立网关的规范私聊继续使用信封 v2 路径。 [接入说明](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+- 共享套件通过 848 项单测及 20 项集成和文档测试，5 项原有用例保持忽略。兼容宿主通过 17 项已读合同，覆盖私聊归属、群成员权限、未读数、频道及 WebSocket 回执。F5 保持 51/59。 [共享回归](../../crates/mp-im/src/routing/read_history/tests.rs)
+- 兼容消息 RPC 组串行通过 299 项。严格 Clippy 在未改动的 `SharedResumeTake` 类型报 `large_enum_variant`。 [类型定义](../../crates/mp-im-protocol/src/server/session_auth.rs)

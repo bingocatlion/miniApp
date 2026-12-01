@@ -55,6 +55,8 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 `mp-im::routing::dialog_state` 提供兼容会话快照 `DialogData`、消息事件更新、已读水位判断及列表分页。宿主先在应用和账号范围内读取会话，调用共享规则后持久化结果。PostgreSQL、ScyllaDB 和内存仓储沿用置顶优先、最近活动优先及同序键稳定排序。旧数据省略 `owner_user_id` 时可直接读取。两个原宿主模块继续导出相同类型和函数。 [独立调用示例](../../../crates/mp-im/tests/dialog_state_contract.rs)
 
+兼容 `messages.readHistory` 调用 `mp-im::routing::read_history::read_legacy_history`。嵌入方传入连接上下文，并实现 `LegacyReadHistoryHost`，提供默认应用、成员核验、快照读写和 Updates 发布。共享库从连接确定存储应用和账号，私聊按账号归属读取会话，群聊先查成员。重复或较旧的位置返回 `pts_count=0`，无需分配 PTS 或再次发布。旧路径保留回执位置范围，信封 v2 路径使用完整 64 位 PTS。 [调用示例](../../../crates/mp-im/src/routing/read_history/tests.rs)
+
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
 
 集群实现由 `mp-im/server` 导出，Redis 适配由 `mp-im/redis-cache` 启用。启用了 IM 与 Redis 的服务启动时通过 `ClusterRuntime::start_configured` 传入平台键前缀解析器。环境变量 `CLUSTER_REDIS_PREFIX` 保持物理前缀覆盖优先级。注册表复用 `mp-infra` 的 Redis 连接与键映射。

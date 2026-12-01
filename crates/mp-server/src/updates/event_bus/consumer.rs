@@ -29,7 +29,7 @@ use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProduc
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
-use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
+use crate::updates::types::{PushNotification, UpdatePartitionKey, UpdatesEvent};
 use mp_im::push::dispatch::ExternalPushDispatch;
 use mp_im::push::event_delivery::ExternalPushWork;
 use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyVersions;

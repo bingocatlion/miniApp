@@ -2,10 +2,7 @@
 
 use std::time::Duration;
 
-use im_protocol::protocol::{
-    messages_affected_messages, ApiMethodId, ConversationKind, MessagesAffectedMessages,
-    MessagesAffectedMessagesCtor, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
-};
+use im_protocol::protocol::{ApiMethodId, ConversationKind, MessagesReadHistoryRequest};
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
@@ -13,6 +10,7 @@ use prost::Message;
 use crate::envelope::read_receipt::{mark_dm_read, EnvelopeDmRead};
 use crate::envelope::EnvelopeStorageError;
 use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionScope};
+pub use crate::routing::read_history::read_history_response;
 use crate::updates::types::{UpdateMessage, UpdatesStorageError};
 
 use super::{rpc_error, PgPool};
@@ -67,18 +65,6 @@ pub fn read_canonical_private_history(
         }
     }
     Ok(read_history_response(receipt.pts, pts_count))
-}
-
-/// Encodes the read receipt with its account position at wire width.
-pub fn read_history_response(pts: i64, pts_count: i32) -> Vec<u8> {
-    let resp = MessagesReadHistoryResponse {
-        result: Some(MessagesAffectedMessages {
-            kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor { pts, pts_count },
-            )),
-        }),
-    };
-    resp.encode_to_vec()
 }
 
 /// Applies a validated read request through the shared IM serving pool.

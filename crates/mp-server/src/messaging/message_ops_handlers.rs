@@ -137,9 +137,9 @@ use im_protocol::protocol::{
     UpdateChannelTooLongCtor, UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor,
     UpdateDialogPinnedCtor, UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor,
     UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatePtsChangedCtor,
-    UpdateReadChannelInboxCtor, UpdateReadHistoryInboxCtor, UpdateReadMessagesContentsCtor,
-    UpdatesCtor, UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus,
-    UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    UpdateReadChannelInboxCtor, UpdateReadMessagesContentsCtor, UpdatesCtor, UpdatesState,
+    UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -3486,16 +3486,6 @@ fn enforce_revoke_window(context: &RpcContext, revoke: bool) -> ProtocolResult<(
         });
     }
 
-    Ok(())
-}
-
-fn ensure_positive_max_id(max_id: i32) -> ProtocolResult<()> {
-    if max_id <= 0 {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "max_id must be positive".to_string(),
-        });
-    }
     Ok(())
 }
 

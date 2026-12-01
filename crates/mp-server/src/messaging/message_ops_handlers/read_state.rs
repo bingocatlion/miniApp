@@ -3,8 +3,11 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
-use mp_im::envelope::rpc::read_receipt::{read_canonical_private_history, read_history_response};
+use mp_im::envelope::rpc::read_receipt::read_canonical_private_history;
 use mp_im::protocol::typing::legacy::{handle_set_typing, TypingRecipientPage, TypingRoom};
+use mp_im::routing::read_history::{
+    ensure_positive_max_id, read_legacy_history, LegacyReadDialog, LegacyReadHistoryHost,
+};
 
 pub struct MessagesReadDiscussionHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -176,12 +179,82 @@ pub(super) fn chat_participant_required_error() -> ProtocolError {
     }
 }
 
+impl LegacyReadHistoryHost for MessagesReadHistoryHandler {
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
+    }
+
+    fn require_chat_participant(&self, dialog: LegacyReadDialog) -> ProtocolResult<()> {
+        if let Some(participants) = self.chat_participant_repo.as_ref() {
+            block_on_repo(participants.get(dialog.peer_id, dialog.user_id))?
+                .ok_or_else(chat_participant_required_error)?;
+        }
+        Ok(())
+    }
+
+    fn get_dialog(&self, dialog: LegacyReadDialog) -> ProtocolResult<Option<DialogData>> {
+        self.dialog_repo.get_dialog_for_owner_or_legacy(
+            dialog.app_id,
+            dialog.owner_user_id,
+            dialog.peer_type,
+            dialog.peer_id,
+        )
+    }
+
+    fn next_state(&self, dialog: LegacyReadDialog) -> UpdateStateSnapshot {
+        self.updates_manager
+            .next_user_state_for_app(dialog.app_id, dialog.user_id)
+    }
+
+    fn update_dialog(
+        &self,
+        dialog: LegacyReadDialog,
+        max_id: i64,
+        pts: i64,
+    ) -> ProtocolResult<(i32, Option<DialogData>)> {
+        update_dialog_read_history_state(
+            &self.dialog_repo,
+            &self.message_repo,
+            dialog.app_id,
+            dialog.user_id,
+            dialog.owner_user_id,
+            dialog.peer_type,
+            dialog.peer_id,
+            max_id,
+            pts,
+        )
+    }
+
+    fn publish_read(
+        &self,
+        dialog: LegacyReadDialog,
+        state: UpdateStateSnapshot,
+        update: UkUpdate,
+        snapshot: Option<&DialogData>,
+    ) {
+        self.updates_manager.record_user_update_for_app_device(
+            dialog.app_id,
+            dialog.user_id,
+            dialog.device_id,
+            state.pts,
+            state.seq,
+            update,
+        );
+        if let Some(snapshot) = snapshot {
+            record_dialog_state_update_for_user(
+                &self.updates_manager,
+                dialog.app_id,
+                dialog.user_id,
+                dialog.device_id,
+                snapshot,
+            );
+        }
+    }
+}
+
 impl RpcHandler for MessagesReadHistoryHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let device_id = context.device_id();
-
+        require_user_id(context)?;
         let req = MessagesReadHistoryRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
 
@@ -197,122 +270,7 @@ impl RpcHandler for MessagesReadHistoryHandler {
             );
         }
 
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-
-        ensure_positive_max_id(req.max_id)?;
-        let (peer, is_channel) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        if is_channel {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "channel read acknowledgements are not supported".to_string(),
-            });
-        }
-
-        let dialog_peer = match peer.kind.as_ref() {
-            Some(peer::Kind::PeerUser(peer_user)) => {
-                Some(("user", peer_user.user_id, Some(caller_id)))
-            }
-            Some(peer::Kind::PeerChat(peer_chat)) => Some(("chat", peer_chat.chat_id, None)),
-            _ => None,
-        };
-        if let Some(("chat", chat_id, _)) = dialog_peer {
-            if let Some(chat_participant_repo) = self.chat_participant_repo.as_ref() {
-                block_on_repo(chat_participant_repo.get(chat_id, caller_id))?
-                    .ok_or_else(chat_participant_required_error)?;
-            }
-        }
-        if let Some((peer_type, peer_id, owner_user_id)) = dialog_peer {
-            if let Some(existing) = self.dialog_repo.get_dialog_for_owner_or_legacy(
-                app_id,
-                owner_user_id,
-                peer_type,
-                peer_id,
-            )? {
-                if read_history_is_already_applied(Some(&existing), req.max_id as i64) {
-                    debug!(
-                        caller_id,
-                        peer_type,
-                        peer_id,
-                        max_id = req.max_id,
-                        read_inbox_max = existing.read_inbox_max,
-                        "messages.readHistory is already applied"
-                    );
-                    return Ok(read_history_response(
-                        i64::from(clamp_i64_to_i32(existing.pts)),
-                        0,
-                    ));
-                }
-            }
-        }
-
-        let state = self
-            .updates_manager
-            .next_user_state_for_app(app_id, caller_id);
-        let pts = clamp_i64_to_i32(state.pts);
-        let (still_unread_count, final_dialog) =
-            if let Some((peer_type, peer_id, owner_user_id)) = dialog_peer {
-                update_dialog_read_history_state(
-                    &self.dialog_repo,
-                    &self.message_repo,
-                    app_id,
-                    caller_id,
-                    owner_user_id,
-                    peer_type,
-                    peer_id,
-                    req.max_id as i64,
-                    state.pts,
-                )?
-            } else {
-                (0, None)
-            };
-        let update = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateReadHistoryInbox(
-                UpdateReadHistoryInboxCtor {
-                    folder_id: None,
-                    peer: Some(peer),
-                    top_msg_id: Some(req.max_id),
-                    max_id: req.max_id,
-                    still_unread_count,
-                    pts: i64::from(pts),
-                    pts_count: 1,
-                    ..Default::default()
-                },
-            )),
-        };
-
-        self.updates_manager.record_user_update_for_app_device(
-            app_id,
-            caller_id,
-            device_id,
-            state.pts,
-            state.seq,
-            update.clone(),
-        );
-        if let Some(dialog) = final_dialog.as_ref() {
-            record_dialog_state_update_for_user(
-                &self.updates_manager,
-                app_id,
-                caller_id,
-                device_id,
-                dialog,
-            );
-        }
-
-        debug!(
-            caller_id,
-            max_id = req.max_id,
-            pts,
-            "handling messages.readHistory"
-        );
-
-        Ok(read_history_response(i64::from(pts), 1))
+        read_legacy_history(self, context, &req)
     }
 
     fn method_id(&self) -> i32 {
