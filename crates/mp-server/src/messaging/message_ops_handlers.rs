@@ -112,31 +112,31 @@ use im_protocol::protocol::{
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
     MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
     MessagesSearchCustomEmojiRequest, MessagesSendMediaRequest, MessagesSendMediaResponse,
-    MessagesSendMessageRequest, MessagesSendMessageResponse, MessagesSendMultiMediaRequest,
-    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationRequest,
-    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
-    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
-    MessagesUpdatePinnedMessageResponse, MessagesUploadEncryptedFileRequest,
-    MessagesUploadEncryptedFileResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
-    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
-    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
-    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
-    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
-    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
-    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
-    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
+    MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
+    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
+    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
+    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse,
+    MessagesUploadEncryptedFileRequest, MessagesUploadEncryptedFileResponse, Peer, PeerBlocked,
+    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
+    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
+    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
+    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
+    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
+    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
+    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
+    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
-    UpdateChannelTooLongCtor, UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor,
-    UpdateDialogPinnedCtor, UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor,
-    UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatePtsChangedCtor, UpdatesCtor,
-    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
-    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogPinnedCtor,
+    UpdateDialogStateCtor, UpdateDialogUnreadMarkCtor, UpdateFolderPeersCtor,
+    UpdatePinnedDialogsCtor, UpdatesCtor, UpdatesState, UpdatesStateCtor, User, UserEmptyCtor,
+    UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse,
+    UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -195,21 +195,6 @@ fn affected_messages_response(pts: i32, pts_count: i32) -> Vec<u8> {
 fn pin_updates_response() -> Vec<u8> {
     let resp = MessagesUpdatePinnedMessageResponse {
         result: Some(empty_uk_updates()),
-    };
-    resp.encode_to_vec()
-}
-
-fn send_message_response(updates: Vec<UkUpdate>, seq: i32) -> Vec<u8> {
-    let resp = MessagesSendMessageResponse {
-        result: Some(UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates,
-                users: vec![],
-                chats: vec![],
-                date: chrono::Utc::now().timestamp() as i32,
-                seq,
-            })),
-        }),
     };
     resp.encode_to_vec()
 }
@@ -3128,92 +3113,6 @@ fn record_delete_channel_messages_update_for_channel(
         "im delete channel messages update recorded in channel pts"
     );
     pts
-}
-
-fn build_private_new_message_update(
-    sender_user_id: i64,
-    peer_user_id: i64,
-    content: &str,
-    protocol_message_id: i64,
-    pts: i64,
-    date: i64,
-    default_app_id: Option<i64>,
-) -> UkUpdate {
-    let message_id = clamp_i64_to_i32(protocol_message_id.max(0));
-    let message_date = clamp_i64_to_i32(date.max(0));
-    let peer = Peer {
-        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-            user_id: peer_user_id,
-            app_id: default_app_id,
-        })),
-    };
-    let sender = Peer {
-        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-            user_id: sender_user_id,
-            app_id: default_app_id,
-        })),
-    };
-    let message = UkMessage {
-        kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
-            id: message_id,
-            from_id: Some(sender),
-            peer_id: Some(peer),
-            date: message_date,
-            payload: content.to_string(),
-        })),
-    };
-    UkUpdate {
-        kind: Some(uk_update::Kind::UpdateNewMessage(
-            im_protocol::protocol::UpdateNewMessageCtor {
-                message: Some(message),
-                pts: clamp_i64_to_i32(pts.max(0)),
-                pts_count: 1,
-            },
-        )),
-    }
-}
-
-fn build_chat_new_message_update(
-    sender_user_id: i64,
-    chat_id: i64,
-    content: &str,
-    protocol_message_id: i64,
-    pts: i64,
-    date: i64,
-    default_app_id: Option<i64>,
-) -> UkUpdate {
-    let message_id = clamp_i64_to_i32(protocol_message_id.max(0));
-    let message_date = clamp_i64_to_i32(date.max(0));
-    let peer = Peer {
-        kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-            chat_id,
-            app_id: default_app_id,
-        })),
-    };
-    let sender = Peer {
-        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-            user_id: sender_user_id,
-            app_id: default_app_id,
-        })),
-    };
-    let message = UkMessage {
-        kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
-            id: message_id,
-            from_id: Some(sender),
-            peer_id: Some(peer),
-            date: message_date,
-            payload: content.to_string(),
-        })),
-    };
-    UkUpdate {
-        kind: Some(uk_update::Kind::UpdateNewMessage(
-            im_protocol::protocol::UpdateNewMessageCtor {
-                message: Some(message),
-                pts: clamp_i64_to_i32(pts.max(0)),
-                pts_count: 1,
-            },
-        )),
-    }
 }
 
 fn collect_chat_member_user_ids(

@@ -51,6 +51,8 @@ Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis �
 
 兼容消息路由由 `mp-im::routing::router` 提供。宿主通过 `MessageRouterHost` 提供连接目录、授权查询和协议投递。频道地址中的 app ID 同时传给权限检查和频道投递。路由持有进程内队列、排序及清理任务，共享实现可以用基础 `server` feature 独立构建。
 
+兼容文本 `messages.sendMessage` 使用 `mp-im::routing::send` 校验请求、选择投递流并构造回执。宿主传入已认证账号和应用，查询群成员，并用原有 `SendStore` 提交消息。共享层在幂等重试时构造原 ID 和时间的回执。只有首次提交触发发布和会话快照更新。独立网关保留信封 v2 的规范发送流程。
+
 兼容会话快照及其消息更新、已读水位、置顶排序和分页由 `mp-im::routing::dialog_state` 提供。原宿主路径重新导出同一数据类型和规则。宿主负责选取已授权的会话、仓储读写与 Updates 扇出。
 
 兼容 `messages.readHistory` 的旧版私聊和群聊由 `mp-im::routing::read_history` 编排。宿主提供群成员权限、会话仓储和 Updates 写入。共享路径按连接应用和账号读写，并在重复确认时沿用已有位置。旧版回执保留原位置范围，规范信封回执继续使用 64 位 PTS。

@@ -3,6 +3,9 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::send::{
+    channel_too_long_update, encode_text_send_receipt, pts_changed_update, LegacyTextSend,
+};
 
 pub struct MessagesSendMessageHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -60,99 +63,34 @@ impl MessagesSendMessageHandler {
 
     /// Sends a text message through the [`SendStore`](super::send_store::SendStore): one transaction on
     /// PostgreSQL, deduplicated by `random_id` (AB-H-23/24). Updates are published after commit.
-    #[allow(clippy::too_many_arguments)]
     fn send_through_store(
         &self,
-        context: &RpcContext,
         caller_id: i64,
         app_id: i64,
         device_id: i64,
-        peer: &Peer,
-        req: &MessagesSendMessageRequest,
+        send: LegacyTextSend,
         route_span: &tracing::Span,
     ) -> ProtocolResult<Vec<u8>> {
-        use super::send_store::{
-            publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
-        };
-        let context_app_id = normalized_context_app_id(context);
-        let text = req.message.as_str();
-        let (peer_type, peer_id, target): (&'static str, i64, SendTarget) = {
+        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
+        let req = send.request();
+        let (peer_type, peer_id) = send.peer();
+        let target = {
             let _route_guard = route_span.enter();
-            match peer.kind.as_ref() {
-                Some(peer::Kind::PeerChannel(channel)) => (
-                    "channel",
-                    channel.channel_id,
-                    SendTarget::Channel {
-                        channel_id: channel.channel_id,
-                    },
-                ),
-                Some(peer::Kind::PeerUser(user)) => (
-                    "user",
-                    user.user_id,
-                    SendTarget::Users {
-                        recipients: vec![user.user_id],
-                    },
-                ),
-                Some(peer::Kind::PeerChat(chat)) => {
-                    let members = resolve_chat_recipients(
-                        &self.chat_participant_repo,
-                        chat.chat_id,
-                        caller_id,
-                        "messages.sendMessage",
-                    )?;
-                    (
-                        "chat",
-                        chat.chat_id,
-                        SendTarget::Users {
-                            recipients: members,
-                        },
-                    )
-                }
-                _ => (
-                    "messages",
+            send.target(|chat_id| {
+                resolve_chat_recipients(
+                    &self.chat_participant_repo,
+                    chat_id,
                     caller_id,
-                    SendTarget::Users {
-                        recipients: Vec::new(),
-                    },
-                ),
-            }
+                    "messages.sendMessage",
+                )
+            })?
         };
         route_span.record(
             "chat.type",
             tracing::field::display(normalize_im_chat_type(peer_type)),
         );
 
-        let build_update = |target: &UpdateTarget| -> UkUpdate {
-            match peer_type {
-                "channel" => channel_too_long_update(peer_id, target.pts),
-                "user" => {
-                    let shown_peer = if target.user_id == caller_id {
-                        peer_id
-                    } else {
-                        caller_id
-                    };
-                    build_private_new_message_update(
-                        caller_id,
-                        shown_peer,
-                        text,
-                        target.message_id,
-                        target.pts,
-                        target.date,
-                        context_app_id,
-                    )
-                }
-                "chat" => build_chat_new_message_update(
-                    caller_id,
-                    peer_id,
-                    text,
-                    target.message_id,
-                    target.pts,
-                    target.date,
-                    context_app_id,
-                ),
-                _ => pts_changed_update(),
-            }
-        };
+        let build_update = |target: &UpdateTarget| send.build_update(target);
         let plan = SendPlan {
             app_id,
             sender_id: caller_id,
@@ -172,47 +110,13 @@ impl MessagesSendMessageHandler {
         };
 
         let outcome =
-            accept_with_persist_span(self.send_store.as_ref(), &plan, peer_type, route_span);
-        let (update, seq) = match outcome? {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                debug!(
-                    caller_id,
-                    peer_id, peer_type, message_id, "messages.sendMessage idempotent retry"
-                );
-                let (user_id, pts) = if peer_type == "channel" {
-                    (0, message_id)
-                } else {
-                    (caller_id, message_id)
-                };
-                (
-                    build_update(&UpdateTarget {
-                        user_id,
-                        message_id,
-                        pts,
-                        date,
-                    }),
-                    0,
-                )
+            accept_with_persist_span(self.send_store.as_ref(), &plan, peer_type, route_span)?;
+        let (update, seq) = send.receipt(outcome, |message_id, updates, publish_pending| {
+            if publish_pending {
+                publish_after_commit(&self.updates_manager, updates);
             }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
-                if publish_pending {
-                    publish_after_commit(&self.updates_manager, &updates);
-                }
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                self.upsert_send_dialogs(
-                    app_id, caller_id, peer_type, peer_id, message_id, &updates,
-                )?;
-                let first = updates
-                    .first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                (first.message.update.clone(), clamp_i64_to_i32(first.seq))
-            }
-        };
+            self.upsert_send_dialogs(app_id, caller_id, peer_type, peer_id, message_id, updates)
+        })?;
 
         debug!(
             caller_id,
@@ -236,7 +140,7 @@ impl MessagesSendMessageHandler {
             "messages.send_message",
             Some(payload),
         );
-        Ok(send_message_response(vec![update], seq))
+        Ok(encode_text_send_receipt(update, seq))
     }
 
     /// Updates the dialog snapshots after a send was committed (see [`upsert_send_dialogs`]).
@@ -291,22 +195,7 @@ impl RpcHandler for MessagesSendMessageHandler {
         let caller_id = caller_id_result?;
         let app_id = required_context_app_id(context);
         let device_id = context.device_id();
-        let req = MessagesSendMessageRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.message.trim().is_empty() {
-            return Err(ProtocolError::InvalidMessageFormat);
-        }
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-
-        let (peer, _is_channel) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
+        let send = LegacyTextSend::decode(params, caller_id, normalized_context_app_id(context))?;
         let route_span = tracing::info_span!(
             MESSAGE_ROUTE_SPAN,
             delivery.stage = "route",
@@ -314,15 +203,7 @@ impl RpcHandler for MessagesSendMessageHandler {
             status = tracing::field::Empty,
             error.type = tracing::field::Empty
         );
-        self.send_through_store(
-            context,
-            caller_id,
-            app_id,
-            device_id,
-            &peer,
-            &req,
-            &route_span,
-        )
+        self.send_through_store(caller_id, app_id, device_id, send, &route_span)
     }
 
     fn method_id(&self) -> i32 {
@@ -1525,25 +1406,6 @@ pub(super) fn resolve_chat_recipients(
         "send chat fanout members resolved"
     );
     Ok(members)
-}
-
-/// `UpdateChannelTooLong` telling channel readers to fetch up to `pts`.
-pub(super) fn channel_too_long_update(channel_id: i64, pts: i64) -> UkUpdate {
-    UkUpdate {
-        kind: Some(uk_update::Kind::UpdateChannelTooLong(
-            UpdateChannelTooLongCtor {
-                channel_id,
-                pts: Some(clamp_i64_to_i32(pts)),
-            },
-        )),
-    }
-}
-
-/// `UpdatePtsChanged` (no pts of its own; clients resync).
-pub(super) fn pts_changed_update() -> UkUpdate {
-    UkUpdate {
-        kind: Some(uk_update::Kind::UpdatePtsChanged(UpdatePtsChangedCtor {})),
-    }
 }
 
 /// Runs `store.accept(plan)` inside the persist span and records the outcome on both spans.

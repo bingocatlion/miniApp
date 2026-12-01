@@ -487,3 +487,4 @@
 | 2026-12-01 | BF-20261201-32 | 兼容按 ID 查询漏掉窗口外消息 | IM `messages.getMessages` | 最近查询有数量上限，PostgreSQL 账号查询使用默认应用 | 复用应用索引补查缺失 ID，验证成员范围及 PG17.12 RLS | [详情](docs/bugfix/BugFix-20261201-im-indexed-get-messages.md) |
 | 2026-12-01 | BF-20261201-33 | Wire2 宿主清单错误在启动后期才暴露 | IM 启动配置 | 两个入口分开解析，兼容入口用 expect | 共用清单校验，返回清单配置错误及脱敏原因 | [详情](docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md) |
 | 2026-12-01 | BF-20261201-34 | IM 核心改动漏触发专用 G2 | F5 CI / 协议与宿主 | 路径过滤逐文件维护，缺少共享库和宿主目录 | 扩展触发目录，运行协议、Redis、RPC 和启动配置合同 | [详情](docs/bugfix/BugFix-20261201-im-g2-trigger-coverage.md) |
+| 2026-12-01 | BF-20261201-35 | 兼容文本发送规则只能随宿主复用 | IM 发送 / 迁移 | 请求校验、目标、更新及回执均由兼容宿主持有 | 规则迁入 `mp-im`，兼容宿主注入仓储和提交后接线 | [详情](docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md) |

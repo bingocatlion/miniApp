@@ -16,42 +16,15 @@
 
 use super::*;
 use crate::messaging::update_state::ChannelStateSnapshot;
-use crate::updates::types::{UpdateMessage, UpdatesEvent};
+use crate::updates::types::UpdatesEvent;
 use crate::updates::write::{
     build_write_channel_event, build_write_pts_event, delivery_class_for_update,
     UpdateDeliveryClass,
 };
 
-/// Where a send goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SendTarget {
-    /// The sender and each recipient get one account update.
-    Users {
-        /// Other users that get an update (the sender is not listed).
-        recipients: Vec<i64>,
-    },
-    /// One channel update.
-    Channel {
-        /// Channel id.
-        channel_id: i64,
-    },
-}
-
-/// Who an update is for, with the numbers it carries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct UpdateTarget {
-    /// User whose update stream gets the update; `0` for the channel update.
-    pub(crate) user_id: i64,
-    /// Id of the first message of the send (`MessageZymix.id`).
-    pub(crate) message_id: i64,
-    /// Pts of this update (for a channel: the last message's channel pts).
-    pub(crate) pts: i64,
-    /// Unix seconds of the send.
-    pub(crate) date: i64,
-}
-
-/// Builds the update of one target.
-pub(crate) type UpdateBuilder<'a> = dyn Fn(&UpdateTarget) -> UkUpdate + Send + Sync + 'a;
+pub(crate) use mp_im::routing::send::{
+    SendOutcome, SendTarget, UpdateBuilder, UpdateTarget, WrittenUpdate,
+};
 
 /// One send, as resolved by the handler.
 pub(crate) struct SendPlan<'a> {
@@ -67,40 +40,6 @@ pub(crate) struct SendPlan<'a> {
     pub(crate) messages: Vec<NewMessageEntity>,
     /// Builds each target's update.
     pub(crate) build_update: &'a UpdateBuilder<'a>,
-}
-
-/// One update that is stored (or, for `pts_count == 0`, only to be published).
-#[derive(Debug, Clone)]
-pub(crate) struct WrittenUpdate {
-    /// Target user (`0` for a channel update).
-    pub(crate) user_id: i64,
-    /// Pts of the update.
-    pub(crate) pts: i64,
-    /// Account seq of the update (`0` for a channel update).
-    pub(crate) seq: i64,
-    /// The update row (also the publish payload).
-    pub(crate) message: UpdateMessage,
-}
-
-/// Result of [`SendStore::accept`].
-#[derive(Debug, Clone)]
-pub(crate) enum SendOutcome {
-    /// New messages: everything is stored.
-    Accepted {
-        /// Message ids, in plan order.
-        message_ids: Vec<i64>,
-        /// Users: the sender's update first, then one per recipient in ascending user id. Channel: one update.
-        updates: Vec<WrittenUpdate>,
-        /// True when the caller still has to publish the updates (transactional store, after commit).
-        publish_pending: bool,
-    },
-    /// An idempotent retry: nothing was written.
-    Duplicate {
-        /// Ids of the first send, in plan order.
-        message_ids: Vec<i64>,
-        /// Unix seconds of the first send.
-        date: i64,
-    },
 }
 
 /// Accepts one send.

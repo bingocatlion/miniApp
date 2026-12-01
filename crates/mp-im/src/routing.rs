@@ -13,6 +13,7 @@ pub mod router;
 pub mod rpc_audit;
 pub mod rpc_descriptor;
 pub mod rpc_registry;
+pub mod send;
 pub mod tenant_scope;
 pub mod topic;
 pub mod update_state;
