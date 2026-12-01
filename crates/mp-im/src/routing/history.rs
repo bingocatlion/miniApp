@@ -7,6 +7,7 @@ use im_protocol::protocol::{
 use prost::Message;
 
 pub mod discussion;
+pub mod legacy_queries;
 pub mod lookup;
 pub mod read;
 pub mod recent;

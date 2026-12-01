@@ -5,15 +5,18 @@
 use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
-use mp_im::routing::history::discussion::LegacyDiscussionQuery;
+use mp_im::routing::history::legacy_queries::{
+    read_legacy_history_query, LegacyHistoryMethod, LegacyHistoryQueryHost,
+    NativePrivateHistoryQuery,
+};
 use mp_im::routing::history::read::{
     read_message_history, HistoryReadHost, HistoryScope, LegacyRoomHistory,
 };
-use mp_im::routing::history::recent::{LegacyRecentMessage, LegacyRecentQuery};
-use mp_im::routing::history::replies::{replies_response, LegacyRepliesQuery};
+use mp_im::routing::history::recent::LegacyRecentMessage;
 use mp_im::routing::history::LegacyHistoryWindow;
 
-pub struct MessagesGetHistoryHandler {
+/// Adapts one set of native message and room repositories to the shared history handlers.
+pub(super) struct HistoryRepositories {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     pub(super) channel_repo: Arc<dyn ChannelRepository>,
@@ -22,9 +25,9 @@ pub struct MessagesGetHistoryHandler {
     pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
 }
 
-impl MessagesGetHistoryHandler {
-    /// Creates a new `MessagesGetHistoryHandler`.
-    pub fn new(
+impl HistoryRepositories {
+    /// Captures the same platform repositories for every history query.
+    pub(super) fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
         channel_repo: Arc<dyn ChannelRepository>,
@@ -43,10 +46,33 @@ impl MessagesGetHistoryHandler {
     }
 }
 
+pub struct MessagesGetHistoryHandler(HistoryRepositories);
+
+impl MessagesGetHistoryHandler {
+    /// Creates the RPC handler using the platform history repositories.
+    pub fn new(
+        chat_repo: Arc<dyn ChatRepository>,
+        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+        channel_repo: Arc<dyn ChannelRepository>,
+        channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+        message_repo: Arc<dyn MessageRepository>,
+        tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+    ) -> Self {
+        Self(HistoryRepositories::new(
+            chat_repo,
+            chat_participant_repo,
+            channel_repo,
+            channel_participant_repo,
+            message_repo,
+            tenant_app_mappings,
+        ))
+    }
+}
+
 impl RpcHandler for MessagesGetHistoryHandler {
     /// Dispatches explicit canonical coordinates and legacy peer requests in their own ID spaces.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        read_message_history(self, context, params)
+        read_message_history(&self.0, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -58,7 +84,7 @@ impl RpcHandler for MessagesGetHistoryHandler {
     }
 }
 
-impl HistoryReadHost for MessagesGetHistoryHandler {
+impl HistoryReadHost for HistoryRepositories {
     type Row = MessageEntity;
 
     /// Verifies ownership with the platform's app mapping repository.
@@ -85,16 +111,10 @@ impl HistoryReadHost for MessagesGetHistoryHandler {
         window: LegacyHistoryWindow,
         limit: usize,
     ) -> ProtocolResult<Option<Vec<MessageEntity>>> {
-        block_on_repo(self.message_repo.read_private_history(PrivateHistoryQuery {
-            tenant_id: scope.tenant_id,
-            app_id: scope.app_id,
-            caller_id: scope.caller_id,
-            peer_id,
-            before_id: window.before_id,
-            after_id: window.after_id,
-            skip: window.skip,
-            limit: limit as u32,
-        }))
+        block_on_repo(
+            self.message_repo
+                .read_private_history(private_history_query(scope, peer_id, window, limit as u32)),
+        )
     }
 
     /// Authorizes the requested room and loads its application-scoped history candidates.
@@ -139,17 +159,133 @@ impl HistoryReadHost for MessagesGetHistoryHandler {
     }
 }
 
-pub struct MessagesGetRepliesHandler {
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
-    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+/// Translates the shared legacy coordinates to the current repository query.
+fn private_history_query(
+    scope: HistoryScope,
+    peer_id: i64,
+    window: LegacyHistoryWindow,
+    limit: u32,
+) -> PrivateHistoryQuery {
+    PrivateHistoryQuery {
+        tenant_id: scope.tenant_id,
+        app_id: scope.app_id,
+        caller_id: scope.caller_id,
+        peer_id,
+        before_id: window.before_id,
+        after_id: window.after_id,
+        skip: window.skip,
+        limit,
+    }
 }
 
+impl LegacyHistoryQueryHost for HistoryRepositories {
+    type Row = MessageEntity;
+
+    /// Uses the same tenant binding as the primary history route.
+    fn require_tenant_app(&self, scope: HistoryScope) -> ProtocolResult<()> {
+        HistoryReadHost::require_tenant_app(self, scope)
+    }
+
+    /// Reads a native reply, discussion, or recent window in the authorized private dialog.
+    fn read_native_private(
+        &self,
+        scope: HistoryScope,
+        peer_id: i64,
+        query: NativePrivateHistoryQuery,
+    ) -> ProtocolResult<Option<Vec<MessageEntity>>> {
+        match query {
+            NativePrivateHistoryQuery::Replies {
+                parent_id,
+                limit,
+                window,
+            } => {
+                let query = private_history_query(scope, peer_id, window, limit);
+                block_on_repo(self.message_repo.read_private_replies(query, parent_id))
+            }
+            NativePrivateHistoryQuery::Discussion { parent_id } => {
+                let window = LegacyHistoryWindow::new(0, 0, 0, 0);
+                let query = private_history_query(
+                    scope,
+                    peer_id,
+                    window,
+                    mp_im::routing::history::discussion::LegacyDiscussionQuery::LIMIT,
+                );
+                block_on_repo(self.message_repo.read_private_discussion(query, parent_id))
+            }
+            NativePrivateHistoryQuery::Recent { limit } => {
+                let mut rows = block_on_repo(self.message_repo.read_recent_private_dialog(
+                    scope.tenant_id,
+                    scope.app_id,
+                    scope.caller_id,
+                    peer_id,
+                    limit as u32,
+                ))?;
+                if let Some(rows) = &mut rows {
+                    sort_history_rows(rows);
+                }
+                Ok(rows)
+            }
+        }
+    }
+
+    /// Reuses the compatibility window assembled from both participants' native feeds.
+    fn read_compat_private(
+        &self,
+        scope: HistoryScope,
+        peer_id: i64,
+        fetch_limit: usize,
+    ) -> ProtocolResult<Vec<MessageEntity>> {
+        load_private_dialog_messages(
+            &self.message_repo,
+            scope.app_id,
+            scope.caller_id,
+            peer_id,
+            fetch_limit,
+        )
+    }
+
+    /// Reuses the same native group and channel membership checks as primary history.
+    fn read_room(
+        &self,
+        scope: HistoryScope,
+        peer: &Peer,
+        fetch_limit: usize,
+    ) -> ProtocolResult<LegacyRoomHistory<MessageEntity>> {
+        HistoryReadHost::read_room(self, scope, peer, fetch_limit)
+    }
+
+    /// Exposes recovered IDs and sender metadata without projecting the full wire message.
+    fn describe<'a>(&self, row: &'a MessageEntity) -> LegacyRecentMessage<'a> {
+        let sender_id = self.sender_id(row);
+        LegacyRecentMessage {
+            id: protocol_message_id_from_entity(row),
+            sender_id: (sender_id > 0).then_some(sender_id),
+            content: &row.content,
+            message_type: &row.message_type,
+            metadata: row.metadata.as_ref(),
+        }
+    }
+
+    /// Preserves protocol sender overrides and the stored sender used in discussion positions.
+    fn sender_id(&self, row: &MessageEntity) -> i64 {
+        message_sender_id(row).unwrap_or(row.sender_id)
+    }
+
+    /// Uses the primary history route's wire projection for the selected row.
+    fn project_row(
+        &self,
+        row: &MessageEntity,
+        peer: Option<&Peer>,
+        app_id: i64,
+    ) -> Option<UkMessage> {
+        HistoryReadHost::project_row(self, row, peer, app_id)
+    }
+}
+
+pub struct MessagesGetRepliesHandler(HistoryRepositories);
+
 impl MessagesGetRepliesHandler {
-    /// Creates a new `MessagesGetRepliesHandler`.
+    /// Creates the RPC handler using the platform history repositories.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -158,92 +294,21 @@ impl MessagesGetRepliesHandler {
         message_repo: Arc<dyn MessageRepository>,
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
-        Self {
+        Self(HistoryRepositories::new(
             chat_repo,
             chat_participant_repo,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
-        }
+        ))
     }
 }
 
 impl RpcHandler for MessagesGetRepliesHandler {
     /// Authorizes the peer before reading replies in its legacy message ID space.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let query = LegacyRepliesQuery::decode(params)?;
-        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, peer_for_messages) =
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-
-        let fetch_limit = (query.limit as usize * 6).clamp(30, 600);
-        let select_replies = |messages| {
-            query.select(
-                messages,
-                |row: &MessageEntity| row.metadata.as_ref(),
-                protocol_message_id_from_entity,
-            )
-        };
-        let messages = if let Some(peer::Kind::PeerUser(user)) = peer.kind {
-            let history = PrivateHistoryQuery {
-                tenant_id,
-                app_id,
-                caller_id,
-                peer_id: user.user_id,
-                before_id: query.window.before_id,
-                after_id: query.window.after_id,
-                skip: query.window.skip,
-                limit: query.limit,
-            };
-            match block_on_repo(
-                self.message_repo
-                    .read_private_replies(history, query.parent_id),
-            )? {
-                Some(replies) => replies,
-                None => select_replies(load_private_dialog_messages(
-                    &self.message_repo,
-                    app_id,
-                    caller_id,
-                    user.user_id,
-                    fetch_limit,
-                )?),
-            }
-        } else {
-            select_replies(load_target_messages(
-                &self.message_repo,
-                app_id,
-                target_type,
-                &target_id,
-                fetch_limit,
-            )?)
-        };
-        debug!(
-            app_id,
-            returned = messages.len(),
-            "read legacy message replies"
-        );
-
-        let result_messages = messages
-            .into_iter()
-            .filter_map(|item| {
-                uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-            })
-            .collect::<Vec<_>>();
-
-        Ok(replies_response(result_messages, chats))
+        read_legacy_history_query(&self.0, context, LegacyHistoryMethod::Replies, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -255,17 +320,10 @@ impl RpcHandler for MessagesGetRepliesHandler {
     }
 }
 
-pub struct MessagesGetDiscussionMessageHandler {
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
-    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-}
+pub struct MessagesGetDiscussionMessageHandler(HistoryRepositories);
 
 impl MessagesGetDiscussionMessageHandler {
-    /// Creates a new `MessagesGetDiscussionMessageHandler`.
+    /// Creates the RPC handler using the platform history repositories.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -274,89 +332,21 @@ impl MessagesGetDiscussionMessageHandler {
         message_repo: Arc<dyn MessageRepository>,
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
-        Self {
+        Self(HistoryRepositories::new(
             chat_repo,
             chat_participant_repo,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
-        }
+        ))
     }
 }
 
 impl RpcHandler for MessagesGetDiscussionMessageHandler {
     /// Authorizes the discussion and reads its parent and replies in the selected peer.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let query = LegacyDiscussionQuery::decode(params)?;
-        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, peer_for_messages) =
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-        let select_discussion = |messages| {
-            query.select(
-                messages,
-                protocol_message_id_from_entity,
-                |row: &MessageEntity| row.metadata.as_ref(),
-            )
-        };
-        let messages = if let Some(peer::Kind::PeerUser(user)) = peer.kind {
-            let history = PrivateHistoryQuery {
-                tenant_id,
-                app_id,
-                caller_id,
-                peer_id: user.user_id,
-                before_id: None,
-                after_id: 0,
-                skip: 0,
-                limit: LegacyDiscussionQuery::LIMIT,
-            };
-            match block_on_repo(
-                self.message_repo
-                    .read_private_discussion(history, query.parent_id),
-            )? {
-                Some(rows) => rows,
-                None => select_discussion(load_private_dialog_messages(
-                    &self.message_repo,
-                    app_id,
-                    caller_id,
-                    user.user_id,
-                    600,
-                )?),
-            }
-        } else {
-            select_discussion(load_target_messages(
-                &self.message_repo,
-                app_id,
-                target_type,
-                &target_id,
-                600,
-            )?)
-        };
-        debug!(
-            app_id,
-            returned = messages.len(),
-            "read legacy message discussion"
-        );
-        let rows = messages.into_iter().map(|message| {
-            let id = protocol_message_id_from_entity(&message);
-            let outbound = message_sender_id(&message).unwrap_or(message.sender_id) == caller_id;
-            let wire =
-                uk_message_zymix_from_entity(&message, peer_for_messages.clone(), Some(app_id));
-            (id, outbound, wire)
-        });
-        Ok(query.response(chats, rows))
+        read_legacy_history_query(&self.0, context, LegacyHistoryMethod::Discussion, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -368,17 +358,10 @@ impl RpcHandler for MessagesGetDiscussionMessageHandler {
     }
 }
 
-pub struct MessagesGetUnreadMentionsHandler {
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
-    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-}
+pub struct MessagesGetUnreadMentionsHandler(HistoryRepositories);
 
 impl MessagesGetUnreadMentionsHandler {
-    /// Creates a new `MessagesGetUnreadMentionsHandler`.
+    /// Creates the RPC handler using the platform history repositories.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -387,46 +370,25 @@ impl MessagesGetUnreadMentionsHandler {
         message_repo: Arc<dyn MessageRepository>,
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
-        Self {
+        Self(HistoryRepositories::new(
             chat_repo,
             chat_participant_repo,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
-        }
+        ))
     }
 }
 
 impl RpcHandler for MessagesGetUnreadMentionsHandler {
     /// Validates the connection scope before reading the filtered history page.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let query = LegacyRecentQuery::mentions(params)?;
-        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, peer_for_messages) =
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-
-        read_recent_page(
-            &self.message_repo,
-            tenant_id,
-            app_id,
-            caller_id,
-            (target_type, &target_id),
-            peer_for_messages,
-            chats,
-            query,
+        read_legacy_history_query(
+            &self.0,
+            context,
+            LegacyHistoryMethod::UnreadMentions,
+            params,
         )
     }
 
@@ -453,17 +415,10 @@ pub(super) fn ensure_tenant_app_scope(
     Ok(())
 }
 
-pub struct MessagesGetRecentLocationsHandler {
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
-    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-}
+pub struct MessagesGetRecentLocationsHandler(HistoryRepositories);
 
 impl MessagesGetRecentLocationsHandler {
-    /// Creates a new `MessagesGetRecentLocationsHandler`.
+    /// Creates the RPC handler using the platform history repositories.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -472,46 +427,25 @@ impl MessagesGetRecentLocationsHandler {
         message_repo: Arc<dyn MessageRepository>,
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
-        Self {
+        Self(HistoryRepositories::new(
             chat_repo,
             chat_participant_repo,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
-        }
+        ))
     }
 }
 
 impl RpcHandler for MessagesGetRecentLocationsHandler {
     /// Validates the connection scope before reading the filtered history page.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let query = LegacyRecentQuery::locations(params)?;
-        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, peer_for_messages) =
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-
-        read_recent_page(
-            &self.message_repo,
-            tenant_id,
-            app_id,
-            caller_id,
-            (target_type, &target_id),
-            peer_for_messages,
-            chats,
-            query,
+        read_legacy_history_query(
+            &self.0,
+            context,
+            LegacyHistoryMethod::RecentLocations,
+            params,
         )
     }
 
@@ -522,45 +456,4 @@ impl RpcHandler for MessagesGetRecentLocationsHandler {
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
-}
-
-/// Reads the authorized peer, then delegates classification, paging and encoding to IM.
-#[allow(clippy::too_many_arguments)]
-fn read_recent_page(
-    repository: &Arc<dyn MessageRepository>,
-    tenant_id: uuid::Uuid,
-    app_id: i64,
-    caller_id: i64,
-    target: (&str, &str),
-    peer: Option<Peer>,
-    chats: Vec<Chat>,
-    query: LegacyRecentQuery,
-) -> ProtocolResult<Vec<u8>> {
-    let messages = load_scoped_recent_history(
-        repository,
-        tenant_id,
-        app_id,
-        caller_id,
-        peer.as_ref(),
-        target,
-        query.fetch_limit(),
-    )?;
-    let rows = query.select(messages, caller_id, |message| LegacyRecentMessage {
-        id: protocol_message_id_from_entity(message),
-        sender_id: message_sender_id(message)
-            .or((message.sender_id > 0).then_some(message.sender_id)),
-        content: &message.content,
-        message_type: &message.message_type,
-        metadata: message.metadata.as_ref(),
-    });
-    let result = rows
-        .iter()
-        .filter_map(|message| uk_message_zymix_from_entity(message, peer.clone(), Some(app_id)))
-        .collect::<Vec<_>>();
-    debug!(
-        app_id,
-        returned = result.len(),
-        "read filtered message history"
-    );
-    Ok(query.response(result, chats))
 }

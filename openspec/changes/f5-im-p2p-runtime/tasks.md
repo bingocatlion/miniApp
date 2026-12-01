@@ -158,6 +158,7 @@
   - 2026-12-02 PostgreSQL 最近账号读取按连接应用取有效记录，支持元数据中的旧私聊 ID。兼容 RPC 321 项、PostgreSQL 租户合同 19 项通过，覆盖受限角色和异租户同号记录。 [旧 ID 回归](../../../docs/bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
   - 2026-12-02 ScyllaDB 最近账号窗口在截取前筛选连接应用，分页合并发出记录和收到的私聊。窗口单测 1 项、兼容 RPC 321 项通过。本机 ScyllaDB 5.4.9 仓储合同 17 项通过。 [ScyllaDB 实库回执](../../../docs/gates/evidence/f5-local-scylla-eca3aa5c/receipt.json)
   - 2026-12-02 `messages.getHistory` 的请求校验、旧版和 V2 选择及分页编排迁入 `mp-im`。宿主注入租户映射、私聊和授权群频道仓储，以及原消息投影。 [历史读取合同](../../../crates/mp-im/tests/message_history_routing_contract.rs)
+  - 2026-12-02 回复、讨论、未读提及、近期位置和浏览计数的范围校验、仓储选择及回包迁入 `mp-im`。宿主复用历史仓储适配，原生回复页沿用仓储分页。 [兼容查询合同](../../../crates/mp-im/tests/legacy_history_queries_contract.rs)
   - 2026-12-01 `messages.getReplies` 的参数校验、旧回复关系和回包迁入 `mp-im`。兼容宿主按应用和账号配对读取私聊。PostgreSQL 在应用原生协议 ID 分页前筛选父消息，历史 ID 保留近期兼容读取。 [私聊回复回归](../../../docs/bugfix/BugFix-20261201-im-private-replies-scope.md)
   - 2026-12-01 `messages.getDiscussionMessage` 的参数校验、父消息与直接回复选择及回执计算迁入 `mp-im`。PostgreSQL 共用私聊双向读取范围，回执依据当前页。 [讨论查询回归](../../../docs/bugfix/BugFix-20261201-im-private-discussion-scope.md)
   - 2026-12-01 `messages.getUnreadMentions`、`messages.getRecentLocations` 的分类、分页和回执迁入 `mp-im`。私聊候选按当前应用及双方筛选，PostgreSQL 在截取近期窗口之前执行范围条件。 [提及及位置回归](../../../docs/bugfix/BugFix-20261201-im-private-filtered-history.md)

@@ -18,7 +18,7 @@ pub struct HistoryScope {
 
 impl HistoryScope {
     /// Reads the required compatibility coordinates from the authenticated connection.
-    fn from_context(context: &RpcContext) -> ProtocolResult<Self> {
+    pub(super) fn from_context(context: &RpcContext) -> ProtocolResult<Self> {
         let caller_id = context
             .user_id()
             .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;

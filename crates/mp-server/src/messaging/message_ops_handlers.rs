@@ -910,42 +910,6 @@ fn load_target_messages(
     Ok(messages)
 }
 
-/// Loads ordered recent history within the peer authorized by the RPC adapter.
-fn load_scoped_recent_history(
-    repository: &Arc<dyn MessageRepository>,
-    tenant_id: uuid::Uuid,
-    app_id: i64,
-    caller_id: i64,
-    peer: Option<&Peer>,
-    target: (&str, &str),
-    fetch_limit: usize,
-) -> ProtocolResult<Vec<MessageEntity>> {
-    match peer.and_then(|peer| peer.kind.as_ref()) {
-        Some(peer::Kind::PeerUser(user)) => {
-            match block_on_repo(repository.read_recent_private_dialog(
-                tenant_id,
-                app_id,
-                caller_id,
-                user.user_id,
-                fetch_limit as u32,
-            ))? {
-                Some(mut messages) => {
-                    sort_history_rows(&mut messages);
-                    Ok(messages)
-                }
-                None => load_private_dialog_messages(
-                    repository,
-                    app_id,
-                    caller_id,
-                    user.user_id,
-                    fetch_limit,
-                ),
-            }
-        }
-        _ => load_target_messages(repository, app_id, target.0, target.1, fetch_limit),
-    }
-}
-
 fn message_target_user_id(message: &MessageEntity) -> Option<i64> {
     if !message.target_type.eq_ignore_ascii_case("user") {
         return None;

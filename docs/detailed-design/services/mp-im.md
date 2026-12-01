@@ -80,6 +80,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `messages.getMessages` 使用 `mp-im::routing::history::lookup::get_messages` 校验应用、限制批量大小、去重及按请求顺序编码。宿主提供最近记录和协议 ID 索引两个查询入口。两条路径都调用 `MessageLookupScope::can_read`，复核持久记录和目标应用。私聊按发送方与收件方筛选，群与频道查询使用当前会话权限。宿主按请求复用成员范围。PostgreSQL 先按连接应用读取最近记录，兼容元数据中的旧 ID 并保留最近记录优先顺序。 [调用示例](../../../crates/mp-im/src/routing/history/lookup/tests.rs) [旧 ID 回归](../../bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
 
+回复、讨论、未读提及、近期位置和浏览计数共用 `mp-im::routing::history::legacy_queries::read_legacy_history_query`。共享入口检查连接租户与应用绑定，解码后解析对端并选择仓储。`LegacyHistoryQueryHost` 提供私聊原生读取、兼容近期窗口、授权群频道读取和消息投影。原生回复页与讨论页直接投影，兼容窗口按旧规则选出结果。 [调用示例](../../../crates/mp-im/tests/legacy_history_queries_contract.rs)
+
 兼容 `messages.getReplies` 通过 `mp-im::routing::history::replies::LegacyRepliesQuery` 校验父消息、对端和页大小，并用共享函数编码回执。宿主校验应用及成员身份。PostgreSQL 用连接租户、应用和私聊双方筛选可见回复，再应用消息 ID 上下界、偏移及页大小。匹配到缺少原生协议 ID 的旧记录时使用近期兼容读取，由历史元数据或存储 UUID 还原 ID。群、频道及其他后端也在近期读取范围内执行选择规则。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/history.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
 兼容 `messages.getDiscussionMessage` 通过 `mp-im::routing::history::discussion::LegacyDiscussionQuery` 校验父消息和对端，选择父消息与直接回复，并生成旧版回执。宿主提供已授权的对端、消息仓储和协议消息投影。原生 PostgreSQL 在选择完当前私聊的父消息和回复后返回最多 100 条。含未索引消息的私聊继续通过近期兼容读取还原历史 ID。回执位置和未读数量由当页消息计算。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/history.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)

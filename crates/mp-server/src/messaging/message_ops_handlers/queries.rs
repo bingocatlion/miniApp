@@ -4,12 +4,13 @@
 
 use std::cell::OnceCell;
 
+use super::history::HistoryRepositories;
 use super::*;
 use mp_im::routing::chat_details::{
     decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember, FullChatMemberRole,
 };
+use mp_im::routing::history::legacy_queries::{read_legacy_history_query, LegacyHistoryMethod};
 use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
-use mp_im::routing::history::views::LegacyViewsQuery;
 
 pub struct MessagesGetFullChatHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -314,17 +315,10 @@ impl RpcHandler for MessagesGetMessagesHandler {
     }
 }
 
-pub struct MessagesGetMessagesViewsHandler {
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
-    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-}
+pub struct MessagesGetMessagesViewsHandler(HistoryRepositories);
 
 impl MessagesGetMessagesViewsHandler {
-    /// Creates a new `MessagesGetMessagesViewsHandler`.
+    /// Creates the RPC handler using the platform history repositories.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -333,55 +327,21 @@ impl MessagesGetMessagesViewsHandler {
         message_repo: Arc<dyn MessageRepository>,
         tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
-        Self {
+        Self(HistoryRepositories::new(
             chat_repo,
             chat_participant_repo,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
-        }
+        ))
     }
 }
 
 impl RpcHandler for MessagesGetMessagesViewsHandler {
     /// Authorizes the peer and computes the original read-only counter response.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let query = LegacyViewsQuery::decode(params)?;
-        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
-        let (chats, target_type, target_id, scoped_peer) = resolve_messages_peer_scope_for_app(
-            app_id,
-            caller_id,
-            &peer,
-            &self.chat_repo,
-            &self.chat_participant_repo,
-            &self.channel_repo,
-            &self.channel_participant_repo,
-        )?;
-        let messages = load_scoped_recent_history(
-            &self.message_repo,
-            tenant_id,
-            app_id,
-            caller_id,
-            scoped_peer.as_ref(),
-            (target_type, &target_id),
-            query.fetch_limit(),
-        )?;
-        debug!(
-            app_id,
-            candidates = messages.len(),
-            "read scoped message counters"
-        );
-        Ok(query.response(
-            chats,
-            messages
-                .iter()
-                .map(|row| (protocol_message_id_from_entity(row), row.metadata.as_ref())),
-        ))
+        read_legacy_history_query(&self.0, context, LegacyHistoryMethod::Views, params)
     }
 
     fn method_id(&self) -> i32 {
