@@ -242,6 +242,8 @@ let snapshot = reader.get_state(
 
 设备 SEQ 的直接入口使用 `SeqDeliverer::deliver_on_postgres`。原生后端在同一事务预留区间并保存整批，事件消费入口在同一事务领取去重 ID。两个 PostgreSQL 适配器以分区与应用条件读取和确认队列。 [设备批次回归](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 
+兼容宿主向 `DeadLetterReplayWorker::with_postgres_device_seq` 注入同一原生后端。启用 `WriteDeviceSeqUpdate` 的重放白名单后，明确标记为原生事务失败且有源事件 ID 的记录使用相同的去重和分配事务。实库示例需要给专用本机 PostgreSQL 同时设置 `DATABASE_URL` 与 `MP_TEST_NATIVE_SEQ_REPLAY_DATABASE`，运行测试 `should_replay_failed_postgres_device_batch_with_other_pending_rows`。 [实库示例](../../../crates/mp-im/src/updates/event_bus/dead_letter_replay_worker.rs)
+
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
 
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。

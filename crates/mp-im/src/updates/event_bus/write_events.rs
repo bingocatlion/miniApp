@@ -29,6 +29,10 @@ pub struct WriteEventApplier<'a> {
     observe_claim: &'a dyn Fn(Result<bool, ()>),
 }
 
+/// Identifies a native device transaction error whose original event ID can be retried.
+pub(super) const POSTGRES_DEVICE_SEQ_REPLAY_PREFIX: &str =
+    "POSTGRES_DEVICE_SEQ_TRANSACTION_FAILED ";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EventClaimStatus {
     NoEventId,
@@ -262,13 +266,18 @@ impl<'a> WriteEventApplier<'a> {
                 );
             }
             let Some(output) = result.map_err(|error| {
-                format_device_seq_claim_failure(
+                let reason = format_device_seq_claim_failure(
                     app_id,
                     user_id,
                     device_id,
                     event_id,
                     error.to_string(),
-                )
+                );
+                if event_id.is_some() {
+                    format!("{POSTGRES_DEVICE_SEQ_REPLAY_PREFIX}{reason}")
+                } else {
+                    reason
+                }
             })?
             else {
                 return Ok(());

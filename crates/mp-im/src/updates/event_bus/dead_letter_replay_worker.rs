@@ -9,7 +9,10 @@ use tokio::sync::watch;
 use super::dead_letter_store::{
     now_unix_ts, DeadLetterRecord, DeadLetterReplayOutcome, DeadLetterStore,
 };
+use super::write_events::POSTGRES_DEVICE_SEQ_REPLAY_PREFIX;
 use crate::runtime::stop_requested;
+#[cfg(feature = "postgres")]
+use crate::updates::backends::diesel_unified_backend::DieselUpdatesBackend;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError};
@@ -144,6 +147,8 @@ pub struct DeadLetterReplayWorker {
     store: Arc<dyn DeadLetterStore>,
     backend: UpdatesTraitBundle,
     event_producer: Option<Arc<dyn UpdatesEventProducer>>,
+    #[cfg(feature = "postgres")]
+    postgres_device_seq: Option<Arc<DieselUpdatesBackend>>,
     config: DeadLetterReplayWorkerConfig,
     metrics: Option<Arc<dyn DeadLetterReplayMetricsSink>>,
 }
@@ -179,9 +184,18 @@ impl DeadLetterReplayWorker {
             store,
             backend,
             event_producer,
+            #[cfg(feature = "postgres")]
+            postgres_device_seq: None,
             config,
             metrics,
         }
+    }
+
+    /// Reuses the consumer's native PostgreSQL device batch transaction during recovery.
+    #[cfg(feature = "postgres")]
+    pub fn with_postgres_device_seq(mut self, postgres: Option<Arc<DieselUpdatesBackend>>) -> Self {
+        self.postgres_device_seq = postgres;
+        self
     }
 
     /// Starts the configured loop. Sending or dropping the returned handle stops it.
@@ -288,7 +302,7 @@ impl DeadLetterReplayWorker {
             return Ok(());
         }
 
-        match self.replay_event(&record.event) {
+        match self.replay_event(&record) {
             Ok(decision) => {
                 let finished = self
                     .store
@@ -318,8 +332,14 @@ impl DeadLetterReplayWorker {
         Ok(())
     }
 
-    fn replay_event(&self, event: &UpdatesEvent) -> Result<ReplayDecision, String> {
-        match event {
+    fn replay_event(&self, record: &DeadLetterRecord) -> Result<ReplayDecision, String> {
+        if record.reason.starts_with(POSTGRES_DEVICE_SEQ_REPLAY_PREFIX) {
+            #[cfg(feature = "postgres")]
+            return self.replay_postgres_device_seq(&record.event);
+            #[cfg(not(feature = "postgres"))]
+            return Err("POSTGRES_DEVICE_SEQ_REPLAY_BACKEND_REQUIRED".into());
+        }
+        match &record.event {
             UpdatesEvent::WritePts(message) => self.replay_pts(message),
             UpdatesEvent::WriteQts(message) => self.replay_qts(message),
             UpdatesEvent::WriteChannel(message) => self.replay_channel(message),
@@ -333,6 +353,45 @@ impl DeadLetterReplayWorker {
             } => self.replay_device_seq(*app_id, *user_id, *device_id, *date, updates.clone()),
             _ => Err("unsupported_replay_event_type".to_string()),
         }
+    }
+
+    /// Replays exactly the failed source event, independently of older rows or acknowledgements.
+    #[cfg(feature = "postgres")]
+    fn replay_postgres_device_seq(&self, event: &UpdatesEvent) -> Result<ReplayDecision, String> {
+        let UpdatesEvent::WriteDeviceSeqUpdate {
+            app_id,
+            user_id,
+            device_id,
+            date,
+            event_id: Some(event_id),
+            updates,
+        } = event
+        else {
+            return Err("POSTGRES_DEVICE_SEQ_REPLAY_EVENT_REQUIRED".into());
+        };
+        let postgres = self
+            .postgres_device_seq
+            .as_ref()
+            .ok_or_else(|| "POSTGRES_DEVICE_SEQ_REPLAY_BACKEND_REQUIRED".to_string())?;
+        let producer = self
+            .event_producer
+            .as_ref()
+            .ok_or_else(|| "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_REPLAY".to_string())?;
+        let key = UpdatePartitionKey::Device {
+            app_id: *app_id,
+            user_id: *user_id,
+            device_id: *device_id,
+        };
+        let Some(output) = postgres
+            .persist_device_seq(key, *date, Some(event_id), updates)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(ReplayDecision::ResolvedExisting);
+        };
+        producer
+            .publish(output.notification(*app_id, *user_id, *device_id))
+            .map_err(|error| error.to_string())?;
+        Ok(ReplayDecision::Replayed)
     }
 
     fn replay_pts(&self, message: &UpdateMessage) -> Result<ReplayDecision, String> {
@@ -922,6 +981,126 @@ mod tests {
             store.list(10).unwrap()[0].status,
             DeadLetterStatus::Resolved
         );
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "postgres")]
+    #[ignore = "requires the dedicated local PostgreSQL replay fixture"]
+    async fn should_replay_failed_postgres_device_batch_with_other_pending_rows() {
+        use crate::updates::backends::storage::UpdatesStorage;
+        use crate::updates::config::{CounterMode, UpdatesConfig, UpdatesStorageBackend};
+        use crate::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
+        use crate::updates::event_bus::InMemoryBasuEventBus;
+        use crate::updates::traits::event_bus::UpdatesEventConsumer;
+        use diesel::connection::SimpleConnection;
+        use diesel::Connection;
+
+        // given
+        let Ok(url) = std::env::var("MP_TEST_NATIVE_SEQ_REPLAY_DATABASE") else {
+            return;
+        };
+        assert_eq!(std::env::var("DATABASE_URL").as_deref(), Ok(url.as_str()));
+        let runtime = UpdatesStorage::new(UpdatesConfig {
+            storage_backend: UpdatesStorageBackend::Diesel,
+            counter_mode: CounterMode::FollowStorage,
+            ..Default::default()
+        });
+        let postgres = runtime.postgres_fixed_writes().unwrap();
+        let backend = runtime.build_trait_bundle().unwrap();
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let bus = Arc::new(InMemoryBasuEventBus::new());
+        let producer: Arc<dyn UpdatesEventProducer> = bus.clone();
+        let mut conn = diesel::PgConnection::establish(&url).unwrap();
+        let key = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+        };
+        let updates = [UkUpdate::default(), UkUpdate::default()];
+        postgres
+            .persist_device_seq(key, 100, Some("previous"), &updates[..1])
+            .unwrap()
+            .unwrap();
+        backend
+            .device_push_progress
+            .set_last_pushed_seq(key, 1)
+            .unwrap();
+        conn.batch_execute(
+            "ALTER TABLE seq_queue ADD CONSTRAINT test_dlq_seq_block CHECK (seq <> 3)",
+        )
+        .unwrap();
+        let reason = WriteEventApplier::new(
+            WriteEventStorage::Repository(&backend),
+            Some(&producer),
+            &|_| {},
+        )
+        .with_postgres_fixed_writes(Some(&postgres))
+        .write_device_seq(9, 42, 7, 100, Some("retryable"), &updates)
+        .unwrap_err();
+        assert_eq!(
+            backend
+                .delivery_seq_counter
+                .current_delivery_seq(key)
+                .unwrap(),
+            1
+        );
+        conn.batch_execute("ALTER TABLE seq_queue DROP CONSTRAINT test_dlq_seq_block")
+            .unwrap();
+        let event = UpdatesEvent::WriteDeviceSeqUpdate {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+            date: 100,
+            event_id: Some("retryable".into()),
+            updates: updates.to_vec(),
+        };
+        for id in ["dlq-first", "dlq-duplicate"] {
+            store
+                .save(DeadLetterRecord::pending(
+                    id.into(),
+                    event.clone(),
+                    0,
+                    reason.clone(),
+                    100,
+                ))
+                .unwrap();
+        }
+        let worker = DeadLetterReplayWorker::new_with_runtime_parts(
+            store.clone(),
+            backend.clone(),
+            Some(producer),
+            DeadLetterReplayWorkerConfig {
+                allowed_types: DeadLetterReplayAllowedTypes::from_csv("WriteDeviceSeqUpdate"),
+                ..Default::default()
+            },
+            None,
+        );
+
+        // when
+        let report = worker.run_once(100).await.unwrap();
+
+        assert_eq!((report.rescheduled, report.resolved), (2, 0));
+        let worker = worker.with_postgres_device_seq(Some(postgres));
+        let report = worker.run_once(160).await.unwrap();
+
+        // then
+        assert_eq!((report.replayed, report.resolved), (1, 1));
+        let delivery = backend.seq_queue_store.get_after(key, 0, 10).unwrap();
+        assert_eq!(
+            delivery.iter().map(|row| row.seq).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let events = bus.poll_batch(10).unwrap();
+        let [UpdatesEvent::PushNotification(notice)] = events.as_slice() else {
+            panic!("only the newly committed batch should be notified");
+        };
+        assert_eq!(notice.seq, Some(3));
+        assert_eq!(notice.update_message.as_ref().unwrap().seq, 2);
+        assert!(store
+            .list(10)
+            .unwrap()
+            .iter()
+            .all(|row| row.status == DeadLetterStatus::Resolved));
     }
 
     #[tokio::test]

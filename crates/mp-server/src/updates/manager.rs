@@ -1934,6 +1934,12 @@ impl UpdatesManager {
         self.new_backend.clone()
     }
 
+    /// Exposes transactional storage only when the production counters follow PostgreSQL.
+    #[cfg(feature = "diesel")]
+    pub(crate) fn native_postgres_updates(&self) -> Option<Arc<DieselUpdatesBackend>> {
+        self.postgres_fixed_writes.clone()
+    }
+
     /// 构建生产 cleanup coordinator。
     ///
     /// 扫描器基于 PTS 消息写入时间 metadata 产生 L2 PTS 时间保留任务，

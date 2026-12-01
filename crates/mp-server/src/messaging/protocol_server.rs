@@ -1814,14 +1814,17 @@ impl ProtocolServer {
             return;
         };
 
-        let worker = Arc::new(DeadLetterReplayWorker::new_with_runtime_parts(
+        let worker = DeadLetterReplayWorker::new_with_runtime_parts(
             crate::updates::event_bus::global_dead_letter_store(),
             backend,
             Some(event_producer),
             worker_config,
             None,
-        ));
-        let task = worker.spawn_managed(runtime_config.interval);
+        );
+        #[cfg(feature = "diesel")]
+        let worker =
+            worker.with_postgres_device_seq(self.updates_manager.native_postgres_updates());
+        let task = Arc::new(worker).spawn_managed(runtime_config.interval);
         *self.dead_letter_replay_task.lock() = Some(Arc::new(task));
         info!("dead letter replay worker started");
     }
