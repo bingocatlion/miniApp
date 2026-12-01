@@ -316,6 +316,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 宿主通过 `prepare_user_delivery` 记录更新，再用 `send_user_delivery` 在已选应用内发送同一包。离线时路由在进程内保存应用、原协议账号及更新包。重投复用包内 PTS 和 SEQ。连接账号重新绑定时，新的映射无法取得旧账号的待发送记录。
 
+`mp_im::routing::broadcast` 接收 `NoticeUpdates` 以分配位置并记录账号或频道差量。账号直发与路由通知共用 `prepare_user_notice`，频道通知按 `ChannelTopic` 分配并只记录一次。例如相同协议账号和设备同时连接应用 7、8，向应用 7 广播只推进应用 7 的差量位置，实时通知也只发到应用 7。分配失败直接返回错误。记录保留 64 位位置，旧版线上的消息 ID、PTS 和 SEQ 按字段宽度限幅。 [接入示例](../../../crates/mp-im/tests/notice_broadcast_contract.rs)
+
 路由每秒检查待重投队列。到达退避时间后，`MessageRouterHost::user_delivery_is_ready` 确认原应用和账号有可推送的连接。兼容宿主复用 Wire2 注册表的正常连接筛选和 v2 同步门禁。离线及未就绪的记录继续等待。宿主停止协议服务前回收重投任务。`process_queued_messages` 仍提供显式尝试入口。
 
 宿主可以用 `protocol::dh_config::MessagesGetDhConfigHandler::new(check_scope)` 注册 `messages.getDhConfig`。例如，兼容宿主把 `check_scope` 接到 `routing::tenant_scope::require_tenant_app_scope`，先从已认证连接取账号、租户和宿主，再查询平台映射。共享处理器只有在映射校验成功后才解码参数。已缓存版本 1 且请求 256 字节随机数据时，返回携带 256 字节数据的 `MessagesDhConfigNotModified`。

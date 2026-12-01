@@ -19,7 +19,11 @@ use mp_im::protocol::websocket::SocketCleanup;
 use mp_im::push::endpoint_outbox::{
     configured_poll_interval, DeviceTokenEndpointOutboxDispatcher as SharedEndpointOutboxDispatcher,
 };
+use mp_im::routing::broadcast::{
+    broadcast_channel_notice, broadcast_user_notices, prepare_user_notice, NoticeUpdates,
+};
 use mp_im::routing::rpc_registry::GatewayDispatchHandler;
+use mp_im::routing::topic::ChannelTopic;
 use mp_im::PeriodicTask;
 
 #[cfg(feature = "diesel-backend")]
@@ -2616,44 +2620,15 @@ impl ProtocolServer {
         user_ids: &[i64],
         message_content: &str,
     ) -> ProtocolResult<usize> {
-        debug!("Broadcasting message to {} users", user_ids.len());
-
         let server = self.message_server.read().await;
-        let mut successful_broadcasts = 0;
-        let app_id = self.resolved_local_app_id();
-
-        for &user_id in user_ids {
-            // Build Updates with seq for push (UpdateNewMessage + UpdatesCtor)
-            let state = self.updates_manager.next_user_state(user_id);
-            let (updates, update, pts) = build_updates_for_push(user_id, message_content, state)?;
-
-            if let Some(update) = update {
-                self.updates_manager
-                    .record_user_update_for_app_device(app_id, user_id, 0, pts, state.seq, update);
-            }
-
-            match server.broadcast_update_to_user(user_id, updates).await {
-                Ok(device_count) => {
-                    debug!(
-                        "Broadcast to user {} reached {} devices",
-                        user_id, device_count
-                    );
-                    if device_count > 0 {
-                        successful_broadcasts += 1;
-                    }
-                }
-                Err(e) => {
-                    warn!("Failed to broadcast to user {}: {}", user_id, e);
-                }
-            }
-        }
-
-        info!(
-            "Broadcast complete: {}/{} users reached",
-            successful_broadcasts,
-            user_ids.len()
-        );
-        Ok(successful_broadcasts)
+        broadcast_user_notices(
+            &server,
+            self.updates_manager.as_ref(),
+            self.resolved_local_app_id(),
+            user_ids,
+            message_content,
+        )
+        .await
     }
 
     /// Records a routed notice once and preserves its scope and update positions for delivery.
@@ -2662,29 +2637,12 @@ impl ProtocolServer {
         protocol_user_id: i64,
         message_content: &str,
     ) -> ProtocolResult<mp_im::routing::router::PreparedUserDelivery> {
-        let app_id = self.resolved_local_app_id();
-        let state = self
-            .updates_manager
-            .try_next_user_state_for_app(app_id, protocol_user_id)
-            .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
-        let (updates, update, pts) =
-            build_updates_for_push(protocol_user_id, message_content, state)?;
-        if let Some(update) = update {
-            self.updates_manager.record_user_update_for_app_device(
-                app_id,
-                protocol_user_id,
-                0,
-                pts,
-                state.seq,
-                update,
-            );
-        }
-
-        Ok(mp_im::routing::router::PreparedUserDelivery {
-            app_id,
+        prepare_user_notice(
+            self.updates_manager.as_ref(),
+            self.resolved_local_app_id(),
             protocol_user_id,
-            updates,
-        })
+            message_content,
+        )
     }
 
     /// Broadcasts a channel message to multiple users using channel PTS
@@ -2703,6 +2661,7 @@ impl ProtocolServer {
         .await
     }
 
+    /// Delivers a channel notice to recipients in the explicit application scope.
     pub async fn broadcast_channel_message_for_app(
         &self,
         app_id: i64,
@@ -2710,50 +2669,15 @@ impl ProtocolServer {
         user_ids: &[i64],
         message_content: &str,
     ) -> ProtocolResult<usize> {
-        if app_id <= 0 || channel_id <= 0 {
-            return Err(ProtocolError::InternalError(
-                "app_id and channel_id must be positive".to_string(),
-            ));
-        }
-        debug!(
-            "Broadcasting channel {} message to {} users",
-            channel_id,
-            user_ids.len()
-        );
-
         let server = self.message_server.read().await;
-        let mut successful_broadcasts = 0;
-        let channel_state = self
-            .updates_manager
-            .next_channel_state_for_app(app_id, channel_id);
-        let (updates, update, pts) =
-            build_channel_updates_for_push(app_id, channel_id, message_content, channel_state)?;
-
-        if let Some(update) = update {
-            self.updates_manager
-                .record_channel_update_for_app_device(app_id, channel_id, 0, pts, 0, update);
-        }
-
-        for &user_id in user_ids {
-            match server
-                .broadcast_update_to_user_for_app(user_id, app_id, updates.clone())
-                .await
-            {
-                Ok(device_count) => {
-                    if device_count > 0 {
-                        successful_broadcasts += 1;
-                    }
-                }
-                Err(e) => {
-                    warn!(
-                        "Failed to broadcast channel {} update to user {}: {}",
-                        channel_id, user_id, e
-                    );
-                }
-            }
-        }
-
-        Ok(successful_broadcasts)
+        broadcast_channel_notice(
+            &server,
+            self.updates_manager.as_ref(),
+            ChannelTopic { app_id, channel_id },
+            user_ids,
+            message_content,
+        )
+        .await
     }
 }
 
@@ -2770,136 +2694,45 @@ impl ProtocolServerIntegration for web::ServiceConfig {
     }
 }
 
-fn build_updates_for_push(
-    user_id: i64,
-    content: &str,
-    state: UpdateStateSnapshot,
-) -> ProtocolResult<(
-    im_protocol::protocol::UkUpdates,
-    Option<im_protocol::protocol::UkUpdate>,
-    i64,
-)> {
-    use im_protocol::protocol::{
-        peer, uk_message, uk_update, uk_updates, MessageZymixCtor, Peer, PeerUserCtor, UkMessage,
-        UkUpdate, UpdateNewMessageCtor, UpdatesCtor,
-    };
+impl NoticeUpdates for UpdatesManager {
+    /// Allocates app-scoped account positions and propagates counter failures.
+    fn allocate_account(&self, app_id: i64, user_id: i64) -> ProtocolResult<UpdateStateSnapshot> {
+        self.try_next_user_state_for_app(app_id, user_id)
+            .map_err(|error| ProtocolError::InternalError(error.to_string()))
+    }
 
-    let peer = Peer {
-        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-            user_id,
-            app_id: None,
-        })),
-    };
+    /// Records the account notice using the positions allocated for that scope.
+    fn record_account(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        state: UpdateStateSnapshot,
+        update: im_protocol::protocol::UkUpdate,
+    ) {
+        self.record_user_update_for_app_device(app_id, user_id, 0, state.pts, state.seq, update);
+    }
 
-    let message_id = clamp_i64_to_i32(state.pts);
-    let date = clamp_i64_to_i32(state.date);
+    /// Allocates the next channel position for the same app used for fanout.
+    fn allocate_channel(&self, topic: ChannelTopic) -> ProtocolResult<ChannelStateSnapshot> {
+        self.try_next_channel_state_for_app(topic.app_id, topic.channel_id)
+            .map_err(|error| ProtocolError::InternalError(error.to_string()))
+    }
 
-    let message = MessageZymixCtor {
-        id: message_id,
-        from_id: None,
-        peer_id: Some(peer),
-        date,
-        payload: content.to_string(),
-    };
-
-    let uk_message = UkMessage {
-        kind: Some(uk_message::Kind::MessageZymix(message)),
-    };
-
-    let update = UpdateNewMessageCtor {
-        message: Some(uk_message),
-        pts: message_id,
-        pts_count: 1,
-    };
-
-    let uk_update = UkUpdate {
-        kind: Some(uk_update::Kind::UpdateNewMessage(update)),
-    };
-
-    let updates = UpdatesCtor {
-        updates: vec![uk_update.clone()],
-        users: Vec::new(),
-        chats: Vec::new(),
-        date,
-        seq: clamp_i64_to_i32(state.seq),
-    };
-
-    let updates = im_protocol::protocol::UkUpdates {
-        kind: Some(uk_updates::Kind::Updates(updates)),
-    };
-
-    Ok((updates, Some(uk_update), state.pts))
-}
-
-fn build_channel_updates_for_push(
-    app_id: i64,
-    channel_id: i64,
-    content: &str,
-    state: ChannelStateSnapshot,
-) -> ProtocolResult<(
-    im_protocol::protocol::UkUpdates,
-    Option<im_protocol::protocol::UkUpdate>,
-    i64,
-)> {
-    use im_protocol::protocol::{
-        peer, uk_message, uk_update, uk_updates, MessageZymixCtor, Peer, PeerChannelCtor,
-        UkMessage, UkUpdate, UpdateNewChannelMessageCtor, UpdatesCtor,
-    };
-
-    let peer = Peer {
-        kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-            channel_id,
-            app_id: Some(app_id),
-        })),
-    };
-
-    let message_id = clamp_i64_to_i32(state.pts);
-    let date = clamp_i64_to_i32(state.date);
-
-    let message = MessageZymixCtor {
-        id: message_id,
-        from_id: None,
-        peer_id: Some(peer),
-        date,
-        payload: content.to_string(),
-    };
-
-    let uk_message = UkMessage {
-        kind: Some(uk_message::Kind::MessageZymix(message)),
-    };
-
-    let update = UpdateNewChannelMessageCtor {
-        message: Some(uk_message),
-        pts: message_id,
-        pts_count: 1,
-    };
-
-    let uk_update = UkUpdate {
-        kind: Some(uk_update::Kind::UpdateNewChannelMessage(update)),
-    };
-
-    let updates = UpdatesCtor {
-        updates: vec![uk_update.clone()],
-        users: Vec::new(),
-        chats: Vec::new(),
-        date,
-        seq: 0,
-    };
-
-    let updates = im_protocol::protocol::UkUpdates {
-        kind: Some(uk_updates::Kind::Updates(updates)),
-    };
-
-    Ok((updates, Some(uk_update), state.pts))
-}
-
-fn clamp_i64_to_i32(value: i64) -> i32 {
-    if value > i32::MAX as i64 {
-        i32::MAX
-    } else if value < i32::MIN as i64 {
-        i32::MIN
-    } else {
-        value as i32
+    /// Retains one notice in the app-scoped channel difference queue.
+    fn record_channel(
+        &self,
+        topic: ChannelTopic,
+        pts: i64,
+        update: im_protocol::protocol::UkUpdate,
+    ) {
+        self.record_channel_update_for_app_device(
+            topic.app_id,
+            topic.channel_id,
+            0,
+            pts,
+            0,
+            update,
+        );
     }
 }
 

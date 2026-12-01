@@ -177,6 +177,9 @@ jobs:
           scripts/test/run-cargo-test-strict.sh --label im-host-rpc --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server messaging::message_ops_handlers::tests
+          scripts/test/run-cargo-test-strict.sh --label im-host-notice --skip-pattern 'Skipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --no-default-features --features "$features" \
+              --bin mp-server messaging::message_router::tests
           scripts/test/run-cargo-test-strict.sh --label im-host-startup --skip-pattern 'Skipping|^running 0 tests$' -- \
             cargo test --locked -p mp-server --no-default-features --features "$features" \
               --bin mp-server envelope_config_tests

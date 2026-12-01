@@ -1,5 +1,6 @@
 //! Shared metadata and application scope rules for IM RPC dispatch.
 
+pub mod broadcast;
 #[cfg(feature = "websocket")]
 pub mod connection_manager;
 pub mod dialog_state;

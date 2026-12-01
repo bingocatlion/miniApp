@@ -2419,3 +2419,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 和 `mp-server` 的 `im,scylla-backend` 构建通过，后者同时编译实际双存储 WSS 合同。实际双存储回归由远端 `im-scylla` 作业验收。
 - 修复 `6dddafe4` 的兼容 RPC 清单中登出实现的定位，覆盖共用处理器、宿主装配和两种应答顺序。 [合同修复](../bugfix/BugFix-20261201-im-account-session-rpc-boundary.md)
 - 复核提交 `c48642ad` 的七项 G2 及独立网关镜像作业，均通过。F5 为 51/59。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46594332104) [独立网关镜像](https://github.com/bingocatlion/miniApp/actions/runs/46594331997)
+
+### 2026-12-01 · 兼容广播按应用扇出并进入共享基座
+
+- 修复同一账号和设备跨应用连接时收到其他应用广播的问题。账号通知、频道通知和路由通知共用共享包构造。位置分配、差量记录和在线投递使用同一应用范围。 [实现和隔离回归](../bugfix/BugFix-20261201-im-notice-broadcast-scope.md)
+- 真实 Redis 下共享 IM 与网关 899 项，兼容宿主 2 项路由、2 项广播及 304 项消息 RPC 通过。基础 `mp-im/server` 锁定编译、迁移依赖边界、21 项 CI 配置合同及 13 项 OpenSpec 校验通过。F5 为 51/59。
+- 复核 `aebb9bc2` 的远端兼容清单，登出源码合同通过，作业报告 `13/13 passed`。 [远端兼容验收](https://github.com/bingocatlion/miniApp/actions/runs/46597731061/job/142470947141)

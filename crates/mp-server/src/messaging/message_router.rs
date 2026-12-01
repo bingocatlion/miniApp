@@ -243,6 +243,52 @@ mod tests {
         receiver
     }
 
+    /// The compatibility broadcast entry uses one app for PTS, difference and online delivery.
+    #[tokio::test]
+    async fn should_keep_account_broadcast_in_the_hosts_application() {
+        let storage = Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        )));
+        let protocol = ProtocolServer::new_with_storage(ProtocolServerConfig::default(), storage)
+            .await
+            .unwrap();
+        let app_id = protocol.resolved_local_app_id();
+        let other_app = if app_id == 1 { 2 } else { 1 };
+        let mut selected = capture_connection(&protocol, "broadcast-same-app", app_id, false).await;
+        let mut unrelated =
+            capture_connection(&protocol, "broadcast-other-app", other_app, false).await;
+        let updates = protocol.updates_manager();
+        let before = updates.compute_get_state(app_id, 502, 800);
+        let other_before = updates.compute_get_state(other_app, 502, 800);
+
+        assert_eq!(
+            protocol
+                .broadcast_message(&[502], "app notice")
+                .await
+                .unwrap(),
+            1
+        );
+        let packet =
+            uk::decode_push(&uk::decode_serialized_push(&selected.try_recv().unwrap()).unwrap())
+                .unwrap();
+        let Some(uk_updates::Kind::Updates(batch)) = packet.kind else {
+            panic!("expected a compatibility update batch");
+        };
+        let Some(uk_update::Kind::UpdateNewMessage(update)) = &batch.updates[0].kind else {
+            panic!("expected an account notice");
+        };
+        let current = updates.compute_get_state(app_id, 502, 800);
+        let other_current = updates.compute_get_state(other_app, 502, 800);
+        assert_eq!((current.pts, current.seq), (before.pts + 1, before.seq + 1));
+        assert_eq!(i64::from(update.pts), current.pts);
+        assert_eq!(
+            (other_current.pts, other_current.seq),
+            (other_before.pts, other_before.seq)
+        );
+        assert!(selected.try_recv().is_err());
+        assert!(unrelated.try_recv().is_err());
+    }
+
     /// Role aliases and authorization produce one recorded update, reused after reconnect.
     #[tokio::test(start_paused = true)]
     async fn should_route_role_notifications_through_the_platform_host() {
