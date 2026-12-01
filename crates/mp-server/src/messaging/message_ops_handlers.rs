@@ -39,19 +39,16 @@ use crate::observability::tracing::{
     normalize_im_chat_type, normalize_im_status, AUTH_CHECK_SPAN, MESSAGE_PERSIST_SPAN,
     MESSAGE_ROUTE_SPAN,
 };
-#[cfg(test)]
-use im_protocol::protocol::messages_peer_dialogs;
 use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
-    contacts_contacts, contacts_imported_contacts, dialog, folder_peer, imported_contact,
-    input_contact, input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo,
-    input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
-    messages_affected_messages, messages_chats, messages_dialogs, messages_saved_dialogs, peer,
-    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
-    received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, user, user_status,
-    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
-    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
-    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
+    input_dialog_peer, input_file, input_peer, input_photo, input_privacy_key, input_privacy_rule,
+    message_peer_reaction, message_reactions, messages_affected_messages, messages_chats,
+    messages_dialogs, messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo,
+    photos_photos, privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update,
+    uk_updates, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
     AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
     AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
@@ -73,17 +70,16 @@ use im_protocol::protocol::{
     ContactsGetBlockedResponse, ContactsGetContactsRequest, ContactsGetContactsResponse,
     ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
     ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
-    ContactsUnblockResponse, Dialog, DialogCtor, FolderPeer, FolderPeerCtor,
-    FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse, ImportedContact,
-    ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey,
-    InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
-    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor,
-    MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
-    MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
-    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesForwardMessagesResponse,
-    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
-    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    ContactsUnblockResponse, Dialog, DialogCtor, ImportedContact, ImportedContactCtor,
+    InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey, InputPrivacyRule,
+    MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
+    MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
+    MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
+    MessagesDeleteMessagesResponse, MessagesDialogs, MessagesDialogsCtor, MessagesDialogsSliceCtor,
+    MessagesForwardMessagesResponse, MessagesGetChatsRequest, MessagesGetChatsResponse,
+    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
+    MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
+    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
@@ -115,9 +111,14 @@ use im_protocol::protocol::{
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
-    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor,
-    UpdateFolderPeersCtor, UpdatesCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
-    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor, UpdatesCtor,
+    User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserResponse, UsersUserFull,
+};
+#[cfg(test)]
+use im_protocol::protocol::{
+    folder_peer, input_folder_peer, messages_peer_dialogs, FoldersEditPeerFoldersRequest,
+    FoldersEditPeerFoldersResponse,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -267,27 +268,9 @@ enum SavedDialogPinKey {
 // Dialog pin order (regular dialogs, not saved dialogs)
 // ---------------------------------------------------------------------------
 
-fn peer_to_dialog_coords(peer: &Peer) -> Option<(&'static str, i64)> {
-    match peer.kind.as_ref()? {
-        peer::Kind::PeerUser(user) => Some(("user", user.user_id)),
-        peer::Kind::PeerChat(chat) => Some(("chat", chat.chat_id)),
-        peer::Kind::PeerChannel(channel) => Some(("channel", channel.channel_id)),
-        _ => None,
-    }
-}
-
 /// Builds a protocol peer using the shared legacy snapshot coordinates.
 fn dialog_data_to_peer(dialog: &DialogData, default_app_id: Option<i64>) -> Option<Peer> {
     DialogPinKey::from_snapshot(dialog).map(|key| key.peer(default_app_id))
-}
-
-fn peer_to_folder_peer(peer: Peer, folder_id: i32) -> FolderPeer {
-    FolderPeer {
-        kind: Some(folder_peer::Kind::FolderPeer(FolderPeerCtor {
-            peer: Some(peer),
-            folder_id,
-        })),
-    }
 }
 
 /// Advances the legacy account stream after one committed pin change.
@@ -322,32 +305,6 @@ fn record_pinned_dialogs_update_for_user(
     updates_manager.record_user_update_for_app_device(
         app_id, user_id, device_id, state.pts, state.seq, update,
     );
-}
-
-fn build_folder_peers_update(folder_peers: Vec<FolderPeer>, pts: i32, pts_count: i32) -> UkUpdate {
-    UkUpdate {
-        kind: Some(uk_update::Kind::UpdateFolderPeers(UpdateFolderPeersCtor {
-            folder_peers,
-            pts,
-            pts_count,
-        })),
-    }
-}
-
-fn record_folder_peers_update_for_user(
-    updates_manager: &Arc<UpdatesManager>,
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    folder_peers: Vec<FolderPeer>,
-    pts_count: i32,
-) -> UpdateStateSnapshot {
-    let state = updates_manager.next_user_state_for_app(app_id, user_id);
-    let update = build_folder_peers_update(folder_peers, clamp_i64_to_i32(state.pts), pts_count);
-    updates_manager.record_user_update_for_app_device(
-        app_id, user_id, device_id, state.pts, state.seq, update,
-    );
-    state
 }
 
 fn resolve_saved_dialog_pin_key(

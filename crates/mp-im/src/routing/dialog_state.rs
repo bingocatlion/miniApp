@@ -2,10 +2,15 @@
 //!
 //! The caller supplies an authorized snapshot and persists the result after applying the rules.
 
+use im_protocol::protocol::{peer, InputPeer, Peer, PeerChannelCtor, PeerChatCtor, PeerUserCtor};
+use im_protocol::{ProtocolError, ProtocolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
 
+use super::resolve_input_peer_with_default;
+
+pub mod folders;
 pub mod pinned;
 
 /// 对话数据模型
@@ -26,6 +31,91 @@ pub struct DialogData {
     pub notify_settings: Option<Value>,
     pub notify_settings_from: Option<i64>,
     pub updated_at: i64,
+}
+
+/// Legacy dialog coordinates shared by snapshot mutations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DialogPeerKey {
+    User(i64),
+    Chat(i64),
+    Channel(i64),
+}
+
+impl DialogPeerKey {
+    /// Decodes coordinates from an existing snapshot without accepting invalid IDs.
+    pub fn from_snapshot(data: &DialogData) -> Option<Self> {
+        if data.peer_id <= 0 {
+            return None;
+        }
+        match data.peer_type.as_str() {
+            "user" => Some(Self::User(data.peer_id)),
+            "chat" => Some(Self::Chat(data.peer_id)),
+            "channel" => Some(Self::Channel(data.peer_id)),
+            _ => None,
+        }
+    }
+
+    /// Returns the storage discriminator and numeric target.
+    pub fn storage_peer(self) -> (&'static str, i64) {
+        match self {
+            Self::User(id) => ("user", id),
+            Self::Chat(id) => ("chat", id),
+            Self::Channel(id) => ("channel", id),
+        }
+    }
+
+    /// Selects the actor's private snapshot or a shared group and channel snapshot.
+    pub fn owner(self, caller_id: i64) -> Option<i64> {
+        matches!(self, Self::User(_)).then_some(caller_id)
+    }
+
+    /// Builds the protocol peer for authorization or the legacy update.
+    pub fn peer(self, app_id: Option<i64>) -> Peer {
+        let kind = match self {
+            Self::User(user_id) => peer::Kind::PeerUser(PeerUserCtor { user_id, app_id }),
+            Self::Chat(chat_id) => peer::Kind::PeerChat(PeerChatCtor { chat_id, app_id }),
+            Self::Channel(channel_id) => {
+                peer::Kind::PeerChannel(PeerChannelCtor { channel_id, app_id })
+            }
+        };
+        Peer { kind: Some(kind) }
+    }
+}
+
+/// Resolves a dialog peer and verifies any supplied app against the effective write scope.
+pub fn resolve_scoped_dialog_peer(
+    input: &InputPeer,
+    caller_id: i64,
+    app_id: i64,
+    wire_app_id: Option<i64>,
+) -> ProtocolResult<(DialogPeerKey, Peer)> {
+    let (resolved, _) = resolve_input_peer_with_default(input, caller_id, wire_app_id)?;
+    let (key, peer_app) = match resolved.kind.as_ref() {
+        Some(peer::Kind::PeerUser(peer)) => (DialogPeerKey::User(peer.user_id), peer.app_id),
+        Some(peer::Kind::PeerChat(peer)) => (DialogPeerKey::Chat(peer.chat_id), peer.app_id),
+        Some(peer::Kind::PeerChannel(peer)) => {
+            (DialogPeerKey::Channel(peer.channel_id), peer.app_id)
+        }
+        _ => {
+            return Err(ProtocolError::RpcError {
+                code: 400,
+                message: "unsupported dialog peer".into(),
+            })
+        }
+    };
+    if app_id <= 0 || peer_app.is_some_and(|peer_app| peer_app != app_id) {
+        return Err(ProtocolError::RpcError {
+            code: 403,
+            message: "APP_ID_MISMATCH".into(),
+        });
+    }
+    if key.storage_peer().1 <= 0 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "dialog peer ID must be positive".into(),
+        });
+    }
+    Ok((key, resolved))
 }
 
 /// 商业化会话列表的统一排序规则。

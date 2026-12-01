@@ -8,18 +8,21 @@
  */
 //! ScyllaDB Dialog Repository 原生实现
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use scylla::client::session::Session;
+use scylla::statement::batch::{Batch, BatchType};
 
 use crate::repository::dialog_repository::{
     dialog_repository_slow_query_threshold, log_dialog_repository_slow_operation,
-    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
+    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository, FolderEdit,
 };
 use crate::repository::RepositoryError;
 use im_protocol::{ProtocolError, ProtocolResult};
+use mp_im::routing::dialog_state::folders::{final_folder_edits, ordered_folder_snapshots};
 
 fn dialog_updated_at(timestamp: i64) -> DateTime<Utc> {
     DateTime::<Utc>::from_timestamp(timestamp, 0).unwrap_or_else(Utc::now)
@@ -522,6 +525,64 @@ impl DialogRepository for ScyllaDialogRepository {
                 Ok(())
             })
         }).map_err(map_repo_error)
+    }
+
+    /// Applies the validated assignments in one logged batch, using full snapshot keys.
+    fn move_dialogs_to_folders_for_owner(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        edits: &[FolderEdit],
+    ) -> ProtocolResult<Vec<DialogData>> {
+        self.observe_slow_query(
+            "dialog_repository.scylladb.move_dialogs_to_folders_for_owner",
+            || {
+                block_on_dialog(async {
+                    let mut values = Vec::new();
+                    let mut snapshots = HashMap::new();
+                    for edit in final_folder_edits(edits) {
+                        let (peer_type, peer_id) = edit.key.storage_peer();
+                        let owner = edit.key.owner(caller_id);
+                        let mut snapshot = self
+                            .get_dialog_for_owner_async(app_id, owner, peer_type, peer_id)
+                            .await?;
+                        if snapshot.is_none() && owner.is_some() {
+                            snapshot = self
+                                .get_dialog_for_owner_async(app_id, None, peer_type, peer_id)
+                                .await?;
+                        }
+                        if let Some(mut snapshot) = snapshot {
+                            let owner_key = owner_to_storage_key(snapshot.owner_user_id);
+                            values.push((edit.folder_id, app_id, owner_key, peer_type, peer_id));
+                            if snapshot.owner_user_id == owner {
+                                snapshot.folder_id = edit.folder_id;
+                                snapshots.insert(edit.key, snapshot);
+                            }
+                        }
+                    }
+                    if !values.is_empty() {
+                        let update = self
+                            .session
+                            .prepare(
+                                "UPDATE dialogs SET folder_id = ?
+                                 WHERE app_id = ? AND owner_user_id = ? AND peer_type = ? AND peer_id = ?",
+                            )
+                            .await
+                            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+                        let mut batch = Batch::new(BatchType::Logged);
+                        for _ in &values {
+                            batch.append_statement(update.clone());
+                        }
+                        self.session
+                            .batch(&batch, values)
+                            .await
+                            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+                    }
+                    Ok(ordered_folder_snapshots(edits, &snapshots))
+                })
+            },
+        )
+        .map_err(map_repo_error)
     }
 
     fn update_dialog_fields(

@@ -5,12 +5,14 @@
 
 use chrono::Utc;
 use diesel::prelude::*;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::db::DbPool;
 use crate::repository::dialog_repository::{
     dialog_repository_slow_query_threshold, log_dialog_repository_slow_operation,
     paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository, EnvelopeDmRead,
+    FolderEdit,
 };
 use crate::repository::{diesel_impl::TenantTx, RepositoryError};
 use crate::schema::dialogs;
@@ -26,6 +28,7 @@ use super::envelope_state;
 use crate::repository::AuthSessionScope;
 use mp_im::envelope::dialogs as envelope_dialogs;
 use mp_im::envelope::rpc::read_receipt::mark_dm_read_with_pool;
+use mp_im::routing::dialog_state::folders::{final_folder_edits, ordered_folder_snapshots};
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
 /// Stored owner of a conversation-wide (shared chat/channel) dialog: upstream wrote NULL, ab_im.dialogs.owner_user_id
@@ -198,6 +201,38 @@ fn write_pin_for_owner(
         update(SHARED_DIALOG_OWNER)?;
     }
     Ok(())
+}
+
+/// Changes the folder alone and returns the exact snapshot selected for Updates.
+fn write_folder_for_owner(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    app_id: i64,
+    caller_id: i64,
+    edit: FolderEdit,
+) -> Result<Option<DialogData>, RepositoryError> {
+    let (peer_type, peer_id) = edit.key.storage_peer();
+    let owner = edit.key.owner(caller_id);
+    let mut update = |owner_key| {
+        diesel::update(
+            dialogs::table
+                .filter(dialogs::tenant_id.eq(tenant_id))
+                .filter(dialogs::app_id.eq(app_id))
+                .filter(dialogs::owner_user_id.eq(owner_key))
+                .filter(dialogs::peer_type.eq(peer_type))
+                .filter(dialogs::peer_id.eq(peer_id))
+                .filter(dialogs::deleted_at.is_null()),
+        )
+        .set(dialogs::folder_id.eq(edit.folder_id))
+        .returning(DIALOG_COLUMNS)
+        .get_result::<DialogRow>(conn)
+        .optional()
+    };
+    let snapshot = update(owner_to_db(owner))?;
+    if snapshot.is_none() && owner.is_some() {
+        update(SHARED_DIALOG_OWNER)?;
+    }
+    Ok(snapshot.map(Into::into))
 }
 
 pub struct DieselDialogRepository {
@@ -662,6 +697,33 @@ impl DialogRepository for DieselDialogRepository {
                         )?;
                     }
                     Ok(())
+                })
+            },
+        )
+    }
+
+    /// Applies the complete folder batch and collects updates before committing the tenant transaction.
+    fn move_dialogs_to_folders_for_owner(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        edits: &[FolderEdit],
+    ) -> ProtocolResult<Vec<DialogData>> {
+        let mut changes = final_folder_edits(edits).collect::<Vec<_>>();
+        changes.sort_by_key(|edit| edit.key.storage_peer());
+        self.observe_slow_query(
+            "dialog_repository.diesel.move_dialogs_to_folders_for_owner",
+            || {
+                self.with_app(app_id, |conn, tenant_id| {
+                    let mut snapshots = HashMap::new();
+                    for edit in changes {
+                        if let Some(snapshot) =
+                            write_folder_for_owner(conn, tenant_id, app_id, caller_id, edit)?
+                        {
+                            snapshots.insert(edit.key, snapshot);
+                        }
+                    }
+                    Ok(ordered_folder_snapshots(edits, &snapshots))
                 })
             },
         )

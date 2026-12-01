@@ -1,62 +1,18 @@
 //! Compatibility projection for pinned snapshots and their top messages.
 
 use im_protocol::protocol::{
-    dialog, dialog_peer, input_dialog_peer, messages_peer_dialogs, peer, uk_update, updates_state,
-    Chat, Dialog, DialogCtor, DialogPeer, DialogPeerCtor, InputDialogPeer,
+    dialog, dialog_peer, input_dialog_peer, messages_peer_dialogs, uk_update, updates_state, Chat,
+    Dialog, DialogCtor, DialogPeer, DialogPeerCtor, InputDialogPeer,
     MessagesGetPinnedDialogsResponse, MessagesPeerDialogs, MessagesPeerDialogsCtor, Peer,
-    PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerUserCtor, UkMessage, UkUpdate,
-    UpdateDialogPinnedCtor, UpdatePinnedDialogsCtor, UpdatesState, UpdatesStateCtor, User,
+    PeerNotifySettings, UkMessage, UkUpdate, UpdateDialogPinnedCtor, UpdatePinnedDialogsCtor,
+    UpdatesState, UpdatesStateCtor, User,
 };
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 use std::collections::HashSet;
 
-use super::DialogData;
-use crate::routing::resolve_input_peer_with_default;
-
-/// Legacy dialog coordinates for storing and reporting an authorized pin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DialogPinKey {
-    User(i64),
-    Chat(i64),
-    Channel(i64),
-}
-
-impl DialogPinKey {
-    /// Decodes coordinates from an existing snapshot without accepting invalid IDs.
-    pub fn from_snapshot(data: &DialogData) -> Option<Self> {
-        if data.peer_id <= 0 {
-            return None;
-        }
-        match data.peer_type.as_str() {
-            "user" => Some(Self::User(data.peer_id)),
-            "chat" => Some(Self::Chat(data.peer_id)),
-            "channel" => Some(Self::Channel(data.peer_id)),
-            _ => None,
-        }
-    }
-
-    /// Returns the storage discriminator and numeric target.
-    pub fn storage_peer(self) -> (&'static str, i64) {
-        match self {
-            Self::User(id) => ("user", id),
-            Self::Chat(id) => ("chat", id),
-            Self::Channel(id) => ("channel", id),
-        }
-    }
-
-    /// Builds the protocol peer for authorization or the legacy update.
-    pub fn peer(self, app_id: Option<i64>) -> Peer {
-        let kind = match self {
-            Self::User(user_id) => peer::Kind::PeerUser(PeerUserCtor { user_id, app_id }),
-            Self::Chat(chat_id) => peer::Kind::PeerChat(PeerChatCtor { chat_id, app_id }),
-            Self::Channel(channel_id) => {
-                peer::Kind::PeerChannel(PeerChannelCtor { channel_id, app_id })
-            }
-        };
-        Peer { kind: Some(kind) }
-    }
-}
+pub use super::DialogPeerKey as DialogPinKey;
+use super::{resolve_scoped_dialog_peer, DialogData};
 
 /// Resolves a pin target and checks any explicit application against the effective write scope.
 pub fn resolve_dialog_pin_key(
@@ -72,25 +28,7 @@ pub fn resolve_dialog_pin_key(
         Some(input_dialog_peer::Kind::InputDialogPeerFolder(_)) => return Ok(None),
         None => return Err(invalid_pin_peer("invalid input dialog peer")),
     };
-    let (resolved, _) = resolve_input_peer_with_default(input, caller_id, Some(app_id))?;
-    let (key, peer_app) = match resolved.kind {
-        Some(peer::Kind::PeerUser(peer)) => (DialogPinKey::User(peer.user_id), peer.app_id),
-        Some(peer::Kind::PeerChat(peer)) => (DialogPinKey::Chat(peer.chat_id), peer.app_id),
-        Some(peer::Kind::PeerChannel(peer)) => {
-            (DialogPinKey::Channel(peer.channel_id), peer.app_id)
-        }
-        _ => return Ok(None),
-    };
-    if peer_app != Some(app_id) {
-        return Err(ProtocolError::RpcError {
-            code: 403,
-            message: "APP_ID_MISMATCH".into(),
-        });
-    }
-    if key.storage_peer().1 <= 0 {
-        return Err(invalid_pin_peer("dialog peer ID must be positive"));
-    }
-    Ok(Some(key))
+    resolve_scoped_dialog_peer(input, caller_id, app_id, Some(app_id)).map(|(key, _)| Some(key))
 }
 
 /// Returns a bad request for malformed pin selectors.

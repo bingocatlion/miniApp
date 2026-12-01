@@ -3,6 +3,9 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::dialog_state::folders::{
+    folder_edit_response, folder_peers_update, parse_folder_edits,
+};
 use mp_im::routing::dialog_state::pinned::{
     contains_message, is_pinned_snapshot_for, pinned_dialog, pinned_dialogs_response,
     top_from_recent,
@@ -1158,124 +1161,83 @@ impl RpcHandler for MessagesToggleDialogFilterTagsHandler {
 }
 
 pub struct FoldersEditPeerFoldersHandler {
-    pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) updates_manager: Arc<UpdatesManager>,
+    dialog_repo: Arc<dyn DialogRepository>,
+    updates_manager: Arc<UpdatesManager>,
+    peer_access: Option<DialogPeerAccess>,
 }
 
 impl FoldersEditPeerFoldersHandler {
-    /// Creates a `FoldersEditPeerFoldersHandler` wired with the given manager.
-    pub(super) fn new_with_manager(
+    /// Creates a folder mutation handler with the supplied repository and account updates.
+    pub fn new_with_manager(
         dialog_repo: Arc<dyn DialogRepository>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
         Self {
             dialog_repo,
             updates_manager,
+            peer_access: None,
         }
+    }
+
+    /// Supplies scoped group and channel access for folder mutations.
+    pub fn with_peer_access(mut self, access: DialogPeerAccess) -> Self {
+        self.peer_access = Some(access);
+        self
     }
 }
 
 impl RpcHandler for FoldersEditPeerFoldersHandler {
+    /// Validates the full request before committing a scoped folder batch and publishing account updates.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = FoldersEditPeerFoldersRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.folder_peers.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "folder_peers must not be empty".to_string(),
-            });
-        }
         let caller_id = require_user_id(context)?;
-        let app_id =
-            normalized_context_app_id(context).unwrap_or_else(crate::config::get_default_app_id);
-        let default_app_id = normalized_context_app_id(context);
-        let pts_count = i32::try_from(req.folder_peers.len()).unwrap_or(i32::MAX);
-        let mut folder_peers = Vec::with_capacity(req.folder_peers.len());
-        let mut changed_dialogs = Vec::with_capacity(req.folder_peers.len());
-
-        for input_folder_peer in req.folder_peers {
-            let inner = match input_folder_peer.kind {
-                Some(input_folder_peer::Kind::InputFolderPeer(inner)) => inner,
-                None => {
-                    return Err(ProtocolError::RpcError {
-                        code: 400,
-                        message: "input folder peer is required".to_string(),
-                    });
-                }
-            };
-            if inner.folder_id < 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "folder_id must be non-negative".to_string(),
-                });
-            }
-            let input_peer = inner.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "input folder peer is missing peer".to_string(),
-            })?;
-            let (peer, _) = resolve_input_peer_with_default(input_peer, caller_id, default_app_id)?;
-            let Some((peer_type, peer_id)) = peer_to_dialog_coords(&peer) else {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "unsupported folder peer".to_string(),
-                });
-            };
-            let owner_user_id = if peer_type == "user" {
-                Some(caller_id)
-            } else {
-                None
-            };
-            self.dialog_repo.update_dialog_fields_for_owner(
-                app_id,
-                owner_user_id,
-                peer_type,
-                peer_id,
-                None,
-                None,
-                None,
-                Some(inner.folder_id),
-            )?;
-            changed_dialogs.push((owner_user_id, peer_type.to_string(), peer_id));
-            folder_peers.push(peer_to_folder_peer(peer, inner.folder_id));
+        let app_id = required_context_app_id(context);
+        let (edits, folder_peers) = parse_folder_edits(
+            params,
+            caller_id,
+            app_id,
+            normalized_context_app_id(context),
+        )?;
+        for edit in &edits {
+            authorize_dialog_write_peer(self.peer_access.as_ref(), app_id, caller_id, edit.key)?;
         }
-
-        let state = record_folder_peers_update_for_user(
-            &self.updates_manager,
+        let snapshots = self
+            .dialog_repo
+            .move_dialogs_to_folders_for_owner(app_id, caller_id, &edits)?;
+        debug!(
             app_id,
             caller_id,
-            context.device_id(),
-            folder_peers.clone(),
-            pts_count,
+            requested = edits.len(),
+            snapshots = snapshots.len(),
+            "committed dialog folder edits"
         );
-        let update =
-            build_folder_peers_update(folder_peers, clamp_i64_to_i32(state.pts), pts_count);
-        let result = UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates: vec![update],
-                users: vec![],
-                chats: vec![],
-                date: clamp_i64_to_i32(state.date),
-                seq: clamp_i64_to_i32(state.seq),
-            })),
-        };
-        for (owner_user_id, peer_type, peer_id) in changed_dialogs {
-            if let Some(dialog) =
-                self.dialog_repo
-                    .get_dialog_for_owner(app_id, owner_user_id, &peer_type, peer_id)?
-            {
-                record_dialog_state_update_for_user(
-                    &self.updates_manager,
-                    app_id,
-                    caller_id,
-                    context.device_id(),
-                    &dialog,
-                );
-            }
+
+        let device_id = context.device_id();
+        let state = self
+            .updates_manager
+            .next_user_state_for_app(app_id, caller_id);
+        let update = folder_peers_update(folder_peers, clamp_i64_to_i32(state.pts));
+        self.updates_manager.record_user_update_for_app_device(
+            app_id,
+            caller_id,
+            device_id,
+            state.pts,
+            state.seq,
+            update.clone(),
+        );
+        for snapshot in &snapshots {
+            record_dialog_state_update_for_user(
+                &self.updates_manager,
+                app_id,
+                caller_id,
+                device_id,
+                snapshot,
+            );
         }
-        Ok(FoldersEditPeerFoldersResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
+        Ok(folder_edit_response(
+            update,
+            clamp_i64_to_i32(state.date),
+            clamp_i64_to_i32(state.seq),
+        ))
     }
 
     fn method_id(&self) -> i32 {
@@ -1925,17 +1887,17 @@ impl RpcHandler for MessagesReorderPinnedSavedDialogsHandler {
 // Regular dialog pin handlers (toggleDialogPin / reorderPinnedDialogs / getPinnedDialogs)
 // ---------------------------------------------------------------------------
 
-/// Membership and peer repositories for compatibility pin mutations.
+/// Membership and peer repositories used by compatibility dialog writes.
 #[derive(Clone)]
-pub struct DialogPinPeerAccess {
+pub struct DialogPeerAccess {
     chat_repo: Arc<dyn ChatRepository>,
     chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     channel_repo: Arc<dyn ChannelRepository>,
     channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
 }
 
-impl DialogPinPeerAccess {
-    /// Creates an app-scoped peer access adapter for both pin write methods.
+impl DialogPeerAccess {
+    /// Creates a scoped access adapter for group and channel dialogs.
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -1951,9 +1913,12 @@ impl DialogPinPeerAccess {
     }
 }
 
-/// Authorizes a compatibility group or channel using the same scope as the pinned list.
-fn authorize_pin_key(
-    access: Option<&DialogPinPeerAccess>,
+/// Keeps the pin integration entry point compatible with existing callers.
+pub type DialogPinPeerAccess = DialogPeerAccess;
+
+/// Authorizes a group or channel against the application receiving the write.
+fn authorize_dialog_write_peer(
+    access: Option<&DialogPeerAccess>,
     app_id: i64,
     caller_id: i64,
     key: DialogPinKey,
@@ -1979,7 +1944,7 @@ fn authorize_pin_key(
         caller_id,
         ?key,
         allowed = result.is_ok(),
-        "checked dialog pin peer scope"
+        "checked dialog write peer scope"
     );
     result.map(|_| ())
 }
@@ -2063,7 +2028,7 @@ impl RpcHandler for MessagesToggleDialogPinHandler {
                 return Ok(MessagesToggleDialogPinResponse { result: true }.encode_to_vec());
             }
         }
-        authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, key)?;
+        authorize_dialog_write_peer(self.peer_access.as_ref(), effective_app_id, caller_id, key)?;
         let (peer_type, peer_id) = key.storage_peer();
         let owner_user_id = if peer_type == "user" {
             Some(caller_id)
@@ -2187,7 +2152,12 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
             None
         };
         for key in &order {
-            authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, *key)?;
+            authorize_dialog_write_peer(
+                self.peer_access.as_ref(),
+                effective_app_id,
+                caller_id,
+                *key,
+            )?;
         }
 
         if let Some(scope) = scope {
@@ -2229,8 +2199,12 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
                 else {
                     continue;
                 };
-                match authorize_pin_key(self.peer_access.as_ref(), effective_app_id, caller_id, key)
-                {
+                match authorize_dialog_write_peer(
+                    self.peer_access.as_ref(),
+                    effective_app_id,
+                    caller_id,
+                    key,
+                ) {
                     Ok(()) => order.push(key),
                     Err(ProtocolError::RpcError {
                         code: 403 | 404, ..

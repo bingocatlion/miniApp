@@ -1,4 +1,5 @@
-use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
+use mp_im::routing::dialog_state::DialogPeerKey;
+use mp_server::repository::dialog_repository::{DialogData, DialogRepository, FolderEdit};
 
 // Test fixture builder mirroring every DialogData field; a params struct would only add noise.
 #[allow(clippy::too_many_arguments)]
@@ -141,6 +142,52 @@ pub fn exercise_owner_crud_sort_folder_delete_and_count_contract(
             .collect::<Vec<_>>(),
         vec![("user", 2002, Some(1001))]
     );
+
+    let changed = repo
+        .move_dialogs_to_folders_for_owner(
+            app_id,
+            1001,
+            &[
+                FolderEdit {
+                    key: DialogPeerKey::User(2001),
+                    folder_id: 2,
+                },
+                FolderEdit {
+                    key: DialogPeerKey::Chat(3001),
+                    folder_id: 4,
+                },
+                FolderEdit {
+                    key: DialogPeerKey::User(2001),
+                    folder_id: 3,
+                },
+            ],
+        )
+        .expect("write folder batch");
+    assert_eq!(
+        changed
+            .iter()
+            .map(|row| (row.peer_id, row.folder_id))
+            .collect::<Vec<_>>(),
+        [(2001, 3), (3001, 4), (2001, 3)]
+    );
+    let updated = repo
+        .get_dialog_for_owner(app_id, Some(1001), "user", 2001)
+        .expect("read updated private dialog")
+        .expect("updated private dialog exists");
+    assert_eq!(
+        (
+            updated.folder_id,
+            updated.pinned_order,
+            updated.unread_count
+        ),
+        (3, Some(9), 7)
+    );
+    assert_eq!(updated.updated_at, owner_1001_private.updated_at);
+    let other = repo
+        .get_dialog_for_owner(app_id, Some(1002), "user", 2001)
+        .expect("read other private dialog")
+        .expect("other private dialog exists");
+    assert_eq!(other.folder_id, 0);
 
     repo.delete_dialog_for_owner(app_id, Some(1001), "user", 2001)
         .expect("delete owner 1001 private dialog");

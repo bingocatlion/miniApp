@@ -39,7 +39,7 @@ use super::{
         ChatParticipantRepository, ChatRepository, ContactRepository, ModerationKeywordRepository,
         ReportRepository,
     },
-    dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead},
+    dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead, FolderEdit},
     AdminLogEventEntity, AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery,
     HistoryDeleteScope, MessageEntity, MessageRepository, ModerationKeywordEntity,
     NewAdminLogEventEntity, NewMessageEntity, PrivateHistoryQuery, ReportEntity,
@@ -2509,6 +2509,19 @@ impl DialogRepository for ObservedDialogRepository {
         self.observe("update", || {
             self.inner
                 .bulk_update_pinned_orders_for_owner(app_id, owner_user_id, updates)
+        })
+    }
+
+    /// Preserves the backend's folder batch boundary through production instrumentation.
+    fn move_dialogs_to_folders_for_owner(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        edits: &[FolderEdit],
+    ) -> ProtocolResult<Vec<DialogData>> {
+        self.observe("update", || {
+            self.inner
+                .move_dialogs_to_folders_for_owner(app_id, caller_id, edits)
         })
     }
 

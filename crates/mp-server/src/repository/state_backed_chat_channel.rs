@@ -30,13 +30,14 @@ use crate::repository::chat_channel_traits::{
     ReportRepository,
 };
 use crate::repository::dialog_repository::{
-    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
+    paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository, FolderEdit,
 };
 use crate::repository::{
     merge_message_metadata, message_content_read_metadata_patch, DocumentEntity, FileEntity,
     HistoryDeleteScope, MessageEntity, MessageRepository, ModerationKeywordEntity,
     NewMessageEntity, PagedResult, Pagination, RepositoryError,
 };
+use mp_im::routing::dialog_state::folders::{final_folder_edits, ordered_folder_snapshots};
 
 const BLOCKED_USERNAMES: &[&str] = &[
     "admin",
@@ -934,6 +935,35 @@ impl<S: ChatChannelStateStorage + 'static> DialogRepository for StateBackedDialo
                 }
             }
             Ok(())
+        }))
+        .map_err(map_repo_error_to_protocol)
+    }
+
+    /// Applies all folder changes in one persisted state mutation.
+    fn move_dialogs_to_folders_for_owner(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        edits: &[FolderEdit],
+    ) -> im_protocol::ProtocolResult<Vec<DialogData>> {
+        let storage = Arc::clone(&self.storage);
+        block_on_state(write_state(&storage, |state| {
+            let mut snapshots = HashMap::new();
+            for edit in final_folder_edits(edits) {
+                let (peer_type, peer_id) = edit.key.storage_peer();
+                let owner = edit.key.owner(caller_id);
+                let mut storage_key = owner_dialog_key(app_id, owner, peer_type, peer_id);
+                if owner.is_some() && !state.dialogs.contains_key(&storage_key) {
+                    storage_key = owner_dialog_key(app_id, None, peer_type, peer_id);
+                }
+                if let Some(dialog) = state.dialogs.get_mut(&storage_key) {
+                    dialog.folder_id = edit.folder_id;
+                    if dialog.owner_user_id == owner {
+                        snapshots.insert(edit.key, dialog.clone());
+                    }
+                }
+            }
+            Ok(ordered_folder_snapshots(edits, &snapshots))
         }))
         .map_err(map_repo_error_to_protocol)
     }

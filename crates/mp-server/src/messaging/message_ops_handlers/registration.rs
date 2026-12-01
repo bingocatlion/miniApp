@@ -335,7 +335,7 @@ pub(super) fn register_dialog_handlers(
     ));
 
     // --- regular dialog pin handlers ---
-    let pin_access = DialogPinPeerAccess::new(
+    let dialog_peer_access = DialogPeerAccess::new(
         Arc::clone(&deps.chat_repo),
         Arc::clone(&deps.chat_participant_repo),
         Arc::clone(&deps.channel_repo),
@@ -356,7 +356,7 @@ pub(super) fn register_dialog_handlers(
                 Arc::clone(&deps.contact_repo),
                 Arc::clone(&deps.updates_manager),
             )
-            .with_peer_access(pin_access.clone()),
+            .with_peer_access(dialog_peer_access.clone()),
         ),
     ));
 
@@ -374,7 +374,7 @@ pub(super) fn register_dialog_handlers(
                 Arc::clone(&deps.contact_repo),
                 Arc::clone(&deps.updates_manager),
             )
-            .with_peer_access(pin_access),
+            .with_peer_access(dialog_peer_access.clone()),
         ),
     ));
 
@@ -459,10 +459,13 @@ pub(super) fn register_dialog_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(FoldersEditPeerFoldersHandler::new_with_manager(
-            Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.updates_manager),
-        )),
+        Box::new(
+            FoldersEditPeerFoldersHandler::new_with_manager(
+                Arc::clone(&deps.dialog_repo),
+                Arc::clone(&deps.updates_manager),
+            )
+            .with_peer_access(dialog_peer_access),
+        ),
     ));
 
     entries.push((

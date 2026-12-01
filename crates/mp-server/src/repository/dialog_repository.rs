@@ -16,8 +16,10 @@ use im_protocol::{
 use std::time::Duration;
 
 use super::AuthSessionScope;
+use mp_im::routing::dialog_state::folders::final_folder_edits;
 
 pub use mp_im::envelope::read_receipt::EnvelopeDmRead;
+pub use mp_im::routing::dialog_state::folders::FolderEdit;
 pub use mp_im::routing::dialog_state::{
     compare_dialog_list_order, paginate_dialog_list, sort_dialog_list, DialogData,
 };
@@ -381,6 +383,38 @@ pub trait DialogRepository: Send + Sync {
             self.upsert_dialog(&dialog)?;
         }
         Ok(())
+    }
+
+    /// Moves an already authorized batch and returns the resulting snapshots in request order.
+    fn move_dialogs_to_folders_for_owner(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        edits: &[FolderEdit],
+    ) -> ProtocolResult<Vec<DialogData>> {
+        for edit in final_folder_edits(edits) {
+            let (peer_type, peer_id) = edit.key.storage_peer();
+            self.update_dialog_fields_for_owner(
+                app_id,
+                edit.key.owner(caller_id),
+                peer_type,
+                peer_id,
+                None,
+                None,
+                None,
+                Some(edit.folder_id),
+            )?;
+        }
+        let mut snapshots = Vec::new();
+        for edit in edits {
+            let (peer_type, peer_id) = edit.key.storage_peer();
+            if let Some(dialog) =
+                self.get_dialog_for_owner(app_id, edit.key.owner(caller_id), peer_type, peer_id)?
+            {
+                snapshots.push(dialog);
+            }
+        }
+        Ok(snapshots)
     }
 
     /// 删除对话（软删除）

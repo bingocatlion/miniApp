@@ -857,6 +857,181 @@ fn should_authorize_legacy_pin_writes_and_roll_back_a_failed_postgres_reorder() 
     assert_eq!(rank(Some(99), "chat", 810), Some(11));
 }
 
+/// Folder edits commit as a scoped batch through the instrumented repository.
+#[test]
+fn should_authorize_folder_edits_and_publish_only_after_the_postgres_batch_commits() {
+    use im_protocol::protocol::{
+        input_folder_peer, input_peer, uk_update, uk_updates, FoldersEditPeerFoldersRequest,
+        FoldersEditPeerFoldersResponse, InputFolderPeer, InputFolderPeerCtor, InputPeer,
+        InputPeerChannelCtor, InputPeerChatCtor, InputPeerUserCtor,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::{ProtocolError, RpcContext};
+    use mp_server::messaging::message_ops_handlers::{
+        DialogPeerAccess, FoldersEditPeerFoldersHandler,
+    };
+    use mp_server::messaging::update_state::UpdateStateManager;
+    use mp_server::monitoring::SystemMetrics;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository,
+    };
+    use mp_server::repository::ObservedDialogRepository;
+    use mp_server::updates::manager::UpdatesManager;
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_folder_batch_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 451);
+        bind_app(&mut conn, tenant, 452);
+        conn.batch_execute(r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id)
+            VALUES (812, 452, 'Other app group', 10);
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+            VALUES (452, 812, 10);
+            INSERT INTO ab_im.channels (id, app_id, title, channel_type, creator_id)
+            VALUES (818, 451, 'Local channel', 'broadcast', 10);
+            INSERT INTO ab_im.dialogs (app_id, owner_user_id, peer_type, peer_id, folder_id, pinned_order, unread_count)
+            VALUES (451, 10, 'user', 20, 0, 4, 7),
+                   (451, 99, 'user', 20, 11, NULL, 0),
+                   (451, 0, 'channel', 818, 1, NULL, 0),
+                   (451, 0, 'chat', 812, 6, NULL, 0),
+                   (452, 0, 'chat', 812, 8, NULL, 0);
+            CREATE FUNCTION ab_im.test_reject_folder_assignment() RETURNS trigger
+            LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.peer_type = 'user' AND NEW.owner_user_id = 10 AND NEW.folder_id = 9 THEN
+                    RAISE EXCEPTION 'injected folder write failure';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER test_reject_folder_assignment BEFORE UPDATE OF folder_id ON ab_im.dialogs
+            FOR EACH ROW EXECUTE FUNCTION ab_im.test_reject_folder_assignment();
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+
+    let dialogs: Arc<dyn DialogRepository> = Arc::new(ObservedDialogRepository::new(
+        Arc::new(DieselDialogRepository::new(pool.clone())),
+        "postgresql",
+        Arc::new(SystemMetrics::default()),
+    ));
+    let updates = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
+        UpdateStateManager::new(),
+    )));
+    let handler =
+        FoldersEditPeerFoldersHandler::new_with_manager(Arc::clone(&dialogs), Arc::clone(&updates))
+            .with_peer_access(DialogPeerAccess::new(
+                Arc::new(DieselChatRepository::new(pool.clone())),
+                Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+                Arc::new(DieselChannelRepository::new(pool.clone())),
+                Arc::new(DieselChannelParticipantRepository::new(pool)),
+            ));
+    let context = RpcContext::builder()
+        .connection_id("legacy-folder-batch".into())
+        .session_id(1)
+        .device_id(1)
+        .user_id(Some(10))
+        .app_id(Some(451))
+        .tenant_id(Some(tenant.to_string()))
+        .request_id(1)
+        .method_id(handler.method_id())
+        .build();
+    let selector = |kind, folder_id| InputFolderPeer {
+        kind: Some(input_folder_peer::Kind::InputFolderPeer(
+            InputFolderPeerCtor {
+                peer: Some(InputPeer { kind: Some(kind) }),
+                folder_id,
+            },
+        )),
+    };
+    let user = |folder_id, app_id| {
+        selector(
+            input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                user_id: 20,
+                access_hash: 0,
+                app_id,
+            }),
+            folder_id,
+        )
+    };
+    let channel = |folder_id| {
+        selector(
+            input_peer::Kind::InputPeerChannel(InputPeerChannelCtor {
+                channel_id: 818,
+                access_hash: 0,
+                app_id: None,
+            }),
+            folder_id,
+        )
+    };
+    let foreign_group = selector(
+        input_peer::Kind::InputPeerChat(InputPeerChatCtor {
+            chat_id: 812,
+            app_id: None,
+        }),
+        7,
+    );
+    let edit = |folder_peers| {
+        handler.handle(
+            &context,
+            &FoldersEditPeerFoldersRequest { folder_peers }.encode_to_vec(),
+        )
+    };
+    let snapshot = |app, owner, kind, id| {
+        dialogs
+            .get_dialog_for_owner(app, owner, kind, id)
+            .unwrap()
+            .unwrap()
+    };
+
+    assert!(matches!(
+        edit(vec![user(2, None), foreign_group]),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert!(matches!(
+        edit(vec![channel(4), user(2, Some(452))]),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert_eq!(snapshot(451, Some(10), "user", 20).folder_id, 0);
+    assert_eq!(snapshot(451, None, "channel", 818).folder_id, 1);
+    assert_eq!(updates.compute_get_state(451, 10, 1).pts, 0);
+
+    let failed = edit(vec![channel(8), user(9, None)]);
+    assert!(matches!(failed, Err(ProtocolError::InternalError(message))
+        if message.contains("injected folder write failure")));
+    assert_eq!(snapshot(451, None, "channel", 818).folder_id, 1);
+    assert_eq!(snapshot(451, Some(10), "user", 20).folder_id, 0);
+    assert_eq!(updates.compute_get_state(451, 10, 1).pts, 0);
+
+    let response = edit(vec![user(2, None), channel(4), user(3, None)]).unwrap();
+    let decoded = FoldersEditPeerFoldersResponse::decode(response.as_slice()).unwrap();
+    let Some(uk_updates::Kind::Updates(result)) = decoded.result.and_then(|result| result.kind)
+    else {
+        panic!("expected the compatibility batch update");
+    };
+    assert!(
+        matches!(result.updates.as_slice(), [update] if matches!(update.kind.as_ref(),
+        Some(uk_update::Kind::UpdateFolderPeers(batch)) if batch.pts_count == 3 && batch.folder_peers.len() == 3))
+    );
+    let own = snapshot(451, Some(10), "user", 20);
+    assert_eq!(
+        (own.folder_id, own.pinned_order, own.unread_count),
+        (3, Some(4), 7)
+    );
+    assert_eq!(snapshot(451, Some(99), "user", 20).folder_id, 11);
+    assert_eq!(snapshot(451, None, "channel", 818).folder_id, 4);
+    assert_eq!(snapshot(451, None, "chat", 812).folder_id, 6);
+    assert_eq!(snapshot(452, None, "chat", 812).folder_id, 8);
+    assert_eq!(updates.compute_get_state(451, 10, 1).pts, 4);
+}
+
 /// Captures app-scoped legacy message reads and mutations under the real IM service role.
 #[tokio::test]
 async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {

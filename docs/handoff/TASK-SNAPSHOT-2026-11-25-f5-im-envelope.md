@@ -2634,3 +2634,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PostgreSQL 只更新目标快照的顺序字段，批量写入共用一个租户事务。生产指标包装层转交原生事务。ScyllaDB 的单行更新也使用完整快照主键。
 - 本机通过 316 项兼容消息 RPC、14 项 PostgreSQL 17.12 租户合同及 20 项发送和 Wire2 SDK 合同。实库覆盖指标包装后的拒绝和回滚、其他所有者的快照及 PTS。独立 `mp-im/server` 和 ScyllaDB 组合编译、OpenSpec 与依赖边界检查通过。
 - F5 为 54/59。1.1 下一步核对 `folders.editPeerFolders`。当前兼容入口逐项验证并立即写入，对端所属应用和群、频道权限需要在整批写入前校验。 [兼容文件夹入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 兼容文件夹批量校验与提交
+
+- `folders.editPeerFolders` 先通过共享模块校验全部选择器及应用，再由宿主校验群频道权限。仓储逐个目标只持久化最后一个文件夹值，兼容回执及状态更新按请求顺序构造。 [批次回归](../bugfix/BugFix-20261202-im-folder-batch-scope.md)
+- PostgreSQL 在一个租户事务内返回更新快照。ScyllaDB 使用完整快照键的日志批次。生产指标包装层保留各自的提交边界。
+- 本机通过 317 项兼容消息 RPC、15 项 PostgreSQL 17.12 租户合同、20 项发送和 Wire2 SDK 合同及 2 项 PostgreSQL 会话仓储合同。独立 `mp-im/server`、兼容 ScyllaDB 组合和合同编译、OpenSpec 严格校验和迁移依赖检查通过。Docker 引擎未响应，ScyllaDB 实库验证待补。
+- F5 为 54/59。1.1 下一步核对兼容 `messages.getDialogs` 的群快照访问。主列表读取共享行后，频道已有成员检查，群仍需要当前应用的成员资格过滤及对应的计数核对。 [主列表入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)

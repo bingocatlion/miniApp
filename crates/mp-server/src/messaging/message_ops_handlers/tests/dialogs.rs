@@ -2726,7 +2726,7 @@ fn messages_toggle_dialog_pin_does_not_update_other_owner_private_dialog() {
 }
 
 /// Supplies app-bound profiles for existing reorder tests.
-fn pin_access_fixture(app_id: i64, caller_id: i64) -> DialogPinPeerAccess {
+fn dialog_peer_access_fixture(app_id: i64, caller_id: i64, channel_id: i64) -> DialogPeerAccess {
     let now = Utc::now();
     let chat = ChatEntity {
         id: 200,
@@ -2745,7 +2745,7 @@ fn pin_access_fixture(app_id: i64, caller_id: i64) -> DialogPinPeerAccess {
         deleted_at: None,
     };
     let channel = ChannelEntity {
-        id: 300,
+        id: channel_id,
         title: "shared channel".into(),
         channel_type: ChannelType::Broadcast,
         username: None,
@@ -2765,7 +2765,7 @@ fn pin_access_fixture(app_id: i64, caller_id: i64) -> DialogPinPeerAccess {
         updated_at: now,
         deleted_at: None,
     };
-    DialogPinPeerAccess::new(
+    DialogPeerAccess::new(
         Arc::new(StubChatRepo::with_app_user_chats(vec![(
             app_id,
             caller_id,
@@ -2834,7 +2834,7 @@ fn messages_reorder_pinned_dialogs_merges_existing_when_not_forced() {
         dialog_repo.clone(),
         Arc::new(StubContactRepo::default()),
     )
-    .with_peer_access(pin_access_fixture(42, 42));
+    .with_peer_access(dialog_peer_access_fixture(42, 42, 300));
     let req = protocol::MessagesReorderPinnedDialogsRequest {
         force: Some(false),
         folder_id: 0,
@@ -2911,7 +2911,7 @@ fn messages_reorder_pinned_dialogs_writes_difference_update() {
         Arc::new(StubContactRepo::default()),
         Arc::clone(&updates_manager),
     )
-    .with_peer_access(pin_access_fixture(1001, 42));
+    .with_peer_access(dialog_peer_access_fixture(1001, 42, 300));
     let app_id = 1001;
     let context = context_for_user_with_app(
         42,
@@ -3314,7 +3314,8 @@ fn folders_edit_peer_folders_writes_update_and_updates_dialog_folder() {
     let handler = FoldersEditPeerFoldersHandler::new_with_manager(
         dialog_repo.clone(),
         Arc::clone(&updates_manager),
-    );
+    )
+    .with_peer_access(dialog_peer_access_fixture(1001, 42, 200));
     let app_id = 1001;
     let context =
         context_for_user_with_app(42, app_id, ApiMethodId::ApiFoldersEditpeerfolders as i32);
@@ -3440,6 +3441,49 @@ fn folders_edit_peer_folders_writes_update_and_updates_dialog_folder() {
                     Some(peer::Kind::PeerChannel(channel)) if channel.channel_id == 200 && channel.app_id == Some(app_id)
                 )
         }));
+}
+
+/// A malformed final selector cannot apply or publish the preceding folder edit.
+#[test]
+fn should_validate_every_folder_edit_before_writing_any_snapshot() {
+    let app_id = 1001;
+    let caller = 42;
+    let dialogs = Arc::new(StubDialogRepo::with_dialogs(vec![
+        derived_dialog_data_for_peer(app_id, Some(caller), "user", 100, 0),
+    ]));
+    let updates = Arc::new(UpdatesManager::in_memory_legacy(make_updates_state()));
+    let handler =
+        FoldersEditPeerFoldersHandler::new_with_manager(dialogs.clone(), Arc::clone(&updates));
+    let request = FoldersEditPeerFoldersRequest {
+        folder_peers: [(100, 2), (101, -1)]
+            .into_iter()
+            .map(|(peer_id, folder_id)| protocol::InputFolderPeer {
+                kind: Some(input_folder_peer::Kind::InputFolderPeer(
+                    InputFolderPeerCtor {
+                        peer: Some(make_input_peer_user(peer_id)),
+                        folder_id,
+                    },
+                )),
+            })
+            .collect(),
+    };
+    let result = handler.handle(
+        &context_for_user_with_app(caller, app_id, handler.method_id()),
+        &request.encode_to_vec(),
+    );
+    assert!(matches!(
+        result,
+        Err(ProtocolError::RpcError { code: 400, .. })
+    ));
+    assert_eq!(
+        dialogs
+            .get_dialog_for_owner(app_id, Some(caller), "user", 100)
+            .unwrap()
+            .unwrap()
+            .folder_id,
+        0
+    );
+    assert_eq!(updates.compute_get_state(app_id, caller, 1).pts, 0);
 }
 
 #[test]

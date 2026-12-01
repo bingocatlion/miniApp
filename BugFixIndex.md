@@ -529,3 +529,4 @@
 | 2026-12-02 | BF-20261202-03 | 兼容手动未读标记跨应用串读 | IM / 会话标记 | 账号共用隐私规则列表，群和频道授权缺少应用范围 | 按应用及账号授权并独立写入单条标记，保留默认应用历史标记 | [详情](docs/bugfix/BugFix-20261202-im-dialog-unread-app-scope.md) |
 | 2026-12-02 | BF-20261202-04 | 兼容置顶列表附带错误会话的顶部消息 | IM / `messages.getPinnedDialogs` | 顶部消息只按单一收件人取最近记录，群和频道资料按裸 ID 读取 | 按当前应用授权，再用双方和精确顶部位置从会话取消息 | [详情](docs/bugfix/BugFix-20261202-im-pinned-dialog-scope.md) |
 | 2026-12-02 | BF-20261202-05 | 兼容置顶写入缺少群和频道授权 | IM / 兼容置顶 | 写入前未校验成员，按对端更新可能触及其他所有者 | 先校验全部请求对端并按目标快照写入，PG 重排事务回滚 | [详情](docs/bugfix/BugFix-20261202-im-pin-write-scope.md) |
+| 2026-12-02 | BF-20261202-06 | 批量文件夹请求失败后留下先前修改 | IM / `folders.editPeerFolders` | 逐项解析并立即写入，群和频道缺少应用内授权 | 整批预检，限定快照批量提交，再发布 Updates | [详情](docs/bugfix/BugFix-20261202-im-folder-batch-scope.md) |
