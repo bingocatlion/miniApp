@@ -213,7 +213,7 @@ services:
   # default and authoritative store). The node listens on SCYLLA_PORT inside the container too and advertises
   # 127.0.0.1, so the driver's discovered address equals the published one:
   #   DATABASE_BACKEND=scylla SCYLLA_CONTACT_POINTS=127.0.0.1:${SCYLLA_PORT:-29042} SCYLLA_KEYSPACE=uak
-  # scylla-init creates keyspace `uak` and applies crates/mp-server/scylla/migrations/*/up.scylla.cql.
+  # scylla-init creates keyspace `uak` and applies the host and IM ScyllaDB migrations.
   scylla:
     image: scylladb/scylla:${SCYLLA_TAG:-5.4}
     profiles: [scylla]
@@ -242,15 +242,15 @@ services:
       - -c
       - >-
         set -e;
-        export LC_ALL=C;
-        set -- /cql/*/up.scylla.cql;
-        if [ ! -f "$$1" ]; then echo 'ScyllaDB migration files are missing from /cql' >&2; exit 1; fi;
+        migrations=$$(sh /scylla-migrations.sh /cql/host /cql/im);
         cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -e "CREATE KEYSPACE IF NOT EXISTS $${SCYLLA_KEYSPACE} WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}";
-        for f in "$$@"; do cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -k "$${SCYLLA_KEYSPACE}" -f "$$f"; done
+        printf '%s\n' "$$migrations" | while IFS= read -r f; do cqlsh 127.0.0.1 ${SCYLLA_PORT:-29042} -k "$${SCYLLA_KEYSPACE}" -f "$$f"; done
     environment:
       SCYLLA_KEYSPACE: ${SCYLLA_KEYSPACE:-uak}
     volumes:
-      - ../../crates/mp-server/scylla/migrations:/cql:ro
+      - ../../crates/mp-server/scylla/migrations:/cql/host:ro
+      - ../../crates/mp-im/scylla/migrations:/cql/im:ro
+      - ../../scripts/migrate/scylla-migrations.sh:/scylla-migrations.sh:ro
     depends_on:
       scylla:
         condition: service_healthy

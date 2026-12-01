@@ -39,6 +39,8 @@ pub mod redis_cluster;
 pub mod retry;
 #[cfg(feature = "external-push")]
 pub mod retry_config;
+#[cfg(feature = "scylla-backend")]
+pub mod scylla_endpoints;
 #[cfg(all(test, feature = "external-push"))]
 mod test_http;
 #[cfg(feature = "push-tokens")]

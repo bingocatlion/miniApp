@@ -40,7 +40,9 @@ BUILD_INPUTS = (
     "crates/mp-server/build.rs",
     "crates/mp-server/casbin",
     "crates/mp-server/locales",
+    "crates/mp-im/scylla/migrations",
     "crates/mp-server/scylla/migrations",
+    "scripts/migrate/scylla-migrations.sh",
     "crates/mp-server/config/default.toml",
     "crates/mp-server/config/development.toml",
     "crates/mp-server/config/production.toml",
@@ -163,9 +165,9 @@ cargo build --locked -p mp-server --no-default-features \\
 ```
 
 Keep the PostgreSQL database for platform identity and credential issuance.
-Create the selected ScyllaDB keyspace and apply every `up.scylla.cql` under
-`crates/mp-server/scylla/migrations` in version order, including the Casbin
-policy table used at startup. Set `DATABASE_BACKEND=scylla`,
+Create the selected ScyllaDB keyspace and apply each file reported by
+`sh scripts/migrate/scylla-migrations.sh crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations`.
+The list includes the Casbin policy table used at startup. Set `DATABASE_BACKEND=scylla`,
 `SCYLLA_CONTACT_POINTS` and `SCYLLA_KEYSPACE` on the compatibility host. Set
 `UPDATES_STORAGE_BACKEND=scylla` to use ScyllaDB for Updates as well. The
 standalone gateway uses PostgreSQL and Redis.

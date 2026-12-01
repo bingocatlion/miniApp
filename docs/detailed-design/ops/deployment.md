@@ -47,7 +47,7 @@ scripts/local/mp-db.sh status | reset | down
 
 平台通知总线默认是进程内的 `MQ_BACKEND=basu`。启用本地 Core NATS 时使用带 `mq-nats` 特性的二进制，并配置 `MQ_BACKEND=nats NATS_URL=nats://127.0.0.1:24222`。NATS 不可达时 `checks.mq.status=degraded`，其他必需依赖正常时 API 仍返回 HTTP 200。恢复连接后返回 `ok`。
 
-`scylla-init` 在节点健康后创建 `SCYLLA_KEYSPACE`（默认 `uak`），随后按版本顺序执行 `crates/mp-server/scylla/migrations` 的全部 `up.scylla.cql`。`000039` 创建兼容宿主启动时读取的 Casbin 策略表。初始化命令以退出码报告迁移结果。平台 Wire2 使用 ScyllaDB 端点仓储时，仍需配置 PostgreSQL 授权池。 [双库配置](../services/mp-im.md)
+`scylla-init` 在节点健康后创建 `SCYLLA_KEYSPACE`（默认 `uak`），随后通过 `scripts/migrate/scylla-migrations.sh` 依原版本顺序执行兼容宿主和 `mp-im` 的 `up.scylla.cql`。`000039` 创建兼容宿主启动时读取的 Casbin 策略表。初始化命令以退出码报告迁移结果。平台 Wire2 使用 ScyllaDB 端点仓储时，仍需配置 PostgreSQL 授权池。 [双库配置](../services/mp-im.md)
 
 `search` profile 默认仅在 `127.0.0.1:28108` 发布 Typesense。用 `TYPESENSE_PORT` 和 `TYPESENSE_API_KEY` 覆盖本地端口与密钥。启动与契约命令见 [本地 Typesense 指南](../../../deploy/README.md#typesense-search-profile)。
 

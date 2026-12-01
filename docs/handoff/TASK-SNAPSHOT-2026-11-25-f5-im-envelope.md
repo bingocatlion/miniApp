@@ -2284,3 +2284,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 提交 `7ac1675a` 的默认及三个 IM feature 矩阵全部通过。四种实际服务支撑的迁移组和兼容组各通过 25 个及 13 个合同目标。 [远端运行](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
 - F5 任务 1.5、2.2、2.7 已验收，进度由 48/59 更新为 51/59。 [G2 检查表](../gates/G2-f2.md#f5-im-门禁)
+
+### 2026-12-01 · ScyllaDB 端点仓储随 IM 基座分发
+
+- ScyllaDB 设备槽位、端点和失效 outbox 迁入 `mp-im`。兼容宿主继续通过原仓储接口访问。原生实现接收已选定 keyspace 的会话，并实现共享登记及 outbox 合同。
+- 空 keyspace 实际执行 12 条 CQL，顺序及文件内容与拆分前一致。ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。测试由原生适配接力宿主写入的 outbox 租约。独立 `scylla-backend,push-tokens` 套件通过 734 项单测，配置和清单合同 18 项通过。F5 为 51/59。

@@ -743,6 +743,17 @@ let store = PostgresDeviceTokenEndpoints::new(im_pool);
 let endpoints = store.list_for_owner(&verified_owner_scope).await?;
 ```
 
+启用 `mp-im/scylla-backend` 后，可以将已经选择 keyspace 的 ScyllaDB 会话注入同样的端点能力。以下查询使用已验证的租户、应用、账号与设备范围。
+
+```rust,ignore
+use mp_im::push::scylla_endpoints::ScyllaDeviceTokenEndpoints;
+
+let store = ScyllaDeviceTokenEndpoints::new(scylla_session);
+let endpoints = store.list_for_owner(&verified_owner_scope).await?;
+```
+
+同时启用 `push-tokens` 可将该实现直接交给登记服务及 outbox 派发器。设备槽位与密钥引用移除的 CQL 随 `mp-im` 发布。兼容宿主应用两个 crate 的迁移，保留原仓储入口和错误映射。
+
 宿主完成认证后，可用 `account.registerDevice` 提交 `token_type=2`、FCM 令牌及 `use_verified_device_owners=true`。服务端返回 `endpoint_version`。解绑单个令牌时提交该版本和同一令牌。退出当前设备时只提交 `unregister_current_device=true`，网关按账号和设备清理其关系。 [Vault 部署配置](../ops/deployment.md#独立-im-网关)
 
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。

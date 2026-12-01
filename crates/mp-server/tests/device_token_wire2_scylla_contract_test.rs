@@ -1,6 +1,8 @@
 //! Production Wire2 socket and native Scylla device-token, tenant and session repositories.
 #![cfg(feature = "scylla-backend")]
 
+#[path = "support/scylla_migrations.rs"]
+mod scylla_migrations;
 #[path = "support/wire2_socket.rs"]
 mod wire2_socket;
 
@@ -39,7 +41,6 @@ use mp_server::services::{
 };
 use prost::Message;
 use scylla::client::{session::Session, session_builder::SessionBuilder};
-use std::fs;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -93,24 +94,8 @@ async fn scylla_session() -> (Arc<Session>, String) {
         .expect("create isolated Wire2 device-token keyspace");
     session.use_keyspace(&keyspace, true).await.unwrap();
 
-    let mut migrations = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/scylla/migrations"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path().join("up.scylla.cql"))
-        .filter(|path| path.is_file())
-        .collect::<Vec<_>>();
-    migrations.sort();
-    for migration in migrations {
-        let source = fs::read_to_string(&migration).unwrap();
-        let statements = source
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("--"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        for statement in statements
-            .split(';')
-            .map(str::trim)
-            .filter(|sql| !sql.is_empty())
-        {
+    for (migration, statements) in scylla_migrations::versioned_cql() {
+        for statement in statements {
             session
                 .query_unpaged(statement, ())
                 .await

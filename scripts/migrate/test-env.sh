@@ -89,11 +89,13 @@ start_scylla() {
       docker exec "${SCYLLA_NAME}" cqlsh 127.0.0.1 "${cql}" -e \
         "CREATE KEYSPACE IF NOT EXISTS mp_test WITH replication = {'class': 'SimpleStrategy', 'replication_factor': 1}" >/dev/null
       # Pre-provision the versioned CQL migrations (the contract tests assert they run against this schema).
-      local m
-      for m in $(ls "${ROOT}"/crates/mp-server/scylla/migrations/*/up.scylla.cql 2>/dev/null | sort); do
+      local m migrations
+      migrations=$(sh "${ROOT}/scripts/migrate/scylla-migrations.sh" \
+        "${ROOT}/crates/mp-server/scylla/migrations" "${ROOT}/crates/mp-im/scylla/migrations") || exit 1
+      while IFS= read -r m; do
         docker exec -i "${SCYLLA_NAME}" cqlsh 127.0.0.1 "${cql}" -k mp_test < "${m}" >/dev/null \
           || { log "scylla migration failed: ${m#"${ROOT}"/}"; exit 1; }
-      done
+      done <<< "${migrations}"
       docker exec "${SCYLLA_NAME}" cqlsh 127.0.0.1 "${cql}" -k mp_test -e \
         'SELECT ptype, v0, v1, v2, v3, v4, v5 FROM casbin_rule LIMIT 1' >/dev/null \
         || { log 'scylla migrations did not provision the host policy table'; exit 1; }

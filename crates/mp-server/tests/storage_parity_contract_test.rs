@@ -29,6 +29,10 @@ mod im_contract;
 #[path = "support/device_token_endpoint_key_version_contract.rs"]
 mod key_version_contract;
 
+#[cfg(feature = "scylla-backend")]
+#[path = "support/scylla_migrations.rs"]
+mod scylla_migrations;
+
 #[cfg(feature = "diesel-backend")]
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
@@ -351,36 +355,8 @@ mod scylla {
     use mp_server::repository::{AuthSessionScope, AuthorizationPolicyScope};
     use scylla::client::session::Session;
     use scylla::client::session_builder::SessionBuilder;
-    use std::path::Path;
     use std::sync::Arc;
     use uuid::Uuid;
-
-    /// Versioned CQL migrations (crates/backend/scylla/migrations/*/up.scylla.cql) in directory order.
-    fn cql_migration_statements() -> Vec<String> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("scylla/migrations");
-        let mut dirs: Vec<_> = std::fs::read_dir(&dir)
-            .expect("read scylla migrations dir")
-            .flatten()
-            .map(|entry| entry.path().join("up.scylla.cql"))
-            .filter(|path| path.is_file())
-            .collect();
-        dirs.sort();
-        dirs.iter()
-            .flat_map(|path| {
-                let text = std::fs::read_to_string(path).expect("read CQL migration");
-                let body = text
-                    .lines()
-                    .filter(|line| !line.trim_start().starts_with("--"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                body.split(';')
-                    .map(str::trim)
-                    .filter(|statement| !statement.is_empty())
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    }
 
     /// Session on a fresh keyspace: versioned CQL migrations first (as test-env.sh provisions them), then the
     /// repository schema (scylla_impl::init_schema).
@@ -413,11 +389,15 @@ mod scylla {
             .build()
             .await
             .expect("connect parity keyspace");
-        for statement in cql_migration_statements() {
-            session
-                .query_unpaged(statement.as_str(), &[])
-                .await
-                .unwrap_or_else(|error| panic!("apply CQL migration `{statement}`: {error}"));
+        for (migration, statements) in super::scylla_migrations::versioned_cql() {
+            for statement in statements {
+                session
+                    .query_unpaged(statement.as_str(), &[])
+                    .await
+                    .unwrap_or_else(|error| {
+                        panic!("apply CQL migration {}: {error}", migration.display())
+                    });
+            }
         }
         scylla_impl::init_schema(&session)
             .await

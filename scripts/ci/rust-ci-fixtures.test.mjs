@@ -80,6 +80,18 @@ test('the platform device contract only links external gateway fixtures when Red
   assert.match(contract, /#\[cfg\(not\(feature = "redis-cache"\)\)\]\s+assert!\(\s+use_standalone\.is_none\(\) && packaged_backend\.is_none\(\)/);
 });
 
+test('native Scylla device token persistence is owned by the standalone IM crate', () => {
+  const source = new URL('../../crates/mp-im/src/push/scylla_endpoints.rs', import.meta.url);
+  assert.ok(existsSync(source), 'the Scylla endpoint backend must be in mp-im');
+  const store = readFileSync(source, 'utf8');
+  const host = readFileSync(new URL('../../crates/mp-server/src/repository/scylla_impl/device_token_endpoint.rs', import.meta.url), 'utf8');
+  for (const operation of ['register_for_device', 'unregister', 'claim_due', 'mark_delivered']) {
+    assert.match(store, new RegExp(`pub async fn ${operation}\\(`));
+  }
+  assert.match(host, /store: ScyllaDeviceTokenEndpoints/);
+  assert.doesNotMatch(host, /query_unpaged|apply_lwt/);
+});
+
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {
   const section = job('test-features');
   assert.match(section, /name: Run IM PostgreSQL contracts\s+if: matrix\.name == 'im'/);

@@ -5,12 +5,20 @@ on:
     branches: [master, 'feature/**']
     paths:
       - '.github/workflows/im-g2.yml'
+      - 'crates/mp-im/scylla/migrations/**'
+      - 'crates/mp-im/src/push/scylla_endpoints.rs'
+      - 'crates/mp-im/src/push/scylla_endpoints/**'
       - 'crates/mp-server/scylla/migrations/**'
+      - 'crates/mp-server/src/repository/scylla_impl/device_token_endpoint.rs'
       - 'crates/mp-server/tests/device_token_*_contract_test.rs'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
       - 'crates/mp-server/tests/support/device_token_endpoint_outbox_cluster_contract.rs'
+      - 'crates/mp-server/tests/support/scylla_migrations.rs'
       - 'db/migrations/im/**'
+      - 'deploy/local/docker-compose.yml'
       - 'scripts/ci/rust-ci-fixtures.test.mjs'
+      - 'scripts/ci/scylla-compose.test.mjs'
+      - 'scripts/migrate/scylla-migrations.sh'
       - 'scripts/migrate/test-env.sh'
       - 'scripts/migrate/test-env/**'
       - 'scripts/test/run-im-contracts*.mjs'
@@ -111,7 +119,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends libpq-dev
       - name: Validate the F5 workflow and runtime inventory
-        run: node --test scripts/ci/rust-ci-fixtures.test.mjs scripts/test/run-im-contracts.test.mjs
+        run: node --test scripts/ci/rust-ci-fixtures.test.mjs scripts/ci/scylla-compose.test.mjs scripts/test/run-im-contracts.test.mjs
       - name: Run the IM runtime inventory with real services
         env:
           IM_INVENTORY: ${{ matrix.inventory }}

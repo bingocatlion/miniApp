@@ -1,6 +1,10 @@
 #![cfg(feature = "scylla-backend")]
 
 use chrono::{Duration as ChronoDuration, Utc};
+use mp_im::push::{
+    endpoint_contract::EndpointStoreError, endpoint_outbox::DeviceTokenOutboxStore,
+    scylla_endpoints::ScyllaDeviceTokenEndpoints,
+};
 use mp_server::repository::scylla_impl::ScyllaDeviceTokenEndpointRepository;
 use mp_server::repository::{
     DeviceTokenEndpointKey, DeviceTokenEndpointKeyVersionScope, DeviceTokenEndpointOutboxKind,
@@ -1235,7 +1239,9 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
         .is_empty());
 
     let reclaim_at = claim_now + ChronoDuration::seconds(30);
-    let reclaimed = repository
+    let native = ScyllaDeviceTokenEndpoints::new(session.clone());
+    let native_dispatch_store: &dyn DeviceTokenOutboxStore<Error = EndpointStoreError> = &native;
+    let reclaimed = native_dispatch_store
         .claim_due("scylla-owner-b", reclaim_at, Duration::from_secs(30), 1)
         .await
         .expect("expired lease should be reclaimed");
@@ -1287,7 +1293,7 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
             .await,
         Err(RepositoryError::NotFound(_))
     ));
-    repository
+    native_dispatch_store
         .mark_delivered(retry.event_id, "scylla-owner-c", &retry_token.to_string())
         .await
         .expect("current lease should be acknowledged");

@@ -3,8 +3,8 @@
 use super::{
     endpoint_from_row, endpoint_matches_owner_scope, lwt_backoff, outbox_kind_name, query,
     scylla_timestamp, DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOutboxKind,
-    DeviceTokenEndpointOwnerScope, EndpointMutationIntent, LwtOutcome, ReadyIntentExecution,
-    RegisterDeviceTokenEndpoint, RepositoryError, ScyllaDeviceTokenEndpointRepository,
+    DeviceTokenEndpointOwnerScope, EndpointMutationIntent, EndpointStoreError, LwtOutcome,
+    ReadyIntentExecution, RegisterDeviceTokenEndpoint, ScyllaDeviceTokenEndpoints,
     INTENT_CANCELLED, INTENT_COMPLETED, LWT_MAX_ATTEMPTS, OUTBOX_ROW_KIND,
 };
 use chrono::{DateTime, Utc};
@@ -102,11 +102,11 @@ struct SlotSnapshot {
     state: SlotState,
 }
 
-impl ScyllaDeviceTokenEndpointRepository {
+impl ScyllaDeviceTokenEndpoints {
     /// Install the checked-in slot migration for databases bootstrapped by the repository.
-    pub(super) async fn init_device_slot_schema(&self) -> Result<(), RepositoryError> {
+    pub(super) async fn init_device_slot_schema(&self) -> Result<(), EndpointStoreError> {
         let migration = include_str!(
-            "../../../../scylla/migrations/2026-11-27-000036_create_device_token_slots/up.scylla.cql"
+            "../../../scylla/migrations/2026-11-27-000036_create_device_token_slots/up.scylla.cql"
         );
         for ddl in migration
             .split(';')
@@ -124,7 +124,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         tenant_id: Uuid,
         app_id: i64,
         device_id: i64,
-    ) -> Result<BTreeMap<(i32, bool), SlotSnapshot>, RepositoryError> {
+    ) -> Result<BTreeMap<(i32, bool), SlotSnapshot>, EndpointStoreError> {
         let mut statement = Statement::new(
             "SELECT token_type, app_sandbox, revision, state \
              FROM device_token_endpoint_device_slot WHERE tenant_id = ? AND app_id = ? AND device_id = ?",
@@ -146,7 +146,7 @@ impl ScyllaDeviceTokenEndpointRepository {
     }
 
     /// Read one slot using the same Paxos consistency as the owner read path.
-    async fn device_slot(&self, key: &SlotKey) -> Result<Option<SlotSnapshot>, RepositoryError> {
+    async fn device_slot(&self, key: &SlotKey) -> Result<Option<SlotSnapshot>, EndpointStoreError> {
         Ok(self
             .device_slots(key.tenant_id, key.app_id, key.device_id)
             .await?
@@ -159,7 +159,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         key: &SlotKey,
         expected: Option<Uuid>,
         state: &SlotState,
-    ) -> Result<LwtOutcome, RepositoryError> {
+    ) -> Result<LwtOutcome, EndpointStoreError> {
         let encoded = bincode::serialize(state).map_err(query)?;
         let revision = Uuid::new_v4();
         if let Some(expected) = expected {
@@ -194,7 +194,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         slot: &SlotKey,
         state: &SlotState,
         target: &str,
-    ) -> Result<Vec<PriorToken>, RepositoryError> {
+    ) -> Result<Vec<PriorToken>, EndpointStoreError> {
         let result = self.session.query_unpaged(
             "SELECT token_hash FROM device_token_endpoint_owner_by_device \
              WHERE tenant_id = ? AND app_id = ? AND device_id = ? AND token_type = ? AND app_sandbox = ?",
@@ -223,14 +223,14 @@ impl ScyllaDeviceTokenEndpointRepository {
     async fn prepare_slot_candidate(
         &self,
         request: &RegisterDeviceTokenEndpoint,
-    ) -> Result<Candidate, RepositoryError> {
+    ) -> Result<Candidate, EndpointStoreError> {
         let current = self.endpoint_after_recovery(&request.key).await?;
         if request.expected_version.is_some_and(|expected| {
             current
                 .as_ref()
                 .is_none_or(|endpoint| endpoint.version != expected)
         }) {
-            return Err(RepositoryError::Validation(
+            return Err(EndpointStoreError::Validation(
                 "endpoint version conflict".into(),
             ));
         }
@@ -240,7 +240,7 @@ impl ScyllaDeviceTokenEndpointRepository {
                 .iter()
                 .any(|owner| owner.device_id != request.caller.device_id)
             {
-                return Err(RepositoryError::Validation(
+                return Err(EndpointStoreError::Validation(
                     "device-token endpoint belongs to a different device".into(),
                 ));
             }
@@ -254,7 +254,7 @@ impl ScyllaDeviceTokenEndpointRepository {
                 return Ok(Candidate::Existing(endpoint.clone()));
             }
             if request.expected_version.is_none() {
-                return Err(RepositoryError::Validation(
+                return Err(EndpointStoreError::Validation(
                     "endpoint version conflict".into(),
                 ));
             }
@@ -265,7 +265,10 @@ impl ScyllaDeviceTokenEndpointRepository {
     }
 
     /// Resume a prepared candidate using its immutable physical version and intent.
-    async fn install_slot_candidate(&self, candidate: &Candidate) -> Result<(), RepositoryError> {
+    async fn install_slot_candidate(
+        &self,
+        candidate: &Candidate,
+    ) -> Result<(), EndpointStoreError> {
         if let Candidate::Mutation(intent) = candidate {
             self.begin_mutation_intent(intent).await?;
             let (phase, _) = self.load_mutation_intent(intent.intent_id).await?;
@@ -287,7 +290,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         key: &SlotKey,
         snapshot: &SlotSnapshot,
         candidate: &Candidate,
-    ) -> Result<Option<DeviceTokenEndpoint>, RepositoryError> {
+    ) -> Result<Option<DeviceTokenEndpoint>, EndpointStoreError> {
         if let Err(error) = self.install_slot_candidate(candidate).await {
             if let Candidate::Mutation(intent) = candidate {
                 let (phase, _) = self.load_mutation_intent(intent.intent_id).await?;
@@ -336,7 +339,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         &self,
         key: &SlotKey,
         snapshot: &SlotSnapshot,
-    ) -> Result<Option<DeviceTokenEndpoint>, RepositoryError> {
+    ) -> Result<Option<DeviceTokenEndpoint>, EndpointStoreError> {
         let mut state = snapshot.state.clone();
         state.pending = None;
         if self
@@ -344,7 +347,7 @@ impl ScyllaDeviceTokenEndpointRepository {
             .await?
             == LwtOutcome::Applied
         {
-            return Err(RepositoryError::Validation(
+            return Err(EndpointStoreError::Validation(
                 "endpoint version conflict".into(),
             ));
         }
@@ -356,7 +359,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         &self,
         key: &DeviceTokenEndpointKey,
         removed_at: i64,
-    ) -> Result<Option<(u32, Option<u32>)>, RepositoryError> {
+    ) -> Result<Option<(u32, Option<u32>)>, EndpointStoreError> {
         let result = self.session.query_unpaged(
             "SELECT event_id, event_kind, event_version, writetime(event_version) \
              FROM device_token_endpoint_aggregate \
@@ -387,7 +390,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         }
         let (_, intent) = self.load_mutation_intent(event_id).await?;
         if &intent.target.key != key || i64::try_from(intent.target.version).ok() != Some(version) {
-            return Err(RepositoryError::Serialization(
+            return Err(EndpointStoreError::Serialization(
                 "retired endpoint intent does not match its history".into(),
             ));
         }
@@ -405,13 +408,13 @@ impl ScyllaDeviceTokenEndpointRepository {
         written_at: i64,
         token_version: Option<i64>,
         secret_version: Option<i64>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<(), EndpointStoreError> {
         let version = u64::try_from(event_version).map_err(|_| {
-            RepositoryError::Serialization("invalid endpoint retirement version".into())
+            EndpointStoreError::Serialization("invalid endpoint retirement version".into())
         })?;
         let parse = |value| {
             u32::try_from(value).map_err(|_| {
-                RepositoryError::Serialization("invalid retired endpoint key version".into())
+                EndpointStoreError::Serialization("invalid retired endpoint key version".into())
             })
         };
         let keys = match token_version {
@@ -436,7 +439,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         slot: &SlotKey,
         snapshot: &SlotSnapshot,
         prior: &PriorToken,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<(), EndpointStoreError> {
         let key = slot.endpoint_key(prior.hash.clone());
         let event = self.session.query_unpaged(
             "SELECT due_at, event_kind, event_version, writetime(event_version), token_key_version, secret_key_version \
@@ -485,7 +488,7 @@ impl ScyllaDeviceTokenEndpointRepository {
                     )
                     .await
                 {
-                    Err(RepositoryError::Validation(message))
+                    Err(EndpointStoreError::Validation(message))
                         if message == "endpoint version conflict" =>
                     {
                         return Ok(())
@@ -505,15 +508,15 @@ impl ScyllaDeviceTokenEndpointRepository {
     pub(super) async fn register_current_slot(
         &self,
         request: RegisterDeviceTokenEndpoint,
-    ) -> Result<DeviceTokenEndpoint, RepositoryError> {
-        request.validate().map_err(RepositoryError::Validation)?;
+    ) -> Result<DeviceTokenEndpoint, EndpointStoreError> {
+        request.validate().map_err(EndpointStoreError::Validation)?;
         let device_id = request.caller.device_id;
         if request
             .owner_snapshot
             .iter()
             .any(|owner| owner.device_id != device_id)
         {
-            return Err(RepositoryError::Validation(
+            return Err(EndpointStoreError::Validation(
                 "owner snapshot spans devices".into(),
             ));
         }
@@ -545,7 +548,8 @@ impl ScyllaDeviceTokenEndpointRepository {
                     match published {
                         Ok(result) if own_attempt => registered = result,
                         Err(error)
-                            if own_attempt || !matches!(error, RepositoryError::Validation(_)) =>
+                            if own_attempt
+                                || !matches!(error, EndpointStoreError::Validation(_)) =>
                         {
                             return Err(error)
                         }
@@ -581,7 +585,7 @@ impl ScyllaDeviceTokenEndpointRepository {
             }
             lwt_backoff(attempt).await;
         }
-        Err(RepositoryError::Query(
+        Err(EndpointStoreError::Query(
             "device-token slot publication is contended; retry".into(),
         ))
     }
@@ -591,7 +595,7 @@ impl ScyllaDeviceTokenEndpointRepository {
         &self,
         scope: &DeviceTokenEndpointOwnerScope,
         lookup_keys: BTreeSet<DeviceTokenEndpointKey>,
-    ) -> Result<Vec<DeviceTokenEndpoint>, RepositoryError> {
+    ) -> Result<Vec<DeviceTokenEndpoint>, EndpointStoreError> {
         for attempt in 0..LWT_MAX_ATTEMPTS {
             let slots = self
                 .device_slots(scope.tenant_id, scope.app_id, scope.owner.device_id)
@@ -651,7 +655,7 @@ impl ScyllaDeviceTokenEndpointRepository {
             }
             lwt_backoff(attempt).await;
         }
-        Err(RepositoryError::Query(
+        Err(EndpointStoreError::Query(
             "device-token slot changed while resolving owner".into(),
         ))
     }
