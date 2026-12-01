@@ -14,7 +14,13 @@ use actix_web::{web, Error, HttpRequest, HttpResponse};
 use async_trait::async_trait;
 use im_protocol::server::session_auth::Wire2SessionAuth;
 use im_protocol::server::{MessageServer, ServerStorage};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, RwLock},
@@ -60,6 +66,7 @@ pub struct Wire2WebSocketGateway<S: ServerStorage + 'static> {
     cleanup: SocketCleanup,
     config: Wire2WebSocketConfig,
     signed_keyset: Option<String>,
+    accepting_connections: AtomicBool,
     #[cfg(feature = "postgres")]
     envelope_pool: Option<crate::envelope::rpc::PgPool>,
     #[cfg(feature = "postgres")]
@@ -80,6 +87,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             cleanup: SocketCleanup::new(runtime),
             config,
             signed_keyset: None,
+            accepting_connections: AtomicBool::new(true),
             #[cfg(feature = "postgres")]
             envelope_pool: None,
             #[cfg(feature = "postgres")]
@@ -116,6 +124,9 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         gateway: web::Data<Self>,
     ) -> Result<HttpResponse, Error> {
         let gateway = gateway.into_inner();
+        if !gateway.is_accepting_connections() {
+            return Ok(HttpResponse::ServiceUnavailable().finish());
+        }
         super::upgrade(&request, payload, |peer| {
             Wire2WebSocket::new(
                 peer,
@@ -124,6 +135,16 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                 gateway,
             )
         })
+    }
+
+    /// Reports whether this gateway accepts new WebSocket upgrades.
+    pub fn is_accepting_connections(&self) -> bool {
+        self.accepting_connections.load(Ordering::Acquire)
+    }
+
+    /// Rejects further upgrades while keeping established sockets attached.
+    pub fn stop_accepting_connections(&self) {
+        self.accepting_connections.store(false, Ordering::Release);
     }
 
     /// Accesses the message server for online routing and readiness checks.

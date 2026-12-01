@@ -474,3 +474,4 @@
 | 2026-12-01 | BF-20261201-19 | 客户端立即确认时找不到 Wire2 回执 | IM Wire2 套接字 | 发送后才提交 transport ID | 帧编码后先登记回执，仓储失败时保留队列 | [详情](docs/bugfix/BugFix-20261201-im-delivery-ack-registration.md) |
 | 2026-12-01 | BF-20261201-20 | 双宿主 G4 回执无法证明连接到指定环境 | IM 验收 / SDK 凭据 | G4 跟随 Auth 返回的 WSS 地址 | 两端在接入前校验预期地址，成功回执记录 WSS | [详情](docs/bugfix/BugFix-20261201-g4-expected-im-endpoint.md) |
 | 2026-12-01 | BF-20261201-21 | 独立网关失去数据库权限后仍报告就绪 | IM 网关 / PostgreSQL | 运行探针未复查 worker 角色和 PTS 计数器权限 | 启动和就绪共用授权检查，实库验证丢失与恢复 | [详情](docs/bugfix/BugFix-20261201-im-gateway-database-readiness.md) |
+| 2026-12-01 | BF-20261201-22 | 独立网关关闭监听前未发布排空状态 | IM 网关 / 部署 | SIGTERM 直接触发 HTTP 关停 | 就绪与新升级返回 503，已有连接保留处理时间 | [详情](docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md) |

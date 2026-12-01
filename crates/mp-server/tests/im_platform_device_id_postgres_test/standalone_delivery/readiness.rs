@@ -1,15 +1,24 @@
-//! Readiness of a running independent IM process against PostgreSQL permissions.
+//! Readiness of a running independent IM process during maintenance and shutdown.
 
 use super::{prepare_tls, Login, Node, NodeOptions, APP_ID, APP_REF};
+use actix_web::http::StatusCode;
+use awc::ws::{Frame, Message};
 use diesel::{connection::SimpleConnection, Connection, PgConnection};
 use ed25519_dalek::SigningKey;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use std::time::Duration;
 use uuid::Uuid;
 
-/// Confirms liveness stays up while the serving database permissions are repaired.
-#[actix_web::test]
-#[ignore = "requires disposable PostgreSQL/Redis and MP_TEST_STANDALONE_GATEWAY_BIN"]
-async fn should_report_not_ready_when_gateway_database_permissions_are_lost() {
+/// Starts a gateway with a migrated database, restricted login, and a trusted TLS listener.
+async fn start_gateway() -> (
+    tempfile::TempDir,
+    reqwest::Client,
+    awc::Client,
+    Node,
+    PgConnection,
+    Login,
+) {
     let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN").expect("build the IM gateway");
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
     let database = crate::pg_test_db::fresh_database_url_with_runner("im_gateway_db_readiness");
@@ -24,7 +33,7 @@ async fn should_report_not_ready_when_gateway_database_permissions_are_lost() {
          INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
            VALUES ('{tenant}', {APP_ID}, '{host}', 'production');"
     )).unwrap();
-    let (directory, https, _) = prepare_tls(&[0x29; 32]).await;
+    let (directory, https, wss) = prepare_tls(&[0x29; 32]).await;
     let runtime_database = format!(
         "{}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic",
         login.url
@@ -42,6 +51,14 @@ async fn should_report_not_ready_when_gateway_database_permissions_are_lost() {
         NodeOptions::default(),
     );
     node.wait_ready(&https).await;
+    (directory, https, wss, node, db, login)
+}
+
+/// Confirms liveness stays up while the serving database permissions are repaired.
+#[actix_web::test]
+#[ignore = "requires disposable PostgreSQL/Redis and MP_TEST_STANDALONE_GATEWAY_BIN"]
+async fn should_report_not_ready_when_gateway_database_permissions_are_lost() {
+    let (_directory, https, _, mut node, mut db, login) = start_gateway().await;
 
     for (revoke, grant, permission) in [
         (
@@ -85,4 +102,64 @@ async fn should_report_not_ready_when_gateway_database_permissions_are_lost() {
 
     node.stop().await;
     println!("STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2");
+}
+
+/// Gives the load balancer a readiness failure and existing sockets time to finish.
+#[actix_web::test]
+#[ignore = "requires disposable PostgreSQL/Redis and MP_TEST_STANDALONE_GATEWAY_BIN"]
+async fn should_refuse_new_websockets_while_draining() {
+    let (_directory, https, wss, mut node, _db, _login) = start_gateway().await;
+    let endpoint = format!("wss://{}/ws/integrated", node.address);
+    let (_, mut socket) = wss.ws(&endpoint).connect().await.unwrap();
+    let pid = node.process.id().unwrap().to_string();
+    assert!(tokio::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .await
+        .unwrap()
+        .success());
+    let ready_url = format!("https://{}/api/v1/health/ready", node.address);
+    let readiness = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(response) = https.get(&ready_url).send().await {
+                if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+                    break response.json::<Value>().await.unwrap();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("terminating gateway must publish a readiness 503 before closing the listener");
+    assert_eq!(readiness["checks"]["im"]["status"], "down");
+
+    let new_socket = wss.ws(&endpoint).connect().await;
+    assert!(matches!(
+        new_socket,
+        Err(awc::error::WsClientError::InvalidResponseStatus(
+            StatusCode::SERVICE_UNAVAILABLE
+        ))
+    ));
+    let probe = b"draining".as_slice();
+    socket.send(Message::Ping(probe.into())).await.unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if let Frame::Pong(payload) = socket.next().await.unwrap().unwrap() {
+                break payload;
+            }
+        }
+    })
+    .await
+    .expect("existing gateway socket should respond during drain");
+    assert_eq!(reply.as_ref(), probe);
+    socket.send(Message::Close(None)).await.unwrap();
+    drop(socket);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(12), node.process.wait())
+            .await
+            .unwrap()
+            .unwrap()
+            .success()
+    );
+    println!("STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1");
 }

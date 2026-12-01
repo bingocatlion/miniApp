@@ -47,6 +47,7 @@ use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use serde_json::json;
 use std::env;
 use std::fs::File;
+use std::future::Future;
 use std::io::{self, BufReader, Read};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -59,6 +60,7 @@ mod rpc_policy;
 type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
 type PushWrapping = Option<(Arc<dyn KmsEnvelope>, String)>;
 const OFFLINE_PUSH_QUEUE_CAPACITY: usize = 256;
+const SHUTDOWN_DRAIN_WINDOW: Duration = Duration::from_secs(5);
 
 struct Settings {
     database: String,
@@ -287,17 +289,21 @@ async fn live() -> HttpResponse {
 }
 
 /// Preserves the readiness shape used by IM deployment probes and reports Redis degradation.
-async fn ready(health: web::Data<Health>) -> HttpResponse {
-    let pool = health.pool.clone();
-    let probe = tokio::task::spawn_blocking(move || {
-        pool.get().is_ok_and(|mut conn| {
-            database_readiness(&mut conn).is_some_and(|probe| probe.serving && probe.worker)
-        })
-    });
-    let ready = matches!(
-        tokio::time::timeout(Duration::from_secs(2), probe).await,
-        Ok(Ok(true))
-    );
+async fn ready(health: web::Data<Health>, gateway: web::Data<Gateway>) -> HttpResponse {
+    let ready = if gateway.is_accepting_connections() {
+        let pool = health.pool.clone();
+        let probe = tokio::task::spawn_blocking(move || {
+            pool.get().is_ok_and(|mut conn| {
+                database_readiness(&mut conn).is_some_and(|probe| probe.serving && probe.worker)
+            })
+        });
+        matches!(
+            tokio::time::timeout(Duration::from_secs(2), probe).await,
+            Ok(Ok(true))
+        ) && gateway.is_accepting_connections()
+    } else {
+        false
+    };
     let redis = health.relay.is_subscribed();
     let status = match (ready, redis) {
         (true, true) => "ready",
@@ -316,6 +322,36 @@ async fn ready(health: web::Data<Health>) -> HttpResponse {
             "redis": {"status": if redis { "ok" } else { "degraded" }}
         }
     }))
+}
+
+/// Installs signal handlers and advertises the drain before Actix closes its listeners.
+fn shutdown_signal(gateway: Arc<Gateway>) -> io::Result<impl Future<Output = ()> + Send> {
+    #[cfg(unix)]
+    use actix_web::rt::signal::unix::{signal, SignalKind};
+    #[cfg(unix)]
+    let (mut terminate, mut interrupt, mut quit) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+        signal(SignalKind::quit())?,
+    );
+    Ok(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+            _ = quit.recv() => {},
+        }
+        #[cfg(not(unix))]
+        if let Err(error) = actix_web::rt::signal::ctrl_c().await {
+            tracing::error!(%error, "IM gateway could not listen for the shutdown signal");
+        }
+        gateway.stop_accepting_connections();
+        tracing::info!(
+            drain_seconds = SHUTDOWN_DRAIN_WINDOW.as_secs(),
+            "IM gateway draining connections"
+        );
+        tokio::time::sleep(SHUTDOWN_DRAIN_WINDOW).await;
+    })
 }
 
 /// Assembles the runtime, binds the listener and removes this node on graceful shutdown.
@@ -414,6 +450,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     });
     let app_health = health.clone();
     let app_gateway = web::Data::from(gateway.clone());
+    let shutdown = shutdown_signal(gateway.clone())?;
     let server = HttpServer::new(move || {
         App::new()
             .app_data(app_gateway.clone())
@@ -422,7 +459,9 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             .route("/api/v1/health/ready", web::get().to(ready))
             .configure(Gateway::configure)
     })
-    .shutdown_timeout(5);
+    .shutdown_signal(shutdown)
+    // The drain window gives existing sockets time to finish before this final HTTP grace period.
+    .shutdown_timeout(1);
     let bind = (settings.bind_host.as_str(), settings.bind_port);
     let address = format!(
         "{}://{}:{}",

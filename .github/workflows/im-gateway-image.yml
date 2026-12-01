@@ -93,6 +93,11 @@ jobs:
               -- --exact standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost \
               --ignored --nocapture --test-threads=1 | tee -a "$RUNNER_TEMP/im-gateway-test.log"
           grep -F 'STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2' "$RUNNER_TEMP/im-gateway-test.log"
+          scripts/test/run-cargo-test-strict.sh --skip-pattern 'Skipping|skipping|skip real' --label im-gateway-shutdown-readiness -- \
+            cargo test --locked -p mp-server --features im,redis-cache,mq-nats --test im_platform_device_id_postgres_test \
+              -- --exact standalone_process::standalone_delivery::readiness::should_refuse_new_websockets_while_draining \
+              --ignored --nocapture --test-threads=1 | tee -a "$RUNNER_TEMP/im-gateway-test.log"
+          grep -F 'STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1' "$RUNNER_TEMP/im-gateway-test.log"
       - name: Collect failing test nodes
         if: failure()
         run: |

@@ -167,6 +167,9 @@ PY
         standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost \
         'STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2' --ignored
     run_runtime_case \
+        standalone_process::standalone_delivery::readiness::should_refuse_new_websockets_while_draining \
+        'STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1' --ignored
+    run_runtime_case \
         should_issue_im_credentials_when_device_session_bound::case_1_device_session \
         STANDALONE_PLATFORM_WSS_PROCESS_PASS
     run_runtime_case \

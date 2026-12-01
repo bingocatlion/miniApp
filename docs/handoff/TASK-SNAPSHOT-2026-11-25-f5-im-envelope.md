@@ -2218,3 +2218,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `2efd2758` 导出 `im-host-source-2efd2758.tar.gz`。归档 SHA-256 为 `457235a8b98f91119a46b9972347c3c05c292e1d72ebad23d3ed9cd96a980873`。复验双向生产依赖、包内二进制及路由。IM 专用宿主保留设备注册和凭据入口，小程序清单、轮换、启动和事件入口由平台构建装配。 [迁移说明](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
 - 包内迁移工具、Auth 进程和两个独立 WSS 网关在 PostgreSQL 17.12 与 Redis 上通过实时送达及重连补差。记录 `live=1 caught_up=5`，并通过已读回执、P2P 撤销和节点间吊销通知检查。F5 为 48/59。
 - 双宿主 SDK 回执 `01a22eee-5e9b-703d-bde6-be0f60af6fee` 确认 `gatewayMode=packaged`、在线两条、断线补齐五条、PTS 增量 5。导出目录移动后，迁移工具及 ScyllaDB、Redis、NATS 兼容宿主的编译检查通过。 [隔离构建与运行合同](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-01 · 独立 IM 网关先摘流再关停
+
+- 原进程收到 SIGTERM 后，回归测试等待就绪 503 超时。修复后，就绪探针与新 WebSocket 升级均返回 503，已有连接在 5 秒排空窗口内仍收到 Pong。随后保留 1 秒 HTTP 收尾时间，离线推送继续完成写回。 [停机验证](../bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md)
+- 独立库、启动和真实 Redis 共 811 项通过。PostgreSQL 17.12、Redis 和 TLS 进程合同 4 项通过，覆盖摘流、授权丢失与恢复、跨节点切换后补齐五条，以及停机时记录离线推送结果。Kustomize 渲染检查 6 项通过。F5 为 48/59，预发环境验收仍待完成。

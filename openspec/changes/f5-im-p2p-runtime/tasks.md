@@ -262,6 +262,7 @@
   - 2026-11-29 授权策略仓储和 worker 使用基线迁移，移除运行时 DDL。两个真实 IM 进程用无 schema `CREATE` 权限的服务登录送达策略事件、撤销过期会话并送达两条撤销通知。29 项本地回归通过。 [验收记录](../../../docs/bugfix/BugFix-20261129-im-authorization-policy-runtime-ddl.md)
   - 2026-11-30 新增独立网关的双副本清单，验证 `mp-im` Service、8081 探针、`/ws/integrated` 和 `/v2/wire/keyset` 渲染。实际预发继续等待镜像和部署上下文。 [部署文档](../../../docs/detailed-design/ops/deployment.md#独立-im-网关)
   - 2026-12-01 独立网关在运行中复核 PTS 表访问和 worker 角色。镜像与源码包验收执行授权撤销、503、进程仍存活及恢复 200 的合同。 [权限故障复验](../../../docs/bugfix/BugFix-20261201-im-gateway-database-readiness.md)
+  - 2026-12-01 独立网关在 SIGTERM 后进入 5 秒排空窗口。就绪与新 WebSocket 升级返回 503，原连接继续处理帧。部署清单用 2 秒探测间隔和 30 秒终止宽限期。 [进程与渲染合同](../../../docs/bugfix/BugFix-20261201-im-gateway-shutdown-readiness.md)
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。

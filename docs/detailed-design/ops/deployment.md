@@ -237,6 +237,8 @@ kubectl kustomize deploy/staging/im-standalone
 python3 scripts/test/im-staging-manifest-test.py
 ```
 
+滚动更新时，旧 Pod 收到 SIGTERM 后立即停止接受新的 WebSocket 升级，就绪探针返回 503。独立网关每 2 秒探测一次就绪，一次失败即可摘除旧节点。网关保留 5 秒让已有连接处理在途帧，Pod 的终止宽限期为 30 秒。定位就绪失败时先检查进程是否已记录 `IM gateway draining connections`。 [渲染合同](../../../scripts/test/im-staging-manifest-test.py)
+
 渲染合同需要 `kubectl` 和 PyYAML。部署前在 `mp` 命名空间准备以下输入。
 
 | 资源 | 独立网关使用的内容 |

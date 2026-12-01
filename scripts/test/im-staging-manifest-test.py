@@ -112,6 +112,13 @@ class GatewayManifestTest(unittest.TestCase):
                 item["backend"]["service"], {"name": "mp-im", "port": {"name": "http-wire2"}}
             )
 
+    def test_standalone_probes_readiness_during_the_gateway_drain(self):
+        """Observe the readiness failure within the five-second shutdown window."""
+        readiness = self.gateway["readinessProbe"]
+        self.assertEqual(readiness["periodSeconds"], 2)
+        self.assertEqual(readiness["failureThreshold"], 1)
+        self.assertEqual(self.pod["terminationGracePeriodSeconds"], 30)
+
     def test_standalone_device_token_vault_settings_reference_an_optional_secret(self):
         """A deployment can grant Vault read access without embedding key material."""
         for name in (
