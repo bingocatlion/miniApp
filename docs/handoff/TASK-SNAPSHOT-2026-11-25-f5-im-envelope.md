@@ -2310,3 +2310,5 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im` 编排旧版 `messages.readHistory` 的对端解析、成员核验、重复确认、位置分配和回执。宿主提供原会话、消息仓储及 Updates 适配。独立网关的规范私聊继续使用信封 v2 路径。 [接入说明](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
 - 共享套件通过 848 项单测及 20 项集成和文档测试，5 项原有用例保持忽略。兼容宿主通过 17 项已读合同，覆盖私聊归属、群成员权限、未读数、频道及 WebSocket 回执。F5 保持 51/59。 [共享回归](../../crates/mp-im/src/routing/read_history/tests.rs)
 - 兼容消息 RPC 组串行通过 299 项。严格 Clippy 在未改动的 `SharedResumeTake` 类型报 `large_enum_variant`。 [类型定义](../../crates/mp-im-protocol/src/server/session_auth.rs)
+- 基础 `mp-im/server` 锁定构建通过。发送 span 验收移到独立测试进程后，默认并行的 299 项 RPC 测试连续通过 10 轮。 [并行回归](../bugfix/BugFix-20261201-im-send-tracing-isolation.md) [已读提交 G2](https://github.com/bingocatlion/miniApp/actions/runs/46573119596)
+- 小程序 SDK OAuth 拆分提交 `77539ce5` 的远端 G2 六项作业全部通过。 [SDK OAuth G2](https://github.com/bingocatlion/miniApp/actions/runs/46569622913)

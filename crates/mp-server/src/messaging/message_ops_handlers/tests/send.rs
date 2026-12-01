@@ -83,6 +83,25 @@ fn messages_send_message_records_pts_changed_for_user_peer() {
 
 #[test]
 fn messages_send_message_creates_core_observability_spans() {
+    const CHILD: &str = "MP_TEST_SEND_OBSERVABILITY_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        // Tracing callsite interest is process-wide, even with a thread-local subscriber.
+        let (_, module) = module_path!().split_once("::").expect("test module path");
+        let name = format!("{module}::messages_send_message_creates_core_observability_spans");
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--exact", &name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .expect("run span assertions in an isolated process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("running 1 test"),
+            "isolated span assertions failed:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
     let updates_state = make_updates_state();
     let dialog_repo = Arc::new(StubDialogRepo::default());
     let handler = MessagesSendMessageHandler::new_with_manager(

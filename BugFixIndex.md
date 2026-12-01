@@ -481,3 +481,4 @@
 | 2026-12-01 | BF-20261201-26 | IM 无 Redis 的构建矩阵无法编译设备合同 | F5 CI / 平台设备夹具 | 包内与双进程网关夹具无条件链接 Redis | 按 `redis-cache` 编译进程夹具，显式请求缺少依赖时失败 | [详情](docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md) |
 | 2026-12-01 | BF-20261201-27 | G2 实库合同缺角色、共享队列串扰与源码路径过期 | F5 CI / 设备令牌 / 协议存储 | 合同依赖基准库和共享 keyspace，静态检查指向旧宿主文件 | 每个用例迁移隔离数据库，检查共享观测实现与宿主转发 | [详情](docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md) |
 | 2026-12-01 | BF-20261201-28 | 兼容 IM 输入状态按全量设备记录预选目标 | IM Updates / Wire2 | 设备记录缺少应用及在线范围 | 接收节点按应用、账号和正常连接投递，排除发起设备 | [详情](docs/bugfix/BugFix-20261201-im-typing-account-scope.md) |
+| 2026-12-01 | BF-20261201-29 | 并行消息测试漏捕 `message.route` span | IM 发送观测测试 | 发送用例共用进程级 tracing callsite 缓存 | 独立进程执行原断言，默认并行 299 项连续通过 10 次 | [详情](docs/bugfix/BugFix-20261201-im-send-tracing-isolation.md) |
