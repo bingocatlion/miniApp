@@ -5,6 +5,40 @@ use std::future::Future;
 use im_protocol::{rpc_context::RpcContext, ProtocolError, ProtocolResult};
 use uuid::Uuid;
 
+/// Tenant, application, and caller coordinates from an authenticated connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthenticatedAppScope {
+    pub tenant_id: Uuid,
+    pub app_id: i64,
+    pub caller_id: i64,
+}
+
+impl AuthenticatedAppScope {
+    /// Reads the required compatibility coordinates before the host checks the binding.
+    pub(crate) fn from_context(context: &RpcContext) -> ProtocolResult<Self> {
+        let caller_id = context
+            .user_id()
+            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
+        let app_id = context
+            .app_id()
+            .filter(|app_id| *app_id > 0)
+            .ok_or_else(|| ProtocolError::RpcError {
+                code: 400,
+                message: "APP_ID_REQUIRED".into(),
+            })?;
+        let tenant_id = context
+            .tenant_id()
+            .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".into()))?
+            .parse()
+            .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".into()))?;
+        Ok(Self {
+            tenant_id,
+            app_id,
+            caller_id,
+        })
+    }
+}
+
 /// Requires an authenticated user and an app owned by the context tenant before payload decoding.
 pub fn require_tenant_app_scope<F>(
     context: &RpcContext,

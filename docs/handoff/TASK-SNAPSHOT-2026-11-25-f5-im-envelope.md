@@ -2761,3 +2761,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立回复合同先在未实现桩运行失败。实现后核对原生仓储收到应用、账号、父消息及分页条件，验证原生页仅分页一次。`mp-im/server` 通过 808 项，原有 1 个文档示例标为忽略。 [新合同](../../crates/mp-im/tests/legacy_history_queries_contract.rs)
 - 兼容消息 RPC 通过 321 项，受限 PostgreSQL 17.12 合同通过 19 项，覆盖私聊回复、讨论窗口及浏览计数。本轮 Docker 未响应，实库合同使用本机独立 PostgreSQL 进程。依赖隔离检查与全部 13 项 OpenSpec 严格校验通过。 [本机实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 - F5 为 54/59。1.1 继续检查已注册的兼容 RPC 和宿主装配。下一步核对仍由宿主实现的 `messages.getChats` 批量读取。 [兼容入口](../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs)
+
+### 2026-12-02 · 兼容群资料查询
+
+- `messages.getChats` 在 `mp-im` 校验批量上限，按请求顺序选择当前账号可见的群。`messages.getFullChat` 复用历史读取的连接范围解析，在加载群和分页成员前核对应用绑定及成员资格。两条路径共用群摘要投影。 [接口与示例](../detailed-design/services/mp-im.md)
+- 两个独立合同分别在未实现桩运行失败，随后验证批量可见性、去重、请求顺序，以及完整群资料在解码前检查租户绑定。`mp-im/server` 通过 810 项，原有 1 个文档示例标为忽略。 [合同](../../crates/mp-im/tests/legacy_chat_reads_contract.rs)
+- 兼容消息 RPC 通过 321 项，受限 PostgreSQL 17.12 合同通过 20 项。实库批量响应只含当前账号的可见群，并覆盖跨应用、非成员和已删除群。完整资料读取了两页共 202 名成员。Docker Desktop 探测超时，实库使用本机 PostgreSQL 进程。依赖隔离与 OpenSpec 严格校验通过。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+- F5 为 54/59。1.1 下一步核对单媒体和相册共用的发送计划、提交后投递与回包。性能基线 PR #2 已确认仍为开放草稿，尚无评审记录。 [发送入口](../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [基线评审](https://github.com/bingocatlion/miniApp/pull/2)

@@ -3,44 +3,11 @@
 use im_protocol::protocol::{peer, Chat, MessagesGetHistoryRequest, Peer, UkMessage};
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
-use uuid::Uuid;
 
 use super::{history_response, selects_canonical_history, LegacyHistoryWindow};
 use crate::routing::{enforce_user_peer_app, resolve_input_peer_with_default};
 
-/// Application and caller coordinates of an authenticated history read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HistoryScope {
-    pub tenant_id: Uuid,
-    pub app_id: i64,
-    pub caller_id: i64,
-}
-
-impl HistoryScope {
-    /// Reads the required compatibility coordinates from the authenticated connection.
-    pub(super) fn from_context(context: &RpcContext) -> ProtocolResult<Self> {
-        let caller_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
-        let app_id = context
-            .app_id()
-            .filter(|app_id| *app_id > 0)
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "APP_ID_REQUIRED".into(),
-            })?;
-        let tenant_id = context
-            .tenant_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".into()))?
-            .parse()
-            .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".into()))?;
-        Ok(Self {
-            tenant_id,
-            app_id,
-            caller_id,
-        })
-    }
-}
+pub use crate::routing::tenant_scope::AuthenticatedAppScope as HistoryScope;
 
 /// Authorized room metadata and its newest-first candidate window.
 pub struct LegacyRoomHistory<Row> {

@@ -1547,6 +1547,76 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
     assert_eq!(counts, [(27, 1), (0, 0), (27, 1), (0, 0)]);
 }
 
+/// Exercises the compatibility batch using the same restricted role as production reads.
+#[test]
+fn should_read_only_requested_app_groups_under_the_restricted_role() {
+    use im_protocol::protocol::{
+        chat, messages_chats, MessagesGetChatsRequest, MessagesGetChatsResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetChatsHandler;
+    use mp_server::repository::diesel_impl::DieselChatRepository;
+    use prost::Message;
+
+    // given
+    let url = pg_test_db::fresh_database_url("legacy_chat_batch_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, tenant, 427);
+        bind_app(&mut connection, Uuid::now_v7(), 428);
+        connection
+            .batch_execute(
+                "INSERT INTO ab_im.chats (id, app_id, title, creator_id, deleted_at)
+             VALUES (711, 427, 'First', 10, NULL), (712, 427, 'Deleted', 10, now()),
+                    (713, 427, 'Second', 10, NULL), (714, 428, 'Other app', 10, NULL),
+                    (715, 427, 'Other account', 20, NULL);
+             INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+             VALUES (427, 711, 10), (427, 712, 10), (427, 713, 10), (428, 714, 10), (427, 715, 20);
+             SET ROLE ab_im_app;",
+            )
+            .unwrap();
+    }
+    let handler = MessagesGetChatsHandler::new(Arc::new(DieselChatRepository::new(pool.clone())));
+    let context = RpcContext::builder()
+        .connection_id("chat-batch-sql-scope".into())
+        .session_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(427))
+        .tenant_id(Some(tenant.to_string()))
+        .request_id(1)
+        .method_id(handler.method_id())
+        .build();
+    let request = MessagesGetChatsRequest {
+        id: vec![713, 714, 712, 715, 711, 713],
+    };
+
+    // when
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    let response = MessagesGetChatsResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_chats::Kind::MessagesChats(page)) = response.result.unwrap().kind else {
+        panic!("expected chat batch");
+    };
+    let ids: Vec<_> = page
+        .chats
+        .into_iter()
+        .map(|item| match item.kind {
+            Some(chat::Kind::Chat(value)) => value.id,
+            _ => panic!("expected group summary"),
+        })
+        .collect();
+    assert_eq!(ids, [713, 711]);
+    assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
+}
+
 /// Executes the normal group details handler with the restricted role and reused roster IDs.
 #[test]
 fn should_read_full_chat_and_multiple_member_pages_under_the_mapped_tenant() {

@@ -7,10 +7,12 @@ use std::cell::OnceCell;
 use super::history::HistoryRepositories;
 use super::*;
 use mp_im::routing::chat_details::{
-    decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember, FullChatMemberRole,
+    read_chat_batch, read_full_chat, FullChatMember, FullChatMemberRole, FullChatReadHost,
+    FullChatRecord,
 };
 use mp_im::routing::history::legacy_queries::{read_legacy_history_query, LegacyHistoryMethod};
 use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
+use mp_im::routing::tenant_scope::AuthenticatedAppScope;
 
 pub struct MessagesGetFullChatHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -36,56 +38,7 @@ impl MessagesGetFullChatHandler {
 impl RpcHandler for MessagesGetFullChatHandler {
     /// Authorizes group metadata and each member page in the connection's application.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let chat_id = decode_full_chat_id(params)?;
-        let is_member = block_on_repo(
-            self.chat_participant_repo
-                .is_member_for_app(app_id, chat_id, caller_id),
-        )?;
-        if !is_member {
-            return Err(ProtocolError::RpcError {
-                code: 403,
-                message: "chat access denied".into(),
-            });
-        }
-        let chat = block_on_repo(self.chat_repo.find_by_id_for_app(app_id, chat_id))?
-            .filter(|chat| chat.deleted_at.is_none())
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 404,
-                message: "chat not found".into(),
-            })?;
-        let participants =
-            collect_chat_members_for_app(&self.chat_participant_repo, app_id, chat_id)?;
-        debug!(
-            app_id,
-            chat_id,
-            member_count = participants.len(),
-            "read scoped chat details"
-        );
-        let members = participants.into_iter().map(|participant| FullChatMember {
-            user_id: participant.user_id,
-            role: match participant.role {
-                ParticipantRole::Creator => FullChatMemberRole::Creator,
-                ParticipantRole::Admin => FullChatMemberRole::Admin,
-                ParticipantRole::Member => FullChatMemberRole::Member,
-            },
-            inviter_id: participant.inviter_id,
-            joined_at_seconds: participant.joined_at.timestamp(),
-        });
-        Ok(full_chat_response(
-            FullChatDetails {
-                id: chat.id,
-                creator_id: chat.creator_id,
-                about: chat.about.as_deref().unwrap_or_default(),
-                pts: chat.pts,
-            },
-            to_chat_result(&chat),
-            members,
-            default_peer_notify_settings(),
-        ))
+        read_full_chat(self, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -94,6 +47,64 @@ impl RpcHandler for MessagesGetFullChatHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
+    }
+}
+
+impl FullChatReadHost for MessagesGetFullChatHandler {
+    /// Resolves the tenant binding through the same repository as legacy history.
+    fn require_tenant_app(&self, scope: AuthenticatedAppScope) -> ProtocolResult<()> {
+        ensure_tenant_app_scope(&self.tenant_app_mappings, scope.tenant_id, scope.app_id)
+    }
+
+    /// Checks the caller's membership through the configured group repository.
+    fn is_member(&self, scope: AuthenticatedAppScope, chat_id: i64) -> ProtocolResult<bool> {
+        block_on_repo(self.chat_participant_repo.is_member_for_app(
+            scope.app_id,
+            chat_id,
+            scope.caller_id,
+        ))
+    }
+
+    /// Maps the application-scoped group row to the shared response fields.
+    fn read_chat(
+        &self,
+        scope: AuthenticatedAppScope,
+        chat_id: i64,
+    ) -> ProtocolResult<Option<FullChatRecord>> {
+        Ok(
+            block_on_repo(self.chat_repo.find_by_id_for_app(scope.app_id, chat_id))?
+                .filter(|chat| chat.deleted_at.is_none())
+                .map(|chat| FullChatRecord {
+                    summary: to_chat_result(&chat),
+                    id: chat.id,
+                    creator_id: chat.creator_id,
+                    about: chat.about,
+                    pts: chat.pts,
+                }),
+        )
+    }
+
+    /// Reuses the application-scoped roster pager and maps stored member roles.
+    fn read_members(
+        &self,
+        scope: AuthenticatedAppScope,
+        chat_id: i64,
+    ) -> ProtocolResult<Vec<FullChatMember>> {
+        Ok(
+            collect_chat_members_for_app(&self.chat_participant_repo, scope.app_id, chat_id)?
+                .into_iter()
+                .map(|participant| FullChatMember {
+                    user_id: participant.user_id,
+                    role: match participant.role {
+                        ParticipantRole::Creator => FullChatMemberRole::Creator,
+                        ParticipantRole::Admin => FullChatMemberRole::Admin,
+                        ParticipantRole::Member => FullChatMemberRole::Member,
+                    },
+                    inviter_id: participant.inviter_id,
+                    joined_at_seconds: participant.joined_at.timestamp(),
+                })
+                .collect(),
+        )
     }
 }
 
@@ -365,42 +376,17 @@ impl MessagesGetChatsHandler {
 }
 
 impl RpcHandler for MessagesGetChatsHandler {
+    /// Serves the compatibility batch using the application's group membership list.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = normalized_context_app_id(context).ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "app_id is required".to_string(),
-        })?;
-        let req = MessagesGetChatsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.id.len() > 200 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "chat id batch size cannot exceed 200".to_string(),
-            });
-        }
-
-        let allowed_chats = block_on_repo(self.chat_repo.list_by_user_for_app(app_id, caller_id))?
-            .into_iter()
-            .filter(|chat| chat.deleted_at.is_none())
-            .map(|chat| (chat.id, chat))
-            .collect::<HashMap<_, _>>();
-
-        let mut selected = Vec::new();
-        let mut seen_chat_ids = HashSet::new();
-        for chat_id in req.id {
-            if chat_id <= 0 {
-                continue;
-            }
-            if !seen_chat_ids.insert(chat_id) {
-                continue;
-            }
-            if let Some(chat) = allowed_chats.get(&chat_id) {
-                selected.push(to_chat_result(chat));
-            }
-        }
-
-        Ok(get_chats_response(selected))
+        read_chat_batch(
+            context,
+            params,
+            |app_id, caller_id| {
+                block_on_repo(self.chat_repo.list_by_user_for_app(app_id, caller_id))
+            },
+            |chat| chat.deleted_at.is_none().then_some(chat.id),
+            to_chat_result,
+        )
     }
 
     fn method_id(&self) -> i32 {

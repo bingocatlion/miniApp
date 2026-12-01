@@ -40,10 +40,10 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
+    account_privacy_rules, account_tmp_password, chat, contact, contacts_blocked,
     contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
     input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
-    message_peer_reaction, message_reactions, messages_affected_messages, messages_chats, peer,
+    message_peer_reaction, message_reactions, messages_affected_messages, peer,
     peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
     received_notify_message, uk_message, uk_update, uk_updates, user, user_status,
     AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
@@ -63,22 +63,21 @@ use im_protocol::protocol::{
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
     ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
-    ChannelsReadMessageContentsResponse, Chat, ChatCtor, ChatPhoto, ChatPhotoEmptyCtor, Contact,
-    ContactCtor, ContactsBlockRequest, ContactsBlockResponse, ContactsBlocked, ContactsBlockedCtor,
-    ContactsBlockedSliceCtor, ContactsContacts, ContactsContactsCtor,
-    ContactsDeleteContactsRequest, ContactsDeleteContactsResponse, ContactsGetBlockedRequest,
-    ContactsGetBlockedResponse, ContactsGetContactsRequest, ContactsGetContactsResponse,
-    ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
-    ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
-    ContactsUnblockResponse, Dialog, DialogCtor, ImportedContact, ImportedContactCtor,
-    InputContact, InputFile, InputPhoto, InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor,
-    MessageReactions, MessageZymixCtor, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
-    MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
+    ChannelsReadMessageContentsResponse, Chat, Contact, ContactCtor, ContactsBlockRequest,
+    ContactsBlockResponse, ContactsBlocked, ContactsBlockedCtor, ContactsBlockedSliceCtor,
+    ContactsContacts, ContactsContactsCtor, ContactsDeleteContactsRequest,
+    ContactsDeleteContactsResponse, ContactsGetBlockedRequest, ContactsGetBlockedResponse,
+    ContactsGetContactsRequest, ContactsGetContactsResponse, ContactsGetStatusesRequest,
+    ContactsImportContactsRequest, ContactsImportContactsResponse, ContactsImportedContacts,
+    ContactsImportedContactsCtor, ContactsUnblockRequest, ContactsUnblockResponse, Dialog,
+    DialogCtor, ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPhoto,
+    InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
+    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesClearAllDraftsRequest,
     MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesForwardMessagesResponse, MessagesGetChatsRequest,
-    MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
-    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    MessagesDeleteMessagesResponse, MessagesForwardMessagesResponse,
+    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
+    MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
+    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
@@ -195,20 +194,15 @@ fn default_peer_notify_settings() -> PeerNotifySettings {
     }
 }
 
+/// Projects a stored group through the shared compatibility wire representation.
 fn to_chat_result(chat: &ChatEntity) -> Chat {
-    Chat {
-        kind: Some(chat::Kind::Chat(ChatCtor {
-            id: chat.id,
-            title: chat.title.clone(),
-            photo: Some(ChatPhoto {
-                kind: Some(chat_photo::Kind::ChatPhotoEmpty(ChatPhotoEmptyCtor {})),
-            }),
-            participants_count: chat.participant_count.max(0),
-            date: clamp_i64_to_i32(chat.created_at.timestamp()),
-            version: clamp_i64_to_i32(chat.pts),
-            ..Default::default()
-        })),
-    }
+    mp_im::routing::chat_details::chat_summary(
+        chat.id,
+        &chat.title,
+        chat.participant_count,
+        chat.created_at.timestamp(),
+        chat.pts,
+    )
 }
 
 fn to_channel_chat_result(channel: &ChannelEntity) -> Chat {
@@ -1356,17 +1350,6 @@ fn list_visible_channels_for_app(
     }
 
     Ok(channels)
-}
-
-fn get_chats_response(chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetChatsResponse {
-        result: Some(MessagesChats {
-            kind: Some(messages_chats::Kind::MessagesChats(MessagesChatsCtor {
-                chats,
-            })),
-        }),
-    }
-    .encode_to_vec()
 }
 
 fn received_messages_response(max_id: i32) -> Vec<u8> {

@@ -164,6 +164,7 @@
   - 2026-12-01 `messages.getUnreadMentions`、`messages.getRecentLocations` 的分类、分页和回执迁入 `mp-im`。私聊候选按当前应用及双方筛选，PostgreSQL 在截取近期窗口之前执行范围条件。 [提及及位置回归](../../../docs/bugfix/BugFix-20261201-im-private-filtered-history.md)
   - 2026-12-01 `messages.getMessagesViews` 参数、三类计数与回执迁入 `mp-im`。私聊复用双方的授权近期读取，保留重复项和原批次顺序。 [私聊计数回归](../../../docs/bugfix/BugFix-20261201-im-private-view-counts.md)
   - 2026-12-01 `messages.getFullChat` 校验、成员分页归并和回执迁入 `mp-im`。宿主按认证应用读取群资格、群资料和成员，PostgreSQL 复用映射租户事务。 [群资料回归](../../../docs/bugfix/BugFix-20261201-im-full-chat-app-scope.md)
+  - 2026-12-02 `messages.getChats` 的批量选择和 `messages.getFullChat` 的授权编排迁入 `mp-im`。两者共用群资料投影。完整群查询和历史读取复用连接范围解析。 [独立群资料合同](../../../crates/mp-im/tests/legacy_chat_reads_contract.rs)
   - 2026-12-02 兼容群文本、媒体、相册和撤回以消息写入的应用核对成员与分页读取接收者。群资料和投递复用共享分页归并。 [群投递回归](../../../docs/bugfix/BugFix-20261202-im-group-fanout-app-scope.md)
   - 2026-12-02 兼容转发在写入前按应用核对来源群与目标群成员资格，延续引用载荷和群目标的发送方更新。 [群转发回归](../../../docs/bugfix/BugFix-20261202-im-group-forward-app-scope.md)
   - 2026-12-02 兼容会话手动未读标记以连接应用授权、存储及推进 Updates。标记格式和回执迁入 `mp-im`，并保留默认应用历史数据读取。 [未读标记回归](../../../docs/bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)

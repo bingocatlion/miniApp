@@ -90,7 +90,9 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.getMessagesViews` 通过 `mp-im::routing::history::views::LegacyViewsQuery` 读取浏览、转发和回复计数。宿主提供授权会话的近期记录。私聊在 PostgreSQL 截取最多 1,200 条近期候选前核对租户、应用和双方账号。共享层按请求顺序回执，保留重复 ID，未命中返回零值。`increment` 继续返回 501。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
-兼容 `messages.getFullChat` 在校验连接租户与应用绑定后，按认证应用读取成员资格、群资料及每一页成员。PostgreSQL 在映射租户事务中查询这三类数据。`mp-im::routing::chat_details` 提供群号校验、成员分页归并和旧回执，并保留群角色、邀请人和加入时间的原有表示。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+兼容 `messages.getChats` 调用 `mp-im::routing::chat_details::read_chat_batch`。宿主按连接应用及账号提供可见群列表。共享入口接受最多 200 个群号，保留请求顺序，每个可见群只返回一次。已删除、不可见和非正群号不会进入结果。 [调用示例](../../../crates/mp-im/tests/legacy_chat_reads_contract.rs)
+
+兼容 `messages.getFullChat` 调用同模块的 `read_full_chat`。共享入口复用历史查询的连接范围解析，核对绑定和成员资格后才读取群资料与成员列表。宿主通过 `FullChatReadHost` 接入仓储并复用共享分页归并。PostgreSQL 在映射租户事务中读取，回包保留群角色、邀请人和加入时间。 [宿主适配示例](../../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
 兼容群文本、媒体与相册发送以及批量撤回共用应用范围内的成员读取。授权、分页和 Updates 都沿用该次消息操作的生效应用。群发送排除调用方的接收者重复项，撤回使用授权后的名单投递实际删除的消息 ID。 [发送接入](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [撤回接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
