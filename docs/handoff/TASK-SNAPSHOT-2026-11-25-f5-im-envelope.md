@@ -2243,3 +2243,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 本机缓存失效时保留已观察到的策略版本。回归复现版本 3 失效后被迟到的版本 2 重新填充。修复后仍可读取并填充版本 3，之后到达的版本 2 失效保持新值。 [复现与合同](../bugfix/BugFix-20261201-im-policy-cache-late-fill.md)
 - 本地账户安全、策略失效和真实 NATS 双节点与 Updates 合同共 27 项通过。F5 为 48/59。
+
+### 2026-12-01 · AMD64 网关与新版 IM 迁移包
+
+- `1a5b259d` 的生产 AMD64 镜像通过四项远端进程合同。实际 Auth、PostgreSQL 和 Redis 下，两个容器验证实时送达 1 条、切换后补齐 5 条、P2P 吊销、端点租户隔离及停机排空。 [CI 回执](https://github.com/bingocatlion/miniApp/actions/runs/46550477619)
+- 下载的镜像归档 SHA-256 为 `62848f493a633f3b7271f0561f6c6fae19272b711856f9827562c5ef95a4ab79`。镜像 ID 为 `sha256:91a5a6fd7a499e21f476ecc8bef0d96e87611a7cc95292926036187aa46ba2b8`。从归档配置核对了 Linux AMD64、非 root 身份 `10001:10001` 及网关入口。
+- `25569da2` 的源码包与隔离构建目录的 1,021 个文件逐一匹配。归档 SHA-256 为 `fa619086be89246967fe79ef40e9a0c3456bdf83621984e6e9b3cc8292041b21`。独立构建、宿主路由及迁移目录移动后的 ScyllaDB、Redis、NATS 组合检查均通过。F5 为 48/59，预发集群由任务 6.1 实际验收。 [源码包合同](../../scripts/test/im-host-source-bundle-test.sh)
