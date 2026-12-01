@@ -180,6 +180,7 @@
   - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)
   - 2026-12-01 兼容媒体、相册和转发复用 `mp-im` 的请求校验、对端选择、更新和提交回执。宿主注入原事务与会话规则，频道重试保留批次末条 PTS。 [媒体与转发回归](../../../docs/bugfix/BugFix-20261201-im-legacy-batch-send-boundary.md)
   - 2026-12-02 媒体、相册和转发共用 `mp-im` 的批次执行入口。共享层按事务结果触发投递、会话更新和回包，宿主将计划映射为原事务输入。 [批次执行合同](../../../crates/mp-im/tests/legacy_batch_send_contract.rs)
+  - 2026-12-02 兼容发送存储契约与分开写入的执行顺序迁入 `mp-im`。两类后端共用接收方去重和已写入更新投影。 [存储顺序合同](../../../crates/mp-im/tests/legacy_send_store_contract.rs)
   - 2026-12-01 兼容截图通知的私聊校验、服务消息和重试回执迁入 `mp-im`。宿主继续注入消息事务、收发会话快照和审计。 [截图通知回归](../../../docs/bugfix/BugFix-20261201-im-legacy-screenshot-send-boundary.md)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)

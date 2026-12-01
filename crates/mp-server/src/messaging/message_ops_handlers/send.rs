@@ -19,7 +19,7 @@ pub struct MessagesSendMessageHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) send_store: Arc<dyn super::send_store::SendStore>,
+    pub(super) send_store: Arc<super::send_store::SendStore>,
 }
 
 impl MessagesSendMessageHandler {
@@ -225,7 +225,7 @@ pub struct MessagesSendScreenshotNotificationHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     pub(super) updates_manager: Arc<UpdatesManager>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) send_store: Arc<dyn super::send_store::SendStore>,
+    pub(super) send_store: Arc<super::send_store::SendStore>,
 }
 
 impl MessagesSendScreenshotNotificationHandler {
@@ -350,7 +350,7 @@ pub struct MessagesSendMediaHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) send_store: Arc<dyn super::send_store::SendStore>,
+    pub(super) send_store: Arc<super::send_store::SendStore>,
 }
 
 impl MessagesSendMediaHandler {
@@ -449,7 +449,7 @@ pub struct MessagesSendMultiMediaHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) send_store: Arc<dyn super::send_store::SendStore>,
+    pub(super) send_store: Arc<super::send_store::SendStore>,
 }
 
 impl MessagesSendMultiMediaHandler {
@@ -547,7 +547,7 @@ pub struct MessagesForwardMessagesHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
-    pub(super) send_store: Arc<dyn super::send_store::SendStore>,
+    pub(super) send_store: Arc<super::send_store::SendStore>,
 }
 
 impl MessagesForwardMessagesHandler {
@@ -628,7 +628,7 @@ struct PlatformBatchSend<'a> {
     updates_manager: &'a UpdatesManager,
     dialogs: SendDialogRepos<'a>,
     chat_participant_repo: Option<&'a Arc<dyn ChatParticipantRepository>>,
-    store: &'a dyn super::send_store::SendStore,
+    store: &'a super::send_store::SendStore,
 }
 
 impl BatchSendHost for PlatformBatchSend<'_> {
@@ -853,7 +853,7 @@ fn chat_access_denied() -> ProtocolError {
 
 /// Runs `store.accept(plan)` inside the persist span and records the outcome on both spans.
 pub(super) fn accept_with_persist_span(
-    store: &dyn super::send_store::SendStore,
+    store: &super::send_store::SendStore,
     plan: &super::send_store::SendPlan<'_>,
     peer_type: &str,
     route_span: &tracing::Span,

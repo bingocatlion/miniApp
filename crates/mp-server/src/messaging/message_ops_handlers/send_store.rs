@@ -1,4 +1,4 @@
-//! Accepting one send (AB-H-23 / AB-H-24, `detailed-design/services/ab-im-legacy-send-fix.md`).
+//! Storage adapters for compatibility sends (see `docs/detailed-design/services/mp-im.md`).
 //!
 //! A handler resolves the peer and the recipients, then hands a [`SendPlan`] to a [`SendStore`]. A plan carries one
 //! or more messages (an album or a forward has several) and a target: users (the sender and the recipients each
@@ -16,44 +16,26 @@
 
 use super::*;
 use crate::messaging::update_state::ChannelStateSnapshot;
-use crate::updates::types::UpdatesEvent;
-use crate::updates::write::{
-    build_write_channel_event, build_write_pts_event, delivery_class_for_update,
-    UpdateDeliveryClass,
+use mp_im::routing::send::store::{
+    accept_non_transactional, ExistingSendMessage, NonTransactionalSendBackend,
+    SendPlan as SharedSendPlan, SendStore as SharedSendStore,
 };
+use mp_im::updates::types::WritePtsResult;
 
-pub(crate) use mp_im::routing::send::{
-    SendOutcome, SendTarget, UpdateBuilder, UpdateTarget, WrittenUpdate,
-};
+pub(crate) use mp_im::routing::send::{SendOutcome, UpdateTarget, WrittenUpdate};
 
-/// One send, as resolved by the handler.
-pub(crate) struct SendPlan<'a> {
-    /// Protocol app id.
-    pub(crate) app_id: i64,
-    /// Sender protocol user id.
-    pub(crate) sender_id: i64,
-    /// Device of the sender (its own update and the channel update carry it).
-    pub(crate) sender_device_id: i64,
-    /// Users or channel.
-    pub(crate) target: SendTarget,
-    /// Messages to store, in order (at least one). `metadata` carries each client key; the store sets the ids.
-    pub(crate) messages: Vec<NewMessageEntity>,
-    /// Builds each target's update.
-    pub(crate) build_update: &'a UpdateBuilder<'a>,
-}
+/// Native message plan used by the platform repositories.
+pub(crate) type SendPlan<'a> = SharedSendPlan<'a, NewMessageEntity>;
 
-/// Accepts one send.
-pub(crate) trait SendStore: Send + Sync {
-    /// Stores the messages and their updates, or reports a retry or a conflict. Every failure is returned.
-    fn accept(&self, plan: &SendPlan<'_>) -> ProtocolResult<SendOutcome>;
-}
+/// Platform storage adapter for the shared send contract.
+pub(crate) type SendStore = dyn SharedSendStore<NewMessageEntity>;
 
 /// Chooses the transactional store when both the message repository and the updates backend live in
 /// PostgreSQL with synchronous counters, and the non-transactional one otherwise.
 pub(crate) fn select_send_store(
     message_repo: &Arc<dyn MessageRepository>,
     updates_manager: &Arc<UpdatesManager>,
-) -> Arc<dyn SendStore> {
+) -> Arc<SendStore> {
     #[cfg(feature = "diesel-backend")]
     if updates_manager.transactional_send_supported() {
         if let Some(pool) = message_repo.transactional_pool() {
@@ -100,209 +82,77 @@ fn with_protocol_message_id(mut message: NewMessageEntity, message_id: i64) -> N
     message
 }
 
-/// Recipients without the sender, ascending, without duplicates.
-fn sorted_recipients(sender_id: i64, recipients: &[i64]) -> Vec<i64> {
-    let mut users: Vec<i64> = recipients
-        .iter()
-        .copied()
-        .filter(|u| *u != sender_id)
-        .collect();
-    users.sort_unstable();
-    users.dedup();
-    users
-}
-
-/// Store for backends that cannot share one transaction (memory, cached or Redis counters, Scylla, tests).
-pub(crate) struct NonTransactionalSendStore {
+/// Uses the existing message repository and Updates manager for separate writes.
+struct NonTransactionalSendStore {
     message_repo: Arc<dyn MessageRepository>,
     updates_manager: Arc<UpdatesManager>,
 }
 
-impl NonTransactionalSendStore {
-    /// Stores the messages with the given ids. Returns the first ids when every message is a retry.
-    fn store_messages(
-        &self,
-        plan: &SendPlan<'_>,
-        ids: &[i64],
-    ) -> ProtocolResult<Option<SendOutcome>> {
-        let mut duplicates = Vec::new();
-        for (message, id) in plan.messages.iter().zip(ids) {
-            let message = with_protocol_message_id(message.clone(), *id);
-            let new_id = message.id;
-            let stored = block_on_repo(self.message_repo.create(message))?;
-            if stored.id != new_id {
-                duplicates.push((
-                    stored.protocol_message_id.map(i64::from).unwrap_or(*id),
-                    stored.created_at.timestamp(),
-                ));
-            }
-        }
-        match duplicates.len() {
-            0 => Ok(None),
-            n if n == plan.messages.len() => {
-                debug!(
-                    app_id = plan.app_id,
-                    sender_id = plan.sender_id,
-                    "send dedup: idempotent retry (non-transactional)"
-                );
-                let date = duplicates[0].1;
-                Ok(Some(SendOutcome::Duplicate {
-                    message_ids: duplicates.into_iter().map(|d| d.0).collect(),
-                    date,
-                }))
-            }
-            _ => Err(ProtocolError::RpcError {
-                code: 409,
-                message: "REQUEST_CONFLICT: part of the client message ids were already used"
-                    .to_string(),
-            }),
-        }
-    }
-
-    /// Writes and publishes the update of one user target.
-    fn write_user_update(
-        &self,
-        plan: &SendPlan<'_>,
-        user_id: i64,
-        device_id: i64,
-        state: UpdateStateSnapshot,
-        message_id: i64,
-    ) -> ProtocolResult<WrittenUpdate> {
-        let update = (plan.build_update)(&UpdateTarget {
-            user_id,
-            message_id,
-            pts: state.pts,
-            date: state.date,
-        });
-        let written = self
-            .updates_manager
-            .try_write_pts_update(
-                plan.app_id,
-                user_id,
-                device_id,
-                state.pts,
-                state.seq,
-                update.clone(),
-            )
-            .map_err(|e| ProtocolError::InternalError(format!("write pts update: {e}")))?;
-        let message = match build_write_pts_event(
-            written.app_id,
-            user_id,
-            written.device_id,
-            written.pts,
-            written.seq,
-            update,
-        ) {
-            UpdatesEvent::WritePts(message) => message,
-            _ => unreachable!("build_write_pts_event must return WritePts"),
-        };
-        Ok(WrittenUpdate {
-            user_id,
-            pts: written.pts,
-            seq: written.seq,
-            message,
-        })
-    }
-
-    fn accept_users(&self, plan: &SendPlan<'_>, recipients: &[i64]) -> ProtocolResult<SendOutcome> {
-        let next_state = |user_id: i64| {
-            self.updates_manager
-                .try_next_user_state_for_app(plan.app_id, user_id)
-                .map_err(|e| ProtocolError::InternalError(format!("allocate pts: {e}")))
-        };
-        let sender_states = (0..plan.messages.len())
-            .map(|_| next_state(plan.sender_id))
-            .collect::<ProtocolResult<Vec<_>>>()?;
-        let ids: Vec<i64> = sender_states.iter().map(|s| s.pts).collect();
-        if let Some(duplicate) = self.store_messages(plan, &ids)? {
-            return Ok(duplicate);
-        }
-        let last = *sender_states
-            .last()
-            .ok_or_else(|| ProtocolError::InternalError("empty send".into()))?;
-        let mut updates = vec![self.write_user_update(
-            plan,
-            plan.sender_id,
-            plan.sender_device_id,
-            last,
-            ids[0],
-        )?];
-        for user_id in sorted_recipients(plan.sender_id, recipients) {
-            let state = next_state(user_id)?;
-            updates.push(self.write_user_update(plan, user_id, 0, state, ids[0])?);
-        }
-        Ok(SendOutcome::Accepted {
-            message_ids: ids,
-            updates,
-            publish_pending: false,
-        })
-    }
-
-    fn accept_channel(&self, plan: &SendPlan<'_>, channel_id: i64) -> ProtocolResult<SendOutcome> {
-        let states = (0..plan.messages.len())
-            .map(|_| {
-                self.updates_manager
-                    .try_next_channel_state_for_app(plan.app_id, channel_id)
-                    .map_err(|e| ProtocolError::InternalError(format!("allocate channel pts: {e}")))
-            })
-            .collect::<ProtocolResult<Vec<ChannelStateSnapshot>>>()?;
-        let ids: Vec<i64> = states.iter().map(|s| s.pts).collect();
-        if let Some(duplicate) = self.store_messages(plan, &ids)? {
-            return Ok(duplicate);
-        }
-        let last = *states
-            .last()
-            .ok_or_else(|| ProtocolError::InternalError("empty send".into()))?;
-        let update = (plan.build_update)(&UpdateTarget {
-            user_id: 0,
-            message_id: ids[0],
-            pts: last.pts,
-            date: last.date,
-        });
-        // Not transactional: this writer logs its own storage failures (legacy behaviour of non-PG backends).
-        self.updates_manager.record_channel_update_for_app_device(
-            plan.app_id,
-            channel_id,
-            plan.sender_device_id,
-            last.pts,
-            0,
-            update.clone(),
-        );
-        let message = match build_write_channel_event(
-            plan.app_id,
-            channel_id,
-            plan.sender_device_id,
-            last.pts,
-            0,
-            update,
-        ) {
-            UpdatesEvent::WriteChannel(message) => message,
-            _ => unreachable!("build_write_channel_event must return WriteChannel"),
-        };
-        Ok(SendOutcome::Accepted {
-            message_ids: ids,
-            updates: vec![WrittenUpdate {
-                user_id: 0,
-                pts: last.pts,
-                seq: 0,
-                message,
-            }],
-            publish_pending: false,
-        })
+impl SharedSendStore<NewMessageEntity> for NonTransactionalSendStore {
+    fn accept(&self, plan: &SendPlan<'_>) -> ProtocolResult<SendOutcome> {
+        accept_non_transactional(self, plan)
     }
 }
 
-impl SendStore for NonTransactionalSendStore {
-    fn accept(&self, plan: &SendPlan<'_>) -> ProtocolResult<SendOutcome> {
-        if plan.messages.is_empty() {
-            return Err(ProtocolError::InternalError(
-                "send plan without messages".to_string(),
-            ));
-        }
-        match &plan.target {
-            SendTarget::Users { recipients } => self.accept_users(plan, recipients),
-            SendTarget::Channel { channel_id } => self.accept_channel(plan, *channel_id),
-        }
+impl NonTransactionalSendBackend<NewMessageEntity> for NonTransactionalSendStore {
+    /// Allocates a PTS and SEQ using the configured account counters.
+    fn next_user_state(&self, app_id: i64, user_id: i64) -> ProtocolResult<UpdateStateSnapshot> {
+        self.updates_manager
+            .try_next_user_state_for_app(app_id, user_id)
+            .map_err(|error| ProtocolError::InternalError(format!("allocate pts: {error}")))
+    }
+
+    /// Allocates the next channel PTS using the existing channel counters.
+    fn next_channel_state(
+        &self,
+        app_id: i64,
+        channel_id: i64,
+    ) -> ProtocolResult<ChannelStateSnapshot> {
+        self.updates_manager
+            .try_next_channel_state_for_app(app_id, channel_id)
+            .map_err(|error| ProtocolError::InternalError(format!("allocate channel pts: {error}")))
+    }
+
+    /// Maps repository deduplication back to the original message position and timestamp.
+    fn write_message(
+        &self,
+        message: &NewMessageEntity,
+        id: i64,
+    ) -> ProtocolResult<Option<ExistingSendMessage>> {
+        let message = with_protocol_message_id(message.clone(), id);
+        let new_id = message.id;
+        let stored = block_on_repo(self.message_repo.create(message))?;
+        Ok((stored.id != new_id).then(|| ExistingSendMessage {
+            id: stored.protocol_message_id.map(i64::from).unwrap_or(id),
+            date: stored.created_at.timestamp(),
+        }))
+    }
+
+    /// Persists and publishes an account update through the existing manager.
+    fn write_user_update(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        state: UpdateStateSnapshot,
+        update: UkUpdate,
+    ) -> ProtocolResult<WritePtsResult> {
+        self.updates_manager
+            .try_write_pts_update(app_id, user_id, device_id, state.pts, state.seq, update)
+            .map_err(|error| ProtocolError::InternalError(format!("write pts update: {error}")))
+    }
+
+    /// Delegates channel delivery and storage error reporting to the existing manager.
+    fn write_channel_update(
+        &self,
+        app_id: i64,
+        channel_id: i64,
+        device_id: i64,
+        pts: i64,
+        update: UkUpdate,
+    ) {
+        self.updates_manager
+            .record_channel_update_for_app_device(app_id, channel_id, device_id, pts, 0, update);
     }
 }
 
@@ -320,6 +170,11 @@ mod diesel_store {
     };
     use crate::updates::manager::normalize_app_id;
     use crate::updates::types::UpdatePartitionKey;
+    use crate::updates::write::{delivery_class_for_update, UpdateDeliveryClass};
+    use mp_im::routing::send::store::{
+        account_written_update, channel_written_update, sorted_recipients,
+    };
+    use mp_im::routing::send::SendTarget;
 
     /// Marker of a concurrent retry that committed first; the transaction rolls back and the send is retried.
     const RACE: &str = "SEND_DEDUP_RACE";
@@ -329,7 +184,7 @@ mod diesel_store {
         pub(super) pool: crate::db::DbPool,
     }
 
-    impl SendStore for DieselSendStore {
+    impl SharedSendStore<NewMessageEntity> for DieselSendStore {
         fn accept(&self, plan: &SendPlan<'_>) -> ProtocolResult<SendOutcome> {
             if plan.messages.is_empty() {
                 return Err(ProtocolError::InternalError(
@@ -496,21 +351,21 @@ mod diesel_store {
                 pts,
                 date,
             });
-            let message = match build_write_pts_event(app_id, user_id, device_id, pts, seq, update)
-            {
-                UpdatesEvent::WritePts(message) => message,
-                _ => unreachable!("build_write_pts_event must return WritePts"),
-            };
+            let written = account_written_update(
+                WritePtsResult {
+                    app_id,
+                    user_id,
+                    device_id,
+                    pts,
+                    seq,
+                },
+                update,
+            );
             // Pts-less notifications (`UpdatePtsChanged`) were never part of the update log.
-            if message.pts_count > 0 {
-                append_pts_message_on(c, user_key(user_id), &message)?;
+            if written.message.pts_count > 0 {
+                append_pts_message_on(c, user_key(user_id), &written.message)?;
             }
-            updates.push(WrittenUpdate {
-                user_id,
-                pts,
-                seq,
-                message,
-            });
+            updates.push(written);
         }
         let sender_position = updates
             .iter()
@@ -554,21 +409,17 @@ mod diesel_store {
             pts,
             date,
         });
-        let message = match build_write_channel_event(
+        let written = channel_written_update(
             app_id,
             channel_id,
             plan.sender_device_id.max(0),
             pts,
-            0,
             update,
-        ) {
-            UpdatesEvent::WriteChannel(message) => message,
-            _ => unreachable!("build_write_channel_event must return WriteChannel"),
-        };
+        );
         // The channel log only takes channel-class updates (same rule as `record_channel_update_for_app_device`);
         // `UpdateChannelTooLong` is unclassified, so a plain channel send stores the message and its pts only.
-        if delivery_class_for_update(&message.update) == UpdateDeliveryClass::ChannelPts {
-            append_channel_message_on(c, key, &message)?;
+        if delivery_class_for_update(&written.message.update) == UpdateDeliveryClass::ChannelPts {
+            append_channel_message_on(c, key, &written.message)?;
         }
         info!(
             app_id,
@@ -578,12 +429,7 @@ mod diesel_store {
         );
         Ok(SendOutcome::Accepted {
             message_ids: ids,
-            updates: vec![WrittenUpdate {
-                user_id: 0,
-                pts,
-                seq: 0,
-                message,
-            }],
+            updates: vec![written],
             publish_pending: true,
         })
     }

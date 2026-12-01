@@ -102,6 +102,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容媒体、相册和转发共用 `mp-im::routing::send::batch::execute_batch_send`。宿主实现 `BatchSendHost`，提供群成员授权、批次提交、提交后投递、会话和审计接口。共享入口按请求顺序生成消息与幂等键，依据提交结果调用投递和会话接口并生成回包。频道回执的 SEQ 为零，重试取批次末条的原 PTS。账号媒体回执使用 `UpdatePtsChanged`。 [调用示例](../../../crates/mp-im/tests/legacy_batch_send_contract.rs) [实库合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
+`mp-im::routing::send::store` 定义以宿主消息类型参数化的发送计划和存储契约。消息与计数器分开写入时，共享执行器先分配消息位置，再依请求顺序写入消息，随后记录发送方与接收方更新。仓储按原客户端键识别重试。PostgreSQL 宿主按账号顺序锁定计数器，在同一租户事务内保存消息、幂等记录、outbox 和需要持久化的 Updates。两条路径共用接收方排序及已写入更新的投影。 [独立调用示例](../../../crates/mp-im/tests/legacy_send_store_contract.rs) [事务合同](../../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+
 兼容转发在构造写入计划前按消息所属应用核对调用方在来源群和目标群的成员资格。同群只核对一次，授权失败返回 403。转发到群继续保存来源引用，并为发送方写入账号更新。 [群转发回归](../../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
 
 `routing::dialog_unread` 提供 `messages.markDialogUnread` 和 `messages.getDialogUnreadMarks` 的对端解析、键格式及回执编码。宿主用连接应用授权群、频道及父对端，再逐条写入标记。例如两台设备分别标记私聊和文件夹，读取时可同时看到两条结果。默认应用继续读取原隐私规则保存的标记，当前值和清除记录优先。 [接入与实库用例](../../bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)

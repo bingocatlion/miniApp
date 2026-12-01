@@ -14,6 +14,7 @@ use crate::updates::types::UpdateMessage;
 
 pub mod batch;
 pub mod screenshot;
+pub mod store;
 
 /// Where a send goes.
 #[derive(Debug, Clone, PartialEq, Eq)]

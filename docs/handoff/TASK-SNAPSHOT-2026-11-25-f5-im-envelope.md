@@ -2775,3 +2775,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立频道相册合同先在未实现桩运行失败，随后验证应用、账号、设备、客户端幂等键顺序及原末条频道 PTS，重试不会再次发布或更新会话。`mp-im/server` 通过 811 项，原有 1 个文档示例标为忽略。 [独立合同](../../crates/mp-im/tests/legacy_batch_send_contract.rs)
 - 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 通过 14 项，覆盖媒体写入失败回滚、相册幂等、应用内两个群转发端点授权，以及频道转发提交消息和 outbox 后不修改会话。Docker Desktop 探测超时，使用本机独立的 PostgreSQL 进程。依赖隔离和 13 项 OpenSpec 严格校验通过。 [实库合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 - F5 为 54/59。1.1 继续核对旧发送事务的存储接口和非事务后端编排。 [事务适配](../../crates/mp-server/src/messaging/message_ops_handlers/send_store.rs)
+
+### 2026-12-02 · 兼容发送存储接口
+
+- `mp-im` 提供以宿主消息类型参数化的发送计划和存储契约。共享执行器先分配位置，再按请求顺序写消息，最后记录发送方和去重后的接收方更新。PostgreSQL 与分开写入的后端共用接收方排序及已写入更新投影。 [接口与示例](../detailed-design/services/mp-im.md)
+- 独立合同先触发 `not yet implemented: accept shared non-transactional send`。实现后核对两条消息及三个账号更新的执行顺序、设备范围和回执。`mp-im/server` 通过 812 项，原有 1 个文档示例标为忽略。 [顺序合同](../../crates/mp-im/tests/legacy_send_store_contract.rs)
+- 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 的媒体及频道合同通过 15 项，发送事务和 Wire2 合同通过 20 项。新增相册部分重试用例确认返回 409，且消息、计数、outbox 和发布次数均维持前次提交的值。实库还覆盖并发重复请求和事务故障回滚。Docker Desktop 探测超时，本轮实库使用本机独立 PostgreSQL 进程。依赖隔离与 13 项 OpenSpec 严格校验通过。 [媒体与频道](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [发送事务](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+- F5 为 54/59。1.1 下一步继续核对 PostgreSQL 事务内批次查重、按序分配和并发重试的可复用边界。 [事务适配](../../crates/mp-server/src/messaging/message_ops_handlers/send_store.rs)

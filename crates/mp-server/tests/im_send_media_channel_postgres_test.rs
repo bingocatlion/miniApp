@@ -268,6 +268,37 @@ fn should_store_the_album_once_when_multi_media_random_ids_are_retried() {
     assert_eq!(fx.messages(), 2);
 }
 
+/// A partial retry conflicts before the transaction allocates or writes anything.
+#[test]
+fn should_leave_storage_unchanged_when_an_album_partially_reuses_random_ids() {
+    // given
+    let fx = Fixture::new("legacy_album_partial_retry");
+    send_multi(&fx, user_peer(RECIPIENT), &[8221, 8222]).expect("first album");
+    let before = (
+        fx.messages(),
+        fx.highest_counter(),
+        fx.outbox(),
+        fx.published(),
+    );
+
+    // when
+    let result = send_multi(&fx, user_peer(RECIPIENT), &[8221, 8223]);
+
+    // then
+    assert!(
+        matches!(result, Err(ProtocolError::RpcError { code: 409, message }) if message.contains("part of the client message ids were already used"))
+    );
+    assert_eq!(
+        (
+            fx.messages(),
+            fx.highest_counter(),
+            fx.outbox(),
+            fx.published()
+        ),
+        before
+    );
+}
+
 // ---------------------------------------------------------------- forwardMessages
 
 /// Group forwards use the connection app for both endpoints before accepting a write.

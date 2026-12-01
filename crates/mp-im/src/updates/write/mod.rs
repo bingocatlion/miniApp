@@ -208,7 +208,7 @@ pub fn build_write_channel_event(
 }
 
 /// Builds the common representation of a channel update at a known position.
-fn build_channel_pts_message(
+pub(crate) fn build_channel_pts_message(
     app_id: i64,
     channel_id: i64,
     device_id: i64,
