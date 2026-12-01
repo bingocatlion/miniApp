@@ -1493,6 +1493,66 @@ async fn node2_consumes_node1_updates_from_real_nats_jetstream() {
         .expect("NATS JetStream test stream should be deleted");
 }
 
+/// A durable subscription still owns a decoded write until the shared dispatcher settles it.
+#[cfg(feature = "mq-nats")]
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]
+async fn should_settle_durable_nats_delivery_after_updates_write() {
+    use mp_im::updates::event_bus::batch::process_pending_batch;
+    use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
+
+    // given
+    let (topic, _, adapter, producer) =
+        nats_jetstream_producer(Arc::new(SystemMetrics::default())).await;
+    let consumer = Arc::new(MqEventConsumerAdapter::new(
+        adapter.clone(),
+        topic.clone(),
+        Some("settlement-test".into()),
+    ));
+    let event_source: Arc<dyn UpdatesEventConsumer> = consumer.clone();
+    producer
+        .publish_with_broker_ack(UpdatesEvent::WritePts(
+            mp_server::updates::types::UpdateMessage::with_legacy_defaults(
+                APP_ID,
+                None,
+                USER_ID,
+                DEVICE_ID,
+                1,
+                0,
+                1,
+                UkUpdate::default(),
+            ),
+        ))
+        .await
+        .unwrap();
+    let state = UpdateStateManager::new();
+    let applier = WriteEventApplier::new(WriteEventStorage::Legacy(&state), None, &|_| {});
+    let batch = event_source.poll_pending_batch_async(1).await.unwrap();
+    assert_eq!(batch.event_count(), 1);
+    wait_for_nats_backlog_snapshot(&consumer, 1).await;
+
+    // when
+    let processed = process_pending_batch(
+        batch,
+        0,
+        |event| match event {
+            UpdatesEvent::WritePts(message) => applier.write_pts(message),
+            other => panic!("unexpected fixture event {other:?}"),
+        },
+        |record| panic!("unexpected fixture dead letter {record:?}"),
+    );
+
+    // then
+    assert_eq!(
+        state.get_state_for_app_user(APP_ID, USER_ID).unwrap().pts,
+        1
+    );
+    wait_for_nats_backlog_snapshot(&consumer, 1).await;
+    assert_eq!(processed.acknowledge().await, 1);
+    wait_for_nats_backlog_snapshot(&consumer, 0).await;
+    adapter.delete_topic(&topic).await.unwrap();
+}
+
 #[cfg(feature = "mq-nats")]
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "slow: requires a real NATS broker with JetStream; run crates/mp-server/scripts/updates-shared-mq-nats-docker-test.sh"]

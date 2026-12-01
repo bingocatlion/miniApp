@@ -10,8 +10,9 @@ use crate::mq::{
 };
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdatesEvent, UpdatesStorageError};
+use mp_im::updates::event_bus::batch::{block_on_updates, PendingUpdatesBatch};
 use mp_im::updates::event_bus::broker::{
-    encode_broker_event, poll_broker_batch, publish_best_effort, BrokerDelivery,
+    encode_broker_event, poll_pending_broker_batch, publish_best_effort, BrokerDelivery,
 };
 
 /// 基于 MQ 的更新事件生产者。
@@ -289,7 +290,7 @@ impl MqEventConsumerAdapter {
     async fn recv_batch_async(
         &self,
         limit: usize,
-    ) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
+    ) -> Result<PendingUpdatesBatch, UpdatesStorageError> {
         let mut stream_guard = self.stream.lock().await;
         if stream_guard.is_none() {
             *stream_guard = Some(
@@ -302,7 +303,7 @@ impl MqEventConsumerAdapter {
         let stream = stream_guard
             .as_mut()
             .expect("stream must be initialized before polling");
-        let batch = poll_broker_batch(stream, limit, |status, duration_us, bytes| {
+        let batch = poll_pending_broker_batch(stream, limit, |status, duration_us, bytes| {
             self.record_received_metrics(status, duration_us, bytes);
         })
         .await;
@@ -314,7 +315,7 @@ impl MqEventConsumerAdapter {
             );
             *stream_guard = None;
         }
-        Ok(batch.events)
+        Ok(batch.batch)
     }
 
     /// Use a temporary subscription for the synchronous consumer API.
@@ -324,14 +325,14 @@ impl MqEventConsumerAdapter {
         consumer_group: Option<String>,
         metrics: Option<Arc<SystemMetrics>>,
         limit: usize,
-    ) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
+    ) -> Result<PendingUpdatesBatch, UpdatesStorageError> {
         let backend = mq.backend_name();
         let mut stream = mq
             .subscribe_with_group(&topic, consumer_group.as_deref())
             .await
             .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
         let group = consumer_group.as_deref().unwrap_or("none");
-        let batch = poll_broker_batch(&mut stream, limit, |status, duration_us, bytes| {
+        let batch = poll_pending_broker_batch(&mut stream, limit, |status, duration_us, bytes| {
             record_received_metrics(
                 metrics.as_deref(),
                 &topic,
@@ -343,7 +344,7 @@ impl MqEventConsumerAdapter {
             );
         })
         .await;
-        Ok(batch.events)
+        Ok(batch.batch)
     }
 }
 
@@ -368,44 +369,30 @@ impl BrokerDelivery for ReceivedMessage {
 
 #[async_trait::async_trait]
 impl crate::updates::traits::event_bus::UpdatesEventConsumer for MqEventConsumerAdapter {
+    /// Raw polling retains its historical acknowledgement-at-read behavior.
     fn poll_batch(&self, limit: usize) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
-        let mq = Arc::clone(&self.mq);
-        let topic = self.topic.clone();
-        let consumer_group = self.consumer_group.clone();
-        let metrics = self.metrics.clone();
-
-        if tokio::runtime::Handle::try_current().is_ok() {
-            // ProtocolServer 的 consumer loop 已在 Tokio runtime 内运行；同步 trait 入口不能
-            // 直接嵌套 block_on 当前 runtime。生产路径应使用 poll_batch_async/consume_once_async。
-            let worker = std::thread::spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| UpdatesStorageError::Unavailable(format!("build runtime: {e}")))?;
-                rt.block_on(Self::recv_batch_once_async(
-                    mq,
-                    topic,
-                    consumer_group,
-                    metrics,
-                    limit,
-                ))
-            });
-            worker.join().map_err(|_| {
-                UpdatesStorageError::Unavailable("MQ consumer worker panicked".into())
-            })?
-        } else {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| UpdatesStorageError::Unavailable(format!("build runtime: {e}")))?;
-            rt.block_on(Self::recv_batch_once_async(
-                mq,
-                topic,
-                consumer_group,
-                metrics,
+        block_on_updates(async {
+            let batch = Self::recv_batch_once_async(
+                Arc::clone(&self.mq),
+                self.topic.clone(),
+                self.consumer_group.clone(),
+                self.metrics.clone(),
                 limit,
-            ))
-        }
+            )
+            .await?;
+            Ok(batch.acknowledge_all().await)
+        })
+    }
+
+    /// Polls a synchronous processing batch without acknowledging its valid deliveries.
+    fn poll_pending_batch(&self, limit: usize) -> Result<PendingUpdatesBatch, UpdatesStorageError> {
+        block_on_updates(Self::recv_batch_once_async(
+            Arc::clone(&self.mq),
+            self.topic.clone(),
+            self.consumer_group.clone(),
+            self.metrics.clone(),
+            limit,
+        ))
     }
 
     fn pending_events_len(&self) -> Option<usize> {
@@ -469,10 +456,19 @@ impl crate::updates::traits::event_bus::UpdatesEventConsumer for MqEventConsumer
         })
     }
 
+    /// Raw asynchronous polling accepts the messages before returning them.
     async fn poll_batch_async(
         &self,
         limit: usize,
     ) -> Result<Vec<UpdatesEvent>, UpdatesStorageError> {
+        Ok(self.recv_batch_async(limit).await?.acknowledge_all().await)
+    }
+
+    /// Uses the live subscription and gives the processing layer its broker receipts.
+    async fn poll_pending_batch_async(
+        &self,
+        limit: usize,
+    ) -> Result<PendingUpdatesBatch, UpdatesStorageError> {
         self.recv_batch_async(limit).await
     }
 }
@@ -578,6 +574,7 @@ mod tests {
         reject_existing_topic_creation: AtomicBool,
         topics: Mutex<HashSet<String>>,
         sent: Mutex<Vec<(String, Message)>>,
+        on_acknowledge: Option<Arc<dyn Fn() + Send + Sync>>,
     }
 
     struct CountingPushDeliveryBridge {
@@ -733,12 +730,19 @@ mod tests {
                 .filter(|(sent_topic, _)| sent_topic == topic)
                 .enumerate()
                 .map(|(idx, (_, message))| {
-                    Ok(ReceivedMessage::new(
+                    let received = ReceivedMessage::new(
                         message.clone(),
                         topic.to_string(),
                         Some(0),
                         Offset::new(idx as u64),
-                    ))
+                    );
+                    if let Some(observer) = self.on_acknowledge.clone() {
+                        return Ok(received.with_ack(move || async move {
+                            observer();
+                            Ok(())
+                        }));
+                    }
+                    Ok(received)
                 })
                 .collect::<Vec<_>>();
             Ok(Box::pin(stream::iter(messages)))
@@ -1221,6 +1225,62 @@ mod tests {
         ));
     }
 
+    /// An acknowledged PTS write must already be visible to the Updates reader.
+    #[tokio::test]
+    async fn should_apply_updates_before_acknowledging_broker_delivery() {
+        // given
+        let state = Arc::new(UpdateStateManager::new());
+        let observed_pts = Arc::new(Mutex::new(Vec::new()));
+        let adapter = Arc::new(MockMqAdapter {
+            on_acknowledge: Some(Arc::new({
+                let state = Arc::clone(&state);
+                let observed_pts = Arc::clone(&observed_pts);
+                move || {
+                    observed_pts.lock().unwrap().push(
+                        state
+                            .get_state_for_app_user(9, 42)
+                            .map(|snapshot| snapshot.pts),
+                    );
+                }
+            })),
+            ..Default::default()
+        });
+        adapter.create_topic("updates.events", 1, 1).await.unwrap();
+        let producer = MqEventProducerAdapter::new(adapter, "updates.events");
+        let consumer = WriteEventConsumer::new(
+            producer.build_consumer(),
+            Arc::clone(&state),
+            Arc::new(MemoryQtsCounter::default()),
+            Arc::new(MemoryCleanupTaskStore::default()),
+        );
+        producer
+            .publish_with_broker_ack(UpdatesEvent::WritePts(
+                crate::updates::types::UpdateMessage::with_legacy_defaults(
+                    9,
+                    None,
+                    42,
+                    3,
+                    7,
+                    0,
+                    1,
+                    im_protocol::protocol::UkUpdate::default(),
+                ),
+            ))
+            .await
+            .unwrap();
+
+        // when
+        let count = consumer.consume_once_async(1).await;
+
+        // then
+        assert_eq!(count, 1);
+        assert_eq!(
+            *observed_pts.lock().unwrap(),
+            [Some(7)],
+            "the journal write must be visible when the broker receives ACK",
+        );
+    }
+
     #[test]
     fn shared_mq_duplicate_consumption_is_idempotent_for_pts_writes() {
         let adapter = Arc::new(MockMqAdapter::default());
@@ -1301,7 +1361,21 @@ mod tests {
 
     #[test]
     fn shared_mq_cross_node_push_is_consumed_and_delivered_with_metrics() {
-        let adapter = Arc::new(MockMqAdapter::default());
+        let push_bridge = Arc::new(CountingPushDeliveryBridge::new());
+        let acknowledged_pushes = Arc::new(Mutex::new(Vec::new()));
+        let adapter = Arc::new(MockMqAdapter {
+            on_acknowledge: Some(Arc::new({
+                let push_bridge = Arc::clone(&push_bridge);
+                let acknowledged_pushes = Arc::clone(&acknowledged_pushes);
+                move || {
+                    acknowledged_pushes
+                        .lock()
+                        .unwrap()
+                        .push(push_bridge.delivered_count());
+                }
+            })),
+            ..Default::default()
+        });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -1314,7 +1388,6 @@ mod tests {
         let node1_producer = MqEventProducerAdapter::new(adapter.clone(), "updates.events")
             .with_metrics(Arc::clone(&metrics));
         let node2_consumer = node1_producer.build_consumer();
-        let push_bridge = Arc::new(CountingPushDeliveryBridge::new());
         let write_consumer = WriteEventConsumer::new(
             node2_consumer,
             Arc::new(UpdateStateManager::new()),
@@ -1337,6 +1410,7 @@ mod tests {
 
         assert_eq!(write_consumer.consume_once(1), 1);
         assert_eq!(push_bridge.delivered_count(), 1);
+        assert_eq!(*acknowledged_pushes.lock().unwrap(), [1]);
         assert_eq!(
             metrics
                 .updates

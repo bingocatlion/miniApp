@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{Stream, StreamExt};
 
+use super::batch::PendingUpdatesBatch;
 use crate::updates::types::{
     decode_event_msgpack, encode_event_msgpack, UpdatePartitionKey, UpdatesEvent,
     UpdatesStorageError,
@@ -61,13 +62,19 @@ pub trait BrokerDelivery: Send {
     /// The full broker message size used for receive metrics.
     fn size_bytes(&self) -> u64;
 
-    /// Acknowledge a delivery after its payload has been processed by the decoder.
+    /// Acknowledge this individual delivery at the caller's chosen processing boundary.
     fn acknowledge(self) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
 /// Decoded events and whether the caller must replace the underlying subscription.
 pub struct BrokerBatch {
     pub events: Vec<UpdatesEvent>,
+    pub stream_ended: bool,
+}
+
+/// Decoded events with receipts that have not been acknowledged.
+pub struct PendingBrokerBatch {
+    pub batch: PendingUpdatesBatch,
     pub stream_ended: bool,
 }
 
@@ -139,36 +146,58 @@ pub fn event_partition(event: &UpdatesEvent) -> Option<UpdatePartitionKey> {
 }
 
 /// Read and acknowledge one batch, leaving a live subscription available after idle timeout.
-pub async fn poll_broker_batch<D: BrokerDelivery>(
+pub async fn poll_broker_batch<D: BrokerDelivery + 'static>(
+    stream: &mut (impl Stream<Item = Result<D, D::Error>> + Unpin),
+    limit: usize,
+    observe: impl FnMut(&str, u64, u64),
+) -> BrokerBatch {
+    let PendingBrokerBatch {
+        batch,
+        stream_ended,
+    } = poll_pending_broker_batch(stream, limit, observe).await;
+    BrokerBatch {
+        events: batch.acknowledge_all().await,
+        stream_ended,
+    }
+}
+
+/// Polls valid deliveries without signalling successful processing to the broker.
+/// Malformed frames are discarded and acknowledged as before.
+pub async fn poll_pending_broker_batch<D: BrokerDelivery + 'static>(
     stream: &mut (impl Stream<Item = Result<D, D::Error>> + Unpin),
     limit: usize,
     mut observe: impl FnMut(&str, u64, u64),
-) -> BrokerBatch {
-    let mut batch = BrokerBatch {
-        events: Vec::with_capacity(limit),
+) -> PendingBrokerBatch {
+    let mut batch = PendingBrokerBatch {
+        batch: PendingUpdatesBatch::from_events(Vec::with_capacity(limit)),
         stream_ended: false,
     };
-    while batch.events.len() < limit {
+    while batch.batch.event_count() < limit {
         let started_at = Instant::now();
         match tokio::time::timeout(Duration::from_millis(100), stream.next()).await {
             Ok(Some(Ok(delivery))) => {
                 let duration_us = elapsed_us(started_at);
                 let bytes = delivery.size_bytes();
-                let ack_context = match decode_event_msgpack(delivery.payload()) {
+                match decode_event_msgpack(delivery.payload()) {
                     Ok(event) => {
                         observe("ok", duration_us, bytes);
-                        batch.events.push(event);
-                        "decode"
+                        batch.batch.push_delivery(
+                            event,
+                            Box::pin(async move {
+                                delivery.acknowledge().await.map_err(|error| {
+                                    UpdatesStorageError::Unavailable(error.to_string())
+                                })
+                            }),
+                        );
                     }
                     Err(error) => {
                         observe("error", duration_us, bytes);
                         log::warn!("MQ consumer decode error: {error}, skipping message");
-                        "decode failure"
+                        if let Err(error) = delivery.acknowledge().await {
+                            log::warn!("MQ consumer ack error after decode failure: {error}");
+                            break;
+                        }
                     }
-                };
-                if let Err(error) = delivery.acknowledge().await {
-                    log::warn!("MQ consumer ack error after {ack_context}: {error}");
-                    break;
                 }
             }
             Ok(Some(Err(error))) => {

@@ -29,11 +29,15 @@ use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProduc
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
-use crate::updates::types::{PushNotification, UpdatePartitionKey, UpdatesEvent};
+use crate::updates::types::{
+    PushNotification, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError,
+};
 use mp_im::push::dispatch::ExternalPushDispatch;
 use mp_im::push::event_delivery::ExternalPushWork;
 use mp_im::updates::event_bus::authorization_policy::AuthorizationPolicyVersions;
-use mp_im::updates::event_bus::batch::process_batch;
+use mp_im::updates::event_bus::batch::{
+    process_pending_batch, PendingUpdatesBatch, ProcessedUpdatesBatch,
+};
 use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 use tracing::{instrument::WithSubscriber, Instrument};
@@ -254,8 +258,10 @@ where
 
     /// 轮询并处理一批事件，返回处理事件数量。
     pub fn consume_once(&self, limit: usize) -> usize {
-        let events = self.event_consumer.poll_batch(limit).unwrap_or_default();
-        self.consume_events(events)
+        let batch = self.report_poll(self.event_consumer.poll_pending_batch(limit));
+        let count = self.consume_events(batch).acknowledge_blocking();
+        self.observe_backlog();
+        count
     }
 
     /// 异步轮询并处理一批事件，返回处理事件数量。
@@ -263,16 +269,29 @@ where
     /// MQ 后端应优先使用该入口，避免在现有 Tokio runtime 内为异步客户端临时创建
     /// 独立 runtime 导致真实 broker 请求超时。
     pub async fn consume_once_async(&self, limit: usize) -> usize {
-        let events = self
-            .event_consumer
-            .poll_batch_async(limit)
-            .await
-            .unwrap_or_default();
-        self.consume_events(events)
+        let batch = self.report_poll(self.event_consumer.poll_pending_batch_async(limit).await);
+        let count = self.consume_events(batch).acknowledge().await;
+        self.observe_backlog();
+        count
     }
 
-    fn consume_events(&self, events: Vec<UpdatesEvent>) -> usize {
-        let count = events.len();
+    /// Observes polling failures separately from empty broker polls.
+    fn report_poll(
+        &self,
+        result: Result<PendingUpdatesBatch, UpdatesStorageError>,
+    ) -> PendingUpdatesBatch {
+        match result {
+            Ok(batch) => batch,
+            Err(error) => {
+                tracing::warn!(%error, "Updates event polling failed");
+                PendingUpdatesBatch::default()
+            }
+        }
+    }
+
+    /// Applies a batch through the configured storage and platform adapters.
+    fn consume_events(&self, batch: PendingUpdatesBatch) -> ProcessedUpdatesBatch {
+        let count = batch.event_count();
         if let Some(metrics) = &self.metrics {
             for _ in 0..count {
                 metrics.record_updates_event_bus_consumed();
@@ -289,18 +308,21 @@ where
             self.cleanup_task_store.as_ref(),
             self.total_shards,
         );
-        process_batch(
-            events,
+        process_pending_batch(
+            batch,
             self.max_retries,
             |event| self.handle_event(&writes, &lifecycle, event),
             |record| self.save_dead_letter(record),
-        );
+        )
+    }
+
+    /// Reports broker backlog after the batch acknowledgements have run.
+    fn observe_backlog(&self) {
         if let (Some(metrics), Some(backlog)) =
             (&self.metrics, self.event_consumer.pending_events_len())
         {
             metrics.set_updates_backlog_current(backlog);
         }
-        count
     }
 
     /// Records claim outcomes in the platform's Updates counters.
@@ -315,11 +337,9 @@ where
     }
 
     /// Persists the shared dead-letter record and updates platform observability.
-    fn save_dead_letter(&self, record: DeadLetterRecord) {
+    fn save_dead_letter(&self, record: DeadLetterRecord) -> Result<(), UpdatesStorageError> {
         let is_delete = self.metrics.is_some() && is_delete_message_write_event(&record.event);
-        if let Err(e) = self.dead_letter_store.save(record) {
-            log::error!("failed to persist dead letter event: {}", e);
-        }
+        self.dead_letter_store.save(record)?;
         if let Some(metrics) = &self.metrics {
             metrics.record_updates_event_bus_dead_letter();
             if let Some(labels) = self.event_consumer.mq_observability_labels() {
@@ -333,6 +353,7 @@ where
                 metrics.record_im_dialog_delete_update_write_failed();
             }
         }
+        Ok(())
     }
 
     /// Applies one ordered event through the compatibility host's storage and delivery services.

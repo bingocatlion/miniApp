@@ -131,6 +131,7 @@
   - 2026-12-01 兼容路由和 HTTP 发送的频道范围及领域授权迁入 `mp-im/server`。平台提供账号、成员及订阅数据。明确应用的频道目标必须包含应用和频道 ID，历史无应用调用保留原地址。 [授权回归](../../../docs/bugfix/BugFix-20261201-im-channel-authorization-scope.md)
   - 2026-12-01 兼容权限集成器迁入 `mp-im/server`，由宿主注入旧版发送授权。按账号、资源和动作独立匹配策略，原兼容调用路径及诊断列表格式继续提供。 [策略回归](../../../docs/bugfix/BugFix-20261201-im-compatibility-policy-key.md)
   - 2026-12-01 Updates 的补差超限、SEQ 溢出、PTS/QTS 和频道保留调度迁入 `mp-im/server`。任务 ID、保留边界和分片规则继续沿用既有配置。PostgreSQL 指标通过仓储计数。 [待处理队列回归](../../../docs/bugfix/BugFix-20261201-im-cleanup-queue-count.md)
+  - 2026-12-01 Updates broker 回执处理迁入共享批处理。排序后的写入通过到达位置关联原回执，事件处理或死信保存成功后才确认。领取与写入之间的失败恢复继续跟踪。 [ACK 回归](../../../docs/bugfix/BugFix-20261201-im-mq-settlement.md)
   - 2026-12-01 ScyllaDB 设备令牌、换绑与 outbox 仓储迁入 `mp-im`，兼容宿主通过原接口适配。12 条 CQL 按原顺序在空 keyspace 执行，ScyllaDB 5.4.9 的 19 项原生仓储和 1 项 Wire2 合同通过。 [接入文档](../../../docs/detailed-design/services/mp-im.md#7-部署与运行)
   - 2026-12-01 小程序 SDK 的应用授权、授权码签发及兑换、刷新和重放处置迁入 `mp-miniapp`。平台与迁移宿主分别运行路由合同，PostgreSQL 17.12 验证 SDK 令牌回滚及迁移宿主的设备会话、Bearer 和 Wire2 连接。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#22-sdk-oauth)
   - 2026-12-01 兼容输入状态按应用及接收账号发布一条事件，接收节点从当前正常连接选设备并排除发起设备。协议套件 373 项、宿主输入状态 8 项及真实 JetStream 的投递合同通过。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-typing-account-scope.md)
