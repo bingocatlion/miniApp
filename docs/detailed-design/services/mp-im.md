@@ -649,7 +649,9 @@ SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDi
 
 兼容宿主同时使用 ScyllaDB 原生仓储和 PostgreSQL 信封仓储时，用 `mp_im::routing::envelope_read::EnvelopeReadRouter::new(legacy, envelope)` 包装同一方法的两个处理器。已协商 V2 的连接使用 PostgreSQL 会话列表。历史和已读按 V2 坐标选择读路径。对端会话带 `session_ref` 或仅查询私聊时进入信封处理器，含旧版群聊和频道选择器时交给原生处理器。旧连接沿用原生处理器。路由保留双方共用的方法号和兼容入口的超时。 [接入示例](../../../crates/mp-im/tests/envelope_read_router_contract.rs)
 
-兼容历史入口可调用 `mp_im::routing::resolve_input_peer_with_default` 解析对端，再由宿主检查当前应用和成员权限。`LegacyHistoryWindow::new(15, 8, 12, 1)` 表示先选取消息 ID 大于 8 且小于 12 的行，再跳过第一条。私聊将同一组坐标传给仓储，群组和频道在按消息 ID 排序后应用窗口。回复与未读提及沿用相同的分页规则。 [独立调用示例](../../../crates/mp-im/tests/legacy_history_contract.rs)
+`messages.getHistory` 使用 `mp_im::routing::history::read::read_message_history` 验证连接的租户、应用和账号，解析请求并选择旧版或 V2 查询。宿主实现 `HistoryReadHost`，提供租户映射校验、授权的群频道仓储和消息投影。V2 查询保持原始 64 位会话坐标，并按已协商连接的同步门控读取。
+
+`LegacyHistoryWindow::new(15, 8, 12, 1)` 表示先选取消息 ID 大于 8 且小于 12 的行，再跳过第一条。私聊将坐标传给按应用与双方账号查询的仓储，使用已分页的返回结果。群组和频道在按消息 ID 排序后应用窗口。回复与未读提及沿用相同的分页规则。 [独立调用示例](../../../crates/mp-im/tests/message_history_routing_contract.rs)
 
 Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `conversation` 和所需的规范位置。例如收到位置 9,007,199,254,741,000 后，把它作为 `before_conv_seq` 即可排除当前消息并继续往前翻页。响应返回发送者的协议用户 ID 引用。当前仓储提供 PLAIN 私聊时间线，消息注解、历史清理边界和 E2EE 切换点随对应的规范写入任务接入。
 

@@ -6,9 +6,12 @@ use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
 use mp_im::routing::history::discussion::LegacyDiscussionQuery;
+use mp_im::routing::history::read::{
+    read_message_history, HistoryReadHost, HistoryScope, LegacyRoomHistory,
+};
 use mp_im::routing::history::recent::{LegacyRecentMessage, LegacyRecentQuery};
 use mp_im::routing::history::replies::{replies_response, LegacyRepliesQuery};
-use mp_im::routing::history::{history_response, selects_canonical_history, LegacyHistoryWindow};
+use mp_im::routing::history::LegacyHistoryWindow;
 
 pub struct MessagesGetHistoryHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -43,87 +46,7 @@ impl MessagesGetHistoryHandler {
 impl RpcHandler for MessagesGetHistoryHandler {
     /// Dispatches explicit canonical coordinates and legacy peer requests in their own ID spaces.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetHistoryRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if selects_canonical_history(&req) {
-            return read_canonical_history(context, &req, |query| {
-                block_on_repo(self.message_repo.read_envelope_history(query))
-            });
-        }
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
-
-        let limit = req.limit.clamp(1, 100) as usize;
-        let window =
-            LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset);
-        let (chats, target_type, target_id, peer_for_messages) =
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                &peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )?;
-
-        if let Some(peer::Kind::PeerUser(user)) = peer.kind {
-            let messages =
-                block_on_repo(self.message_repo.read_private_history(PrivateHistoryQuery {
-                    tenant_id,
-                    app_id,
-                    caller_id,
-                    peer_id: user.user_id,
-                    before_id: window.before_id,
-                    after_id: window.after_id,
-                    skip: window.skip,
-                    limit: limit as u32,
-                }))?
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 501,
-                    message: "messages.getHistory private dialog source is not implemented"
-                        .to_string(),
-                })?;
-            debug!(
-                app_id,
-                returned = messages.len(),
-                "read private message history"
-            );
-            let messages = messages
-                .into_iter()
-                .filter_map(|item| {
-                    uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-                })
-                .collect();
-            return Ok(history_response(messages, chats));
-        }
-
-        let fetch_limit = (limit.saturating_mul(4)).clamp(20, 400);
-        let messages = load_target_messages(
-            &self.message_repo,
-            app_id,
-            target_type,
-            target_id.as_str(),
-            fetch_limit,
-        )?;
-
-        let result_messages = window
-            .select(messages, protocol_message_id_from_entity)
-            .take(limit)
-            .filter_map(|item| {
-                uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-            })
-            .collect::<Vec<_>>();
-
-        Ok(history_response(result_messages, chats))
+        read_message_history(self, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -132,6 +55,87 @@ impl RpcHandler for MessagesGetHistoryHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
+    }
+}
+
+impl HistoryReadHost for MessagesGetHistoryHandler {
+    type Row = MessageEntity;
+
+    /// Verifies ownership with the platform's app mapping repository.
+    fn require_tenant_app(&self, scope: HistoryScope) -> ProtocolResult<()> {
+        ensure_tenant_app_scope(&self.tenant_app_mappings, scope.tenant_id, scope.app_id)
+    }
+
+    /// Supplies the platform's canonical history repository to the shared V2 handler.
+    fn read_canonical(
+        &self,
+        context: &RpcContext,
+        request: &MessagesGetHistoryRequest,
+    ) -> ProtocolResult<Vec<u8>> {
+        read_canonical_history(context, request, |query| {
+            block_on_repo(self.message_repo.read_envelope_history(query))
+        })
+    }
+
+    /// Reads the private window inside the authenticated application's repository scope.
+    fn read_private(
+        &self,
+        scope: HistoryScope,
+        peer_id: i64,
+        window: LegacyHistoryWindow,
+        limit: usize,
+    ) -> ProtocolResult<Option<Vec<MessageEntity>>> {
+        block_on_repo(self.message_repo.read_private_history(PrivateHistoryQuery {
+            tenant_id: scope.tenant_id,
+            app_id: scope.app_id,
+            caller_id: scope.caller_id,
+            peer_id,
+            before_id: window.before_id,
+            after_id: window.after_id,
+            skip: window.skip,
+            limit: limit as u32,
+        }))
+    }
+
+    /// Authorizes the requested room and loads its application-scoped history candidates.
+    fn read_room(
+        &self,
+        scope: HistoryScope,
+        peer: &Peer,
+        fetch_limit: usize,
+    ) -> ProtocolResult<LegacyRoomHistory<MessageEntity>> {
+        let (chats, target_type, target_id, peer) = resolve_messages_peer_scope_for_app(
+            scope.app_id,
+            scope.caller_id,
+            peer,
+            &self.chat_repo,
+            &self.chat_participant_repo,
+            &self.channel_repo,
+            &self.channel_participant_repo,
+        )?;
+        let rows = load_target_messages(
+            &self.message_repo,
+            scope.app_id,
+            target_type,
+            &target_id,
+            fetch_limit,
+        )?;
+        Ok(LegacyRoomHistory { chats, peer, rows })
+    }
+
+    /// Retains ID recovery for legacy rows whose ID only exists in metadata.
+    fn message_id(&self, row: &MessageEntity) -> i32 {
+        protocol_message_id_from_entity(row)
+    }
+
+    /// Projects platform rows using the existing file and message conversion.
+    fn project_row(
+        &self,
+        row: &MessageEntity,
+        peer: Option<&Peer>,
+        app_id: i64,
+    ) -> Option<UkMessage> {
+        uk_message_zymix_from_entity(row, peer.cloned(), Some(app_id))
     }
 }
 

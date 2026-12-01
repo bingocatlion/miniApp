@@ -8,6 +8,7 @@ use prost::Message;
 
 pub mod discussion;
 pub mod lookup;
+pub mod read;
 pub mod recent;
 pub mod replies;
 pub mod views;

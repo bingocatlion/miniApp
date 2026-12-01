@@ -2748,3 +2748,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容和独立网关共用 `mp-im` 的启用判断与范围选择。独立入口将显式清理列表限制在已配置宿主内，兼容入口继续按轮读取负数租户映射。 [共享实现](../../crates/mp-im/src/p2p/call/cleanup_scope.rs)
 - 独立范围合同在未实现时运行失败，实现后通过。`mp-im/server` 通过 804 项，原有 1 项文档示例标为忽略。新增合同覆盖显式列表与宿主范围、无交集时跳过和动态负数映射。
 - 兼容宿主 35 项、P2P 通话处理器 22 项及本机 PostgreSQL 17.12 合同 11 项通过。受限数据库角色按显式范围清理：允许应用删除过期记录，保留其未到期记录及另一租户应用的过期记录。独立网关 `gateway-bin` 编译检查通过。F5 仍为 54/59。 [PostgreSQL 合同](../../crates/mp-server/tests/p2p_mailbox_postgres_test.rs)
+
+### 2026-12-02 · 消息历史读取编排
+
+- `messages.getHistory` 交由 `mp-im` 校验连接、解码请求并选择查询。旧版私聊将分页交给范围仓储，群频道依次应用窗口、偏移、页大小及消息投影。V2 查询保留原始会话坐标及原同步门控。 [接口与示例](../detailed-design/services/mp-im.md)
+- 共享入口的 RED 运行触发未实现桩，实现后 `mp-im/server` 通过 807 项，原有 1 个文档示例标为忽略。新增合同覆盖私聊一次分页、跨应用拒绝和 V2 的 64 位坐标。 [合同](../../crates/mp-im/tests/message_history_routing_contract.rs)
+- 兼容消息 RPC 通过 321 项。本机 PostgreSQL 17.12 通过 20 项，覆盖受限角色下旧版私聊按应用及双方读取、Wire2 SDK 的 V2 历史和断线补差。F5 仍为 54/59。 [本机实库套件](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
