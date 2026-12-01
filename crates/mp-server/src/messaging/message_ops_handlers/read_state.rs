@@ -4,6 +4,7 @@
 
 use super::*;
 use mp_im::envelope::rpc::read_receipt::{read_canonical_private_history, read_history_response};
+use mp_im::protocol::typing::legacy::{handle_set_typing, TypingRecipientPage, TypingRoom};
 
 pub struct MessagesReadDiscussionHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -726,139 +727,58 @@ impl MessagesSetTypingHandler {
 }
 
 impl RpcHandler for MessagesSetTypingHandler {
+    /// Delegates typing to the shared runtime with the host's membership and event adapters.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_context_app_id(context);
-        let req = MessagesSetTypingRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        use crate::repository::chat_channel_entities::ChannelParticipantRole;
 
-        let input_peer = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-
-        let action = req.action.clone().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "action is required".to_string(),
-        })?;
-
-        let (peer, is_channel) = resolve_input_peer_with_default(
-            input_peer,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        let from_peer = Peer {
-            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                user_id: caller_id,
-                app_id: normalized_context_app_id(context),
-            })),
-        };
-
-        match peer.kind.as_ref() {
-            Some(peer::Kind::PeerUser(target)) => {
-                if target.user_id != caller_id {
-                    let update = mp_im::protocol::typing::user_typing_update(
-                        caller_id,
-                        req.top_msg_id,
-                        action,
-                    );
-                    let _ = self.updates_manager.push_realtime_online_for_app(
-                        app_id,
-                        target.user_id,
-                        Some(context.device_id()),
-                        update,
-                    );
-                }
-            }
-            Some(peer::Kind::PeerChat(chat)) => {
-                let update = UkUpdate {
-                    kind: Some(uk_update::Kind::UpdateChatUserTyping(
-                        UpdateChatUserTypingCtor {
-                            chat_id: chat.chat_id,
-                            from_id: Some(from_peer),
-                            action: Some(action),
-                        },
-                    )),
-                };
-                let mut recipients = HashSet::new();
-                let mut page = 1_u32;
-                let page_size = 200_u32;
-                loop {
-                    let paged = block_on_repo(
-                        self.chat_participant_repo
-                            .list_by_chat(chat.chat_id, Pagination::new(page, page_size)),
-                    )?;
-                    let item_count = paged.items.len();
-                    for participant in paged.items {
-                        if participant.user_id != caller_id {
-                            recipients.insert(participant.user_id);
-                        }
+        handle_set_typing(
+            context,
+            params,
+            crate::config::get_default_app_id,
+            |room, page, limit| {
+                let pagination = Pagination::new(page, limit);
+                match room {
+                    TypingRoom::Chat(chat_id) => {
+                        let result = block_on_repo(
+                            self.chat_participant_repo.list_by_chat(chat_id, pagination),
+                        )?;
+                        Ok(TypingRecipientPage {
+                            scanned: result.items.len(),
+                            total: result.total,
+                            user_ids: result
+                                .items
+                                .into_iter()
+                                .map(|member| member.user_id)
+                                .collect(),
+                        })
                     }
-                    if item_count == 0 || (page as i64) * (page_size as i64) >= paged.total {
-                        break;
+                    TypingRoom::Channel(channel_id) => {
+                        let result = block_on_repo(
+                            self.channel_participant_repo
+                                .list_by_channel(channel_id, pagination),
+                        )?;
+                        Ok(TypingRecipientPage {
+                            scanned: result.items.len(),
+                            total: result.total,
+                            user_ids: result
+                                .items
+                                .into_iter()
+                                .filter(|member| member.role != ChannelParticipantRole::Banned)
+                                .map(|member| member.user_id)
+                                .collect(),
+                        })
                     }
-                    page = page.saturating_add(1);
                 }
-                for target_user_id in recipients {
-                    let _ = self.updates_manager.push_realtime_online_for_app(
-                        app_id,
-                        target_user_id,
-                        Some(context.device_id()),
-                        update.clone(),
-                    );
-                }
-            }
-            Some(peer::Kind::PeerChannel(channel)) if is_channel => {
-                let update = UkUpdate {
-                    kind: Some(uk_update::Kind::UpdateChannelUserTyping(
-                        UpdateChannelUserTypingCtor {
-                            channel_id: channel.channel_id,
-                            top_msg_id: req.top_msg_id,
-                            from_id: Some(from_peer),
-                            action: Some(action),
-                        },
-                    )),
-                };
-                let mut recipients = HashSet::new();
-                let mut page = 1_u32;
-                let page_size = 200_u32;
-                loop {
-                    let paged = block_on_repo(
-                        self.channel_participant_repo
-                            .list_by_channel(channel.channel_id, Pagination::new(page, page_size)),
-                    )?;
-                    let item_count = paged.items.len();
-                    for participant in paged.items {
-                        if participant.user_id != caller_id
-                            && participant.role != crate::repository::chat_channel_entities::ChannelParticipantRole::Banned
-                        {
-                            recipients.insert(participant.user_id);
-                        }
-                    }
-                    if item_count == 0 || (page as i64) * (page_size as i64) >= paged.total {
-                        break;
-                    }
-                    page = page.saturating_add(1);
-                }
-                for target_user_id in recipients {
-                    let _ = self.updates_manager.push_realtime_online_for_app(
-                        app_id,
-                        target_user_id,
-                        Some(context.device_id()),
-                        update.clone(),
-                    );
-                }
-            }
-            _ => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid peer for setTyping".to_string(),
-                })
-            }
-        }
-
-        debug!(caller_id, "handling messages.setTyping");
-        Ok(MessagesSetTypingResponse { result: true }.encode_to_vec())
+            },
+            |app, target, device, update| {
+                let _ = self.updates_manager.push_realtime_online_for_app(
+                    app,
+                    target,
+                    Some(device),
+                    update,
+                );
+            },
+        )
     }
 
     fn method_id(&self) -> i32 {

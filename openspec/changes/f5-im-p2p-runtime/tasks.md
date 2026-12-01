@@ -114,6 +114,7 @@
   - 2026-12-01 兼容网关的本机通话中继、Redis 中继切换和按应用的 P2P 吊销广播迁入 `mp-im`。宿主继续提供 Wire2 服务、连接目录及 Redis 生命周期。 [独立调用示例](../../../crates/mp-im/tests/p2p_call_relay_contract.rs)
   - 2026-12-01 IM 文件标识的 V3、V4、V5 及旧分隔布局由 `mp-kernel` 统一解码。迁移宿主和 SDK 使用同一布局，两端保留原有格式优先级和 API 元数据。 [布局合同](../../../crates/mp-kernel/tests/im_file_id.rs)
   - 2026-12-01 Updates 消息总线的 MessagePack 载荷、分区键和普通发布调度迁入 `mp-im`。宿主继续注入 NATS，普通与持久 outbox 发布共用发送和指标实现。 [独立调用示例](../../../crates/mp-im/tests/updates_broker_contract.rs)
+  - 2026-12-01 兼容 `messages.setTyping` 的请求处理、成员分页和实时事件生成迁入 `mp-im`。宿主保留群聊及频道仓储适配与原 Updates 发布入口。 [独立调用示例](../../../crates/mp-im/tests/legacy_typing_contract.rs)
   - 2026-12-01 授权策略版本跟踪与缓存失效接口进入 `mp-im`。消费者把合法的 UUID 写法归为同一租户，通过注入的本机缓存处理新版本。 [范围回归](../../../docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md)
   - 2026-12-01 兼容宿主缓存失效后保留已观察到的版本。迟到的旧策略无法再次填充，新版本读取仍可恢复缓存。 [写回回归](../../../docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过

@@ -2,6 +2,7 @@
 
 use im_protocol::protocol::{uk_update, SendMessageAction, UkUpdate, UpdateUserTypingCtor};
 
+pub mod legacy;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 

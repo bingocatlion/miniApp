@@ -826,6 +826,8 @@ Redis 跨节点推送频道使用逻辑地址 `mp:im:cluster:push`。例如节�
 
 独立网关的 `messages.setTyping` 支持私聊。认证用户提交 `InputPeerUser{user_id}` 和输入动作，同宿主在线对端收到 `UpdateUserTyping`。两种宿主共用输入状态构造和实时通知格式。独立网关用独立有界队列和 Redis Pub/Sub 投递，输入状态的账号 SEQ 为零。当前应用以认证上下文为准。指定其他应用返回 403，应用范围内不可见的对端返回 404。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs)
 
+兼容网关调用 `mp_im::protocol::typing::legacy::handle_set_typing` 处理私聊、群聊和频道输入状态。宿主传入群聊和频道成员查询及实时发布适配器。成员页带原始扫描数，以便跳过无合格接收方的页并继续查找。基座过滤发送者、去重接收方并保留频道话题坐标。该 RPC 沿用同步方法和 5 秒时限。 [独立调用示例](../../../crates/mp-im/tests/legacy_typing_contract.rs)
+
 健康检查只有在对应节点记录仍与读取时一致的情况下才更新状态和报告变更。心跳和显式状态更新也按单节点比较后写入，冲突时重新读取。查询节点所持分片时从共享分片映射生成结果，分片变更只更新分片键。例如分片 2 从节点 10 转给节点 20 后，两个实例的节点查询均按新映射返回分片 2 的归属。
 
 `initConnection` 从已认证的 RPC 上下文取得租户、应用、用户与设备标识。独立与兼容宿主共用 `protocol::device_profile_postgres::PostgresDeviceProfileStore`。它在租户事务中访问 `ab_im.device_profile_records`。原生 `INSERT … RETURNING` 返回本次写入的设备资料和版本。冲突更新保留 `created_at`，推进 `last_seen_at` 和 `version`。兼容宿主也可通过原有 ScyllaDB 仓储接入相同资料模型。

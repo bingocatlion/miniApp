@@ -2259,3 +2259,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `im-g2` 在 Linux 检查四种构建配置，运行三个 IM 组合的 RPC 合同和 PostgreSQL 证书、邮箱合同。另设两个实库作业执行 IM 迁移与兼容清单。宽范围 Rust 工作流保持原状态。 [CI 定义](../../.github/workflows/im-g2.yml)
 - CI 配置与清单测试 13 项通过，`actionlint` 和 OpenSpec 验证通过。F5 为 48/59，待核验首次远端运行。 [F5 检查表](../gates/G2-f2.md#f5-im-门禁)
+
+### 2026-12-01 · 兼容输入状态处理迁入 IM 基座
+
+- `mp-im` 解析 `messages.setTyping` 并生成私聊、群聊和频道实时事件。兼容宿主注入成员页和 Updates 发布，频道成员状态筛选由原仓储适配器提供。 [独立调用示例](../../crates/mp-im/tests/legacy_typing_contract.rs)
+- 独立 `server` 套件通过 680 项单元测试与 16 项集成测试。兼容宿主的读状态与输入状态合同 45 项通过，迁移依赖合同通过。F5 为 48/59，独立 G2 正在执行。 [远端运行](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)

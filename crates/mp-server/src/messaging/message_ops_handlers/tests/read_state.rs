@@ -1,6 +1,7 @@
 //! `message_ops_handlers` tests: read state.
 
 use super::*;
+use im_protocol::protocol::UpdateChatUserTypingCtor;
 
 #[test]
 fn messages_read_history_method_id() {
