@@ -339,6 +339,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 `routing::authorization::can_send_in_domain(host, sender_id, target, Some(app_id))` 从已验证应用校验发送目标。宿主实现 `MessageAuthorizationHost`，提供活动账号的租户、频道及群聊成员关系和在线订阅。明确应用的频道地址采用 `channel:7:42` 这样的完整范围。HTTP 入口和宿主策略共用 `scoped_channel_target`，频道成员仓储同时接收应用和频道 ID。历史无应用调用可以使用原有频道地址。 [独立调用示例](../../../crates/mp-im/src/routing/authorization.rs) [平台接线](../../../crates/mp-server/src/services/message_auth.rs)
 
+兼容权限集成可通过 `routing::permission_integrator::PermissionIntegrator::new(config, Arc::new(host_authorizer)).await?` 使用。宿主实现 `LegacySenderAuthorization`，提供发送方对目标的授权。集成器继续校验消息类型、目标及附加策略。比如 `add_permission_policy(42, "message:direct", "send")` 添加的规则可通过同样的字段删除。诊断列表中的对应文本为 `42:message:direct:send`。 [独立接入测试](../../../crates/mp-im/src/routing/permission_integrator.rs) [平台适配](../../../crates/mp-server/src/messaging/permission_integrator.rs)
+
 `routing::connection_manager::ConnectionManager` 随 `mp-im/websocket` 提供兼容连接目录。宿主可用 `ConnectionManager::<()>::new()` 创建目录，或通过 `new_with_metrics` 注入 `ConnectionMetricsSink`。`register_connection_entry` 接收由宿主填入的连接、设备和角色，`with_authorization_session` 接收已验证的应用和授权。按应用查询只返回有有效授权的正常连接。关闭一条授权时按应用、账号和授权 UUID 匹配，保留同设备上的其他授权。 [平台指标接入示例](../../../crates/mp-server/src/messaging/connection_manager.rs)
 
 宿主通过 `prepare_user_delivery` 记录更新，再用 `send_user_delivery` 在已选应用内发送同一包。离线时路由在进程内保存应用、原协议账号及更新包。重投复用包内 PTS 和 SEQ。连接账号重新绑定时，新的映射无法取得旧账号的待发送记录。

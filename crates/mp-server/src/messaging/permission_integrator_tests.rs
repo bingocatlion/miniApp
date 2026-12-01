@@ -40,12 +40,9 @@ mod tests {
         );
         let message_auth_service = Arc::new(MessageAuthService::new(enforcer));
 
-        PermissionIntegrator::new_for_testing(
-            PermissionIntegratorConfig::default(),
-            message_auth_service,
-        )
-        .await
-        .expect("failed to create permission integrator")
+        PermissionIntegrator::new(PermissionIntegratorConfig::default(), message_auth_service)
+            .await
+            .expect("failed to create permission integrator")
     }
 
     fn build_message(

@@ -507,3 +507,4 @@
 | 2026-12-01 | BF-20261201-52 | 兼容 Updates 把持久设备记录算作在线设备 | IM 在线投递 | 仅按账号扫描无应用和连接状态的设备记录 | 复用本机 Wire2 在线连接目录，按应用和账号筛选并去重 | [详情](docs/bugfix/BugFix-20261201-im-updates-online-device-scope.md) |
 | 2026-12-01 | BF-20261201-53 | 释放兼容优化器后监控任务仍持有状态 | IM 宿主生命周期 | 周期任务没有跟随优化器管理 | 共享 `PeriodicTask` 负责最后一个实例释放后的退出 | [详情](docs/bugfix/BugFix-20261201-im-performance-monitor-lifecycle.md) |
 | 2026-12-01 | BF-20261201-54 | 旧式频道地址绕过明确应用的频道校验 | IM 路由授权 | HTTP 与授权服务只识别冒号前缀 | 共享频道范围校验识别两个前缀，明确应用的请求要求完整频道地址 | [详情](docs/bugfix/BugFix-20261201-im-channel-authorization-scope.md) |
+| 2026-12-01 | BF-20261201-55 | 兼容权限的资源和动作可能被匹配为同一策略 | IM 兼容权限 | 字符串策略键用冒号连接各字段 | 共享集成器按账号、资源和动作比较，诊断沿用原字符串格式 | [详情](docs/bugfix/BugFix-20261201-im-compatibility-policy-key.md) |
