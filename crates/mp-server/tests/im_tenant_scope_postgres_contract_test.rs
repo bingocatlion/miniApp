@@ -555,6 +555,126 @@ async fn should_keep_dialog_unread_marks_scoped_and_preserve_concurrent_peer_cha
     );
 }
 
+/// Indexed tops and group metadata remain in the pinned conversation's application.
+#[test]
+fn should_load_authorized_pinned_snapshots_and_exact_tops_under_the_im_app_role() {
+    use im_protocol::protocol::{
+        dialog, messages_peer_dialogs, peer, uk_message, MessagesGetPinnedDialogsRequest,
+        MessagesGetPinnedDialogsResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetPinnedDialogsHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_pinned_snapshot_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 431);
+        bind_app(&mut conn, tenant, 432);
+        conn.batch_execute(r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id, max_participants)
+            VALUES (717, 431, 'Own app group', 10, 200), (719, 431, 'Unrelated group', 99, 200);
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+            VALUES (431, 717, 10);
+            INSERT INTO ab_im.channels (id, app_id, title, channel_type, creator_id)
+            VALUES (717, 431, 'Own app channel', 'broadcast', 10);
+            INSERT INTO ab_im.dialogs (app_id, owner_user_id, peer_type, peer_id, top_message, pinned_order)
+            VALUES (431, 10, 'user', 20, 31, 1),
+                   (431, 0, 'chat', 717, 0, 2), (431, 0, 'channel', 717, 0, 3),
+                   (431, 0, 'chat', 719, 0, 4), (431, 0, 'user', 25, 0, 5),
+                   (431, 10, 'user', 24, 0, 6),
+                   (432, 0, 'chat', 717, 0, 1), (432, 0, 'channel', 717, 0, 2);
+            INSERT INTO ab_im.protocol_messages (
+                id, app_id, sender_protocol_user_id, target_type, target_id, message_type,
+                protocol_message_id, client_message_id, content, content_hash, created_at
+            )
+            SELECT mp_platform.uuid_v7(), app, sender, 'user', target, 'text',
+                31, body, body, sha256(body::bytea), now() - interval '3 days' + age * interval '1 second'
+            FROM (VALUES
+                (431, 20, '10', 'stored inbound top', 1),
+                (431, 99, '20', 'unrelated same-ID row', 2),
+                (432, 20, '10', 'other-app same-ID row', 3)
+            ) AS fixture(app, sender, target, body, age)
+            UNION ALL
+            SELECT mp_platform.uuid_v7(), 431, 10, 'user', '20', 'text',
+                id, id::text, id::text, sha256(id::text::bytea), now() + id * interval '1 second'
+            FROM generate_series(100, 1420) AS recent(id)
+            UNION ALL
+            SELECT mp_platform.uuid_v7(), 431, sender, 'user', target, 'text',
+                id, body, body, sha256(body::bytea), now() + delta * interval '1 second'
+            FROM (VALUES
+                (10, '24', 2000, 'earlier second dialog', 1),
+                (24, '10', 41, 'latest second dialog', 2)
+            ) AS recent(sender, target, id, body, delta);
+            SET ROLE ab_im_app;
+        "#).unwrap();
+    }
+    let handler = MessagesGetPinnedDialogsHandler::new(
+        Arc::new(DieselDialogRepository::new(pool.clone())),
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(DieselMessageRepository::new(pool)),
+    );
+    let request = MessagesGetPinnedDialogsRequest { folder_id: 0 }.encode_to_vec();
+    let read = |app| {
+        let context = RpcContext::builder()
+            .connection_id("pinned-scope".into())
+            .session_id(1)
+            .device_id(7)
+            .user_id(Some(10))
+            .app_id(Some(app))
+            .tenant_id(Some(tenant.to_string()))
+            .request_id(1)
+            .method_id(handler.method_id())
+            .build();
+        let bytes = handler.handle(&context, &request).unwrap();
+        let response = MessagesGetPinnedDialogsResponse::decode(bytes.as_slice()).unwrap();
+        let Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(result)) =
+            response.result.and_then(|wrapper| wrapper.kind)
+        else {
+            panic!("expected legacy pinned dialog response");
+        };
+        result
+    };
+
+    let home = read(431);
+    assert_eq!(home.dialogs.len(), 4);
+    assert_eq!(home.chats.len(), 2);
+    let Some(dialog::Kind::Dialog(private)) = home.dialogs[0].kind.as_ref() else {
+        panic!("expected private dialog first");
+    };
+    assert!(
+        matches!(private.peer.as_ref().and_then(|peer| peer.kind.as_ref()),
+        Some(peer::Kind::PeerUser(user)) if user.app_id == Some(431) && user.user_id == 20)
+    );
+    assert_eq!(private.top_message, 31);
+    let [message, latest] = home.messages.as_slice() else {
+        panic!("expected a top for each visible private conversation");
+    };
+    assert!(matches!(message.kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(row)) if row.id == 31 && row.payload == "stored inbound top"));
+    assert!(matches!(latest.kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(row)) if row.id == 41 && row.payload == "latest second dialog"));
+    assert!(matches!(home.dialogs[3].kind.as_ref(),
+        Some(dialog::Kind::Dialog(value)) if value.top_message == 41));
+    let other = read(432);
+    assert!(other.dialogs.is_empty());
+    assert!(other.messages.is_empty());
+    assert!(other.chats.is_empty());
+}
+
 /// Captures app-scoped legacy message reads and mutations under the real IM service role.
 #[tokio::test]
 async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {

@@ -102,6 +102,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `routing::dialog_unread` 提供 `messages.markDialogUnread` 和 `messages.getDialogUnreadMarks` 的对端解析、键格式及回执编码。宿主用连接应用授权群、频道及父对端，再逐条写入标记。例如两台设备分别标记私聊和文件夹，读取时可同时看到两条结果。默认应用继续读取原隐私规则保存的标记，当前值和清除记录优先。 [接入与实库用例](../../bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)
 
+`routing::dialog_state::pinned` 提供兼容置顶会话的范围校验和回执。例如私聊快照指向消息 31 时，宿主从双方会话中匹配 31。近期页没有这个位置时，宿主按应用查索引，再核对双方。群与频道的资料读取使用当前应用的成员资格或频道创建者资格。 [置顶实库用例](../../bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
+
 兼容截图通知调用 `routing::send::screenshot::LegacyScreenshotSend`。`decode` 接收已认证账号和连接应用，校验私聊目标、回复 ID 与 `random_id`。`build_update` 生成 `MessageActionScreenshotTaken`，将发送方更新标记为出站。`receipt` 返回宿主提交的发送方更新，重复请求沿用原消息 ID 与零 SEQ。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [PostgreSQL 合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
 
 频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)

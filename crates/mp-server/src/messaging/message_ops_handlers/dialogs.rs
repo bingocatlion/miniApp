@@ -3,6 +3,10 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::dialog_state::pinned::{
+    contains_message, is_pinned_snapshot_for, pinned_dialog, pinned_dialogs_response,
+    top_from_recent,
+};
 use mp_im::routing::dialog_unread::{
     dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
     dialog_unread_mark_rule_variant, get_dialog_unread_marks_response, mark_dialog_unread_response,
@@ -2227,246 +2231,203 @@ impl RpcHandler for MessagesReorderPinnedDialogsHandler {
 }
 
 pub struct MessagesGetPinnedDialogsHandler {
-    pub(super) dialog_repo: Arc<dyn DialogRepository>,
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) message_repo: Arc<dyn MessageRepository>,
+    dialog_repo: Arc<dyn DialogRepository>,
+    chat_repo: Arc<dyn ChatRepository>,
+    chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+    channel_repo: Arc<dyn ChannelRepository>,
+    channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+    message_repo: Arc<dyn MessageRepository>,
 }
 
 impl MessagesGetPinnedDialogsHandler {
-    /// Creates a new `MessagesGetPinnedDialogsHandler`.
-    pub(super) fn new(
+    /// Creates the compatibility pinned list with scoped membership and message reads.
+    pub fn new(
         dialog_repo: Arc<dyn DialogRepository>,
-        _contact_repo: Arc<dyn ContactRepository>,
         chat_repo: Arc<dyn ChatRepository>,
+        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
         channel_repo: Arc<dyn ChannelRepository>,
+        channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
         message_repo: Arc<dyn MessageRepository>,
     ) -> Self {
         Self {
             dialog_repo,
             chat_repo,
+            chat_participant_repo,
             channel_repo,
+            channel_participant_repo,
             message_repo,
         }
     }
+
+    /// Loads recent rows with the backend's native two-party history when available.
+    fn recent_rows(
+        &self,
+        data: &DialogData,
+        caller_id: i64,
+        tenant_id: Option<uuid::Uuid>,
+    ) -> ProtocolResult<Vec<MessageEntity>> {
+        if let (Some(tenant), "user") = (tenant_id, data.peer_type.as_str()) {
+            if let Some(rows) = block_on_repo(self.message_repo.read_recent_private_dialog(
+                tenant,
+                data.app_id,
+                caller_id,
+                data.peer_id,
+                1200,
+            ))? {
+                return Ok(rows);
+            }
+        }
+        protocol_messages_for_dialog(&self.message_repo, caller_id, data)
+    }
+
+    /// Fills a missing stored position from the index, checking for peer-local ID collisions.
+    fn indexed_top(
+        &self,
+        data: &DialogData,
+        caller_id: i64,
+    ) -> ProtocolResult<Option<MessageEntity>> {
+        let Some(id) = i32::try_from(data.top_message).ok().filter(|id| *id > 0) else {
+            return Ok(None);
+        };
+        let rows = block_on_repo(
+            self.message_repo
+                .find_by_protocol_message_ids(data.app_id, &[id]),
+        )?;
+        Ok(rows.into_iter().find(|row| {
+            protocol_message_id_from_entity(row) == id && pinned_row_matches(data, caller_id, row)
+        }))
+    }
+}
+
+/// Checks the persisted scope before a row can contribute content or counters.
+fn pinned_row_matches(data: &DialogData, caller_id: i64, row: &MessageEntity) -> bool {
+    contains_message(
+        data,
+        caller_id,
+        row.app_id,
+        row.sender_id,
+        &row.target_type,
+        row.target_id.as_deref(),
+    )
 }
 
 impl RpcHandler for MessagesGetPinnedDialogsHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let _req = MessagesGetPinnedDialogsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        let _request = MessagesGetPinnedDialogsRequest::decode(params)
+            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
         let caller_id = require_user_id(context)?;
-        let app_id = normalized_context_app_id(context);
-        let effective_app_id = app_id.unwrap_or(caller_id);
-
-        // 从 dialogs 表获取所有固定对话（按 pinned_order 排序）
-        let pinned =
-            self.dialog_repo
-                .get_pinned_dialogs_for_owner(effective_app_id, caller_id, 100)?;
-        if pinned.is_empty() {
-            return Ok(get_peer_dialogs_response(vec![], vec![], vec![], vec![]).encode_to_vec());
-        }
+        let wire_app_id = normalized_context_app_id(context);
+        let app_id = wire_app_id.unwrap_or(caller_id);
+        let tenant_id = context
+            .tenant_id()
+            .map(|_| required_context_tenant_id(context))
+            .transpose()?;
+        let pinned = self
+            .dialog_repo
+            .get_pinned_dialogs_for_owner(app_id, caller_id, 100)?;
+        let owner_pins: HashSet<_> = pinned
+            .iter()
+            .filter(|row| row.app_id == app_id && row.owner_user_id == Some(caller_id))
+            .map(|row| (row.peer_type.clone(), row.peer_id))
+            .collect();
 
         let mut dialogs = Vec::with_capacity(pinned.len());
         let mut messages = Vec::new();
-        let mut result_chats = Vec::new();
+        let mut chats = Vec::new();
         let mut users = Vec::new();
-        let mut seen_chats = HashSet::new();
-        let mut seen_users = HashSet::new();
+        let mut seen = HashSet::new();
+        for row in &pinned {
+            if !is_pinned_snapshot_for(row, app_id, caller_id) {
+                continue;
+            }
+            let key = (row.peer_type.clone(), row.peer_id);
+            if row.owner_user_id.is_none() && owner_pins.contains(&key) {
+                continue;
+            }
+            let Some(scoped_peer) = dialog_data_to_peer(row, Some(app_id)) else {
+                continue;
+            };
+            let private = row.peer_type == "user";
+            let scoped_chats = if private {
+                Vec::new()
+            } else {
+                match resolve_messages_peer_scope_for_app(
+                    app_id,
+                    caller_id,
+                    &scoped_peer,
+                    &self.chat_repo,
+                    &self.chat_participant_repo,
+                    &self.channel_repo,
+                    &self.channel_participant_repo,
+                ) {
+                    Ok((chats, ..)) => chats,
+                    Err(ProtocolError::RpcError {
+                        code: 403 | 404, ..
+                    }) => continue,
+                    Err(error) => return Err(error),
+                }
+            };
 
-        for db_dialog in &pinned {
-            match db_dialog.peer_type.as_str() {
-                "user" => {
-                    let user_id = db_dialog.peer_id;
-                    // 使用 dialogs 表中的 top_message，回退到数据库查询
-                    let top_msg_id = if db_dialog.top_message > 0 {
-                        db_dialog.top_message as i32
-                    } else {
-                        let latest =
-                            block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                db_dialog.app_id,
-                                "user",
-                                &user_id.to_string(),
-                                1,
-                            ))?;
-                        latest
-                            .into_iter()
-                            .next()
-                            .map(|e| protocol_message_id_from_entity(&e))
-                            .filter(|v| *v > 0)
-                            .unwrap_or(0)
-                    };
-                    let mut dialog = dialog_for_user(user_id, top_msg_id, app_id);
-                    set_dialog_pinned(&mut dialog, true);
-                    // 填充 dialogs 表中的元数据
-                    if let Some(dialog::Kind::Dialog(ref mut inner)) = dialog.kind {
-                        inner.unread_count = db_dialog.unread_count;
-                        inner.read_inbox_max_id = db_dialog.read_inbox_max as i32;
-                        inner.pts = Some(db_dialog.pts as i32);
-                    }
-                    apply_derived_dialog_counters(
-                        &mut dialog,
-                        &self.message_repo,
-                        caller_id,
-                        db_dialog,
-                    )?;
-                    dialogs.push(dialog);
-                    if seen_users.insert(user_id) {
-                        users.push(user_empty_result(user_id));
-                    }
-                    // 附加最新消息（使用 top_message）
-                    if db_dialog.top_message > 0 {
-                        let latest_user_msgs =
-                            block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                db_dialog.app_id,
-                                "user",
-                                &user_id.to_string(),
-                                1,
-                            ))?;
-                        if let Some(entity) = latest_user_msgs.into_iter().next() {
-                            let peer = Some(Peer {
-                                kind: Some(peer::Kind::PeerUser(PeerUserCtor { user_id, app_id })),
-                            });
-                            if let Some(msg) = uk_message_zymix_from_entity(&entity, peer, app_id) {
-                                messages.push(msg);
-                            }
-                        }
-                    }
-                }
-                "chat" => {
-                    let chat_id = db_dialog.peer_id;
-                    let chat = block_on_repo(self.chat_repo.find_by_id(chat_id))?;
-                    if let Some(chat) = chat {
-                        let top_msg_id = if db_dialog.top_message > 0 {
-                            db_dialog.top_message as i32
-                        } else {
-                            let latest =
-                                block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                    db_dialog.app_id,
-                                    "chat",
-                                    &chat_id.to_string(),
-                                    1,
-                                ))?;
-                            latest
-                                .into_iter()
-                                .next()
-                                .map(|e| protocol_message_id_from_entity(&e))
-                                .filter(|v| *v > 0)
-                                .unwrap_or(0)
-                        };
-                        let mut dialog = dialog_for_chat(&chat, top_msg_id, app_id);
-                        set_dialog_pinned(&mut dialog, true);
-                        if let Some(dialog::Kind::Dialog(ref mut inner)) = dialog.kind {
-                            inner.unread_count = db_dialog.unread_count;
-                            inner.read_inbox_max_id = db_dialog.read_inbox_max as i32;
-                            inner.pts = Some(db_dialog.pts as i32);
-                        }
-                        apply_derived_dialog_counters(
-                            &mut dialog,
-                            &self.message_repo,
-                            caller_id,
-                            db_dialog,
-                        )?;
-                        dialogs.push(dialog);
-                        if seen_chats.insert(chat.id) {
-                            result_chats.push(to_chat_result(&chat));
-                        }
-                        if db_dialog.top_message > 0 {
-                            let latest_chat_msgs =
-                                block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                    db_dialog.app_id,
-                                    "chat",
-                                    &chat_id.to_string(),
-                                    1,
-                                ))?;
-                            if let Some(entity) = latest_chat_msgs.into_iter().next() {
-                                let peer = Some(Peer {
-                                    kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                                        chat_id,
-                                        app_id,
-                                    })),
-                                });
-                                if let Some(msg) =
-                                    uk_message_zymix_from_entity(&entity, peer, app_id)
-                                {
-                                    messages.push(msg);
-                                }
-                            }
-                        }
-                    }
-                }
-                "channel" => {
-                    let channel_id = db_dialog.peer_id;
-                    let channel = block_on_repo(self.channel_repo.find_by_id(channel_id))?;
-                    if let Some(channel) = channel {
-                        let top_msg_id = if db_dialog.top_message > 0 {
-                            db_dialog.top_message as i32
-                        } else {
-                            let latest =
-                                block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                    db_dialog.app_id,
-                                    "channel",
-                                    &channel_id.to_string(),
-                                    1,
-                                ))?;
-                            latest
-                                .into_iter()
-                                .next()
-                                .map(|e| protocol_message_id_from_entity(&e))
-                                .filter(|v| *v > 0)
-                                .unwrap_or(0)
-                        };
-                        let mut dialog = dialog_for_channel(&channel, top_msg_id, app_id);
-                        set_dialog_pinned(&mut dialog, true);
-                        if let Some(dialog::Kind::Dialog(ref mut inner)) = dialog.kind {
-                            inner.unread_count = db_dialog.unread_count;
-                            inner.read_inbox_max_id = db_dialog.read_inbox_max as i32;
-                            inner.pts = Some(db_dialog.pts as i32);
-                        }
-                        apply_derived_dialog_counters(
-                            &mut dialog,
-                            &self.message_repo,
-                            caller_id,
-                            db_dialog,
-                        )?;
-                        dialogs.push(dialog);
-                        if seen_chats.insert(channel.id) {
-                            result_chats.push(to_channel_chat_result(&channel));
-                        }
-                        if db_dialog.top_message > 0 {
-                            let latest_chan_msgs =
-                                block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                                    db_dialog.app_id,
-                                    "channel",
-                                    &channel_id.to_string(),
-                                    1,
-                                ))?;
-                            if let Some(entity) = latest_chan_msgs.into_iter().next() {
-                                let peer = Some(Peer {
-                                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                                        channel_id,
-                                        app_id,
-                                    })),
-                                });
-                                if let Some(msg) =
-                                    uk_message_zymix_from_entity(&entity, peer, app_id)
-                                {
-                                    messages.push(msg);
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    warn!(
-                        "unknown peer_type '{}' in pinned dialog, skipping",
-                        db_dialog.peer_type
-                    );
-                }
+            let mut recent = self.recent_rows(row, caller_id, tenant_id)?;
+            recent.retain(|message| pinned_row_matches(row, caller_id, message));
+            let top =
+                match top_from_recent(row, &recent, protocol_message_id_from_entity, |message| {
+                    (
+                        message.created_at,
+                        protocol_message_id_from_entity(message),
+                        message.id,
+                    )
+                }) {
+                    Some(message) => Some(message.clone()),
+                    None => self.indexed_top(row, caller_id)?,
+                };
+            // An ownerless private row in a shared app needs evidence of this conversation.
+            if private
+                && wire_app_id.is_some()
+                && row.owner_user_id.is_none()
+                && row.peer_id != caller_id
+                && recent.is_empty()
+                && top.is_none()
+            {
+                continue;
+            }
+            if !seen.insert(key) {
+                continue;
+            }
+            let Some(wire_peer) = dialog_data_to_peer(row, wire_app_id) else {
+                continue;
+            };
+            let top_id = top
+                .as_ref()
+                .map(protocol_message_id_from_entity)
+                .unwrap_or_else(|| clamp_i64_to_i32(row.top_message.max(0)));
+            let mut dialog = pinned_dialog(
+                row,
+                wire_peer.clone(),
+                wire_app_id,
+                top_id,
+                default_peer_notify_settings(),
+            );
+            apply_derived_dialog_counters_from_messages(&mut dialog, caller_id, row, &recent);
+            dialogs.push(dialog);
+            if private {
+                users.push(user_empty_result(row.peer_id));
+            }
+            chats.extend(scoped_chats);
+            if let Some(message) = top.as_ref().and_then(|message| {
+                uk_message_zymix_from_entity(message, Some(wire_peer), wire_app_id)
+            }) {
+                messages.push(message);
             }
         }
 
-        Ok(get_peer_dialogs_response(dialogs, messages, result_chats, users).encode_to_vec())
+        debug!(
+            app_id,
+            caller_id,
+            count = dialogs.len(),
+            "loaded authorized pinned dialogs"
+        );
+        Ok(pinned_dialogs_response(dialogs, messages, chats, users))
     }
 
     fn method_id(&self) -> i32 {
@@ -2475,11 +2436,5 @@ impl RpcHandler for MessagesGetPinnedDialogsHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
-    }
-}
-/// Sets the `pinned` flag on a `Dialog`.
-pub(super) fn set_dialog_pinned(dialog: &mut Dialog, pinned: bool) {
-    if let Some(dialog::Kind::Dialog(ref mut inner)) = dialog.kind {
-        inner.pinned = Some(pinned);
     }
 }

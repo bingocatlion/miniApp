@@ -2621,3 +2621,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 本机通过 314 项兼容消息 RPC、12 项 PostgreSQL 17.12 租户合同、13 项发送合同、迁移 0137 的应用及回滚复跑。迁移清单锁定校验、共享依赖检查与 OpenSpec 严格校验通过。
 - 独立 `mp-im/server` 与 ScyllaDB 兼容组合编译通过。Docker 本机引擎未响应，ScyllaDB 的新标记仓储实库验证待补。
 - F5 为 54/59。1.1 下一步核对 `messages.getPinnedDialogs` 的置顶会话和顶部消息。当前群、频道资料使用无应用参数的查询，私聊顶部候选按一个收件人加载。 [置顶会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 兼容置顶会话按应用和对端读取
+
+- 置顶响应的快照范围、顶部选择和回执迁入 `mp-im`。群和频道按应用校验权限，私聊使用双方会话。精确顶部超出近期窗口时补查索引并复核会话，空顶部按发送时间选最新有效记录。旧协议保留账号应用编号回退。 [置顶回归](../bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
+- 本机通过 315 项兼容 RPC、13 项 PostgreSQL 17.12 租户合同和 13 项发送合同。受限角色测试覆盖另一应用的快照、同号外部私聊消息和 1,200 条窗口外的历史顶部。独立 `mp-im/server`、ScyllaDB 兼容组合编译、OpenSpec 严格校验及共享依赖检查通过。
+- F5 为 54/59。1.1 下一步核对 `messages.toggleDialogPin` 与 `messages.reorderPinnedDialogs` 的兼容群和频道写入授权，保留 Wire2 的规范私聊写入。

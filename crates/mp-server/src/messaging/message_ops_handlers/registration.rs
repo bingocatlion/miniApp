@@ -376,9 +376,10 @@ pub(super) fn register_dialog_handlers(
         },
         Box::new(MessagesGetPinnedDialogsHandler::new(
             Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.contact_repo),
             Arc::clone(&deps.chat_repo),
+            Arc::clone(&deps.chat_participant_repo),
             Arc::clone(&deps.channel_repo),
+            Arc::clone(&deps.channel_participant_repo),
             Arc::clone(&deps.message_repo),
         )),
     ));

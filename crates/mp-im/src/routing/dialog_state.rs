@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
 
+pub mod pinned;
+
 /// 对话数据模型
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DialogData {

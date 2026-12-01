@@ -38,17 +38,19 @@ use crate::observability::tracing::{
     normalize_im_chat_type, normalize_im_status, AUTH_CHECK_SPAN, MESSAGE_PERSIST_SPAN,
     MESSAGE_ROUTE_SPAN,
 };
+#[cfg(test)]
+use im_protocol::protocol::messages_peer_dialogs;
 use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
     contacts_contacts, contacts_imported_contacts, dialog, folder_peer, imported_contact,
     input_contact, input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo,
     input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
-    messages_affected_messages, messages_chats, messages_dialogs, messages_peer_dialogs,
-    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
-    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates,
-    updates_state, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
-    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
-    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    messages_affected_messages, messages_chats, messages_dialogs, messages_saved_dialogs, peer,
+    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
+    received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, user, user_status,
+    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
+    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
+    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
     AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
     AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
@@ -88,35 +90,34 @@ use im_protocol::protocol::{
     MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
     MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
     MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
-    MessagesMarkDialogUnreadRequest, MessagesPeerDialogs, MessagesPeerDialogsCtor,
-    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
-    MessagesReadMessageContentsRequest, MessagesReceivedMessagesRequest,
-    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
-    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse,
-    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationResponse,
-    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
-    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked,
-    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesMarkDialogUnreadRequest, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
+    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
+    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
+    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
+    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
+    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
+    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
+    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
+    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
+    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
+    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, SavedDialog,
     SavedDialogCtor, UkMessage, UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor,
     UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogPinnedCtor,
-    UpdateDialogStateCtor, UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatesCtor,
-    UpdatesState, UpdatesStateCtor, User, UserEmptyCtor, UserStatus, UserStatusOfflineCtor,
-    UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    UpdateDialogStateCtor, UpdateFolderPeersCtor, UpdatePinnedDialogsCtor, UpdatesCtor, User,
+    UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserResponse, UsersUserFull,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -1543,26 +1544,9 @@ fn get_peer_dialogs_response(
     users: Vec<User>,
 ) -> MessagesGetPeerDialogsResponse {
     MessagesGetPeerDialogsResponse {
-        result: Some(MessagesPeerDialogs {
-            kind: Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(
-                MessagesPeerDialogsCtor {
-                    dialogs,
-                    messages,
-                    chats,
-                    users,
-                    state: Some(UpdatesState {
-                        kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
-                            pts: 0,
-                            qts: 0,
-                            date: chrono::Utc::now().timestamp() as i32,
-                            seq: 0,
-                            unread_count: 0,
-                            ..Default::default()
-                        })),
-                    }),
-                },
-            )),
-        }),
+        result: Some(mp_im::routing::dialog_state::pinned::peer_dialogs_result(
+            dialogs, messages, chats, users,
+        )),
         ..Default::default()
     }
 }

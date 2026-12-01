@@ -2943,9 +2943,10 @@ fn messages_get_pinned_dialogs_filters_other_owner_private_dialogs() {
 
     let handler = MessagesGetPinnedDialogsHandler::new(
         dialog_repo,
-        Arc::new(StubContactRepo::default()),
         Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
         make_message_repo(),
     );
     let req = protocol::MessagesGetPinnedDialogsRequest { folder_id: 0 };
@@ -2966,6 +2967,68 @@ fn messages_get_pinned_dialogs_filters_other_owner_private_dialogs() {
         }
         other => panic!("unexpected peer dialogs result: {:?}", other),
     }
+}
+
+/// A pinned snapshot attaches its own top message even when another sender is more recent.
+#[test]
+fn should_attach_the_pinned_top_from_the_same_private_conversation() {
+    let dialog_repo = Arc::new(StubDialogRepo::with_dialogs(vec![DialogData {
+        app_id: 81,
+        owner_user_id: Some(42),
+        peer_type: "user".into(),
+        peer_id: 100,
+        top_message: 701,
+        read_inbox_max: 0,
+        unread_count: 1,
+        pts: 9,
+        folder_id: 0,
+        pinned_order: Some(1),
+        notify_settings: None,
+        notify_settings_from: None,
+        updated_at: 0,
+    }]));
+    let messages = make_message_repo();
+    let now = Utc::now();
+    messages.insert_app_protocol_message(81, "user", 42, "pinned inbound", 100, 701, now);
+    messages.insert_app_protocol_message(
+        81,
+        "user",
+        100,
+        "unrelated conversation",
+        77,
+        703,
+        now + chrono::Duration::seconds(2),
+    );
+    let handler = MessagesGetPinnedDialogsHandler::new(
+        dialog_repo,
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        messages,
+    );
+    let response = handler
+        .handle(
+            &context_for_user_with_app(42, 81, handler.method_id()),
+            &protocol::MessagesGetPinnedDialogsRequest { folder_id: 0 }.encode_to_vec(),
+        )
+        .unwrap();
+    let result = protocol::MessagesGetPinnedDialogsResponse::decode(response.as_slice())
+        .unwrap()
+        .result
+        .unwrap();
+    let Some(messages_peer_dialogs::Kind::MessagesPeerDialogs(result)) = result.kind else {
+        panic!("expected pinned dialogs");
+    };
+    assert_eq!(result.dialogs.len(), 1);
+    let [message] = result.messages.as_slice() else {
+        panic!("expected one top message");
+    };
+    assert!(matches!(
+        message.kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(value))
+            if value.id == 701 && value.payload == "pinned inbound"
+    ));
 }
 
 #[test]
@@ -3034,9 +3097,10 @@ fn messages_get_pinned_dialogs_reads_dialog_metadata_from_dialog_repo() {
 
     let handler = MessagesGetPinnedDialogsHandler::new(
         dialog_repo,
-        Arc::new(StubContactRepo::default()),
         Arc::new(StubChatRepo::default()),
+        Arc::new(StubChatParticipantRepo::default()),
         Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
         make_message_repo(),
     );
     let req = protocol::MessagesGetPinnedDialogsRequest { folder_id: 0 };

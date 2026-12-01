@@ -158,6 +158,7 @@
   - 2026-12-02 兼容群文本、媒体、相册和撤回以消息写入的应用核对成员与分页读取接收者。群资料和投递复用共享分页归并。 [群投递回归](../../../docs/bugfix/BugFix-20261202-im-group-fanout-app-scope.md)
   - 2026-12-02 兼容转发在写入前按应用核对来源群与目标群成员资格，延续引用载荷和群目标的发送方更新。 [群转发回归](../../../docs/bugfix/BugFix-20261202-im-group-forward-app-scope.md)
   - 2026-12-02 兼容会话手动未读标记以连接应用授权、存储及推进 Updates。标记格式和回执迁入 `mp-im`，并保留默认应用历史数据读取。 [未读标记回归](../../../docs/bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)
+  - 2026-12-02 兼容置顶会话以连接应用和账号核对快照、群资料及顶部消息。共享路径按精确位置选择顶部并编码回执。 [置顶会话回归](../../../docs/bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
   - 2026-12-01 两种网关共用 `mp-im` 的 Wire2 宿主清单解析及绑定校验。独立进程验证在打开剩余依赖前拒绝重复，兼容宿主验证可省略清单及错误返回。 [启动配置回归](../../../docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md)
   - 2026-12-01 兼容文本发送的请求校验、投递目标、更新编码和幂等回执迁入 `mp-im`。兼容宿主注入群成员查询、消息事务、会话快照及审计。 [接入与回归](../../../docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
   - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)
