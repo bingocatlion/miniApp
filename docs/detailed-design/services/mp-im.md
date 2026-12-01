@@ -871,6 +871,8 @@ IM 的退出处理器撤销当前会话时，先提交授权撤销与会话 outb
 
 兼容和独立网关共用 `mp-im::push::endpoint_outbox` 的租约处理、授权复查和确认逻辑。独立网关按 `MP_WIRE2_ENVELOPE_V2_HOSTS` 中的租户和应用领取事件。默认模式在本地完成确认，每秒扫描一次，可通过 `DEVICE_TOKEN_ENDPOINT_OUTBOX_POLL_INTERVAL_MS` 配置。使用共享 broker 的环境由 broker 派发器发布事件并等待回执。
 
+独立网关为本机提交的消息开启首次离线推送和已配置的重试。端点 outbox 改由共享 broker 结算时，Redis 投递与本机首次外推仍处理这些消息。 [本机合同](../../bugfix/BugFix-20261202-standalone-im-offline-broker.md)
+
 PostgreSQL 端点登记及重新加密以微秒精度写入时间戳。仓储提交的端点、关联 outbox 和返回的时钟值使用同一精度。重新加密保留原始创建时间。 [仓储回读合同](../../../crates/mp-server/tests/device_token_endpoint_repository_postgres_contract_test.rs)
 
 兼容网关从 `DeviceTokenEndpointOutboxDispatcher::spawn_managed` 取得共享任务句柄。停机先停止轮询，再等待正在执行的批次完成派发及租约确认或失败重排。取消停机等待后，可用同一句柄继续等待。

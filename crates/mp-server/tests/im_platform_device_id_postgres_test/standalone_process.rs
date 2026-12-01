@@ -27,6 +27,7 @@ struct NodeOptions<'a> {
     retry_enabled: bool,
     transit: Option<&'a TransitFixture>,
     telemetry: Option<&'a Path>,
+    event_bus_backend: Option<&'a str>,
 }
 
 struct TransitFixture {
@@ -119,6 +120,9 @@ impl Node {
             )
             .env("EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS", "1")
             .env("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", "1");
+        if let Some(backend) = options.event_bus_backend {
+            command.env("UPDATES_EVENT_BUS_BACKEND", backend);
+        }
         if let Some(image) = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_IMAGE") {
             command.env("MP_TEST_STANDALONE_GATEWAY_IMAGE", image);
         }

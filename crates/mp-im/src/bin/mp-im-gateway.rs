@@ -411,8 +411,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         settings.cache.clone(),
         settings.node_id,
         move |message: &UpdateMessage| {
-            if local_endpoint_outbox
-                && plain_dm::incoming(&message.update, message.user_id, message.pts).is_some()
+            if plain_dm::incoming(&message.update, message.user_id, message.pts).is_some()
                 && push_tx.try_send(message.clone()).is_err()
             {
                 tracing::warn!(
@@ -612,7 +611,8 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             }),
         ));
     }
-    if local_endpoint_outbox {
+    {
+        // Locally committed envelopes use this gateway's Redis relay in every endpoint outbox mode.
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
         let failures = Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl));

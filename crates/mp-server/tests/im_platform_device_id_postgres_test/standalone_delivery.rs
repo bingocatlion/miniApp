@@ -1319,18 +1319,28 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
-    Box::pin(exercise_separate_im_processes(false)).await;
+    Box::pin(exercise_separate_im_processes(false, None)).await;
 }
 
 /// Interrupts the real gateway while the database is holding an offline provider lookup.
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_finish_offline_push_when_the_gateway_stops() {
-    Box::pin(exercise_separate_im_processes(true)).await;
+    Box::pin(exercise_separate_im_processes(true, None)).await;
+}
+
+/// Delegates endpoint settlements to a broker without dropping locally committed alerts.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_finish_offline_push_with_external_endpoint_broker() {
+    Box::pin(exercise_separate_im_processes(true, Some("nats"))).await;
 }
 
 /// Runs the common Auth, WSS and Redis contract until the selected offline delivery check.
-async fn exercise_separate_im_processes(drain_shutdown: bool) {
+async fn exercise_separate_im_processes(
+    drain_shutdown: bool,
+    sender_event_bus_backend: Option<&str>,
+) {
     let transit = (!drain_shutdown).then(TransitFixture::from_env).flatten();
     let p2p_enabled = !drain_shutdown
         && (transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1"));
@@ -1426,6 +1436,11 @@ async fn exercise_separate_im_processes(drain_shutdown: bool) {
                 retry_enabled,
                 transit: transit.as_ref(),
                 telemetry: (drain_shutdown && seed == 0x81).then_some(left_telemetry.as_path()),
+                event_bus_backend: if seed == 0x81 {
+                    sender_event_bus_backend
+                } else {
+                    None
+                },
             },
         )
     };

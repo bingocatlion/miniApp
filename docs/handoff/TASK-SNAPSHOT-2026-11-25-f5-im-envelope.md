@@ -2701,3 +2701,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - ScyllaDB 兼容按 ID 查询已接入按应用读取的账号窗口。发出消息和收到的私聊使用独立分页查询，在统一的限额内按时间与 UUID 排序。重复的自发消息只占一个位置。 [实现与回归](../bugfix/BugFix-20261202-im-scylla-recent-account-window.md)
 - 本机窗口单测 1 项、兼容消息 RPC 321 项、CI 夹具 16 项及 OpenSpec 严格校验 13 项通过。真实 CQL 合同已编译、核对测试名并登记到 ScyllaDB 工作流。本机 Docker API 超时，旧 VM 镜像层已清理，当前没有本机 CQL 监听。 [CQL 合同](../../crates/mp-server/tests/storage_parity_contract_test.rs)
 - F5 为 54/59。1.1 继续核对兼容 RPC 装配和源码包，ScyllaDB 账号窗口的实库回执待补。
+
+### 2026-12-02 · 独立网关初推与端点结算
+
+- 生产装配仍通过 31 个一元方法的注册覆盖校验。检查发送回调时发现，选择 NATS 端点派发也会停用本机首次外推。独立网关现按本机消息提交触发外推及已配置的重试，端点事件继续采用各自结算设置。 [装配与回归](../bugfix/BugFix-20261202-standalone-im-offline-broker.md)
+- 本机独立 Auth、PostgreSQL 和 Redis 的 3 项进程合同通过。两种端点设置均完成停机排空和结果写回，原有跨节点实时送达、断线补齐五条和离线重试也通过。源码包脚本和容器验收已登记新合同。
+- F5 为 54/59。待复跑更新后的源码包和 ScyllaDB 实库合同。三平台真机送达、双原生设备 P2P、性能评审及最终 G4 继续按原清单验收。

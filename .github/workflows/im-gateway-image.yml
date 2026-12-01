@@ -86,8 +86,9 @@ jobs:
           scripts/test/run-cargo-test-strict.sh --skip-pattern 'Skipping|skipping|skip real' --label im-gateway-offline-drain -- \
             cargo test --locked -p mp-server --features im,redis-cache,mq-nats --test im_platform_device_id_postgres_test \
               -- --exact standalone_process::standalone_delivery::should_finish_offline_push_when_the_gateway_stops \
+              standalone_process::standalone_delivery::should_finish_offline_push_with_external_endpoint_broker \
               --ignored --nocapture --test-threads=1 | tee -a "$RUNNER_TEMP/im-gateway-test.log"
-          grep -Fx 'STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1' "$RUNNER_TEMP/im-gateway-test.log"
+          test "$(grep -Fxc 'STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1' "$RUNNER_TEMP/im-gateway-test.log")" -eq 2
           scripts/test/run-cargo-test-strict.sh --skip-pattern 'Skipping|skipping|skip real' --label im-gateway-readiness -- \
             cargo test --locked -p mp-server --features im,redis-cache,mq-nats --test im_platform_device_id_postgres_test \
               -- --exact standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost \

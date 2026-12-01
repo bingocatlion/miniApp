@@ -538,3 +538,4 @@
 | 2026-12-02 | BF-20261202-12 | 按 ID 查询仍可读已退出群或频道中的发送记录 | IM 兼容消息查询 | 近期发送记录和应用索引未统一成员检查 | 近期与索引回归、受限 PostgreSQL 角色下的成员撤销及同号异应用记录 | [详情](docs/bugfix/BugFix-20261202-im-message-lookup-membership.md) |
 | 2026-12-02 | BF-20261202-13 | 非默认应用的兼容查消息漏掉旧私聊 | IM 兼容消息查询 / PostgreSQL | 最近账号查询按默认应用，旧消息仅在元数据存 ID | 应用 401 的旧 ID、异租户同 ID、无关私聊及租户谓词 | [详情](docs/bugfix/BugFix-20261202-im-legacy-account-message-lookup.md) |
 | 2026-12-02 | BF-20261202-14 | ScyllaDB 近期窗口可被其他应用记录挤占 | IM 兼容消息查询 / ScyllaDB | 按全局账号截断后才筛选应用 | 跨应用限额、自发消息去重和仅元数据 ID 的 CQL 合同 | [详情](docs/bugfix/BugFix-20261202-im-scylla-recent-account-window.md) |
+| 2026-12-02 | BF-20261202-15 | 选择 NATS 端点派发后独立网关丢失离线初推 | IM 独立网关 / 离线推送 | 首次推送和重试任务共用本地端点结算开关 | 本机双网关、真实 PostgreSQL/Redis 及首次推送停机合约 | [详情](docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md) |
