@@ -45,10 +45,10 @@ use im_protocol::protocol::{
     input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo, input_privacy_key,
     input_privacy_rule, message_peer_reaction, message_reactions, message_replies, message_views,
     messages_affected_messages, messages_chat_full, messages_chats, messages_dialogs,
-    messages_discussion_message, messages_message_views, messages_messages, messages_peer_dialogs,
-    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
-    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates,
-    updates_state, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    messages_message_views, messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer,
+    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
+    received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, updates_state, user,
+    user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
     AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
     AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
@@ -82,13 +82,11 @@ use im_protocol::protocol::{
     MessagesAffectedMessagesCtor, MessagesChatFull, MessagesChatFullCtor, MessagesChats,
     MessagesChatsCtor, MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
     MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
-    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesDiscussionMessage,
-    MessagesDiscussionMessageCtor, MessagesForwardMessagesResponse, MessagesGetChatsRequest,
-    MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesForwardMessagesResponse,
+    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
     MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
-    MessagesGetDialogsRequest, MessagesGetDiscussionMessageRequest,
-    MessagesGetDiscussionMessageResponse, MessagesGetEmojiGroupsRequest,
+    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetFullChatRequest, MessagesGetFullChatResponse, MessagesGetHistoryRequest,
     MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
@@ -2192,34 +2190,6 @@ fn list_visible_channels_for_app(
     }
 
     Ok(channels)
-}
-
-fn discussion_message_response(
-    messages: Vec<UkMessage>,
-    chats: Vec<Chat>,
-    max_id: Option<i32>,
-    read_inbox_max_id: Option<i32>,
-    read_outbox_max_id: Option<i32>,
-    unread_count: i32,
-) -> Vec<u8> {
-    MessagesGetDiscussionMessageResponse {
-        result: Some(MessagesDiscussionMessage {
-            kind: Some(
-                messages_discussion_message::Kind::MessagesDiscussionMessage(
-                    MessagesDiscussionMessageCtor {
-                        messages,
-                        max_id,
-                        read_inbox_max_id,
-                        read_outbox_max_id,
-                        unread_count,
-                        chats,
-                        users: vec![],
-                    },
-                ),
-            ),
-        }),
-    }
-    .encode_to_vec()
 }
 
 fn get_messages_views_response(views: Vec<MessageViews>, chats: Vec<Chat>) -> Vec<u8> {

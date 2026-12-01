@@ -315,6 +315,16 @@ impl MessageRepository for ObservedMessageRepository {
             .await
     }
 
+    /// Records the read while preserving the inner repository's discussion page.
+    async fn read_private_discussion(
+        &self,
+        query: PrivateHistoryQuery,
+        parent_id: i32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.observe("read", self.inner.read_private_discussion(query, parent_id))
+            .await
+    }
+
     /// Records canonical history reads while preserving the verified native query.
     async fn read_envelope_history(
         &self,

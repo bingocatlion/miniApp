@@ -5,6 +5,7 @@
 use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
+use mp_im::routing::history::discussion::LegacyDiscussionQuery;
 use mp_im::routing::history::replies::{replies_response, LegacyRepliesQuery};
 use mp_im::routing::history::{history_response, selects_canonical_history, LegacyHistoryWindow};
 
@@ -280,36 +281,14 @@ impl MessagesGetDiscussionMessageHandler {
 }
 
 impl RpcHandler for MessagesGetDiscussionMessageHandler {
+    /// Authorizes the discussion and reads its parent and replies in the selected peer.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
-        let app_id =
-            context
-                .app_id()
-                .filter(|value| *value > 0)
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 400,
-                    message: "APP_ID_REQUIRED".to_string(),
-                })?;
-        let tenant_id = context
-            .tenant_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".to_string()))?
-            .parse()
-            .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))?;
+        let app_id = required_explicit_context_app_id(context)?;
+        let tenant_id = required_context_tenant_id(context)?;
         ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesGetDiscussionMessageRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.msg_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "msg_id must be positive".to_string(),
-            });
-        }
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
+        let query = LegacyDiscussionQuery::decode(params)?;
+        let (peer, _) = resolve_input_peer_with_default(&query.peer, caller_id, Some(app_id))?;
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -320,55 +299,59 @@ impl RpcHandler for MessagesGetDiscussionMessageHandler {
                 &self.channel_repo,
                 &self.channel_participant_repo,
             )?;
-        let mut messages = load_target_messages(
-            &self.message_repo,
+        let select_discussion = |messages| {
+            query.select(
+                messages,
+                protocol_message_id_from_entity,
+                |row: &MessageEntity| row.metadata.as_ref(),
+            )
+        };
+        let messages = if let Some(peer::Kind::PeerUser(user)) = peer.kind {
+            let history = PrivateHistoryQuery {
+                tenant_id,
+                app_id,
+                caller_id,
+                peer_id: user.user_id,
+                before_id: None,
+                after_id: 0,
+                skip: 0,
+                limit: LegacyDiscussionQuery::LIMIT,
+            };
+            match block_on_repo(
+                self.message_repo
+                    .read_private_discussion(history, query.parent_id),
+            )? {
+                Some(rows) => rows,
+                None => select_discussion(load_private_dialog_messages(
+                    &self.message_repo,
+                    app_id,
+                    caller_id,
+                    user.user_id,
+                    600,
+                )?),
+            }
+        } else {
+            select_discussion(load_target_messages(
+                &self.message_repo,
+                app_id,
+                target_type,
+                &target_id,
+                600,
+            )?)
+        };
+        debug!(
             app_id,
-            target_type,
-            target_id.as_str(),
-            600,
-        )?;
-        messages.retain(|item| {
-            let message_id = protocol_message_id_from_entity(item);
-            message_id == req.msg_id || message_is_reply_to(item, req.msg_id)
-        });
-        messages.truncate(100);
-
-        let max_id = messages
-            .iter()
-            .map(protocol_message_id_from_entity)
-            .filter(|value| *value > 0)
-            .max()
-            .or(Some(req.msg_id));
-        let read_inbox_max_id = Some(0);
-        let read_outbox_max_id = messages
-            .iter()
-            .filter(|item| message_sender_id(item).is_some_and(|sender_id| sender_id == caller_id))
-            .map(protocol_message_id_from_entity)
-            .filter(|value| *value > 0)
-            .max()
-            .or(Some(0));
-        let unread_count = clamp_i64_to_i32(
-            messages
-                .iter()
-                .filter(|item| message_sender_id(item) != Some(caller_id))
-                .filter(|item| protocol_message_id_from_entity(item) > 0)
-                .count() as i64,
+            returned = messages.len(),
+            "read legacy message discussion"
         );
-        let result_messages = messages
-            .into_iter()
-            .filter_map(|item| {
-                uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
-            })
-            .collect::<Vec<_>>();
-
-        Ok(discussion_message_response(
-            result_messages,
-            chats,
-            max_id,
-            read_inbox_max_id,
-            read_outbox_max_id,
-            unread_count,
-        ))
+        let rows = messages.into_iter().map(|message| {
+            let id = protocol_message_id_from_entity(&message);
+            let outbound = message_sender_id(&message).unwrap_or(message.sender_id) == caller_id;
+            let wire =
+                uk_message_zymix_from_entity(&message, peer_for_messages.clone(), Some(app_id));
+            (id, outbound, wire)
+        });
+        Ok(query.response(chats, rows))
     }
 
     fn method_id(&self) -> i32 {

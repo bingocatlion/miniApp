@@ -630,10 +630,11 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
         bind_app(&mut connection, Uuid::now_v7(), 413);
         connection.batch_execute(r#"
             INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
-                target_id, message_type, protocol_message_id, client_message_id, content, content_hash, metadata)
+                target_id, message_type, protocol_message_id, client_message_id, content, content_hash, metadata, created_at)
             SELECT mp_platform.uuid_v7(), app, sender, 'user', target, 'text', id,
-                id::text, id::text, sha256(id::text::bytea), meta::jsonb
+                id::text, id::text, sha256(id::text::bytea), meta::jsonb, now() + id * interval '1 second'
             FROM (VALUES
+                (411, 10, '20', 50, '{}'),
                 (411, 10, '20', 51, '{"reply_to_msg_id":50}'),
                 (411, 20, '10', 52, '{"reply_to_message_id":"+050"}'),
                 (411, 20, '10', 53, '{"reply_to":{"msg_id":50}}'),
@@ -647,11 +648,11 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
             ) AS fixture(app, sender, target, id, meta)
             UNION ALL
             SELECT mp_platform.uuid_v7(), 411, 10, 'user', '20', 'text', id,
-                id::text, id::text, sha256(id::text::bytea), '{}'::jsonb
+                id::text, id::text, sha256(id::text::bytea), '{}'::jsonb, now() + id * interval '1 second'
             FROM generate_series(100, 750) AS recent(id);
             INSERT INTO ab_im.protocol_messages (id, app_id, sender_protocol_user_id, target_type,
                 target_id, message_type, client_message_id, content, content_hash, metadata)
-            VALUES (mp_platform.uuid_v7(), 411, 20, 'user', '10', 'text', 'legacy-reply', '61',
+            VALUES (mp_platform.uuid_v7(), 411, 21, 'user', '10', 'text', 'legacy-reply', '61',
                 sha256('61'::bytea), '{"reply_to_msg_id":48,"protocol_message_id":61}');
             SET ROLE ab_im_app;
         "#).unwrap();
@@ -702,7 +703,42 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
         .await
         .is_empty());
         assert!(repository
-            .read_private_replies(query, 48)
+            .read_private_replies(
+                PrivateHistoryQuery {
+                    peer_id: 21,
+                    ..query
+                },
+                48
+            )
+            .await
+            .unwrap()
+            .is_none());
+        let discussion = repository
+            .read_private_discussion(
+                PrivateHistoryQuery {
+                    limit: 100,
+                    ..query
+                },
+                50,
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            discussion
+                .into_iter()
+                .map(|message| message.protocol_message_id.unwrap())
+                .collect::<Vec<_>>(),
+            [53, 52, 51, 50]
+        );
+        assert!(repository
+            .read_private_discussion(
+                PrivateHistoryQuery {
+                    peer_id: 21,
+                    ..query
+                },
+                61
+            )
             .await
             .unwrap()
             .is_none());

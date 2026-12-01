@@ -95,6 +95,8 @@ ScyllaDB 兼容宿主通过 `mp-im::routing::envelope_read` 选择四个会话�
 
 `mp-im::routing::history::replies` 提供 `messages.getReplies` 的参数校验、旧数据回复关系和回执编码。宿主提供授权范围和仓储。PostgreSQL 私聊在同一租户和应用内匹配双方、父消息与有效内容，筛选后分页。其他兼容查询沿用有界近期记录，并在应用偏移前匹配回复关系。
 
+`mp-im::routing::history::discussion` 提供 `messages.getDiscussionMessage` 的请求校验、父消息与回复选择和回执。私聊讨论与回复查询共用租户、应用、双方账号和有效内容的仓储范围。PostgreSQL 同页选取父消息和直接回复，消息 ID 有历史映射时走近期兼容读取。讨论的出站位置和未读数量只依据当前返回页计算。
+
 兼容宿主和 SDK 共用 `mp-kernel::im_file_id` 解码文件标识。共享层提供 V3 到 V5 的二进制布局和旧式分隔字段。两端按原入口顺序判定格式，将数值和 UUID 转成各自的现有 API 类型。迁移包包括这份共享源代码。
 
 兼容 `file.upload` 和 `file.download` 由 `mp-im` 解码和回包。上传 `FileIdMeta` 来自已保存的标识，V1、V3、V4 和 V5 沿用原回执格式。下载同时校验两个范围端点是否存在，并用对象存储返回的范围生成回执。宿主实现 `FileTransferHost`，解析已验证账号并提供文件策略、仓储及对象存储。

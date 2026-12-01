@@ -171,6 +171,12 @@ pub struct DieselMessageRepository {
     pool: DbPool,
 }
 
+/// Selects either replies alone or their parent and replies in one SQL page.
+enum PrivateThread {
+    Replies(i32),
+    Discussion(i32),
+}
+
 impl DieselMessageRepository {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
@@ -452,11 +458,11 @@ impl DieselMessageRepository {
         Ok(Self::to_entity(created))
     }
 
-    /// Reads the scoped PostgreSQL page, optionally selecting replies to one parent.
+    /// Reads a scoped PostgreSQL history or thread page.
     async fn read_private_page(
         &self,
         query: PrivateHistoryQuery,
-        reply_parent: Option<i32>,
+        thread: Option<PrivateThread>,
         operation: &'static str,
     ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
         self.observe_slow_query(operation, async {
@@ -489,9 +495,13 @@ impl DieselMessageRepository {
                     if let Some(before_id) = query.before_id {
                         page = page.filter(messages::protocol_message_id.lt(before_id));
                     }
-                    if let Some(parent) = reply_parent {
+                    if let Some(thread) = thread {
+                        let parent = match thread {
+                            PrivateThread::Replies(parent) | PrivateThread::Discussion(parent) => parent,
+                        };
+                        let include_parent = matches!(thread, PrivateThread::Discussion(_));
                         // Match legacy integer strings without casting malformed JSON.
-                        let matches_parent = || {
+                        let matches_reply = || {
                             sql::<Bool>(
                                 "EXISTS (SELECT 1 FROM unnest(ARRAY[metadata->>'reply_to_msg_id', \
                                  metadata->>'reply_to_message_id', metadata#>>'{reply_to,msg_id}']) \
@@ -501,13 +511,20 @@ impl DieselMessageRepository {
                             .sql(")")
                         };
                         // The compatibility path resolves older IDs from metadata or storage UUIDs.
-                        let legacy_replies = dialog()
-                            .filter(matches_parent())
-                            .filter(messages::protocol_message_id.is_null().or(messages::protocol_message_id.le(0)));
-                        if select(exists(legacy_replies)).get_result::<bool>(tx)? {
+                        let mut unindexed = dialog()
+                            .filter(messages::protocol_message_id.is_null().or(messages::protocol_message_id.le(0)))
+                            .into_boxed();
+                        if !include_parent {
+                            unindexed = unindexed.filter(matches_reply());
+                        }
+                        if select(exists(unindexed)).get_result::<bool>(tx)? {
                             return Ok(None);
                         }
-                        page = page.filter(matches_parent());
+                        page = if include_parent {
+                            page.filter(messages::protocol_message_id.eq(parent).or(matches_reply()))
+                        } else {
+                            page.filter(matches_reply())
+                        };
                     }
                     let rows = page
                         .order((
@@ -814,8 +831,22 @@ impl MessageRepository for DieselMessageRepository {
         }
         self.read_private_page(
             query,
-            Some(parent_id),
+            Some(PrivateThread::Replies(parent_id)),
             "message_repository.diesel.read_private_replies",
+        )
+        .await
+    }
+
+    /// Selects the parent and direct replies from the same authorized private dialog.
+    async fn read_private_discussion(
+        &self,
+        query: PrivateHistoryQuery,
+        parent_id: i32,
+    ) -> Result<Option<Vec<MessageEntity>>, RepositoryError> {
+        self.read_private_page(
+            query,
+            Some(PrivateThread::Discussion(parent_id)),
+            "message_repository.diesel.read_private_discussion",
         )
         .await
     }

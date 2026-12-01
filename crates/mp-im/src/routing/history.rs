@@ -6,6 +6,7 @@ use im_protocol::protocol::{
 };
 use prost::Message;
 
+pub mod discussion;
 pub mod lookup;
 pub mod replies;
 

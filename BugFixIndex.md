@@ -520,3 +520,4 @@
 | 2026-12-01 | BF-20261201-65 | 关闭等待中断后跳过最后一次资源清理 | IM / 协议生命周期 | 宿主清理之前已标记停止 | 共享生命周期等周期任务和宿主清理结束后才允许重启 | [详情](docs/bugfix/BugFix-20261201-im-protocol-shutdown-cycle.md) |
 | 2026-12-01 | BF-20261201-66 | 兼容批量撤回的通知未按会话拆分 | IM / 账号补差 | 通过近期页和会话快照找接收人，复用完整请求 ID | 依据已删除的存储记录按账号及会话分发，并按各自数量推进 PTS | [详情](docs/bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md) |
 | 2026-12-01 | BF-20261201-67 | 私聊回复混入其他会话并遗漏入站消息 | IM / `messages.getReplies` | 单向按收件人加载最近消息 | 按应用、私聊双方和父消息筛选，PostgreSQL 在分页前执行完整条件 | [详情](docs/bugfix/BugFix-20261201-im-private-replies-scope.md) |
+| 2026-12-01 | BF-20261201-68 | 私聊讨论的消息和回执位置超出当前会话 | IM / `messages.getDiscussionMessage` | 单向按收件人读取，回执依赖同一错误结果 | 双向读取应用内的父消息与回复，按筛选后的页计算回执 | [详情](docs/bugfix/BugFix-20261201-im-private-discussion-scope.md) |
