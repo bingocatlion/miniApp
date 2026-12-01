@@ -2603,3 +2603,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `messages.getFullChat` 的群号校验、翻页归并和旧版回执进入 `mp-im`。宿主按连接应用核对群成员、群资料和分页。PostgreSQL 的三类读取都使用映射租户事务。 [问题与回归](../bugfix/BugFix-20261201-im-full-chat-app-scope.md)
 - 本机兼容消息 RPC 310 项、PostgreSQL 17.12 租户合同 11 项、OpenSpec 严格校验 13 项及迁移依赖检查通过。`mp-im/server` 独立编译及兼容宿主 ScyllaDB 组合编译通过。F5 为 54/59。兼容群消息发送和撤回的接收成员查询仍有未指定应用的路径，由 1.1 继续跟踪。
+
+### 2026-12-02 · 兼容群发送和撤回的接收范围
+
+- 文本、媒体、相册和撤回按消息操作的应用授权成员并分页获取接收者。复用 `mp-im` 群名单归并。回归覆盖外应用成员被拒绝、消息保持原状及同租户不同应用的 Updates 隔离。 [群投递实现](../bugfix/BugFix-20261202-im-group-fanout-app-scope.md)
+- 本机兼容消息 RPC 311 项、PostgreSQL 17.12 租户合同 11 项、发送原子性与 Wire2 合同 20 项、OpenSpec 严格校验 13 项通过，ScyllaDB 组合编译及迁移依赖检查通过。F5 为 54/59。兼容 `messages.forwardMessages` 的群来源及目标仍缺少应用内成员授权，由 1.1 继续跟踪。

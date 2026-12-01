@@ -90,6 +90,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.getFullChat` 在校验连接租户与应用绑定后，按认证应用读取成员资格、群资料及每一页成员。PostgreSQL 在映射租户事务中查询这三类数据。`mp-im::routing::chat_details` 提供群号校验、成员分页归并和旧回执，并保留群角色、邀请人和加入时间的原有表示。 [调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/queries.rs) [本地合同](../../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 
+兼容群文本、媒体与相册发送以及批量撤回共用应用范围内的成员读取。授权、分页和 Updates 都沿用该次消息操作的生效应用。群发送排除调用方的接收者重复项，撤回使用授权后的名单投递实际删除的消息 ID。 [发送接入](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [撤回接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
+
 兼容 `messages.deleteMessages` 在授权并删除指定存储记录后调用 `mp-im::routing::message_deletion::route_deletions`。嵌入方传入原请求 ID、已删除记录的会话坐标、调用者及群成员。返回值按账号给出可见消息 ID 和相关会话。例如两条私聊分别撤回给两个对端，各对端的补差只包含一条。 [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
 兼容文本发送使用 `mp-im::routing::send::LegacyTextSend`。宿主用认证账号和连接应用解码请求，用 `target` 注入群成员授权，再将 `build_update` 作为原消息事务的回调。`receipt` 根据事务结果生成回执。幂等重试复用原消息 ID 和时间，只有首次发送会执行提交后发布和快照更新。共享构造器也供兼容媒体和转发使用。 [独立用例](../../../crates/mp-im/src/routing/send.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)

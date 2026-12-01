@@ -466,12 +466,14 @@ impl ChatRepository for StubChatRepo {
 
 #[derive(Default)]
 struct StubChatParticipantRepo {
+    app_id: Option<i64>,
     by_chat: RwLock<HashMap<i64, Vec<ChatParticipantEntity>>>,
 }
 
 impl StubChatParticipantRepo {
     fn with_participants(participants_by_chat: Vec<(i64, Vec<ChatParticipantEntity>)>) -> Self {
         Self {
+            app_id: None,
             by_chat: RwLock::new(participants_by_chat.into_iter().collect()),
         }
     }
@@ -537,7 +539,11 @@ impl ChatParticipantRepository for StubChatParticipantRepo {
         chat_id: i64,
         pagination: Pagination,
     ) -> Result<PagedResult<ChatParticipantEntity>, RepositoryError> {
-        if app_id != crate::config::get_default_app_id() {
+        if app_id
+            != self
+                .app_id
+                .unwrap_or_else(crate::config::get_default_app_id)
+        {
             return Ok(PagedResult::new(Vec::new(), 0, &pagination));
         }
         let all = self.list_by_chat(chat_id, pagination.clone()).await?;
@@ -586,7 +592,11 @@ impl ChatParticipantRepository for StubChatParticipantRepo {
         chat_id: i64,
         user_id: i64,
     ) -> Result<bool, RepositoryError> {
-        if app_id != crate::config::get_default_app_id() {
+        if app_id
+            != self
+                .app_id
+                .unwrap_or_else(crate::config::get_default_app_id)
+        {
             return Ok(false);
         }
         self.is_member(chat_id, user_id).await
@@ -597,7 +607,16 @@ fn chat_participant_repo_with_member(
     chat_id: i64,
     user_id: i64,
 ) -> Arc<dyn ChatParticipantRepository> {
-    Arc::new(StubChatParticipantRepo::with_participants(vec![(
+    chat_participant_repo_with_member_for_app(crate::config::get_default_app_id(), chat_id, user_id)
+}
+
+/// Builds a test member under the same explicit application used by its request.
+fn chat_participant_repo_with_member_for_app(
+    app_id: i64,
+    chat_id: i64,
+    user_id: i64,
+) -> Arc<dyn ChatParticipantRepository> {
+    let mut repo = StubChatParticipantRepo::with_participants(vec![(
         chat_id,
         vec![ChatParticipantEntity {
             chat_id,
@@ -608,7 +627,9 @@ fn chat_participant_repo_with_member(
             inviter_id: None,
             joined_at: Utc::now(),
         }],
-    )]))
+    )]);
+    repo.app_id = Some(app_id);
+    Arc::new(repo)
 }
 
 #[derive(Default)]
@@ -2366,6 +2387,7 @@ fn make_status_dependencies(
     }
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(merged),
         });
 

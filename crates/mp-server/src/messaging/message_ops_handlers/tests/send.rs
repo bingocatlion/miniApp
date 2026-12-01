@@ -752,6 +752,74 @@ fn messages_send_screenshot_notification_writes_service_updates_and_dialogs() {
     }
 }
 
+/// Membership in another app must authorize neither a group send nor a group revoke.
+#[test]
+fn should_deny_group_send_and_revoke_with_membership_from_another_app() {
+    let (caller, chat_id, original_id) = (42, 719, 9181_i32);
+    let app_id = crate::config::get_default_app_id() + 1;
+    let messages = make_message_repo();
+    messages.insert_app_protocol_message(
+        app_id,
+        "chat",
+        chat_id,
+        "existing group message",
+        77,
+        i64::from(original_id),
+        Utc::now(),
+    );
+    let participants = chat_participant_repo_with_member(chat_id, caller);
+    let updates = make_updates_manager_with_new_backend();
+    let dialogs: Arc<dyn DialogRepository> = Arc::new(StubDialogRepo::default());
+    let send = MessagesSendMessageHandler::new_with_manager(
+        make_admin_log(),
+        updates.clone(),
+        messages.clone(),
+        dialogs.clone(),
+        participants.clone(),
+    );
+    let revoke = DeleteMessagesHandler::new_with_manager_and_chat_participants(
+        make_admin_log(),
+        messages.clone(),
+        dialogs,
+        updates,
+        participants,
+    );
+    let send_request = MessagesSendMessageRequest {
+        peer: Some(make_input_peer_chat(chat_id)),
+        message: "outside app".into(),
+        random_id: 719,
+        ..Default::default()
+    };
+    let revoke_request = MessagesDeleteMessagesRequest {
+        revoke: Some(true),
+        id: vec![original_id],
+    };
+    let send_result = send.handle(
+        &context_for_user_with_app(caller, app_id, send.method_id()),
+        &send_request.encode_to_vec(),
+    );
+    let revoke_result = revoke.handle(
+        &context_for_user_with_app(caller, app_id, revoke.method_id()),
+        &revoke_request.encode_to_vec(),
+    );
+    assert!(
+        matches!(send_result, Err(ProtocolError::RpcError { code: 403, .. }))
+            && matches!(
+                revoke_result,
+                Err(ProtocolError::RpcError { code: 403, .. })
+            ),
+        "both mutations must deny foreign membership"
+    );
+    let retained = block_on_repo(messages.find_latest_by_target_for_app(
+        app_id,
+        "chat",
+        &chat_id.to_string(),
+        10,
+    ))
+    .unwrap();
+    assert!(matches!(retained.as_slice(), [row] if row.protocol_message_id == Some(original_id)));
+}
+
 #[test]
 fn messages_send_message_chat_peer_delivers_to_other_members() {
     let updates_state = make_updates_state();
@@ -762,6 +830,7 @@ fn messages_send_message_chat_peer_delivers_to_other_members() {
     let chat_id = 701_i64;
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: Some(app_id),
             by_chat: RwLock::new(HashMap::from([(
                 chat_id,
                 vec![
@@ -947,6 +1016,7 @@ fn messages_send_message_chat_peer_updates_recipient_dialog_snapshot() {
     let chat_id = 702_i64;
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: Some(app_id),
             by_chat: RwLock::new(HashMap::from([(
                 chat_id,
                 vec![
@@ -1359,6 +1429,7 @@ fn messages_send_media_chat_peer_updates_recipient_dialog_snapshot() {
     let chat_id = 703_i64;
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: Some(app_id),
             by_chat: RwLock::new(HashMap::from([(
                 chat_id,
                 vec![
@@ -1643,9 +1714,11 @@ fn messages_send_multi_media_rejects_legacy_feed() {
 
 #[test]
 fn messages_send_multi_media_chat_peer_updates_recipient_dialog_snapshot() {
+    let app_id = 1001;
     let dialog_repo = Arc::new(StubDialogRepo::default());
     let dialog_repo_trait: Arc<dyn DialogRepository> = dialog_repo.clone();
     let chat_participant_repo = Arc::new(StubChatParticipantRepo {
+        app_id: Some(app_id),
         by_chat: RwLock::new(HashMap::from([(
             77,
             vec![
@@ -1700,13 +1773,13 @@ fn messages_send_multi_media_chat_peer_updates_recipient_dialog_snapshot() {
 
     handler
         .handle(
-            &context_for_user_with_app(1, 1001, ApiMethodId::ApiMessagesSendmultimedia as i32),
+            &context_for_user_with_app(1, app_id, ApiMethodId::ApiMessagesSendmultimedia as i32),
             &req.encode_to_vec(),
         )
         .expect("send multi media to chat should succeed");
 
     let recipient_dialog = dialog_repo
-        .get_dialog_for_owner(1001, Some(2), "chat", 77)
+        .get_dialog_for_owner(app_id, Some(2), "chat", 77)
         .expect("recipient dialog lookup should succeed")
         .expect("recipient chat dialog should exist");
     assert_eq!(recipient_dialog.top_message, 2);
@@ -1714,7 +1787,7 @@ fn messages_send_multi_media_chat_peer_updates_recipient_dialog_snapshot() {
     assert_eq!(recipient_dialog.unread_count, 2);
 
     let sender_dialog = dialog_repo
-        .get_dialog_for_owner(1001, Some(1), "chat", 77)
+        .get_dialog_for_owner(app_id, Some(1), "chat", 77)
         .expect("sender dialog lookup should succeed")
         .expect("sender chat dialog should exist");
     assert_eq!(sender_dialog.top_message, 2);

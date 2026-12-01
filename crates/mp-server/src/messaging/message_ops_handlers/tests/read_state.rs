@@ -278,6 +278,7 @@ fn messages_get_discussion_message_returns_payload_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let handler = MessagesGetDiscussionMessageHandler::new(
@@ -355,6 +356,7 @@ fn messages_get_discussion_message_returns_repository_messages() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -453,6 +455,7 @@ fn messages_read_discussion_fails_closed_without_app_scoped_state() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let read_handler = MessagesReadDiscussionHandler::new(
@@ -688,6 +691,7 @@ fn messages_get_unread_mentions_returns_payload_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let handler = MessagesGetUnreadMentionsHandler::new(
@@ -771,6 +775,7 @@ fn messages_get_unread_mentions_returns_repository_messages() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -1260,6 +1265,7 @@ fn messages_set_typing_chat_records_realtime_for_chat_members() {
     let updates_manager = Arc::new(UpdatesManager::in_memory_legacy(updates_state.clone()));
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(HashMap::from([(
                 501_i64,
                 vec![

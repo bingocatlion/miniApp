@@ -565,7 +565,7 @@ fn messages_delete_messages_writes_update_delete_messages_to_difference() {
         Arc::clone(&message_repo) as Arc<dyn MessageRepository>,
         Arc::clone(&dialog_repo),
         Arc::clone(&updates_manager),
-        chat_participant_repo_with_member(426, caller_id),
+        chat_participant_repo_with_member_for_app(app_id, 426, caller_id),
     );
     let delete_req = MessagesDeleteMessagesRequest {
         revoke: Some(true),
@@ -908,6 +908,7 @@ fn messages_delete_messages_revoke_fanouts_chat_member_delete_update() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: Some(app_id),
             by_chat: RwLock::new(by_chat),
         });
 
@@ -1221,7 +1222,7 @@ fn messages_delete_messages_is_idempotent_for_repeated_ids() {
         Arc::clone(&message_repo) as Arc<dyn MessageRepository>,
         Arc::clone(&dialog_repo),
         Arc::clone(&updates_manager),
-        chat_participant_repo_with_member(427, caller_id),
+        chat_participant_repo_with_member_for_app(app_id, 427, caller_id),
     );
     let context = context_for_user_with_app(
         caller_id,

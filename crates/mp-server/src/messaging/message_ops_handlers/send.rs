@@ -81,6 +81,7 @@ impl MessagesSendMessageHandler {
             send.target(|chat_id| {
                 resolve_chat_recipients(
                     &self.chat_participant_repo,
+                    app_id,
                     chat_id,
                     caller_id,
                     "messages.sendMessage",
@@ -424,6 +425,7 @@ impl RpcHandler for MessagesSendMediaHandler {
         let target = destination.target(|chat_id| {
             resolve_media_chat_recipients(
                 self.chat_participant_repo.as_ref(),
+                app_id,
                 chat_id,
                 caller_id,
                 "messages.sendMedia",
@@ -589,6 +591,7 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
         let target = destination.target(|chat_id| {
             resolve_media_chat_recipients(
                 self.chat_participant_repo.as_ref(),
+                app_id,
                 chat_id,
                 caller_id,
                 "messages.sendMultiMedia",
@@ -877,6 +880,7 @@ pub(super) fn plan_message(
 /// Resolves a media chat target after requiring the host's participant repository.
 fn resolve_media_chat_recipients(
     repository: Option<&Arc<dyn ChatParticipantRepository>>,
+    app_id: i64,
     chat_id: i64,
     caller_id: i64,
     method: &str,
@@ -885,28 +889,31 @@ fn resolve_media_chat_recipients(
         code: 500,
         message: "chat participant repository is required".into(),
     })?;
-    resolve_chat_recipients(repository, chat_id, caller_id, method)
+    resolve_chat_recipients(repository, app_id, chat_id, caller_id, method)
 }
 
-/// Members of `chat_id` other than the caller, after checking that the caller is a member (403 otherwise).
+/// Returns other members from the same application used to persist the group message.
 pub(super) fn resolve_chat_recipients(
     chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
+    app_id: i64,
     chat_id: i64,
     caller_id: i64,
     method: &str,
 ) -> ProtocolResult<Vec<i64>> {
-    let is_member = block_on_repo(chat_participant_repo.is_member(chat_id, caller_id))?;
+    let is_member =
+        block_on_repo(chat_participant_repo.is_member_for_app(app_id, chat_id, caller_id))?;
     if !is_member {
         return Err(ProtocolError::RpcError {
             code: 403,
             message: "chat access denied".to_string(),
         });
     }
-    let members: Vec<i64> = collect_chat_member_user_ids(chat_participant_repo, chat_id)?
+    let members: Vec<i64> = collect_chat_member_user_ids(chat_participant_repo, app_id, chat_id)?
         .into_iter()
         .filter(|member| *member != caller_id)
         .collect();
     info!(
+        app_id,
         caller_id,
         chat_id,
         member_count = members.len(),

@@ -39,6 +39,7 @@ fn messages_get_history_returns_chat_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
 
@@ -125,6 +126,7 @@ fn messages_get_history_returns_repository_messages() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -387,6 +389,7 @@ fn messages_get_replies_returns_chat_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
 
@@ -473,6 +476,7 @@ fn messages_get_replies_returns_repository_messages() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -822,6 +826,7 @@ fn messages_get_recent_locations_returns_chat_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let handler = MessagesGetRecentLocationsHandler::new(
@@ -901,6 +906,7 @@ fn messages_get_recent_locations_returns_repository_messages() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -1158,6 +1164,7 @@ fn messages_get_full_chat_returns_chat_for_member() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
 
@@ -1764,6 +1771,7 @@ fn messages_get_messages_views_returns_views_for_each_id() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
 
@@ -2069,6 +2077,7 @@ fn messages_get_messages_views_returns_repository_counts() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let chat_repo: Arc<dyn ChatRepository> = Arc::new(StubChatRepo::with_user_chats(

@@ -4,8 +4,7 @@
 
 use super::*;
 use mp_im::routing::chat_details::{
-    collect_roster, decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember,
-    FullChatMemberRole,
+    decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember, FullChatMemberRole,
 };
 use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
 use mp_im::routing::history::views::LegacyViewsQuery;
@@ -55,17 +54,8 @@ impl RpcHandler for MessagesGetFullChatHandler {
                 code: 404,
                 message: "chat not found".into(),
             })?;
-        let participants = collect_roster(
-            |page, page_size| {
-                let result = block_on_repo(self.chat_participant_repo.list_by_chat_for_app(
-                    app_id,
-                    chat_id,
-                    Pagination::new(page, page_size),
-                ))?;
-                Ok((result.items, result.total))
-            },
-            |member| member.user_id,
-        )?;
+        let participants =
+            collect_chat_members_for_app(&self.chat_participant_repo, app_id, chat_id)?;
         debug!(
             app_id,
             chat_id,

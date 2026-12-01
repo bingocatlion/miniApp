@@ -134,7 +134,7 @@ use crate::messaging::gateway::method_registry::MethodMeta;
 use crate::messaging::update_state::UpdateStateSnapshot;
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType, ChatEntity,
-    NewAdminLogEventEntity, ParticipantRole, PrivacyRuleEntity,
+    ChatParticipantEntity, NewAdminLogEventEntity, ParticipantRole, PrivacyRuleEntity,
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
@@ -2473,7 +2473,8 @@ fn authorized_delete_messages(
             let Some(chat_participant_repo) = chat_participant_repo else {
                 return Err(delete_messages_permission_error());
             };
-            let is_member = block_on_repo(chat_participant_repo.is_member(chat_id, caller_id))?;
+            let is_member =
+                block_on_repo(chat_participant_repo.is_member_for_app(app_id, chat_id, caller_id))?;
             if is_member {
                 continue;
             }
@@ -2701,22 +2702,37 @@ fn record_delete_channel_messages_update_for_channel(
     pts
 }
 
-fn collect_chat_member_user_ids(
+/// Reads deterministic roster pages in the app used by the caller's operation.
+fn collect_chat_members_for_app(
     chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
+    app_id: i64,
     chat_id: i64,
-) -> ProtocolResult<Vec<i64>> {
-    Ok(mp_im::routing::chat_details::collect_roster(
+) -> ProtocolResult<Vec<ChatParticipantEntity>> {
+    mp_im::routing::chat_details::collect_roster(
         |page, page_size| {
-            let result = block_on_repo(
-                chat_participant_repo.list_by_chat(chat_id, Pagination::new(page, page_size)),
-            )?;
+            let result = block_on_repo(chat_participant_repo.list_by_chat_for_app(
+                app_id,
+                chat_id,
+                Pagination::new(page, page_size),
+            ))?;
             Ok((result.items, result.total))
         },
         |member| member.user_id,
-    )?
-    .into_iter()
-    .map(|member| member.user_id)
-    .collect())
+    )
+}
+
+/// Projects the same application-scoped roster to the account fanout targets.
+fn collect_chat_member_user_ids(
+    chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
+    app_id: i64,
+    chat_id: i64,
+) -> ProtocolResult<Vec<i64>> {
+    Ok(
+        collect_chat_members_for_app(chat_participant_repo, app_id, chat_id)?
+            .into_iter()
+            .map(|member| member.user_id)
+            .collect(),
+    )
 }
 
 fn collect_channel_participant_user_ids(

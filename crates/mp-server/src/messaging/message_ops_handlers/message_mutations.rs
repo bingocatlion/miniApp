@@ -108,7 +108,10 @@ impl RpcHandler for DeleteMessagesHandler {
         if let Some(repo) = self.chat_participant_repo.as_ref().filter(|_| revoke) {
             let chats: HashSet<_> = selected.iter().filter_map(message_target_chat_id).collect();
             for chat_id in chats {
-                members.insert(chat_id, collect_chat_member_user_ids(repo, chat_id)?);
+                members.insert(
+                    chat_id,
+                    collect_chat_member_user_ids(repo, app_id, chat_id)?,
+                );
             }
         }
         let deleted: HashSet<_> = if selected_ids.is_empty() {

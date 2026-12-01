@@ -524,3 +524,4 @@
 | 2026-12-01 | BF-20261201-69 | 私聊近期位置与未读提及混入其他会话 | IM / 兼容历史查询 | 按单个收件人加载近期记录 | 先取当前应用的双方记录，再应用共享分类与分页 | [详情](docs/bugfix/BugFix-20261201-im-private-filtered-history.md) |
 | 2026-12-01 | BF-20261201-70 | 私聊浏览和回复计数包含其他会话 | IM / `messages.getMessagesViews` | 按单个收件人加载候选并汇总回复 | 以双方的授权近期记录读取三类计数，保留请求顺序与重复项 | [详情](docs/bugfix/BugFix-20261201-im-private-view-counts.md) |
 | 2026-12-01 | BF-20261201-71 | 完整群资料沿用未指定应用的成员和群查询 | IM / `messages.getFullChat` | 授权与分页未绑定连接应用，PostgreSQL 显式应用查询缺少租户事务 | 三类读取复用应用范围和租户事务，群资料回执迁入 `mp-im` | [详情](docs/bugfix/BugFix-20261201-im-full-chat-app-scope.md) |
+| 2026-12-02 | BF-20261202-01 | 群消息发送和撤回使用其他应用的群成员 | IM / 兼容群消息 | 成员授权和接收者分页缺少生效应用 | 用写入消息和 Updates 的同一应用授权并选择接收者 | [详情](docs/bugfix/BugFix-20261202-im-group-fanout-app-scope.md) |

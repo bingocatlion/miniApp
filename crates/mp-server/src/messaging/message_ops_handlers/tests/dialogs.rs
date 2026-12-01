@@ -2417,6 +2417,7 @@ fn messages_get_peer_dialogs_returns_chat_dialog_with_top_message() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let message_repo = make_message_repo();
@@ -3335,6 +3336,7 @@ fn messages_mark_dialog_unread_persists_and_clears_mark() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
@@ -3437,6 +3439,7 @@ fn messages_mark_dialog_unread_writes_difference_update() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let updates_state = make_updates_state();
@@ -3585,6 +3588,7 @@ fn messages_mark_dialog_unread_keeps_device_updates_scoped() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let updates_state = make_updates_state();
@@ -3700,6 +3704,7 @@ fn messages_get_dialog_unread_marks_returns_persisted_marks() {
     );
     let chat_participant_repo: Arc<dyn ChatParticipantRepository> =
         Arc::new(StubChatParticipantRepo {
+            app_id: None,
             by_chat: RwLock::new(by_chat),
         });
     let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());

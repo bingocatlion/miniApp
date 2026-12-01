@@ -503,6 +503,65 @@ fn should_accept_both_messages_when_two_members_with_equal_pts_write_to_one_chat
     assert_eq!(fx.messages(), 11);
 }
 
+/// Group writes and their Updates use the same app even when roster rows share a chat ID.
+#[test]
+fn should_scope_group_send_and_revoke_to_the_same_application() {
+    use im_protocol::protocol::MessagesDeleteMessagesRequest;
+    use mp_server::messaging::message_ops_handlers::DeleteMessagesHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChatParticipantRepository, DieselDialogRepository, DieselMessageRepository,
+    };
+
+    let fx = Fixture::new("legacy_group_fanout_app_scope");
+    let chat = fx.create_chat_with_members(&[SENDER, OTHER_SENDER]);
+    let other_app = fx.app_id + 811;
+    const OTHER_APP_MEMBER: i64 = 99;
+    pg_test_db::bind_test_apps(&fx.pool, &[other_app]);
+    fx.exec(&format!(
+        "INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id) \
+         VALUES ({other_app}, {chat}, {OTHER_APP_MEMBER})"
+    ));
+
+    let id = fx
+        .send(SENDER, chat_peer(chat), "scoped group message", 6210)
+        .unwrap();
+    assert_eq!(fx.pts_rows(OTHER_SENDER), 1);
+    assert_eq!(fx.pts_rows(OTHER_APP_MEMBER), 0);
+    assert!(matches!(
+        fx.send(OTHER_APP_MEMBER, chat_peer(chat), "other app member", 6211),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+
+    let revoke = DeleteMessagesHandler::new_with_manager_and_chat_participants(
+        Arc::new(send_fixture::NoAdminLog),
+        Arc::new(DieselMessageRepository::new(fx.pool.clone())),
+        Arc::new(DieselDialogRepository::new(fx.pool.clone())),
+        fx.manager.clone(),
+        Arc::new(DieselChatParticipantRepository::new(fx.pool.clone())),
+    );
+    let request = MessagesDeleteMessagesRequest {
+        id: vec![id],
+        revoke: Some(true),
+    }
+    .encode_to_vec();
+    let read = |caller| {
+        revoke.handle(
+            &fx.context(caller, ApiMethodId::ApiMessagesDeletemessages),
+            &request,
+        )
+    };
+    assert!(matches!(
+        read(OTHER_APP_MEMBER),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert_eq!(fx.messages(), 1);
+    assert_eq!(fx.pts_rows(OTHER_APP_MEMBER), 0);
+    read(SENDER).unwrap();
+    assert_eq!(fx.messages(), 0);
+    assert!(fx.pts_rows(OTHER_SENDER) > 1);
+    assert_eq!(fx.pts_rows(OTHER_APP_MEMBER), 0);
+}
+
 // ---------------------------------------------------------------- AB-H-23: atomicity (R1–R3)
 
 #[test]
