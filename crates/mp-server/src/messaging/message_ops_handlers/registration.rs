@@ -681,6 +681,7 @@ pub(super) fn register_read_state_handlers(
         Box::new(MessagesGetFullChatHandler::new(
             Arc::clone(&deps.chat_repo),
             Arc::clone(&deps.chat_participant_repo),
+            Arc::clone(&deps.tenant_app_mappings),
         )),
     ));
 

@@ -2598,3 +2598,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `messages.getMessagesViews` 参数、浏览及转发和回复计数、回执进入 `mp-im`。两个方向共用应用内授权候选，计数维持近期读取范围及原 ID 顺序。 [问题与实库回归](../bugfix/BugFix-20261201-im-private-view-counts.md)
 - 本机兼容消息 RPC 309 项、PostgreSQL 17.12 租户合同 10 项、OpenSpec 严格校验 13 项通过，`mp-im/server` 独立编译及迁移依赖检查通过。F5 为 54/59。兼容 `messages.getFullChat` 仍使用未指定应用的群成员和资料查询，继续由 1.1 跟踪。
+
+### 2026-12-01 · 兼容完整群资料按应用读取
+
+- `messages.getFullChat` 的群号校验、翻页归并和旧版回执进入 `mp-im`。宿主按连接应用核对群成员、群资料和分页。PostgreSQL 的三类读取都使用映射租户事务。 [问题与回归](../bugfix/BugFix-20261201-im-full-chat-app-scope.md)
+- 本机兼容消息 RPC 310 项、PostgreSQL 17.12 租户合同 11 项、OpenSpec 严格校验 13 项及迁移依赖检查通过。`mp-im/server` 独立编译及兼容宿主 ScyllaDB 组合编译通过。F5 为 54/59。兼容群消息发送和撤回的接收成员查询仍有未指定应用的路径，由 1.1 继续跟踪。

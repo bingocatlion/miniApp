@@ -3,12 +3,17 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::routing::chat_details::{
+    collect_roster, decode_full_chat_id, full_chat_response, FullChatDetails, FullChatMember,
+    FullChatMemberRole,
+};
 use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
 use mp_im::routing::history::views::LegacyViewsQuery;
 
 pub struct MessagesGetFullChatHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+    pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
 }
 
 impl MessagesGetFullChatHandler {
@@ -16,67 +21,77 @@ impl MessagesGetFullChatHandler {
     pub fn new(
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+        tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     ) -> Self {
         Self {
             chat_repo,
             chat_participant_repo,
+            tenant_app_mappings,
         }
     }
 }
 
 impl RpcHandler for MessagesGetFullChatHandler {
+    /// Authorizes group metadata and each member page in the connection's application.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let caller_id = require_user_id(context)?;
-        let req = MessagesGetFullChatRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.chat_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "chat_id must be positive".to_string(),
-            });
-        }
-
-        let is_member =
-            block_on_repo(self.chat_participant_repo.is_member(req.chat_id, caller_id))?;
+        let app_id = required_explicit_context_app_id(context)?;
+        let tenant_id = required_context_tenant_id(context)?;
+        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
+        let chat_id = decode_full_chat_id(params)?;
+        let is_member = block_on_repo(
+            self.chat_participant_repo
+                .is_member_for_app(app_id, chat_id, caller_id),
+        )?;
         if !is_member {
             return Err(ProtocolError::RpcError {
                 code: 403,
-                message: "chat access denied".to_string(),
+                message: "chat access denied".into(),
             });
         }
-
-        let chat = block_on_repo(self.chat_repo.find_by_id(req.chat_id))?
+        let chat = block_on_repo(self.chat_repo.find_by_id_for_app(app_id, chat_id))?
             .filter(|chat| chat.deleted_at.is_none())
             .ok_or_else(|| ProtocolError::RpcError {
                 code: 404,
-                message: "chat not found".to_string(),
+                message: "chat not found".into(),
             })?;
-
-        let participants = collect_chat_members(&self.chat_participant_repo, req.chat_id)?;
-        let participant_user_ids = participants
-            .iter()
-            .map(|participant| participant.user_id)
-            .collect::<Vec<_>>();
-        info!(
-            caller_id,
-            chat_id = req.chat_id,
+        let participants = collect_roster(
+            |page, page_size| {
+                let result = block_on_repo(self.chat_participant_repo.list_by_chat_for_app(
+                    app_id,
+                    chat_id,
+                    Pagination::new(page, page_size),
+                ))?;
+                Ok((result.items, result.total))
+            },
+            |member| member.user_id,
+        )?;
+        debug!(
+            app_id,
+            chat_id,
             member_count = participants.len(),
-            ?participant_user_ids,
-            "messages.getFullChat resolved chat participants"
+            "read scoped chat details"
         );
-
-        let users = participant_user_ids
-            .iter()
-            .copied()
-            .map(|user_id| User {
-                kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id: user_id })),
-            })
-            .collect::<Vec<_>>();
-
-        Ok(get_full_chat_response(
-            full_chat_for_chat(&chat, participants.as_slice()),
-            vec![to_chat_result(&chat)],
-            users,
+        let members = participants.into_iter().map(|participant| FullChatMember {
+            user_id: participant.user_id,
+            role: match participant.role {
+                ParticipantRole::Creator => FullChatMemberRole::Creator,
+                ParticipantRole::Admin => FullChatMemberRole::Admin,
+                ParticipantRole::Member => FullChatMemberRole::Member,
+            },
+            inviter_id: participant.inviter_id,
+            joined_at_seconds: participant.joined_at.timestamp(),
+        });
+        Ok(full_chat_response(
+            FullChatDetails {
+                id: chat.id,
+                creator_id: chat.creator_id,
+                about: chat.about.as_deref().unwrap_or_default(),
+                pts: chat.pts,
+            },
+            to_chat_result(&chat),
+            members,
+            default_peer_notify_settings(),
         ))
     }
 

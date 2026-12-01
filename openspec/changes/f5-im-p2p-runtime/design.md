@@ -101,6 +101,8 @@ ScyllaDB 兼容宿主通过 `mp-im::routing::envelope_read` 选择四个会话�
 
 `mp-im::routing::history::views` 提供兼容 `messages.getMessagesViews` 的参数校验、三类计数和回应。宿主注入已授权会话的有界近期记录，私聊使用双方收发范围。输出按原始 ID 顺序保留重复项，未找到的 ID 使用零计数。计数写入仍按原兼容接口错误返回。
 
+`mp-im::routing::chat_details` 提供兼容 `messages.getFullChat` 的参数校验和群资料回执。宿主使用认证租户和应用核对绑定，按应用读取成员权限、群资料与每一页成员。PostgreSQL 群资料及成员读取复用已有应用租户事务。RPC 回执保留群角色、邀请人和成员时间的旧版格式。
+
 兼容宿主和 SDK 共用 `mp-kernel::im_file_id` 解码文件标识。共享层提供 V3 到 V5 的二进制布局和旧式分隔字段。两端按原入口顺序判定格式，将数值和 UUID 转成各自的现有 API 类型。迁移包包括这份共享源代码。
 
 兼容 `file.upload` 和 `file.download` 由 `mp-im` 解码和回包。上传 `FileIdMeta` 来自已保存的标识，V1、V3、V4 和 V5 沿用原回执格式。下载同时校验两个范围端点是否存在，并用对象存储返回的范围生成回执。宿主实现 `FileTransferHost`，解析已验证账号并提供文件策略、仓储及对象存储。

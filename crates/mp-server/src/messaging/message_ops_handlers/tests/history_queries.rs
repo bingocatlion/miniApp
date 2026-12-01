@@ -1114,6 +1114,7 @@ fn messages_get_full_chat_method_id() {
     let handler = MessagesGetFullChatHandler::new(
         Arc::new(StubChatRepo::default()),
         Arc::new(StubChatParticipantRepo::default()),
+        mapped_tenant_app_mappings(),
     );
     assert_eq!(
         handler.method_id(),
@@ -1160,11 +1161,20 @@ fn messages_get_full_chat_returns_chat_for_member() {
             by_chat: RwLock::new(by_chat),
         });
 
-    let handler = MessagesGetFullChatHandler::new(chat_repo, chat_participant_repo);
+    let handler = MessagesGetFullChatHandler::new(
+        chat_repo,
+        chat_participant_repo,
+        mapped_tenant_app_mappings(),
+    );
     let req = MessagesGetFullChatRequest { chat_id: 701 };
     let response = handler
         .handle(
-            &context_for_user(42, ApiMethodId::ApiMessagesGetfullchat as i32),
+            &context_for_user_with_app_and_tenant(
+                42,
+                crate::config::get_default_app_id(),
+                handler.method_id(),
+                Uuid::now_v7(),
+            ),
             &req.encode_to_vec(),
         )
         .unwrap();
@@ -1203,6 +1213,82 @@ fn messages_get_full_chat_returns_chat_for_member() {
         }
         other => panic!("unexpected chat_full kind: {:?}", other),
     }
+}
+
+/// One app's chat membership authorizes neither chat details nor member IDs in another app.
+#[test]
+fn should_scope_full_chat_details_and_member_pages_to_the_authenticated_app() {
+    let (caller, chat_id) = (42, 711);
+    let app_id = crate::config::get_default_app_id();
+    let other_app = app_id + 1;
+    let now = Utc::now();
+    let chat = ChatEntity {
+        id: chat_id,
+        title: "current chat".into(),
+        chat_type: ChatType::Private,
+        photo_id: None,
+        about: Some("current app".into()),
+        creator_id: caller,
+        participant_count: 202,
+        max_participants: 300,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        pts: 8,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let other_chat = ChatEntity {
+        about: Some("other app".into()),
+        ..chat.clone()
+    };
+    let chats = StubChatRepo::with_app_user_chats(vec![
+        (app_id, caller, vec![chat]),
+        (other_app, caller, vec![other_chat]),
+    ]);
+    let participants = (caller..caller + 202)
+        .map(|user_id| ChatParticipantEntity {
+            chat_id,
+            user_id,
+            role: ParticipantRole::Member,
+            admin_rights: 0,
+            banned_rights: 0,
+            inviter_id: None,
+            joined_at: now,
+        })
+        .collect();
+    let handler = MessagesGetFullChatHandler::new(
+        Arc::new(chats),
+        Arc::new(StubChatParticipantRepo::with_participants(vec![(
+            chat_id,
+            participants,
+        )])),
+        mapped_tenant_app_mappings(),
+    );
+    let tenant_id = Uuid::now_v7();
+    let request = MessagesGetFullChatRequest { chat_id }.encode_to_vec();
+    let read = |app_id| {
+        handler.handle(
+            &context_for_user_with_app_and_tenant(caller, app_id, handler.method_id(), tenant_id),
+            &request,
+        )
+    };
+    assert!(matches!(
+        read(other_app),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+
+    let bytes = read(app_id).unwrap();
+    let response = MessagesGetFullChatResponse::decode(bytes.as_slice()).unwrap();
+    let messages_chat_full::Kind::MessagesChatFull(page) = response.result.unwrap().kind.unwrap();
+    let Some(chat_full::Kind::ChatFull(full)) = page.full_chat.and_then(|value| value.kind) else {
+        panic!("expected full chat metadata");
+    };
+    assert_eq!(full.about, "current app");
+    assert_eq!(page.users.len(), 202);
+    assert!(
+        matches!(page.users.last().and_then(|user| user.kind.as_ref()), Some(user::Kind::UserEmpty(member)) if member.id == caller + 201)
+    );
 }
 
 #[test]

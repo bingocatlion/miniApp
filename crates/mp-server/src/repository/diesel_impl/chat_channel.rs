@@ -41,8 +41,8 @@ const BLOCKED_USERNAMES: &[&str] = &[
     "help",
 ];
 
-/// Pins a mapped application's tenant for a channel visibility read.
-fn read_in_channel_scope<T: Default>(
+/// Pins a mapped application's tenant for a chat or channel visibility read.
+fn read_in_app_scope<T: Default>(
     conn: &mut DbConnection,
     app_id: i64,
     read: impl FnOnce(&mut DbConnection) -> Result<T, RepositoryError>,
@@ -688,13 +688,15 @@ impl ChatRepository for DieselChatRepository {
             let pool = self.pool.clone();
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                let row = chats::table
-                    .filter(chats::app_id.eq(app_id))
-                    .filter(chats::id.eq(id_value))
-                    .filter(chats::deleted_at.is_null())
-                    .first::<ChatRow>(&mut conn)
-                    .optional()?;
-                row.map(to_chat_entity).transpose()
+                read_in_app_scope(&mut conn, app_id, |tx| {
+                    let row = chats::table
+                        .filter(chats::app_id.eq(app_id))
+                        .filter(chats::id.eq(id_value))
+                        .filter(chats::deleted_at.is_null())
+                        .first::<ChatRow>(tx)
+                        .optional()?;
+                    row.map(to_chat_entity).transpose()
+                })
             })
             .await
             .map_err(|error| RepositoryError::Internal(error.to_string()))?
@@ -1409,29 +1411,40 @@ impl ChatParticipantRepository for DieselChatParticipantRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    let total = chat_participants::table
-                        .filter(chat_participants::app_id.eq(app_id))
-                        .filter(chat_participants::chat_id.eq(chat_id_value))
-                        .count()
-                        .get_result::<i64>(&mut conn)?;
                     let (page, page_size, offset) = normalize_pagination(pagination);
-                    let rows = chat_participants::table
-                        .filter(chat_participants::app_id.eq(app_id))
-                        .filter(chat_participants::chat_id.eq(chat_id_value))
-                        .order(chat_participants::joined_at.asc())
-                        .offset(offset)
-                        .limit(page_size as i64)
-                        .load::<ChatParticipantRow>(&mut conn)?;
-                    let items = rows
-                        .into_iter()
-                        .map(to_chat_participant_entity)
-                        .collect::<Result<Vec<_>, _>>()?;
-                    Ok(PagedResult {
-                        items,
-                        total,
+                    let result = read_in_app_scope(&mut conn, app_id, |tx| {
+                        let total = chat_participants::table
+                            .filter(chat_participants::app_id.eq(app_id))
+                            .filter(chat_participants::chat_id.eq(chat_id_value))
+                            .count()
+                            .get_result::<i64>(tx)?;
+                        let rows = chat_participants::table
+                            .filter(chat_participants::app_id.eq(app_id))
+                            .filter(chat_participants::chat_id.eq(chat_id_value))
+                            .order((
+                                chat_participants::joined_at.asc(),
+                                chat_participants::user_id.asc(),
+                            ))
+                            .offset(offset)
+                            .limit(page_size as i64)
+                            .load::<ChatParticipantRow>(tx)?;
+                        let items = rows
+                            .into_iter()
+                            .map(to_chat_participant_entity)
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(Some(PagedResult {
+                            items,
+                            total,
+                            page,
+                            page_size,
+                        }))
+                    })?;
+                    Ok(result.unwrap_or(PagedResult {
+                        items: Vec::new(),
+                        total: 0,
                         page,
                         page_size,
-                    })
+                    }))
                 })
                 .await
                 .map_err(|error| RepositoryError::Internal(error.to_string()))?
@@ -1583,13 +1596,15 @@ impl ChatParticipantRepository for DieselChatParticipantRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    chat_participants::table
-                        .filter(chat_participants::app_id.eq(app_id))
-                        .filter(chat_participants::chat_id.eq(chat_id_value))
-                        .filter(chat_participants::user_id.eq(user_id_value))
-                        .select(diesel::dsl::count_star().gt(0))
-                        .get_result::<bool>(&mut conn)
-                        .map_err(Into::into)
+                    read_in_app_scope(&mut conn, app_id, |tx| {
+                        chat_participants::table
+                            .filter(chat_participants::app_id.eq(app_id))
+                            .filter(chat_participants::chat_id.eq(chat_id_value))
+                            .filter(chat_participants::user_id.eq(user_id_value))
+                            .select(diesel::dsl::count_star().gt(0))
+                            .get_result::<bool>(tx)
+                            .map_err(Into::into)
+                    })
                 })
                 .await
                 .map_err(|error| RepositoryError::Internal(error.to_string()))?
@@ -1633,7 +1648,7 @@ impl ChannelRepository for DieselChannelRepository {
             let pool = self.pool.clone();
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                read_in_channel_scope(&mut conn, app_id, |conn| {
+                read_in_app_scope(&mut conn, app_id, |conn| {
                     let row = channels::table
                         .filter(channels::app_id.eq(app_id))
                         .filter(channels::id.eq(id_value))
@@ -3079,7 +3094,7 @@ impl ChannelParticipantRepository for DieselChannelParticipantRepository {
                 let pool = self.pool.clone();
                 tokio::task::spawn_blocking(move || {
                     let mut conn = pool.get()?;
-                    read_in_channel_scope(&mut conn, app_id, |conn| {
+                    read_in_app_scope(&mut conn, app_id, |conn| {
                         let role = channel_participants::table
                             .filter(channel_participants::app_id.eq(app_id))
                             .filter(channel_participants::channel_id.eq(channel_id_value))

@@ -39,12 +39,11 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_privacy_rules, account_tmp_password, chat, chat_full, chat_participant,
-    chat_participants, chat_photo, contact, contacts_blocked, contacts_contacts,
-    contacts_imported_contacts, dialog, folder_peer, imported_contact, input_contact,
-    input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo, input_privacy_key,
-    input_privacy_rule, message_peer_reaction, message_reactions, messages_affected_messages,
-    messages_chat_full, messages_chats, messages_dialogs, messages_peer_dialogs,
+    account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
+    contacts_contacts, contacts_imported_contacts, dialog, folder_peer, imported_contact,
+    input_contact, input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo,
+    input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
+    messages_affected_messages, messages_chats, messages_dialogs, messages_peer_dialogs,
     messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
     privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates,
     updates_state, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
@@ -64,10 +63,8 @@ use im_protocol::protocol::{
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
     ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
-    ChannelsReadMessageContentsResponse, Chat, ChatCtor, ChatFull, ChatFullCtor, ChatParticipant,
-    ChatParticipantAdminCtor, ChatParticipantCreatorCtor, ChatParticipantCtor, ChatParticipants,
-    ChatParticipantsCtor, ChatPhoto, ChatPhotoEmptyCtor, Contact, ContactCtor,
-    ContactsBlockRequest, ContactsBlockResponse, ContactsBlocked, ContactsBlockedCtor,
+    ChannelsReadMessageContentsResponse, Chat, ChatCtor, ChatPhoto, ChatPhotoEmptyCtor, Contact,
+    ContactCtor, ContactsBlockRequest, ContactsBlockResponse, ContactsBlocked, ContactsBlockedCtor,
     ContactsBlockedSliceCtor, ContactsContacts, ContactsContactsCtor,
     ContactsDeleteContactsRequest, ContactsDeleteContactsResponse, ContactsGetBlockedRequest,
     ContactsGetBlockedResponse, ContactsGetContactsRequest, ContactsGetContactsResponse,
@@ -77,42 +74,41 @@ use im_protocol::protocol::{
     FolderPeer, FolderPeerCtor, FoldersEditPeerFoldersRequest, FoldersEditPeerFoldersResponse,
     ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPeer, InputPhoto,
     InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
-    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChatFull, MessagesChatFullCtor,
-    MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
-    MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesDialogs, MessagesDialogsCtor, MessagesDialogsSliceCtor,
-    MessagesForwardMessagesResponse, MessagesGetChatsRequest, MessagesGetChatsResponse,
-    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
-    MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
-    MessagesGetDialogUnreadMarksResponse, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor,
+    MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
+    MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
+    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesForwardMessagesResponse,
+    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
+    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
+    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
-    MessagesGetFullChatRequest, MessagesGetFullChatResponse, MessagesGetHistoryRequest,
-    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
-    MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
-    MessagesGetRecentReactionsRequest, MessagesGetSavedDialogsByIdRequest,
-    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
-    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
-    MessagesGetTopReactionsRequest, MessagesMarkDialogUnreadRequest,
-    MessagesMarkDialogUnreadResponse, MessagesPeerDialogs, MessagesPeerDialogsCtor,
-    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
-    MessagesReadMessageContentsRequest, MessagesReceivedMessagesRequest,
-    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
-    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
-    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse,
-    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationResponse,
-    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest,
-    MessagesUpdatePinnedMessageRequest, MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked,
-    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
+    MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
+    MessagesGetPinnedSavedDialogsRequest, MessagesGetRecentReactionsRequest,
+    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
+    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
+    MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
+    MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse, MessagesPeerDialogs,
+    MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
+    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
+    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
+    MessagesSendScreenshotNotificationResponse, MessagesToggleDialogFilterTagsRequest,
+    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
+    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
+    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
+    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
+    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
+    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
+    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
+    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
+    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
@@ -138,7 +134,7 @@ use crate::messaging::gateway::method_registry::MethodMeta;
 use crate::messaging::update_state::UpdateStateSnapshot;
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType, ChatEntity,
-    ChatParticipantEntity, NewAdminLogEventEntity, ParticipantRole, PrivacyRuleEntity,
+    NewAdminLogEventEntity, ParticipantRole, PrivacyRuleEntity,
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
@@ -1815,75 +1811,6 @@ fn saved_dialogs_content_hash(items: &[SavedDialogItem]) -> i64 {
     (hasher.finish() & 0x7fff_ffff_ffff_ffff) as i64
 }
 
-fn tl_chat_participant(
-    participant: &ChatParticipantEntity,
-    chat_creator_id: i64,
-) -> ChatParticipant {
-    let inviter_id = participant.inviter_id.unwrap_or(chat_creator_id);
-    let joined_at = clamp_i64_to_i32(participant.joined_at.timestamp());
-    let kind = match participant.role {
-        ParticipantRole::Creator => {
-            chat_participant::Kind::ChatParticipantCreator(ChatParticipantCreatorCtor {
-                user_id: participant.user_id,
-            })
-        }
-        ParticipantRole::Admin => {
-            chat_participant::Kind::ChatParticipantAdmin(ChatParticipantAdminCtor {
-                user_id: participant.user_id,
-                inviter_id,
-                date: joined_at,
-            })
-        }
-        ParticipantRole::Member => chat_participant::Kind::ChatParticipant(ChatParticipantCtor {
-            user_id: participant.user_id,
-            inviter_id,
-            date: joined_at,
-        }),
-    };
-    ChatParticipant { kind: Some(kind) }
-}
-
-fn full_chat_for_chat(chat: &ChatEntity, participants: &[ChatParticipantEntity]) -> ChatFull {
-    let tl_participants = participants
-        .iter()
-        .map(|participant| tl_chat_participant(participant, chat.creator_id))
-        .collect();
-    ChatFull {
-        kind: Some(chat_full::Kind::ChatFull(ChatFullCtor {
-            can_set_username: None,
-            has_scheduled: None,
-            translations_disabled: None,
-            id: chat.id,
-            about: chat.about.clone().unwrap_or_default(),
-            participants: Some(ChatParticipants {
-                kind: Some(chat_participants::Kind::ChatParticipants(
-                    ChatParticipantsCtor {
-                        chat_id: chat.id,
-                        participants: tl_participants,
-                        version: clamp_i64_to_i32(chat.pts),
-                    },
-                )),
-            }),
-            chat_photo: Some(Photo {
-                kind: Some(photo::Kind::PhotoEmpty(PhotoEmptyCtor { id: 0 })),
-            }),
-            notify_settings: Some(default_peer_notify_settings()),
-            exported_invite: None,
-            bot_info: vec![],
-            pinned_msg_id: None,
-            folder_id: None,
-            call: None,
-            ttl_period: None,
-            groupcall_default_join_as: None,
-            theme_emoticon: None,
-            requests_pending: None,
-            recent_requesters: vec![],
-            available_reactions: None,
-            reactions_limit: None,
-        })),
-    }
-}
-
 /// Builds the legacy portion of a dialog-list reply.
 fn legacy_dialogs_result(
     dialogs: Vec<Dialog>,
@@ -2125,21 +2052,6 @@ fn get_chats_response(chats: Vec<Chat>) -> Vec<u8> {
             kind: Some(messages_chats::Kind::MessagesChats(MessagesChatsCtor {
                 chats,
             })),
-        }),
-    }
-    .encode_to_vec()
-}
-
-fn get_full_chat_response(full_chat: ChatFull, chats: Vec<Chat>, users: Vec<User>) -> Vec<u8> {
-    MessagesGetFullChatResponse {
-        result: Some(MessagesChatFull {
-            kind: Some(messages_chat_full::Kind::MessagesChatFull(
-                MessagesChatFullCtor {
-                    full_chat: Some(full_chat),
-                    chats,
-                    users,
-                },
-            )),
         }),
     }
     .encode_to_vec()
@@ -2793,35 +2705,18 @@ fn collect_chat_member_user_ids(
     chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
     chat_id: i64,
 ) -> ProtocolResult<Vec<i64>> {
-    Ok(collect_chat_members(chat_participant_repo, chat_id)?
-        .into_iter()
-        .map(|participant| participant.user_id)
-        .collect())
-}
-
-fn collect_chat_members(
-    chat_participant_repo: &Arc<dyn ChatParticipantRepository>,
-    chat_id: i64,
-) -> ProtocolResult<Vec<ChatParticipantEntity>> {
-    let mut participants_by_user = HashMap::new();
-    let mut page = 1_u32;
-    let page_size = 200_u32;
-    loop {
-        let paged = block_on_repo(
-            chat_participant_repo.list_by_chat(chat_id, Pagination::new(page, page_size)),
-        )?;
-        let item_count = paged.items.len();
-        for participant in paged.items {
-            participants_by_user.insert(participant.user_id, participant);
-        }
-        if item_count == 0 || (page as i64) * (page_size as i64) >= paged.total {
-            break;
-        }
-        page = page.saturating_add(1);
-    }
-    let mut participants = participants_by_user.into_values().collect::<Vec<_>>();
-    participants.sort_by_key(|participant| participant.user_id);
-    Ok(participants)
+    Ok(mp_im::routing::chat_details::collect_roster(
+        |page, page_size| {
+            let result = block_on_repo(
+                chat_participant_repo.list_by_chat(chat_id, Pagination::new(page, page_size)),
+            )?;
+            Ok((result.items, result.total))
+        },
+        |member| member.user_id,
+    )?
+    .into_iter()
+    .map(|member| member.user_id)
+    .collect())
 }
 
 fn collect_channel_participant_user_ids(

@@ -2,6 +2,7 @@
 
 pub mod authorization;
 pub mod broadcast;
+pub mod chat_details;
 #[cfg(feature = "websocket")]
 pub mod connection_manager;
 pub mod cross_platform_consistency;

@@ -27,19 +27,19 @@ use chrono::Utc;
 use im_protocol::protocol;
 use im_protocol::protocol::{
     account_password_input_settings, account_privacy_rules, account_tmp_password, auth_sent_code,
-    chat_full, contact_status, contacts_blocked, contacts_contacts, contacts_imported_contacts,
-    email_verification, email_verify_purpose, encrypted_file, global_privacy_settings,
-    imported_contact, input_channel, input_check_password_srp, input_contact, input_file,
-    input_media, input_notify_peer, input_peer, input_peer_notify_settings, input_photo,
-    input_privacy_key, input_privacy_rule, input_reply_to, input_single_media, input_user,
-    message_action, message_peer_reaction, messages_affected_history, messages_affected_messages,
-    messages_chat_full, messages_chats, messages_dialogs, messages_discussion_message,
-    messages_emoji_groups, messages_saved_dialogs, peer_notify_settings, peer_settings, photo,
-    photos_photo, photos_photos, privacy_rule, reaction, received_notify_message,
-    send_message_action, uk_message, user, user_full, user_status, users_user_full,
-    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
-    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
-    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    chat_full, chat_participant, chat_participants, contact_status, contacts_blocked,
+    contacts_contacts, contacts_imported_contacts, email_verification, email_verify_purpose,
+    encrypted_file, global_privacy_settings, imported_contact, input_channel,
+    input_check_password_srp, input_contact, input_file, input_media, input_notify_peer,
+    input_peer, input_peer_notify_settings, input_photo, input_privacy_key, input_privacy_rule,
+    input_reply_to, input_single_media, input_user, message_action, message_peer_reaction,
+    messages_affected_history, messages_affected_messages, messages_chat_full, messages_chats,
+    messages_dialogs, messages_discussion_message, messages_emoji_groups, messages_saved_dialogs,
+    peer_notify_settings, peer_settings, photo, photos_photo, photos_photos, privacy_rule,
+    reaction, received_notify_message, send_message_action, uk_message, user, user_full,
+    user_status, users_user_full, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetGlobalPrivacySettingsResponse,
     AccountGetNotifySettingsRequest, AccountGetNotifySettingsResponse, AccountGetPasswordRequest,
     AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest, AccountGetPrivacyResponse,
@@ -529,6 +529,25 @@ impl ChatParticipantRepository for StubChatParticipantRepo {
             page: pagination.page.max(1),
             page_size: pagination.page_size.max(1),
         })
+    }
+
+    async fn list_by_chat_for_app(
+        &self,
+        app_id: i64,
+        chat_id: i64,
+        pagination: Pagination,
+    ) -> Result<PagedResult<ChatParticipantEntity>, RepositoryError> {
+        if app_id != crate::config::get_default_app_id() {
+            return Ok(PagedResult::new(Vec::new(), 0, &pagination));
+        }
+        let all = self.list_by_chat(chat_id, pagination.clone()).await?;
+        let items = all
+            .items
+            .into_iter()
+            .skip(pagination.offset() as usize)
+            .take(pagination.page_size as usize)
+            .collect();
+        Ok(PagedResult::new(items, all.total, &pagination))
     }
 
     async fn count(&self, chat_id: i64) -> Result<i64, RepositoryError> {

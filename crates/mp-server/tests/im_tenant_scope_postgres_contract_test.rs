@@ -842,6 +842,95 @@ async fn should_scope_and_page_private_replies_in_postgres_before_the_recent_win
     assert_eq!(counts, [(27, 1), (0, 0), (27, 1), (0, 0)]);
 }
 
+/// Executes the normal group details handler with the restricted role and reused roster IDs.
+#[test]
+fn should_read_full_chat_and_multiple_member_pages_under_the_mapped_tenant() {
+    use im_protocol::protocol::{
+        chat_full, chat_participants, messages_chat_full, user, MessagesGetFullChatRequest,
+        MessagesGetFullChatResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::{ProtocolError, RpcContext};
+    use mp_server::messaging::message_ops_handlers::MessagesGetFullChatHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChatParticipantRepository, DieselChatRepository, DieselTenantAppMappingRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_full_chat_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let home_tenant = Uuid::now_v7();
+    let foreign_tenant = Uuid::now_v7();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, home_tenant, 421);
+        bind_app(&mut connection, foreign_tenant, 422);
+        connection.batch_execute(
+            "INSERT INTO ab_im.chats (id, app_id, title, about, creator_id, participant_count, max_participants, pts)
+             VALUES (711, 421, 'Home chat', 'Home chat details', 10, 202, 300, 19);
+             INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id, role, inviter_id)
+             SELECT 421, 711, member, CASE WHEN member = 10 THEN 'creator' ELSE 'member' END, 10
+             FROM generate_series(10, 211) AS member;
+             INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id) VALUES (422, 711, 999);
+             SET ROLE ab_im_app;"
+        ).unwrap();
+    }
+    let handler = MessagesGetFullChatHandler::new(
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChatParticipantRepository::new(pool.clone())),
+        Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
+    );
+    let request = MessagesGetFullChatRequest { chat_id: 711 }.encode_to_vec();
+    let read = |tenant_id: Uuid, app_id, user_id| {
+        let context = RpcContext::builder()
+            .connection_id("full-chat-sql-scope".into())
+            .session_id(1)
+            .device_id(5)
+            .user_id(Some(user_id))
+            .app_id(Some(app_id))
+            .tenant_id(Some(tenant_id.to_string()))
+            .request_id(1)
+            .method_id(handler.method_id())
+            .build();
+        handler.handle(&context, &request)
+    };
+    let bytes = read(home_tenant, 421, 10).unwrap();
+    let response = MessagesGetFullChatResponse::decode(bytes.as_slice()).unwrap();
+    let messages_chat_full::Kind::MessagesChatFull(page) = response.result.unwrap().kind.unwrap();
+    let Some(chat_full::Kind::ChatFull(full)) = page.full_chat.and_then(|value| value.kind) else {
+        panic!("expected full chat details");
+    };
+    assert_eq!(full.about, "Home chat details");
+    assert!(
+        matches!(full.participants.and_then(|value| value.kind), Some(chat_participants::Kind::ChatParticipants(roster)) if roster.version == 19 && roster.participants.len() == 202)
+    );
+    let users = page
+        .users
+        .into_iter()
+        .map(|item| match item.kind {
+            Some(user::Kind::UserEmpty(member)) => member.id,
+            _ => panic!("expected a scoped member"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(users, (10..=211).collect::<Vec<_>>());
+    assert!(matches!(
+        read(foreign_tenant, 422, 10),
+        Err(ProtocolError::RpcError { code: 403, .. })
+    ));
+    assert!(matches!(
+        read(foreign_tenant, 422, 999),
+        Err(ProtocolError::RpcError { code: 404, .. })
+    ));
+    assert!(matches!(
+        read(foreign_tenant, 421, 10),
+        Err(ProtocolError::AuthenticationFailed(_))
+    ));
+    assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
+}
+
 /// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.
 #[test]
 fn should_scope_wire2_baseline_difference_and_inbox_statements_to_the_apps_tenant() {

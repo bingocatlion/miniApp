@@ -1100,7 +1100,7 @@ impl ChatParticipantRepository for ScyllaChatParticipantRepository {
                     .map_err(|error| RepositoryError::Query(error.to_string()))?
                     .map(|row| row.map_err(|error| RepositoryError::Query(error.to_string())).and_then(Self::row_to_entity))
                     .collect::<Result<Vec<_>, _>>()?;
-                items.sort_by_key(|left| left.joined_at);
+                items.sort_by_key(|member| (member.joined_at, member.user_id));
                 let total = items.len() as i64;
                 let page = pagination.page.max(1);
                 let page_size = pagination.page_size.max(1);
