@@ -2821,3 +2821,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 通过 817 项，原有 1 个文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。确认本仓库构建产物可重建且无进程占用后，清理 2.8 GiB 的旧 `mp-im` 和 `mp-server` dev 产物。
 - 兼容 Updates 管理器 142 项和推送桥 18 项通过。Docker 探测超时后，使用本机 PostgreSQL 17.12 和 JetStream 2.10.26 完成四项定向实库合同。直接设备批次回滚时不推进序号，恢复后同应用读出位置 3–4，另一应用看不到历史不一致行。JetStream 拒绝通知后，重试发布同一范围一次。其余用例覆盖固定位置回滚重投、同步写入和受限角色补差。 [实库合同](../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 - F5 为 54/59。1.1 下一步处理提交后账号与频道 Updates 的发布选择。生产发送入口 `publish_committed_update` 仍由宿主决定发布账号推送、频道事件或零 PTS 的兼容通知。 [兼容发送发布入口](../../crates/mp-server/src/updates/manager.rs)
+
+### 2026-12-02 · 兼容提交后 Updates 发布
+
+- `mp-im` 根据事务返回的 Updates 选择频道事件、账号 PTS 推送或原零 PTS 写入入口，沿用各自的范围和保留清理顺序。账号状态变更的在线 SEQ 通知由同一模块构造。`mp-server` 注入实际生产者、追踪、清理和原兼容写入。 [接口与示例](../detailed-design/services/mp-im.md)
+- 独立发布合同先触发 `not yet implemented: publish a committed compatibility update through the shared policy`。覆盖账号 SEQ、按类型选择频道事件、零 PTS 回调和发布失败时停止账号保留清理。 [发布合同](../../crates/mp-im/src/updates/write/committed.rs)
+- `mp-im/server` 通过 818 项，原有 1 个文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。核对文件占用及 Git 忽略规则后，清理约 2.7 GiB 的旧 `mp-im`、`mp-server` dev 产物及约 725 MiB 未用的其他构建组合产物。
+- 兼容宿主 Updates 142 项、消息 RPC 321 项通过。Docker 探测超时，使用本机 PostgreSQL 17.12 通过媒体与频道 15 项、事务与 Wire2 20 项。实库确认消息、Updates 与 outbox 一并提交后发布，最后一次写入失败时回滚且无更新，频道发送及截图重试保留原行为。Cargo 已生成三个验证程序，随后编译附带的 `mp-server` 可执行文件时磁盘写满。回收本轮约 401 MiB 的临时及静态构建产物后，直接执行三个当轮程序并通过。 [媒体与频道合同](../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs) [事务合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs)
+- F5 为 54/59。1.1 继续核对纯 IM 入口的协议注册与宿主注入，并从新提交导出、搬移和复验源码包。 [移植验收脚本](../../scripts/test/im-host-source-bundle-test.sh)

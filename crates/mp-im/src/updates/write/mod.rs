@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod channel_writer;
+pub mod committed;
 pub mod delivery_acks;
 pub mod device_seq_queue;
 pub mod positions;

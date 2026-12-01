@@ -186,6 +186,7 @@
   - 2026-12-02 兼容文本和截图发送共用 `mp-im` 的单条消息执行接口。共享层构造消息计划，控制提交后投递、快照更新与回包。宿主提供原生存储、资料查询、追踪和审计接线。 [截图回执合同](../../../crates/mp-im/tests/legacy_single_send_contract.rs)
   - 2026-12-02 兼容账号 PTS、账号 SEQ 和频道 PTS 的分配迁入 `mp-im`。同一账号和频道在不同应用拥有独立位置。宿主保留默认应用、兼容零位置应答及发送的错误返回。 [分配合同](../../../crates/mp-im/src/updates/write/positions.rs)
   - 2026-12-02 兼容旧版 QTS 分配和 L1 设备队列写入、待发批次读取与重放迁入 `mp-im`。宿主继续注入事件生产者、清理调度、指标和原生事务后端。 [设备队列合同](../../../crates/mp-im/src/updates/write/device_seq_queue.rs)
+  - 2026-12-02 兼容事务提交后的账号推送、频道事件和零 PTS 通知使用 `mp-im` 的共享发布规则。账号状态的在线 SEQ 通知也由共享层构造。 [发布合同](../../../crates/mp-im/src/updates/write/committed.rs)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)

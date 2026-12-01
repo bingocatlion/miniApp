@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    uk_update, StateEntry, UkUpdate, UkUpdates, UpdateStateCtor, UpdatesChannelDifference,
-    UpdatesDifference, UpdatesGetDifferenceRequest, UpdatesState,
+    uk_update, StateEntry, UkUpdate, UkUpdates, UpdatesChannelDifference, UpdatesDifference,
+    UpdatesGetDifferenceRequest, UpdatesState,
 };
 
 use crate::messaging::update_state::{
@@ -63,6 +63,7 @@ use crate::updates::write::{delivery_class_for_update, UpdateDeliveryClass};
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;
+use mp_im::updates::write::committed::{self, CommittedUpdatesHost};
 use mp_im::updates::write::delivery_acks::{DeliveryConfirmation, DeviceDeliveryAcks};
 use mp_im::updates::write::device_seq_queue::DeviceSeqQueue;
 use mp_im::updates::write::positions::UpdatePositionAllocator;
@@ -639,37 +640,7 @@ impl UpdatesManager {
     /// Publishes the online push of an account pts update that is already stored, and queues its retention
     /// cleanup. The transactional send path calls it after commit, so a rolled-back send never pushes.
     pub fn publish_pts_push(&self, message: &UpdateMessage) -> Result<(), UpdatesStorageError> {
-        let key = UpdatePartitionKey::User {
-            app_id: message.app_id,
-            user_id: message.user_id,
-        };
-        if let Some(event_producer) = self.event_bus_producer() {
-            let notification = PushNotification {
-                app_id: message.app_id,
-                user_id: message.user_id,
-                device_ids: Vec::new(),
-                push_type: PushType::PtsUpdate,
-                update_message: Some(message.clone()),
-                seq: message.account_seq,
-            };
-            let push_event = match current_traceparent() {
-                Some(traceparent) => UpdatesEvent::TracedPushNotification {
-                    notification,
-                    traceparent,
-                },
-                None => UpdatesEvent::PushNotification(notification),
-            };
-            event_producer.publish(push_event)?;
-        }
-        self.enqueue_l2_retention_cleanup_if_needed(key, Some(message.pts), None);
-        tracing::debug!(
-            target: "updates.manager",
-            app_id = message.app_id,
-            user_id = message.user_id,
-            pts = message.pts,
-            "pts push published"
-        );
-        Ok(())
+        committed::publish_account_pts(self, message)
     }
 
     /// Broadcasts a committed account SEQ entry to synchronized Wire2 connections.
@@ -680,21 +651,9 @@ impl UpdatesManager {
             seq = entry.seq,
             "publishing committed SEQ state"
         );
-        let update = UkUpdate {
-            kind: Some(uk_update::Kind::UpdateState(UpdateStateCtor {
-                entry: Some(entry),
-            })),
-        };
-        self.publish_event_best_effort(UpdatesEvent::PushNotification(PushNotification {
-            app_id,
-            user_id,
-            device_ids: Vec::new(),
-            push_type: PushType::Realtime,
-            update_message: Some(UpdateMessage::with_legacy_defaults(
-                app_id, None, user_id, 0, 0, 0, 0, update,
-            )),
-            seq: None,
-        }));
+        self.publish_event_best_effort(committed::committed_account_state_event(
+            app_id, user_id, entry,
+        ));
     }
 
     /// Publishes an update that the transactional send path already committed: a channel-class channel update as
@@ -706,39 +665,7 @@ impl UpdatesManager {
         &self,
         message: &UpdateMessage,
     ) -> Result<(), UpdatesStorageError> {
-        if let Some(channel_id) = message.channel_id {
-            if delivery_class_for_update(&message.update) != UpdateDeliveryClass::ChannelPts {
-                tracing::debug!(
-                    target: "updates.manager",
-                    app_id = message.app_id,
-                    channel_id,
-                    "committed channel update is not channel-class; nothing to publish"
-                );
-                return Ok(());
-            }
-            self.publish_event_best_effort(UpdatesEvent::WriteChannel(message.clone()));
-            self.enqueue_channel_retention_cleanup_if_needed(
-                UpdatePartitionKey::Channel {
-                    app_id: message.app_id,
-                    channel_id,
-                },
-                message.pts,
-                true,
-            );
-            return Ok(());
-        }
-        if message.pts_count > 0 {
-            return self.publish_pts_push(message);
-        }
-        self.record_user_update_for_app_device(
-            message.app_id,
-            message.user_id,
-            message.device_id,
-            message.pts,
-            message.seq,
-            message.update.clone(),
-        );
-        Ok(())
+        committed::publish_committed_update(self, message)
     }
 
     /// Allocates the next channel pts of `(app_id, channel_id)`, returning a counter failure (AB-H-23).
@@ -2248,6 +2175,61 @@ impl UpdatesManager {
         self.record_cleanup_submission(
             self.retention_scheduler()
                 .schedule_channel_retention(partition, pts, active),
+        );
+    }
+}
+
+impl CommittedUpdatesHost for UpdatesManager {
+    /// Uses the platform transport and preserves its optional trace propagation.
+    fn publish_account_push(
+        &self,
+        notification: PushNotification,
+    ) -> Result<(), UpdatesStorageError> {
+        if let Some(producer) = self.event_bus_producer() {
+            let event = match current_traceparent() {
+                Some(traceparent) => UpdatesEvent::TracedPushNotification {
+                    notification,
+                    traceparent,
+                },
+                None => UpdatesEvent::PushNotification(notification),
+            };
+            producer.publish(event)?;
+        }
+        Ok(())
+    }
+
+    /// Routes ordinary notification publication through the host transport and metrics.
+    fn publish_best_effort(&self, event: UpdatesEvent) {
+        self.publish_event_best_effort(event);
+    }
+
+    /// Submits account history retention using the host scheduler.
+    fn retain_account_history(&self, app_id: i64, user_id: i64, pts: i64) {
+        self.enqueue_l2_retention_cleanup_if_needed(
+            UpdatePartitionKey::User { app_id, user_id },
+            Some(pts),
+            None,
+        );
+    }
+
+    /// Submits active-channel retention using the host scheduler.
+    fn retain_channel_history(&self, app_id: i64, channel_id: i64, pts: i64) {
+        self.enqueue_channel_retention_cleanup_if_needed(
+            UpdatePartitionKey::Channel { app_id, channel_id },
+            pts,
+            true,
+        );
+    }
+
+    /// Reuses the original account writer for notifications that carry no PTS advance.
+    fn record_unpositioned_account(&self, message: &UpdateMessage) {
+        self.record_user_update_for_app_device(
+            message.app_id,
+            message.user_id,
+            message.device_id,
+            message.pts,
+            message.seq,
+            message.update.clone(),
         );
     }
 }

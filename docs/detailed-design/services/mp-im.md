@@ -274,6 +274,8 @@ let snapshot = reader.get_state(
 
 例如启用异步消费的宿主先用 `AccountPtsWriter::prepare` 构造删除消息事件，再调用 `record(&message, true)`。仓储先让这一更新对补差可见，再登记事件 ID。后续发布仍用同一条事件，消费端按 ID 去重。兼容宿主继续负责指标、追踪和保留清理。
 
+将事务返回的更新交给 `mp_im::updates::write::committed::publish_committed_update(&host, &message)`。符合频道类别的提交更新发布 `WriteChannel` 并检查频道保留。带 PTS 的账号更新发布 `PtsUpdate` 后检查账号保留，发布错误返回调用方。零 PTS 的账号通知沿用宿主的兼容写入入口。账号状态变更可用 `committed_account_state_event(app_id, user_id, entry)` 构造在线 SEQ 通知。`CommittedUpdatesHost` 提供总线、追踪和保留清理接入。
+
 `mp_im::updates::write::channel_writer::ChannelUpdatesWriter` 接收已分配 PTS 的频道更新。宿主用 `prepare(WriteChannelResult { app_id, channel_id, device_id, pts, seq }, update)` 构造事件载荷，再用 `record(&message, async_enabled)` 写入。启用异步时，删除消息等需要立即补差的更新仍同步可见。写入和消费使用同一应用、频道与位置，随后由宿主发布 `UpdatesEvent::WriteChannel(message)`。
 
 `mp_im::updates::write::qts_writer::DeviceQtsWriter` 提供兼容设备写入。宿主调用 `prepare(WriteQtsResult { app_id, user_id, device_id, qts, seq }, update)` 后，可用 `record(&message)` 直写，再发布 `UpdatesEvent::WriteQts(message)`。异步宿主可将落库交给消费者。需要实时投递时，`into_notification` 生成原设备通知格式。兼容消费者记录队列并推进本机 QTS，`UpdatesReader` 随后可读取该设备的更新。
