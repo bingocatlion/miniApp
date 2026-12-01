@@ -221,6 +221,10 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** 同一协议账号参加两个应用，两侧分别分配 PTS、账号 SEQ 并写入更新
 - **THEN** `updates.getState` 与 `updates.getDifference` 只使用认证连接所在应用的账号位置和更新队列
 
+#### Scenario: 兼容按 ID 读取超出最近窗口的消息
+- **WHEN** `messages.getMessages` 请求当前应用中可见、已建立协议 ID 索引的消息，且该消息超出最近记录窗口
+- **THEN** 网关按认证应用查询该 ID，按请求顺序返回已授权消息并去重，继续按应用与成员关系过滤其他结果
+
 #### Scenario: 兼容内存路径按宿主读取频道补差
 - **WHEN** 两个应用使用相同频道 ID，分别直接写入频道更新或消费总线事件
 - **THEN** `updates.getChannelDifference` 只使用认证连接所在应用的频道 PTS 和更新队列

@@ -460,6 +460,18 @@ fn should_scope_legacy_dialog_operations_to_the_apps_tenant() {
 /// Captures app-scoped legacy message reads and mutations under the real IM service role.
 #[tokio::test]
 async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenant() {
+    use im_protocol::protocol::{
+        input_message, messages_messages, uk_message, ApiMethodId, InputMessage,
+        InputMessageIdCtor, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetMessagesHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository, DieselChatRepository,
+    };
+    use prost::Message;
+
     let url = pg_test_db::fresh_database_url("legacy_message_sql_scope");
     let pool = Pool::builder()
         .max_size(1)
@@ -491,6 +503,43 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
         );
     }
     let repository = DieselMessageRepository::new(pool.clone());
+    let handler = MessagesGetMessagesHandler::new(
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(DieselMessageRepository::new(pool.clone())),
+    );
+    let context = RpcContext::builder()
+        .connection_id("indexed-message-sql-scope".into())
+        .session_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(401))
+        .request_id(1)
+        .method_id(ApiMethodId::ApiMessagesGetmessages as i32)
+        .build();
+    let request = MessagesGetMessagesRequest {
+        id: [57, 55]
+            .into_iter()
+            .map(|id| InputMessage {
+                kind: Some(input_message::Kind::InputMessageId(InputMessageIdCtor {
+                    id,
+                })),
+            })
+            .collect(),
+    };
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+    let response = MessagesGetMessagesResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_messages::Kind::MessagesMessages(page)) =
+        response.result.and_then(|value| value.kind)
+    else {
+        panic!("expected the compatibility messages page");
+    };
+    assert!(
+        matches!(page.messages.as_slice(), [message] if matches!(message.kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(row)) if row.id == 55 && row.payload == "tenant A outgoing"))
+    );
+
     mp_server::assert_tenant_predicate!(pool, {
         let messages = repository
             .find_by_protocol_message_ids(401, &[55, 59])

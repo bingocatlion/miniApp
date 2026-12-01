@@ -6,6 +6,8 @@ use im_protocol::protocol::{
 };
 use prost::Message;
 
+pub mod lookup;
+
 /// Exclusive message ID bounds and the number of matching rows to skip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LegacyHistoryWindow {
@@ -54,17 +56,22 @@ pub fn selects_canonical_history(request: &MessagesGetHistoryRequest) -> bool {
 /// Encodes authorized legacy messages and their chat metadata as a history response.
 pub fn history_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
     MessagesGetHistoryResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
-        }),
+        result: Some(messages_page(messages, chats)),
         ..Default::default()
     }
     .encode_to_vec()
+}
+
+/// Builds the shared compatibility messages page.
+fn messages_page(messages: Vec<UkMessage>, chats: Vec<Chat>) -> MessagesMessages {
+    MessagesMessages {
+        kind: Some(messages_messages::Kind::MessagesMessages(
+            MessagesMessagesCtor {
+                messages,
+                topics: vec![],
+                chats,
+                users: vec![],
+            },
+        )),
+    }
 }

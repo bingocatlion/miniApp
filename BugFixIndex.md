@@ -484,3 +484,4 @@
 | 2026-12-01 | BF-20261201-29 | 并行消息测试漏捕 `message.route` span | IM 发送观测测试 | 发送用例共用进程级 tracing callsite 缓存 | 独立进程执行原断言，默认并行 299 项连续通过 10 次 | [详情](docs/bugfix/BugFix-20261201-im-send-tracing-isolation.md) |
 | 2026-12-01 | BF-20261201-30 | 频道已读从默认应用分配 PTS | IM 频道已读与差量 | 计数器和入队使用不同应用 | 共享频道处理器统一分区，验证两个 PTS 和差量回放 | [详情](docs/bugfix/BugFix-20261201-im-channel-read-history-scope.md) |
 | 2026-12-01 | BF-20261201-31 | 账号内容已读回执使用默认应用 PTS | IM 内容已读和账号差量 | 分配位置时省略连接应用 | 共享处理器统一元数据写入、分配和发布范围 | [详情](docs/bugfix/BugFix-20261201-im-content-read-app-scope.md) |
+| 2026-12-01 | BF-20261201-32 | 兼容按 ID 查询漏掉窗口外消息 | IM `messages.getMessages` | 最近查询有数量上限，PostgreSQL 账号查询使用默认应用 | 复用应用索引补查缺失 ID，验证成员范围及 PG17.12 RLS | [详情](docs/bugfix/BugFix-20261201-im-indexed-get-messages.md) |

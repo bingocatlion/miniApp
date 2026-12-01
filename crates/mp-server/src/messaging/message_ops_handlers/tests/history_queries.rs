@@ -1,6 +1,7 @@
 //! `message_ops_handlers` tests: history queries.
 
 use super::*;
+use im_protocol::protocol::{MessagesGetMessagesRequest, MessagesGetMessagesResponse};
 
 #[test]
 fn messages_get_history_returns_chat_for_member() {
@@ -1080,6 +1081,186 @@ fn messages_get_messages_returns_requested_repository_messages() {
         Some(uk_message::Kind::MessageZymix(message))
             if message.id == 9001 && message.payload == "direct-message"
     ));
+}
+
+#[test]
+fn messages_get_messages_finds_older_scoped_ids_without_returning_unrelated_rows() {
+    // given
+    let now = Utc::now();
+    let app_id = 9;
+    let caller = 42;
+    let messages = make_message_repo();
+    messages.insert_app_protocol_message(app_id, "user", 77, "older outbound", caller, 9001, now);
+    messages.insert_app_protocol_message(app_id, "user", 77, "unrelated", 88, 9002, now);
+    messages.insert_app_protocol_message(10, "user", caller, "other application", 88, 9003, now);
+    for index in 0..500 {
+        messages.insert_app_protocol_message(
+            10,
+            "user",
+            77,
+            "later outbound",
+            caller,
+            index + 10_000,
+            now + chrono::Duration::seconds(index + 1),
+        );
+    }
+    let handler = MessagesGetMessagesHandler::new(
+        Arc::new(StubChatRepo::default()),
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        messages,
+    );
+    let request = MessagesGetMessagesRequest {
+        id: [9002, 9001, 9003, 9001]
+            .into_iter()
+            .map(|id| im_protocol::protocol::InputMessage {
+                kind: Some(im_protocol::protocol::input_message::Kind::InputMessageId(
+                    im_protocol::protocol::InputMessageIdCtor { id },
+                )),
+            })
+            .collect(),
+    };
+    let context =
+        context_for_user_with_app(caller, app_id, ApiMethodId::ApiMessagesGetmessages as i32);
+
+    // when
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    let response = MessagesGetMessagesResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_messages::Kind::MessagesMessages(page)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected the compatibility messages page");
+    };
+    assert!(
+        matches!(page.messages.as_slice(), [message] if matches!(message.kind.as_ref(),
+        Some(uk_message::Kind::MessageZymix(row)) if row.id == 9001 && row.payload == "older outbound"))
+    );
+}
+
+#[test]
+fn messages_get_messages_checks_app_membership_for_indexed_chat_and_channel_rows() {
+    // given
+    let now = Utc::now();
+    let app_id = 9;
+    let caller = 42;
+    let chat = ChatEntity {
+        id: 701,
+        title: "visible chat".into(),
+        chat_type: ChatType::Private,
+        photo_id: None,
+        about: None,
+        creator_id: 88,
+        participant_count: 2,
+        max_participants: 200,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        pts: 1,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let channel = ChannelEntity {
+        id: 702,
+        title: "visible channel".into(),
+        channel_type: ChannelType::Broadcast,
+        username: None,
+        photo_id: None,
+        about: None,
+        creator_id: caller,
+        participant_count: 1,
+        pts: 1,
+        slowmode_seconds: 0,
+        forum_enabled: false,
+        antispam_enabled: false,
+        join_request_required: false,
+        invite_link: None,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let messages = make_message_repo();
+    messages.insert_app_protocol_message(app_id, "chat", chat.id, "chat history", 88, 9001, now);
+    messages.insert_app_protocol_message(
+        app_id,
+        "channel",
+        channel.id,
+        "channel history",
+        88,
+        9002,
+        now,
+    );
+    messages.insert_app_protocol_message(app_id, "chat", 703, "not in chat", 88, 9003, now);
+    messages.insert_app_protocol_message(app_id, "channel", 704, "not in channel", 88, 9004, now);
+    for index in 0..300 {
+        let created_at = now + chrono::Duration::seconds(index + 1);
+        messages.insert_app_protocol_message(
+            app_id,
+            "chat",
+            chat.id,
+            "newer",
+            88,
+            index + 10_000,
+            created_at,
+        );
+        messages.insert_app_protocol_message(
+            app_id,
+            "channel",
+            channel.id,
+            "newer",
+            88,
+            index + 20_000,
+            created_at,
+        );
+    }
+    let handler = MessagesGetMessagesHandler::new(
+        Arc::new(StubChatRepo::with_unscoped_and_app_user_chats(
+            caller,
+            vec![],
+            vec![(app_id, caller, vec![chat])],
+        )),
+        Arc::new(StubChannelRepo::with_unscoped_and_app_channels(
+            vec![],
+            vec![(app_id, vec![channel])],
+        )),
+        Arc::new(StubChannelParticipantRepo::default()),
+        messages,
+    );
+    let request = MessagesGetMessagesRequest {
+        id: [9004, 9002, 9003, 9001]
+            .into_iter()
+            .map(|id| im_protocol::protocol::InputMessage {
+                kind: Some(im_protocol::protocol::input_message::Kind::InputMessageId(
+                    im_protocol::protocol::InputMessageIdCtor { id },
+                )),
+            })
+            .collect(),
+    };
+    let context =
+        context_for_user_with_app(caller, app_id, ApiMethodId::ApiMessagesGetmessages as i32);
+
+    // when
+    let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+
+    // then
+    let response = MessagesGetMessagesResponse::decode(bytes.as_slice()).unwrap();
+    let Some(messages_messages::Kind::MessagesMessages(page)) =
+        response.result.and_then(|result| result.kind)
+    else {
+        panic!("expected the compatibility messages page");
+    };
+    let ids: Vec<_> = page
+        .messages
+        .iter()
+        .map(|message| match message.kind.as_ref() {
+            Some(uk_message::Kind::MessageZymix(row)) => row.id,
+            _ => panic!("unexpected history message"),
+        })
+        .collect();
+    assert_eq!(ids, [9002, 9001]);
 }
 
 #[test]

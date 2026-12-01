@@ -94,9 +94,8 @@ use im_protocol::protocol::{
     MessagesGetDiscussionMessageResponse, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetFullChatRequest, MessagesGetFullChatResponse, MessagesGetHistoryRequest,
-    MessagesGetMessagesRequest, MessagesGetMessagesResponse, MessagesGetMessagesViewsRequest,
-    MessagesGetMessagesViewsResponse, MessagesGetPeerDialogsRequest,
-    MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
+    MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
+    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
     MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
     MessagesGetRecentReactionsRequest, MessagesGetRepliesRequest, MessagesGetRepliesResponse,
@@ -1303,17 +1302,6 @@ fn uk_message_zymix_from_entity(
     })
 }
 
-fn extract_input_message_id(input: &im_protocol::protocol::InputMessage) -> Option<i32> {
-    match input.kind.as_ref()? {
-        im_protocol::protocol::input_message::Kind::InputMessageId(inner) => Some(inner.id),
-        im_protocol::protocol::input_message::Kind::InputMessageReplyTo(inner) => Some(inner.id),
-        im_protocol::protocol::input_message::Kind::InputMessageCallbackQuery(inner) => {
-            Some(inner.id)
-        }
-        im_protocol::protocol::input_message::Kind::InputMessagePinned(_) => None,
-    }
-}
-
 fn message_metadata_i64(message: &MessageEntity, key: &str) -> Option<i64> {
     message
         .metadata
@@ -2366,22 +2354,6 @@ fn discussion_message_response(
                     },
                 ),
             ),
-        }),
-    }
-    .encode_to_vec()
-}
-
-fn get_messages_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetMessagesResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
         }),
     }
     .encode_to_vec()

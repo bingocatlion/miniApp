@@ -2323,3 +2323,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 已注册的 `messages.readMessageContents` 调用共享处理器。当前应用从 PTS 4 推进到 5，收到一条内容已读差量。相同账号在默认应用保持 PTS 1，差量为空。 [回归记录](../bugfix/BugFix-20261201-im-content-read-app-scope.md)
 - 基础 `mp-im/server` 锁定构建和跨 crate 依赖边界检查通过。共享库通过 870 项，5 项原有用例保持忽略。兼容宿主消息 RPC 302 项通过。F5 为 51/59。
+
+### 2026-12-01 · 兼容消息 ID 查询补齐窗口外记录
+
+- `mp-im` 负责按请求顺序筛选并合成结果。宿主以连接应用的协议 ID 索引补齐缺失项，复核私聊与群组可见性。共享库 871 项、兼容宿主 304 项与 PG17.12 RLS 合同 9 项通过。F5 为 51/59。 [回归记录](../bugfix/BugFix-20261201-im-indexed-get-messages.md)
+- 输入状态投递提交 `8fb1e34c` 的远端 G2 六项作业全部通过。 [远端 G2](https://github.com/bingocatlion/miniApp/actions/runs/46571745667)

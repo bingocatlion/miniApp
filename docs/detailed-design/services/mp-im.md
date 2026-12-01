@@ -59,6 +59,8 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 
 仍注册的 `messages.readMessageContents` 使用 `mp-im::routing::read_history::contents::read_message_contents`。共享层校验消息 ID，并按同一个连接应用、账号和设备分配 PTS、标记内容已读及发布更新。宿主适配内容元数据仓储和 Updates 队列。 [调用示例](../../../crates/mp-im/src/routing/read_history/contents/tests.rs)
 
+`messages.getMessages` 使用 `mp-im::routing::history::lookup::get_messages` 校验应用、限制批量大小、去重及按请求顺序编码。宿主提供最近记录和协议 ID 索引两个查询入口。索引只补查缺失 ID，按连接应用和账号筛选可见消息。最近记录入口保留旧消息标识兼容，并优先返回已有结果。 [调用示例](../../../crates/mp-im/src/routing/history/lookup/tests.rs)
+
 频道已读的兼容 Rust 处理器调用 `mp-im::routing::read_history::channel::read_channel_history`。共享层按连接应用和频道分配 PTS，重复确认沿用原水位。当前 Wire2 网关按 D10 将 `channels.readHistory` 和 `channels.readMessageContents` 标记为退役。仍注册的 `updates.getChannelDifference` 使用共享频道选择器。 [调用示例](../../../crates/mp-im/src/routing/read_history/channel/tests.rs)
 
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
