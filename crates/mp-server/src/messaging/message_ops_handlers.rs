@@ -42,11 +42,11 @@ use crate::observability::tracing::{
 use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_photo, contact, contacts_blocked,
     contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
-    input_dialog_peer, input_file, input_peer, input_photo, input_privacy_key, input_privacy_rule,
+    input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
     message_peer_reaction, message_reactions, messages_affected_messages, messages_chats,
-    messages_dialogs, messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo,
-    photos_photos, privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update,
-    uk_updates, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
+    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates, user,
+    user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
     AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
     AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
@@ -71,15 +71,14 @@ use im_protocol::protocol::{
     ContactsGetStatusesRequest, ContactsImportContactsRequest, ContactsImportContactsResponse,
     ContactsImportedContacts, ContactsImportedContactsCtor, ContactsUnblockRequest,
     ContactsUnblockResponse, Dialog, DialogCtor, ImportedContact, ImportedContactCtor,
-    InputContact, InputFile, InputPeer, InputPhoto, InputPrivacyKey, InputPrivacyRule,
-    MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
-    MessagesAffectedMessagesCtor, MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
+    InputContact, InputFile, InputPhoto, InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor,
+    MessageReactions, MessageZymixCtor, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
+    MessagesChats, MessagesChatsCtor, MessagesClearAllDraftsRequest,
     MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesDialogs, MessagesDialogsCtor, MessagesDialogsSliceCtor,
-    MessagesForwardMessagesResponse, MessagesGetChatsRequest, MessagesGetChatsResponse,
-    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
-    MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
-    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    MessagesDeleteMessagesResponse, MessagesForwardMessagesResponse, MessagesGetChatsRequest,
+    MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
+    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
@@ -116,10 +115,7 @@ use im_protocol::protocol::{
     UsersGetFullUserResponse, UsersUserFull,
 };
 #[cfg(test)]
-use im_protocol::protocol::{
-    folder_peer, input_folder_peer, messages_peer_dialogs, FoldersEditPeerFoldersRequest,
-    FoldersEditPeerFoldersResponse,
-};
+use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs};
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
@@ -1314,33 +1310,6 @@ fn saved_dialogs_content_hash(items: &[SavedDialogItem]) -> i64 {
         }
     }
     (hasher.finish() & 0x7fff_ffff_ffff_ffff) as i64
-}
-
-/// Builds the legacy portion of a dialog-list reply.
-fn legacy_dialogs_result(
-    dialogs: Vec<Dialog>,
-    messages: Vec<UkMessage>,
-    chats: Vec<Chat>,
-    users: Vec<User>,
-    total_count: usize,
-) -> MessagesDialogs {
-    let kind = if total_count > dialogs.len() {
-        messages_dialogs::Kind::MessagesDialogsSlice(MessagesDialogsSliceCtor {
-            count: clamp_i64_to_i32(total_count as i64),
-            dialogs,
-            messages,
-            chats,
-            users,
-        })
-    } else {
-        messages_dialogs::Kind::MessagesDialogs(MessagesDialogsCtor {
-            dialogs,
-            messages,
-            chats,
-            users,
-        })
-    };
-    MessagesDialogs { kind: Some(kind) }
 }
 
 fn media_catalog_pending(method: &'static str) -> ProtocolError {

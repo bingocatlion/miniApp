@@ -6,11 +6,15 @@ use super::*;
 use mp_im::routing::dialog_state::folders::{
     folder_edit_response, folder_peers_update, parse_folder_edits,
 };
+use mp_im::routing::dialog_state::list::{
+    legacy_dialogs_result, DialogListOrder, LegacyDialogOffset,
+};
 use mp_im::routing::dialog_state::pinned::{
     contains_message, is_pinned_snapshot_for, pinned_dialog, pinned_dialogs_response,
     top_from_recent,
 };
 use mp_im::routing::dialog_state::pinned::{resolve_dialog_pin_key, resolve_pin_order};
+use mp_im::routing::dialog_state::DialogPeerKey;
 use mp_im::routing::dialog_unread::{
     dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
     dialog_unread_mark_rule_variant, get_dialog_unread_marks_response, mark_dialog_unread_response,
@@ -25,6 +29,7 @@ use mp_im::envelope::rpc::read::{dialog_snapshot_scope, peer_dialog_push_ref};
 pub struct MessagesGetDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) chat_repo: Arc<dyn ChatRepository>,
+    chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) channel_repo: Arc<dyn ChannelRepository>,
     pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
     pub(super) message_repo: Arc<dyn MessageRepository>,
@@ -44,11 +49,74 @@ impl MessagesGetDialogsHandler {
         Self {
             dialog_repo,
             chat_repo,
+            chat_participant_repo: None,
             channel_repo,
             channel_participant_repo,
             message_repo,
             tenant_app_mappings,
         }
+    }
+
+    /// Adds the scoped member reader for a cursor whose group has since been deleted.
+    pub fn with_chat_participants(
+        mut self,
+        repository: Arc<dyn ChatParticipantRepository>,
+    ) -> Self {
+        self.chat_participant_repo = Some(repository);
+        self
+    }
+
+    /// Reads a channel only when it is active and the account can see it in this application.
+    fn visible_channel(
+        &self,
+        app_id: i64,
+        channel_id: i64,
+        caller_id: i64,
+    ) -> ProtocolResult<Option<ChannelEntity>> {
+        let Some(channel) =
+            block_on_repo(self.channel_repo.find_by_id_for_app(app_id, channel_id))?
+                .filter(|channel| channel.deleted_at.is_none())
+        else {
+            return Ok(None);
+        };
+        let allowed = channel.creator_id == caller_id
+            || block_on_repo(
+                self.channel_participant_repo
+                    .is_member_for_app(app_id, channel_id, caller_id),
+            )?;
+        Ok(allowed.then_some(channel))
+    }
+
+    /// A missing cursor may use a stored position only when its peer passes scoped authorization.
+    fn authorized_cursor_snapshot(
+        &self,
+        app_id: i64,
+        caller_id: i64,
+        peer: DialogPeerKey,
+    ) -> ProtocolResult<Option<DialogData>> {
+        let (kind, id) = peer.storage_peer();
+        let Some(snapshot) = self
+            .dialog_repo
+            .get_dialog_for_owner(app_id, peer.owner(caller_id), kind, id)?
+            .filter(|snapshot| {
+                snapshot.app_id == app_id
+                    && snapshot.owner_user_id == peer.owner(caller_id)
+                    && DialogPeerKey::from_snapshot(snapshot) == Some(peer)
+            })
+        else {
+            return Ok(None);
+        };
+        let authorized = match peer {
+            DialogPeerKey::User(_) => true,
+            DialogPeerKey::Chat(id) => match self.chat_participant_repo.as_ref() {
+                Some(repository) => {
+                    block_on_repo(repository.is_member_for_app(app_id, id, caller_id))?
+                }
+                None => false,
+            },
+            DialogPeerKey::Channel(id) => self.visible_channel(app_id, id, caller_id)?.is_some(),
+        };
+        Ok(authorized.then_some(snapshot))
     }
 }
 
@@ -85,276 +153,117 @@ impl RpcHandler for MessagesGetDialogsHandler {
         }
         let limit = req.limit.clamp(1, 100) as usize;
 
-        #[derive(Clone)]
-        enum DialogPeerItem {
-            User(i64),
-            Chat(i64),
-            Channel(i64),
-        }
-
-        #[derive(Clone)]
         struct DialogListEntry {
-            peer: DialogPeerItem,
-            sort_id: i64,
-            sort_ts: i64,
-            top_message_sort_id: i64,
-            pinned_order: Option<i32>,
-            peer_sort_key: &'static str,
+            peer: DialogPeerKey,
+            order: DialogListOrder<'static>,
             dialog: Dialog,
+            snapshot: Option<DialogData>,
             top_message: Option<MessageEntity>,
             chat: Option<Chat>,
             user: Option<User>,
         }
 
-        #[derive(Clone)]
-        struct DialogSortBoundary {
-            sort_id: i64,
-            sort_ts: i64,
-            top_message_sort_id: i64,
-            pinned_order: Option<i32>,
-            peer_sort_key: &'static str,
-        }
+        let entry_order = |peer: DialogPeerKey, ts, top, pin| {
+            let (kind, id) = peer.storage_peer();
+            DialogListOrder::new(pin, ts, top, kind, id)
+        };
 
-        let app_id = normalized_context_app_id(context).ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "app_id is required".to_string(),
-        })?;
-        let mut entries = Vec::<DialogListEntry>::new();
-        let mut used_dialog_repository_source = false;
-        let repository_homepage_fast_path = req.offset_date == 0
-            && req.offset_id == 0
-            && req.offset_peer.as_ref().is_none_or(|peer| {
-                matches!(
-                    peer.kind.as_ref(),
-                    None | Some(input_peer::Kind::InputPeerSelf(_))
-                )
-            });
-
-        let mut visible_count = 0usize;
-        let mut repository_total_count = None;
-
-        {
-            let (mut db_dialogs, repository_has_dialog_source) = if let Some(folder_id) =
-                req.folder_id
-            {
-                let raw_dialogs = self.dialog_repo.list_dialogs_by_folder_for_owner(
+        let (db_dialogs, used_dialog_repository_source) = if let Some(folder_id) = req.folder_id {
+            (
+                self.dialog_repo.list_dialogs_by_folder_for_owner(
                     app_id,
                     caller_id,
                     folder_id,
                     i32::MAX,
-                )?;
-                let repository_has_dialog_source = !raw_dialogs.is_empty();
-                (raw_dialogs, repository_has_dialog_source)
+                )?,
+                true,
+            )
+        } else {
+            let dialogs =
+                self.dialog_repo
+                    .list_all_dialogs_for_owner(app_id, caller_id, 0, i32::MAX)?;
+            let has_source =
+                !dialogs.is_empty() || !self.dialog_repo.list_all_dialogs(app_id, 0, 1)?.is_empty();
+            (dialogs, has_source)
+        };
+        let mut entries = Vec::<DialogListEntry>::new();
+        if used_dialog_repository_source {
+            let chats = if db_dialogs
+                .iter()
+                .any(|d| d.peer_type.eq_ignore_ascii_case("chat"))
+            {
+                block_on_repo(self.chat_repo.list_by_user_for_app(app_id, caller_id))?
+                    .into_iter()
+                    .filter(|chat| chat.deleted_at.is_none())
+                    .map(|chat| (chat.id, chat))
+                    .collect::<HashMap<_, _>>()
             } else {
-                let db_dialogs =
-                    self.dialog_repo
-                        .list_all_dialogs_for_owner(app_id, caller_id, 0, i32::MAX)?;
-                let repository_has_dialog_source = !db_dialogs.is_empty()
-                    || !self.dialog_repo.list_all_dialogs(app_id, 0, 1)?.is_empty();
-                (db_dialogs, repository_has_dialog_source)
+                HashMap::new()
             };
-            if req.folder_id.is_some() || repository_has_dialog_source {
-                used_dialog_repository_source = true;
-            }
-            if req.exclude_pinned.unwrap_or(false) {
-                db_dialogs.retain(|dialog| dialog.pinned_order.is_none());
-            }
-            db_dialogs.sort_by(|left, right| {
-                let left_pinned_rank = if left.pinned_order.is_some() { 0 } else { 1 };
-                let right_pinned_rank = if right.pinned_order.is_some() { 0 } else { 1 };
-                left_pinned_rank
-                    .cmp(&right_pinned_rank)
-                    .then_with(|| {
-                        left.pinned_order
-                            .unwrap_or(i32::MAX)
-                            .cmp(&right.pinned_order.unwrap_or(i32::MAX))
-                    })
-                    .then_with(|| right.top_message.cmp(&left.top_message))
-                    .then_with(|| left.peer_type.cmp(&right.peer_type))
-                    .then_with(|| left.peer_id.cmp(&right.peer_id))
-            });
-
-            if repository_homepage_fast_path {
-                repository_total_count = Some(db_dialogs.len());
-            }
-            for db_dialog in db_dialogs {
-                if repository_homepage_fast_path && entries.len() >= limit {
-                    break;
+            for mut snapshot in db_dialogs {
+                if snapshot.app_id != app_id
+                    || snapshot
+                        .owner_user_id
+                        .is_some_and(|owner| owner != caller_id)
+                    || req
+                        .folder_id
+                        .is_some_and(|folder| snapshot.folder_id != folder)
+                    || (req.exclude_pinned == Some(true) && snapshot.pinned_order.is_some())
+                {
+                    continue;
                 }
-                match db_dialog.peer_type.as_str() {
-                    peer_type if peer_type.eq_ignore_ascii_case("chat") => {
-                        let Some(chat) = block_on_repo(
-                            self.chat_repo.find_by_id_for_app(app_id, db_dialog.peer_id),
-                        )?
-                        else {
+                snapshot.peer_type.make_ascii_lowercase();
+                let Some(peer) = DialogPeerKey::from_snapshot(&snapshot) else {
+                    continue;
+                };
+                let top = clamp_i64_to_i32(snapshot.top_message);
+                let (dialog, chat, user) = match peer {
+                    DialogPeerKey::Chat(id) => {
+                        let Some(chat) = chats.get(&id) else {
                             continue;
                         };
-                        if chat.deleted_at.is_some() {
-                            continue;
-                        }
-                        visible_count += 1;
-                        if entries.len() >= limit {
-                            continue;
-                        }
-                        let dialog_messages = protocol_messages_for_dialog(
-                            &self.message_repo,
-                            caller_id,
-                            &db_dialog,
-                        )?;
-                        let top_message = if db_dialog.top_message > 0 {
-                            dialog_messages
-                                .iter()
-                                .find(|message| {
-                                    i64::from(protocol_message_id_from_entity(message))
-                                        == db_dialog.top_message
-                                })
-                                .cloned()
-                        } else {
-                            None
-                        };
-                        let mut dialog = dialog_for_chat(
-                            &chat,
-                            clamp_i64_to_i32(db_dialog.top_message),
-                            Some(app_id),
-                        );
-                        apply_dialog_repository_metadata(&mut dialog, &db_dialog);
-                        apply_derived_dialog_counters_from_messages(
-                            &mut dialog,
-                            caller_id,
-                            &db_dialog,
-                            &dialog_messages,
-                        );
-                        entries.push(DialogListEntry {
-                            peer: DialogPeerItem::Chat(chat.id),
-                            sort_id: chat.id,
-                            sort_ts: db_dialog.updated_at,
-                            top_message_sort_id: db_dialog.top_message,
-                            pinned_order: db_dialog.pinned_order,
-                            peer_sort_key: "chat",
-                            dialog,
-                            top_message,
-                            chat: Some(to_chat_result(&chat)),
-                            user: None,
-                        });
+                        (
+                            dialog_for_chat(chat, top, Some(app_id)),
+                            Some(to_chat_result(chat)),
+                            None,
+                        )
                     }
-                    peer_type if peer_type.eq_ignore_ascii_case("channel") => {
-                        let Some(channel) = block_on_repo(
-                            self.channel_repo
-                                .find_by_id_for_app(app_id, db_dialog.peer_id),
-                        )?
-                        else {
+                    DialogPeerKey::Channel(id) => {
+                        let Some(channel) = self.visible_channel(app_id, id, caller_id)? else {
                             continue;
                         };
-                        if channel.deleted_at.is_some() {
-                            continue;
-                        }
-                        let is_member = block_on_repo(
-                            self.channel_participant_repo
-                                .is_member_for_app(app_id, channel.id, caller_id),
-                        )?;
-                        if channel.creator_id != caller_id && !is_member {
-                            continue;
-                        }
-                        visible_count += 1;
-                        if entries.len() >= limit {
-                            continue;
-                        }
-                        let dialog_messages = protocol_messages_for_dialog(
-                            &self.message_repo,
-                            caller_id,
-                            &db_dialog,
-                        )?;
-                        let top_message = if db_dialog.top_message > 0 {
-                            dialog_messages
-                                .iter()
-                                .find(|message| {
-                                    i64::from(protocol_message_id_from_entity(message))
-                                        == db_dialog.top_message
-                                })
-                                .cloned()
-                        } else {
-                            None
-                        };
-                        let mut dialog = dialog_for_channel(
-                            &channel,
-                            clamp_i64_to_i32(db_dialog.top_message),
-                            Some(app_id),
-                        );
-                        apply_dialog_repository_metadata(&mut dialog, &db_dialog);
-                        apply_derived_dialog_counters_from_messages(
-                            &mut dialog,
-                            caller_id,
-                            &db_dialog,
-                            &dialog_messages,
-                        );
-                        entries.push(DialogListEntry {
-                            peer: DialogPeerItem::Channel(channel.id),
-                            sort_id: channel.id,
-                            sort_ts: db_dialog.updated_at,
-                            top_message_sort_id: db_dialog.top_message,
-                            pinned_order: db_dialog.pinned_order,
-                            peer_sort_key: "channel",
-                            dialog,
-                            top_message,
-                            chat: Some(to_channel_chat_result(&channel)),
-                            user: None,
-                        });
+                        (
+                            dialog_for_channel(&channel, top, Some(app_id)),
+                            Some(to_channel_chat_result(&channel)),
+                            None,
+                        )
                     }
-                    peer_type if peer_type.eq_ignore_ascii_case("user") => {
-                        if !user_dialog_belongs_to_caller(
-                            &self.message_repo,
-                            caller_id,
-                            &db_dialog,
-                        )? {
+                    DialogPeerKey::User(id) => {
+                        if !user_dialog_belongs_to_caller(&self.message_repo, caller_id, &snapshot)?
+                        {
                             continue;
                         }
-                        visible_count += 1;
-                        if entries.len() >= limit {
-                            continue;
-                        }
-                        let dialog_messages = protocol_messages_for_dialog(
-                            &self.message_repo,
-                            caller_id,
-                            &db_dialog,
-                        )?;
-                        let top_message = if db_dialog.top_message > 0 {
-                            dialog_messages
-                                .iter()
-                                .find(|message| {
-                                    i64::from(protocol_message_id_from_entity(message))
-                                        == db_dialog.top_message
-                                })
-                                .cloned()
-                        } else {
-                            None
-                        };
-                        let mut dialog = dialog_for_user(
-                            db_dialog.peer_id,
-                            clamp_i64_to_i32(db_dialog.top_message),
-                            Some(app_id),
-                        );
-                        apply_dialog_repository_metadata(&mut dialog, &db_dialog);
-                        apply_derived_dialog_counters_from_messages(
-                            &mut dialog,
-                            caller_id,
-                            &db_dialog,
-                            &dialog_messages,
-                        );
-                        entries.push(DialogListEntry {
-                            peer: DialogPeerItem::User(db_dialog.peer_id),
-                            sort_id: db_dialog.peer_id,
-                            sort_ts: db_dialog.updated_at,
-                            top_message_sort_id: db_dialog.top_message,
-                            pinned_order: db_dialog.pinned_order,
-                            peer_sort_key: "user",
-                            dialog,
-                            top_message,
-                            chat: None,
-                            user: Some(user_empty_result(db_dialog.peer_id)),
-                        });
+                        (
+                            dialog_for_user(id, top, Some(app_id)),
+                            None,
+                            Some(user_empty_result(id)),
+                        )
                     }
-                    _ => continue,
-                }
+                };
+                entries.push(DialogListEntry {
+                    peer,
+                    order: entry_order(
+                        peer,
+                        snapshot.updated_at,
+                        snapshot.top_message,
+                        snapshot.pinned_order,
+                    ),
+                    snapshot: Some(snapshot),
+                    dialog,
+                    top_message: None,
+                    chat,
+                    user,
+                });
             }
         }
 
@@ -407,12 +316,14 @@ impl RpcHandler for MessagesGetDialogsHandler {
                     )?;
                 }
                 entries.push(DialogListEntry {
-                    peer: DialogPeerItem::Chat(chat.id),
-                    sort_id: chat.id,
-                    sort_ts,
-                    top_message_sort_id: i64::from(top_message),
-                    pinned_order: None,
-                    peer_sort_key: "chat",
+                    peer: DialogPeerKey::Chat(chat.id),
+                    order: entry_order(
+                        DialogPeerKey::Chat(chat.id),
+                        sort_ts,
+                        i64::from(top_message),
+                        None,
+                    ),
+                    snapshot: None,
                     dialog,
                     top_message: latest_message,
                     chat: Some(to_chat_result(&chat)),
@@ -472,12 +383,14 @@ impl RpcHandler for MessagesGetDialogsHandler {
                     )?;
                 }
                 entries.push(DialogListEntry {
-                    peer: DialogPeerItem::Channel(channel.id),
-                    sort_id: channel.id,
-                    sort_ts,
-                    top_message_sort_id: i64::from(top_message),
-                    pinned_order: None,
-                    peer_sort_key: "channel",
+                    peer: DialogPeerKey::Channel(channel.id),
+                    order: entry_order(
+                        DialogPeerKey::Channel(channel.id),
+                        sort_ts,
+                        i64::from(top_message),
+                        None,
+                    ),
+                    snapshot: None,
                     dialog,
                     top_message: latest_message,
                     chat: Some(to_channel_chat_result(&channel)),
@@ -524,12 +437,14 @@ impl RpcHandler for MessagesGetDialogsHandler {
                     )?;
                 }
                 entries.push(DialogListEntry {
-                    peer: DialogPeerItem::User(peer_user_id),
-                    sort_id: peer_user_id,
-                    sort_ts: message.created_at.timestamp(),
-                    top_message_sort_id: i64::from(top_message),
-                    pinned_order: None,
-                    peer_sort_key: "user",
+                    peer: DialogPeerKey::User(peer_user_id),
+                    order: entry_order(
+                        DialogPeerKey::User(peer_user_id),
+                        message.created_at.timestamp(),
+                        i64::from(top_message),
+                        None,
+                    ),
+                    snapshot: None,
                     dialog,
                     top_message: Some(message),
                     chat: None,
@@ -538,175 +453,34 @@ impl RpcHandler for MessagesGetDialogsHandler {
             }
         }
 
-        entries.sort_by(|left, right| {
-            let left_pinned_rank = if left.pinned_order.is_some() { 0 } else { 1 };
-            let right_pinned_rank = if right.pinned_order.is_some() { 0 } else { 1 };
-            left_pinned_rank
-                .cmp(&right_pinned_rank)
-                .then_with(|| {
-                    left.pinned_order
-                        .unwrap_or(i32::MAX)
-                        .cmp(&right.pinned_order.unwrap_or(i32::MAX))
-                })
-                .then_with(|| right.sort_ts.cmp(&left.sort_ts))
-                .then_with(|| right.top_message_sort_id.cmp(&left.top_message_sort_id))
-                .then_with(|| left.peer_sort_key.cmp(right.peer_sort_key))
-                .then_with(|| left.sort_id.cmp(&right.sort_id))
-        });
-
-        let cursor_peer_from_input = |offset_peer: Option<&InputPeer>| -> Option<DialogPeerItem> {
-            match offset_peer.and_then(|peer| peer.kind.as_ref()) {
-                Some(input_peer::Kind::InputPeerUser(peer)) => {
-                    Some(DialogPeerItem::User(peer.user_id))
-                }
-                Some(input_peer::Kind::InputPeerUserFromMessage(peer)) => {
-                    Some(DialogPeerItem::User(peer.user_id))
-                }
-                Some(input_peer::Kind::InputPeerExtendedUser(peer)) => {
-                    peer.user_id.parse::<i64>().ok().map(DialogPeerItem::User)
-                }
-                Some(input_peer::Kind::InputPeerChat(peer)) => {
-                    Some(DialogPeerItem::Chat(peer.chat_id))
-                }
-                Some(input_peer::Kind::InputPeerExtendedChat(peer)) => {
-                    peer.chat_id.parse::<i64>().ok().map(DialogPeerItem::Chat)
-                }
-                Some(input_peer::Kind::InputPeerChannel(peer)) => {
-                    Some(DialogPeerItem::Channel(peer.channel_id))
-                }
-                Some(input_peer::Kind::InputPeerChannelFromMessage(peer)) => {
-                    Some(DialogPeerItem::Channel(peer.channel_id))
-                }
-                Some(input_peer::Kind::InputPeerExtendedChannel(peer)) => peer
-                    .channel_id
-                    .parse::<i64>()
-                    .ok()
-                    .map(DialogPeerItem::Channel),
-                _ => None,
-            }
-        };
-
-        let peer_matches = |left: &DialogPeerItem, right: &DialogPeerItem| match (left, right) {
-            (DialogPeerItem::User(left), DialogPeerItem::User(right)) => left == right,
-            (DialogPeerItem::Chat(left), DialogPeerItem::Chat(right)) => left == right,
-            (DialogPeerItem::Channel(left), DialogPeerItem::Channel(right)) => left == right,
-            _ => false,
-        };
-
-        let peer_sort_tuple = |peer: &DialogPeerItem| -> (&'static str, i64) {
-            match peer {
-                DialogPeerItem::Channel(id) => ("channel", *id),
-                DialogPeerItem::Chat(id) => ("chat", *id),
-                DialogPeerItem::User(id) => ("user", *id),
-            }
-        };
-
-        let is_after_sort_boundary =
-            |entry: &DialogListEntry, boundary: &DialogSortBoundary| -> bool {
-                let entry_pinned_rank = if entry.pinned_order.is_some() { 0 } else { 1 };
-                let boundary_pinned_rank = if boundary.pinned_order.is_some() {
-                    0
-                } else {
-                    1
-                };
-                if entry_pinned_rank != boundary_pinned_rank {
-                    return entry_pinned_rank > boundary_pinned_rank;
-                }
-
-                let entry_pinned_order = entry.pinned_order.unwrap_or(i32::MAX);
-                let boundary_pinned_order = boundary.pinned_order.unwrap_or(i32::MAX);
-                if entry_pinned_order != boundary_pinned_order {
-                    return entry_pinned_order > boundary_pinned_order;
-                }
-
-                if entry.sort_ts != boundary.sort_ts {
-                    return entry.sort_ts < boundary.sort_ts;
-                }
-                if entry.top_message_sort_id != boundary.top_message_sort_id {
-                    return entry.top_message_sort_id < boundary.top_message_sort_id;
-                }
-                entry.peer_sort_key > boundary.peer_sort_key
-                    || (entry.peer_sort_key == boundary.peer_sort_key
-                        && entry.sort_id > boundary.sort_id)
-            };
-
-        let find_cursor_index =
-            |entries: &[DialogListEntry], offset_peer: Option<&InputPeer>| -> Option<usize> {
-                let cursor_peer = cursor_peer_from_input(offset_peer)?;
-
-                entries
-                    .iter()
-                    .position(|entry| peer_matches(&entry.peer, &cursor_peer))
-            };
-
-        let repository_cursor_boundary = if used_dialog_repository_source {
-            cursor_peer_from_input(req.offset_peer.as_ref()).and_then(|cursor_peer| {
-                let (peer_type, peer_id) = peer_sort_tuple(&cursor_peer);
-                let owner_user_id = if peer_type == "user" {
-                    Some(caller_id)
-                } else {
-                    None
-                };
-                self.dialog_repo
-                    .get_dialog_for_owner(app_id, owner_user_id, peer_type, peer_id)
-                    .ok()
-                    .flatten()
-                    .map(|dialog| DialogSortBoundary {
-                        sort_id: dialog.peer_id,
-                        sort_ts: dialog.updated_at,
-                        top_message_sort_id: dialog.top_message,
-                        pinned_order: dialog.pinned_order,
-                        peer_sort_key: peer_type,
-                    })
-            })
-        } else {
-            None
-        };
-
-        let is_after_cursor_sort_boundary = |entry: &DialogListEntry| -> bool {
-            let offset_date = i64::from(req.offset_date);
-            let offset_id = i64::from(req.offset_id);
-
-            if offset_date > 0 {
-                if entry.sort_ts != offset_date {
-                    return entry.sort_ts < offset_date;
-                }
-                if offset_id > 0 && entry.top_message_sort_id != offset_id {
-                    return entry.top_message_sort_id < offset_id;
-                }
-            } else if offset_id > 0 {
-                if entry.top_message_sort_id != offset_id {
-                    return entry.top_message_sort_id < offset_id;
-                }
-            } else {
-                return false;
-            }
-
-            let Some(cursor_peer) = cursor_peer_from_input(req.offset_peer.as_ref()) else {
-                return false;
-            };
-            let (cursor_peer_key, cursor_peer_id) = peer_sort_tuple(&cursor_peer);
-            entry.peer_sort_key > cursor_peer_key
-                || (entry.peer_sort_key == cursor_peer_key && entry.sort_id > cursor_peer_id)
-        };
-
-        if used_dialog_repository_source {
-            if let Some(cursor_index) = find_cursor_index(&entries, req.offset_peer.as_ref()) {
-                entries = entries.into_iter().skip(cursor_index + 1).collect();
-            } else if let Some(boundary) = repository_cursor_boundary.as_ref() {
-                entries.retain(|entry| is_after_sort_boundary(entry, boundary));
-            } else if req.offset_date > 0 || req.offset_id > 0 {
-                entries.retain(is_after_cursor_sort_boundary);
-            }
-        } else if req.offset_id > 0 {
-            entries.retain(|entry| entry.sort_id < req.offset_id as i64);
-        }
-
+        entries.sort_by_key(|entry| entry.order);
         let total_count = if used_dialog_repository_source {
-            repository_total_count.unwrap_or(visible_count)
+            let visible_count = entries.len();
+            let offset = LegacyDialogOffset::from_request(&req, caller_id, app_id);
+            if let Some(index) = entries
+                .iter()
+                .position(|entry| Some(entry.peer) == offset.peer)
+            {
+                entries.drain(..=index);
+            } else {
+                let boundary = match offset.peer {
+                    Some(peer) => self.authorized_cursor_snapshot(app_id, caller_id, peer)?,
+                    None => None,
+                };
+                let boundary = boundary.as_ref().map(DialogListOrder::from_snapshot);
+                entries.retain(|entry| offset.includes(entry.order, boundary));
+            }
+            visible_count
         } else {
+            if req.offset_id > 0 {
+                entries.retain(|entry| entry.peer.storage_peer().1 < i64::from(req.offset_id));
+            }
             entries.len()
         };
+        debug!(
+            app_id,
+            limit, total_count, "selected authorized legacy dialogs"
+        );
         let selected = entries.into_iter().take(limit).collect::<Vec<_>>();
         let mut result_chats = Vec::new();
         let mut users = Vec::new();
@@ -715,7 +489,27 @@ impl RpcHandler for MessagesGetDialogsHandler {
         let mut dialogs = Vec::with_capacity(selected.len());
         let mut messages = Vec::new();
 
-        for entry in selected {
+        for mut entry in selected {
+            if let Some(snapshot) = entry.snapshot {
+                let recent =
+                    protocol_messages_for_dialog(&self.message_repo, caller_id, &snapshot)?;
+                if snapshot.top_message > 0 {
+                    entry.top_message = recent
+                        .iter()
+                        .find(|message| {
+                            i64::from(protocol_message_id_from_entity(message))
+                                == snapshot.top_message
+                        })
+                        .cloned();
+                }
+                apply_dialog_repository_metadata(&mut entry.dialog, &snapshot);
+                apply_derived_dialog_counters_from_messages(
+                    &mut entry.dialog,
+                    caller_id,
+                    &snapshot,
+                    &recent,
+                );
+            }
             if let Some(chat) = entry.chat {
                 let chat_id = match chat.kind.as_ref() {
                     Some(chat::Kind::Chat(inner)) => inner.id,
@@ -738,27 +532,10 @@ impl RpcHandler for MessagesGetDialogsHandler {
             }
             dialogs.push(entry.dialog);
             if let Some(entity) = entry.top_message {
-                let peer = match entry.peer {
-                    DialogPeerItem::User(user_id) => Some(Peer {
-                        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                            user_id,
-                            app_id: Some(app_id),
-                        })),
-                    }),
-                    DialogPeerItem::Chat(chat_id) => Some(Peer {
-                        kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                            chat_id,
-                            app_id: Some(app_id),
-                        })),
-                    }),
-                    DialogPeerItem::Channel(channel_id) => Some(Peer {
-                        kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                            channel_id,
-                            app_id: Some(app_id),
-                        })),
-                    }),
-                };
-                if let Some(message) = uk_message_zymix_from_entity(&entity, peer, Some(app_id)) {
+                let peer = entry.peer.peer(Some(app_id));
+                if let Some(message) =
+                    uk_message_zymix_from_entity(&entity, Some(peer), Some(app_id))
+                {
                     messages.push(message);
                 }
             };

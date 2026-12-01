@@ -862,19 +862,20 @@ impl ChatRepository for DieselChatRepository {
 
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                let rows = chats::table
-                    .inner_join(
-                        chat_participants::table.on(chat_participants::chat_id.eq(chats::id)),
-                    )
-                    .filter(chats::app_id.eq(app_id))
-                    .filter(chat_participants::app_id.eq(app_id))
-                    .filter(chat_participants::user_id.eq(user_id))
-                    .filter(chats::deleted_at.is_null())
-                    .order(chats::updated_at.desc())
-                    .select(chats::all_columns)
-                    .load::<ChatRow>(&mut conn)?;
-
-                rows.into_iter().map(to_chat_entity).collect()
+                read_in_app_scope(&mut conn, app_id, |tx| {
+                    let rows = chats::table
+                        .inner_join(
+                            chat_participants::table.on(chat_participants::chat_id.eq(chats::id)),
+                        )
+                        .filter(chats::app_id.eq(app_id))
+                        .filter(chat_participants::app_id.eq(app_id))
+                        .filter(chat_participants::user_id.eq(user_id))
+                        .filter(chats::deleted_at.is_null())
+                        .order(chats::updated_at.desc())
+                        .select(chats::all_columns)
+                        .load::<ChatRow>(tx)?;
+                    rows.into_iter().map(to_chat_entity).collect()
+                })
             })
             .await
             .map_err(|e| RepositoryError::Internal(e.to_string()))?

@@ -156,14 +156,17 @@ pub(super) fn register_message_query_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(MessagesGetDialogsHandler::new(
-            Arc::clone(&deps.dialog_repo),
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
+        Box::new(
+            MessagesGetDialogsHandler::new(
+                Arc::clone(&deps.dialog_repo),
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )
+            .with_chat_participants(Arc::clone(&deps.chat_participant_repo)),
+        ),
     ));
 
     entries.push((

@@ -2641,3 +2641,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PostgreSQL 在一个租户事务内返回更新快照。ScyllaDB 使用完整快照键的日志批次。生产指标包装层保留各自的提交边界。
 - 本机通过 317 项兼容消息 RPC、15 项 PostgreSQL 17.12 租户合同、20 项发送和 Wire2 SDK 合同及 2 项 PostgreSQL 会话仓储合同。独立 `mp-im/server`、兼容 ScyllaDB 组合和合同编译、OpenSpec 严格校验和迁移依赖检查通过。Docker 引擎未响应，ScyllaDB 实库验证待补。
 - F5 为 54/59。1.1 下一步核对兼容 `messages.getDialogs` 的群快照访问。主列表读取共享行后，频道已有成员检查，群仍需要当前应用的成员资格过滤及对应的计数核对。 [主列表入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)
+
+### 2026-12-02 · 兼容会话列表的可见集合和游标
+
+- `messages.getDialogs` 以同一可见集合确定首页和续页总数。兼容宿主先按当前应用核对群成员，再按共享键排序并选择当前页。 [回归与示例](../bugfix/BugFix-20261202-im-dialog-list-scope.md)
+- 排序、游标比较及回执进入 `mp-im`。已删除的群仍有当前应用成员记录时可作为兼容游标，另一应用的成员或另一应用的游标坐标不参与存储边界。PostgreSQL 群成员列表读操作进入映射租户事务。
+- 本机通过 318 项兼容消息 RPC、16 项 PostgreSQL 17.12 租户合同、20 项发送和 Wire2 SDK 合同及 2 项 PostgreSQL 会话仓储合同。千会话首页回归通过。受限角色验证两页总数、消息及资料、显式异应用游标和连接归还后的租户复位。
+- 独立 `mp-im/server`、ScyllaDB 组合和会话仓储合同编译、迁移依赖检查及 13 项 OpenSpec 严格校验通过。本机 Docker 未响应，ScyllaDB 实库回归待补。
+- F5 为 54/59。1.1 下一步核对兼容 `messages.getPeerDialogs` 的私聊顶部。旧连接分支目前按收件人读取，需与已协商 Wire2 的双方会话范围统一。 [指定会话入口](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs)

@@ -1506,6 +1506,132 @@ fn should_read_full_chat_and_multiple_member_pages_under_the_mapped_tenant() {
     assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
 }
 
+/// Exercises legacy group list membership, count and cursor under the restricted database role.
+#[test]
+fn should_count_and_page_only_visible_groups_under_the_im_app_role() {
+    use im_protocol::protocol::{
+        chat, dialog, input_peer, messages_dialogs, peer, uk_message, InputPeer, InputPeerChatCtor,
+        MessagesGetDialogsRequest, MessagesGetDialogsResponse,
+    };
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::RpcContext;
+    use mp_server::messaging::message_ops_handlers::MessagesGetDialogsHandler;
+    use mp_server::repository::diesel_impl::{
+        DieselChannelParticipantRepository, DieselChannelRepository,
+        DieselChatParticipantRepository, DieselChatRepository, DieselTenantAppMappingRepository,
+    };
+    use prost::Message;
+
+    let url = pg_test_db::fresh_database_url("legacy_dialog_list_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let tenant = Uuid::now_v7();
+    {
+        let mut conn = pool.get().unwrap();
+        bind_app(&mut conn, tenant, 451);
+        bind_app(&mut conn, tenant, 452);
+        conn.batch_execute(
+            r#"
+            INSERT INTO ab_im.chats (id, app_id, title, creator_id, max_participants)
+            VALUES (717, 451, 'Newer group', 7, 200), (718, 451, 'Older group', 7, 200),
+                   (719, 451, 'Hidden group', 7, 200);
+            INSERT INTO ab_im.chat_participants (app_id, chat_id, user_id)
+            VALUES (451, 717, 10), (451, 718, 10), (452, 719, 10);
+            INSERT INTO ab_im.dialogs (
+                app_id, owner_user_id, peer_type, peer_id, top_message, folder_id, pinned_order, updated_at
+            )
+            VALUES (451, 0, 'chat', 717, 11, 2, NULL, to_timestamp(202)),
+                   (451, 0, 'chat', 718, 99, 2, NULL, to_timestamp(201)),
+                   (451, 0, 'chat', 719, 51, 2, 1, to_timestamp(203));
+            INSERT INTO ab_im.protocol_messages (
+                id, app_id, sender_protocol_user_id, target_type, target_id, message_type,
+                protocol_message_id, client_message_id, content, content_hash, created_at
+            )
+            SELECT mp_platform.uuid_v7(), 451, 7, 'chat', target, 'text',
+                   position, body, body, sha256(body::bytea), now()
+            FROM (VALUES (11, '717', 'newer top'), (99, '718', 'older top'),
+                         (51, '719', 'hidden top')) AS fixture(position, target, body);
+            SET ROLE ab_im_app;
+            "#,
+        )
+        .unwrap();
+    }
+    let handler = MessagesGetDialogsHandler::new(
+        Arc::new(DieselDialogRepository::new(pool.clone())),
+        Arc::new(DieselChatRepository::new(pool.clone())),
+        Arc::new(DieselChannelRepository::new(pool.clone())),
+        Arc::new(DieselChannelParticipantRepository::new(pool.clone())),
+        Arc::new(DieselMessageRepository::new(pool.clone())),
+        Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
+    )
+    .with_chat_participants(Arc::new(DieselChatParticipantRepository::new(pool.clone())));
+    let context = RpcContext::builder()
+        .connection_id("dialog-list-sql-scope".into())
+        .session_id(1)
+        .device_id(5)
+        .user_id(Some(10))
+        .app_id(Some(451))
+        .tenant_id(Some(tenant.to_string()))
+        .request_id(1)
+        .method_id(handler.method_id())
+        .build();
+    let cursor = |chat_id, app_id| InputPeer {
+        kind: Some(input_peer::Kind::InputPeerChat(InputPeerChatCtor {
+            chat_id,
+            app_id: Some(app_id),
+        })),
+    };
+    let read = |offset_peer, offset_date| {
+        let req = MessagesGetDialogsRequest {
+            folder_id: Some(2),
+            offset_peer,
+            offset_date,
+            limit: 1,
+            ..Default::default()
+        };
+        let response = handler.handle(&context, &req.encode_to_vec()).unwrap();
+        let response = MessagesGetDialogsResponse::decode(response.as_slice()).unwrap();
+        let Some(messages_dialogs::Kind::MessagesDialogsSlice(page)) =
+            response.result.and_then(|result| result.kind)
+        else {
+            panic!("expected a paginated visible group list");
+        };
+        assert_eq!(page.count, 2);
+        page
+    };
+    for (offset, id, text) in [
+        (None, 717, "newer top"),
+        (Some(cursor(717, 451)), 718, "older top"),
+    ] {
+        let page = read(offset, 0);
+        assert_eq!(page.dialogs.len(), 1);
+        assert_eq!(page.chats.len(), 1);
+        assert_eq!(page.messages.len(), 1);
+        assert!(
+            matches!(page.dialogs[0].kind.as_ref(), Some(dialog::Kind::Dialog(dialog))
+            if matches!(dialog.peer.as_ref().and_then(|peer| peer.kind.as_ref()),
+                Some(peer::Kind::PeerChat(peer)) if peer.chat_id == id && peer.app_id == Some(451)))
+        );
+        assert!(
+            matches!(page.chats[0].kind.as_ref(), Some(chat::Kind::Chat(chat)) if chat.id == id)
+        );
+        assert!(
+            matches!(page.messages[0].kind.as_ref(), Some(uk_message::Kind::MessageZymix(message))
+            if message.payload == text)
+        );
+    }
+    // An unauthorized stored pin and a peer from another app cannot choose the boundary.
+    for offset in [cursor(719, 451), cursor(717, 452)] {
+        let page = read(Some(offset), 199);
+        assert!(page.dialogs.is_empty());
+        assert!(page.chats.is_empty());
+        assert!(page.messages.is_empty());
+    }
+    assert!(current_tenant(&mut pool.get().unwrap()).unwrap().is_none());
+}
+
 /// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.
 #[test]
 fn should_scope_wire2_baseline_difference_and_inbox_statements_to_the_apps_tenant() {

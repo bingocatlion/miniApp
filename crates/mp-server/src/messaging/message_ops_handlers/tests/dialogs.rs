@@ -1244,7 +1244,8 @@ fn messages_get_dialogs_uses_full_sort_cursor_when_offset_peer_is_missing() {
         Arc::new(StubChannelParticipantRepo::default()),
         message_repo,
         mapped_tenant_app_mappings(),
-    );
+    )
+    .with_chat_participants(chat_participant_repo_with_member_for_app(1, 20, 42));
     let req = MessagesGetDialogsRequest {
         exclude_pinned: Some(false),
         folder_id: None,
@@ -1424,7 +1425,8 @@ fn messages_get_dialogs_uses_repository_pinned_cursor_when_offset_peer_is_missin
         Arc::new(StubChannelParticipantRepo::default()),
         message_repo,
         mapped_tenant_app_mappings(),
-    );
+    )
+    .with_chat_participants(chat_participant_repo_with_member_for_app(1, 20, 42));
     let req = MessagesGetDialogsRequest {
         exclude_pinned: Some(false),
         folder_id: None,
@@ -1613,6 +1615,84 @@ fn messages_get_dialogs_orders_repository_source_by_updated_at_before_top_messag
         })
         .collect::<Vec<_>>();
     assert_eq!(peers, vec![(32, 1001), (64, 9001)]);
+}
+
+#[test]
+fn should_page_only_current_app_group_memberships_in_repository_dialogs() {
+    let now = Utc::now();
+    let chat = |id| ChatEntity {
+        id,
+        title: format!("page-group-{id}"),
+        chat_type: ChatType::Private,
+        photo_id: None,
+        about: None,
+        creator_id: 7,
+        participant_count: 2,
+        max_participants: 200,
+        admin_rights_default: 0,
+        banned_rights_default: 0,
+        pts: 0,
+        created_at: now,
+        updated_at: now,
+        deleted_at: None,
+    };
+    let chat_repo = Arc::new(StubChatRepo::with_app_user_chats(vec![
+        (1, 42, vec![chat(30), chat(40)]),
+        (1, 7, vec![chat(20)]),
+        (2, 42, vec![chat(20)]),
+    ]));
+    let snapshot = |peer_id, top_message, updated_at, pinned_order| DialogData {
+        app_id: 1,
+        owner_user_id: None,
+        peer_type: "chat".into(),
+        peer_id,
+        top_message,
+        read_inbox_max: 0,
+        unread_count: 0,
+        pts: 0,
+        folder_id: 2,
+        pinned_order,
+        notify_settings: None,
+        notify_settings_from: None,
+        updated_at,
+    };
+    let handler = MessagesGetDialogsHandler::new(
+        Arc::new(StubDialogRepo::with_dialogs(vec![
+            snapshot(20, 500, 300, Some(1)),
+            snapshot(30, 100, 200, None),
+            snapshot(40, 400, 100, None),
+        ])),
+        chat_repo,
+        Arc::new(StubChannelRepo::default()),
+        Arc::new(StubChannelParticipantRepo::default()),
+        make_message_repo(),
+        mapped_tenant_app_mappings(),
+    );
+    let context = context_for_user_with_app(42, 1, ApiMethodId::ApiMessagesGetdialogs as i32);
+    for (offset_peer, expected) in [(None, 30), (Some(make_input_peer_chat(30)), 40)] {
+        let request = MessagesGetDialogsRequest {
+            folder_id: Some(2),
+            offset_peer,
+            limit: 1,
+            ..Default::default()
+        };
+        let bytes = handler.handle(&context, &request.encode_to_vec()).unwrap();
+        let response = MessagesGetDialogsResponse::decode(bytes.as_slice()).unwrap();
+        let Some(messages_dialogs::Kind::MessagesDialogsSlice(page)) =
+            response.result.and_then(|result| result.kind)
+        else {
+            panic!("expected a paginated group list");
+        };
+        assert_eq!(page.count, 2);
+        assert_eq!(page.dialogs.len(), 1);
+        assert!(matches!(
+            page.dialogs[0].kind.as_ref(),
+            Some(dialog::Kind::Dialog(dialog))
+                if matches!(dialog.peer.as_ref().and_then(|peer| peer.kind.as_ref()),
+                    Some(peer::Kind::PeerChat(peer)) if peer.chat_id == expected)
+        ));
+        assert_eq!(page.chats.len(), 1);
+    }
 }
 
 #[test]

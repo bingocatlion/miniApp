@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use super::resolve_input_peer_with_default;
 
 pub mod folders;
+pub mod list;
 pub mod pinned;
 
 /// 对话数据模型
@@ -123,20 +124,7 @@ pub fn resolve_scoped_dialog_peer(
 /// 规则与 `messages.getDialogs` 保持一致：置顶优先、置顶顺序升序、最后活动时间
 /// 倒序、`top_message` 倒序，最后用 peer 类型和 peer ID 稳定打散同序键。
 pub fn compare_dialog_list_order(left: &DialogData, right: &DialogData) -> Ordering {
-    let left_pinned_rank = if left.pinned_order.is_some() { 0 } else { 1 };
-    let right_pinned_rank = if right.pinned_order.is_some() { 0 } else { 1 };
-
-    left_pinned_rank
-        .cmp(&right_pinned_rank)
-        .then_with(|| {
-            left.pinned_order
-                .unwrap_or(i32::MAX)
-                .cmp(&right.pinned_order.unwrap_or(i32::MAX))
-        })
-        .then_with(|| right.updated_at.cmp(&left.updated_at))
-        .then_with(|| right.top_message.cmp(&left.top_message))
-        .then_with(|| left.peer_type.cmp(&right.peer_type))
-        .then_with(|| left.peer_id.cmp(&right.peer_id))
+    list::DialogListOrder::from_snapshot(left).cmp(&list::DialogListOrder::from_snapshot(right))
 }
 
 /// Sorts an already scoped list of dialog snapshots.
