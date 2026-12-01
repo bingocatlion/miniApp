@@ -2713,3 +2713,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `06571798` 导出后构建包内 Auth、独立 WSS 网关和迁移工具，记录每个二进制的 SHA-256。搬移后的源码继续通过迁移嵌入检查及兼容宿主 ScyllaDB 组合编译。
 - 本机 PostgreSQL 17.12 和 Redis 8.12.0 上的七项进程合同全部通过。覆盖跨节点实时送达和五条补齐、P2P 证书吊销、两种端点设置的首次外推排空、数据库权限恢复、就绪探针和平台凭据连接。双 SDK 通过包内网关核对在线位置 1–2、重连位置 3–7 和 PTS 增量 5。 [包内二进制回执](../gates/evidence/f5-local-source-06571798/receipt.json)
 - F5 为 54/59。性能基线 PR #2 仍为开放草稿，批准数为零。ScyllaDB 实库、三平台推送、物理双设备及最终 G4 继续按清单验收。 [性能评审](https://github.com/bingocatlion/miniApp/pull/2) [F5 清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · ScyllaDB 仓储实库复验
+
+- 本机 ARM64 虚拟机使用已校验摘要的 ScyllaDB 5.4.9 镜像。关闭默认路由后，通过本机回环隧道运行仓储合同。
+- ScyllaDB 实库套件 17 项全部通过，包含近期账号窗口、双向私聊、应用内目标查询和设备令牌仓储。核对通过的测试程序来自 `eca3aa5c`，相关仓储、测试源码和锁文件与 `65691894` 一致。 [实库回执](../gates/evidence/f5-local-scylla-eca3aa5c/receipt.json)

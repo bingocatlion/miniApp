@@ -1,0 +1,37 @@
+{
+  "contractSourceRevision": "eca3aa5ccefa04462f50703d08bc87831d3ff788",
+  "matchingFilesThrough": "6569189434b920a32e27bfb58cb52f8182937dae",
+  "comparedFiles": [
+    "Cargo.lock",
+    "crates/mp-server/src/repository/scylla_impl/message.rs",
+    "crates/mp-server/tests/storage_parity_contract_test.rs"
+  ],
+  "testExecutableSha256": "1eb7b5d09ca9a8270b32adccf89120a8c3946cb6221aa08b275dffaaeb19c3b1",
+  "runtime": "local ARM64 VM with Podman",
+  "scyllaVersion": "5.4.9-0.20240703.fdcbbb85adcd",
+  "ociManifest": "sha256:e09024cb8c30d324a760b9a56a50458871b3e247778a31e5e50ca42bfb86b37e",
+  "guestDefaultRoutesRemoved": true,
+  "clientEndpoint": "127.0.0.1:49042",
+  "passed": 17,
+  "failed": 0,
+  "ignored": 0,
+  "cases": [
+    "scylla::scylla_auth_refresh_session_crud_contract",
+    "scylla::scylla_endpoint_concurrent_registers_serialize_versions_contract",
+    "scylla::scylla_endpoint_invalid_registration_has_no_side_effects_contract",
+    "scylla::scylla_endpoint_key_version_lookup_is_tenant_app_scoped_contract",
+    "scylla::scylla_endpoint_lists_only_exact_owner_scope_contract",
+    "scylla::scylla_endpoint_register_is_idempotent_contract",
+    "scylla::scylla_endpoint_register_replaces_owner_set_and_rejects_stale_cas_contract",
+    "scylla::scylla_endpoint_unregister_removes_only_caller_contract",
+    "scylla::scylla_message_latest_target_query_is_app_scoped_contract",
+    "scylla::scylla_moderation_report_outbox_contract",
+    "scylla::scylla_policy_aggregate_revokes_only_expired_scopes_contract",
+    "scylla::scylla_policy_event_outbox_retry_contract",
+    "scylla::scylla_policy_expiry_claim_contract",
+    "scylla::scylla_recent_account_window_filters_app_before_limit",
+    "scylla::scylla_recent_private_dialog_filters_both_directions_before_limit",
+    "scylla::scylla_tenant_crud_contract",
+    "scylla::scylla_user_lifecycle_contract"
+  ]
+}

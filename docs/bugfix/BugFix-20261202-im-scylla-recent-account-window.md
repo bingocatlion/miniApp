@@ -7,7 +7,7 @@ ScyllaDB 实现已有的 `find_recent_by_user_for_app` 仓储接口。发出记�
 ## 回归
 
 - 本机窗口测试覆盖异应用记录、自发消息重复和时间排序。红灯触发未实现断言。修复后窗口测试 1 项和同构建的兼容消息 RPC 321 项通过。
-- CQL 合同在独立 keyspace 放入两个应用的账号记录，验证时间窗口排除其他应用、保留两个方向及旧元数据 ID。测试程序已编译并通过测试名枚举，工作流按完整测试名选取该合同。本机 Docker API 未响应，实库执行待补。
+- CQL 合同在独立 keyspace 放入两个应用的账号记录，验证时间窗口排除其他应用、保留两个方向及旧元数据 ID。已在本机 ARM64 虚拟机上的 ScyllaDB 5.4.9 执行，ScyllaDB 仓储套件 17 项全部通过。测试通过回环隧道连接，虚拟机默认外网路由已关闭。 [实库回执](../gates/evidence/f5-local-scylla-eca3aa5c/receipt.json)
 
 ```sh
 SCYLLA_CONTACT_POINTS=127.0.0.1:9042 cargo test --locked -p mp-server \
