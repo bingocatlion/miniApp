@@ -1208,6 +1208,8 @@ let request = P2pPeerRegisterRequest {
 
 通话状态默认保留 24 小时。启用 PostgreSQL IM 的 `worker` 和 `all` 进程在默认范围下通过 PostgreSQL 租约清理各宿主 app 的到期记录。清理复用 IM worker 角色，每事务最多删除 1,000 条，覆盖独立分配的正数宿主 app。保留窗口边界上的记录留到下一次清理。显式指定清理 app、要求显式 app 或关闭清理时，不启动跨 app 的任务。
 
+网关使用 `p2p::call::cleanup_scope::P2pCallCleanupScopes` 判定清理开关和应用范围。两种网关都优先使用 `P2P_CALL_CLEANUP_APP_IDS`，也可用 `P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS` 要求显式范围。独立网关将选中列表与自己的宿主清单取交集，交集为空即跳过。兼容网关在缺少显式列表时合并配置中的负数租户应用、每轮从仓储读取的负数映射和本地正数应用。 [范围与 PostgreSQL 合同](../../../crates/mp-server/tests/p2p_mailbox_postgres_test.rs)
+
 兼容网关、独立网关和平台租约 worker 共用 `mp_im::p2p::call::postgres::expire_call_state_batch`。网关每轮对每个授权宿主执行一次清理，最多处理 1,000 条。遇到其他事务持有的行锁时跳过该行，同批仍可删除其他到期记录。 [租约 worker 调用示例](../../../crates/mp-server/src/p2p/call_cleanup.rs)
 
 已获平台租户身份的连接使用认证 app 处理通话 RPC。请求省略 app 时沿用连接 app，显式指定其他 app 时返回 `PERMISSION_DENIED`（2）。

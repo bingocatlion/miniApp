@@ -2742,3 +2742,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 同步与异步消费使用 `mp-im` 的共享轮询入口。事件处理和死信策略先完成，随后结算可确认的 broker 回执，再读取积压。兼容宿主把周期轮询纳入共享 `PeriodicTask`，沿用批次上限、轮询间隔及原有指标。 [接入说明](../detailed-design/services/mp-im.md)
 - 两个新合同先分别触发未实现桩，随后验证处理、ACK 与积压采样顺序，以及停机等待在途批次并停止下一次轮询。独立 `mp-im/server` 测试通过 801 项，原有 1 个文档示例标为忽略。 [合同](../../crates/mp-im/src/updates/event_bus/consumer.rs)
 - 兼容宿主 108 项通过。两节点合同 12 项通过，其中 8 项在本机 NATS JetStream 2.10.26 运行，覆盖已提交写入的 broker 确认、后台消费者和在线 WebSocket。Docker Desktop socket 本轮探测超时，JetStream 使用本机独立进程。F5 仍为 54/59。 [两节点合同](../../crates/mp-server/tests/updates_shared_mq_two_node_test.rs)
+
+### 2026-12-02 · P2P 通话过期清理范围
+
+- 兼容和独立网关共用 `mp-im` 的启用判断与范围选择。独立入口将显式清理列表限制在已配置宿主内，兼容入口继续按轮读取负数租户映射。 [共享实现](../../crates/mp-im/src/p2p/call/cleanup_scope.rs)
+- 独立范围合同在未实现时运行失败，实现后通过。`mp-im/server` 通过 804 项，原有 1 项文档示例标为忽略。新增合同覆盖显式列表与宿主范围、无交集时跳过和动态负数映射。
+- 兼容宿主 35 项、P2P 通话处理器 22 项及本机 PostgreSQL 17.12 合同 11 项通过。受限数据库角色按显式范围清理：允许应用删除过期记录，保留其未到期记录及另一租户应用的过期记录。独立网关 `gateway-bin` 编译检查通过。F5 仍为 54/59。 [PostgreSQL 合同](../../crates/mp-server/tests/p2p_mailbox_postgres_test.rs)

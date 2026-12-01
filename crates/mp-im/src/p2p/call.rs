@@ -20,6 +20,7 @@ use tokio::sync::broadcast;
 
 use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMailboxStore};
 
+pub mod cleanup_scope;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 #[cfg(feature = "redis-cache")]
@@ -334,16 +335,19 @@ impl P2pCallCleanupWorkerConfig {
             app_ids = Self::dedupe_nonzero_app_ids(default_app_ids);
         }
 
-        let retention_ms = env::var("P2P_CALL_CLEANUP_RETENTION_MS")
+        Self {
+            app_ids,
+            retention_ms: Self::retention_from_env(),
+        }
+    }
+
+    /// Resolves the common retention window independently of application selection.
+    fn retention_from_env() -> i64 {
+        env::var("P2P_CALL_CLEANUP_RETENTION_MS")
             .ok()
             .and_then(|value| value.parse::<i64>().ok())
             .filter(|value| *value > 0)
-            .unwrap_or(DEFAULT_CALL_STATE_RETENTION_MS);
-
-        Self {
-            app_ids,
-            retention_ms,
-        }
+            .unwrap_or(DEFAULT_CALL_STATE_RETENTION_MS)
     }
 
     /// Return non-zero app ids configured through `P2P_CALL_CLEANUP_APP_IDS`.

@@ -46,7 +46,7 @@ mod p2p_runtime;
 #[cfg(feature = "diesel-backend")]
 mod platform_revocation;
 #[cfg(all(test, feature = "im"))]
-use p2p_runtime::{p2p_call_cleanup_local_app_ids, P2pCallCleanupAppScopeResolver};
+use p2p_runtime::P2pCallCleanupAppScopeResolver;
 
 fn normalize_protocol_app_id(app_id: i64) -> i64 {
     if app_id > 0 {
@@ -3474,9 +3474,11 @@ mod tests {
     #[cfg(feature = "im")]
     #[test]
     fn test_p2p_call_cleanup_local_app_ids_keep_only_positive_local_scope() {
-        assert_eq!(p2p_call_cleanup_local_app_ids(600), vec![600]);
-        assert!(p2p_call_cleanup_local_app_ids(0).is_empty());
-        assert!(p2p_call_cleanup_local_app_ids(-5).is_empty());
+        let scopes =
+            mp_im::p2p::call::cleanup_scope::P2pCallCleanupScopes::new(Vec::new(), Vec::new());
+        assert_eq!(scopes.legacy(600, Vec::new), vec![600]);
+        assert!(scopes.legacy(0, Vec::new).is_empty());
+        assert!(scopes.legacy(-5, Vec::new).is_empty());
     }
 
     #[cfg(feature = "im")]

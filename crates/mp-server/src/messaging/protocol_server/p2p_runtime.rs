@@ -38,6 +38,7 @@ use crate::p2p::peer_certificate::PostgresPeerRegistrationAuthority;
 use crate::p2p::peer_revocation::{recent_revocations_for_app, P2pPeerRevocationEvent};
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::DatabaseManager;
+use mp_im::p2p::call::cleanup_scope::{P2pCallCleanupInactive, P2pCallCleanupScopes};
 #[cfg(feature = "diesel-backend")]
 use mp_im::p2p::peer_revocation::delivery::{
     deliver_peer_revocation, run_peer_revocation_delivery, PeerRevocationHost,
@@ -102,32 +103,6 @@ impl<S: ServerStorage + 'static> PeerRevocationHost for PlatformPeerRevocationHo
     }
 }
 
-/// Positive local app scope swept by the P2P call cleanup worker (empty when unset).
-pub(super) fn p2p_call_cleanup_local_app_ids(local_app_id: i64) -> Vec<i64> {
-    if local_app_id > 0 {
-        vec![local_app_id]
-    } else {
-        Vec::new()
-    }
-}
-
-/// Return negative tenant-local app ids configured through `P2P_CALL_CLEANUP_TENANT_APP_IDS`.
-pub(super) fn p2p_call_cleanup_tenant_app_ids_from_env() -> Vec<i64> {
-    let app_ids = std::env::var("P2P_CALL_CLEANUP_TENANT_APP_IDS")
-        .ok()
-        .into_iter()
-        .flat_map(|values| {
-            values
-                .split(',')
-                .map(str::trim)
-                .filter_map(|value| value.parse::<i64>().ok())
-                .filter(|app_id| *app_id < 0)
-                .collect::<Vec<_>>()
-        });
-
-    P2pCallCleanupWorkerConfig::dedupe_nonzero_app_ids(app_ids)
-}
-
 #[derive(Clone)]
 pub(super) struct P2pCallCleanupAppScopeResolver {
     local_app_id: i64,
@@ -168,31 +143,35 @@ impl P2pCallCleanupAppScopeResolver {
         }
     }
 
-    pub(super) fn resolve(&self) -> Vec<i64> {
-        let explicit_app_ids = P2pCallCleanupWorkerConfig::explicit_app_ids_from_env();
-        if !explicit_app_ids.is_empty() {
-            return explicit_app_ids;
-        }
-
-        let mut app_ids = p2p_call_cleanup_tenant_app_ids_from_env();
-        if let Some(source) = &self.tenant_local_app_source {
-            app_ids.extend(source().into_iter().filter(|app_id| *app_id < 0));
-        }
-        app_ids.extend(p2p_call_cleanup_local_app_ids(self.local_app_id));
-
-        P2pCallCleanupWorkerConfig::dedupe_nonzero_app_ids(app_ids)
+    /// Resolves configured and local fallback scopes before the runtime has started.
+    fn resolve_in(&self, scopes: &P2pCallCleanupScopes) -> Vec<i64> {
+        scopes.legacy(self.local_app_id, || self.tenant_local_ids())
     }
 
-    pub(super) async fn resolve_async(&self) -> Vec<i64> {
-        let explicit_app_ids = P2pCallCleanupWorkerConfig::explicit_app_ids_from_env();
-        if !explicit_app_ids.is_empty() {
-            return explicit_app_ids;
-        }
+    /// Uses identical scope rules for the in-memory tests.
+    #[cfg(test)]
+    pub(super) fn resolve(&self) -> Vec<i64> {
+        self.resolve_in(&P2pCallCleanupScopes::from_env())
+    }
 
-        let mut app_ids = p2p_call_cleanup_tenant_app_ids_from_env();
-        if let Some(source) = &self.tenant_local_app_source {
-            app_ids.extend(source().into_iter().filter(|app_id| *app_id < 0));
-        }
+    /// Queries platform tenant mappings only when an explicit scope is absent.
+    pub(super) async fn resolve_async(&self) -> Vec<i64> {
+        P2pCallCleanupScopes::from_env()
+            .legacy_async(self.local_app_id, || self.load_tenant_local_ids())
+            .await
+    }
+
+    /// Loads already supplied local tenant scope without querying the database.
+    fn tenant_local_ids(&self) -> Vec<i64> {
+        self.tenant_local_app_source
+            .as_ref()
+            .map(|source| source())
+            .unwrap_or_default()
+    }
+
+    /// Extends configured tenant scope with current mappings, keeping fallback on storage failure.
+    async fn load_tenant_local_ids(&self) -> Vec<i64> {
+        let mut app_ids = self.tenant_local_ids();
         if let Some(repository) = &self.tenant_app_mapping_repository {
             match repository.list_negative_app_ids().await {
                 Ok(repository_app_ids) => app_ids.extend(repository_app_ids),
@@ -204,9 +183,7 @@ impl P2pCallCleanupAppScopeResolver {
                 }
             }
         }
-        app_ids.extend(p2p_call_cleanup_local_app_ids(self.local_app_id));
-
-        P2pCallCleanupWorkerConfig::dedupe_nonzero_app_ids(app_ids)
+        app_ids
     }
 }
 
@@ -344,26 +321,24 @@ impl ProtocolServer {
     ) where
         C: P2pCallStateStore,
     {
-        if !P2pCallCleanupWorkerConfig::enabled_from_env() {
-            debug!("P2P call cleanup worker disabled by P2P_CALL_CLEANUP_ENABLED=false");
-            return;
-        }
-
-        if P2pCallCleanupWorkerConfig::requires_explicit_app_ids_from_env()
-            && !P2pCallCleanupWorkerConfig::has_explicit_app_ids_env()
-        {
-            warn!(
-                "P2P call cleanup worker skipped: P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS=true but P2P_CALL_CLEANUP_APP_IDS has no non-zero app_id"
-            );
-            return;
-        }
-
-        let config =
-            P2pCallCleanupWorkerConfig::from_env_with_default_app_ids(scope_resolver.resolve());
-        if config.app_ids.is_empty() {
-            warn!("P2P call cleanup worker skipped: no non-zero app_id configured");
-            return;
-        }
+        let scopes = P2pCallCleanupScopes::from_env();
+        let config = match scopes.active_from_env(|| scope_resolver.resolve_in(&scopes), |_| true) {
+            Ok(config) => config,
+            Err(P2pCallCleanupInactive::Disabled) => {
+                debug!("P2P call cleanup worker disabled by P2P_CALL_CLEANUP_ENABLED=false");
+                return;
+            }
+            Err(P2pCallCleanupInactive::ExplicitAppsRequired) => {
+                warn!(
+                    "P2P call cleanup worker skipped: P2P_CALL_CLEANUP_REQUIRE_EXPLICIT_APP_IDS=true but P2P_CALL_CLEANUP_APP_IDS has no non-zero app_id"
+                );
+                return;
+            }
+            Err(P2pCallCleanupInactive::NoAllowedApps) => {
+                warn!("P2P call cleanup worker skipped: no non-zero app_id configured");
+                return;
+            }
+        };
 
         let interval_duration = P2pCallCleanupWorkerConfig::interval_from_env();
         let worker = P2pCallCleanupWorker::new(P2pCallCleanupService::new(store), config.clone());

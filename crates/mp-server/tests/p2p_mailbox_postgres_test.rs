@@ -11,6 +11,7 @@ use im_protocol::protocol::{
     P2pMailboxAckDeleteResponse,
 };
 use im_protocol::rpc_context::RpcContext;
+use mp_im::p2p::call::cleanup_scope::P2pCallCleanupScopes;
 use mp_server::assert_tenant_predicate;
 use mp_server::db::DbConnection;
 use mp_server::messaging::gateway::{
@@ -20,7 +21,8 @@ use mp_server::messaging::gateway::{
 };
 use mp_server::messaging::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_server::p2p::call::{
-    DieselP2pCallStateStore, P2pCallError, P2pCallStateRecord, P2pCallStateStore,
+    DieselP2pCallStateStore, P2pCallCleanupService, P2pCallCleanupWorker,
+    P2pCallCleanupWorkerConfig, P2pCallError, P2pCallStateRecord, P2pCallStateStore,
 };
 use mp_server::p2p::call_cleanup::P2pCallStateCleaner;
 use mp_server::p2p::mailbox::{
@@ -376,6 +378,58 @@ impl Clock for CleanupClock {
     fn now(&self) -> DateTime<Utc> {
         self.0
     }
+}
+
+/// The shared app selector and restricted PostgreSQL store enforce the same gateway scope.
+#[tokio::test]
+async fn should_leave_unconfigured_app_state_when_explicit_cleanup_includes_another_host() {
+    // given
+    let (database_url, tenant, other_tenant) = postgres_fixture("p2p_gateway_explicit_scope");
+    let mut owner = PgConnection::establish(&database_url).unwrap();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO ab_im.p2p_call_states
+                (app_id, call_id, caller_account_id, caller_device_id, targets_proto,
+                 state, updated_at, tenant_id)
+             VALUES
+                (710, 'expired', 41, 1001, ''::bytea, 'ended', 50, '{tenant}'),
+                (710, 'recent', 41, 1001, ''::bytea, 'ringing', 150, '{tenant}'),
+                (711, 'expired', 41, 1001, ''::bytea, 'ended', 50, '{other_tenant}');",
+        ))
+        .unwrap();
+    let hosts: std::collections::BTreeMap<_, _> = [(710, tenant)].into();
+    let scopes = P2pCallCleanupScopes::new(vec![710, 711], Vec::new());
+    let app_ids = scopes.select(
+        || hosts.keys().copied().collect(),
+        |app| hosts.contains_key(app),
+    );
+    let store = DieselP2pCallStateStore::new(app_pool(&database_url, 1))
+        .unwrap()
+        .with_cleanup_hosts(hosts);
+    let worker = P2pCallCleanupWorker::new(
+        P2pCallCleanupService::new(store),
+        P2pCallCleanupWorkerConfig {
+            app_ids,
+            retention_ms: 100,
+        },
+    );
+
+    // when
+    let report = worker.run_once(200).await.unwrap();
+
+    // then
+    assert_eq!(report.app_count, 1);
+    assert_eq!(report.removed_count, 1);
+    assert_sql(
+        &mut owner,
+        "(SELECT array_agg(call_id::text) = ARRAY['recent']
+         FROM ab_im.p2p_call_states WHERE app_id = 710)",
+    );
+    assert_sql(
+        &mut owner,
+        "(SELECT array_agg(call_id::text) = ARRAY['expired']
+         FROM ab_im.p2p_call_states WHERE app_id = 711)",
+    );
 }
 
 /// Bounds a gateway sweep even while another transaction updates an expired call.

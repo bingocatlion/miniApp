@@ -10,6 +10,7 @@ use im_protocol::server::{
 };
 use mp_im::cluster::ClusterRuntime;
 use mp_im::envelope::rpc::PgPool;
+use mp_im::p2p::call::cleanup_scope::P2pCallCleanupScopes;
 use mp_im::p2p::call::{
     postgres::DieselP2pCallStateStore, P2pCallCleanupService, P2pCallCleanupWorker,
     P2pCallCleanupWorkerConfig, P2pCallIceServerConfig, P2pCallService,
@@ -579,16 +580,10 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 .await;
         }),
     ));
-    let mut call_cleanup_config =
-        P2pCallCleanupWorkerConfig::from_env_with_default_app_ids(hosts.keys().copied().collect());
-    call_cleanup_config
-        .app_ids
-        .retain(|app| hosts.contains_key(app));
-    if P2pCallCleanupWorkerConfig::enabled_from_env()
-        && (!P2pCallCleanupWorkerConfig::requires_explicit_app_ids_from_env()
-            || P2pCallCleanupWorkerConfig::has_explicit_app_ids_env())
-        && !call_cleanup_config.app_ids.is_empty()
-    {
+    if let Ok(call_cleanup_config) = P2pCallCleanupScopes::from_env().active_from_env(
+        || hosts.keys().copied().collect(),
+        |app| hosts.contains_key(app),
+    ) {
         let cleanup = P2pCallCleanupWorker::new(
             P2pCallCleanupService::new(calls.with_cleanup_hosts(hosts)),
             call_cleanup_config,

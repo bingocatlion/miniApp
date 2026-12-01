@@ -122,6 +122,7 @@
   - 2026-12-01 账号、频道广播及路由通知的包构造进入 `mp-im`。通知在同一应用分配位置、记录差量和在线投递，宿主注入实际 Updates 仓储。 [广播和应用隔离合同](../../../crates/mp-im/tests/notice_broadcast_contract.rs)
   - 2026-12-01 会话撤销与授权、审核派发经 `mp-im` 托管停止和回收。兼容宿主等待已领取批次完成，再关闭 Redis。 [可恢复的停机等待](../../../docs/bugfix/BugFix-20261201-im-dispatcher-shutdown-drain.md)
   - 2026-12-01 P2P 通话过期清理及对等端吊销投递纳入兼容宿主每轮启停。共享清理器优先处理已排队的停机信号，宿主继续持有未结束的任务供下一次停机调用等待。 [启停回归](../../../docs/bugfix/BugFix-20261201-im-p2p-worker-lifecycle.md)
+  - 2026-12-02 两种网关把 P2P 通话清理启用判断、显式应用范围及兼容范围推断交给 `mp-im`。独立网关注入宿主清单，兼容宿主注入动态负数租户映射。 [清理范围合同](../../../crates/mp-server/tests/p2p_mailbox_postgres_test.rs)
   - 2026-12-01 共享 `PlatformRevocations` 持有在线授权复查与 Redis 唤醒监听。两个网关在连接回收前显式等待这一任务；兼容网关转发已有停机广播，Redis 监听随即退出。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-online-revocation-shutdown.md)
   - 2026-12-01 跨端一致性与兼容传输故障处理的实现及原 29 项回归迁入 `mp-im/server`。宿主原路径转导同一类型。实现只更新消息模型导入，属性测试保持逐字节一致。 [共享路由接入](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-12-01 兼容存储保留评估迁入 `mp-im/server`。宿主继续提供原消息仓储、完整性校验器和错误映射。独立合同用同时包含新旧消息的非空页确认只评估过期记录。 [独立接入合同](../../../crates/mp-im/tests/storage_management_contract.rs)
