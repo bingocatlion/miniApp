@@ -1,15 +1,18 @@
-//! Compatibility text send routing and response construction.
+//! Compatibility send routing and response construction.
 
 use im_protocol::protocol::{
-    peer, uk_message, uk_update, uk_updates, MessageZymixCtor, MessagesSendMessageRequest,
-    MessagesSendMessageResponse, Peer, PeerChatCtor, PeerUserCtor, UkMessage, UkUpdate, UkUpdates,
-    UpdateChannelTooLongCtor, UpdateNewMessageCtor, UpdatePtsChangedCtor, UpdatesCtor,
+    peer, uk_message, uk_update, uk_updates, InputPeer, MessageZymixCtor,
+    MessagesSendMessageRequest, MessagesSendMessageResponse, Peer, PeerChatCtor, PeerUserCtor,
+    UkMessage, UkUpdate, UkUpdates, UpdateChannelTooLongCtor, UpdateNewMessageCtor,
+    UpdatePtsChangedCtor, UpdatesCtor,
 };
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
 use super::resolve_input_peer_with_default;
 use crate::updates::types::UpdateMessage;
+
+pub mod batch;
 
 /// Where a send goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,9 +79,9 @@ pub enum SendOutcome {
     },
 }
 
-/// Destination of a validated text send.
+/// Destination of a validated compatibility send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LegacyTextDestination {
+pub enum LegacySendPeer {
     /// A private conversation with this protocol user.
     User(i64),
     /// A group identified by its protocol chat ID.
@@ -87,21 +90,75 @@ enum LegacyTextDestination {
     Channel(i64),
 }
 
-impl LegacyTextDestination {
+impl LegacySendPeer {
+    /// Resolves the wire selector using the authenticated connection's account and app.
+    fn resolve(input: &InputPeer, sender_id: i64, app_id: Option<i64>) -> ProtocolResult<Self> {
+        let (peer, _) = resolve_input_peer_with_default(input, sender_id, app_id)?;
+        match peer.kind {
+            Some(peer::Kind::PeerUser(user)) => Ok(Self::User(user.user_id)),
+            Some(peer::Kind::PeerChat(chat)) => Ok(Self::Chat(chat.chat_id)),
+            Some(peer::Kind::PeerChannel(channel)) => Ok(Self::Channel(channel.channel_id)),
+            _ => Err(ProtocolError::InvalidMessageFormat),
+        }
+    }
+
     /// Returns the peer kind and ID expected by the compatibility store and audit log.
-    fn peer(self) -> (&'static str, i64) {
+    pub fn peer(self) -> (&'static str, i64) {
         match self {
             Self::User(id) => ("user", id),
             Self::Chat(id) => ("chat", id),
             Self::Channel(id) => ("channel", id),
         }
     }
+
+    /// Selects the account or channel streams. The host supplies authorized chat recipients.
+    pub fn target(
+        self,
+        chat_recipients: impl FnOnce(i64) -> ProtocolResult<Vec<i64>>,
+    ) -> ProtocolResult<SendTarget> {
+        Ok(match self {
+            Self::User(user_id) => SendTarget::Users {
+                recipients: vec![user_id],
+            },
+            Self::Chat(chat_id) => SendTarget::Users {
+                recipients: chat_recipients(chat_id)?,
+            },
+            Self::Channel(channel_id) => SendTarget::Channel { channel_id },
+        })
+    }
+
+    /// Builds the compatibility update for media, an album or forwarded messages.
+    pub fn batch_update(self, pts: i64) -> UkUpdate {
+        match self {
+            Self::Channel(channel_id) => channel_too_long_update(channel_id, pts),
+            _ => pts_changed_update(),
+        }
+    }
+
+    /// Completes a batch send, using the last stored ID as the channel retry position.
+    pub fn batch_receipt(
+        self,
+        outcome: SendOutcome,
+        after_commit: impl FnOnce(i64, &[WrittenUpdate], bool) -> ProtocolResult<()>,
+    ) -> ProtocolResult<(UkUpdate, i32)> {
+        let (update, seq) = complete_send(
+            outcome,
+            |_, last_id, _| self.batch_update(last_id),
+            after_commit,
+        )?;
+        let seq = if matches!(self, Self::Channel(_)) {
+            0
+        } else {
+            seq
+        };
+        Ok((update, seq))
+    }
 }
 
 /// An authenticated sender's decoded compatibility request.
 pub struct LegacyTextSend {
     request: MessagesSendMessageRequest,
-    destination: LegacyTextDestination,
+    destination: LegacySendPeer,
     sender_id: i64,
     app_id: Option<i64>,
 }
@@ -122,15 +179,7 @@ impl LegacyTextSend {
                 message: "peer is required".into(),
             })?;
         let app_id = app_id.filter(|id| *id > 0);
-        let (peer, _) = resolve_input_peer_with_default(input_peer, sender_id, app_id)?;
-        let destination = match peer.kind {
-            Some(peer::Kind::PeerUser(user)) => LegacyTextDestination::User(user.user_id),
-            Some(peer::Kind::PeerChat(chat)) => LegacyTextDestination::Chat(chat.chat_id),
-            Some(peer::Kind::PeerChannel(channel)) => {
-                LegacyTextDestination::Channel(channel.channel_id)
-            }
-            _ => return Err(ProtocolError::InvalidMessageFormat),
-        };
+        let destination = LegacySendPeer::resolve(input_peer, sender_id, app_id)?;
         Ok(Self {
             request,
             destination,
@@ -154,34 +203,24 @@ impl LegacyTextSend {
         &self,
         chat_recipients: impl FnOnce(i64) -> ProtocolResult<Vec<i64>>,
     ) -> ProtocolResult<SendTarget> {
-        Ok(match self.destination {
-            LegacyTextDestination::User(user_id) => SendTarget::Users {
-                recipients: vec![user_id],
-            },
-            LegacyTextDestination::Chat(chat_id) => SendTarget::Users {
-                recipients: chat_recipients(chat_id)?,
-            },
-            LegacyTextDestination::Channel(channel_id) => SendTarget::Channel { channel_id },
-        })
+        self.destination.target(chat_recipients)
     }
 
     /// Builds the wire update using the persisted position and the recipient's view of the peer.
     pub fn build_update(&self, target: &UpdateTarget) -> UkUpdate {
         let peer = match self.destination {
-            LegacyTextDestination::User(user_id) => {
-                self.user_peer(if target.user_id == self.sender_id {
-                    user_id
-                } else {
-                    self.sender_id
-                })
-            }
-            LegacyTextDestination::Chat(chat_id) => Peer {
+            LegacySendPeer::User(user_id) => self.user_peer(if target.user_id == self.sender_id {
+                user_id
+            } else {
+                self.sender_id
+            }),
+            LegacySendPeer::Chat(chat_id) => Peer {
                 kind: Some(peer::Kind::PeerChat(PeerChatCtor {
                     chat_id,
                     app_id: self.app_id,
                 })),
             },
-            LegacyTextDestination::Channel(channel_id) => {
+            LegacySendPeer::Channel(channel_id) => {
                 return channel_too_long_update(channel_id, target.pts)
             }
         };
@@ -211,9 +250,9 @@ impl LegacyTextSend {
         outcome: SendOutcome,
         after_commit: impl FnOnce(i64, &[WrittenUpdate], bool) -> ProtocolResult<()>,
     ) -> ProtocolResult<(UkUpdate, i32)> {
-        match outcome {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
+        complete_send(
+            outcome,
+            |message_id, _, date| {
                 let (peer_type, peer_id) = self.destination.peer();
                 tracing::debug!(
                     caller_id = self.sender_id,
@@ -222,34 +261,20 @@ impl LegacyTextSend {
                     message_id,
                     "messages.sendMessage idempotent retry"
                 );
-                let user_id = if matches!(self.destination, LegacyTextDestination::Channel(_)) {
+                let user_id = if matches!(self.destination, LegacySendPeer::Channel(_)) {
                     0
                 } else {
                     self.sender_id
                 };
-                Ok((
-                    self.build_update(&UpdateTarget {
-                        user_id,
-                        message_id,
-                        pts: message_id,
-                        date,
-                    }),
-                    0,
-                ))
-            }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                after_commit(message_id, &updates, publish_pending)?;
-                let first = updates
-                    .first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                Ok((first.message.update.clone(), legacy_position(first.seq)))
-            }
-        }
+                self.build_update(&UpdateTarget {
+                    user_id,
+                    message_id,
+                    pts: message_id,
+                    date,
+                })
+            },
+            after_commit,
+        )
     }
 
     /// Returns a user peer in the sending connection's application scope.
@@ -263,20 +288,52 @@ impl LegacyTextSend {
     }
 }
 
-/// Encodes the send response as a single compatibility update.
+/// Selects the stored reply for a new send or reconstructs the update for a retry.
+fn complete_send(
+    outcome: SendOutcome,
+    on_retry: impl FnOnce(i64, i64, i64) -> UkUpdate,
+    after_commit: impl FnOnce(i64, &[WrittenUpdate], bool) -> ProtocolResult<()>,
+) -> ProtocolResult<(UkUpdate, i32)> {
+    match outcome {
+        SendOutcome::Duplicate { message_ids, date } => {
+            let first = message_ids.first().copied().unwrap_or_default();
+            let last = message_ids.last().copied().unwrap_or_default();
+            Ok((on_retry(first, last, date), 0))
+        }
+        SendOutcome::Accepted {
+            message_ids,
+            updates,
+            publish_pending,
+        } => {
+            let top_message_id = message_ids.last().copied().unwrap_or_default();
+            after_commit(top_message_id, &updates, publish_pending)?;
+            let first = updates
+                .first()
+                .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
+            Ok((first.message.update.clone(), legacy_position(first.seq)))
+        }
+    }
+}
+
+/// Encodes the text send response as a single compatibility update.
 pub fn encode_text_send_receipt(update: UkUpdate, seq: i32) -> Vec<u8> {
     MessagesSendMessageResponse {
-        result: Some(UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates: vec![update],
-                users: vec![],
-                chats: vec![],
-                date: chrono::Utc::now().timestamp() as i32,
-                seq,
-            })),
-        }),
+        result: Some(send_updates_receipt(update, seq)),
     }
     .encode_to_vec()
+}
+
+/// Wraps one update in the return shape shared by compatibility send RPCs.
+pub fn send_updates_receipt(update: UkUpdate, seq: i32) -> UkUpdates {
+    UkUpdates {
+        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+            updates: vec![update],
+            users: vec![],
+            chats: vec![],
+            date: chrono::Utc::now().timestamp() as i32,
+            seq,
+        })),
+    }
 }
 
 /// Signals that channel readers should fetch updates through the specified channel position.
@@ -307,6 +364,70 @@ fn legacy_position(value: i64) -> i32 {
 mod tests {
     use super::*;
     use im_protocol::protocol::{input_peer, InputPeer, InputPeerSelfCtor, InputPeerUserCtor};
+
+    #[test]
+    fn uses_the_last_channel_message_as_the_batch_retry_position() {
+        let (update, seq) = LegacySendPeer::Channel(71)
+            .batch_receipt(
+                SendOutcome::Duplicate {
+                    message_ids: vec![19, 20, 21],
+                    date: 200,
+                },
+                |_, _, _| panic!("a retry must not publish or update dialogs"),
+            )
+            .unwrap();
+
+        assert_eq!(seq, 0);
+        assert_eq!(
+            update.kind,
+            Some(uk_update::Kind::UpdateChannelTooLong(
+                UpdateChannelTooLongCtor {
+                    channel_id: 71,
+                    pts: Some(21),
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn publishes_only_a_committed_channel_batch_and_keeps_zero_response_seq() {
+        let destination = LegacySendPeer::Channel(71);
+        let stored_update = destination.batch_update(21);
+        let mut commits = 0;
+        let (update, seq) = destination
+            .batch_receipt(
+                SendOutcome::Accepted {
+                    message_ids: vec![19, 20, 21],
+                    updates: vec![WrittenUpdate {
+                        user_id: 0,
+                        pts: 21,
+                        seq: 7,
+                        message: UpdateMessage::with_legacy_defaults(
+                            60,
+                            Some(71),
+                            0,
+                            5,
+                            21,
+                            0,
+                            7,
+                            stored_update.clone(),
+                        ),
+                    }],
+                    publish_pending: true,
+                },
+                |top_id, updates, publish_pending| {
+                    commits += 1;
+                    assert_eq!((top_id, updates[0].pts), (21, 21));
+                    assert!(publish_pending);
+                    Ok(())
+                },
+            )
+            .unwrap();
+
+        assert_eq!(commits, 1);
+        assert_eq!(seq, 0);
+        assert_eq!(update, stored_update);
+    }
 
     #[test]
     fn rejects_blank_text_before_resolving_the_send_peer() {

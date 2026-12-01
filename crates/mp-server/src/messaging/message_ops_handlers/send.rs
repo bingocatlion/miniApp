@@ -3,9 +3,10 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
-use mp_im::routing::send::{
-    channel_too_long_update, encode_text_send_receipt, pts_changed_update, LegacyTextSend,
+use mp_im::routing::send::batch::{
+    decode_album_send, decode_forward_send, decode_media_send, media_body,
 };
+use mp_im::routing::send::{encode_text_send_receipt, send_updates_receipt, LegacyTextSend};
 
 pub struct MessagesSendMessageHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -508,94 +509,22 @@ impl MessagesSendMediaHandler {
 
 impl RpcHandler for MessagesSendMediaHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
         let caller_id = require_user_id(context)?;
         let app_id = required_context_app_id(context);
         let device_id = context.device_id();
-        let req = MessagesSendMediaRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let media = req.media.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "media is required".to_string(),
-        })?;
-        reject_feed_media(media)?;
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-
-        let (peer, is_channel) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        use super::send_store::{
-            publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
-        };
-        let (peer_id, peer_type, target): (i64, &'static str, SendTarget) = match peer.kind.as_ref()
-        {
-            Some(peer::Kind::PeerChannel(channel)) if is_channel => (
-                channel.channel_id,
-                "channel",
-                SendTarget::Channel {
-                    channel_id: channel.channel_id,
-                },
-            ),
-            _ if is_channel => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid channel peer".to_string(),
-                });
-            }
-            Some(peer::Kind::PeerUser(user)) => (
-                user.user_id,
-                "user",
-                SendTarget::Users {
-                    recipients: vec![user.user_id],
-                },
-            ),
-            Some(peer::Kind::PeerChat(chat)) => {
-                let chat_participant_repo =
-                    self.chat_participant_repo
-                        .as_ref()
-                        .ok_or_else(|| ProtocolError::RpcError {
-                            code: 500,
-                            message: "chat participant repository is required".to_string(),
-                        })?;
-                let members = resolve_chat_recipients(
-                    chat_participant_repo,
-                    chat.chat_id,
-                    caller_id,
-                    "messages.sendMedia",
-                )?;
-                (
-                    chat.chat_id,
-                    "chat",
-                    SendTarget::Users {
-                        recipients: members,
-                    },
-                )
-            }
-            _ => (
+        let (req, destination) =
+            decode_media_send(params, caller_id, normalized_context_app_id(context))?;
+        let (peer_type, peer_id) = destination.peer();
+        let target = destination.target(|chat_id| {
+            resolve_media_chat_recipients(
+                self.chat_participant_repo.as_ref(),
+                chat_id,
                 caller_id,
-                "messages",
-                SendTarget::Users {
-                    recipients: Vec::new(),
-                },
-            ),
-        };
-        let build_update = |target: &UpdateTarget| -> UkUpdate {
-            if peer_type == "channel" {
-                channel_too_long_update(peer_id, target.pts)
-            } else {
-                pts_changed_update()
-            }
-        };
-        let media_content = if req.message.trim().is_empty() {
-            "[media]".to_string()
-        } else {
-            req.message.clone()
-        };
+                "messages.sendMedia",
+            )
+        })?;
+        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
         let plan = SendPlan {
             app_id,
             sender_id: caller_id,
@@ -607,54 +536,28 @@ impl RpcHandler for MessagesSendMediaHandler {
                 "media",
                 peer_type,
                 peer_id,
-                media_content,
+                media_body(&req.message),
                 None,
                 req.random_id,
             )],
             build_update: &build_update,
         };
-        let (updates, seq) = match self.send_store.accept(&plan)? {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                let user_id = if peer_type == "channel" { 0 } else { caller_id };
-                (
-                    vec![build_update(&UpdateTarget {
-                        user_id,
-                        message_id,
-                        pts: message_id,
-                        date,
-                    })],
-                    0,
-                )
-            }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
+        let (update, seq) = destination.batch_receipt(
+            self.send_store.accept(&plan)?,
+            |top_id, updates, publish_pending| {
                 if publish_pending {
-                    publish_after_commit(&self.updates_manager, &updates);
+                    publish_after_commit(&self.updates_manager, updates);
                 }
-                let message_id = message_ids.first().copied().unwrap_or_default();
                 let repos = SendDialogRepos {
                     dialog_repo: &self.dialog_repo,
                     contact_repo: self.contact_repo.as_ref(),
                     channel_participant_repo: self.channel_participant_repo.as_ref(),
                 };
                 upsert_send_dialogs(
-                    &repos, app_id, caller_id, peer_type, peer_id, message_id, 1, &updates,
-                )?;
-                let first = updates
-                    .first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                let seq = if peer_type == "channel" {
-                    0
-                } else {
-                    clamp_i64_to_i32(first.seq)
-                };
-                (vec![first.message.update.clone()], seq)
-            }
-        };
+                    &repos, app_id, caller_id, peer_type, peer_id, top_id, 1, updates,
+                )
+            },
+        )?;
 
         debug!(
             caller_id,
@@ -680,7 +583,10 @@ impl RpcHandler for MessagesSendMediaHandler {
             Some(payload),
         );
 
-        Ok(send_media_response(updates, seq))
+        Ok(MessagesSendMediaResponse {
+            result: Some(send_updates_receipt(update, seq)),
+        }
+        .encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {
@@ -767,119 +673,35 @@ impl MessagesSendMultiMediaHandler {
 
 impl RpcHandler for MessagesSendMultiMediaHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
         let caller_id = require_user_id(context)?;
         let app_id = required_context_app_id(context);
         let device_id = context.device_id();
-        let req = MessagesSendMultiMediaRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.multi_media.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "multi_media is required".to_string(),
-            });
-        }
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, is_channel) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-
-        for single in &req.multi_media {
-            let media = match single.kind.as_ref() {
-                Some(input_single_media::Kind::InputSingleMedia(inner)) => inner.media.as_ref(),
-                None => None,
-            };
-            let media = media.ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "multi_media item requires media".to_string(),
-            })?;
-            reject_feed_media(media)?;
-        }
-
-        use super::send_store::{
-            publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
-        };
-        let (peer_id, peer_type, target): (i64, &'static str, SendTarget) = match peer.kind.as_ref()
-        {
-            Some(peer::Kind::PeerChannel(channel)) if is_channel => (
-                channel.channel_id,
-                "channel",
-                SendTarget::Channel {
-                    channel_id: channel.channel_id,
-                },
-            ),
-            _ if is_channel => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid channel peer".to_string(),
-                });
-            }
-            Some(peer::Kind::PeerUser(user)) => (
-                user.user_id,
-                "user",
-                SendTarget::Users {
-                    recipients: vec![user.user_id],
-                },
-            ),
-            Some(peer::Kind::PeerChat(chat)) => {
-                let chat_participant_repo =
-                    self.chat_participant_repo
-                        .as_ref()
-                        .ok_or_else(|| ProtocolError::RpcError {
-                            code: 500,
-                            message: "chat participant repository is required".to_string(),
-                        })?;
-                let members = resolve_chat_recipients(
-                    chat_participant_repo,
-                    chat.chat_id,
-                    caller_id,
-                    "messages.sendMultiMedia",
-                )?;
-                (
-                    chat.chat_id,
-                    "chat",
-                    SendTarget::Users {
-                        recipients: members,
-                    },
-                )
-            }
-            _ => (
+        let (destination, items) =
+            decode_album_send(params, caller_id, normalized_context_app_id(context))?;
+        let media_count = items.len();
+        let (peer_type, peer_id) = destination.peer();
+        let target = destination.target(|chat_id| {
+            resolve_media_chat_recipients(
+                self.chat_participant_repo.as_ref(),
+                chat_id,
                 caller_id,
-                "messages",
-                SendTarget::Users {
-                    recipients: Vec::new(),
-                },
-            ),
-        };
-        let build_update = |target: &UpdateTarget| -> UkUpdate {
-            if peer_type == "channel" {
-                channel_too_long_update(peer_id, target.pts)
-            } else {
-                pts_changed_update()
-            }
-        };
-        let messages = req
-            .multi_media
-            .iter()
-            .map(|single| {
-                let (content, random_id) = match single.kind.as_ref() {
-                    Some(input_single_media::Kind::InputSingleMedia(inner)) => (
-                        if inner.message.trim().is_empty() {
-                            "[media]".to_string()
-                        } else {
-                            inner.message.clone()
-                        },
-                        inner.random_id,
-                    ),
-                    None => ("[media]".to_string(), 0),
-                };
+                "messages.sendMultiMedia",
+            )
+        })?;
+        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
+        let messages = items
+            .into_iter()
+            .map(|item| {
                 plan_message(
-                    app_id, caller_id, "media", peer_type, peer_id, content, None, random_id,
+                    app_id,
+                    caller_id,
+                    "media",
+                    peer_type,
+                    peer_id,
+                    media_body(&item.message),
+                    None,
+                    item.random_id,
                 )
             })
             .collect();
@@ -891,30 +713,12 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             messages,
             build_update: &build_update,
         };
-        let (updates, seq) = match self.send_store.accept(&plan)? {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                let last = message_ids.last().copied().unwrap_or_default();
-                let user_id = if peer_type == "channel" { 0 } else { caller_id };
-                (
-                    vec![build_update(&UpdateTarget {
-                        user_id,
-                        message_id,
-                        pts: last,
-                        date,
-                    })],
-                    0,
-                )
-            }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
+        let (update, seq) = destination.batch_receipt(
+            self.send_store.accept(&plan)?,
+            |top_id, updates, publish_pending| {
                 if publish_pending {
-                    publish_after_commit(&self.updates_manager, &updates);
+                    publish_after_commit(&self.updates_manager, updates);
                 }
-                let top_message_id = message_ids.last().copied().unwrap_or_default();
                 let repos = SendDialogRepos {
                     dialog_repo: &self.dialog_repo,
                     contact_repo: self.contact_repo.as_ref(),
@@ -926,36 +730,22 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
                     caller_id,
                     peer_type,
                     peer_id,
-                    top_message_id,
-                    req.multi_media.len() as i32,
-                    &updates,
-                )?;
-                let first = updates
-                    .first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                if peer_type == "channel" {
-                    (vec![first.message.update.clone()], 0)
-                } else {
-                    (
-                        vec![first.message.update.clone()],
-                        clamp_i64_to_i32(first.seq),
-                    )
-                }
-            }
-        };
+                    top_id,
+                    media_count as i32,
+                    updates,
+                )
+            },
+        )?;
 
         debug!(
             caller_id,
-            peer_id,
-            peer_type,
-            media_count = req.multi_media.len(),
-            "handling messages.sendMultiMedia"
+            peer_id, peer_type, media_count, "handling messages.sendMultiMedia"
         );
 
         let payload = serde_json::json!({
             "peer_id": peer_id,
             "peer_type": peer_type,
-            "media_count": req.multi_media.len(),
+            "media_count": media_count,
         });
         write_admin_log(
             &self.admin_log,
@@ -966,7 +756,10 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             Some(payload),
         );
 
-        Ok(send_multi_media_response(updates, seq))
+        Ok(MessagesSendMultiMediaResponse {
+            result: Some(send_updates_receipt(update, seq)),
+        }
+        .encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {
@@ -1108,111 +901,17 @@ impl MessagesForwardMessagesHandler {
 
 impl RpcHandler for MessagesForwardMessagesHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
         let caller_id = require_user_id(context)?;
         let app_id = required_context_app_id(context);
         let device_id = context.device_id();
-        let req = MessagesForwardMessagesRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.id.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "id is required".to_string(),
-            });
-        }
-        if req.id.iter().any(|id| *id <= 0) {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "forward message ids must be positive".to_string(),
-            });
-        }
-        if !req.random_id.is_empty() && req.random_id.len() != req.id.len() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "random_id length must match id length".to_string(),
-            });
-        }
-
-        let from_peer_input = req
-            .from_peer
-            .as_ref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "from_peer is required".to_string(),
-            })?;
-        let to_peer_input = req
-            .to_peer
-            .as_ref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "to_peer is required".to_string(),
-            })?;
-
-        let (from_peer, _) = resolve_input_peer_with_default(
-            from_peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        let (source_peer_id, source_peer_type) = match from_peer.kind.as_ref() {
-            Some(peer::Kind::PeerChannel(channel)) => (channel.channel_id, "channel"),
-            Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat"),
-            Some(peer::Kind::PeerUser(user)) => (user.user_id, "user"),
-            _ => (caller_id, "messages"),
-        };
-
-        let (to_peer, to_is_channel) = resolve_input_peer_with_default(
-            to_peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        use super::send_store::{
-            publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
-        };
-        let (target_peer_id, target_peer_type, target): (i64, &'static str, SendTarget) =
-            match to_peer.kind.as_ref() {
-                Some(peer::Kind::PeerChannel(channel)) if to_is_channel => (
-                    channel.channel_id,
-                    "channel",
-                    SendTarget::Channel {
-                        channel_id: channel.channel_id,
-                    },
-                ),
-                _ if to_is_channel => {
-                    return Err(ProtocolError::RpcError {
-                        code: 400,
-                        message: "invalid channel peer".to_string(),
-                    });
-                }
-                Some(peer::Kind::PeerUser(user)) => (
-                    user.user_id,
-                    "user",
-                    SendTarget::Users {
-                        recipients: vec![user.user_id],
-                    },
-                ),
-                // Chat members are not notified by a forward (unchanged legacy behaviour).
-                Some(peer::Kind::PeerChat(chat)) => (
-                    chat.chat_id,
-                    "chat",
-                    SendTarget::Users {
-                        recipients: Vec::new(),
-                    },
-                ),
-                _ => (
-                    caller_id,
-                    "messages",
-                    SendTarget::Users {
-                        recipients: Vec::new(),
-                    },
-                ),
-            };
-        let build_update = |target: &UpdateTarget| -> UkUpdate {
-            if target_peer_type == "channel" {
-                channel_too_long_update(target_peer_id, target.pts)
-            } else {
-                pts_changed_update()
-            }
-        };
+        let (req, source, destination) =
+            decode_forward_send(params, caller_id, normalized_context_app_id(context))?;
+        let (source_peer_type, source_peer_id) = source.peer();
+        let (target_peer_type, target_peer_id) = destination.peer();
+        // Compatibility forwards to a chat only create the sender's account update.
+        let target = destination.target(|_| Ok(Vec::new()))?;
+        let build_update = |target: &UpdateTarget| destination.batch_update(target.pts);
         let messages = req
             .id
             .iter()
@@ -1238,34 +937,13 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             messages,
             build_update: &build_update,
         };
-        let (updates, seq) = match self.send_store.accept(&plan)? {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                let last = message_ids.last().copied().unwrap_or_default();
-                let user_id = if target_peer_type == "channel" {
-                    0
-                } else {
-                    caller_id
-                };
-                (
-                    vec![build_update(&UpdateTarget {
-                        user_id,
-                        message_id,
-                        pts: last,
-                        date,
-                    })],
-                    0,
-                )
-            }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
+        let (update, seq) = destination.batch_receipt(
+            self.send_store.accept(&plan)?,
+            |top_id, updates, publish_pending| {
                 if publish_pending {
-                    publish_after_commit(&self.updates_manager, &updates);
+                    publish_after_commit(&self.updates_manager, updates);
                 }
-                // A forward into a channel never touched dialogs (unchanged legacy behaviour).
+                // Compatibility forwards into a channel leave dialog snapshots untouched.
                 if target_peer_type != "channel" {
                     let repos = SendDialogRepos {
                         dialog_repo: &self.dialog_repo,
@@ -1278,22 +956,14 @@ impl RpcHandler for MessagesForwardMessagesHandler {
                         caller_id,
                         target_peer_type,
                         target_peer_id,
-                        message_ids.last().copied().unwrap_or_default(),
+                        top_id,
                         req.id.len() as i32,
-                        &updates,
+                        updates,
                     )?;
                 }
-                let first = updates
-                    .first()
-                    .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                let seq = if target_peer_type == "channel" {
-                    0
-                } else {
-                    clamp_i64_to_i32(first.seq)
-                };
-                (vec![first.message.update.clone()], seq)
-            }
-        };
+                Ok(())
+            },
+        )?;
 
         debug!(
             caller_id,
@@ -1321,7 +991,10 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             Some(payload),
         );
 
-        Ok(forward_messages_response(updates, seq))
+        Ok(MessagesForwardMessagesResponse {
+            result: Some(send_updates_receipt(update, seq)),
+        }
+        .encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {
@@ -1378,6 +1051,20 @@ pub(super) fn plan_message(
     }
     message.metadata = Some(metadata);
     message
+}
+
+/// Resolves a media chat target after requiring the host's participant repository.
+fn resolve_media_chat_recipients(
+    repository: Option<&Arc<dyn ChatParticipantRepository>>,
+    chat_id: i64,
+    caller_id: i64,
+    method: &str,
+) -> ProtocolResult<Vec<i64>> {
+    let repository = repository.ok_or_else(|| ProtocolError::RpcError {
+        code: 500,
+        message: "chat participant repository is required".into(),
+    })?;
+    resolve_chat_recipients(repository, chat_id, caller_id, method)
 }
 
 /// Members of `chat_id` other than the caller, after checking that the caller is a member (403 otherwise).

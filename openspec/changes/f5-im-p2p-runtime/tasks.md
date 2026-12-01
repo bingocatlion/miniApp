@@ -128,6 +128,7 @@
   - 2026-12-01 两种网关共用 `mp-im` 的 Wire2 宿主清单解析及绑定校验。独立进程验证在打开剩余依赖前拒绝重复，兼容宿主验证可省略清单及错误返回。 [启动配置回归](../../../docs/bugfix/BugFix-20261201-im-host-allowlist-startup.md)
   - 2026-12-01 兼容文本发送的请求校验、投递目标、更新编码和幂等回执迁入 `mp-im`。兼容宿主注入群成员查询、消息事务、会话快照及审计。 [接入与回归](../../../docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md)
   - 2026-12-01 G2 检查独立网关、兼容宿主、组合 workspace 及 SDK OAuth 启用后的生产依赖边界。从 `d710ce3b` 导出的独立 workspace 通过两种锁定依赖解析。 [迁移依赖回归](../../../docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md)
+  - 2026-12-01 兼容媒体、相册和转发复用 `mp-im` 的请求校验、对端选择、更新和提交回执。宿主注入原事务与会话规则，频道重试保留批次末条 PTS。 [媒体与转发回归](../../../docs/bugfix/BugFix-20261201-im-legacy-batch-send-boundary.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -193,6 +194,7 @@
   - 2026-12-01 PG/JetStream 测试改用独立迁移库，ScyllaDB Wire2 用例改用独立迁移 keyspace，协议存储检查跟随 `mp-im` 共享实现。三个失败目标已本地复验。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-g2-native-contract-fixtures.md)
   - 2026-12-01 提交 `7ac1675a` 的六个远端作业通过。迁移清单报告 `25/25 passed`，兼容清单报告 `13/13 passed`，严格执行器确认各目标无跳过。 [G2 检查表](../../../docs/gates/G2-f2.md#f5-im-门禁) [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46560469324)
   - 2026-12-01 提交 `150c1d58` 的六个远端作业通过。扩展 G2 触发路径并接入 Wire2 协议、真实 Redis、网关进程、兼容消息和启动配置回归。 [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46573119596) [门禁回归](../../../docs/bugfix/BugFix-20261201-im-g2-trigger-coverage.md)
+  - 2026-12-01 扩展 G2 的提交 `e2ff8291` 七个作业通过，包含新增共享单测作业。后续提交的启动状态分别记录。 [远端回执](https://github.com/bingocatlion/miniApp/actions/runs/46578374689)
 
 ## 3. 平台身份接入（第 4–8 周，BE3）
 

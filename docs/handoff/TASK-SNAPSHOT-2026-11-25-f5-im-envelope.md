@@ -2356,3 +2356,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 专用 G2 检查五种生产依赖图。新增独立网关、兼容宿主与网关组合构建，以及启用 `sdk-oauth-postgres` 的小程序库。禁止依赖夹具覆盖兼容宿主拉入 SDK、网关拉入平台及 OAuth 库拉入 IM 协议。 [回归记录](../bugfix/BugFix-20261201-im-portable-dependency-gate.md)
 - 从 `d710ce3b` 导出全新 workspace 后，独立网关和组合迁移解析通过。源码包排除小程序和 SDK，保留锁定 IM 协议、迁移工具和存储依赖。F5 保持 51/59。
 - GitHub 在启动前拒绝 `d710ce3b` 的 G2 和镜像作业。检查注释指向付款状态或支出上限，未产出远端运行回执。 [G2 注释](https://github.com/bingocatlion/miniApp/actions/runs/46580276456/job/142412781117)
+
+### 2026-12-01 · 兼容媒体、相册和转发进入共享基座
+
+- `mp-im` 持有媒体及转发校验、对端选择、提交及重试回执。宿主接入原有成员查询、消息事务、发布、会话快照和审计。 [实现和回归](../bugfix/BugFix-20261201-im-legacy-batch-send-boundary.md)
+- 真实 Redis 下共享 IM 和网关通过 885 项。PostgreSQL 17.12 通过全部 30 项发送与媒体频道测试，宿主消息 RPC 通过 304 项。基础 `mp-im/server` 锁定检查通过。F5 保持 51/59。
+- `e2ff8291` 的扩展 G2 七个作业全部通过，含共享 IM、Wire2 协议、兼容消息和启动配置单测。后续提交以各自回执为准。 [扩展 G2](https://github.com/bingocatlion/miniApp/actions/runs/46578374689)

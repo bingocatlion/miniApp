@@ -41,26 +41,25 @@ use im_protocol::protocol::{
     account_privacy_rules, account_tmp_password, chat, chat_full, chat_participant,
     chat_participants, chat_photo, contact, contacts_blocked, contacts_contacts,
     contacts_imported_contacts, dialog, encrypted_file, folder_peer, imported_contact,
-    input_contact, input_dialog_peer, input_file, input_folder_peer, input_media, input_peer,
-    input_photo, input_privacy_key, input_privacy_rule, input_reply_to, input_single_media,
-    message_action, message_peer_reaction, message_reactions, message_replies,
-    message_reply_header, message_views, messages_affected_messages, messages_chat_full,
-    messages_chats, messages_dialogs, messages_discussion_message, messages_message_views,
-    messages_messages, messages_peer_dialogs, messages_saved_dialogs, peer, peer_notify_settings,
-    photo, photos_photo, photos_photos, privacy_rule, received_notify_message, saved_dialog,
-    uk_message, uk_update, uk_updates, updates_state, user, user_status, AccountChangePhoneRequest,
-    AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
-    AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
-    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
-    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
-    AccountGetPrivacyRequest, AccountGetPrivacyResponse, AccountGetTmpPasswordRequest,
-    AccountGetTmpPasswordResponse, AccountPrivacyRules, AccountPrivacyRulesCtor,
-    AccountResendPasswordEmailRequest, AccountResetAuthorizationRequest,
-    AccountResetNotifySettingsRequest, AccountSendChangePhoneCodeRequest,
-    AccountSendConfirmPhoneCodeRequest, AccountSendVerifyEmailCodeRequest,
-    AccountSendVerifyPhoneCodeRequest, AccountSetGlobalPrivacySettingsRequest,
-    AccountSetPrivacyRequest, AccountSetPrivacyResponse, AccountTmpPassword,
-    AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
+    input_contact, input_dialog_peer, input_file, input_folder_peer, input_peer, input_photo,
+    input_privacy_key, input_privacy_rule, input_reply_to, message_action, message_peer_reaction,
+    message_reactions, message_replies, message_reply_header, message_views,
+    messages_affected_messages, messages_chat_full, messages_chats, messages_dialogs,
+    messages_discussion_message, messages_message_views, messages_messages, messages_peer_dialogs,
+    messages_saved_dialogs, peer, peer_notify_settings, photo, photos_photo, photos_photos,
+    privacy_rule, received_notify_message, saved_dialog, uk_message, uk_update, uk_updates,
+    updates_state, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
+    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
+    AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
+    AccountPrivacyRules, AccountPrivacyRulesCtor, AccountResendPasswordEmailRequest,
+    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
+    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
+    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
+    AccountSetGlobalPrivacySettingsRequest, AccountSetPrivacyRequest, AccountSetPrivacyResponse,
+    AccountTmpPassword, AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
     AccountUpdatePasswordSettingsRequest, AccountUpdateProfileRequest,
     AccountUpdateProfileResponse, AccountUpdateStatusRequest, AccountUpdateUsernameRequest,
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
@@ -86,8 +85,8 @@ use im_protocol::protocol::{
     MessagesChatsCtor, MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
     MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
     MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesDiscussionMessage,
-    MessagesDiscussionMessageCtor, MessagesForwardMessagesRequest, MessagesForwardMessagesResponse,
-    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesDiscussionMessageCtor, MessagesForwardMessagesResponse, MessagesGetChatsRequest,
+    MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
     MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
     MessagesGetDialogsRequest, MessagesGetDiscussionMessageRequest,
@@ -111,8 +110,7 @@ use im_protocol::protocol::{
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
     MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
-    MessagesSearchCustomEmojiRequest, MessagesSendMediaRequest, MessagesSendMediaResponse,
-    MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
+    MessagesSearchCustomEmojiRequest, MessagesSendMediaResponse, MessagesSendMultiMediaResponse,
     MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
     MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
@@ -195,51 +193,6 @@ fn affected_messages_response(pts: i32, pts_count: i32) -> Vec<u8> {
 fn pin_updates_response() -> Vec<u8> {
     let resp = MessagesUpdatePinnedMessageResponse {
         result: Some(empty_uk_updates()),
-    };
-    resp.encode_to_vec()
-}
-
-fn send_media_response(updates: Vec<UkUpdate>, seq: i32) -> Vec<u8> {
-    let resp = MessagesSendMediaResponse {
-        result: Some(UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates,
-                users: vec![],
-                chats: vec![],
-                date: chrono::Utc::now().timestamp() as i32,
-                seq,
-            })),
-        }),
-    };
-    resp.encode_to_vec()
-}
-
-fn send_multi_media_response(updates: Vec<UkUpdate>, seq: i32) -> Vec<u8> {
-    let resp = MessagesSendMultiMediaResponse {
-        result: Some(UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates,
-                users: vec![],
-                chats: vec![],
-                date: chrono::Utc::now().timestamp() as i32,
-                seq,
-            })),
-        }),
-    };
-    resp.encode_to_vec()
-}
-
-fn forward_messages_response(updates: Vec<UkUpdate>, seq: i32) -> Vec<u8> {
-    let resp = MessagesForwardMessagesResponse {
-        result: Some(UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates,
-                users: vec![],
-                chats: vec![],
-                date: chrono::Utc::now().timestamp() as i32,
-                seq,
-            })),
-        }),
     };
     resp.encode_to_vec()
 }
@@ -2472,17 +2425,6 @@ fn validate_account_username(username: &str) -> ProtocolResult<String> {
     }
 
     Ok(normalized.to_string())
-}
-
-/// Rejects the retired Feed media variant before allocating a message or update.
-fn reject_feed_media(media: &im_protocol::protocol::InputMedia) -> ProtocolResult<()> {
-    if matches!(media.kind, Some(input_media::Kind::InputMediaFeed(_))) {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "feed media is not supported".to_string(),
-        });
-    }
-    Ok(())
 }
 
 fn stable_i64_hash(input: &str) -> i64 {
