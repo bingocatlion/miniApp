@@ -2458,3 +2458,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容宿主复验同一组 32 项，测试名与迁移前逐项相同。五个公开数据类型的字段与序列化形状以及宿主校验接口均已核对。
 - 真实 Redis 下共享 IM 与独立网关 932 项通过，迁移依赖边界、21 项 CI 配置合同及 13 项 OpenSpec 严格校验通过。F5 为 51/59。
 - `a91e5524` 的七项 G2 与独立网关镜像验收已通过。 [G2](https://github.com/bingocatlion/miniApp/actions/runs/46606532115) [镜像作业](https://github.com/bingocatlion/miniApp/actions/runs/46606531533)
+
+### 2026-12-01 · 兼容搜索绑定应用和账号
+
+- `SecureSearchManager::new` 接收宿主认证后的 `SearchScope`。索引写入及查询结果按应用和参与者核验，联想词来自同一索引。重建成功才替换当前索引。 [实现与回归](../bugfix/BugFix-20261201-im-search-scope.md)
+- RED 用例以合成消息验证范围检查，旧实现未返回 `PermissionDenied`，该用例失败。G2 增加兼容搜索单元及属性测试目标。
+- GREEN 通过 35 项宿主搜索和存储回归，包含原 32 项及新增的 3 项范围用例。G2 的搜索过滤器本机实跑 19 项，PostgreSQL、ScyllaDB、NATS 宿主组合通过锁定编译，CI 配置合同 21 项和 OpenSpec 严格校验 13 项通过。F5 为 51/59。

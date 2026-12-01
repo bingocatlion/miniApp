@@ -199,31 +199,70 @@ impl SearchEncryption for MockSearchEncryption {
     }
 }
 
-/// Secure search manager
+/// Application and protocol account of the gateway's authenticated search caller.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchScope {
+    app_id: i64,
+    user_id: i64,
+}
+
+impl SearchScope {
+    /// Builds the scope from application and account coordinates already authorized by the host.
+    pub fn new(app_id: i64, user_id: i64) -> Result<Self, AppError> {
+        if app_id == 0 || user_id <= 0 {
+            return Err(AppError::new(ErrorCode::InvalidParams));
+        }
+        Ok(Self { app_id, user_id })
+    }
+
+    /// Checks the stored app and participant, including direct messages received by the caller.
+    fn includes(self, message: &MessageEntity) -> bool {
+        message.app_id == self.app_id
+            && (message.sender_id == self.user_id
+                || (message.target_type == "user"
+                    && message.target_id.as_deref() == Some(self.user_id.to_string().as_str())))
+    }
+}
+
+/// Compatibility search index bound to one authorized application and account.
 pub struct SecureSearchManager {
     pub repository: Arc<dyn MessageRepository>,
     encryption: Arc<dyn SearchEncryption>,
     config: SearchConfig,
+    scope: SearchScope,
     search_index: Arc<tokio::sync::RwLock<HashMap<Uuid, SearchIndexEntry>>>,
+    index_mutation: tokio::sync::Mutex<()>,
 }
 
 impl SecureSearchManager {
-    /// Create a new secure search manager
+    /// Creates a fresh index for an authorized application and account.
     pub fn new(
         repository: Arc<dyn MessageRepository>,
         encryption: Arc<dyn SearchEncryption>,
         config: SearchConfig,
+        scope: SearchScope,
     ) -> Self {
         Self {
             repository,
             encryption,
             config,
+            scope,
             search_index: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            index_mutation: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// Checks the legacy user argument against the authorized account for this instance.
+    fn require_bound_user(&self, user_id: i64) -> Result<(), AppError> {
+        if user_id != self.scope.user_id {
+            return Err(AppError::new(ErrorCode::PermissionDenied));
+        }
+        Ok(())
     }
 
     /// Execute a secure search query
     pub async fn search(&self, query: SearchQuery) -> Result<SearchResults, AppError> {
+        self.require_bound_user(query.user_id)?;
         let start_time = std::time::Instant::now();
 
         // Validate search security
@@ -323,8 +362,10 @@ impl SecureSearchManager {
                     .find_by_user(query.user_id, Pagination::new(1, 1))
                     .await
                 {
-                    if let Some(message) =
-                        pagination.items.into_iter().find(|m| m.id == *message_id)
+                    if let Some(message) = pagination
+                        .items
+                        .into_iter()
+                        .find(|m| m.id == *message_id && self.scope.includes(m))
                     {
                         results.push(SearchResult {
                             message,
@@ -421,6 +462,10 @@ impl SecureSearchManager {
 
     /// Index a message for searching
     pub async fn index_message(&self, message: &MessageEntity) -> Result<(), AppError> {
+        if !self.scope.includes(message) {
+            return Err(AppError::new(ErrorCode::PermissionDenied));
+        }
+        let _mutation = self.index_mutation.lock().await;
         let index_entry = self.encryption.create_search_index(message).await?;
 
         let mut index = self.search_index.write().await;
@@ -431,6 +476,7 @@ impl SecureSearchManager {
 
     /// Remove a message from the search index
     pub async fn remove_from_index(&self, message_id: Uuid) -> Result<(), AppError> {
+        let _mutation = self.index_mutation.lock().await;
         let mut index = self.search_index.write().await;
         index.remove(&message_id);
         Ok(())
@@ -451,26 +497,29 @@ impl SecureSearchManager {
         })
     }
 
-    /// Rebuild the search index
+    /// Replaces the bound account's index after a successful read and indexing pass.
     pub async fn rebuild_index(&self, user_id: i64) -> Result<(), AppError> {
-        // Clear existing index
-        {
-            let mut index = self.search_index.write().await;
-            index.clear();
-        }
+        self.require_bound_user(user_id)?;
+        let _mutation = self.index_mutation.lock().await;
 
-        // Rebuild from repository
-        let pagination = Pagination::new(1, 10000); // Large batch
+        let pagination = Pagination::new(1, 10000);
         let messages_result = self
             .repository
             .find_by_user(user_id, pagination)
             .await
             .map_err(|e| AppError::with_message(ErrorCode::General, e.to_string()))?;
 
-        for message in messages_result.items {
-            self.index_message(&message).await?;
+        let mut rebuilt = HashMap::new();
+        for message in messages_result
+            .items
+            .iter()
+            .filter(|m| self.scope.includes(m))
+        {
+            let entry = self.encryption.create_search_index(message).await?;
+            rebuilt.insert(message.id, entry);
         }
 
+        *self.search_index.write().await = rebuilt;
         Ok(())
     }
 
@@ -537,20 +586,123 @@ pub struct SearchStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repository::entities::NewMessageEntity;
     use crate::repository::mock_message_repository::MockMessageRepository;
     use std::sync::Arc;
 
-    async fn create_test_search_manager() -> SecureSearchManager {
+    async fn create_test_search_manager(user_id: i64) -> SecureSearchManager {
         let repository = Arc::new(MockMessageRepository::new());
         let encryption = Arc::new(MockSearchEncryption);
         let config = SearchConfig::default();
 
-        SecureSearchManager::new(repository, encryption, config)
+        SecureSearchManager::new(
+            repository,
+            encryption,
+            config,
+            SearchScope::new(1, user_id).unwrap(),
+        )
+    }
+
+    /// Rejects an unrelated application's records before they may enter the search index.
+    #[tokio::test]
+    async fn should_reject_indexing_a_message_outside_the_search_app() {
+        let manager = create_test_search_manager(10001).await;
+        let unrelated = MessageEntity {
+            id: Uuid::new_v4(),
+            app_id: 2,
+            protocol_message_id: None,
+            sender_id: 10001,
+            message_type: "text".into(),
+            target_type: "user".into(),
+            target_id: Some("10002".into()),
+            content: "synthetic test message".into(),
+            metadata: None,
+            created_at: Utc::now(),
+        };
+
+        assert!(matches!(
+            manager.index_message(&unrelated).await,
+            Err(error) if matches!(error.code, ErrorCode::PermissionDenied)
+        ));
+        assert_eq!(
+            manager.get_search_stats().await.unwrap().indexed_messages,
+            0
+        );
+    }
+
+    /// The index for an authorized account cannot be queried or replaced for another account.
+    #[tokio::test]
+    async fn should_keep_bound_account_suggestions_when_other_account_operations_are_denied() {
+        let manager = create_test_search_manager(10001).await;
+        let message = manager
+            .repository
+            .create(NewMessageEntity::new(
+                1,
+                10001,
+                "text".into(),
+                "user".into(),
+                "orbit".into(),
+            ))
+            .await
+            .unwrap();
+        manager.index_message(&message).await.unwrap();
+
+        let query = SearchQuery {
+            terms: vec!["orbit".into()],
+            user_id: 10002,
+            conversation_id: None,
+            date_range: None,
+            message_type: None,
+            limit: 10,
+            offset: 0,
+        };
+        assert!(matches!(
+            manager.search(query).await,
+            Err(error) if matches!(error.code, ErrorCode::PermissionDenied)
+        ));
+        assert!(matches!(
+            manager.rebuild_index(10002).await,
+            Err(error) if matches!(error.code, ErrorCode::PermissionDenied)
+        ));
+        assert_eq!(
+            manager.get_search_suggestions("or", 10).await.unwrap(),
+            ["orbit"]
+        );
+    }
+
+    /// Rebuilds the selected application's suggestions even when the reader supplies mixed apps.
+    #[tokio::test]
+    async fn should_rebuild_suggestions_only_for_the_bound_app() {
+        let manager = create_test_search_manager(10001).await;
+        for (app_id, text) in [(1, "orbit"), (2, "orchard")] {
+            manager
+                .repository
+                .create(NewMessageEntity::new(
+                    app_id,
+                    10001,
+                    "text".into(),
+                    "user".into(),
+                    text.into(),
+                ))
+                .await
+                .unwrap();
+        }
+
+        manager.rebuild_index(10001).await.unwrap();
+
+        assert_eq!(
+            manager.get_search_suggestions("or", 10).await.unwrap(),
+            ["orbit"]
+        );
+        assert_eq!(
+            manager.get_search_stats().await.unwrap().indexed_messages,
+            1
+        );
     }
 
     #[tokio::test]
     async fn test_search_manager_creation() {
-        let manager = create_test_search_manager().await;
+        let manager = create_test_search_manager(10001).await;
         let stats = manager.get_search_stats().await.unwrap();
 
         assert_eq!(stats.indexed_messages, 0);
@@ -559,7 +711,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_message_indexing() {
-        let manager = create_test_search_manager().await;
+        let manager = create_test_search_manager(10001).await;
 
         let message = MessageEntity {
             id: Uuid::new_v4(),
@@ -583,7 +735,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_search_execution() {
-        let manager = create_test_search_manager().await;
+        let manager = create_test_search_manager(10003).await;
 
         // Index a test message
         let message = MessageEntity {
@@ -619,7 +771,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_index_integrity_validation() {
-        let manager = create_test_search_manager().await;
+        let manager = create_test_search_manager(10001).await;
 
         let integrity_ok = manager.validate_index_integrity().await.unwrap();
         assert!(integrity_ok);
@@ -627,7 +779,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_search_suggestions() {
-        let manager = create_test_search_manager().await;
+        let manager = create_test_search_manager(10005).await;
 
         // Index a test message
         let message = MessageEntity {

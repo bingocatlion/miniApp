@@ -11,7 +11,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::messaging::secure_search::{
-    DateRange, MockSearchEncryption, SearchConfig, SearchQuery, SecureSearchManager,
+    DateRange, MockSearchEncryption, SearchConfig, SearchQuery, SearchScope, SecureSearchManager,
 };
 use crate::repository::entities::MessageEntity;
 use crate::repository::mock_message_repository::MockMessageRepository;
@@ -106,10 +106,15 @@ fn arb_message_entity() -> impl Strategy<Value = MessageEntity> {
 }
 
 /// Create a test search manager with given config
-async fn create_test_manager(config: SearchConfig) -> SecureSearchManager {
+async fn create_test_manager(config: SearchConfig, user_id: i64) -> SecureSearchManager {
     let repository = Arc::new(MockMessageRepository::new());
     let encryption = Arc::new(MockSearchEncryption);
-    SecureSearchManager::new(repository, encryption, config)
+    SecureSearchManager::new(
+        repository,
+        encryption,
+        config,
+        SearchScope::new(1, user_id).unwrap(),
+    )
 }
 
 proptest! {
@@ -129,7 +134,7 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
+            let manager = create_test_manager(config, query.user_id).await;
 
             // Execute search operation
             let search_results = manager.search(query).await.unwrap();
@@ -157,11 +162,13 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
+            let user_id = messages[0].sender_id;
+            let manager = create_test_manager(config, user_id).await;
 
             // Index messages
-            for message in &messages {
-                let index_result = manager.index_message(message).await;
+            for mut message in messages {
+                message.sender_id = user_id;
+                let index_result = manager.index_message(&message).await;
                 prop_assert!(index_result.is_ok());
             }
 
@@ -188,7 +195,7 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config.clone()).await;
+            let manager = create_test_manager(config.clone(), query.user_id).await;
 
             // Execute search with filters
             let results = manager.search(query.clone()).await.unwrap();
@@ -220,7 +227,7 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
+            let manager = create_test_manager(config, 10001).await;
 
             // Get search suggestions
             let suggestions = manager.get_search_suggestions(&partial_term, limit).await.unwrap();
@@ -252,8 +259,8 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
             let user_id = 1001i64;
+            let manager = create_test_manager(config, user_id).await;
 
             // Get initial stats
             let initial_stats = manager.get_search_stats().await.unwrap();
@@ -283,7 +290,6 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
             let user_id = 1002i64;
 
             let query = SearchQuery {
@@ -295,6 +301,7 @@ proptest! {
                 limit: 10,
                 offset: 0,
             };
+            let manager = create_test_manager(config, query.user_id).await;
 
             // Execute search with date range
             let results = manager.search(query).await.unwrap();
@@ -322,8 +329,6 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
-
             let query = SearchQuery {
                 terms: search_terms,
                 user_id: (rand::random::<u32>() as i64).max(1),
@@ -333,6 +338,7 @@ proptest! {
                 limit: 10,
                 offset: 0,
             };
+            let manager = create_test_manager(config, query.user_id).await;
 
             // Execute search
             let results = manager.search(query).await.unwrap();
@@ -365,7 +371,7 @@ proptest! {
     ) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let manager = create_test_manager(config).await;
+            let manager = create_test_manager(config, 10001).await;
 
             // Generate message IDs
             let message_ids: Vec<Uuid> = (0..num_messages).map(|_| Uuid::new_v4()).collect();
@@ -396,7 +402,6 @@ mod unit_tests {
     async fn test_minimal_secure_search_case() {
         // Minimal test case for secure search
         let config = SearchConfig::default();
-        let manager = create_test_manager(config).await;
 
         let query = SearchQuery {
             terms: vec!["test".to_string()],
@@ -407,6 +412,7 @@ mod unit_tests {
             limit: 10,
             offset: 0,
         };
+        let manager = create_test_manager(config, query.user_id).await;
 
         // Execute search
         let results = manager.search(query).await.unwrap();
@@ -421,7 +427,6 @@ mod unit_tests {
     async fn test_search_with_encrypted_content() {
         // Test that search works with encrypted content
         let config = SearchConfig::default();
-        let manager = create_test_manager(config).await;
 
         // Index an encrypted message
         let message = MessageEntity {
@@ -437,6 +442,7 @@ mod unit_tests {
             created_at: Utc::now(),
         };
 
+        let manager = create_test_manager(config, message.sender_id).await;
         manager.index_message(&message).await.unwrap();
 
         let query = SearchQuery {
@@ -470,7 +476,6 @@ mod unit_tests {
             max_search_time_ms: 1000,
             enable_caching: false,
         };
-        let manager = create_test_manager(config).await;
 
         let now = Utc::now();
         let query = SearchQuery {
@@ -485,6 +490,7 @@ mod unit_tests {
             limit: 3,
             offset: 0,
         };
+        let manager = create_test_manager(config, query.user_id).await;
 
         // Execute search with filters
         let results = manager.search(query).await.unwrap();
