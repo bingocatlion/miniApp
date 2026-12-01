@@ -6,6 +6,7 @@ use super::*;
 use mp_im::routing::send::batch::{
     decode_album_send, decode_forward_send, decode_media_send, media_body,
 };
+use mp_im::routing::send::screenshot::LegacyScreenshotSend;
 use mp_im::routing::send::{encode_text_send_receipt, send_updates_receipt, LegacyTextSend};
 
 pub struct MessagesSendMessageHandler {
@@ -247,89 +248,18 @@ impl RpcHandler for MessagesSendScreenshotNotificationHandler {
         let caller_id = require_user_id(context)?;
         let app_id = required_context_app_id(context);
         let device_id = context.device_id();
-        let req = MessagesSendScreenshotNotificationRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let reply_to = req
-            .reply_to
-            .as_ref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "reply_to is required".to_string(),
-            })?;
-        if req.random_id == 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "random_id is required".to_string(),
-            });
-        }
-
-        let (peer, is_channel) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-        if is_channel {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "channel peers are not supported".to_string(),
-            });
-        }
-        let Some(peer::Kind::PeerUser(recipient)) = peer.kind.as_ref() else {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "invalid peer".to_string(),
-            });
-        };
-        let recipient_user_id = recipient.user_id;
-        let reply_msg_id = match reply_to.kind.as_ref() {
-            Some(input_reply_to::Kind::InputReplyToMessage(inner)) => inner.reply_to_msg_id,
-            _ => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "reply_to message is required".to_string(),
-                })
-            }
-        };
-        if reply_msg_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "reply_to_msg_id must be > 0".to_string(),
-            });
-        }
-
-        use super::send_store::{
-            publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
-        };
-        let context_app_id = normalized_context_app_id(context);
-        let build_update = |target: &UpdateTarget| -> UkUpdate {
-            build_private_service_message_update(
-                caller_id,
-                recipient_user_id,
-                MessageAction {
-                    kind: Some(message_action::Kind::MessageActionScreenshotTaken(
-                        MessageActionScreenshotTakenCtor {},
-                    )),
-                },
-                target.user_id == caller_id,
-                reply_msg_id,
-                target.message_id,
-                target.pts,
-                target.date,
-                context_app_id,
-            )
-        };
+        use super::send_store::{publish_after_commit, SendPlan, UpdateTarget};
+        let send =
+            LegacyScreenshotSend::decode(params, caller_id, normalized_context_app_id(context))?;
+        let recipient_user_id = send.recipient_id();
+        let reply_msg_id = send.reply_id();
+        let random_id = send.random_id();
+        let build_update = |target: &UpdateTarget| send.build_update(target);
         let plan = SendPlan {
             app_id,
             sender_id: caller_id,
             sender_device_id: device_id,
-            target: SendTarget::Users {
-                recipients: vec![recipient_user_id],
-            },
+            target: send.target(),
             messages: vec![plan_message(
                 app_id,
                 caller_id,
@@ -339,35 +269,19 @@ impl RpcHandler for MessagesSendScreenshotNotificationHandler {
                 "screenshot_notification".to_string(),
                 Some(serde_json::json!({
                     "reply_to_msg_id": reply_msg_id,
-                    "random_id": req.random_id,
+                    "random_id": random_id,
                     "service_action": "screenshot_taken",
                 })),
-                req.random_id,
+                random_id,
             )],
             build_update: &build_update,
         };
-        let (sender_update, sender_seq) = match self.send_store.accept(&plan)? {
-            SendOutcome::Duplicate { message_ids, date } => {
-                let message_id = message_ids.first().copied().unwrap_or_default();
-                (
-                    build_update(&UpdateTarget {
-                        user_id: caller_id,
-                        message_id,
-                        pts: message_id,
-                        date,
-                    }),
-                    0,
-                )
-            }
-            SendOutcome::Accepted {
-                message_ids,
-                updates,
-                publish_pending,
-            } => {
+        let (sender_update, sender_seq) = send.receipt(
+            self.send_store.accept(&plan)?,
+            |message_id, updates, publish_pending| {
                 if publish_pending {
-                    publish_after_commit(&self.updates_manager, &updates);
+                    publish_after_commit(&self.updates_manager, updates);
                 }
-                let message_id = message_ids.first().copied().unwrap_or_default();
                 let (sender, recipients) = updates
                     .split_first()
                     .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
@@ -394,10 +308,9 @@ impl RpcHandler for MessagesSendScreenshotNotificationHandler {
                     Some(message_id),
                     0,
                     sender.pts,
-                )?;
-                (sender.message.update.clone(), sender.seq)
-            }
-        };
+                )
+            },
+        )?;
 
         write_admin_log(
             &self.admin_log,
@@ -407,20 +320,12 @@ impl RpcHandler for MessagesSendScreenshotNotificationHandler {
             "messages.send_screenshot_notification",
             Some(serde_json::json!({
                 "reply_to_msg_id": reply_msg_id,
-                "random_id": req.random_id,
+                "random_id": random_id,
             })),
         );
 
         Ok(MessagesSendScreenshotNotificationResponse {
-            result: Some(UkUpdates {
-                kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                    updates: vec![sender_update],
-                    users: vec![],
-                    chats: vec![],
-                    date: chrono::Utc::now().timestamp() as i32,
-                    seq: clamp_i64_to_i32(sender_seq),
-                })),
-            }),
+            result: Some(send_updates_receipt(sender_update, sender_seq)),
         }
         .encode_to_vec())
     }

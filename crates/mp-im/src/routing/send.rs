@@ -13,6 +13,7 @@ use super::resolve_input_peer_with_default;
 use crate::updates::types::UpdateMessage;
 
 pub mod batch;
+pub mod screenshot;
 
 /// Where a send goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,10 +175,7 @@ impl LegacyTextSend {
         let input_peer = request
             .peer
             .as_ref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "peer is required".into(),
-            })?;
+            .ok_or_else(|| bad_request("peer is required"))?;
         let app_id = app_id.filter(|id| *id > 0);
         let destination = LegacySendPeer::resolve(input_peer, sender_id, app_id)?;
         Ok(Self {
@@ -209,11 +207,14 @@ impl LegacyTextSend {
     /// Builds the wire update using the persisted position and the recipient's view of the peer.
     pub fn build_update(&self, target: &UpdateTarget) -> UkUpdate {
         let peer = match self.destination {
-            LegacySendPeer::User(user_id) => self.user_peer(if target.user_id == self.sender_id {
-                user_id
-            } else {
-                self.sender_id
-            }),
+            LegacySendPeer::User(user_id) => user_peer(
+                if target.user_id == self.sender_id {
+                    user_id
+                } else {
+                    self.sender_id
+                },
+                self.app_id,
+            ),
             LegacySendPeer::Chat(chat_id) => Peer {
                 kind: Some(peer::Kind::PeerChat(PeerChatCtor {
                     chat_id,
@@ -227,7 +228,7 @@ impl LegacyTextSend {
         let message = UkMessage {
             kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
                 id: legacy_position(target.message_id.max(0)),
-                from_id: Some(self.user_peer(self.sender_id)),
+                from_id: Some(user_peer(self.sender_id, self.app_id)),
                 peer_id: Some(peer),
                 date: legacy_position(target.date.max(0)),
                 payload: self.request.message.clone(),
@@ -276,15 +277,20 @@ impl LegacyTextSend {
             after_commit,
         )
     }
+}
 
-    /// Returns a user peer in the sending connection's application scope.
-    fn user_peer(&self, user_id: i64) -> Peer {
-        Peer {
-            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                user_id,
-                app_id: self.app_id,
-            })),
-        }
+/// Builds a user peer in the sending connection's application scope.
+fn user_peer(user_id: i64, app_id: Option<i64>) -> Peer {
+    Peer {
+        kind: Some(peer::Kind::PeerUser(PeerUserCtor { user_id, app_id })),
+    }
+}
+
+/// Preserves the compatibility error code for malformed send requests.
+fn bad_request(message: &str) -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 400,
+        message: message.into(),
     }
 }
 

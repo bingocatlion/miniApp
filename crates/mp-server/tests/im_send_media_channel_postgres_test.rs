@@ -11,10 +11,11 @@ mod pg_test_db;
 mod send_fixture;
 
 use im_protocol::protocol::{
-    input_media, input_reply_to, input_single_media, ApiMethodId, InputMedia, InputMediaDiceCtor,
-    InputPeer, InputReplyTo, InputReplyToMessageCtor, InputSingleMedia, InputSingleMediaCtor,
-    MessagesForwardMessagesRequest, MessagesSendMediaRequest, MessagesSendMessageRequest,
-    MessagesSendMultiMediaRequest, MessagesSendScreenshotNotificationRequest,
+    input_media, input_reply_to, input_single_media, uk_message, uk_update, uk_updates,
+    ApiMethodId, InputMedia, InputMediaDiceCtor, InputPeer, InputReplyTo, InputReplyToMessageCtor,
+    InputSingleMedia, InputSingleMediaCtor, MessagesForwardMessagesRequest,
+    MessagesSendMediaRequest, MessagesSendMessageRequest, MessagesSendMultiMediaRequest,
+    MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
 };
 use im_protocol::server::RpcHandler;
 use im_protocol::ProtocolResult;
@@ -296,6 +297,45 @@ fn should_allocate_no_pts_when_storing_a_forwarded_message_fails() {
 }
 
 // ---------------------------------------------------------------- sendScreenshotNotification
+
+#[test]
+fn should_reuse_the_screenshot_receipt_without_publishing_another_update() {
+    let fx = Fixture::new("h24_screenshot_retry");
+    let receipt = |bytes: Vec<u8>| {
+        let response =
+            MessagesSendScreenshotNotificationResponse::decode(bytes.as_slice()).unwrap();
+        let Some(uk_updates::Kind::Updates(updates)) = response.result.unwrap().kind else {
+            panic!("screenshot returns Updates");
+        };
+        let [update] = updates.updates.as_slice() else {
+            panic!("screenshot returns a single update");
+        };
+        let Some(uk_update::Kind::UpdateNewMessage(new)) = &update.kind else {
+            panic!("screenshot returns a new-message update");
+        };
+        let Some(uk_message::Kind::MessageService(service)) = &new.message.as_ref().unwrap().kind
+        else {
+            panic!("screenshot returns a service message");
+        };
+        assert_eq!(service.out, Some(true));
+        (service.id, updates.seq)
+    };
+
+    let first = receipt(screenshot(&fx, 8402).expect("first screenshot notification"));
+    assert!(first.0 > 0);
+    let counter = fx.highest_counter();
+    let published = fx.published();
+    assert!(published > 0);
+
+    let retry = receipt(screenshot(&fx, 8402).expect("idempotent screenshot retry"));
+    assert_eq!(retry, (first.0, 0));
+    assert_eq!(fx.messages(), 1);
+    assert_eq!(fx.pts_rows(SENDER), 1);
+    assert_eq!(fx.pts_rows(RECIPIENT), 1);
+    assert_eq!(fx.outbox(), 1);
+    assert_eq!(fx.highest_counter(), counter);
+    assert_eq!(fx.published(), published);
+}
 
 #[test]
 fn should_write_no_update_when_storing_a_screenshot_notification_fails() {

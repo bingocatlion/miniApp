@@ -490,3 +490,4 @@
 | 2026-12-01 | BF-20261201-35 | 兼容文本发送规则只能随宿主复用 | IM 发送 / 迁移 | 请求校验、目标、更新及回执均由兼容宿主持有 | 规则迁入 `mp-im`，兼容宿主注入仓储和提交后接线 | [详情](docs/bugfix/BugFix-20261201-im-legacy-text-send-boundary.md) |
 | 2026-12-01 | BF-20261201-36 | 专用 G2 漏查三种 IM 迁移依赖图 | IM 迁移 / CI | 独立网关断言留在停用流程，组合构建和 SDK OAuth 未核验 | 专用门禁检查五种真实生产依赖图及禁止依赖夹具 | [详情](docs/bugfix/BugFix-20261201-im-portable-dependency-gate.md) |
 | 2026-12-01 | BF-20261201-37 | 媒体、相册和转发各自在兼容宿主装配回执 | IM 发送 / 迁移 | 对端解析、更新选择及事务结果处理重复 | 共享校验和回执，宿主注入原消息事务及会话更新 | [详情](docs/bugfix/BugFix-20261201-im-legacy-batch-send-boundary.md) |
+| 2026-12-01 | BF-20261201-38 | 截图通知协议逻辑留在兼容宿主 | IM 服务消息 / 迁移 | 请求校验、编码和重试回执由宿主实现 | 迁入共享基座并增加数据库幂等回归 | [详情](docs/bugfix/BugFix-20261201-im-legacy-screenshot-send-boundary.md) |

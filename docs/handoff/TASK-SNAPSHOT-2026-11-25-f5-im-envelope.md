@@ -2362,3 +2362,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im` 持有媒体及转发校验、对端选择、提交及重试回执。宿主接入原有成员查询、消息事务、发布、会话快照和审计。 [实现和回归](../bugfix/BugFix-20261201-im-legacy-batch-send-boundary.md)
 - 真实 Redis 下共享 IM 和网关通过 885 项。PostgreSQL 17.12 通过全部 30 项发送与媒体频道测试，宿主消息 RPC 通过 304 项。基础 `mp-im/server` 锁定检查通过。F5 保持 51/59。
 - `e2ff8291` 的扩展 G2 七个作业全部通过，含共享 IM、Wire2 协议、兼容消息和启动配置单测。后续提交以各自回执为准。 [扩展 G2](https://github.com/bingocatlion/miniApp/actions/runs/46578374689)
+
+### 2026-12-01 · 兼容截图通知进入共享基座
+
+- `LegacyScreenshotSend` 校验私聊目标、回复引用和幂等键，构造截图服务消息和原 ID 重试回执。宿主继续提供事务、发布、收发会话快照与审计。 [接口与回归](../bugfix/BugFix-20261201-im-legacy-screenshot-send-boundary.md)
+- 真实 Redis 下共享 IM 和网关通过 886 项，兼容宿主消息组通过 304 项。基础 `mp-im/server` 锁定编译检查通过。F5 保持 51/59。
+- PostgreSQL 17.12 的发送事务 19 项及媒体频道 12 项通过。新增用例确认截图重试返回原 ID 和零 SEQ，双方 PTS、outbox 和发布次数只写一次。

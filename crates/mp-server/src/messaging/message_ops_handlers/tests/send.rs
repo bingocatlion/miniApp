@@ -1,6 +1,7 @@
 //! `message_ops_handlers` tests: send.
 
 use super::*;
+use im_protocol::protocol::message_reply_header;
 
 #[test]
 fn messages_send_message_records_pts_changed_for_user_peer() {

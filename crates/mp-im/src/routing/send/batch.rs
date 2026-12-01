@@ -7,7 +7,7 @@ use im_protocol::protocol::{
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
-use super::LegacySendPeer;
+use super::{bad_request, LegacySendPeer};
 
 /// Decodes one media send and resolves its destination before the host opens a transaction.
 pub fn decode_media_send(
@@ -113,12 +113,4 @@ fn reject_feed_media(media: &InputMedia) -> ProtocolResult<()> {
         return Err(bad_request("feed media is not supported"));
     }
     Ok(())
-}
-
-/// Preserves the compatibility error code for malformed send requests.
-fn bad_request(message: &str) -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 400,
-        message: message.into(),
-    }
 }
