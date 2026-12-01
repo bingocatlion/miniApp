@@ -70,6 +70,16 @@ test('the dedicated F5 gate runs the IM feature matrix and both strict runtime i
   assert.match(gate, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs "\$IM_INVENTORY"/);
 });
 
+test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
+  const url = new URL('../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs', import.meta.url);
+  const contract = readFileSync(url, 'utf8');
+  assert.match(
+    contract,
+    /#\[cfg\(feature = "redis-cache"\)\]\s+#\[path = "im_platform_device_id_postgres_test\/standalone_process\.rs"\]\s+mod standalone_process;/,
+  );
+  assert.match(contract, /#\[cfg\(not\(feature = "redis-cache"\)\)\]\s+assert!\(\s+use_standalone\.is_none\(\) && packaged_backend\.is_none\(\)/);
+});
+
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {
   const section = job('test-features');
   assert.match(section, /name: Run IM PostgreSQL contracts\s+if: matrix\.name == 'im'/);

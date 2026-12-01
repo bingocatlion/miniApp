@@ -478,3 +478,4 @@
 | 2026-12-01 | BF-20261201-23 | PostgreSQL 端点登记结果与回读时间不同 | IM 设备令牌 / PostgreSQL | Linux 时钟带纳秒，数据库存储精度为微秒 | 登记及重新加密先统一时间精度，完整对象回读一致 | [详情](docs/bugfix/BugFix-20261201-im-endpoint-timestamp-precision.md) |
 | 2026-12-01 | BF-20261201-24 | 同一租户的策略版本被不同 UUID 写法拆分 | IM Updates / 授权策略 | 消费者按 UUID 原始文本索引版本 | 共享消费者按解析后的 UUID 和应用、账号记录最高版本 | [详情](docs/bugfix/BugFix-20261201-im-policy-uuid-scope.md) |
 | 2026-12-01 | BF-20261201-25 | 缓存失效后迟到的旧策略可写回 | IM Updates / 授权策略缓存 | 移除缓存值时丢失已失效的版本 | 按作用域保留最新版本，拒绝旧数据库结果 | [详情](docs/bugfix/BugFix-20261201-im-policy-cache-late-fill.md) |
+| 2026-12-01 | BF-20261201-26 | IM 无 Redis 的构建矩阵无法编译设备合同 | F5 CI / 平台设备夹具 | 包内与双进程网关夹具无条件链接 Redis | 按 `redis-cache` 编译进程夹具，显式请求缺少依赖时失败 | [详情](docs/bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md) |

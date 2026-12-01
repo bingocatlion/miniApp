@@ -2264,3 +2264,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im` 解析 `messages.setTyping` 并生成私聊、群聊和频道实时事件。兼容宿主注入成员页和 Updates 发布，频道成员状态筛选由原仓储适配器提供。 [独立调用示例](../../crates/mp-im/tests/legacy_typing_contract.rs)
 - 独立 `server` 套件通过 680 项单元测试与 16 项集成测试。兼容宿主的读状态与输入状态合同 45 项通过，迁移依赖合同通过。F5 为 48/59，独立 G2 正在执行。 [远端运行](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)
+
+### 2026-12-01 · 修复 G2 设备合同的 Redis feature 边界
+
+- 首轮 G2 的默认构建及依赖检查通过。三个 IM 组合暴露平台设备合同无条件访问 Redis 夹具的问题。修复后，仅启用 `redis-cache` 的合同链接外部网关夹具。 [首轮 CI](https://github.com/bingocatlion/miniApp/actions/runs/46557103026)
+- 两种带 NATS 的设备合同组合编译通过，覆盖有 Redis 和无 Redis。真实 PG17.12 下，无 Redis 的设备凭据、Noise 认证与重连合同通过。F5 为 48/59，完整矩阵由后续远端回执验收。 [回归记录](../bugfix/BugFix-20261201-im-g2-redis-fixture-boundary.md)

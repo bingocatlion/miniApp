@@ -12,6 +12,7 @@ mod im_load_spans;
 #[path = "support/wire2_socket.rs"]
 mod wire2_socket;
 
+#[cfg(feature = "redis-cache")]
 #[path = "im_platform_device_id_postgres_test/standalone_process.rs"]
 mod standalone_process;
 
@@ -1629,6 +1630,11 @@ async fn exercise_bound_platform_credentials(
         }
         _ => None,
     };
+    #[cfg(not(feature = "redis-cache"))]
+    assert!(
+        use_standalone.is_none() && packaged_backend.is_none(),
+        "external IM gateway fixtures require the redis-cache feature"
+    );
     let packaged_gate = packaged_backend.is_some();
     let url = if use_standalone.is_some() || packaged_gate {
         pg_test_db::fresh_database_url_with_runner("im_credentials_oauth")
@@ -1786,6 +1792,7 @@ async fn exercise_bound_platform_credentials(
         )))
         .unwrap();
     let app_ref = format!("test-platform-im-{app_id}");
+    #[cfg(feature = "redis-cache")]
     let packaged_g4 = if let Some(repository) = packaged_backend {
         // Keep packaged-only futures out of the shared WSS fixture's stack frame.
         Some(
@@ -1983,7 +1990,10 @@ async fn exercise_bound_platform_credentials(
         let chains = chains.clone();
         let served = served.clone();
         let devices = devices.clone();
+        #[cfg(feature = "redis-cache")]
         let packaged_credentials = packaged_g4.as_ref().map(|gate| gate.credential_endpoint());
+        #[cfg(not(feature = "redis-cache"))]
+        let packaged_credentials: Option<String> = None;
         let push_owner_pool = browser_request_port.map(|_| gateway_pool.clone());
         let publish_foreign_key = publish_foreign_key.clone();
         let issuer_public_key = certificate_key.to_bytes();
@@ -2073,9 +2083,11 @@ async fn exercise_bound_platform_credentials(
                 "noisePrivateKeyHex": hex::encode(noise),
             })
         };
-        let expected_endpoint = packaged_g4
-            .as_ref()
-            .map(|gate| gate.gateway_endpoint())
+        #[cfg(feature = "redis-cache")]
+        let packaged_endpoint = packaged_g4.as_ref().map(|gate| gate.gateway_endpoint());
+        #[cfg(not(feature = "redis-cache"))]
+        let packaged_endpoint: Option<String> = None;
+        let expected_endpoint = packaged_endpoint
             .or_else(|| endpoint.cloned())
             .expect("G4 exercises a specific WSS listener");
         let fixture = serde_json::json!({
@@ -2086,15 +2098,23 @@ async fn exercise_bound_platform_credentials(
             "sender": account(host_config.unwrap(), &host_token.token, &device_signer, noise_private),
             "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
         });
-        let receipt = if let Some(gate) = packaged_g4 {
-            Box::pin(gate.run(fixture)).await
-        } else {
-            let (_, gateway, gateway_task) = tls_gateway.expect("compatibility WSS gateway");
-            let receipt = Box::pin(run_im_gate(&protocol, "g4-im.sh", fixture, 120, None)).await;
-            gateway.stop(false).await;
-            gateway_task.await.unwrap().unwrap();
-            receipt
+        let run_compatibility = |fixture| {
+            let protocol = &protocol;
+            async move {
+                let (_, gateway, gateway_task) = tls_gateway.expect("compatibility WSS gateway");
+                let receipt = Box::pin(run_im_gate(protocol, "g4-im.sh", fixture, 120, None)).await;
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                receipt
+            }
         };
+        #[cfg(feature = "redis-cache")]
+        let receipt = match packaged_g4 {
+            Some(gate) => Box::pin(gate.run(fixture)).await,
+            None => run_compatibility(fixture).await,
+        };
+        #[cfg(not(feature = "redis-cache"))]
+        let receipt = run_compatibility(fixture).await;
         assert_eq!(receipt["gate"], "g4-im");
         assert_eq!(receipt["verifiedEndpoint"], expected_endpoint);
         assert_eq!(receipt["wireAppId"], app_id);
@@ -3337,6 +3357,7 @@ async fn exercise_bound_platform_credentials(
             jwt,
         )
         .await;
+        #[cfg(feature = "redis-cache")]
         if let Some(binary) = use_standalone {
             // The process uses the real clock and must see the fixture's session start time.
             if let Ok(until_issued) = (now - Utc::now()).to_std() {

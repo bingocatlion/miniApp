@@ -482,7 +482,6 @@ pub(super) async fn verify(
     println!("STANDALONE_PLATFORM_WSS_PROCESS_PASS");
 }
 
-#[cfg(feature = "redis-cache")]
 #[path = "standalone_delivery.rs"]
 mod standalone_delivery;
 
