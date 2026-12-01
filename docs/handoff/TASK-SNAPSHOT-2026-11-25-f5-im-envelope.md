@@ -2444,3 +2444,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 Redis 下共享 IM 与独立网关 902 项、CI 配置合同 21 项及 OpenSpec 严格校验 13 项通过。F5 为 51/59。
 - 本机 PostgreSQL 17.12、Redis 与 Wire2 四项通过。兼容宿主的定时复查和 Redis 唤醒均能撤销失效连接。独立网关跨节点实时送达 1 条、重连补齐 5 条并收到 P2P 吊销，SIGTERM 停机排空写回 1 条离线推送结果。基础 `mp-im/server` 与无 Redis 的双存储兼容宿主均通过锁定编译。
 - `802b11cb` 的独立网关镜像验收通过，G2 的兼容 Wire2 乱序吊销步骤通过。 [镜像验收](https://github.com/bingocatlion/miniApp/actions/runs/46603974671) [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46603974406)
+
+### 2026-12-01 · 跨端一致性与兼容传输故障处理迁入 IM 基座
+
+- 两个模块随 `mp-im/server` 提供。兼容宿主保留原导入路径，共用设备登记、待同步消息、退避和候选传输类型。传输健康检查沿用原模拟行为。 [架构和接入](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+- 迁移前宿主同组单元与属性测试通过 29 项。对比实现确认仅调整共享消息模型的导入，移动后的属性测试文件逐字节一致。
+- 迁移后基础 `mp-im/server` 的 29 项回归全部通过，名称与宿主基线逐项对应。真实 Redis 下共享 IM 与独立网关 931 项通过。含 PostgreSQL、ScyllaDB、NATS 的兼容宿主通过锁定编译，迁移依赖边界、CI 配置合同 21 项及 OpenSpec 严格校验 13 项通过。F5 为 51/59。

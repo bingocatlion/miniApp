@@ -3,7 +3,6 @@ pub mod backend_callback_provider;
 pub mod chat_handlers;
 pub mod connection_adapter;
 pub mod connection_manager;
-pub mod cross_platform_consistency;
 #[cfg(all(feature = "im", feature = "diesel-backend"))]
 pub mod device_ready;
 pub mod device_token_handlers;
@@ -39,7 +38,6 @@ pub mod secure_search;
 pub mod session;
 pub mod storage_management;
 pub mod tenant_app_scope;
-pub mod transport_failure_handling;
 pub mod update_state;
 pub mod updates_handlers;
 pub mod upload_compat_handlers;
@@ -47,14 +45,10 @@ pub mod wire2_auth;
 pub mod wire2_keyset;
 pub mod wire2_streams;
 
+pub use mp_im::routing::{cross_platform_consistency, transport_failure_handling};
+
 #[cfg(test)]
 pub mod protocol_server_property_tests;
-
-#[cfg(test)]
-pub mod cross_platform_consistency_property_tests;
-
-#[cfg(test)]
-pub mod transport_failure_handling_property_tests;
 
 #[cfg(test)]
 pub mod message_history_property_tests;

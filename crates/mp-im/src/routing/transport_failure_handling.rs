@@ -20,7 +20,7 @@ use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::messaging::models::Message;
+use crate::routing::models::Message;
 
 /// Transport type enumeration for failure handling
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1002,7 +1002,7 @@ impl TransportFailureHandlingManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messaging::models::{MessageTarget, MessageType};
+    use crate::routing::models::{MessageTarget, MessageType};
     use chrono::Utc;
 
     fn create_test_message(content: &str) -> Message {

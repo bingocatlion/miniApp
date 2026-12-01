@@ -3,6 +3,7 @@
 pub mod broadcast;
 #[cfg(feature = "websocket")]
 pub mod connection_manager;
+pub mod cross_platform_consistency;
 pub mod dialog_state;
 pub mod envelope_read;
 pub mod history;
@@ -18,12 +19,17 @@ pub mod rpc_registry;
 pub mod send;
 pub mod tenant_scope;
 pub mod topic;
+pub mod transport_failure_handling;
 pub mod update_state;
 
+#[cfg(test)]
+mod cross_platform_consistency_property_tests;
 #[cfg(test)]
 mod offline_property_tests;
 #[cfg(test)]
 mod ordering_property_tests;
+#[cfg(test)]
+mod transport_failure_handling_property_tests;
 
 use im_protocol::{
     protocol::{

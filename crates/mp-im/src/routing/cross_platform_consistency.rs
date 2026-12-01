@@ -20,7 +20,7 @@ use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
-use crate::messaging::models::Message;
+use crate::routing::models::Message;
 
 /// Platform type enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -902,7 +902,7 @@ impl CrossPlatformConsistencyManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messaging::models::MessageType;
+    use crate::routing::models::MessageType;
 
     #[tokio::test]
     async fn test_device_registration() {
@@ -954,7 +954,7 @@ mod tests {
             id: Uuid::new_v4(),
             message_type: MessageType::Notification,
             sender: Some(1),
-            target: crate::messaging::models::MessageTarget::User(2),
+            target: crate::routing::models::MessageTarget::User(2),
             content: "Test message".to_string(),
             timestamp: chrono::Utc::now(),
             required_permissions: vec![],

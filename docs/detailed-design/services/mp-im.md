@@ -26,7 +26,7 @@
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
   src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发]
-  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、更新状态、RPC 注册与准入]
+  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、跨端一致性、传输故障处理、更新状态、RPC 注册与准入]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
@@ -54,6 +54,8 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 独立进程启动时校验 27 个一元业务方法的注册覆盖，并用共享分发器接入方法各自的时限和取消规则。默认按账号及方法每 60 秒允许 60 次请求，拒绝时返回 429 和 `FLOOD_WAIT_*`。双副本可用 `RATE_LIMIT_BACKEND=redis`、相同 Redis 命名空间及相同 `RATE_LIMIT_REDIS_PREFIX` 共享窗口。Redis 后端不可用时回退到本机窗口。 [独立网关装配示例](../../../crates/mp-im/src/bin/mp-im-gateway/rpc_policy.rs)
 
 `mp-im::routing::dialog_state` 提供兼容会话快照 `DialogData`、消息事件更新、已读水位判断及列表分页。宿主先在应用和账号范围内读取会话，调用共享规则后持久化结果。PostgreSQL、ScyllaDB 和内存仓储沿用置顶优先、最近活动优先及同序键稳定排序。旧数据省略 `owner_user_id` 时可直接读取。两个原宿主模块继续导出相同类型和函数。 [独立调用示例](../../../crates/mp-im/tests/dialog_state_contract.rs)
+
+开启 `mp-im/server` 可直接构造 `routing::cross_platform_consistency::CrossPlatformConsistencyManager`，管理实例内设备登记、切换和待同步消息。`routing::transport_failure_handling::TransportFailureHandlingManager` 提供兼容故障分类、重试策略、候选传输和待处理消息队列，其健康检查沿用内置模拟。两个模块共用 `routing::models::Message`，兼容宿主从原路径导出共享类型。 [跨端一致性示例](../../../crates/mp-im/src/routing/cross_platform_consistency.rs) [故障处理示例](../../../crates/mp-im/src/routing/transport_failure_handling.rs)
 
 兼容 `messages.readHistory` 调用 `mp-im::routing::read_history::read_legacy_history`。嵌入方传入连接上下文，并实现 `LegacyReadHistoryHost`，提供默认应用、成员核验、快照读写和 Updates 发布。共享库从连接确定存储应用和账号，私聊按账号归属读取会话，群聊先查成员。重复或较旧的位置返回 `pts_count=0`，无需分配 PTS 或再次发布。旧路径保留回执位置范围，信封 v2 路径使用完整 64 位 PTS。 [调用示例](../../../crates/mp-im/src/routing/read_history/tests.rs)
 
