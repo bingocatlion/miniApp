@@ -203,6 +203,16 @@ interface RealtimeSurface {
 
 不得同时开 `management`（= 三子 feature 之和，只用于 CI 全量编译）。CI 断言：`mp_console_dev.wasm` 与 `mp_console_tenant.wasm` 字符串表不含 `/api/v1/admin`；dev 包不含 `/api/v1/tenant`，反之亦然；宿主 native 产物不含 `management`（mp-sdk-core §13）。
 
+`mp-sdk-wasm` 的 `console-dev`、`console-tenant` 和 `console-ops` 分别编译。`scripts/gen-sdk.mjs --check` 同时校验三份 WASM 绑定。包里的 `ManagementClient` 新建独立会话，`setCredentials` 安装当前管理面的令牌，`clearCredentials` 清除令牌，ops 包另提供 `setTenant`。公开方法独立调用匿名管线。F8 的 TS 加载器仍由其接入任务交付。
+
+```sh
+bash sdk/scripts/build-console-wasm.sh /tmp/mp-console-wasm
+MP_TEST_CONSOLE_WASM_DIR=/tmp/mp-console-wasm \
+  node --test sdk/platforms/web/browser/console-contract.mjs
+```
+
+构建命令需要与 Cargo.lock 同版的 `wasm-bindgen`、WASM Rust 目标及 LLVM。它输出三个目录内的 WASM、ESM 和 TypeScript 声明，检查各产物实际包含的路由前缀。浏览器复验使用本机 Chrome 和回环 HTTP。
+
 ## 10. 测试计划
 
 | 编号 | 内容 | 来源 |

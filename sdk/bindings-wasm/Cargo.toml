@@ -12,12 +12,14 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
-# needs the matching core features, so `default` names them explicitly. fork-plan §3 makes the
-# final default `host` and adds `console-{dev,tenant,ops}` (f6 group 7, together with the
-# wasm SdkClient no longer wrapping the IM client).
+# needs the matching core features, so `default` names them explicitly.
 default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
 # Platform host facade and launch/bridge APIs, also usable without IM.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper"]
+# Dedicated HTTP-only console packages, each with a separate generated surface.
+console-dev = ["dep:mp-contract", "mp-sdk-core/management-dev", "js"]
+console-tenant = ["dep:mp-contract", "mp-sdk-core/management-tenant", "js"]
+console-ops = ["dep:mp-contract", "mp-sdk-core/management-ops", "js"]
 # Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
 # Legacy MessagingClient includes group and channel operations.
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
@@ -41,6 +43,7 @@ wasm-only = ["indexeddb", "js", "client-storage-indexeddb"]
 [dependencies]
 # Core SDK
 mp-sdk-core = { path = "../core", default-features = false }
+mp-contract = { path = "../../crates/mp-contract", optional = true }
 im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client", "descriptor-set"], optional = true }
 
 # WASM bindings

@@ -60,6 +60,24 @@ test('contract generation emits log fields from the same catalog revision', () =
   assert.equal(report.fields.username.class, 'B');
 });
 
+test('each console WASM artifact exports exactly its catalogued and public routes', () => {
+  const outputs = new Map(renderAll());
+  const doc = fresh();
+  for (const [surface, name] of [['dev', 'dev'], ['tenant', 'tenant'], ['admin', 'ops']]) {
+    const binding = outputs.get(`sdk/bindings-wasm/src/console_generated/${name}.rs`);
+    assert.ok(binding, `missing generated console WASM bindings for ${name}`);
+    const actual = [...binding.matchAll(/js_name = "([a-z0-9_]+)"/g)].map(match => match[1]).sort();
+    const expected = doc.methods
+      .filter(method => method.routes.some(route => route.surface === surface || route.surface === 'public'))
+      .map(({ id }) => {
+        const prefix = id.startsWith('public.') || id.startsWith(`${surface}.`) ? '' : `${name}_`;
+        return `${prefix}${id.replace(/^admin\./, 'ops.').replace(/[.-]/g, '_')}`;
+      }).sort();
+    assert.equal(new Set(actual).size, actual.length, 'browser exports must be unique');
+    assert.deepEqual(actual, expected);
+  }
+});
+
 test('should_exit_nonzero_and_print_id_when_cli_check_finds_extra_method', () => {
   const real = readFileSync('docs/contracts/catalog.json', 'utf8');
   const doc = JSON.parse(real);

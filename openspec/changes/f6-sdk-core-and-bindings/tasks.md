@@ -212,7 +212,8 @@
 - [x] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
   - 决定（2026-11-02）：Web 宿主带不带 IM 由 feature 控制：正式产物不含 IM（`indexeddb` 存储），带 IM 的构建只在 MVP5 显式开启；`sdk-fork-plan.md` §5 已改为两行。
   - 完成（2026-11-28）：无 IM 的 `host` 产物通过 `wasm-pack test --headless --chrome` 的初始化、非法配置和关停合同。`host,client-storage-indexeddb` 产物在 Chrome、真实 OAuth 和 PG17/WSS 验证应用账号绑定、appId 不一致返回 1302、首连同步及票据结束事件。生成的 TypeScript 声明覆盖宿主端口、启动计划、就绪和回调。F7 9.1 继续跟踪 dimina 容器注册。
-- [ ] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
+- [x] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
+  - 2026-12-02 本机三套独立制品均通过实际字符串扫描、目录漂移检查及 Chrome 回环验证。三种构建的依赖图均排除 IM，原生默认依赖图排除管理面。SDK CI 已配置构建扫描，发布体积和 F8 的 TS 接入各自继续验收。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-console-wasm.md)
 - [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。
   - 进展（2026-12-02）：产物扫描在最近的 Android APK、AAR 和 iOS 模拟器 xcframework 中复现三个管理面前缀。宿主签名与清单路径现于编译期选定分发和 OAuth 路由。Android 发布 AAR、Swift xcframework 和 Dart Linux 库已接入扫描步骤，目标 CI 结果继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261202-native-sdk-management-paths.md)

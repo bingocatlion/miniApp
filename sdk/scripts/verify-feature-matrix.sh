@@ -8,8 +8,7 @@
 #     reservation messages (design D4 / D15);
 #   - SC-04: the native default feature graph contains no `management*` feature.
 # Rows whose target or C toolchain is absent on this host print SKIP (rustup target missing,
-# no Android NDK / OHOS NDK / iphoneos SDK). Rows that need code from a later f6 group print
-# PENDING. Exit code: 0 when no row FAILED.
+# no Android NDK / OHOS NDK / iphoneos SDK). Exit code: 0 when no row FAILED.
 #
 # Usage: bash sdk/scripts/verify-feature-matrix.sh            (from anywhere)
 #        MATRIX_ONLY=<substring> bash ...                      (run matching rows only)
@@ -23,7 +22,6 @@ export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 PASS=0
 FAIL=0
 SKIP=0
-PENDING=0
 FAILED_ROWS=""
 
 log() { echo "[FEATURE-MATRIX] $*"; }
@@ -35,7 +33,6 @@ selected() {
 record_pass() { PASS=$((PASS + 1)); log "PASS    $1"; }
 record_fail() { FAIL=$((FAIL + 1)); FAILED_ROWS="${FAILED_ROWS}  - $1"$'\n'; log "FAIL    $1"; }
 record_skip() { SKIP=$((SKIP + 1)); log "SKIP    $1 ($2)"; }
-record_pending() { PENDING=$((PENDING + 1)); log "PENDING $1 ($2)"; }
 
 target_installed() {
     [[ "$1" == "host" ]] && return 0
@@ -234,11 +231,11 @@ check "bindings-ffi/ios" aarch64-apple-ios -- -p mp-sdk-ffi
 check "bindings-wasm/default" "$WASM" -- -p mp-sdk-wasm
 check "bindings-wasm/js+indexeddb+client-storage-indexeddb" "$WASM" -- -p mp-sdk-wasm --no-default-features --features js,indexeddb,client-storage-indexeddb,single-threaded
 for console in console-dev console-tenant console-ops; do
-    selected "bindings-wasm/$console" \
-        && record_pending "bindings-wasm/$console" "mp-sdk-wasm console-* features and management exports land in f6 group 7"
+    check "bindings-wasm/$console" "$WASM" -- -p mp-sdk-wasm --no-default-features --features "$console"
+    no_im_protocol "tree/bindings-wasm/$console" "$WASM" mp-sdk-wasm -- --no-default-features --features "$console"
 done
 END_TS="$(date +%s)"
-log "summary: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped, ${PENDING} pending in $((END_TS - START_TS))s"
+log "summary: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped in $((END_TS - START_TS))s"
 if [[ $FAIL -ne 0 ]]; then
     log "failed rows:"
     printf '%s' "$FAILED_ROWS"

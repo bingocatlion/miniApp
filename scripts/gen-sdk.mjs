@@ -12,7 +12,7 @@ import { CATALOG_MD } from './contract/parse-catalog.mjs';
 import { renderRust } from './contract/gen-rust.mjs';
 import { renderOpenApi } from './contract/gen-openapi.mjs';
 import { renderContractTest } from './contract/gen-contract-test.mjs';
-import { renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
+import { renderConsoleWasm, renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
 import { renderTypes, renderNamespace, renderPermissions, renderErrorCodes, renderFallback, renderPermCodes } from './contract/gen-ts.mjs';
 import { build as buildLogFields, LOG_FIELDS_JSON } from './dd/gen-log-fields.mjs';
 
@@ -20,6 +20,7 @@ export const RUST_GENERATED = 'crates/mp-contract/src/generated.rs';
 export const OPENAPI_JSON = 'docs/contracts/openapi.json';
 export const CONTRACT_TEST = 'crates/mp-contract/tests/catalog_contract_test.rs';
 export const SDK_GEN_DIR = 'sdk/core/src/management/generated';
+const CONSOLE_WASM_GEN_DIR = 'sdk/bindings-wasm/src/console_generated';
 export const TS_GEN_DIR = 'sdk/console-sdk/src/generated';
 
 /** Every generated file: path -> rendered text. Order is stable. */
@@ -42,6 +43,9 @@ export function renderAll() {
     [`${SDK_GEN_DIR}/dev.rs`, renderSdkNamespace(doc, 'dev')],
     [`${SDK_GEN_DIR}/tenant.rs`, renderSdkNamespace(doc, 'tenant')],
     [`${SDK_GEN_DIR}/ops.rs`, renderSdkNamespace(doc, 'admin')],
+    [`${CONSOLE_WASM_GEN_DIR}/dev.rs`, renderConsoleWasm(doc, 'dev')],
+    [`${CONSOLE_WASM_GEN_DIR}/tenant.rs`, renderConsoleWasm(doc, 'tenant')],
+    [`${CONSOLE_WASM_GEN_DIR}/ops.rs`, renderConsoleWasm(doc, 'admin')],
     [`${TS_GEN_DIR}/types.ts`, renderTypes(doc)],
     [`${TS_GEN_DIR}/dev.ts`, renderNamespace(doc, 'dev')],
     [`${TS_GEN_DIR}/tenant.ts`, renderNamespace(doc, 'tenant')],

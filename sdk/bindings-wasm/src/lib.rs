@@ -66,6 +66,18 @@ fn configure_core_storage_from_wasm_config(wasm_cfg: &SdkConfig) -> mp_sdk_core:
 mod host;
 #[cfg(all(feature = "host", target_arch = "wasm32"))]
 pub use host::*;
+#[cfg(any(
+    feature = "console-dev",
+    feature = "console-tenant",
+    feature = "console-ops"
+))]
+mod console;
+#[cfg(any(
+    feature = "console-dev",
+    feature = "console-tenant",
+    feature = "console-ops"
+))]
+pub use console::ManagementClient;
 #[cfg(all(any(feature = "im", feature = "host"), target_arch = "wasm32"))]
 mod device_signer;
 

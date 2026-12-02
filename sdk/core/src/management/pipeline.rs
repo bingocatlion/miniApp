@@ -95,6 +95,13 @@ impl ManagementPipeline {
         }
     }
 
+    /// Creates a browser client for an HTTPS origin or local loopback development.
+    pub fn for_origin(config: PipelineConfig) -> Result<Self, ManagementError> {
+        parse_origin(&config.base_url)
+            .map_err(|_| ManagementError::InvalidInput("invalid console origin".into()))?;
+        Ok(Self::new(config))
+    }
+
     /// Sets (or clears) the Bearer access token.
     pub fn set_access_token(&self, token: Option<String>) {
         self.credentials.replace(token.map(Zeroizing::new), None);
@@ -127,9 +134,10 @@ impl ManagementPipeline {
                 "invalid console credentials".into(),
             ));
         }
+        let prefix = console_prefix(surface)?;
         let url = parse_origin(&self.config.base_url)
             .map(|mut url| {
-                url.set_path(&format!("{}{path}", surface.prefix()));
+                url.set_path(&format!("{}{path}", prefix));
                 url
             })
             .map_err(|_| ManagementError::InvalidInput("invalid console origin".into()))?;
@@ -147,6 +155,22 @@ impl ManagementPipeline {
     /// Sets (or clears) the default `X-Tenant-Id` sent on the admin (ops) surface.
     pub fn set_tenant_id(&self, tenant_id: Option<String>) {
         *self.tenant_id.borrow_mut() = tenant_id;
+    }
+}
+
+/// Only embeds HTTP prefixes for management surfaces selected at compilation.
+fn console_prefix(surface: Surface) -> Result<&'static str, ManagementError> {
+    match surface {
+        Surface::Public => Ok(const { Surface::Public.prefix() }),
+        #[cfg(feature = "management-dev")]
+        Surface::Dev => Ok(const { Surface::Dev.prefix() }),
+        #[cfg(feature = "management-tenant")]
+        Surface::Tenant => Ok(const { Surface::Tenant.prefix() }),
+        #[cfg(feature = "management-ops")]
+        Surface::Admin => Ok(const { Surface::Admin.prefix() }),
+        _ => Err(ManagementError::InvalidInput(
+            "console surface unavailable".into(),
+        )),
     }
 }
 
@@ -296,7 +320,7 @@ impl Transport for ManagementPipeline {
         let url = format!(
             "{}{}{}",
             self.config.base_url.trim_end_matches('/'),
-            M::SURFACE.prefix(),
+            console_prefix(M::SURFACE)?,
             path
         );
         let body = serde_json::to_value(&body)

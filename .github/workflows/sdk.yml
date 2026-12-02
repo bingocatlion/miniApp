@@ -66,6 +66,15 @@ jobs:
       - run: |
           if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
           cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev
+      - name: Build isolated console packages and scan their HTTP routes
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+          MP_CONSOLE_WASM_PROFILE: dev
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          cargo install --locked wasm-bindgen-cli --version "=$version"
+          bash sdk/scripts/build-console-wasm.sh "$RUNNER_TEMP/console-wasm"
 
   sdk-android:
     runs-on: ubuntu-24.04

@@ -584,3 +584,4 @@
 | 2026-12-02 | BF-20261202-F7-JS-01 | 并发 watch 丢首帧或结束事件 | F7 / 小程序 JS 桥 | 回执前事件共享一个缓冲区，满载时静默丢包 | 并发容量、结束、单订阅重建红绿回归和 Chrome 真 worker | [详情](docs/bugfix/BugFix-20261202-f7-early-watch-packets.md) |
 | 2026-12-02 | BF-20261202-F3-IM-01 | 单独修改设备证书样本未触发 IM CI | F3 / F5 | 独立门禁的路径过滤缺少样本、验签器与 PostgreSQL 合同 | 路径红绿回归和四种公开证书样本通过回执 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f3-p2p-certificate-fixtures.md) |
 | 2026-12-02 | BF-20261202-IM-CI-01 | 兼容网关 RPC 清单在回退注册器抽取后失败 | F5 / RPC 验收 | 清单合同仍在宿主适配器中查找共享目录条目和回退判定 | 检查共享目录及宿主注册次序，保留两项原验收门禁 | [详情](docs/bugfix/BugFix-20261202-im-rpc-fallback-inventory.md) |
+| 2026-12-02 | BF-20261202-WASM-CONSOLE-01 | 开发者 WASM 包包含其他控制台路由前缀 | F6 / WASM | 请求管线用通用路由前缀匹配，带入所有分支 | 三产物 strings 扫描与 Chrome 实际请求隔离 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-console-wasm.md) |
