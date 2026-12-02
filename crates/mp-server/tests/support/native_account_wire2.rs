@@ -1,6 +1,8 @@
 //! Native account, distribution, OAuth, and independent Wire2 delivery contract.
 
-use super::{absolute_fixture_path, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
+use super::{
+    absolute_fixture_path, drive_host, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD,
+};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
@@ -317,6 +319,11 @@ async fn deliver(
             }))
         );
     }
+    require_send_receipt(sender, send_id, expected_seq).await;
+}
+
+/// Checks the sequence in the sender's persisted outbox receipt.
+async fn require_send_receipt(sender: &AppImSession, send_id: Uuid, expected_seq: i64) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match sender.outbox_status(send_id).await.unwrap().unwrap() {
@@ -441,6 +448,13 @@ async fn exercise(tls: &Path) {
     sender.shutdown().await.unwrap();
     peer.shutdown().await.unwrap();
 
+    verify_durable(&mut stack, &conversation);
+    stack.stop().await;
+    println!("NATIVE_ACCOUNT_WIRE2_PASS users=2 online=2 receipts=2 revoked_hosts=2");
+}
+
+/// Verifies both successful account grants and both committed sides of the conversation.
+fn verify_durable(stack: &mut NativeAccountStack, conversation: &str) {
     let durable = diesel::sql_query(
         "SELECT jsonb_build_object(
              'native_accounts', (SELECT count(*) FROM mp_auth.mp_user WHERE tenant_id=$1 AND source='native'),
@@ -477,11 +491,106 @@ async fn exercise(tls: &Path) {
         }),
         "the message, consent, OTP, and sign-out state must persist",
     );
-    stack.stop().await;
-    println!("NATIVE_ACCOUNT_WIRE2_PASS users=2 online=2 receipts=2 revoked_hosts=2");
 }
 
-/// Installs the temporary loopback certificate only in this test's SDK subprocess.
+/// Replies to the iOS host's actual persisted message through a separate authenticated SDK.
+async fn reply_to_ios(peer: &AppImSession, events: &mut AppImMessages) -> String {
+    let event = tokio::time::timeout(Duration::from_secs(130), events.next())
+        .await
+        .expect("iOS host sent a private message");
+    let Some(AppImMessageEvent::Message(message)) = event else {
+        panic!("expected a committed iOS message, got {event:?}");
+    };
+    assert_eq!(message.conv_seq, 1);
+    assert!(!message.outgoing);
+    assert_eq!(message.text.as_deref(), Some("ios to peer"));
+    let peer_id = peer.user_id().unwrap();
+    let ios_id = message.author_user_id;
+    assert!(ios_id > 0 && ios_id != peer_id);
+    assert_eq!(
+        message.conversation,
+        format!("dm:{}:{}", ios_id.min(peer_id), ios_id.max(peer_id))
+    );
+    let id = Uuid::now_v7();
+    peer.queue_text(&message.conversation, id, "peer to ios".into())
+        .await
+        .unwrap();
+    require_send_receipt(peer, id, 2).await;
+    message.conversation
+}
+
+/// Exercises the shipped iOS login and consent UI through a real private conversation.
+#[actix_web::test]
+#[ignore = "requires the built iOS simulator and standalone Wire2 gateway fixtures"]
+async fn should_exchange_wire2_messages_after_ios_native_account_login() {
+    if let Some(tls) = std::env::var_os(TLS_DIR) {
+        let tls = Path::new(&tls);
+        let mut stack = NativeAccountStack::start_with(Some(tls)).await;
+        let peer_sdk = host_sdk(&stack, "ios-wire-rust-peer", 0x58).await;
+        let peer_user = register(&mut stack, &peer_sdk, PEER_CONTACT).await;
+        let ticket = peer_sdk
+            .prepare_launch(&stack.app_ref)
+            .await
+            .unwrap()
+            .ticket
+            .unwrap();
+        let bound = peer_sdk
+            .bind_app(
+                &stack.app_ref,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: None,
+                },
+            )
+            .await
+            .unwrap();
+        bound
+            .authorize(&["im.session"], Prompt::Consent)
+            .await
+            .unwrap();
+        let peer = bound.im().await.unwrap();
+        let peer_id = peer.user_id().unwrap();
+        let mut events = bound.subscribe_im_messages().unwrap();
+        let mut command = Command::new("node");
+        command
+            .arg("sdk/bindings-ffi/tests/native-account/ios-fixture.mjs")
+            .env(
+                "MP_TEST_NATIVE_IOS_WIRE",
+                &stack.wire2.as_ref().unwrap().endpoint,
+            )
+            .env(
+                "MP_TEST_NATIVE_IOS_CERT",
+                fs::read_to_string(tls.join("cert.pem")).unwrap(),
+            )
+            .env("MP_TEST_NATIVE_IOS_PEER", peer_id.to_string());
+        let (user, conversation) = tokio::join!(
+            drive_host(
+                &mut stack,
+                command,
+                "iOS native IM",
+                Duration::from_secs(150)
+            ),
+            reply_to_ios(&peer, &mut events),
+        );
+        assert_ne!(user, peer_user);
+        assert_eq!(active_im_authorities(&mut stack), [peer_id]);
+        peer_sdk.on_host_logout().await.unwrap();
+        peer_sdk.shutdown().await.unwrap();
+        assert!(active_im_authorities(&mut stack).is_empty());
+        verify_durable(&mut stack, &conversation);
+        stack.stop().await;
+        println!(
+            "IOS_NATIVE_ACCOUNT_WIRE2_PASS consent=approved online=2 receipts=2 revoked_hosts=2"
+        );
+        return;
+    }
+    run_with_tls(
+        "native_account_live::wire2::should_exchange_wire2_messages_after_ios_native_account_login",
+    )
+    .await;
+}
+
+/// Verifies the same path through the Rust SDK.
 #[actix_web::test]
 #[ignore = "requires the built standalone IM gateway and the isolated PostgreSQL and Redis fixture"]
 async fn should_exchange_wire2_messages_after_native_account_login() {
@@ -489,6 +598,14 @@ async fn should_exchange_wire2_messages_after_native_account_login() {
         exercise(Path::new(&tls)).await;
         return;
     }
+    run_with_tls(
+        "native_account_live::wire2::should_exchange_wire2_messages_after_native_account_login",
+    )
+    .await;
+}
+
+/// Installs the temporary loopback certificate only in this test's SDK subprocess.
+async fn run_with_tls(test: &str) {
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("tls.conf");
     fs::write(&config,
@@ -513,12 +630,7 @@ async fn should_exchange_wire2_messages_after_native_account_login() {
         String::from_utf8_lossy(&generated.stderr)
     );
     let status = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "native_account_live::wire2::should_exchange_wire2_messages_after_native_account_login",
-            "--nocapture",
-            "--include-ignored",
-        ])
+        .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(TLS_DIR, directory.path())
         .env("SSL_CERT_FILE", cert)
         .kill_on_drop(true)

@@ -89,6 +89,10 @@ MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
 
 使用 `MpSdkBuilder.forNativeAccount` 构建的宿主可以异步发码、注册或登录。`requestNativeOtp` 返回验证码有效秒数。`registerNativeAccount` 和 `loginNativeAccount` 返回平台用户引用。可信宿主用 `bindNativeApp` 提交有效的启动票据，已认证时直接复用设备会话。有效票据返回 9011 时可打开宿主登录界面，认证后用原票据重试。1302 表示票据不适用或已失效，应结束本次绑定。
 
+需要展示授权时，在 `build()` 前用 `setConsentUi` 注册 `PlatformConsentUi`。宿主把 `showConsent` 调度到 UI 线程，展示签发方提供的应用名、范围标题和说明。用户选择后使用 `ConsentCallback.complete` 返回拒绝或已展示范围的子集。回调只接受一次决定。宿主关闭提示时完成拒绝，或释放回调以取消等待。
+
+已绑定应用的 `imWithConsent()` 优先尝试既有授权。仅在 3413 时展示 `im.session` 授权，同意后复用同一个 `AppSession` 建立 Wire2 连接。拒绝返回 9003，其余平台错误保留原错误码。需要静默检查时可调用 `im()`。授权回调也供本机 `MPAuth.authorize` 桥接调用使用。
+
 ```swift
 let sdk = try await MpSdkBuilder.forNativeAccount(config: config, signer: deviceSigner).build()
 let expiresIn = try await sdk.requestNativeOtp(loginId: email, purpose: .register)
@@ -249,7 +253,7 @@ enum IdentityMode { "Mapped", "Native" };
 interface MpSdkBuilder {
   constructor(MpConfig config);
   void set_secure_storage(SecureStorage storage);
-  void set_consent_ui(ConsentUi ui);
+  [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);
   void set_media_processor(PlatformMediaProcessor processor);
   void set_composition_processor(PlatformMediaCompositionProcessor processor);
@@ -275,6 +279,7 @@ interface AppSession {
   RequestClient request(); TrackClient track();
 // @feature(im) begin
   ImClient im();
+  [Async, Throws=NativeAccountError] ImClient im_with_consent();
 // @feature(im) end
 // @feature(p2p) begin
   P2pClient p2p();
@@ -307,9 +312,8 @@ interface Subscription { void cancel(); };                  // 幂等，任意�
   [Throws=SdkError] string resolve(string app_id, string virtual_path);
   [Throws=SdkError] string to_virtual(string app_id, string real_path);
 };
-[Trait, WithForeign] interface ConsentUi {
-  void show_consent(string request_json, ConsentCallback done);
-  void show_login(string request_json, ConsentCallback done);
+[Trait, WithForeign] interface PlatformConsentUi {
+  void show_consent(ConsentPrompt prompt, ConsentCallback completion);
 };
 ```
 

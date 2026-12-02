@@ -46,7 +46,7 @@ xcodebuild test -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
 | `signer_seed`、`noise_key` | 分别为 32 个字节组成的数组 |
 | `im_user_id` | 映射账号配置兼容字段，以十进制字符串表示 |
 
-演示通过 `ImClient.userId()` 读取 Wire2 确认的账号 ID，用于显示当前账号和组成私聊引用。原生账号模式下，有效票据返回 9011 时显示宿主登录表单。注册或登录成功后，宿主使用原票据绑定并连接 IM。`退出账号` 撤销设备账号并关闭宿主会话。
+演示通过 `ImClient.userId()` 读取 Wire2 确认的账号 ID，用于显示当前账号和组成私聊引用。原生账号模式下，有效票据返回 9011 时显示宿主登录表单。注册或登录成功后，宿主使用原票据绑定并连接 IM。首次需要 `im.session` 授权时，宿主展示签发方的应用及权限说明。拒绝后可重试。Auth 应为应用批准该范围并配置其 OAuth 客户端。`退出账号` 撤销设备账号并关闭宿主会话。
 
 ### 原生账号登录合同
 
@@ -78,6 +78,8 @@ scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server \
   --test manifest_token_repository_postgres_contract_test \
   native_account_live::should_complete_live_native_account_in_ios_sheet -- --ignored --exact
 ```
+
+使用同一份模拟器构建可追加本地 Wire2 联调。先按任务快照构建独立网关，在同一命令中增加 `im` feature、设置 `MP_TEST_NATIVE_IM_GATEWAY_BIN` 为网关的绝对路径，并选择 `native_account_live::wire2::should_exchange_wire2_messages_after_ios_native_account_login`。合同用真实通知 worker 投递注册验证码，驱动口令登录、授权拒绝及重试，随后核对双向消息及退出后的授权状态。 [任务快照和完整命令](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-wire2.md)
 
 ## 私聊验证
 

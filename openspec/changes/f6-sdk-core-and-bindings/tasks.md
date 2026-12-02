@@ -173,6 +173,7 @@
   - Android `MpNativeAccountBinder` 接入宿主 IM 演示的可选原生账号模式。API 34 ARM64 模拟器通过本地真实 Auth、分发和通知 worker 验证取消、注册、口令、1104 后的验证码登录与原票据绑定。JVM 回归覆盖 Activity 取消后等待在途认证撤销。iOS 宿主界面、其他语言绑定和物理设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-login.md)
   - iOS 宿主 IM 演示接入原生登录表单，新增从受信 Wire2 会话读取 `ImClient.userId()`。ARM64 模拟器的真实 Auth 界面合同覆盖取消、注册、口令、1104 后的验证码登录与原票据绑定。真实 WSS 独立复验覆盖双宿主账号、两条在线消息、五条断线补齐及退出后拒绝旧句柄。原生账号到 Wire2 的连续链路、物理设备和其他语言绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-login.md)
   - Rust SDK 的两套实例分别使用本地真实 Auth、分发和通知 worker 注册，原生口令登录后沿用同一应用票据绑定。用户同意 `im.session` 后，独立 Wire2 网关完成双向私聊、发送回显及提交回执。PostgreSQL 回读确认消息已提交、退出逐个撤销 Wire2 权限，且另一账号的权限保留至其退出。移动端同链路及其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-wire2.md)
+  - Swift 和 Kotlin 绑定新增受信宿主的授权回调与 `AppSession.imWithConsent()`。iOS ARM64 模拟器使用演示同款登录和授权界面，以同一 SDK 完成真实注册、口令登录、拒绝后再次同意 `im.session`、双向私聊和退出。独立 Wire2 网关与 Docker PostgreSQL 核对两条提交回执及设备授权撤销。Android 界面接线及端到端、物理设备与其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-wire2.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

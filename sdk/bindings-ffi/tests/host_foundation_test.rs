@@ -5,11 +5,20 @@
 use std::sync::Arc;
 
 use mp_sdk_ffi::{
-    BridgeCallError, EventListener, LaunchCheckError, MpConfig, MpSdkBuilder, PlatformDeviceSigner,
-    SdkError,
+    BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, MpConfig,
+    MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, SdkError,
 };
 
 struct NoNetworkSigner;
+
+struct NoConsentPrompt;
+
+impl PlatformConsentUi for NoConsentPrompt {
+    /// Foundation initialization must not ask the user to approve any scopes.
+    fn show_consent(&self, _: ConsentPrompt, _: Arc<ConsentCallback>) {
+        panic!("initializing the foundation must not present consent");
+    }
+}
 
 impl PlatformDeviceSigner for NoNetworkSigner {
     /// Foundation initialization must never request a device signature.
@@ -41,9 +50,14 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     let storage = tempfile::tempdir().unwrap();
     let config = offline_host_config(storage.path());
     let builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
+    builder.set_consent_ui(Arc::new(NoConsentPrompt)).unwrap();
     let first = builder.build().await.unwrap();
     let second = builder.build().await.unwrap();
     assert!(Arc::ptr_eq(&first, &second));
+    assert!(matches!(
+        builder.set_consent_ui(Arc::new(NoConsentPrompt)),
+        Err(SdkError::AlreadyExists)
+    ));
     let readiness: serde_json::Value =
         serde_json::from_str(&first.readiness_json().unwrap()).unwrap();
     assert_eq!(readiness["foundation"], "ready");
@@ -210,6 +224,9 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         .unwrap()
         .replace('`', "");
     for (swift_entry, kotlin_entry) in [
+        ("func setConsentUi(", "fun setConsentUi("),
+        ("protocol PlatformConsentUi", "interface PlatformConsentUi"),
+        ("func showConsent(", "fun showConsent("),
         ("func forMappedAccount(", "fun forMappedAccount("),
         (
             "protocol PlatformHostUserTokenProvider",
@@ -276,6 +293,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         ("class ImClient", "class ImClient"),
         ("struct MpWire2Config", "class MpWire2Config"),
         ("func im() async throws", "suspend fun im(): ImClient"),
+        (
+            "func imWithConsent() async throws",
+            "suspend fun imWithConsent(): ImClient",
+        ),
         ("func subscribeImMessages(", "fun subscribeImMessages("),
         ("protocol ImMessageListener", "interface ImMessageListener"),
         (

@@ -27,6 +27,7 @@ struct HostImDemoApp: App {
 
 private struct HostImScreen: View {
     @StateObject private var model = HostImModel()
+    @StateObject private var consent = NativeConsentPresenter()
     @State private var importConfiguration = false
     @State private var peer = ""
     @State private var draft = ""
@@ -52,7 +53,7 @@ private struct HostImScreen: View {
                         Button("导入本机配置") {
                             #if MP_HOST_IM_UI_TEST
                             if let endpoint = ProcessInfo.processInfo.environment["MP_HOST_IM_UI_FIXTURE"] {
-                                Task { await model.start { try await HostImFixtureConfig.fetch(endpoint) } }
+                                Task { await model.start(consent: consent) { try await HostImFixtureConfig.fetch(endpoint) } }
                                 return
                             }
                             #endif
@@ -110,11 +111,12 @@ private struct HostImScreen: View {
                 draft = ""
             }
             .sheet(item: $model.nativePrompt) { NativeAccountSheet(prompt: $0) }
+            .overlay { NativeConsentOverlay(presenter: consent) }
             .fileImporter(isPresented: $importConfiguration, allowedContentTypes: [.json]) { result in
                 Task {
                     switch result {
                     case .success(let url):
-                        await model.start { try HostDemoConfiguration.open(url) }
+                        await model.start(consent: consent) { try HostDemoConfiguration.open(url) }
                     case .failure: model.notice = "无法读取本机配置"
                     }
                 }
@@ -203,14 +205,14 @@ private final class HostImModel: ObservableObject {
     private var generation = UUID()
 
     /// Requests an approved ticket, binds the configured account and connects to its IM runtime.
-    func start(loadConfiguration: () async throws -> HostDemoConfiguration) async {
+    func start(consent: PlatformConsentUi, loadConfiguration: () async throws -> HostDemoConfiguration) async {
         guard !busy, sdk == nil else { return }
         busy = true
         defer { busy = false }
         do {
             let config = try await loadConfiguration()
             let storage = try storageURL()
-            let sdk = try await config.makeSDK(storage: storage)
+            let sdk = try await config.makeSDK(storage: storage, consent: consent)
             self.sdk = sdk
             let launch = try await sdk.prepareLaunch(appId: config.appId)
             guard launch.allowed, let ticket = launch.ticket else { throw AppError.launchDenied }
@@ -218,7 +220,7 @@ private final class HostImModel: ObservableObject {
             if config.nativeAccount == true {
                 let binder = MpNativeAccountBinder(sdk: sdk)
                 let app = try await binder.bind(appID: config.appId, ticket: ticket) { self.nativePrompt = $0 }
-                session = HostImSession(sdk: sdk, app: app, appID: config.appId, ticket: ticket)
+                session = HostImSession(sdk: sdk, app: app, appID: config.appId, ticket: ticket, interactiveConsent: true)
             } else if let token = config.hostUserToken {
                 session = try await HostImSession.bind(sdk: sdk, appID: config.appId, ticket: ticket, hostUserToken: token)
             } else {
@@ -234,7 +236,7 @@ private final class HostImModel: ObservableObject {
             logger.debug("Bound IM session connected")
         } catch NativeAccountError.Platform(9003) {
             await release()
-            notice = "已取消登录"
+            notice = "已取消登录或授权"
         } catch {
             await release()
             notice = "初始化 IM 失败，请核对本机分发与账号配置"

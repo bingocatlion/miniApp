@@ -84,6 +84,32 @@ interface PlatformHostUserTokenProvider {
     void request_refresh(HostTokenRefreshReason reason);
 };
 
+dictionary ConsentScope {
+    string scope;
+    string title;
+    string description;
+};
+
+dictionary ConsentPrompt {
+    string app_name;
+    sequence<ConsentScope> scopes;
+};
+
+[Enum]
+interface ConsentDecision {
+    Deny();
+    Approve(sequence<string> granted_scopes);
+};
+
+interface ConsentCallback {
+    void complete(ConsentDecision decision);
+};
+
+[Trait, WithForeign]
+interface PlatformConsentUi {
+    void show_consent(ConsentPrompt prompt, ConsentCallback completion);
+};
+
 interface MpSdkBuilder {
     [Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
@@ -93,6 +119,9 @@ interface MpSdkBuilder {
 
     [Name=for_native_account, Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
+
+    [Throws=SdkError]
+    void set_consent_ui(PlatformConsentUi ui);
 
     [Async, Throws=SdkError]
     MpSdk build();
@@ -190,6 +219,9 @@ interface AppSession {
     // @feature(im) begin
     [Async, Throws=SdkError]
     ImClient im();
+
+    [Async, Throws=NativeAccountError]
+    ImClient im_with_consent();
 
     [Throws=SdkError]
     Subscription subscribe_im_messages(ImMessageListener listener);

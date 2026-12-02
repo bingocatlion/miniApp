@@ -10,6 +10,7 @@ final class HostImSession {
     private let app: AppSession
     private let appID: String
     private let ticket: String
+    private let interactiveConsent: Bool
     private var messages: Subscription?
     private var readiness: Subscription?
     private var im: ImClient?
@@ -25,11 +26,12 @@ final class HostImSession {
     }
 
     /// Retains only this launch's SDK and application handles.
-    init(sdk: MpSdk, app: AppSession, appID: String, ticket: String) {
+    init(sdk: MpSdk, app: AppSession, appID: String, ticket: String, interactiveConsent: Bool = false) {
         self.sdk = sdk
         self.app = app
         self.appID = appID
         self.ticket = ticket
+        self.interactiveConsent = interactiveConsent
     }
 
     /// Initializes callbacks before the first connection so initial synchronization is observable.
@@ -57,7 +59,7 @@ final class HostImSession {
 
     /// Opens or reopens the SDK connection with the same ticket, subscriptions and outbox.
     func connect() async throws {
-        im = try await app.im()
+        im = try await interactiveConsent ? app.imWithConsent() : app.im()
     }
 
     /// Reads the account confirmed by the current Wire2 session.

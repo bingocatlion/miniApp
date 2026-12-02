@@ -20,7 +20,7 @@ struct HostDemoConfiguration: Decodable {
     let imUserId: String?
 
     /// Constructs a native SDK using the imported host, device and Wire2 configuration.
-    func makeSDK(storage: URL) async throws -> MpSdk {
+    func makeSDK(storage: URL, consent: PlatformConsentUi? = nil) async throws -> MpSdk {
         let signer = try HostImSigner(seed: signerSeed)
         let config = MpConfig(
             hostKey: hostKey, hostSecret: hostSecret, baseUrl: origin,
@@ -29,7 +29,9 @@ struct HostDemoConfiguration: Decodable {
             im: MpWire2Config(appRef: wireAppRef, noisePrivateKey: Data(noiseKey))
         )
         if nativeAccount == true {
-            return try await MpSdkBuilder.forNativeAccount(config: config, signer: signer).build()
+            let builder = try MpSdkBuilder.forNativeAccount(config: config, signer: signer)
+            if let consent { try builder.setConsentUi(ui: consent) }
+            return try await builder.build()
         }
         return try await MpSdkBuilder(config: config, signer: signer).build()
     }

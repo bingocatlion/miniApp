@@ -532,14 +532,25 @@ async fn run_live_host(command: tokio::process::Command, platform: &str) {
 
 /// Allows the simulator driver to complete keyboard and window animations between requests.
 async fn run_live_host_with_timeout(
-    mut command: tokio::process::Command,
+    command: tokio::process::Command,
     platform: &str,
     timeout: Wait,
 ) {
+    let mut stack = NativeAccountStack::start().await;
+    let user = drive_host(&mut stack, command, platform, timeout).await;
+    stack.complete(&user).await;
+}
+
+/// Drives one foreign host and returns the public account it bound and then signed out.
+async fn drive_host(
+    stack: &mut NativeAccountStack,
+    mut command: tokio::process::Command,
+    platform: &str,
+    timeout: Wait,
+) -> String {
     use std::{path::Path, process::Stdio};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    let mut stack = NativeAccountStack::start().await;
     let mut child = command
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .env("MP_TEST_NATIVE_DIST_ORIGIN", &stack.origin)
@@ -594,7 +605,5 @@ async fn run_live_host_with_timeout(
         diagnostics.join("\n")
     );
     println!("{}", diagnostics.join("\n"));
-    stack
-        .complete(&user.expect("host returned the persisted user reference"))
-        .await;
+    user.expect("host returned the persisted user reference")
 }

@@ -4,6 +4,69 @@ import SwiftUI
 import MpSdk
 #endif
 
+/// Presents issuer-approved permissions in the trusted host and completes the SDK callback once.
+@MainActor
+final class NativeConsentPresenter: ObservableObject, PlatformConsentUi {
+    struct Request {
+        let prompt: ConsentPrompt
+        let completion: ConsentCallback
+    }
+
+    @Published private(set) var request: Request?
+
+    /// Moves the foreign callback's display work onto the main actor.
+    nonisolated func showConsent(prompt: ConsentPrompt, completion: ConsentCallback) {
+        Task { @MainActor in
+            guard self.request == nil else {
+                completion.complete(decision: .deny)
+                return
+            }
+            self.request = Request(prompt: prompt, completion: completion)
+        }
+    }
+
+    /// Reports only the scopes the issuer displayed in this request.
+    func finish(approved: Bool) {
+        guard let request else { return }
+        self.request = nil
+        request.completion.complete(decision: approved ? .approve(grantedScopes: request.prompt.scopes.map(\.scope)) : .deny)
+    }
+}
+
+/// Places the scope request above the host once the login sheet has dismissed.
+struct NativeConsentOverlay: View {
+    @ObservedObject var presenter: NativeConsentPresenter
+
+    var body: some View {
+        if let request = presenter.request {
+            ZStack {
+                Color.black.opacity(0.4).ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(request.prompt.appName).font(.headline)
+                    ForEach(request.prompt.scopes, id: \.scope) { scope in
+                        Text(scope.title).font(.subheadline.bold())
+                        Text(scope.description).font(.subheadline)
+                    }
+                    HStack {
+                        Button("拒绝") { presenter.finish(approved: false) }
+                            .accessibilityIdentifier("native-consent-deny")
+                        Spacer()
+                        Button("允许") { presenter.finish(approved: true) }
+                            .accessibilityIdentifier("native-consent-approve")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding()
+                .frame(maxWidth: 360)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .padding()
+                .accessibilityAddTraits(.isModal)
+            }
+            .onDisappear { presenter.finish(approved: false) }
+        }
+    }
+}
+
 /// Admits a native account through the trusted SwiftUI host and keeps one queue per SDK.
 @MainActor
 final class MpNativeAccountBinder {

@@ -25,6 +25,16 @@ for (const endpoint of [profile.origin, profile.auth]) {
   const url = new URL(endpoint)
   assert.ok(url.protocol === 'http:' && url.hostname === '127.0.0.1' && endpoint === url.origin)
 }
+if (process.env.MP_TEST_NATIVE_IOS_WIRE) {
+  profile.wireEndpoint = process.env.MP_TEST_NATIVE_IOS_WIRE
+  profile.wireCertificate = process.env.MP_TEST_NATIVE_IOS_CERT
+  profile.peerAccount = process.env.MP_TEST_NATIVE_IOS_PEER
+  const endpoint = new URL(profile.wireEndpoint)
+  assert.ok(endpoint.protocol === 'wss:' && endpoint.hostname === '127.0.0.1'
+    && endpoint.pathname === '/ws/integrated')
+  assert.match(profile.wireCertificate ?? '', /^-----BEGIN CERTIFICATE-----/)
+  assert.match(profile.peerAccount ?? '', /^[1-9][0-9]*$/)
+}
 const input = createInterface({ input: process.stdin, terminal: false })
 const replies = input[Symbol.asyncIterator]()
 let complete = false
@@ -80,8 +90,12 @@ for target in targets:
 with open(staged,'wb') as output:
     plistlib.dump(profile,output)
 `, original, staged, origin])
+  const test = profile.wireEndpoint
+    ? 'testNativePasswordLoginConsentAndMessages'
+    : 'testRegistrationPasswordOTPAndCancellation'
   const child = spawn('xcodebuild', ['test-without-building', '-xctestrun', staged,
     '-destination', `platform=iOS Simulator,id=${simulator}`, '-parallel-testing-enabled', 'NO',
+    `-only-testing:NativeAccountUITests/NativeAccountUITests/${test}`,
     '-resultBundlePath', join(work, 'native-account.xcresult')], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MP_TEST_NATIVE_'))),

@@ -18,6 +18,12 @@ use zeroize::Zeroizing;
 
 use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
+mod consent;
+use consent::NativeConsentUi;
+pub use consent::{
+    ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,
+};
+
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]
 pub enum BridgeCallError {
@@ -193,7 +199,10 @@ pub struct MpSdkBuilder {
 }
 
 enum HostFoundation {
-    Configured(CoreConfig),
+    Configured {
+        config: CoreConfig,
+        consent_ui: Option<Arc<NativeConsentUi>>,
+    },
     Ready(Arc<MpSdk>),
 }
 
@@ -218,12 +227,15 @@ impl MpSdkBuilder {
             .try_into()
             .map_err(|_| SdkError::ConfigurationError)?;
         Ok(Self {
-            foundation: tokio::sync::Mutex::new(HostFoundation::Configured(CoreConfig {
-                host_key: config.host_key,
-                host_secret,
-                base_url: config.base_url,
-                storage_root: config.storage_root.into(),
-            })),
+            foundation: tokio::sync::Mutex::new(HostFoundation::Configured {
+                config: CoreConfig {
+                    host_key: config.host_key,
+                    host_secret,
+                    base_url: config.base_url,
+                    storage_root: config.storage_root.into(),
+                },
+                consent_ui: None,
+            }),
             auth_issuer: config.auth_issuer,
             identity: mp_sdk_core::HostIdentity::Mapped,
             device_id: config.device_id,
@@ -261,11 +273,24 @@ impl MpSdkBuilder {
         Ok(builder)
     }
 
+    /// Installs the trusted host's UI before initialization starts.
+    pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::AlreadyExists)?;
+        let HostFoundation::Configured { consent_ui, .. } = &mut *foundation else {
+            return Err(SdkError::AlreadyExists);
+        };
+        *consent_ui = Some(Arc::new(NativeConsentUi(ui)));
+        Ok(())
+    }
+
     /// Initializes without contacting the platform and preserves core instance reuse.
     pub async fn build(&self) -> FfiResult<Arc<MpSdk>> {
         let mut foundation = self.foundation.lock().await;
-        let config = match &*foundation {
-            HostFoundation::Configured(config) => config,
+        let (config, consent_ui) = match &*foundation {
+            HostFoundation::Configured { config, consent_ui } => (config, consent_ui),
             HostFoundation::Ready(sdk) => {
                 if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
                 {
@@ -287,6 +312,9 @@ impl MpSdkBuilder {
         }
         if let Some(provider) = &self.host_token_provider {
             builder = builder.host_user_token_provider(provider.clone());
+        }
+        if let Some(ui) = consent_ui {
+            builder = builder.consent_ui(ui.clone());
         }
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);
@@ -685,6 +713,30 @@ impl AppSession {
         let session = self
             .runtime
             .run_local(move || async move { app.im().await })
+            .await??;
+        Ok(Arc::new(crate::ImClient::bound(
+            session,
+            self.runtime.clone(),
+        )))
+    }
+
+    /// Opens IM interactively, asking for its scope only when the issuer requires consent.
+    #[cfg(feature = "im")]
+    pub async fn im_with_consent(&self) -> Result<Arc<crate::ImClient>, NativeAccountError> {
+        use mp_sdk_core::developer_auth::Prompt;
+
+        let app = self.core.clone();
+        let session = self
+            .runtime
+            .run_local(move || async move {
+                match app.im().await {
+                    Err(CoreError::Api { code: 3413, .. }) => {
+                        app.authorize(&["im.session"], Prompt::Consent).await?;
+                        app.im().await
+                    }
+                    result => result,
+                }
+            })
             .await??;
         Ok(Arc::new(crate::ImClient::bound(
             session,
