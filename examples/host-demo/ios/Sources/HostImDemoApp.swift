@@ -176,7 +176,7 @@ private enum AppError: Error {
 }
 
 /// Signs only challenges supplied by the native SDK using the enrolled demo identity.
-private final class HostImSigner: PlatformDeviceSigner {
+final class HostImSigner: PlatformDeviceSigner {
     let identity: Curve25519.Signing.PrivateKey
 
     /// Restores the signing identity configured for this demo device.

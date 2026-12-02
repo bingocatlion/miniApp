@@ -84,3 +84,26 @@ it('marks one-shot Dimina calls disposable while keeping transport metadata off 
   await expect(bridge.hello()).resolves.toMatchObject({ bridgeVersion: 1 })
   expect(calls).toHaveBeenCalledOnce()
 })
+
+it('wraps a one-shot call only when the iOS Dimina launcher selects that transport', async () => {
+  const extBridge = vi.fn((call: Call) => {
+    expect(call.data.isSustain).toBe(false)
+    const wire = JSON.parse(JSON.stringify(call.data))
+    expect(wire).toEqual({ request: { __mp: {
+      v: 1, ticket: 'native-launch', appId: catalog.envelope.appId, rid: expect.any(String),
+    } } })
+    call.success({ bridge_version: 1, min_bridge_version: 1 })
+  })
+  const extOnBridge = vi.fn()
+  const bridge = new MiniProgramBridge({
+    getLaunchOptionsSync: () => ({
+      query: { __mpt: 'native-launch', __mpa: catalog.envelope.appId, __mpTransport: 'dimina-ios' },
+    }),
+    extBridge,
+    extOnBridge,
+  })
+  await expect(bridge.hello()).resolves.toMatchObject({ bridgeVersion: 1 })
+  await expect(bridge.watch('MPAuth', {}, vi.fn())).rejects.toMatchObject({ code: 9012 })
+  expect(extBridge).toHaveBeenCalledOnce()
+  expect(extOnBridge).not.toHaveBeenCalled()
+})

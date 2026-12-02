@@ -105,6 +105,23 @@ python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 
 脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。
 
+## Dimina 一次性桥合同
+
+`MiniAppHostBridgeDemo` 通过实际 Dimina 小程序调用 `MPAuth.__hello`。界面验证 SDK 握手、App 声明和票据不匹配的结构化错误，以及完整参数经过 `DMPMap` 后的命名格式错误。构建需使用包含 `bridgeInvokeWithDetails` 的同批 Swift 与原生库。当前 iOS 全局桥提供一次性请求，订阅需要携带容器或票据的入口。
+
+```sh
+xcodebuild build-for-testing -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
+  -scheme MiniAppHostBridgeDemo -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath "$demo_build/ios-bridge" MP_HOST_BRIDGE_TEST_CONDITION=MP_HOST_BRIDGE_UI_TEST
+
+python3 examples/host-demo/ios/BridgeUITests/run_local.py \
+  --xctestrun "$bridge_xctestrun" --simulator "$simulator_id" \
+  --native-package "$demo_build/demo.zip" --web-assets "$demo_build/web" \
+  --result "$demo_build/ios-bridge.xcresult"
+```
+
+运行脚本在回环地址启动分发夹具。XCTest 配置仅交接该地址，应用拿到启动票据后经标准 Dimina 启动参数传给小程序。
+
 ## 当前验证
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。

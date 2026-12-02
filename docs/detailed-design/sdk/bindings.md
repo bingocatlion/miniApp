@@ -361,72 +361,32 @@ fun SdkException.toBridgeFail(ev: String) = JSONObject().apply {   // ev 已是�
 ## 4. iOS（Swift）
 
 ```
-platforms/ios/  Package.swift
-├── MpSdkFFI.xcframework        ios-arm64, ios-arm64_x86_64-simulator, macos-arm64
-├── Sources/MpSdk/              UniFFI 生成 + KeychainSecureStorage + AVFoundationProcessor + ConsentViewController
-└── Sources/MpSdkDimina/        MpPlatform + ext 注册（依赖 dimina DiminaKit）
+platforms/ios/
+├── MpSdk.xcframework            UniFFI 静态库
+├── Sources/MpSdk/              UniFFI Swift 源文件和 iOS 封装
+└── Sources/MpSdkDimina/        Dimina 宿主桥
 ```
 
+将 `Sources/MpSdkDimina` 加入使用 DiminaKit 的宿主 target，并链接启用 `host` 的 `MpSdk` 和 Dimina 的核心产品。宿主保存初始化返回的 SDK，随后把同一次启动生成的票据和 App ID 放进 Dimina 启动参数。 [宿主桥源码](../../../sdk/platforms/ios/Sources/MpSdkDimina/MpPlatform.swift)
+
 ```swift
-public enum MpPlatform {
-    public private(set) static var sdk: MpSdk!
-    public static func initialize(config: MpConfig) async throws {
-        let b = MpSdkBuilder(config: config)
-        b.setSecureStorage(storage: KeychainSecureStorage())
-        b.setConsentUi(ui: UIKitConsentUi())
-        b.setMediaProcessor(processor: AVFoundationProcessor())
-        b.setPathResolver(resolver: DiminaPathResolver())
-        sdk = try await b.build()
-    }
-    /// 启动（R27、R28）：票据经 DMPLaunchConfig.query["__mpt"] 到达 getLaunchOptionsSync().query
-    public static func startMiniProgram(appId: String, from vc: UIViewController) async throws -> Bool {
-        let plan = try await sdk.prepareLaunch(appId: appId)
-        guard plan.allowed else {
-            if plan.action == "uninstall" { DMPAppManager.sharedInstance().uninstallMiniProgram(appId) }
-            return false
-        }
-        // 已按 dimina 源码核实：清单 URL 放 DMPAppConfig.updateManifestUrl，票据放 DMPLaunchConfig.query
-        var appCfg = DMPAppConfig(appName: plan.appName, appId: plan.appId)
-        appCfg.updateManifestUrl = plan.manifestUrl!              // 含 mt、lang（R26）
-        let app = DMPAppManager.sharedInstance().appWithConfig(appConfig: appCfg)   // 已存在的 App 会被复用，URL 不会更新（R26 已按此设计长期令牌）
-        app.getNavigator()?.setup(navigationController: vc.navigationController!)
-        let launch = DMPLaunchConfig(appEntryPath: plan.entryPath, query: ["__mpt": plan.ticket!], scene: 1001)
-        await app.launch(launchConfig: launch)
-        return true
-    }
-    public static func registerExtModules() {
-        for m in sdk.readiness().modules {
-            DMPAppManager.sharedInstance().registerExtModule(m, handler: handler(for: m))
-        }
-    }
-    static func handler(for module: String) -> DMPExtModuleHandler {
-        return { event, data, callback in
-            if event == "onEvent" {
-                let sub = try? sdk.bridgeSubscribe(module: module, ticket: TicketBook.lastWatched(module),
-                    listener: BlockListener { json in Task { @MainActor in callback.onSuccess(DMPMap(jsonString: json)) } })
-                return { sub?.cancel() }
-            }
-            if event.hasSuffix(".watch") { TicketBook.rememberWatch(module, data) }   // iOS 只靠票据（R28）
-            let payload = data.toJsonString()
-            Task.detached {                                   // 不占容器线程
-                do {
-                    let out = try await sdk.bridgeInvoke(module: module, event: event, dataJson: payload)
-                    await MainActor.run { callback.onSuccess(DMPMap(jsonString: out)) }
-                } catch let e as SdkError {
-                    await MainActor.run { callback.onFail(e.bridgeFail(event: event)) }
-                } catch { await MainActor.run { callback.onFail(DMPMap(["errCode": 1000, "errMsg": "\(event):fail"])) } }
-            }
-            return nil
-        }
-    }
+let sdk = try await MpPlatform.initialize(config: config, signer: deviceSigner)
+let plan = try await sdk.prepareLaunch(appId: appID)
+if plan.allowed, let launchedAppID = plan.appId, let ticket = plan.ticket {
+    let launch = DMPLaunchConfig(query: [
+        "__mpt": ticket, "__mpa": launchedAppID, "__mpTransport": MpPlatform.launchTransport,
+    ])
+    await app.launch(launchConfig: launch)
 }
 ```
 
-JSON ⇄ `DMPMap` 统一用 `JSONSerialization` 转字典后 `DMPMap(dict)` / `map.toDictionary()`（不依赖 DiminaKit 是否公开字符串构造，不改 dimina）。
+`registerExtModules` 从 `readinessJson` 读取编译出的模块。每次一次性调用在 `Task.detached` 中进入 `bridgeInvokeWithDetails`，并在 `MainActor` 通过 DiminaKit 回调。Swift 将 SDK 返回的 JSON 对象转换成 `DMPMap`，结构化拒绝保留 `code`、`error_key`、`request_id`、`retryable` 和 `details`。
 
-新的原生宿主通过 `bridgeInvokeWithDetails` 调用事件，通过 `bridgeSubscribeWithDetails` 附加回调。桥协议拒绝由 Kotlin 的 `BridgeCallException.Rejected.failureJson` 或 Swift 的 `BridgeCallError.Rejected(failureJson:)` 携带。宿主将该 JSON 交给容器失败回调，保留 `code`、`error_key`、`request_id`、`retryable` 和 `details`。运行时异常继续用宿主的通用失败处理。旧的 `bridgeInvoke` 和 `bridgeSubscribe` 继续抛出原有 `SdkError`。
+DiminaKit v1.8.0 的公开 `DMPMap` 支持按键读取。启动参数 `__mpTransport=dimina-ios` 让公开 JS SDK 将完整请求放入 `data.request`，Swift 读取该字典后用 `JSONSerialization` 序列化。原有的扁平请求格式继续适用于未选择该传输方式的调用方。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0)
 
-在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [验收回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
+全局扩展回调提供模块事件和请求数据。一次性调用使用 Rust 校验已登记票据及其 App 绑定。v1.8.0 的 `extOnBridge` 传给回调的是空映射，当前 iOS 全局桥拒绝此类订阅。单次调用仍可覆盖使用有效票据的握手、错误回传及 App 声明和票据不匹配。F7 8.2 跟踪通用发布包启动，8.3 跟踪完整 fixture 与性能验收。 [iOS 一次性桥回执](../../gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
+
+在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [原生错误回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
 
 ## 5. Web（wasm-bindgen）
 

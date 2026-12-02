@@ -13,6 +13,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - ../../../sdk/platforms/ios/Sources/MpSdkDimina
       - path: Generated/Resources/HostDemoMiniProgram.zip
         buildPhase: resources
         optional: true
@@ -26,7 +27,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_IM_TEST_CONDITION)"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_IM_TEST_CONDITION) $(MP_HOST_BRIDGE_TEST_CONDITION)"
   MiniAppHostImDemoUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -49,6 +50,17 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im.network-tests
         GENERATE_INFOPLIST_FILE: YES
+  MiniAppHostBridgeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - BridgeUITests
+    dependencies:
+      - target: MiniAppHostImDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im.bridge-tests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   MiniAppHostImDemo:
     build:
@@ -64,3 +76,10 @@ schemes:
     test:
       targets:
         - MiniAppHostImNetworkUITests
+  MiniAppHostBridgeDemo:
+    build:
+      targets:
+        MiniAppHostImDemo: all
+    test:
+      targets:
+        - MiniAppHostBridgeUITests

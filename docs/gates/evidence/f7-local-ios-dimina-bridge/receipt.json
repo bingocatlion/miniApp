@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 8.1",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)"
+  },
+  "dimina": {
+    "version": "1.8.0",
+    "release": "https://github.com/didi/dimina/releases/tag/v1.8.0"
+  },
+  "scope": {
+    "transport": "Dimina extBridge request field",
+    "dispatch": "typed UniFFI detached invocation and MainActor Dimina callback",
+    "launch": "the signed native SDK receives a launch ticket from the loopback distribution fixture",
+    "authority": "registered launch ticket and its application binding",
+    "trusted_container_identity": "unavailable from the global v1.8.0 handler",
+    "extOnBridge": "no subscription is attached by the global adapter"
+  },
+  "xctest": {
+    "name": "BridgeTests/testOneShotBridgeFromDiminaContainer",
+    "passed": 1,
+    "failed": 0,
+    "elapsed_seconds": 17.376,
+    "success": {
+      "event": "MPAuth.__hello",
+      "platform": "ios",
+      "bridge_version": 1
+    },
+    "rejections": [
+      {
+        "code": 1302,
+        "reason": "ticket_mismatch",
+        "correlation_id_preserved": true
+      },
+      {
+        "code": 1001,
+        "reason": "parameter_case",
+        "correlation_id_preserved": true
+      }
+    ]
+  },
+  "js_sdk": {
+    "tests_passed": 24,
+    "typecheck": "passed",
+    "ios_named_request_red_green": "passed"
+  },
+  "pending": [
+    "trusted container cross-check",
+    "scoped subscriptions",
+    "F7 8.2",
+    "F7 8.3"
+  ]
+}
