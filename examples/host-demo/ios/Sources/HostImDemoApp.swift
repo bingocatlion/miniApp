@@ -12,7 +12,12 @@ struct HostImDemoApp: App {
     /// Creates one demo model for this app window.
     var body: some Scene {
         WindowGroup {
-            HostImScreen()
+            TabView {
+                DiminaLaunchScreen()
+                    .tabItem { Label("本地小程序", systemImage: "square.grid.2x2") }
+                HostImScreen()
+                    .tabItem { Label("IM", systemImage: "bubble.left.and.bubble.right") }
+            }
         }
     }
 }

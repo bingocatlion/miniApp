@@ -38,7 +38,8 @@
   - 本地服务读取 F3 样本，实时切换正常、拒绝、下架与断开。Node 合约与 `curl` 验证登记、令牌轮换、启动、清单、真实包哈希和 Web 编译资源。
 - [x] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
   - 2026-12-02 API 34 ARM64 模拟器通过 Gradle connectedCheck 两项，包含宿主实际启动 Dimina v1.8.0 内置包并查看 WeUI 正文。 [验收回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
-- [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
+- [x] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
+  - 2026-12-02 iOS 27.2 模拟器使用 DiminaKit v1.8.0 安装并打开应用内置示例 ZIP。XCUITest 实际点击启动并断言「示例小程序首页」，1 项通过。 [验收回执](../../../docs/gates/evidence/f7-local-ios-dimina/receipt.json)
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
   - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器。Harmony 12.1 还需将 C ABI 的 mock 内核切换到真实 SDK，接通 ArkTS 的应用账号绑定及会话 IM。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页

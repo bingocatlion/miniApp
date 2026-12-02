@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 3.3",
+  "scope": "local native sample package launch",
+  "platform": {
+    "device": "iPhone 17e Simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)"
+  },
+  "dimina": {
+    "version": "1.8.0",
+    "release": "https://github.com/didi/dimina/releases/tag/v1.8.0",
+    "archive_sha256": "57f5d28f3e10117f821a7efecc0ca432fa31168770ade657671d813685d56ffa",
+    "package": "SwiftPM core targets from the official release",
+    "runtime_resources": "shared/jssdk from the same release",
+    "dependency_sources": "official tagged source archives exposed through temporary Git mirrors"
+  },
+  "sample": {
+    "app_id": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+    "archive_sha256": "4de28816aef4e61db53c4fa9629b9c76c26f30b806d74175c27702d3a692ea1a",
+    "source": "examples/host-demo/mini-program"
+  },
+  "xctest": {
+    "name": "LocalMiniProgramLaunchTests/testLaunchSampleFromLocalPackage",
+    "red": "home page text absent after tapping the explicit launch stub",
+    "green": "passed",
+    "passed": 1,
+    "failed": 0,
+    "test_duration_seconds": 12.009,
+    "rendered_text": "示例小程序首页",
+    "screenshot": "sample-home.png",
+    "screenshot_sha256": "40d21249ac73cb3639c55ddc02ac666597c7ed25f4cad30cab7f8755ff86c430"
+  }
+}

@@ -1,6 +1,6 @@
-# iOS 宿主私聊演示
+# iOS 小程序与宿主私聊演示
 
-对应 F7 12.1 的 iOS 阶段。应用获取启动票据，通过 `MpSdk.bindApp` 绑定宿主账号，再通过 `AppSession.im()` 连接真实网关。界面通过 `MPUpdate.watch` 显示连接状态，使用 SDK 历史和订阅按完整的 Wire2 会话序号合并消息。
+「本地小程序」使用 DiminaKit 安装并启动示例包。「IM」对应 F7 12.1 的 iOS 阶段。应用获取启动票据，通过 `MpSdk.bindApp` 绑定宿主账号，再通过 `AppSession.im()` 连接真实网关。界面通过 `MPUpdate.watch` 显示连接状态，使用 SDK 历史和订阅按完整的 Wire2 会话序号合并消息。
 
 ## 本机构建
 
@@ -12,9 +12,23 @@ cp "$generated_swift/MpSdk.swift" examples/host-demo/ios/Generated/Bindings/
 cp -R "$generated_native/MpSdk.xcframework" examples/host-demo/ios/Generated/
 ```
 
+从官方 v1.8.0 标签取得 DiminaKit 源码，再按本地分发服务说明编译示例 ZIP。准备脚本校验 DiminaKit 源码包，复制同一标签的 JSSDK 资源，并为示例补齐原生安装需要的 `config.json`。脚本在 `Generated/` 装配该标签的 Dimina、WAMR 和 WasmBridge 核心 SwiftPM 目标及示例 ZIP。原版 SDK 源码由生成的依赖直接引用。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0) [编译示例小程序](../mock-dist/README.md)
+
 ```sh
+dimina_archive="$demo_build/dimina-1.8.0.tar.gz"
+curl -fL https://codeload.github.com/didi/dimina/tar.gz/refs/tags/v1.8.0 -o "$dimina_archive"
+python3 examples/host-demo/ios/prepare_local_launch.py "$dimina_archive" "$demo_build/demo.zip"
 xcodegen generate --spec examples/host-demo/ios/project.yml
 open examples/host-demo/ios/MiniAppHostImDemo.xcodeproj
+```
+
+在「本地小程序」页选择「启动示例小程序」。它调用 DiminaKit 的本地安装入口，随后通过 `appWithConfig` 和 `DMPApp.launch` 渲染首页。演示直接从应用自带的 ZIP 启动。SwiftPM 首次解析依赖时会下载 DiminaKit 声明的依赖。
+
+```sh
+xcodebuild test -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
+  -scheme MiniAppHostImDemo -destination "platform=iOS Simulator,id=$simulator_id" \
+  -parallel-testing-enabled NO \
+  -only-testing:MiniAppHostImDemoUITests/LocalMiniProgramLaunchTests/testLaunchSampleFromLocalPackage
 ```
 
 运行 `MiniAppHostImDemo` scheme。使用已发布的演示小程序、iOS 宿主绑定和 `im.session` 授权。用应用的文件选择器导入仓库外的本机配置。
@@ -70,4 +84,5 @@ exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。
 - 同一模拟器内的两个进程借助该切片通过本机 PostgreSQL 17、Auth、Wire2 WSS 完成双向收发、离线补齐、历史核对和退出后旧句柄失效验证。 [模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
-- 界面操作的双账号收发、物理设备联调和 F7 3.3 的 DiminaKit 本地包启动待验。
+- F7 3.3 的 XCUITest 在 iOS 27.2 模拟器点击启动并读到「示例小程序首页」，1 项通过。 [本地包启动回执](../../../docs/gates/evidence/f7-local-ios-dimina/receipt.json) [首页截图](../../../docs/gates/evidence/f7-local-ios-dimina/sample-home.png)
+- F7 12.1 的界面双账号收发和物理设备联调待验。

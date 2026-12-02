@@ -5,17 +5,43 @@ options:
 packages:
   MpSdk:
     path: .
+  Dimina:
+    path: Generated/DiminaCore
 targets:
   MiniAppHostImDemo:
     type: application
     platform: iOS
     sources:
       - Sources
+      - path: Generated/Resources/HostDemoMiniProgram.zip
+        buildPhase: resources
+        optional: true
     dependencies:
       - package: MpSdk
         product: MpSdk
+      - package: Dimina
+        product: Dimina
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
+  MiniAppHostImDemoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: MiniAppHostImDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MiniAppHostImDemo:
+    build:
+      targets:
+        MiniAppHostImDemo: all
+    test:
+      targets:
+        - MiniAppHostImDemoUITests
