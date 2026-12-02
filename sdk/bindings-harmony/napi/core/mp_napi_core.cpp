@@ -386,6 +386,11 @@ void SdkSession::OnHostLogout(void* deferred) {
   abi_.on_host_logout(handle_, req_id, &Dispatcher::OnResult, dispatcher_);
 }
 
+void SdkSession::NativeAccountInvoke(void* deferred, const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.native_account_invoke(handle_, id, request_json.c_str(), &Dispatcher::OnResult, dispatcher_);
+}
+
 void SdkSession::AppImInvoke(void* deferred, const std::string& session_id,
                              const std::string& request_json) {
   uint64_t id = dispatcher_->BeginRequest(deferred);

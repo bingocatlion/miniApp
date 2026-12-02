@@ -51,6 +51,10 @@ pub trait SdkKernel: Send + Sync {
     fn bind_app(&self, _app_id: String, _options_json: String, done: Completion) {
         done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));
     }
+    /// Runs a native account request from the trusted host, outside the mini-program bridge.
+    fn native_account_invoke(&self, _request_json: String, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("native_accounts_unavailable"));
+    }
     /// Reads a bound launch's current public account and readiness.
     fn app_session_json(&self, _session_id: &str) -> Result<String, FfiError> {
         Err(FfiError::surface_disabled("host_app_sessions_unavailable"))

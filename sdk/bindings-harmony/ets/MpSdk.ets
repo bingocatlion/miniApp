@@ -24,6 +24,8 @@ export interface PlatformMpConfig extends MpConfig {
   device_public_key_b64: string;
   auth_issuer?: string;
   virtual_file_prefix?: string;
+  /** Opts into platform-issued native accounts. Mapped hosts use the default. */
+  native_account?: boolean;
   im?: PlatformWire2Config;
 }
 
@@ -38,6 +40,57 @@ export interface PlatformWire2Config {
 /** Signs with the host's registered Ed25519 key. Both values use unpadded base64url. */
 export interface PlatformDeviceSigner {
   signDevice(messageB64: string): Promise<string>;
+}
+
+interface ConsentApp {
+  name: string;
+  icon?: string;
+}
+
+export interface ConsentScope {
+  scope: string;
+  title: string;
+  description: string;
+}
+
+/** Issuer-provided display fields for the trusted host's own authorization prompt. */
+export interface ConsentPrompt {
+  app: ConsentApp;
+  scopes: ConsentScope[];
+}
+
+export interface ConsentDecision {
+  decision: string;
+  granted_scopes?: string[];
+}
+
+/** Returns an approval or denial after the host displays the requested scopes. */
+export interface PlatformConsentUi {
+  decide(prompt: ConsentPrompt): Promise<ConsentDecision>;
+}
+
+/** A password or a one-time login code. The SDK requires exactly one. */
+export interface NativeLoginProof {
+  password?: string;
+  otp?: string;
+}
+
+interface NativeAccountRequest {
+  method: string;
+  login_id: string;
+  purpose?: string;
+  kind?: string;
+  password?: string;
+  otp?: string;
+  proof?: NativeLoginProof;
+}
+
+interface NativeOtpReceipt {
+  expires_in: number;
+}
+
+interface NativeUserReceipt {
+  user_ref: string;
 }
 
 /** Result of prepareLaunch (mp-sdk-core.md §5 LaunchPlan). */
@@ -479,8 +532,18 @@ export class AppSession {
   }
 
   /** Opens or reconnects Wire2 for this exact admitted application and account. */
-  async im(): Promise<AppImClient> {
-    const request: ImRequest = { method: 'open' };
+  im(): Promise<AppImClient> {
+    return this.openIm('open');
+  }
+
+  /** Opens Wire2, asking the native account host for consent when required. */
+  imWithConsent(): Promise<AppImClient> {
+    return this.openIm('open_with_consent');
+  }
+
+  /** Dispatches an open operation without exposing the session ID to the host. */
+  private async openIm(method: string): Promise<AppImClient> {
+    const request: ImRequest = { method: method };
     try {
       const opened: ImOpenResult = JSON.parse(await this.sdk.appImInvoke(this.id, JSON.stringify(request))) as ImOpenResult;
       return new AppImClient(this.sdk, this.id, opened.user_id);
@@ -560,10 +623,14 @@ export class MpSdk {
    * Throws MpBridgeError (1001) for an invalid configuration.
    */
   static create(config: MpConfig, storage?: HarmonySecureStorage, paths?: MpPathResolver,
-    signer?: PlatformDeviceSigner): MpSdk {
+    signer?: PlatformDeviceSigner, consent?: PlatformConsentUi): MpSdk {
     const handler: native.PortHandler = (port: string, reqJson: string): native.PortValue | Promise<native.PortValue> => {
       if (port === 'device.sign') {
         return signDevice(reqJson, signer);
+      }
+      if (port === 'auth.consent' && consent !== undefined) {
+        return consent.decide(JSON.parse(reqJson) as ConsentPrompt)
+          .then((decision: ConsentDecision): string => JSON.stringify(decision));
       }
       if (storage !== undefined && port.startsWith('secure_storage.')) {
         return storage.handlePort(port, reqJson);
@@ -584,8 +651,8 @@ export class MpSdk {
 
   /** Creates a real platform SDK using an enrolled key supplied by the Harmony host. */
   static createPlatform(config: PlatformMpConfig, signer: PlatformDeviceSigner,
-    storage?: HarmonySecureStorage, paths?: MpPathResolver): MpSdk {
-    return MpSdk.create(config, storage, paths, signer);
+    storage?: HarmonySecureStorage, paths?: MpPathResolver, consent?: PlatformConsentUi): MpSdk {
+    return MpSdk.create(config, storage, paths, signer, consent);
   }
 
   /** One bridge call; appId is the DMPApp's appId (cross-checked with __mp.appId, R28). */
@@ -625,6 +692,38 @@ export class MpSdk {
       return new AppSession(this.inner, result.session_id, appId);
     } catch (e) {
       throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Requests a code for registration or login and returns its lifetime in seconds. */
+  async requestNativeOtp(loginId: string, purpose: string): Promise<number> {
+    const request: NativeAccountRequest = { method: 'request_code', login_id: loginId, purpose: purpose };
+    const receipt = JSON.parse(await this.invokeNativeAccount(request)) as NativeOtpReceipt;
+    return receipt.expires_in;
+  }
+
+  /** Registers a native email or phone account and returns its public user reference. */
+  async registerNativeAccount(loginId: string, kind: string, password: string, otp: string): Promise<string> {
+    const request: NativeAccountRequest = {
+      method: 'register', login_id: loginId, kind: kind, password: password, otp: otp,
+    };
+    const receipt = JSON.parse(await this.invokeNativeAccount(request)) as NativeUserReceipt;
+    return receipt.user_ref;
+  }
+
+  /** Signs in the current device using a native account proof. */
+  async loginNativeAccount(loginId: string, proof: NativeLoginProof): Promise<string> {
+    const request: NativeAccountRequest = { method: 'login', login_id: loginId, proof: proof };
+    const receipt = JSON.parse(await this.invokeNativeAccount(request)) as NativeUserReceipt;
+    return receipt.user_ref;
+  }
+
+  /** Retains native platform error codes on host-only authentication requests. */
+  private async invokeNativeAccount(request: NativeAccountRequest): Promise<string> {
+    try {
+      return await this.inner.nativeAccountInvoke(JSON.stringify(request));
+    } catch (error) {
+      throw toBridgeError(error as Object);
     }
   }
 

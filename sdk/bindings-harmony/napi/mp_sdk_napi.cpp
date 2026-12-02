@@ -473,6 +473,19 @@ napi_value OnHostLogout(napi_env env, napi_callback_info info) {
   return promise;
 }
 
+/// Dispatches the trusted host's native account JSON without routing it through MPAuth.
+napi_value NativeAccountInvoke(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string request;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &request)) {
+    return ThrowInvalid(env, "nativeAccountInvoke(requestJson)");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->NativeAccountInvoke(deferred, request);
+  return promise;
+}
+
 napi_value Shutdown(napi_env env, napi_callback_info info) {
   CallInfo ci;
   if (!Unpack(env, info, &ci)) return ThrowInvalid(env, "shutdown()");
@@ -609,6 +622,7 @@ napi_value Create(napi_env env, napi_callback_info info) {
       {"appP2pSubscribe", nullptr, AppP2pSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unbindApp", nullptr, UnbindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"onHostLogout", nullptr, OnHostLogout, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"nativeAccountInvoke", nullptr, NativeAccountInvoke, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"shutdown", nullptr, Shutdown, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"bridgeSubscribe", nullptr, BridgeSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unsubscribe", nullptr, Unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},

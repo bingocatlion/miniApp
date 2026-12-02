@@ -324,6 +324,30 @@ pub unsafe extern "C" fn mp_sdk_ffi_bind_app(
     });
 }
 
+/// Dispatches native account JSON from the trusted host and returns its result asynchronously.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_native_account_invoke(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    request_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "native_account_invoke",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(request_json, "request_json") {
+            Ok(request) => kernel.native_account_invoke(request, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
 /// Reads the bound session without network work. Returns the SDK code and writes the
 /// `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
 /// Frees the output with `mp_sdk_ffi_free_string`.

@@ -15,7 +15,7 @@ use crate::{
 const CODE_TTL: u64 = 600;
 
 /// Whether a verification code can be used for registration or sign-in.
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NativeOtpPurpose {
     /// Use the code when creating an account.
@@ -25,7 +25,7 @@ pub enum NativeOtpPurpose {
 }
 
 /// The account identifier type required by the registration endpoint.
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NativeLoginIdKind {
     /// Email address.

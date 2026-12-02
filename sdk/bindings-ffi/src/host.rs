@@ -723,20 +723,10 @@ impl AppSession {
     /// Opens IM interactively, asking for its scope only when the issuer requires consent.
     #[cfg(feature = "im")]
     pub async fn im_with_consent(&self) -> Result<Arc<crate::ImClient>, NativeAccountError> {
-        use mp_sdk_core::developer_auth::Prompt;
-
         let app = self.core.clone();
         let session = self
             .runtime
-            .run_local(move || async move {
-                match app.im().await {
-                    Err(CoreError::Api { code: 3413, .. }) => {
-                        app.authorize(&["im.session"], Prompt::Consent).await?;
-                        app.im().await
-                    }
-                    result => result,
-                }
-            })
+            .run_local(move || async move { app.im_with_consent().await })
             .await??;
         Ok(Arc::new(crate::ImClient::bound(
             session,

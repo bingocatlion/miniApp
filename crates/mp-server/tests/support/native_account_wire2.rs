@@ -644,6 +644,20 @@ async fn should_exchange_wire2_messages_after_native_account_login() {
     .await;
 }
 
+/// Exercises Harmony's C ABI, N-API and host wrapper through the real Auth and Wire2 services.
+#[actix_web::test]
+#[ignore = "requires the built Harmony host addon and standalone Wire2 gateway fixtures"]
+async fn should_exchange_wire2_messages_after_harmony_native_account_login() {
+    if let Some(tls) = std::env::var_os(TLS_DIR) {
+        exercise_mobile(Path::new(&tls), "harmony").await;
+        return;
+    }
+    run_with_tls(
+        "native_account_live::wire2::should_exchange_wire2_messages_after_harmony_native_account_login",
+    )
+    .await;
+}
+
 /// Installs the temporary loopback certificate only in this test's SDK subprocess.
 async fn run_with_tls(test: &str) {
     let directory = tempfile::tempdir().unwrap();

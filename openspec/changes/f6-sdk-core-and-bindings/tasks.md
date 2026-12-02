@@ -175,6 +175,7 @@
   - Rust SDK 的两套实例分别使用本地真实 Auth、分发和通知 worker 注册，原生口令登录后沿用同一应用票据绑定。用户同意 `im.session` 后，独立 Wire2 网关完成双向私聊、发送回显及提交回执。PostgreSQL 回读确认消息已提交、退出逐个撤销 Wire2 权限，且另一账号的权限保留至其退出。移动端同链路及其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-wire2.md)
   - Swift 和 Kotlin 绑定新增受信宿主的授权回调与 `AppSession.imWithConsent()`。iOS ARM64 模拟器使用演示同款登录和授权界面，以同一 SDK 完成真实注册、口令登录、拒绝后再次同意 `im.session`、双向私聊和退出。独立 Wire2 网关与 Docker PostgreSQL 核对两条提交回执及设备授权撤销。Android 界面接线及端到端、物理设备与其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-wire2.md)
   - Android 宿主演示接入 `MpNativeConsentUi`。API 34 ARM64 模拟器用真实注册和口令登录，验证拒绝、返回键取消、重试同意及 Wire2 双向私聊。宿主使用经 Wire2 验证的数字账号，退出后清除界面和服务端授权。独立对端保留权限至其退出。物理设备与其余平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-wire2.md)
+  - Harmony 宿主接入共享 C ABI 和 N-API 的原生发码、注册、口令或验证码登录与授权回调。macOS Node 加载真实 N-API 与宿主包装，联调实际 Auth、匿名票据复用、拒绝后同意、独立 Wire2 双向私聊及退出。HarmonyOS NEXT 系统 UI、设备和 Dart 绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-harmony-native-wire2.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

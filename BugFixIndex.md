@@ -593,3 +593,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-04 | 原生账号绑定丢失登录与票据判定 | F6 / UniFFI | 通用绑定把所有平台错误折叠为 ApiError | Swift 与 Kotlin 真实 Auth 验证 1302、9011、原票据继续绑定和注销 | [详情](docs/bugfix/BugFix-20261203-ffi-native-binding-codes.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-05 | 原生宿主首次登录后无法申请 IM 授权 | F6 / UniFFI 与 iOS | 原生构建器缺少受信授权回调，首次打开 IM 返回 3413 | iOS XCUITest 完成 9003 拒绝、重试同意、真实 Wire2 双向私聊与退出 | [详情](docs/bugfix/BugFix-20261203-ffi-native-im-consent.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-06 | Android 原生登录后无法继续首次 IM 授权 | F6 / Android | 演示宿主未安装授权回调并调用静默连接 | API 34 ARM64 复现缺少授权框，实库复验拒绝、取消、同意、双向私聊和退出 | [详情](docs/bugfix/BugFix-20261203-android-native-im-consent.md) |
+| 2026-12-03 | BF-20261203-F6-AUTH-07 | Harmony 宿主无法使用平台原生账号 | F6 / C ABI 与 N-API | 实际平台内核只暴露映射账号绑定 | Node 加载真实 N-API，实投验证码注册、口令认证、授权及 Wire2 双向私聊 | [详情](docs/bugfix/BugFix-20261203-harmony-native-account.md) |

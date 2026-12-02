@@ -3,6 +3,10 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rust_lib="${1:?pass the host libmp_sdk_harmony.a built with real-kernel}"
+if [[ -n "${MP_TEST_HARMONY_NATIVE_ACCOUNT_TEST:-}" && -z "${TSC:-}" ]]; then
+  echo "set TSC to compile the Harmony host wrapper for the native account contract" >&2
+  exit 2
+fi
 node_include="${NODE_INCLUDE_DIR:-$(node -p 'require("node:path").resolve(process.execPath, "../../include/node")')}"
 [[ -f "$rust_lib" && -f "$node_include/node_api.h" ]] || {
   echo "need the real host static library and Node headers (NODE_INCLUDE_DIR)" >&2
@@ -37,6 +41,11 @@ if [[ -n "${TSC:-}" ]]; then
   MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/async-port.mjs"
   if [[ "${MP_TEST_HARMONY_APPS:-}" == 1 ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/app-session.mjs"
+  fi
+  if [[ -n "${MP_TEST_HARMONY_NATIVE_ACCOUNT_TEST:-}" ]]; then
+    MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" \
+      "$MP_TEST_HARMONY_NATIVE_ACCOUNT_TEST" --include-ignored --exact \
+      native_account_live::wire2::should_exchange_wire2_messages_after_harmony_native_account_login --nocapture
   fi
   if [[ -n "${MP_TEST_HARMONY_WSS_TEST:-}" ]]; then
     if [[ "${MP_TEST_HARMONY_DEMO:-}" == 1 ]]; then

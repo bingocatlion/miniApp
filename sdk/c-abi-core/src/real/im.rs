@@ -61,6 +61,7 @@ impl WireConfig {
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
     Open,
+    OpenWithConsent,
     Send {
         conversation: String,
         client_message_id: Uuid,
@@ -157,8 +158,12 @@ async fn execute(state: &State, id: &str, request: &str) -> Result<Value, FfiErr
     let request = serde_json::from_str(request)
         .map_err(|_| FfiError::invalid_with_reason("invalid_im_request"))?;
     let (app, opened) = app_for(state, id)?;
-    if matches!(request, Request::Open) {
-        let im = app.im().await.map_err(sdk_error)?;
+    if matches!(request, Request::Open | Request::OpenWithConsent) {
+        let im = match request {
+            Request::OpenWithConsent => app.im_with_consent().await,
+            _ => app.im().await,
+        }
+        .map_err(sdk_error)?;
         let mut sessions = state
             .app_sessions
             .lock()
@@ -229,7 +234,9 @@ async fn execute(state: &State, id: &str, request: &str) -> Result<Value, FfiErr
             im.disconnect().await.map_err(sdk_error)?;
             Ok(json!({}))
         }
-        Request::Open => unreachable!("opening resolved before IM operation dispatch"),
+        Request::Open | Request::OpenWithConsent => {
+            unreachable!("opening resolved before IM operation dispatch")
+        }
     }
 }
 

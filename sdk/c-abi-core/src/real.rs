@@ -17,7 +17,7 @@ use mp_sdk_core::{
     device_session::DeviceSigner,
     mini_updates::launch::LaunchOptions,
     runtime::RuntimeHolder,
-    MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkResult,
+    HostIdentity, MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkResult,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -35,6 +35,7 @@ use crate::{
 
 #[cfg(feature = "im")]
 mod im;
+mod native_account;
 #[cfg(feature = "p2p-iroh")]
 mod p2p;
 
@@ -49,6 +50,8 @@ struct Config {
     device_public_key_b64: String,
     virtual_file_prefix: Option<String>,
     locale: Option<String>,
+    #[serde(default)]
+    native_account: bool,
     #[cfg(feature = "im")]
     im: Option<im::WireConfig>,
     #[cfg(not(feature = "im"))]
@@ -77,7 +80,7 @@ pub(crate) fn create(
     let stopped = CancellationToken::new();
     let signer = Arc::new(PortSigner {
         public_key,
-        ports,
+        ports: ports.clone(),
         stopped: stopped.clone(),
     });
     let runtime = RuntimeHolder::new(None).map_err(sdk_error)?;
@@ -89,6 +92,11 @@ pub(crate) fn create(
     })
     .device(&config.device_id, "harmony", signer)
     .runtime(runtime.handle().clone());
+    if config.native_account {
+        builder = builder.identity(HostIdentity::Native).consent_ui(Arc::new(
+            native_account::PortConsent::new(ports, stopped.clone()),
+        ));
+    }
     if let Some(issuer) = config.auth_issuer {
         builder = builder.auth_issuer(issuer);
     }
@@ -495,6 +503,11 @@ impl SdkKernel for RealKernel {
                 Err(error) => done.reject_err(&error),
             }
         });
+    }
+
+    /// Runs the native account provider on this SDK's runtime.
+    fn native_account_invoke(&self, request_json: String, done: Completion) {
+        native_account::invoke(self, request_json, done);
     }
 
     /// Observes the account and readiness after rechecking the bound ticket and epoch.

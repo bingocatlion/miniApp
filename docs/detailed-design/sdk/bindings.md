@@ -743,6 +743,12 @@ sdk.closeLaunchTicket(plan.ticket, plan.app_id);
 
 设置 `MP_TEST_HARMONY_PUBLISHED=1` 可对同一宿主包装跑真实分发冒烟。用本机种子工具发布示例包，并提供与 [原生发布夹具](../../../examples/host-demo/ios/README.md) 一致的 `MP_TEST_BR11_*` 环境。测试用 Harmony 设备签名请求，直接通过本机 NAPI 核对清单入口、包摘要、桥元数据及上报入库。 [分发回执](../../gates/evidence/f7-local-harmony-published-smoke/receipt.json)
 
+#### Harmony 原生账号
+
+在受信宿主的 `PlatformMpConfig` 中设置 `native_account: true`。宿主使用 `requestNativeOtp` 获取注册或登录验证码的有效秒数，调用 `registerNativeAccount` 或 `loginNativeAccount` 获取平台用户引用。登录证明只能指定 `password` 或 `otp` 之一。匿名设备用有效票据绑定时报 9011，认证后可用同一张票据重试 `bindApp`。
+
+`createPlatform(config, signer, storage, paths, consent)` 的最后一个参数可接入受信宿主的 `PlatformConsentUi`。宿主收到 `auth.consent` 的应用名称及范围说明后显示提示，返回拒绝或本次显示范围的子集。已绑定的 `AppSession.imWithConsent()` 仅在需要授权时展示提示，用户拒绝返回 9003。宿主继续使用 `onHostLogout()` 撤销设备和应用绑定。这些账号操作属于宿主 SDK，不经小程序桥调用。 [本机联调和复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-harmony-native-wire2.md)
+
 ### 宿主私聊
 
 `mp-sdk-harmony` 的 `im` 特性启用 Rust 的应用会话 IM。构建 OHOS 库时选 `MP_HARMONY_KERNEL=real-im`。常规 `real` 切片遇到非空 IM 配置返回 9012，并且依赖图无 `mp-im-protocol`。IM 切片的 `PlatformMpConfig.im` 由宿主提供 `app_ref` 和 32 字节 X25519 私钥的无填充 base64url，可用 `expected_gateway` 核对 Auth 签发的 WSS 地址。已有 Ed25519 设备签名端口参与凭据交换。

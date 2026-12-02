@@ -15,7 +15,7 @@ export interface NativeSdkError extends Error {
  * Runs on the ArkTS thread while an SDK blocking-pool thread awaits the result.
  * Return a JSON string, null / undefined, or a Promise resolving to one of those values.
  * A thrown error or Promise rejection with a numeric `code` is returned to the SDK.
- * Ports include secure_storage.*, path.resolve, path.to_virtual and device.sign.
+ * Ports include secure_storage.*, path.resolve, path.to_virtual, device.sign and auth.consent.
  */
 export type PortValue = string | null | undefined;
 export type PortHandler = (port: string, reqJson: string) => PortValue | Promise<PortValue>;
@@ -42,6 +42,8 @@ export interface NativeSdk {
   unbindApp(appId: string, keepData: boolean): Promise<string>;
   /** Revokes the current host account's application bindings. */
   onHostLogout(): Promise<string>;
+  /** Runs an authenticated native-account request for the current host instance. */
+  nativeAccountInvoke(requestJson: string): Promise<string>;
   /** Stops the instance (idempotent); resolves with "{}". */
   shutdown(): Promise<string>;
   /** Subscribes to module events for a ticket; returns sub id, 0 when refused. */

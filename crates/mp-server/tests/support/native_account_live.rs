@@ -106,7 +106,7 @@ impl NativeAccountStack {
              GRANT mp_auth_worker, mp_dist_worker, mp_notify_worker, mp_analytics_worker,
                    mp_audit_worker, mp_platform_worker, mp_identity_worker TO {role} WITH INHERIT FALSE, SET TRUE;
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
-             UPDATE mp_identity.host_app SET platforms=ARRAY['ios','android','web'], user_source='native' WHERE id='{host}';
+             UPDATE mp_identity.host_app SET platforms=ARRAY['ios','android','web','harmony'], user_source='native' WHERE id='{host}';
              UPDATE mp_miniapp.miniapp SET app_id='{app_ref}' WHERE id='{app}';
              INSERT INTO mp_saas.tenant_domain (tenant_id,kind,domain,state,verify_token)
                   VALUES ('{tenant}','auth_issuer','127.0.0.1','active','fixture');"

@@ -136,6 +136,15 @@ void mp_sdk_ffi_bind_app(struct MpSdkHandle *handle,
                          mp_result_cb cb,
                          void *user);
 
+// Dispatches native account JSON from the trusted host and returns its result asynchronously.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_native_account_invoke(struct MpSdkHandle *handle,
+                                      uint64_t req_id,
+                                      const char *request_json,
+                                      mp_result_cb cb,
+                                      void *user);
+
 // Reads the bound session without network work. Returns the SDK code and writes the
 // `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
 // Frees the output with `mp_sdk_ffi_free_string`.

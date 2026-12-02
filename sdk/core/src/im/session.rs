@@ -318,6 +318,18 @@ impl AppSession {
         self.im_with_encryption(ImEncryption::Plain).await
     }
 
+    /// Opens the bound channel, allowing the trusted host to request consent when required.
+    pub async fn im_with_consent(&self) -> SdkResult<Arc<AppImSession>> {
+        match self.im().await {
+            Err(SdkError::Api { code: 3413, .. }) => {
+                self.authorize(&["im.session"], crate::developer_auth::Prompt::Consent)
+                    .await?;
+                self.im().await
+            }
+            result => result,
+        }
+    }
+
     /// Creates a direct-transport identity from the current bound device and Auth issuer keys.
     #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
     pub async fn p2p_certificate_identity(&self) -> SdkResult<crate::p2p::P2pCertificateIdentity> {
