@@ -448,6 +448,76 @@ fn users_get_full_user_does_not_return_unscoped_profile_metadata() {
     }
 }
 
+#[tokio::test]
+async fn should_keep_platform_profile_lookup_scoped_when_legacy_mapping_exists() {
+    use im_protocol::protocol::{api_response, ApiRequest};
+    use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
+    use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+
+    let connections = Arc::new(ConnectionManager::new());
+    let repository = make_user_repo_with_mapping(&connections, 42, "legacy_user", None);
+    let mut server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    server
+        .rpc_server_mut()
+        .register_handler(Box::new(UsersGetFullUserHandler::new(
+            repository,
+            connections,
+        )));
+    let platform = AuthenticatedIdentity {
+        user_id: 42,
+        device_id: 1,
+        session_id: 1,
+        app_id: 701,
+        auth_session_id: Uuid::new_v4().to_string(),
+        tenant_id: Uuid::new_v4().to_string(),
+        session_expires_at_us: i64::MAX,
+        platform_binding: Some(PlatformChannelBinding {
+            noise_key_hash: [7; 32],
+            device_auth_session_id: None,
+        }),
+        ..Default::default()
+    };
+    let request = ApiRequest {
+        request_id: 1,
+        method: "users.getFullUser".into(),
+        method_id: ApiMethodId::ApiUsersGetfulluser as i32,
+        app_id: 701,
+        request_time: now_ts(),
+        params: UsersGetFullUserRequest {
+            id: Some(make_input_user(42)),
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+
+    let scoped = server
+        .dispatch_identified_request("platform-profile", 1, 1, Some(&platform), request.clone())
+        .await;
+    assert!(
+        matches!(scoped.result, Some(api_response::Result::Error(error))
+        if error.code == 404 && error.message.contains("user not found"))
+    );
+    let legacy = AuthenticatedIdentity {
+        platform_binding: None,
+        ..platform
+    };
+    let legacy_reply = server
+        .dispatch_identified_request("legacy-profile", 1, 1, Some(&legacy), request)
+        .await;
+    let Some(api_response::Result::Data(bytes)) = legacy_reply.result else {
+        panic!("expected a legacy profile reply");
+    };
+    let reply = UsersGetFullUserResponse::decode(bytes.as_slice()).unwrap();
+    let Some(users_user_full::Kind::UsersUserFull(result)) = reply.result.unwrap().kind else {
+        panic!("expected the legacy user projection");
+    };
+    assert!(matches!(&result.users[0].kind,
+        Some(user::Kind::User(user)) if user.username.as_deref() == Some("legacy_user")));
+}
+
 #[test]
 fn account_phone_verification_handlers_fail_closed_without_scoped_state() {
     let cases: Vec<(i32, Box<dyn RpcHandler>, Vec<u8>)> = vec![

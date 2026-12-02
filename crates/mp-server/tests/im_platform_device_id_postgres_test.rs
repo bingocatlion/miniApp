@@ -227,8 +227,14 @@ fn should_read_current_platform_profile_when_host_scope_matches() {
     );
     use diesel::r2d2::{ConnectionManager as PoolManager, Pool};
     use im_protocol::{
-        protocol::{user, users_user_full, ApiMethodId, UsersGetFullUserResponse},
-        server::rpc::RpcHandler,
+        protocol::{
+            api_response, user, users_user_full, ApiMethodId, ApiRequest, UsersGetFullUserResponse,
+        },
+        server::{
+            rpc::RpcHandler,
+            session_auth::{AuthenticatedIdentity, PlatformChannelBinding},
+            InMemoryServerStorage, MessageServer, ServerConfig,
+        },
         RpcContext,
     };
     use mp_server::messaging::connection_manager::ConnectionManager;
@@ -278,6 +284,70 @@ fn should_read_current_platform_profile_when_host_scope_matches() {
         handler.handle(&context(702), &[]),
         Err(im_protocol::ProtocolError::RpcError { code: 404, .. })
     ));
+
+    let mut server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    server.rpc_server_mut().register_handler(Box::new(handler));
+    let platform = AuthenticatedIdentity {
+        user_id: id,
+        device_id: 2,
+        session_id: 1,
+        app_id: 701,
+        auth_session_id: Uuid::new_v4().to_string(),
+        tenant_id: tenant.to_string(),
+        session_expires_at_us: i64::MAX,
+        platform_binding: Some(PlatformChannelBinding {
+            noise_key_hash: [7; 32],
+            device_auth_session_id: None,
+        }),
+        ..Default::default()
+    };
+    let request = ApiRequest {
+        request_id: 4,
+        method_id: ApiMethodId::ApiUsersGetfulluser as i32,
+        method: "users.getFullUser".into(),
+        ..Default::default()
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let response = runtime.block_on(server.dispatch_identified_request(
+        "verified-platform-profile",
+        2,
+        1,
+        Some(&platform),
+        request.clone(),
+    ));
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("the verified session must read its mapped profile");
+    };
+    let response = UsersGetFullUserResponse::decode(bytes.as_slice()).unwrap();
+    let Some(users_user_full::Kind::UsersUserFull(result)) = response.result.unwrap().kind else {
+        panic!("expected a full user response");
+    };
+    assert!(
+        matches!(&result.users[0].kind, Some(user::Kind::User(profile))
+        if profile.id == id && profile.first_name.as_deref() == Some("Changed") && profile.username.is_none())
+    );
+
+    let other_host = AuthenticatedIdentity {
+        app_id: 702,
+        ..platform
+    };
+    let response = runtime.block_on(server.dispatch_identified_request(
+        "verified-other-host-profile",
+        2,
+        1,
+        Some(&other_host),
+        request,
+    ));
+    assert!(
+        matches!(response.result, Some(api_response::Result::Error(error)) if error.code == 404)
+    );
+
     seed.batch_execute(&format!(
         "UPDATE mp_identity.host_app SET state = 'suspended' WHERE id = '{host}';"
     ))

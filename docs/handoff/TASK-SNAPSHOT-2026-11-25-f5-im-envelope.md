@@ -2891,3 +2891,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 同提交的 SDK 测试程序通过八项本机进程合同。两种网关均验证双 SDK 在线位置 1–2、断线补齐位置 3–7、PTS 增量 5。PostgreSQL 兼容 `MP_ROLE=im` 在受限服务角色下应用 95 条迁移，待执行为零，通过就绪并返回 TLS WebSocket 101。 [本地 G4 记录](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
 - Docker 探测超时，使用回环 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9。ScyllaDB 启动前移除默认路由并应用包内 12 条 CQL 迁移。测试后回收进程、虚拟机的转发端口和播种链接。构建前回收约 4.5 GiB 闲置 Go 缓存和项目旧 Rust 产物。
 - F5 为 54/59。1.1 的源码搬移、构建和本机运行已有本次回执，接下来核对兼容账号、资料和隐私处理器的共享边界。真实设备、性能评审及 G4 总验收继续按各条目跟踪。 [账号宿主入口](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs)
+
+### 2026-12-02 · 兼容账号资料与隐私
+
+- 兼容 `users.getFullUser` 的身份路径、资料投影及协议响应进入 `mp-im`。已验证的平台会话只查询当前宿主，查询未命中统一返回 404。兼容宿主接入原资料仓储并按应用读取平台在线状态，旧账号会话沿用原资料查询。原实现的分发测试在预期 404 的断言处失败。 [资料回归](../bugfix/BugFix-20261202-im-platform-profile-fallback.md)
+- 隐私规则由 `mp-im` 整批校验、调用宿主注入的原仓储、回读并生成协议响应。独立合同先触发 `not yet implemented: validate and persist compatibility privacy rules`，接线后通过。`mp-im/server` 合计 829 项通过，原有 1 项文档示例标为忽略。生产依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [隐私合同](../../crates/mp-im/src/protocol/privacy/tests.rs)
+- PostgreSQL、ScyllaDB、Redis 和 NATS feature 下的兼容宿主构建通过。消息 RPC 322 项和协议服务 34 项通过。本机 PostgreSQL 17.12 严格合同通过，受限角色经协议分发读取同宿主最新昵称，跨宿主请求返回 404。 [实库合同](../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
+- F5 仍为 54/59。1.1 接着核对兼容用户名、资料编辑和其他账号注册项，最终复验新的搬移源码包。当前进程级源码包回执关联 `541c1194`。 [账号入口](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs) [源码包回执](../gates/evidence/f5-local-source-541c1194/receipt.json)

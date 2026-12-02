@@ -19,7 +19,7 @@
 //! account.confirmPasswordEmail、account.resendPasswordEmail、users.getFullUser、
 //! messages.sendMessage、messages.sendMedia、messages.forwardMessages 等方法。
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,36 +40,33 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_privacy_rules, account_tmp_password, chat, dialog, input_dialog_peer, input_file,
-    input_photo, input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
-    messages_affected_messages, peer, peer_notify_settings, photo, photos_photo, photos_photos,
-    privacy_rule, uk_message, uk_update, user, user_status, AccountChangePhoneRequest,
-    AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
-    AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
-    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
-    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
-    AccountGetPrivacyRequest, AccountGetPrivacyResponse, AccountGetTmpPasswordRequest,
-    AccountGetTmpPasswordResponse, AccountPrivacyRules, AccountPrivacyRulesCtor,
-    AccountResendPasswordEmailRequest, AccountResetAuthorizationRequest,
-    AccountResetNotifySettingsRequest, AccountSendChangePhoneCodeRequest,
-    AccountSendConfirmPhoneCodeRequest, AccountSendVerifyEmailCodeRequest,
-    AccountSendVerifyPhoneCodeRequest, AccountSetGlobalPrivacySettingsRequest,
-    AccountSetPrivacyRequest, AccountSetPrivacyResponse, AccountTmpPassword,
-    AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
-    AccountUpdatePasswordSettingsRequest, AccountUpdateProfileRequest,
-    AccountUpdateProfileResponse, AccountUpdateStatusRequest, AccountUpdateUsernameRequest,
-    AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
-    ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
-    ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
+    account_tmp_password, chat, dialog, input_dialog_peer, input_file, input_photo,
+    message_peer_reaction, message_reactions, messages_affected_messages, peer,
+    peer_notify_settings, photo, photos_photo, photos_photos, uk_message, uk_update, user,
+    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
+    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
+    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
+    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetTmpPasswordRequest,
+    AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
+    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
+    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
+    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
+    AccountSetGlobalPrivacySettingsRequest, AccountTmpPassword, AccountTmpPasswordCtor,
+    AccountUpdateNotifySettingsRequest, AccountUpdatePasswordSettingsRequest,
+    AccountUpdateProfileRequest, AccountUpdateProfileResponse, AccountUpdateStatusRequest,
+    AccountUpdateUsernameRequest, AccountUpdateUsernameResponse, AccountVerifyEmailRequest,
+    AccountVerifyPhoneRequest, ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest,
+    ChannelsDeleteMessagesResponse, ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
     ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, InputFile, InputPhoto,
-    InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
-    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest,
-    MessagesGetPeerDialogsResponse, MessagesGetPinnedDialogsRequest,
-    MessagesGetPinnedSavedDialogsRequest, MessagesGetSavedDialogsByIdRequest,
-    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
-    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
-    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
+    MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
+    MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest, MessagesGetDialogsRequest,
+    MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
+    MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
+    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
+    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
+    MessagesGetSuggestedDialogFiltersRequest, MessagesReadDiscussionRequest,
+    MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
     MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
@@ -81,22 +78,16 @@ use im_protocol::protocol::{
     PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
     PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
     PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
-    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
-    PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
-    PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
-    PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
-    PrivacyValueDisallowUsersCtor, UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor,
+    PhotosUploadProfilePhotoResponse, UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor,
     UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User,
-    UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
-    UsersGetFullUserResponse, UsersUserFull,
+    UserEmptyCtor,
 };
 #[cfg(test)]
 use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs, saved_dialog};
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
-use mp_im::protocol::user_profile::{display_user, extract_input_user_id, full_user_result};
+use mp_im::protocol::user_profile::{display_user_with_presence, extract_input_user_id};
 use mp_im::routing::{ensure_positive_ids, extract_channel_id};
 
 use crate::messaging::connection_manager::ConnectionManager;
@@ -1912,39 +1903,19 @@ fn collect_channel_participant_user_ids(
     Ok(user_ids)
 }
 
+/// Builds the legacy user projection using the host clock.
 fn build_user_result(
     protocol_user_id: i64,
     username: Option<&str>,
     real_name: Option<&str>,
     online: bool,
 ) -> User {
-    let now = chrono::Utc::now().timestamp() as i32;
-    let status = if online {
-        UserStatus {
-            kind: Some(user_status::Kind::UserStatusOnline(UserStatusOnlineCtor {
-                expires: now + 300,
-            })),
-        }
-    } else {
-        UserStatus {
-            kind: Some(user_status::Kind::UserStatusOffline(
-                UserStatusOfflineCtor { was_online: now },
-            )),
-        }
-    };
-
-    display_user(protocol_user_id, username, real_name, Some(status))
-}
-
-fn build_users_user_full_result(
-    protocol_user_id: i64,
-    username: Option<&str>,
-    real_name: Option<&str>,
-    online: bool,
-) -> UsersUserFull {
-    full_user_result(
+    display_user_with_presence(
         protocol_user_id,
-        build_user_result(protocol_user_id, username, real_name, online),
+        username,
+        real_name,
+        online,
+        chrono::Utc::now().timestamp(),
     )
 }
 
@@ -2070,151 +2041,6 @@ fn generate_tmp_password_bytes(user_id: i64) -> Vec<u8> {
     );
     bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
     bytes
-}
-
-fn privacy_key_to_storage_key(key: &InputPrivacyKey) -> Option<String> {
-    match key.kind.as_ref()? {
-        input_privacy_key::Kind::InputPrivacyKeyStatusTimestamp(_) => Some("status_timestamp"),
-        input_privacy_key::Kind::InputPrivacyKeyChatInvite(_) => Some("chat_invite"),
-        input_privacy_key::Kind::InputPrivacyKeyPhoneCall(_) => Some("phone_call"),
-        input_privacy_key::Kind::InputPrivacyKeyPhoneP2P(_) => Some("phone_p2p"),
-        input_privacy_key::Kind::InputPrivacyKeyForwards(_) => Some("forwards"),
-        input_privacy_key::Kind::InputPrivacyKeyProfilePhoto(_) => Some("profile_photo"),
-        input_privacy_key::Kind::InputPrivacyKeyPhoneNumber(_) => Some("phone_number"),
-        input_privacy_key::Kind::InputPrivacyKeyAddedByPhone(_) => Some("added_by_phone"),
-        input_privacy_key::Kind::InputPrivacyKeyVoiceMessages(_) => Some("voice_messages"),
-        input_privacy_key::Kind::InputPrivacyKeyAbout(_) => Some("about"),
-        input_privacy_key::Kind::InputPrivacyKeyBirthday(_) => Some("birthday"),
-        input_privacy_key::Kind::InputPrivacyKeyStarGiftsAutoSave(_) => {
-            Some("star_gifts_auto_save")
-        }
-        input_privacy_key::Kind::InputPrivacyKeyNoPaidMessages(_) => Some("no_paid_messages"),
-        input_privacy_key::Kind::InputPrivacyKeySavedMusic(_) => Some("saved_music"),
-    }
-    .map(str::to_string)
-}
-
-fn privacy_rule_from_input(rule: &InputPrivacyRule) -> Option<PrivacyRuleEntity> {
-    let entity = match rule.kind.as_ref()? {
-        input_privacy_rule::Kind::InputPrivacyValueAllowContacts(_) => PrivacyRuleEntity {
-            variant: "allow_contacts".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueAllowAll(_) => PrivacyRuleEntity {
-            variant: "allow_all".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueAllowUsers(v) => PrivacyRuleEntity {
-            variant: "allow_users".to_string(),
-            user_ids: v
-                .users
-                .iter()
-                .filter_map(extract_input_user_id)
-                .filter(|id| *id > 0)
-                .collect(),
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueDisallowContacts(_) => PrivacyRuleEntity {
-            variant: "disallow_contacts".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueDisallowAll(_) => PrivacyRuleEntity {
-            variant: "disallow_all".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueDisallowUsers(v) => PrivacyRuleEntity {
-            variant: "disallow_users".to_string(),
-            user_ids: v
-                .users
-                .iter()
-                .filter_map(extract_input_user_id)
-                .filter(|id| *id > 0)
-                .collect(),
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueAllowChatParticipants(v) => PrivacyRuleEntity {
-            variant: "allow_chat_participants".to_string(),
-            user_ids: vec![],
-            chat_ids: v.chats.clone(),
-        },
-        input_privacy_rule::Kind::InputPrivacyValueDisallowChatParticipants(v) => {
-            PrivacyRuleEntity {
-                variant: "disallow_chat_participants".to_string(),
-                user_ids: vec![],
-                chat_ids: v.chats.clone(),
-            }
-        }
-        input_privacy_rule::Kind::InputPrivacyValueAllowCloseFriends(_) => PrivacyRuleEntity {
-            variant: "allow_close_friends".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueAllowPremium(_) => PrivacyRuleEntity {
-            variant: "allow_premium".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueAllowBots(_) => PrivacyRuleEntity {
-            variant: "allow_bots".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-        input_privacy_rule::Kind::InputPrivacyValueDisallowBots(_) => PrivacyRuleEntity {
-            variant: "disallow_bots".to_string(),
-            user_ids: vec![],
-            chat_ids: vec![],
-        },
-    };
-    Some(entity)
-}
-
-fn tl_privacy_rule_from_entity(rule: &PrivacyRuleEntity) -> Option<PrivacyRule> {
-    let kind = match rule.variant.as_str() {
-        "allow_contacts" => {
-            privacy_rule::Kind::PrivacyValueAllowContacts(PrivacyValueAllowContactsCtor {})
-        }
-        "allow_all" => privacy_rule::Kind::PrivacyValueAllowAll(PrivacyValueAllowAllCtor {}),
-        "allow_users" => privacy_rule::Kind::PrivacyValueAllowUsers(PrivacyValueAllowUsersCtor {
-            users: rule.user_ids.clone(),
-        }),
-        "disallow_contacts" => {
-            privacy_rule::Kind::PrivacyValueDisallowContacts(PrivacyValueDisallowContactsCtor {})
-        }
-        "disallow_all" => {
-            privacy_rule::Kind::PrivacyValueDisallowAll(PrivacyValueDisallowAllCtor {})
-        }
-        "disallow_users" => {
-            privacy_rule::Kind::PrivacyValueDisallowUsers(PrivacyValueDisallowUsersCtor {
-                users: rule.user_ids.clone(),
-            })
-        }
-        "allow_chat_participants" => privacy_rule::Kind::PrivacyValueAllowChatParticipants(
-            PrivacyValueAllowChatParticipantsCtor {
-                chats: rule.chat_ids.clone(),
-            },
-        ),
-        "disallow_chat_participants" => privacy_rule::Kind::PrivacyValueDisallowChatParticipants(
-            PrivacyValueDisallowChatParticipantsCtor {
-                chats: rule.chat_ids.clone(),
-            },
-        ),
-        "allow_close_friends" => {
-            privacy_rule::Kind::PrivacyValueAllowCloseFriends(PrivacyValueAllowCloseFriendsCtor {})
-        }
-        "allow_premium" => {
-            privacy_rule::Kind::PrivacyValueAllowPremium(PrivacyValueAllowPremiumCtor {})
-        }
-        "allow_bots" => privacy_rule::Kind::PrivacyValueAllowBots(PrivacyValueAllowBotsCtor {}),
-        "disallow_bots" => {
-            privacy_rule::Kind::PrivacyValueDisallowBots(PrivacyValueDisallowBotsCtor {})
-        }
-        _ => return None,
-    };
-    Some(PrivacyRule { kind: Some(kind) })
 }
 
 fn write_admin_log(

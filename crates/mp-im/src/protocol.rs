@@ -44,6 +44,7 @@ pub mod message_queries;
 pub mod platform_auth;
 #[cfg(feature = "postgres")]
 mod postgres_resume;
+pub mod privacy;
 pub mod read_state;
 pub mod rpc;
 pub mod storage;

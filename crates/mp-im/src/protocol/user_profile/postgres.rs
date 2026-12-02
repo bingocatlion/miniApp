@@ -5,13 +5,15 @@ use std::time::Duration;
 use diesel::prelude::*;
 use diesel::r2d2::{ConnectionManager, Pool};
 use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
-use im_protocol::protocol::{ApiMethodId, UsersGetFullUserResponse};
+use im_protocol::protocol::ApiMethodId;
 use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
-use prost::Message;
 use uuid::Uuid;
 
-use super::{decode_full_user_target, display_user, full_user_result, PlatformImUserProfile};
+use super::{
+    decode_full_user_target, display_user, encode_full_user_response, profile_not_found,
+    PlatformImUserProfile,
+};
 use crate::protocol::auth_scope::auth_session_scope_from_context;
 use crate::tenancy::run_for_tenant;
 
@@ -110,15 +112,9 @@ impl RpcHandler for PostgresUsersGetFullUserHandler {
                         );
                         ProtocolError::InternalError("IM display profile lookup failed".into())
                     })?
-                    .ok_or_else(|| ProtocolError::RpcError {
-                        code: 404,
-                        message: "user not found".into(),
-                    })?;
+                    .ok_or_else(profile_not_found)?;
             let user = display_user(target, None, profile.nickname.as_deref(), None);
-            Ok(UsersGetFullUserResponse {
-                result: Some(full_user_result(target, user)),
-            }
-            .encode_to_vec())
+            Ok(encode_full_user_response(target, user))
         })
     }
 

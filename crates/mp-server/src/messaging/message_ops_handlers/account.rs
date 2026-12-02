@@ -3,7 +3,11 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
-use mp_im::protocol::user_profile::decode_full_user_target;
+use mp_im::protocol::privacy::{get_privacy, set_privacy, PrivacyStore, StoredPrivacyRule};
+use mp_im::protocol::user_profile::{
+    get_compatible_full_user, profile_not_found, FullUserHost, LegacyImUserProfile,
+    PlatformImUserProfile,
+};
 
 pub struct UsersGetFullUserHandler {
     pub(super) user_repo: Arc<dyn UserRepository>,
@@ -23,52 +27,46 @@ impl UsersGetFullUserHandler {
     }
 }
 
+impl FullUserHost for UsersGetFullUserHandler {
+    /// Reads the platform projection through the native repository.
+    fn read_platform_profile(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        target: i64,
+    ) -> ProtocolResult<Option<PlatformImUserProfile>> {
+        block_on_repo(
+            self.user_repo
+                .find_platform_im_profile(tenant_id, app_id, target),
+        )
+    }
+
+    /// Uses the legacy mapping for connections without a verified platform binding.
+    fn read_legacy_profile(&self, target: i64) -> ProtocolResult<LegacyImUserProfile> {
+        let id = resolve_business_user_id(&self.connection_manager, target)?;
+        let user = block_on_repo(self.user_repo.find_by_id(id))?.ok_or_else(profile_not_found)?;
+        Ok(LegacyImUserProfile {
+            username: user.username,
+            real_name: user.real_name,
+        })
+    }
+
+    /// Limits platform presence to verified connections in the same application.
+    fn is_profile_online(&self, target: i64, app_id: Option<i64>) -> bool {
+        match app_id {
+            Some(app) => self
+                .connection_manager
+                .get_connected_user_ids_for_app(app)
+                .contains(&target),
+            None => is_protocol_user_online(&self.connection_manager, target),
+        }
+    }
+}
+
 impl RpcHandler for UsersGetFullUserHandler {
+    /// Delegates decoding, scope selection, and response projection to the IM library.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let target_protocol_user_id = decode_full_user_target(params, caller_id)?;
-
-        if let Some((tenant_id, app_id)) = context
-            .tenant_id()
-            .and_then(|tenant| tenant.parse::<uuid::Uuid>().ok())
-            .zip(context.app_id())
-        {
-            if let Some(profile) = block_on_repo(self.user_repo.find_platform_im_profile(
-                tenant_id,
-                app_id,
-                target_protocol_user_id,
-            ))? {
-                return Ok(UsersGetFullUserResponse {
-                    result: Some(build_users_user_full_result(
-                        target_protocol_user_id,
-                        None,
-                        profile.nickname.as_deref(),
-                        is_protocol_user_online(&self.connection_manager, target_protocol_user_id),
-                    )),
-                }
-                .encode_to_vec());
-            }
-        }
-
-        let target_business_user_id =
-            resolve_business_user_id(&self.connection_manager, target_protocol_user_id)?;
-        let target_user = block_on_repo(self.user_repo.find_by_id(target_business_user_id))?
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 404,
-                message: "user not found".to_string(),
-            })?;
-
-        let result = build_users_user_full_result(
-            target_protocol_user_id,
-            Some(target_user.username.as_str()),
-            target_user.real_name.as_deref(),
-            is_protocol_user_online(&self.connection_manager, target_protocol_user_id),
-        );
-
-        Ok(UsersGetFullUserResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
+        get_compatible_full_user(self, context, params, || chrono::Utc::now().timestamp())
     }
 
     fn method_id(&self) -> i32 {
@@ -945,6 +943,42 @@ impl RpcHandler for PhotosGetUserPhotosHandler {
     }
 }
 
+/// Bridges compatibility rules to the host's existing account repository.
+struct PrivacyAccess<'a>(&'a dyn ContactRepository);
+
+impl PrivacyStore for PrivacyAccess<'_> {
+    /// Reads the original stored fields in repository order.
+    fn read_rules(&self, user_id: i64, key: &str) -> ProtocolResult<Vec<StoredPrivacyRule>> {
+        let rules = block_on_repo(self.0.get_privacy_rules(user_id, key))?;
+        Ok(rules
+            .into_iter()
+            .map(|rule| StoredPrivacyRule {
+                variant: rule.variant,
+                user_ids: rule.user_ids,
+                chat_ids: rule.chat_ids,
+            })
+            .collect())
+    }
+
+    /// Replaces all rules under the original account and storage key.
+    fn replace_rules(
+        &self,
+        user_id: i64,
+        key: String,
+        rules: Vec<StoredPrivacyRule>,
+    ) -> ProtocolResult<()> {
+        let rules = rules
+            .into_iter()
+            .map(|rule| PrivacyRuleEntity {
+                variant: rule.variant,
+                user_ids: rule.user_ids,
+                chat_ids: rule.chat_ids,
+            })
+            .collect();
+        block_on_repo(self.0.set_privacy_rules(user_id, key, rules))
+    }
+}
+
 pub struct AccountSetPrivacyHandler {
     pub(super) contact_repo: Arc<dyn ContactRepository>,
 }
@@ -957,70 +991,9 @@ impl AccountSetPrivacyHandler {
 }
 
 impl RpcHandler for AccountSetPrivacyHandler {
+    /// Delegates validation, storage selection, and response projection.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = AccountSetPrivacyRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let privacy_key = req
-            .key
-            .as_ref()
-            .and_then(privacy_key_to_storage_key)
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "invalid privacy key".to_string(),
-            })?;
-
-        let mut rules = Vec::with_capacity(req.rules.len());
-        for input_rule in &req.rules {
-            let Some(rule) = privacy_rule_from_input(input_rule) else {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid privacy rule".to_string(),
-                });
-            };
-            rules.push(rule);
-        }
-
-        block_on_repo(
-            self.contact_repo
-                .set_privacy_rules(caller_id, privacy_key.clone(), rules),
-        )?;
-        let persisted_rules =
-            block_on_repo(self.contact_repo.get_privacy_rules(caller_id, &privacy_key))?;
-
-        let mut users_set = BTreeSet::new();
-        for rule in &persisted_rules {
-            for user_id in &rule.user_ids {
-                if *user_id > 0 {
-                    users_set.insert(*user_id);
-                }
-            }
-        }
-
-        let tl_rules = persisted_rules
-            .iter()
-            .filter_map(tl_privacy_rule_from_entity)
-            .collect::<Vec<_>>();
-        let users = users_set
-            .into_iter()
-            .map(|id| User {
-                kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id })),
-            })
-            .collect::<Vec<_>>();
-
-        let resp = AccountSetPrivacyResponse {
-            result: Some(AccountPrivacyRules {
-                kind: Some(account_privacy_rules::Kind::AccountPrivacyRules(
-                    AccountPrivacyRulesCtor {
-                        rules: tl_rules,
-                        chats: vec![],
-                        users,
-                    },
-                )),
-            }),
-        };
-        Ok(resp.encode_to_vec())
+        set_privacy(&PrivacyAccess(&*self.contact_repo), context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -1044,55 +1017,9 @@ impl AccountGetPrivacyHandler {
 }
 
 impl RpcHandler for AccountGetPrivacyHandler {
+    /// Delegates validation, storage selection, and response projection.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = AccountGetPrivacyRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let privacy_key = req
-            .key
-            .as_ref()
-            .and_then(privacy_key_to_storage_key)
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "invalid privacy key".to_string(),
-            })?;
-
-        let persisted_rules =
-            block_on_repo(self.contact_repo.get_privacy_rules(caller_id, &privacy_key))?;
-
-        let mut users_set = BTreeSet::new();
-        for rule in &persisted_rules {
-            for user_id in &rule.user_ids {
-                if *user_id > 0 {
-                    users_set.insert(*user_id);
-                }
-            }
-        }
-
-        let tl_rules = persisted_rules
-            .iter()
-            .filter_map(tl_privacy_rule_from_entity)
-            .collect::<Vec<_>>();
-        let users = users_set
-            .into_iter()
-            .map(|id| User {
-                kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id })),
-            })
-            .collect::<Vec<_>>();
-
-        let resp = AccountGetPrivacyResponse {
-            result: Some(AccountPrivacyRules {
-                kind: Some(account_privacy_rules::Kind::AccountPrivacyRules(
-                    AccountPrivacyRulesCtor {
-                        rules: tl_rules,
-                        chats: vec![],
-                        users,
-                    },
-                )),
-            }),
-        };
-        Ok(resp.encode_to_vec())
+        get_privacy(&PrivacyAccess(&*self.contact_repo), context, params)
     }
 
     fn method_id(&self) -> i32 {

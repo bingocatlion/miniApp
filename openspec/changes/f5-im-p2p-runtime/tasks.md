@@ -195,6 +195,7 @@
   - 2026-12-02 四条兼容消息变更及十一条表情、反应、对端设置和草稿入口的注册与固定处理器迁入 `mp-im`。宿主保留删除仓储及置顶审计，编辑和反应写入保留原协议错误。 [消息变更合同](../../../crates/mp-im/src/protocol/message_mutations/tests.rs) [表情和反应合同](../../../crates/mp-im/src/protocol/emoji_reactions/tests.rs)
   - 2026-12-02 七条兼容联系人入口的注册、请求校验、仓储调用与回包迁入 `mp-im`。原仓储由宿主注入，黑名单保留原注册位置和协议分页。 [联系人合同](../../../crates/mp-im/src/protocol/contacts/tests.rs)
   - 2026-12-02 从 `541c1194` 搬移源码后构建四个包内二进制。独立网关和兼容宿主的依赖检查、迁移嵌入和包内 `cargo check --locked -p mp-im --features server` 均通过。 [搬移回执](../../../docs/gates/evidence/f5-local-source-541c1194/receipt.json)
+  - 2026-12-02 兼容资料查询和隐私读写进入 `mp-im`，宿主继续注入既有仓储与在线状态。真实平台会话按授权宿主读取资料，范围外返回 404。 [资料回归](../../../docs/bugfix/BugFix-20261202-im-platform-profile-fallback.md) [隐私调用合同](../../../crates/mp-im/src/protocol/privacy/tests.rs)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)

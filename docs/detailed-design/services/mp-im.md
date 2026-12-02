@@ -104,6 +104,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 `mp_im::protocol::contacts` 提供七条兼容联系人入口。宿主通过 `ContactStore` 接入原有仓储。调用 `handle_contacts(&store, operation, context, params, clock)` 时，连接账号用于列表、导入、删除与拉黑操作，连接应用用于对端解析和黑名单回包。导入分出重试项，删除过滤自身和无效 ID，拉黑与解除拉黑共用目标校验。提供联系人列表与黑名单分页，`contacts.getStatuses` 保留校验后的 501 响应。 [独立调用示例](../../../crates/mp-im/src/protocol/contacts/tests.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/contacts.rs)
 
+`mp_im::protocol::privacy` 提供 `get_privacy` 和 `set_privacy`。兼容宿主通过 `PrivacyStore` 接入原隐私仓储。共享层按连接账号与隐私键访问仓储，完整校验规则后才替换，并以仓储回读结果生成协议响应。 [独立调用示例](../../../crates/mp-im/src/protocol/privacy/tests.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/account.rs)
+
 兼容文本和截图通知使用 `mp-im::routing::send::single` 编排消息计划、提交后投递、会话更新和回执。`SingleSendHost` 提供群成员授权、原生存储、投递、快照与审计。文本保留认证、路由和持久化追踪。截图服务消息包含原回复引用、截图动作和客户端幂等键。首次提交后处理待发布的更新，然后推进快照。重试使用原消息 ID 和时间，回包 SEQ 为零。 [独立用例](../../../crates/mp-im/tests/legacy_single_send_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 
 兼容媒体、相册和转发共用 `mp-im::routing::send::batch::execute_batch_send`。宿主实现 `BatchSendHost`，提供群成员授权、批次提交、提交后投递、会话和审计接口。共享入口按请求顺序生成消息与幂等键，依据提交结果调用投递和会话接口并生成回包。频道回执的 SEQ 为零，重试取批次末条的原 PTS。账号媒体回执使用 `UpdatePtsChanged`。 [调用示例](../../../crates/mp-im/tests/legacy_batch_send_contract.rs) [实库合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)
@@ -464,7 +466,7 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 迁移 0125 将全局平台用户计数器保存在 `ab_im.protocol_id_allocators`，分配时跳过已用的旧版账号、机器人和平台 ID。认证服务在租户事务内调用 `ProtocolIdAllocator::allocate_platform_user_id_in_tx`。指定有效租户与有效平台主体后，返回同一映射的 IM 用户 ID。主体不存在、停用或属于其他租户时无分配结果。
 
-例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口共用 `protocol::user_profile::postgres::find_platform_im_profile`，以外层连接的租户和宿主范围执行限界查询。宿主型账号必须属于该宿主。原生账号必须有该宿主内的活跃设备。独立网关对范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs)
+例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口共用 `protocol::user_profile::postgres::find_platform_im_profile`，以已验证的平台会话范围执行限界查询。宿主型账号必须属于该宿主。原生账号必须有该宿主内的活跃设备。两种网关均对平台会话范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。兼容宿主按当前应用读取平台会话的本地在线状态，并对旧账号身份保留原资料回源。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs) [兼容入口实库合同](../../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
 
 ### 3.1 设备会话换取 IM 凭据
 

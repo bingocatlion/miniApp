@@ -1,12 +1,16 @@
 //! Wire2 display profile types and response encoding shared by IM hosts.
 
 use im_protocol::protocol::{
-    input_user, peer_notify_settings, peer_settings, user, user_full, users_user_full, InputUser,
-    PeerNotifySettings, PeerNotifySettingsCtor, PeerSettings, PeerSettingsCtor, User, UserCtor,
-    UserFull, UserFullCtor, UserStatus, UsersGetFullUserRequest, UsersUserFull, UsersUserFullCtor,
+    input_user, peer_notify_settings, peer_settings, user, user_full, user_status, users_user_full,
+    InputUser, PeerNotifySettings, PeerNotifySettingsCtor, PeerSettings, PeerSettingsCtor, User,
+    UserCtor, UserFull, UserFullCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserRequest, UsersGetFullUserResponse, UsersUserFull, UsersUserFullCtor,
 };
-use im_protocol::{ProtocolError, ProtocolResult};
+use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
+use uuid::Uuid;
+
+use super::auth_scope::auth_session_scope_from_context;
 
 #[cfg(feature = "postgres")]
 pub mod postgres;
@@ -15,6 +19,86 @@ pub mod postgres;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatformImUserProfile {
     pub nickname: Option<String>,
+}
+
+/// Compatibility profile fields read from a legacy account mapping.
+pub struct LegacyImUserProfile {
+    pub username: String,
+    pub real_name: Option<String>,
+}
+
+/// Profile queries and local connection presence supplied by the compatibility host.
+pub trait FullUserHost {
+    /// Reads the target through the tenant and application projection.
+    fn read_platform_profile(
+        &self,
+        tenant_id: Uuid,
+        app_id: i64,
+        target: i64,
+    ) -> ProtocolResult<Option<PlatformImUserProfile>>;
+
+    /// Reads the target from the legacy account directory.
+    fn read_legacy_profile(&self, target: i64) -> ProtocolResult<LegacyImUserProfile>;
+
+    /// Reads local presence for one verified application or a legacy unscoped account.
+    fn is_profile_online(&self, target: i64, app_id: Option<i64>) -> bool;
+}
+
+/// Serves the compatibility profile response using the dispatcher-verified identity.
+pub fn get_compatible_full_user(
+    host: &impl FullUserHost,
+    context: &RpcContext,
+    params: &[u8],
+    clock: impl FnOnce() -> i64,
+) -> ProtocolResult<Vec<u8>> {
+    let caller = context
+        .user_id()
+        .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
+    let target = decode_full_user_target(params, caller)?;
+    let platform = context.platform_session().is_some();
+    let scope = if platform {
+        let scope = auth_session_scope_from_context(context)?;
+        Some((scope.tenant_id, scope.app_id))
+    } else {
+        context
+            .tenant_id()
+            .and_then(|tenant| Uuid::parse_str(tenant).ok())
+            .zip(context.app_id())
+    };
+    let profile = match scope {
+        Some((tenant_id, app_id)) => host.read_platform_profile(tenant_id, app_id, target)?,
+        None => None,
+    };
+    let (username, name) = match profile {
+        Some(profile) => (None, profile.nickname),
+        None if platform => return Err(profile_not_found()),
+        None => {
+            let profile = host.read_legacy_profile(target)?;
+            (Some(profile.username), profile.real_name)
+        }
+    };
+    let presence_app = scope.filter(|_| platform).map(|(_, app_id)| app_id);
+    tracing::debug!(
+        ?presence_app,
+        platform,
+        "projecting compatibility IM profile"
+    );
+    let user = display_user_with_presence(
+        target,
+        username.as_deref(),
+        name.as_deref(),
+        host.is_profile_online(target, presence_app),
+        clock(),
+    );
+    Ok(encode_full_user_response(target, user))
+}
+
+/// Returns the same response for a target outside the caller's view and an absent one.
+pub fn profile_not_found() -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 404,
+        message: "user not found".into(),
+    }
 }
 
 /// Decodes the requested protocol user, defaulting to the caller for the self form.
@@ -60,6 +144,38 @@ pub fn display_user(
             ..Default::default()
         })),
     }
+}
+
+/// Adds the compatibility gateway's transient presence projection to a display profile.
+pub fn display_user_with_presence(
+    protocol_user_id: i64,
+    username: Option<&str>,
+    name: Option<&str>,
+    online: bool,
+    timestamp: i64,
+) -> User {
+    let now = timestamp as i32;
+    let kind = if online {
+        user_status::Kind::UserStatusOnline(UserStatusOnlineCtor {
+            expires: now.saturating_add(300),
+        })
+    } else {
+        user_status::Kind::UserStatusOffline(UserStatusOfflineCtor { was_online: now })
+    };
+    display_user(
+        protocol_user_id,
+        username,
+        name,
+        Some(UserStatus { kind: Some(kind) }),
+    )
+}
+
+/// Encodes the full-user result shared by the two gateway modes.
+pub fn encode_full_user_response(protocol_user_id: i64, user: User) -> Vec<u8> {
+    UsersGetFullUserResponse {
+        result: Some(full_user_result(protocol_user_id, user)),
+    }
+    .encode_to_vec()
 }
 
 /// Wraps the caller-visible projection in the existing full-user response format.
