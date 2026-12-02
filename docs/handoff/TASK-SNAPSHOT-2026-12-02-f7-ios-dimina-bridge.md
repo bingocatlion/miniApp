@@ -5,3 +5,9 @@
 DiminaKit 的按键读取接口经 `data.request` 传递请求。iOS 依据启动票据及其应用绑定判定一次性调用的权限。全局订阅入口未提供绑定票据，流式桥由完整容器验收继续跟踪。
 
 [验收回执](../gates/evidence/f7-local-ios-dimina-bridge/receipt.json) · [宿主接入与复验](../../examples/host-demo/ios/README.md)
+
+## 发布包启动
+
+8.2 已在 iOS 27.2 模拟器通过。原生容器从回环分发夹具按别名安装发布包，收到本次启动票据，同时完成一次性桥握手。关闭胶囊后票据失效。下架拒绝均返回 9018，分别验证了本地包保留和卸载。
+
+首次联调发现 DiminaKit v1.8.0 需要非空清单入口。修改分发夹具后 XCUITest 1 项通过。正式分发清单兼容及真实令牌轮换另行验收。 [发布启动回执](../gates/evidence/f7-local-ios-published-launch/receipt.json)

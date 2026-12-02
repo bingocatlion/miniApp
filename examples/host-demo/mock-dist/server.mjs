@@ -87,7 +87,7 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
   const archiveHash = createHash('sha256').update(archive).digest('hex')
   const manifestTokens = new Map()
   let currentToken
-  let enrolled = false
+  let enrolledPlatform
   let origin
 
   /** Creates a replacement manifest token and keeps unexpired predecessors during rotation. */
@@ -125,7 +125,7 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
         if (!['device', 'public_key', 'platform', 'sdk'].every(key => typeof body[key] === 'string' && body[key])) {
           return json(response, 400, { code: 1001, message: 'Missing device registration fields' })
         }
-        enrolled = true
+        enrolledPlatform = body.platform
         const currentExpiry = manifestTokens.get(currentToken) ?? 0
         const expiresAt = currentExpiry > now ? currentExpiry : renew(now)
         return json(response, 200, success({
@@ -133,7 +133,7 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
         }))
       }
       if (path === `${DIST}/launch:check` || path === `${DIST}/manifest-token:rotate`) {
-        if (!enrolled || body.device_key_ref !== deviceKey) return json(response, 401, launch.foreign_device_response)
+        if (!enrolledPlatform || body.device_key_ref !== deviceKey) return json(response, 401, launch.foreign_device_response)
         if (path.endsWith(':rotate')) {
           const expiresAt = renew(now)
           return json(response, 200, success({ manifest_token: currentToken, expires_at: new Date(expiresAt).toISOString() }))
@@ -156,7 +156,8 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
           return json(response, 401, manifest.expired_response)
         }
         return json(response, 200, { ...manifest.response, data: {
-          ...manifest.response.data, appId, path: entryPath ?? manifest.response.data.path,
+          ...manifest.response.data, appId,
+          path: entryPath ?? (enrolledPlatform === 'ios' ? launch.allowed_response.data.path : manifest.response.data.path),
           packageUrl: origin + ZIP, webBaseUrl: origin + WEB,
           size: archive.length, sha256: archiveHash,
         } })

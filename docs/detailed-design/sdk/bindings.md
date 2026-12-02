@@ -367,24 +367,24 @@ platforms/ios/
 └── Sources/MpSdkDimina/        Dimina 宿主桥
 ```
 
-将 `Sources/MpSdkDimina` 加入使用 DiminaKit 的宿主 target，并链接启用 `host` 的 `MpSdk` 和 Dimina 的核心产品。宿主保存初始化返回的 SDK，随后把同一次启动生成的票据和 App ID 放进 Dimina 启动参数。 [宿主桥源码](../../../sdk/platforms/ios/Sources/MpSdkDimina/MpPlatform.swift)
+将 `Sources/MpSdkDimina` 加入宿主 target，链接启用 `host` 的 `MpSdk` 和 Dimina 核心产品。宿主保存初始化返回的 SDK 和当前启动句柄。 [宿主桥源码](../../../sdk/platforms/ios/Sources/MpSdkDimina/MpPlatform.swift) [启动源码](../../../sdk/platforms/ios/Sources/MpSdkDimina/MpMiniProgramLaunch.swift)
 
 ```swift
 let sdk = try await MpPlatform.initialize(config: config, signer: deviceSigner)
-let plan = try await sdk.prepareLaunch(appId: appID)
-if plan.allowed, let launchedAppID = plan.appId, let ticket = plan.ticket {
-    let launch = DMPLaunchConfig(query: [
-        "__mpt": ticket, "__mpa": launchedAppID, "__mpTransport": MpPlatform.launchTransport,
-    ])
-    await app.launch(launchConfig: launch)
-}
+let publishedLaunch = try await MpPlatform.startMiniProgram(
+    sdk: sdk, appId: appID, appName: appName, navigationController: navigationController
+)
+// 在容器退栈后由宿主回调，或在主动关闭时调用 try await publishedLaunch.close()。
+try publishedLaunch.containerDidClose()
 ```
+
+`startMiniProgram` 以 SDK 签发的规范 App ID 构建 `DMPAppConfig`，设置 `updateManifestUrl`，并从 `DMPLaunchConfig` 传入入口、场景和启动票据。拒绝时抛出 `MpLaunchRefused`，携带 `9018`、`sdk.launch_refused`、原因及动作。`uninstall` 使用 SDK 解析的规范 ID 清除安装包，保留持久用户数据。卸载异常保存在 `uninstallError`，供宿主诊断和重试。启动失败时释放本次票据。DiminaKit v1.8.0 的胶囊关闭会先将 UI 退栈，宿主在回到承载页时调用 `containerDidClose()` 清理票据及保留的运行时。发布配置使用 DiminaKit 的 Release 构建，避免其 DEBUG 诊断记录清单地址或桥请求。
 
 `registerExtModules` 从 `readinessJson` 读取编译出的模块。每次一次性调用在 `Task.detached` 中进入 `bridgeInvokeWithDetails`，并在 `MainActor` 通过 DiminaKit 回调。Swift 将 SDK 返回的 JSON 对象转换成 `DMPMap`，结构化拒绝保留 `code`、`error_key`、`request_id`、`retryable` 和 `details`。
 
 DiminaKit v1.8.0 的公开 `DMPMap` 支持按键读取。启动参数 `__mpTransport=dimina-ios` 让公开 JS SDK 将完整请求放入 `data.request`，Swift 读取该字典后用 `JSONSerialization` 序列化。原有的扁平请求格式继续适用于未选择该传输方式的调用方。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0)
 
-全局扩展回调提供模块事件和请求数据。一次性调用使用 Rust 校验已登记票据及其 App 绑定。v1.8.0 的 `extOnBridge` 传给回调的是空映射，当前 iOS 全局桥拒绝此类订阅。单次调用仍可覆盖使用有效票据的握手、错误回传及 App 声明和票据不匹配。F7 8.2 跟踪通用发布包启动，8.3 跟踪完整 fixture 与性能验收。 [iOS 一次性桥回执](../../gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
+全局扩展回调提供模块事件和请求数据。一次性调用使用 Rust 校验已登记票据及其 App 绑定。v1.8.0 的 `extOnBridge` 传给回调的是空映射，当前 iOS 全局桥拒绝此类订阅。单次调用仍可覆盖使用有效票据的握手、错误回传及 App 声明和票据不匹配。F7 8.3 跟踪完整 fixture 与性能验收。 [iOS 一次性桥回执](../../gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
 
 在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [原生错误回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
 

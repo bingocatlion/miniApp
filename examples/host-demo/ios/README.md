@@ -105,7 +105,7 @@ python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 
 脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。
 
-## Dimina 一次性桥合同
+## Dimina 发布启动与一次性桥合同
 
 `MiniAppHostBridgeDemo` 通过实际 Dimina 小程序调用 `MPAuth.__hello`。界面验证 SDK 握手、App 声明和票据不匹配的结构化错误，以及完整参数经过 `DMPMap` 后的命名格式错误。构建需使用包含 `bridgeInvokeWithDetails` 的同批 Swift 与原生库。当前 iOS 全局桥提供一次性请求，订阅需要携带容器或票据的入口。
 
@@ -120,7 +120,7 @@ python3 examples/host-demo/ios/BridgeUITests/run_local.py \
   --result "$demo_build/ios-bridge.xcresult"
 ```
 
-运行脚本在回环地址启动分发夹具。XCTest 配置仅交接该地址，应用拿到启动票据后经标准 Dimina 启动参数传给小程序。
+运行脚本在回环地址启动分发夹具。XCTest 配置仅交接该地址。应用先清掉示例包，再以发布别名调用 `MpPlatform.startMiniProgram`，由 DiminaKit 获取清单并下载原生包。XCUITest 读取页面确认收到启动票据，经胶囊返回宿主触发票据清理，并在夹具切换 `keep` 和 `uninstall` 后检查 9018 与安装包状态。DiminaKit v1.8.0 要求清单含非空的 `path`，回环夹具根据 iOS 设备登记返回示例发布包的入口。 [iOS 发布启动回执](../../../docs/gates/evidence/f7-local-ios-published-launch/receipt.json)
 
 ## 当前验证
 

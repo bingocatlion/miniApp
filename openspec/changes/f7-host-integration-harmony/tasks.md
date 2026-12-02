@@ -125,7 +125,8 @@
 
 - [x] 8.1 在 `sdk/platforms/ios/Sources/MpSdkDimina` 实现 `MpPlatform.initialize`、`registerExtModules`（`DMPAppManager.sharedInstance().registerExtModule`）、处理器（`Task.detached` + `MainActor` 回调，JSON ⇄ `DMPMap` 走 `JSONSerialization`）；依赖：f6 任务 7.4（Swift 绑定生成）；验证：`swift test` 通过
   - 2026-12-02 iOS 27.2 模拟器 XCUITest 走真实 DiminaKit 一次性桥。有效票据握手，App 声明不符返回 1302，参数格式错误返回 1001，拒绝保留请求 ID。JS SDK 24 项通过。全局挂载以票据校验为准，订阅等待可区分调用容器的入口。 [iOS 桥回执](../../../docs/gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
-- [ ] 8.2 实现 `startMiniProgram`：`DMPAppConfig.updateManifestUrl`、`appWithConfig(appConfig:)`、`DMPLaunchConfig.query=["__mpt":T]`、`await app.launch(launchConfig:)`；`action=uninstall` 调 `uninstallMiniProgram(appId:clearUserData:)`；验证：XCUITest BR-08、BD-02 iOS 部分通过
+- [x] 8.2 实现 `startMiniProgram`：`DMPAppConfig.updateManifestUrl`、`appWithConfig(appConfig:)`、`DMPLaunchConfig.query=["__mpt":T]`、`await app.launch(launchConfig:)`；`action=uninstall` 调 `uninstallMiniProgram(appId:clearUserData:)`；验证：XCUITest BR-08、BD-02 iOS 部分通过
+  - 2026-12-02 iOS 27.2 模拟器 XCUITest 使用真实 Swift SDK 与 DiminaKit，从回环分发夹具按别名安装发布包，读取启动票据并在胶囊关闭时撤销。`keep` 保留已安装包，`uninstall` 删除规范 App ID 的包，两次拒绝均返回 9018。真实服务端清单轮换由 11.4 跟踪。 [iOS 发布启动回执](../../../docs/gates/evidence/f7-local-ios-published-launch/receipt.json)
 - [ ] 8.3 iOS 跑全部 bridge fixture 与 BR-06；验证：XCTest fixture 全绿，p99 < 1 ms
 
 ## 9. Web 平台壳（第 8–10 周，C2）
