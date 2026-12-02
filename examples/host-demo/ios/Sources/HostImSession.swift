@@ -25,7 +25,7 @@ final class HostImSession {
     }
 
     /// Retains only this launch's SDK and application handles.
-    private init(sdk: MpSdk, app: AppSession, appID: String, ticket: String) {
+    init(sdk: MpSdk, app: AppSession, appID: String, ticket: String) {
         self.sdk = sdk
         self.app = app
         self.appID = appID
@@ -58,6 +58,11 @@ final class HostImSession {
     /// Opens or reopens the SDK connection with the same ticket, subscriptions and outbox.
     func connect() async throws {
         im = try await app.im()
+    }
+
+    /// Reads the account confirmed by the current Wire2 session.
+    func userID() throws -> String {
+        String(try requireClient().userId())
     }
 
     /// Pauses the current transport without discarding the ticket or cached history.

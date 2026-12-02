@@ -45,6 +45,9 @@ private struct HostImScreen: View {
                         Button("重新连接") { Task { await model.reconnect() } }
                         Button("断开连接") { Task { await model.disconnect() } }
                         Button("关闭宿主会话", role: .destructive) { Task { await model.close() } }
+                        if model.nativeAccount {
+                            Button("退出账号", role: .destructive) { Task { await model.signOut() } }
+                        }
                     } else {
                         Button("导入本机配置") {
                             #if MP_HOST_IM_UI_TEST
@@ -106,6 +109,7 @@ private struct HostImScreen: View {
                 peer = ""
                 draft = ""
             }
+            .sheet(item: $model.nativePrompt) { NativeAccountSheet(prompt: $0) }
             .fileImporter(isPresented: $importConfiguration, allowedContentTypes: [.json]) { result in
                 Task {
                     switch result {
@@ -185,7 +189,9 @@ private final class HostImModel: ObservableObject {
     @Published private(set) var connection = "离线"
     @Published private(set) var messages: [TimelineMessage] = []
     @Published private(set) var busy = false
+    @Published private(set) var nativeAccount = false
     @Published var notice: String?
+    @Published var nativePrompt: NativeAccountPrompt?
     #if MP_HOST_IM_UI_TEST
     @Published private(set) var testSequence: Int64?
     private var fixtureStorage: URL?
@@ -208,16 +214,27 @@ private final class HostImModel: ObservableObject {
             self.sdk = sdk
             let launch = try await sdk.prepareLaunch(appId: config.appId)
             guard launch.allowed, let ticket = launch.ticket else { throw AppError.launchDenied }
-            let session = try await HostImSession.bind(
-                sdk: sdk, appID: config.appId, ticket: ticket, hostUserToken: config.hostUserToken
-            )
+            let session: HostImSession
+            if config.nativeAccount == true {
+                let binder = MpNativeAccountBinder(sdk: sdk)
+                let app = try await binder.bind(appID: config.appId, ticket: ticket) { self.nativePrompt = $0 }
+                session = HostImSession(sdk: sdk, app: app, appID: config.appId, ticket: ticket)
+            } else if let token = config.hostUserToken {
+                session = try await HostImSession.bind(sdk: sdk, appID: config.appId, ticket: ticket, hostUserToken: token)
+            } else {
+                throw HostDemoConfigurationError.invalidConfiguration
+            }
             self.session = session
+            nativeAccount = config.nativeAccount == true
             let listener = makeListener()
             try await session.subscribe(messageListener: listener, readinessListener: listener)
-            accountID = config.imUserId
             try await session.connect()
+            accountID = try session.userID()
             notice = nil
             logger.debug("Bound IM session connected")
+        } catch NativeAccountError.Platform(9003) {
+            await release()
+            notice = "已取消登录"
         } catch {
             await release()
             notice = "初始化 IM 失败，请核对本机分发与账号配置"
@@ -296,6 +313,22 @@ private final class HostImModel: ObservableObject {
         await release()
         busy = false
         notice = nil
+    }
+
+    /// Revokes the native device account before releasing the host's IM resources.
+    func signOut() async {
+        guard !busy, nativeAccount, let sdk else { return }
+        busy = true
+        defer { busy = false }
+        let warning: String?
+        do {
+            try await sdk.onHostLogout()
+            warning = nil
+        } catch {
+            warning = "本机会话已清除，请核对服务端退出状态"
+        }
+        await release()
+        notice = warning
     }
 
     /// Serializes user actions such as reconnect, sending and history.
@@ -382,6 +415,7 @@ private final class HostImModel: ObservableObject {
         testSequence = nil
         #endif
         accountID = nil
+        nativeAccount = false
         conversation = nil
         connection = "离线"
         messages = []

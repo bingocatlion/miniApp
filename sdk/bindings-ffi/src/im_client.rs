@@ -250,6 +250,15 @@ impl ImClient {
         status.map(ImSendStatus::from_core).transpose()
     }
 
+    /// Returns the Wire2 account only while the admitted application remains valid.
+    #[cfg(feature = "host")]
+    pub fn user_id(&self) -> FfiResult<i64> {
+        let ImBackend::Bound(session) = &self.backend else {
+            return Err(SdkError::FeatureNotSupported);
+        };
+        Ok(session.user_id()?)
+    }
+
     /// Reads a verified history page for the current bound account, including cached pages offline.
     #[cfg(feature = "host")]
     pub async fn history(

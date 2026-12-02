@@ -9,23 +9,28 @@ struct HostDemoConfiguration: Decodable {
     let appId: String
     let wireAppRef: String
     let origin: String
+    let authIssuer: String?
     let hostKey: String
     let hostSecret: String
-    let hostUserToken: String
+    let hostUserToken: String?
+    let nativeAccount: Bool?
     let signerSeed: [UInt8]
     let noiseKey: [UInt8]
     let deviceId: String
-    let imUserId: String
+    let imUserId: String?
 
     /// Constructs a native SDK using the imported host, device and Wire2 configuration.
     func makeSDK(storage: URL) async throws -> MpSdk {
         let signer = try HostImSigner(seed: signerSeed)
         let config = MpConfig(
             hostKey: hostKey, hostSecret: hostSecret, baseUrl: origin,
-            authIssuer: nil, storageRoot: storage.path, deviceId: deviceId, platform: "ios",
+            authIssuer: authIssuer, storageRoot: storage.path, deviceId: deviceId, platform: "ios",
             devicePublicKey: signer.identity.publicKey.rawRepresentation, virtualFilePrefix: nil,
             im: MpWire2Config(appRef: wireAppRef, noisePrivateKey: Data(noiseKey))
         )
+        if nativeAccount == true {
+            return try await MpSdkBuilder.forNativeAccount(config: config, signer: signer).build()
+        }
         return try await MpSdkBuilder(config: config, signer: signer).build()
     }
 
@@ -52,9 +57,16 @@ struct HostDemoConfiguration: Decodable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let config = try decoder.decode(Self.self, from: profileData)
         guard !config.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              config.signerSeed.count == 32, config.noiseKey.count == 32,
-              let id = Int64(config.imUserId), id > 0, String(id) == config.imUserId else {
+              config.signerSeed.count == 32, config.noiseKey.count == 32 else {
             throw HostDemoConfigurationError.invalidConfiguration
+        }
+        if config.nativeAccount != true && (config.hostUserToken == nil || config.imUserId == nil) {
+            throw HostDemoConfigurationError.invalidConfiguration
+        }
+        if let value = config.imUserId {
+            guard let id = Int64(value), id > 0, String(id) == value else {
+                throw HostDemoConfigurationError.invalidConfiguration
+            }
         }
         return config
     }

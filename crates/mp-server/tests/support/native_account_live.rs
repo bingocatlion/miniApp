@@ -405,6 +405,15 @@ async fn should_complete_live_native_account_in_android_dialog() {
     run_live_host(command, "Android dialog").await;
 }
 
+/// Drives the SwiftUI native account sheet through the real authority and delivery worker.
+#[actix_web::test]
+#[ignore = "requires an installed iOS Simulator and the compiled native account UI test target"]
+async fn should_complete_live_native_account_in_ios_sheet() {
+    let mut command = tokio::process::Command::new("node");
+    command.arg("sdk/bindings-ffi/tests/native-account/ios-fixture.mjs");
+    run_live_host_with_timeout(command, "iOS sheet", Wait::from_secs(180)).await;
+}
+
 /// Drives the generated Swift host against the same authority and delivery worker.
 #[actix_web::test]
 #[ignore = "requires the compiled Swift native account probe"]
@@ -442,7 +451,16 @@ fn absolute_fixture_path(name: &str) -> std::path::PathBuf {
 }
 
 /// Supplies isolated fixture data through pipes and verifies its durable outcome.
-async fn run_live_host(mut command: tokio::process::Command, platform: &str) {
+async fn run_live_host(command: tokio::process::Command, platform: &str) {
+    run_live_host_with_timeout(command, platform, Wait::from_secs(45)).await;
+}
+
+/// Allows the simulator driver to complete keyboard and window animations between requests.
+async fn run_live_host_with_timeout(
+    mut command: tokio::process::Command,
+    platform: &str,
+    timeout: Wait,
+) {
     use std::{path::Path, process::Stdio};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -473,7 +491,7 @@ async fn run_live_host(mut command: tokio::process::Command, platform: &str) {
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut diagnostics = Vec::new();
     let mut user = None;
-    let status = tokio::time::timeout(Wait::from_secs(45), async {
+    let status = tokio::time::timeout(timeout, async {
         while let Some(line) = output.next_line().await.unwrap() {
             if line == "native-account-control:code" {
                 let code = stack.next_code().await;

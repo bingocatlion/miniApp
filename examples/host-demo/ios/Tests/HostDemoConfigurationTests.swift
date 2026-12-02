@@ -26,6 +26,16 @@ struct HostDemoConfigurationTests {
         profile.removeValue(forKey: "base_url")
         let testLegacy = try HostDemoConfiguration.parse(JSONSerialization.data(withJSONObject: profile))
         precondition(testLegacy.origin == legacyOrigin)
-        print("HostDemoConfiguration base_url and legacy origin passed")
+        profile.removeValue(forKey: "host_user_token")
+        profile.removeValue(forKey: "im_user_id")
+        profile["native_account"] = true
+        let native = try HostDemoConfiguration.parse(JSONSerialization.data(withJSONObject: profile))
+        precondition(native.nativeAccount == true && native.hostUserToken == nil && native.imUserId == nil)
+        profile["native_account"] = false
+        do {
+            _ = try HostDemoConfiguration.parse(JSONSerialization.data(withJSONObject: profile))
+            preconditionFailure("mapped configuration requires its account inputs")
+        } catch HostDemoConfigurationError.invalidConfiguration { }
+        print("HostDemoConfiguration URL and account modes passed")
     }
 }

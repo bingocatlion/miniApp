@@ -122,7 +122,13 @@ if (plan.allowed) {
 
 用户关闭弹窗时返回 `NativeAccountException.Platform(9003)`。Activity 销毁时宿主应取消协程。若认证在窗口关闭后才成功，绑定入口等待设备会话撤销后才允许下一次绑定。 [Android 宿主演示](../../../examples/host-demo/android/README.md#原生账号登录)
 
+#### iOS 受信宿主登录
+
+iOS 演示使用 `MpNativeAccountBinder` 调用 `bindNativeApp`，遇到 9011 在宿主的 SwiftUI sheet 中收集注册或登录信息。宿主退出表单时使用 9003。认证成功后沿用原票据，取消后完成的认证会在绑定队列恢复前退出。SwiftUI 表单与绑定逻辑可复用。 [iOS 宿主演示](../../../examples/host-demo/ios/README.md#原生账号登录合同)
+
 ### 应用 IM 会话
+
+启用 `host,im` 的 Swift 与 Kotlin 绑定可从 `AppSession.im()` 返回的客户端调用 `userId()`，取得当前 Wire2 认证的数字账号。应用票据或会话失效后，旧句柄不能继续读取账号。此方法用于应用绑定的客户端。
 
 启用 `host,im` 时，Swift 和 Kotlin 可等待 `AppSession.im()` 打开当前应用的 Wire2 会话。应用绑定同时决定发件箱的账号与存储位置。断开期间可通过已取到的句柄入队，再次调用 `AppSession.im()` 后继续投递。宿主退出使用 `MpSdk.onHostLogout()`。
 

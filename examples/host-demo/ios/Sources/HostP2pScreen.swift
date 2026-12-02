@@ -145,6 +145,9 @@ private final class HostP2pModel: ObservableObject {
         defer { busy = false }
         do {
             let config = try HostDemoConfiguration.open(url)
+            guard config.nativeAccount != true, let token = config.hostUserToken, let userID = config.imUserId else {
+                throw HostDemoConfigurationError.invalidConfiguration
+            }
             let storage = try Foundation.FileManager.default.url(
                 for: .applicationSupportDirectory, in: .userDomainMask,
                 appropriateFor: nil, create: true
@@ -153,9 +156,9 @@ private final class HostP2pModel: ObservableObject {
             let sdk = try await config.makeSDK(storage: storage)
             self.sdk = sdk
             session = try await HostP2pSession.bind(
-                sdk: sdk, selector: config.appId, hostUserToken: config.hostUserToken
+                sdk: sdk, selector: config.appId, hostUserToken: token
             )
-            accountID = config.imUserId
+            accountID = userID
             notice = "P2P 宿主会话已绑定"
             logger.debug("Bound P2P session ready")
         } catch {

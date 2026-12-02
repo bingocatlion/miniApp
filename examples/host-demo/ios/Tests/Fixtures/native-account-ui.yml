@@ -1,0 +1,35 @@
+name: NativeAccountFixture
+options:
+  deploymentTarget:
+    iOS: '16.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  NativeAccountFixture:
+    type: application
+    platform: iOS
+    sources: [App, Bindings/MpSdk.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.native-account-fixture
+        SWIFT_INCLUDE_PATHS: '$(SRCROOT)/Bindings'
+        OTHER_SWIFT_FLAGS: '-Xcc -fmodule-map-file=$(SRCROOT)/Bindings/MpSdkFFI.modulemap'
+        OTHER_LDFLAGS: '$(SRCROOT)/libmp_sdk_ffi.a -framework CoreFoundation -framework Security -framework SystemConfiguration -framework Network -lz -lbz2 -liconv -lresolv -lc++'
+  NativeAccountUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: NativeAccountFixture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.native-account-fixture.uitests
+schemes:
+  NativeAccountFixture:
+    build:
+      targets:
+        NativeAccountFixture: all
+    test:
+      targets: [NativeAccountUITests]

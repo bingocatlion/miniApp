@@ -39,12 +39,45 @@ xcodebuild test -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
 | `wire_app_ref` | Wire2 应用引用 |
 | `base_url` | 本机分发和 Auth 来源，旧配置可继续使用 `origin` |
 | `host_key`、`host_secret` | 本机宿主凭据 |
-| `host_user_token` | 此设备绑定账号的短期宿主用户令牌 |
+| `host_user_token` | 映射账号模式的短期宿主用户令牌 |
+| `native_account` | 设为 `true` 时在宿主内注册或登录原生账号，可省略 `host_user_token` 和 `im_user_id` |
+| `auth_issuer` | 分发和 Auth 分开部署时，填写本机 Auth 地址 |
 | `device_id` | 本机演示设备号 |
 | `signer_seed`、`noise_key` | 分别为 32 个字节组成的数组 |
-| `im_user_id` | 此账号的 IM ID，以十进制字符串表示 |
+| `im_user_id` | 映射账号配置兼容字段，以十进制字符串表示 |
 
-当前 Swift 绑定未暴露 `ImClient.userId()`，演示使用本机预置的账号 ID 组成会话。服务端校验当前账号的实际权限。
+演示通过 `ImClient.userId()` 读取 Wire2 确认的账号 ID，用于显示当前账号和组成私聊引用。原生账号模式下，有效票据返回 9011 时显示宿主登录表单。注册或登录成功后，宿主使用原票据绑定并连接 IM。`退出账号` 撤销设备账号并关闭宿主会话。
+
+### 原生账号登录合同
+
+使用当前 `host,im` 模拟器静态库和同批生成的 Swift 接口，在一次性目录准备测试项目。XCUITest 使用与演示相同的 SwiftUI 表单和绑定逻辑。
+
+```sh
+repo="$PWD"
+work=$(mktemp -d)
+mkdir -p "$work/App" "$work/UITests"
+cp "$repo/examples/host-demo/ios/Sources/NativeAppBinding.swift" \
+  "$repo/examples/host-demo/ios/Sources/NativeAccountPrompt.swift" \
+  "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountFixtureApp.swift" "$work/App/"
+cp "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountUITests.swift" "$work/UITests/"
+cp "$repo/examples/host-demo/ios/Tests/Fixtures/native-account-ui.yml" "$work/project.yml"
+ln -s "$generated_swift" "$work/Bindings"
+ln -s "$generated_native/libmp_sdk_ffi.a" "$work/libmp_sdk_ffi.a"
+(cd "$work" && xcodegen generate)
+xcodebuild build-for-testing -project "$work/NativeAccountFixture.xcodeproj" \
+  -scheme NativeAccountFixture -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath "$work/derived" -parallel-testing-enabled NO
+```
+
+将生成的 `.xctestrun` 路径与隔离模拟器 ID 传给本地真实账号合同。模拟器使用英文系统界面，便于测试识别系统的保存密码提示。合同通过回环交接配置和实际投递的验证码，并在本地 PostgreSQL 核对登录及退出结果。
+
+```sh
+MP_TEST_NATIVE_IOS_XCTESTRUN="$xctestrun" MP_TEST_NATIVE_IOS_SIMULATOR="$simulator_id" \
+scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server \
+  --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache \
+  --test manifest_token_repository_postgres_contract_test \
+  native_account_live::should_complete_live_native_account_in_ios_sheet -- --ignored --exact
+```
 
 ## 私聊验证
 

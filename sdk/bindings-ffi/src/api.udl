@@ -1783,6 +1783,9 @@ interface ImClient {
     ImSendStatus? send_status(string client_message_id);
 
     // @feature(host) begin
+    [Throws=SdkError]
+    i64 user_id();
+
     [Async, Throws=SdkError]
     ImHistoryPage history(string conversation, ImHistoryQuery query);
     // @feature(host) end

@@ -2199,6 +2199,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2684,6 +2686,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_imclient_send(`ptr`: Pointer,`conversation`: RustBuffer.ByValue,`clientMessageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_send_status(`ptr`: Pointer,`clientMessageId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_imclient_user_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_immessagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
@@ -3864,6 +3868,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_send(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_send_status(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_imclient_user_id(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required(
     ): Short
@@ -5081,6 +5087,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_send_status() != 15983.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_user_id() != 56682.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required() != 4347.toShort()) {
@@ -12684,6 +12693,8 @@ public interface ImClientInterface {
 
     suspend fun `sendStatus`(`clientMessageId`: kotlin.String): ImSendStatus?
 
+    fun `userId`(): kotlin.Long
+
     companion object
 }
 
@@ -12919,6 +12930,19 @@ open class ImClient: Disposable, AutoCloseable, ImClientInterface {
         SdkException.ErrorHandler,
     )
     }
+
+
+    @Throws(SdkException::class)override fun `userId`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_user_id(
+        it, _status)
+}
+    }
+    )
+    }
+
 
 
 
