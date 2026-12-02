@@ -6,4 +6,4 @@
 
 可选 Wire2 切片随后开放 `AppSession.im()`、发件箱状态、私聊历史和可取消的消息订阅。真实 Auth、隔离 PG17 与 WSS 验证两个本机 Harmony NAPI 宿主在线互发两条、网络断开后补齐五条、历史序号一致及退出后旧句柄失效。常规无 IM 切片单独复验。 [Wire2 回执](../gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
 
-12.1 仍需完成 Harmony 界面和双设备验收。打包和设备验收需 ETS SDK、Hvigor、Dimina HAR 与可用设备或模拟器。 [F7 任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)
+`real-im` 已按 OHOS API 13 工具链交叉链接 `arm64-v8a` 和 `x86_64`。两份 `.so` 的 ELF 架构、动态依赖和 SHA-256 已核对。12.1 仍需完成 Harmony 界面和双设备验收，打包需要 ETS SDK、Hvigor 和 Dimina HAR。 [F7 任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)

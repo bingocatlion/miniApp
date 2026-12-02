@@ -44,5 +44,26 @@
     "changedRustCratesStrictClippyNoDeps": "pass",
     "cbindgenC11SyntaxStaticAndOpenSpec": "pass"
   },
-  "pendingValidations": ["OHOS target cross-link of this revision", "ArkTS/Hvigor HAR packaging", "Harmony NEXT UI and physical device pair"]
+  "ohosCrossLink": {
+    "sourceRevision": "7fb229b9",
+    "nativeSdkVersion": "5.0.1.111",
+    "nativeSdkApiLevel": 13,
+    "rust": "1.96.0",
+    "kernel": "real-im",
+    "requiredStaticAbiSymbolsPerTarget": 18,
+    "outputs": {
+      "arm64-v8a": {
+        "format": "ELF64 AArch64 shared object",
+        "bytes": 21564144,
+        "sha256": "c5212e1a8ff4bbc1aa19195296b6301cfa34f88b926d7430379efd1f3801d0c7"
+      },
+      "x86_64": {
+        "format": "ELF64 x86-64 shared object",
+        "bytes": 22834912,
+        "sha256": "60671e5bc1c2d058ba7d0810dd3c54999211ac95c210c02537e37be7af940b7f"
+      }
+    },
+    "dynamicDependencies": ["libace_napi.z.so", "libhilog_ndk.z.so", "libc.so"]
+  },
+  "pendingValidations": ["ArkTS/Hvigor HAR packaging", "Harmony NEXT UI and physical device pair"]
 }

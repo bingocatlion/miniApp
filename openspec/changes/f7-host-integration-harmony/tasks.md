@@ -186,7 +186,7 @@
   - 2026-12-02 Android 宿主双账号在本机 Auth、PG17 和 WSS 上在线互发两条，断开后补收五条，历史页序号一致。退出后清空界面。物理双设备和其余原生验收继续跟踪。 [Android 回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
   - 2026-12-02 iOS 27.2 XCUITest 用真实私聊界面和独立模拟器 Swift 对端双向在线收发。界面另发五条，断线对端重连后补齐并核对历史。XCUITest 1 项通过，关闭后回到配置导入。双可视界面及物理双设备待验。 [iOS 界面合同](../../../docs/gates/evidence/f7-local-ios-host-im-ui/receipt.json)
   - 2026-12-02 Harmony 宿主已接通异步 `bindApp`。本机经实际 NAPI 和 Rust 核对设备签名、账号身份、跨 App 拒绝、同 App 两份票据的独立关闭及退出。Harmony 会话 IM、ArkTS/Hvigor 及设备双账号收发待验收。 [账号绑定回执](../../../docs/gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
-  - 2026-12-02 Harmony 宿主的可选 IM 切片已接通 `AppSession.im()`。两个本机 Node 宿主通过实际 Harmony NAPI、Auth、隔离 PG17 和 Wire2 WSS 在线互发两条，物理连接被中断后补齐五条，历史序号一致，宿主退出后旧句柄失效。Harmony HAR、真机界面与物理双设备收发待验收。 [双宿主回执](../../../docs/gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
+  - 2026-12-02 Harmony 宿主的可选 IM 切片已接通 `AppSession.im()`。两个本机 Node 宿主通过实际 Harmony NAPI、Auth、隔离 PG17 和 Wire2 WSS 在线互发两条，网络中断后补齐五条，历史序号一致，宿主退出后旧句柄失效。OHOS API 13 下 `arm64-v8a` 与 `x86_64` 均通过交叉链接。Harmony HAR、真机界面与物理双设备收发待验收。 [双宿主和双架构回执](../../../docs/gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
