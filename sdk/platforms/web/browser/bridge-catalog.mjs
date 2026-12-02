@@ -118,6 +118,59 @@ export async function verifyImConnectionStream(page, { appId, ticket, hostUser }
   assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
 }
 
+/** Fills a logical watch with real IM credential denials before its callback is attached. */
+async function rejectImConnections(page, count) {
+  const codes = await page.evaluate(async count => {
+    const codes = []
+    for (let attempt = 0; attempt < count; attempt++) {
+      codes.push(await window.boundFixture.connectIm().then(() => null, error => error.code))
+    }
+    return codes
+  }, count)
+  assert.deepEqual(codes, Array(count).fill(3801))
+}
+
+/** Checks that one stalled watch overflows and can recover through the real worker. */
+export async function verifyImWatchOverflow(page, { appId, ticket, hostUser }) {
+  const catalog = loadCatalog()
+  const worker = serviceWorker(page)
+  const envelope = { ...catalog.envelope, appId, ticket }
+  const watch = { module: 'MPIM', name: 'MPIM.watch', request: { __mp: envelope } }
+  await page.evaluate(async ({ appId, ticket, hostUser }) => {
+    const { sdk } = await window.hostReady
+    window.boundFixture = await sdk.bindApp(appId, ticket, hostUser)
+  }, { appId, ticket, hostUser })
+  const [stalled] = await invokeWorker(worker, [watch])
+  const stalledSub = stalled.success?.sub
+  assert.match(stalledSub ?? '', /^w_/)
+  // The initial snapshot and 255 denials fill one 256-packet queue.
+  await rejectImConnections(page, 255)
+  const [neighbor] = await invokeWorker(worker, [watch])
+  const neighborSub = neighbor.success?.sub
+  assert.match(neighborSub ?? '', /^w_/)
+  assert.notEqual(neighborSub, stalledSub)
+  await rejectImConnections(page, 1)
+  await worker.evaluate(() => {
+    globalThis.bridgeFixturePackets = []
+    globalThis.wx.extOnBridge({ module: 'MPIM', event: 'onEvent',
+      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+  })
+  const initial = await workerPackets(worker, 3, 9015)
+  const overflow = catalog.failures.find(failure => failure.name === 'event_overflow').result
+  const denial = catalog.failures.find(failure => failure.name === 'im_session_not_allowed').result
+  const stream = catalog.modules.find(module => module.module === 'MPIM').events.find(event => event.event === 'onEvent')
+  assert.deepEqual(initial, [
+    { ...overflow, sub: stalledSub }, { ...stream.success, sub: neighborSub }, { ...denial, sub: neighborSub },
+  ])
+  const unwatch = { module: 'MPIM', name: 'MPIM.unwatch', request: { __mp: envelope, sub: stalledSub } }
+  assert.deepEqual(await invokeWorker(worker, [unwatch]), [{ success: {} }])
+  const [recovered] = await invokeWorker(worker, [watch])
+  const recoveredSub = recovered.success?.sub
+  assert.match(recoveredSub ?? '', /^w_/)
+  assert.notEqual(recoveredSub, stalledSub)
+  assert.deepEqual(await workerPackets(worker, 4), [...initial, { ...stream.success, sub: recoveredSub }])
+}
+
 /** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */
 async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }) {
   const watch = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope } }

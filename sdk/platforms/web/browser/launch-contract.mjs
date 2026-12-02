@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { verifyBridgeCatalog, verifyImConnectionStream, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -353,7 +353,8 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
 })
 
 if (imSdkPath) {
-  test('BR-10 sends an IM credential denial to the Dimina worker stream', { timeout: 40_000 }, async t => {
+  /** Opens one real Dimina worker with a repeatable, local credential denial. */
+  async function openImFixture(t) {
     assert.ok(diminaPath && appPath && mittPath, 'set the three MP_TEST dimina artifact paths')
     const fixture = await fixtureServer(['im'], 'difile://', { imPackage: imSdkPath })
     t.after(fixture.close)
@@ -367,7 +368,18 @@ if (imSdkPath) {
       window.launchFixture = await host.startMiniProgram(selector)
     }, selector)
     await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+    return { page, fixture }
+  }
+
+  test('BR-10 sends an IM credential denial to the Dimina worker stream', { timeout: 40_000 }, async t => {
+    const { page, fixture } = await openImFixture(t)
     await verifyImConnectionStream(page, { appId, ticket: fixture.ticket, hostUser: fixture.hostUser })
     assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', 'deny-im-credentials'])
+  })
+
+  test('BR-10 recovers a Dimina worker watch after a single queue overflow', { timeout: 40_000 }, async t => {
+    const { page, fixture } = await openImFixture(t)
+    await verifyImWatchOverflow(page, { appId, ticket: fixture.ticket, hostUser: fixture.hostUser })
+    assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', ...Array(256).fill('deny-im-credentials')])
   })
 }

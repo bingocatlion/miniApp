@@ -8,7 +8,7 @@
   "diminaWorkerRoutes": 38,
   "wasmHostRoutes": 43,
   "catalogFailureFixtures": 15,
-  "browserContractsPassed": 3,
+  "browserContractsPassed": 4,
   "webHostTestsPassed": 13,
   "miniappJsTestsPassed": 23,
   "catalogValidatorAndGeneratorTestsPassed": 6,
@@ -16,5 +16,12 @@
   "authenticatedDeveloperRequestsReceived": 1,
   "developerDomainDenialCode": 3416,
   "scopeChangeObserved": "openid",
-  "pendingWorkerFixtures": ["MPIM.onEvent/9015", "MPAuth.authorize/9003", "MPAuth.authorize/3412"]
+  "imWatchOverflow": {
+    "credentialDenials": 256,
+    "overflowCode": 9015,
+    "overflowPackets": 1,
+    "secondWatchReceivedDenial": true,
+    "rewatchReceivedInitialSnapshot": true
+  },
+  "pendingWorkerFixtures": ["MPAuth.authorize/9003", "MPAuth.authorize/3412"]
 }
