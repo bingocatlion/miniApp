@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-02",
+  "sourceRevision": "d163615f",
+  "scope": "F6 7.8 Apple release slice verification",
+  "xcode": "27.2 (27B48)",
+  "rust": "1.96.0",
+  "profile": "release",
+  "features": ["native-tls", "host", "im", "animation"],
+  "staticLibraries": {
+    "aarch64-apple-darwin": {
+      "bytes": 166703280,
+      "sha256": "f3255916fab18274a1b42c75f38a0eb84d063c4cb0acbce94ee8a842ae545c70",
+      "managementPathHits": 0,
+      "nativeSwiftSdkMetadataSmoke": "pass, version 0.1.0 and git revision present"
+    },
+    "aarch64-apple-ios": {
+      "bytes": 166041592,
+      "sha256": "0fbac7187b00edb60d4318efb2aa5c4ca1f2ff916c9c81f348922ec19c2db714",
+      "managementPathHits": 0
+    }
+  },
+  "darwinDynamicLibraryProbe": {
+    "cargoArtifactSha256": "95540ef712df76ea29df070becbc10878bc86571f7fef5dc33dc022b45ec451e",
+    "cargoArtifactLoad": "RED: mis-aligned LINKEDIT string pool",
+    "localRelinkSha256": "eb8b04125027ff162d4e9965062cb700f8f2e3f1b4ba067220f8290aea3b413a",
+    "exportSetsEqual": true,
+    "exports": 1248,
+    "localRelinkManagementPathHits": 0,
+    "nativeDartTestsPassed": 3
+  },
+  "pending": ["universal simulator and complete xcframework", "normal macOS dynamic release packaging", "Dart Linux artifact", "CI gate"]
+}

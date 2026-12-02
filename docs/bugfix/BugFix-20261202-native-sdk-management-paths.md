@@ -17,4 +17,6 @@ python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_
 
 重新构建的 Android ARM64 发布 AAR 和签名演示 APK 均零命中。两份包中的 SDK 库摘要相同。AAR 的 1,181 个 UniFFI 导出与同次生成的 Kotlin 一致。53 项 Gradle Release 单测通过，1 项缺少本地演示视频夹具跳过。 [Android 产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
 
+macOS ARM64 与 iOS 设备 ARM64 Release 静态库也均零命中，macOS 程序经本次 UDL 生成的 Swift 绑定读取版本和 Git 版本号。macOS Cargo Release 动态库通过路径扫描，实际加载报 `mis-aligned LINKEDIT string pool`。从本次静态库用 Xcode clang 和原导出清单重链后，1,248 个导出与原库完全一致，零路径命中。Dart 通过实际加载和两项本机认证测试。标准动态库构建流程仍待处理。 [Apple Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
+
 远端 SDK 工作流本次仍显示手动停用。F6 7.8 继续跟踪完整 Swift 发布矩阵、Dart Linux 库及 CI 回执。

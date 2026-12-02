@@ -1172,3 +1172,4 @@
 - 修复 Swift 打包时的目标 SDK 选择。继承旧 `SDKROOT` 的四目标回归通过，真实链接探针以 iOS Simulator 27.2 SDK 链接 Security Framework。 [工具链回归](../bugfix/BugFix-20261202-xcframework-sysroot.md)
 - ARM64 模拟器 Swift xcframework 和配套 Swift 类型检查通过。该切片启用了 IM 与 Iroh，三个管理面路径均零命中。 [产物回执](../gates/evidence/f6-local-swift-native-surface/receipt.json)
 - Android ARM64 发布 AAR 和签名演示 APK 的管理面路径零命中。AAR 与 APK 包含同一原生库，AAR 校验 1,181 个 UniFFI 导出和 Maven 坐标。 [产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
+- macOS ARM64 与 iOS 设备 ARM64 Release 静态库零命中，Swift 程序通过 macOS 静态链接验证。Cargo Release 动态库复现加载失败，本机同源重链保留 1,248 个导出并通过三项 Dart 测试。 [Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
