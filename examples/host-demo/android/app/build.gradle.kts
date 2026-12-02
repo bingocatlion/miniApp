@@ -19,6 +19,7 @@ val sdkArtifact = providers.gradleProperty("mp.demo.sdkAar")
     .orElse(rootProject.layout.projectDirectory.file("../../../sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar").asFile)
 val bridgeProbeAssets = providers.gradleProperty("mp.demo.bridgeProbeAssets").map { rootProject.file(it) }
 val bridgeAdapter = providers.gradleProperty("mp.demo.bridgeAdapterAar").map { rootProject.file(it) }
+val p2pDemo = providers.gradleProperty("mp.demo.p2p").orNull == "true"
 val sampleAssets = layout.buildDirectory.dir("generated/sample-assets")
 val prepareSample = tasks.register<Sync>("prepareSample") {
     from(sampleDir) { include("config.json", "$sampleId.zip") }
@@ -49,6 +50,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets.getByName("main").assets.directories.add(sampleAssets.get().asFile.path)
+    if (p2pDemo) {
+        sourceSets.getByName("main").apply {
+            kotlin.directories.add("src/p2p/kotlin")
+            java.srcDir("src/p2p/java")
+            res.srcDir("src/p2p/res")
+        }
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/p2p/AndroidManifest.xml")
+        }
+        sourceSets.getByName("test").java.srcDir("src/testP2p/java")
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestP2p/kotlin")
+    }
     if (providers.gradleProperty("mp.demo.imProbe").orNull == "true") {
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestIm/kotlin")
     }
@@ -67,6 +80,9 @@ tasks.named("preBuild").configure {
     dependsOn(prepareSample)
     doFirst {
         require(sdkArtifact.get().isFile) { "Build the host and IM Android SDK AAR and pass -Pmp.demo.sdkAar" }
+        require(!p2pDemo || providers.gradleProperty("mp.demo.sdkAar").isPresent) {
+            "Pass a P2P-enabled Android SDK AAR with -Pmp.demo.sdkAar when mp.demo.p2p=true"
+        }
     }
 }
 
@@ -82,6 +98,7 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    if (p2pDemo) testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")

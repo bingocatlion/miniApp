@@ -75,3 +75,11 @@
 - 旧 SDK 已显示票据、握手和版本，但上报确认缺失、两表新增 0。新 SDK 的 E-HOST-02 与原 BR-08、BD-02 回归通过。Harmony 端 E-HOST-01 待验。
 
 [设备回执](../gates/evidence/f7-local-android-published-telemetry-0bccd8b6/receipt.json)
+
+## 2026-12-02 · Android 宿主 P2P
+
+- 增加 opt-in 宿主界面，复用应用私有授权配置、设备签名和强类型 `AppSession.p2p()`。界面提供监听、发现、选择设备、直连回执、直连收件、设备邮箱同步与确认。关闭时解绑应用并释放原生监听。
+- Android 与 iOS 演示采用同一套已加密数据的标准 Base64 输入。ARM64 P2P AAR、演示 APK 和仪器 APK 构建成功，4 项编码边界测试通过。普通 AAR 的绑定类清单仍无 `P2pClient`。
+- API 34 模拟器阻断非回环 IPv4 和 IPv6 后运行本机 PG17 与 Wire2 夹具。P2P 界面入口和未绑定门禁通过，双端探针在返回首个监听回执前退出。探针已补充脱敏的阶段和异常类型。重新打包后继续定位，F7 12.2 保持待验收。
+
+[操作和复验方式](../../examples/host-demo/android/README.md#宿主-p2p) · [本机回执](../gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)

@@ -63,6 +63,48 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
 
 回执 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5` 表示两个 Android 宿主界面已在本机联调通过，包含退出后的界面清理。物理双设备和四端合并验收由 F7 12.1 继续跟踪。
 
+## 宿主 P2P
+
+使用 `MP_P2P_IROH=true` 构建与当前源码匹配的 Android SDK AAR，再显式启用演示的 P2P 入口。 [SDK 构建](../../../sdk/platforms/android/README.md)
+
+```sh
+./gradlew -Pmp.demo.p2p=true -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" \
+  -Pmp.demo.sdkAar="$MP_ANDROID_P2P_AAR" \
+  :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+将[宿主私聊](#宿主私聊)同格式的授权配置装到应用私有目录，给两端分别配置已登记的设备。发布的小程序需要启用原生 `p2p` 能力，租户也需要允许签发设备证书。
+
+```sh
+adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s "$ANDROID_SERIAL" shell -T 'run-as co.mp.demo.android mkdir -p files'
+adb -s "$ANDROID_SERIAL" shell -T 'run-as co.mp.demo.android sh -c "umask 077; cat > files/p2p-host.json"' < "$MP_P2P_HOST_PROFILE"
+```
+
+两端打开“宿主内 P2P”，绑定会话并开启监听。一端点击“发现设备”并选择另一端，粘贴已保护数据的标准 Base64，发送后界面显示直连或进入设备邮箱的回执和 trace ID。对端可读取直连消息，或同步设备邮箱、检查取回内容后确认当前批次。确认前再次同步仍可取回该批次。“关闭 P2P 会话”释放监听和连接，回到可重新绑定的状态。
+
+输入接受 1–65,536 字节已加密数据的标准、有填充的 Base64。收件端显示同一格式，可用于核对两端字节。下方命令生成 Android 和 iOS 共用的 1 KiB 测试样本。
+
+```sh
+python3 -c 'import base64; print(base64.b64encode(bytes([0x6e])*1024).decode())'
+```
+
+### 本机 P2P 回归
+
+准备一次性 PostgreSQL 17 测试库，在仓库根目录构建合同并运行上面生成的 Android APK。ADB 与 Auth/Wire2 测试服务都使用明确的回环地址。用于验收直连的设备之间也须能通过本机网络访问。
+
+```sh
+cargo test --locked -p mp-server --no-default-features \
+  --features im,miniapp-distribution,miniapp-sdk-oauth,protocol-storage-postgres \
+  --test im_platform_device_id_postgres_test --no-run
+TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py --p2p \
+  --serial "$ANDROID_SERIAL" --test-binary "$P2P_PLATFORM_TEST_BINARY" \
+  --demo-app-apk examples/host-demo/android/app/build/outputs/apk/debug/app-debug.apk \
+  --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+合同检查已登记监听端点、发现和失效事件、1 KiB 直连收发、离线邮箱入库、重启后取回与重复确认。双物理设备验收继续由 F7 12.2 跟踪。
+
 ## Android 桥身份回归（BD-03）
 
 从同一仓库版本构建 Android ARM64 平台 SDK 与 Dimina 适配 AAR。运行器使用内置 WeUI 样例临时生成两个测试包，使用本机 mock-dist 提供单个有效启动票据，并通过 ADB 回环映射运行设备测试。测试读取两个 Dimina 容器的真实 appId。两端的 worker 调用同一条 `MPAuth.__hello` 请求，核对同票据的成功和 1302 回包。

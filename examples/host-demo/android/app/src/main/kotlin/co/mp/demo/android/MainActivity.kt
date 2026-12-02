@@ -1,7 +1,9 @@
 package co.mp.demo.android
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -11,6 +13,7 @@ import com.didi.dimina.bean.MiniProgram
 import org.json.JSONObject
 
 private const val SAMPLE_APP_ID = "wx92269e3b2f304afc"
+private const val P2P_ACTION = "co.mp.demo.android.action.P2P"
 
 class MainActivity : Activity() {
     /** Shows the local sample launch action. */
@@ -26,6 +29,15 @@ class MainActivity : Activity() {
                 text = "宿主内 IM"
                 setOnClickListener { startActivity(Intent(context, ImActivity::class.java)) }
             })
+            val peerDemo = Intent(P2P_ACTION).setPackage(packageName)
+            val target = packageManager.resolveActivity(peerDemo, PackageManager.MATCH_DEFAULT_ONLY)
+            if (target != null) {
+                peerDemo.component = ComponentName(target.activityInfo.packageName, target.activityInfo.name)
+                addView(Button(context).apply {
+                    text = "宿主内 P2P"
+                    setOnClickListener { startActivity(peerDemo) }
+                })
+            }
         })
     }
 

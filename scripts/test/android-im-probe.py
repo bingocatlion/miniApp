@@ -18,7 +18,8 @@ from urllib.parse import urlsplit
 
 TEST_APP = "co.mp.sdk.test"
 TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
-RUST_CASE = "should_reconnect_bound_android_im_over_wss"
+IM_RUST_CASE = "should_reconnect_bound_android_im_over_wss"
+P2P_RUST_CASE = "should_register_a_certified_p2p_endpoint_from_the_bound_sdk"
 
 
 def adb(*args, check=True):
@@ -42,7 +43,7 @@ def reverse_ports(fixture):
         installed = set(leases.read().splitlines())
         for url, scheme in endpoints:
             if url.scheme != scheme or url.hostname != "127.0.0.1" or url.port is None:
-                raise ValueError("Android IM fixture endpoints must use explicit loopback ports")
+                raise ValueError("Android fixture endpoints must use explicit loopback ports")
             target = f"tcp:{url.port}"
             if target not in installed:
                 adb("reverse", "--no-rebind", target, target)
@@ -79,17 +80,17 @@ def forward_host():
                             connection.shutdown(socket.SHUT_WR)
 
 
-def await_device_port(process, log):
+def await_device_port(process, log, port_key):
     """Wait for the test app to publish its loopback control port."""
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        match = re.search(r"^INSTRUMENTATION_STATUS: MP_ANDROID_IM_PROBE_PORT=(\d+)$", log.read_text(), re.M)
+        match = re.search(rf"^INSTRUMENTATION_STATUS: {port_key}=(\d+)$", log.read_text(), re.M)
         if match:
             return f"tcp:{int(match[1])}"
         if process.poll() is not None:
             break
         time.sleep(0.05)
-    raise RuntimeError("Android IM test did not publish its control port")
+    raise RuntimeError("Android test did not publish its control port")
 
 
 def run_device(args):
@@ -98,11 +99,19 @@ def run_device(args):
     os.environ["MP_ANDROID_PROBE_SERIAL"] = args.serial
     test_app = "co.mp.demo.android.test" if args.demo_app_apk else TEST_APP
     test_class = "co.mp.demo.android.HostImRuntimeTest" if args.demo_app_apk else TEST_CLASS
+    port_key = "MP_ANDROID_IM_PROBE_PORT"
+    rust_program = "MP_TEST_F6_IM_ANDROID"
+    rust_case = IM_RUST_CASE
+    if args.p2p:
+        test_class = "co.mp.demo.android.HostP2pRuntimeTest"
+        port_key = "MP_ANDROID_P2P_PROBE_PORT"
+        rust_program = "MP_TEST_F6_P2P_LISTENER"
+        rust_case = P2P_RUST_CASE
     test_runner = f"{test_app}/androidx.test.runner.AndroidJUnitRunner"
     if args.demo_app_apk:
         adb("install", "-r", str(args.demo_app_apk))
     adb("install", "-r", str(args.apk))
-    with tempfile.TemporaryDirectory(prefix="mp-android-im-probe-") as directory:
+    with tempfile.TemporaryDirectory(prefix="mp-android-host-probe-") as directory:
         root = Path(directory)
         log = root / "instrumentation.log"
         reverses = root / "reverses"
@@ -115,19 +124,19 @@ def run_device(args):
                 stdout=instrument_log, stderr=subprocess.STDOUT,
             )
         try:
-            forwarded = f"tcp:{adb('forward', 'tcp:0', await_device_port(instrument, log))}"
+            forwarded = f"tcp:{adb('forward', 'tcp:0', await_device_port(instrument, log, port_key))}"
             env = {
                 **os.environ,
-                "MP_TEST_F6_IM_ANDROID": str(Path(__file__).resolve()),
+                rust_program: str(Path(__file__).resolve()),
                 "MP_ANDROID_PROBE_FORWARD": forwarded.removeprefix("tcp:"),
                 "MP_ANDROID_PROBE_REVERSES": str(reverses),
             }
             subprocess.run(
-                [str(args.test_binary.resolve()), "--exact", RUST_CASE, "--include-ignored", "--nocapture"],
+                [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"],
                 check=True, env=env, timeout=150,
             )
             if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
-                raise RuntimeError("Android IM instrumentation did not finish successfully")
+                raise RuntimeError("Android instrumentation did not finish successfully")
             print(f"{test_class}: OK (1 test)")
         except Exception:
             print(log.read_text(), file=sys.stderr)
@@ -154,7 +163,11 @@ def main():
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--test-binary", type=Path, required=True)
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
-    run_device(parser.parse_args())
+    parser.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
+    args = parser.parse_args()
+    if args.p2p and args.demo_app_apk is None:
+        parser.error("--p2p requires --demo-app-apk")
+    run_device(args)
 
 
 if __name__ == "__main__":

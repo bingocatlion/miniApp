@@ -1,0 +1,40 @@
+{
+  "checkoutBaseRevision": "b4819ed0",
+  "checkedDate": "2026-12-02",
+  "scope": "Opt-in Android native P2P demo build and first isolated device attempt",
+  "sdkFeatures": ["android", "host", "im", "animation", "p2p-iroh"],
+  "androidAbi": "arm64-v8a",
+  "androidApi": 34,
+  "postgresVersion": "17.12",
+  "sdkGradleTask": ":assembleRelease",
+  "demoGradleTasks": [
+    ":app:testDebugUnitTest",
+    ":app:assembleDebug",
+    ":app:assembleDebugAndroidTest"
+  ],
+  "payloadTests": {
+    "passed": 4,
+    "failed": 0,
+    "firstRoundTripFailedOnMissingImplementation": true,
+    "sampleBytes": 1024,
+    "maxBytes": 65536
+  },
+  "defaultAarExportsP2pClient": false,
+  "optInAarExportsP2pClient": true,
+  "sdkAarSha256": "f44bf839bc454c6bc818ad37888058bd8ea5a1723a28568d2c655e5716960af0",
+  "firstAttemptAppApkSha256": "e892042b1de1f7be44443124e0394cbfc6093ba4cc65521a16fb0267ca6dfe4e",
+  "firstAttemptInstrumentationApkSha256": "884be0be2d3ce95257a5efadce9ef7616710384638f7882cbf90a01c69e4c772",
+  "firstDeviceAttempt": {
+    "hostContract": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+    "instrumentation": "HostP2pRuntimeTest.shouldMoveOpaqueBytesThroughBoundNativeP2p",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "nativeDemoEntryAndUnboundGuardPassed": true,
+    "result": "failed before BOUND_P2P_LISTENER",
+    "emulatorStopped": true
+  },
+  "remaining": [
+    "Rebuild the Android test APK and PostgreSQL contract with the stage and exception-class diagnostics added after the first device attempt.",
+    "Pass listener registration, direct send, discovery events, offline mailbox replay and acknowledgement through the Android runtime.",
+    "Verify the physical device pair and complete the native platform matrix for F7 12.2."
+  ]
+}

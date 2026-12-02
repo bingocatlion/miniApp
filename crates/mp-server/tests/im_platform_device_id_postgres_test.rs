@@ -1981,10 +1981,11 @@ async fn exercise_bound_platform_credentials(
     let endpoint = interrupted_link
         .as_ref()
         .map(|link| &link.endpoint)
-        .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint));
+        .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint))
+        .cloned();
     let settings = ImCredentialSettings::new(
         endpoint
-            .cloned()
+            .clone()
             .unwrap_or_else(|| "wss://im.example.test/ws".to_string()),
         pinned.public,
         "production",
@@ -2174,7 +2175,7 @@ async fn exercise_bound_platform_credentials(
         #[cfg(not(feature = "redis-cache"))]
         let packaged_endpoint: Option<String> = None;
         let expected_endpoint = packaged_endpoint
-            .or_else(|| endpoint.cloned())
+            .or_else(|| endpoint.clone())
             .expect("G4 exercises a specific WSS listener");
         let fixture = serde_json::json!({
             "platformOrigin": origin,
@@ -2355,7 +2356,7 @@ async fn exercise_bound_platform_credentials(
                 serde_json::json!({
                     "app_id": miniapp_id,
                     "wire_app_ref": app_ref,
-                    "wire_endpoint": interrupted_link.as_ref().map(|link| link.endpoint.as_str()),
+                    "wire_endpoint": endpoint.as_deref(),
                     "origin": origin,
                     "host_key": config.host_key,
                     "host_secret": config.secret.as_str(),
@@ -5974,6 +5975,9 @@ impl NativeHostProbe {
             while let Some(line) = self.output.next_line().await.unwrap() {
                 if let Some(receipt) = line.strip_prefix(prefix) {
                     return receipt.to_string();
+                }
+                if let Some(failure) = line.strip_prefix("BOUND_P2P_ERROR ") {
+                    panic!("native SDK probe failed: {failure}");
                 }
             }
             panic!("native SDK probe exited before publishing {prefix}");
