@@ -6,7 +6,7 @@ function callHost(platform, module, event, request, success, fail) {
 }
 
 Page({
-  data: { connected: false, bridgeReady: false, bridgePlatform: '', ticketRejected: false, caseRejected: false, publishedVersion: null, startupReported: false },
+  data: { connected: false, bridgeReady: false, bridgePlatform: '', ticketRejected: false, caseRejected: false, publishedVersion: null, startupReported: false, perfCallbacksPassed: false },
   onLoad(options) {
     const query = wx.getLaunchOptionsSync().query
     const ticket = query.__mpt
@@ -14,7 +14,28 @@ Page({
     this.setData({ connected })
     const transports = { 'dimina-ios': 'ios', 'dimina-android': 'android' }
     const platform = transports[query.__mpTransport]
-    if (connected && (platform === 'ios' || platform === 'android')) this.verifyHostBridge(query, platform)
+    if (connected && platform === 'ios' && query.__mpBridgePerf === 'hello') {
+      void this.measureHostBridge(query)
+    } else if (connected && (platform === 'ios' || platform === 'android')) {
+      this.verifyHostBridge(query, platform)
+    }
+  },
+
+  /** Sends the BR-06 warmup and samples serially to the real native handler. */
+  async measureHostBridge(query) {
+    const metadata = { v: 1, appId: query.__mpa, ticket: query.__mpt }
+    try {
+      for (let index = 0; index < 1032; index++) {
+        const rid = `019b0a00-0000-7000-8000-${String(1000 + index).padStart(12, '0')}`
+        const result = await new Promise((resolve, reject) => {
+          callHost('ios', 'MPAuth', '__hello', { __mp: { ...metadata, rid } }, resolve, reject)
+        })
+        if (result.bridge_version !== 1 || result.platform !== 'ios') return
+      }
+      this.setData({ perfCallbacksPassed: true })
+    } catch (_error) {
+      this.setData({ perfCallbacksPassed: false })
+    }
   },
 
   /** Shows results produced by the native SDK and carried back by Dimina. */

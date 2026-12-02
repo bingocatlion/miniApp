@@ -70,6 +70,12 @@ private final class LocalLaunchController: UIViewController {
             try publishedLaunch.containerDidClose()
             let installed = DMPAppManager.sharedInstance().isExistsApp(appId: publishedLaunch.appId)
             statusLabel.text = installed ? "已撤销票据并保留安装包" : "已撤销票据"
+            #if MP_HOST_BRIDGE_PERF_TEST
+            if BridgePerformanceProbe.shared.enabled {
+                statusLabel.accessibilityIdentifier = "host-bridge-performance-result"
+                statusLabel.text = BridgePerformanceProbe.shared.report()
+            }
+            #endif
         } catch {
             statusLabel.text = "票据清理失败"
         }
@@ -136,9 +142,13 @@ private final class LocalLaunchController: UIViewController {
                 fixture = current
             }
             let sdk = try await fixtureSdk(current)
+            var query = current.trackStartup == true ? ["__mpStartup": "telemetry"] : [:]
+            if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_PERF"] == "1" {
+                query["__mpBridgePerf"] = "hello"
+            }
             publishedLaunch = try await MpPlatform.startMiniProgram(
-                sdk: sdk, appId: current.appAlias, appName: "宿主演示", navigationController: navigationController,
-                query: current.trackStartup == true ? ["__mpStartup": "telemetry"] : [:]
+                sdk: sdk, appId: current.appAlias, appName: "宿主演示",
+                navigationController: navigationController, query: query
             )
         } catch let refusal as MpLaunchRefused {
             let installed = fixture.map { manager.isExistsApp(appId: $0.appId) } == true

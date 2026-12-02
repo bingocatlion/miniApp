@@ -165,6 +165,25 @@ python3 examples/host-demo/ios/BridgeUITests/run_local.py \
 运行脚本在回环地址启动分发夹具。XCTest 配置仅交接该地址。应用先清掉示例包，再以发布别名调用 `MpPlatform.startMiniProgram`，由 DiminaKit 获取清单并下载原生包。XCUITest 读取页面确认收到启动票据，经胶囊返回宿主触发票据清理，并在夹具切换 `keep` 和 `uninstall` 后检查 9018 与安装包状态。DiminaKit v1.8.0 要求清单含非空的 `path`，回环夹具根据 iOS 设备登记返回示例发布包的入口。 [iOS 发布启动回执](../../../docs/gates/evidence/f7-local-ios-published-launch/receipt.json)
 
 
+### iOS 桥耗时 BR-06
+
+按本地分发服务说明，用当前示例源重新生成 ZIP 和 Web 资源。构建 `MiniAppHostBridgeDemo` 时使用 Release，并同时启用 XCTest 入口和计时探针。禁用两个测试编译条件后，正式宿主产物没有计时代码。
+
+```sh
+xcodebuild build-for-testing -configuration Release \
+  -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj -scheme MiniAppHostBridgeDemo \
+  -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath "$demo_build/ios-bridge" \
+  'MP_HOST_BRIDGE_TEST_CONDITION=MP_HOST_BRIDGE_UI_TEST MP_HOST_BRIDGE_PERF_TEST'
+
+python3 examples/host-demo/ios/BridgeUITests/run_local.py --performance \
+  --xctestrun "$bridge_xctestrun" --simulator "$simulator_id" \
+  --native-package "$demo_build/demo.zip" --web-assets "$demo_build/web" \
+  --result "$demo_build/ios-br06.xcresult"
+```
+
+Dimina JavaScriptCore 小程序先预热 32 次，再逐次调用 `MPAuth.__hello` 1,000 次，每次取得成功后才发起后续请求。XCTest 验证已注册处理器的同步派发及主线程回调的样本数和 p99，结果以 `BR06_IOS` 输出。 [基线](../../../perf/baseline/sdk-bridge-br06.md#ios-simulator)
+
 ### 真实清单令牌轮换 BR-11
 
 使用本机 `mp-server`、隔离 PostgreSQL `mp_platform` 库和本机包地址。按 [Web 发布夹具](../web/README.md#清单令牌轮换与下架验收) 发布同一份编译后的示例 ZIP。iOS 需要包含发布包入口的非空清单 `path`。

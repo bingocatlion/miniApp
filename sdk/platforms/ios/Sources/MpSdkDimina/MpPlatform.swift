@@ -37,6 +37,12 @@ public enum MpPlatform {
     /// Captures a weak SDK so a global registration cannot keep a stopped host alive.
     nonisolated private static func bridgeHandler(module: String, sdk: MpSdk) -> DMPExtModuleHandler {
         { [weak sdk] event, data, callback in
+            #if MP_HOST_BRIDGE_PERF_TEST
+            let startedAt = BridgePerformanceProbe.shared.begin(module: module, event: event)
+            defer {
+                if let startedAt { BridgePerformanceProbe.shared.finish(startedAt: startedAt) }
+            }
+            #endif
             let reply = BridgeReply(callback: callback)
             let request = requestJSON(data)
             Task.detached { [weak sdk] in
@@ -55,7 +61,11 @@ public enum MpPlatform {
                 } else {
                     result = nil
                 }
+                #if MP_HOST_BRIDGE_PERF_TEST
+                await reply.finishMeasured(result, sample: startedAt != nil)
+                #else
                 await reply.finish(result)
+                #endif
             }
             // The global listener entry does not send a ticket or container identity.
             return nil
@@ -100,6 +110,17 @@ private struct BridgeReply: @unchecked Sendable {
             "error_key": "error.general", "retryable": false,
         ]))
     }
+
+    #if MP_HOST_BRIDGE_PERF_TEST
+    /// Times the native reply's synchronous MainActor work, excluding SDK and actor wait time.
+    @MainActor
+    func finishMeasured(_ result: Result<String, BridgeCallError>?, sample: Bool) {
+        guard sample else { return finish(result) }
+        let startedAt = DispatchTime.now().uptimeNanoseconds
+        finish(result)
+        BridgePerformanceProbe.shared.finish(startedAt: startedAt, isReply: true)
+    }
+    #endif
 
     /// Accepts only object-shaped bridge replies.
     private static func map(_ json: String) -> DMPMap? {

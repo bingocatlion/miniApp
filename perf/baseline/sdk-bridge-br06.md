@@ -9,7 +9,7 @@
 | `MPUpdate.getLaunchInfo` 返回票据不匹配 1302 | 256 | 0 | 0.1 | 0.1 |
 | `MPAuth.onEvent` 建立订阅 | 256 | 0.1 | 0.2 | 0.2 |
 
-每项预热 32 次，按 8 批各 32 次采样。计时从浏览器主线程进入已注册的 `extModules` 处理器开始，到处理器返回为止，包含票据检查、参数序列化和启动 WASM 调用的同步耗时。计时窗口止于函数返回，后续异步回调、网络和 worker 消息传送各由原有契约覆盖。Chrome 计时器分辨率约 0.1 ms，表中的 0 表示计时器两个读数落在同一刻度。Safari 和原生平台待采样。
+每项预热 32 次，按 8 批各 32 次采样。计时从浏览器主线程进入已注册的 `extModules` 处理器开始，到处理器返回为止，包含票据检查、参数序列化和启动 WASM 调用的同步耗时。计时窗口止于函数返回，后续异步回调、网络和 worker 消息传送各由原有契约覆盖。Chrome 计时器分辨率约 0.1 ms，表中的 0 表示计时器两个读数落在同一刻度。Safari、Android 和 Harmony 待采样。
 
 订阅样本从真实 worker 执行 `MPAuth.watch` 和 `wx.extOnBridge`，核对返回的 `sub` 及序号为 1 的授权首帧，再执行 `MPAuth.unwatch`。专用夹具每次用 `wx.extOffBridge` 撤下测量回调，只统计 `MPAuth.onEvent` 的同步注册耗时。公开 JS SDK 仍由 BR-03 验证取消时没有 `extOffBridge` 调用。
 
@@ -21,3 +21,14 @@ node scripts/ci/sdk-static.mjs
 ```
 
 Chrome 同批两项测试通过，事件目录 81 项，21 项经 Dimina worker，60 项直接经 WASM 宿主。静态扫描 `sdk/bindings-*/src` 中的 `block_on` 核实为零命中。
+
+## iOS Simulator
+
+2026-12-02 在 Apple M4 Pro、macOS 27.2.1、Xcode 27.2 与 iOS 27.2 iPhone 17e 模拟器运行 Release XCTest。宿主使用 DiminaKit v1.8.0 和 `32160e72` 构建的原生 Swift SDK。小程序通过本机分发夹具安装，真实 Dimina JavaScriptCore 运行时发起 `wx.extBridge`，1,032 次均收到成功握手。预热 32 次后使用单调时钟记录两处同步耗时。
+
+| `MPAuth.__hello` 测量窗口 | 样本数 | iOS 主线程数 | p50（ms） | p95（ms） | p99（ms） | 最大（ms） |
+|---|---:|---:|---:|---:|---:|---:|
+| 原生扩展处理器进入到返回 | 1,000 | 0 | 0.006167 | 0.008792 | 0.015792 | 0.041792 |
+| `MainActor` 回调进入到返回 | 1,000 | 1,000 | 0.009875 | 0.014125 | 0.023958 | 0.054750 |
+
+Dimina 的 JavaScriptCore 服务线程调用已注册处理器，时间包含 `DMPMap` 序列化和派发 SDK 任务。SDK 在后台完成校验和握手，随后切回 iOS 主线程解析响应并交给 Dimina 回调。表中分别记录这两个同步窗口，异步执行、排队和小程序往返耗时在窗口之外。物理 iOS 设备和其余桥事件的时延继续跟踪。 [验收回执](../../docs/gates/evidence/f7-local-ios-br06/receipt.json) [XCTest 复验](../../examples/host-demo/ios/README.md#ios-桥耗时-br-06)

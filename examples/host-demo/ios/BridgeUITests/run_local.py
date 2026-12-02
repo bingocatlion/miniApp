@@ -42,7 +42,12 @@ def run(args):
             endpoint = urlsplit(origin)
             if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
                 raise RuntimeError("loopback distribution fixture did not start")
-            run_xctest(args, {"MP_HOST_BRIDGE_FIXTURE_ORIGIN": origin}, "MiniAppHostBridgeUITests/BridgeTests")
+            environment = {"MP_HOST_BRIDGE_FIXTURE_ORIGIN": origin}
+            case = "BridgeTests"
+            if args.performance:
+                environment["MP_HOST_BRIDGE_PERF"] = "1"
+                case = "BR06PerformanceTests"
+            run_xctest(args, environment, f"MiniAppHostBridgeUITests/{case}")
         finally:
             if server.poll() is None:
                 server.terminate()
@@ -56,6 +61,7 @@ def main():
     parser.add_argument("--native-package", type=Path, required=True)
     parser.add_argument("--web-assets", type=Path, required=True)
     parser.add_argument("--result", type=Path, required=True)
+    parser.add_argument("--performance", action="store_true")
     run(parser.parse_args())
 
 
