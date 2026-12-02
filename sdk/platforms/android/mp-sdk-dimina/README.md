@@ -24,6 +24,8 @@ MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
 
 ## 本机验证
 
+直接指定 `mp-sdk-dimina` 的任务会载入适配模块。需要同步整个项目时使用 `-Pmp.android.dimina=true`，并安装 Android SDK 36。原 SDK 的默认构建和测试仍使用自身的工具链。
+
 ```sh
 cd sdk/platforms/android
 ./gradlew :mp-sdk-dimina:test :mp-sdk-dimina:assembleRelease

@@ -24,7 +24,12 @@ dependencyResolutionManagement {
 
 rootProject.name = "mp-sdk-android"
 
-include(":mp-sdk-dimina")
+// Keep root SDK build and test tasks independent of the newer Dimina compile SDK.
+if (providers.gradleProperty("mp.android.dimina").orNull == "true" ||
+    gradle.startParameter.taskNames.any { it.removePrefix(":").startsWith("mp-sdk-dimina:") }
+) {
+    include(":mp-sdk-dimina")
+}
 
 // The examples app is the upstream P2P chat demo. P2P is off by default (user decision 2026-10-27; the .so is built
 // without it), so the module is included only for a P2P build: ./gradlew -Pmp.p2p=true … with MP_P2P_IROH=true.

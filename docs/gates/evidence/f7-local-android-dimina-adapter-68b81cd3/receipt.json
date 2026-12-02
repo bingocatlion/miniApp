@@ -11,5 +11,7 @@
   "nativeHostImFoundationTestsPassed": 2,
   "nativeReadinessBuildModulesVerified": true,
   "nativeBindingTemplatesGeneratedInBothConfigurations": true,
-  "coreAarTaskDidNotSelectDiminaDryRun": true
+  "coreAarTaskDidNotSelectDiminaDryRun": true,
+  "standaloneTestAndPomGraphExcludedDimina": true,
+  "explicitAdapterTestTaskSucceededAfterIsolation": true
 }
