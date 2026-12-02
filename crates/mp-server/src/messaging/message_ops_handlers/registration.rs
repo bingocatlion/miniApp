@@ -4,6 +4,7 @@
 //! order, so the produced `(MethodMeta, handler)` list is identical to the former single function.
 
 use super::*;
+use mp_im::protocol::message_queries::MessageQueryHandlers;
 
 /// Repositories and services shared by the per-area handler registration functions.
 pub(super) struct MessageOpHandlerDeps {
@@ -96,150 +97,74 @@ pub(super) fn register_message_mutation_handlers(
     ));
 }
 
-/// Registers the message query (getMessages/views/chats/dialogs/history/replies/mentions/locations) handlers.
-///
-/// Methods (in order): `messages.getMessages`, `messages.getMessagesViews`, `messages.getChats`, `messages.getDialogs`, `messages.getHistory`, `messages.getReplies`, `messages.getUnreadMentions`, `messages.getRecentLocations`.
+/// Binds the platform query dependencies in the shared compatibility catalog.
 pub(super) fn register_message_query_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
 ) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetmessages as i32,
-            name: "messages.getMessages".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetMessagesHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetmessagesviews as i32,
-            name: "messages.getMessagesViews".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetMessagesViewsHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetchats as i32,
-            name: "messages.getChats".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetChatsHandler::new(Arc::clone(&deps.chat_repo))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetdialogs as i32,
-            name: "messages.getDialogs".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(
-            MessagesGetDialogsHandler::new(
-                Arc::clone(&deps.dialog_repo),
+    entries.extend(
+        MessageQueryHandlers {
+            messages: Box::new(MessagesGetMessagesHandler::new(
                 Arc::clone(&deps.chat_repo),
                 Arc::clone(&deps.channel_repo),
                 Arc::clone(&deps.channel_participant_repo),
                 Arc::clone(&deps.message_repo),
+            )),
+            message_views: Box::new(MessagesGetMessagesViewsHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
                 Arc::clone(&deps.tenant_app_mappings),
-            )
-            .with_chat_participants(Arc::clone(&deps.chat_participant_repo)),
-        ),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGethistory as i32,
-            name: "messages.getHistory".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetHistoryHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetreplies as i32,
-            name: "messages.getReplies".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetRepliesHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetunreadmentions as i32,
-            name: "messages.getUnreadMentions".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetUnreadMentionsHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetrecentlocations as i32,
-            name: "messages.getRecentLocations".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetRecentLocationsHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
+            )),
+            chats: Box::new(MessagesGetChatsHandler::new(Arc::clone(&deps.chat_repo))),
+            dialogs: Box::new(
+                MessagesGetDialogsHandler::new(
+                    Arc::clone(&deps.dialog_repo),
+                    Arc::clone(&deps.chat_repo),
+                    Arc::clone(&deps.channel_repo),
+                    Arc::clone(&deps.channel_participant_repo),
+                    Arc::clone(&deps.message_repo),
+                    Arc::clone(&deps.tenant_app_mappings),
+                )
+                .with_chat_participants(Arc::clone(&deps.chat_participant_repo)),
+            ),
+            history: Box::new(MessagesGetHistoryHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            replies: Box::new(MessagesGetRepliesHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            unread_mentions: Box::new(MessagesGetUnreadMentionsHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            recent_locations: Box::new(MessagesGetRecentLocationsHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+        }
+        .entries(),
+    );
 }
 
 /// Registers emoji lookup and peer settings.

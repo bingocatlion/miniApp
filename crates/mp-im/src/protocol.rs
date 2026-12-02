@@ -36,6 +36,7 @@ pub mod init_connection;
 pub mod legacy_auth;
 pub mod legacy_chat;
 pub mod legacy_upload;
+pub mod message_queries;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;
 #[cfg(feature = "postgres")]

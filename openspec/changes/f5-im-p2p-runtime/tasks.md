@@ -189,6 +189,7 @@
   - 2026-12-02 兼容事务提交后的账号推送、频道事件和零 PTS 通知使用 `mp-im` 的共享发布规则。账号状态的在线 SEQ 通知也由共享层构造。 [发布合同](../../../crates/mp-im/src/updates/write/committed.rs)
   - 2026-12-02 从 `b3a77744` 搬移源码后构建四个包内产物，`cargo check --locked -p mp-im --features server` 与两个生产形态的依赖检查通过。PostgreSQL 兼容入口在受限角色下就绪并完成 TLS WebSocket 升级。 [搬移回执](../../../docs/gates/evidence/f5-local-source-b3a77744/receipt.json)
   - 2026-12-02 兼容群管理七个固定写操作与频道补差处理器迁入 `mp-im`。宿主保留平台目录、观测和原仓储，频道补差共用应用范围及成员授权规则。 [频道处理器](../../../crates/mp-im/src/updates/channel_rpc.rs)
+  - 2026-12-02 八个兼容消息查询的有序目录和按 ID 近期读取与索引补查迁入 `mp-im`。宿主接入平台原生记录、成员查询及协议投影。 [查找合同](../../../crates/mp-im/src/routing/history/lookup/tests.rs)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)

@@ -2,8 +2,6 @@
 //!
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
-use std::cell::OnceCell;
-
 use super::history::HistoryRepositories;
 use super::*;
 use mp_im::routing::chat_details::{
@@ -11,7 +9,9 @@ use mp_im::routing::chat_details::{
     FullChatRecord,
 };
 use mp_im::routing::history::legacy_queries::{read_legacy_history_query, LegacyHistoryMethod};
-use mp_im::routing::history::lookup::{get_messages, MessageLookupScope};
+use mp_im::routing::history::lookup::{
+    lookup_messages, LookupIdentity, MessageLookupHost, MessageLookupScope,
+};
 use mp_im::routing::tenant_scope::AuthenticatedAppScope;
 
 pub struct MessagesGetFullChatHandler {
@@ -132,189 +132,97 @@ impl MessagesGetMessagesHandler {
     }
 }
 
-/// Caches the ordered group targets for both stages of one message lookup.
-#[derive(Default)]
-struct MessageLookupGroups {
-    chats: OnceCell<ProtocolResult<Vec<i64>>>,
-    channels: OnceCell<ProtocolResult<Vec<i64>>>,
-}
+impl MessageLookupHost for MessagesGetMessagesHandler {
+    type Row = MessageEntity;
 
-impl MessagesGetMessagesHandler {
-    /// Loads current chat memberships scoped to the connection's application.
-    fn lookup_chat_ids<'a>(
+    /// Reads a scoped account window where supported, retaining the legacy fallback.
+    fn recent_account(
         &self,
         scope: MessageLookupScope,
-        groups: &'a MessageLookupGroups,
-    ) -> ProtocolResult<&'a [i64]> {
-        groups
-            .chats
-            .get_or_init(|| {
-                let chats = block_on_repo(
-                    self.chat_repo
-                        .list_by_user_for_app(scope.app_id, scope.user_id),
-                )?;
-                Ok(chats
-                    .into_iter()
-                    .filter(|chat| chat.deleted_at.is_none())
-                    .map(|chat| chat.id)
-                    .collect())
-            })
-            .as_deref()
-            .map_err(Clone::clone)
-    }
-
-    /// Loads active channels visible through ownership or current membership.
-    fn lookup_channel_ids<'a>(
-        &self,
-        scope: MessageLookupScope,
-        groups: &'a MessageLookupGroups,
-    ) -> ProtocolResult<&'a [i64]> {
-        groups
-            .channels
-            .get_or_init(|| {
-                let channels = list_visible_channels_for_app(
-                    &self.channel_repo,
-                    &self.channel_participant_repo,
-                    scope.app_id,
-                    scope.user_id,
-                )?;
-                Ok(channels.into_iter().map(|channel| channel.id).collect())
-            })
-            .as_deref()
-            .map_err(Clone::clone)
-    }
-
-    /// Looks up recent rows, including legacy records without a native protocol ID.
-    fn recent_messages(
-        &self,
-        scope: MessageLookupScope,
-        ids: &[i32],
-        groups: &MessageLookupGroups,
-    ) -> ProtocolResult<HashMap<i32, UkMessage>> {
-        let MessageLookupScope { app_id, user_id } = scope;
-        let requested: HashSet<_> = ids.iter().copied().collect();
-        let mut found = HashMap::new();
-        let own = match block_on_repo(
-            self.message_repo
-                .find_recent_by_user_for_app(app_id, user_id, 500),
-        )? {
-            Some(rows) => rows,
-            None => {
-                block_on_repo(
-                    self.message_repo
-                        .find_by_user(user_id, Pagination::new(1, 500)),
-                )?
-                .items
-            }
-        };
-        let collect = |found: &mut HashMap<i32, UkMessage>, rows| {
-            self.collect_lookup_rows(scope, groups, &requested, found, rows)?;
-            Ok::<_, ProtocolError>(found.len() == requested.len())
-        };
-        if collect(&mut found, own)? {
-            return Ok(found);
+        limit: u32,
+    ) -> ProtocolResult<Vec<Self::Row>> {
+        match block_on_repo(self.message_repo.find_recent_by_user_for_app(
+            scope.app_id,
+            scope.user_id,
+            limit,
+        ))? {
+            Some(rows) => Ok(rows),
+            None => Ok(block_on_repo(
+                self.message_repo
+                    .find_by_user(scope.user_id, Pagination::new(1, limit)),
+            )?
+            .items),
         }
+    }
 
-        let incoming = block_on_repo(self.message_repo.find_latest_by_target_for_app(
+    /// Reads the designated stream from the existing application-scoped repository.
+    fn recent_target(
+        &self,
+        app_id: i64,
+        kind: &str,
+        id: i64,
+        limit: u32,
+    ) -> ProtocolResult<Vec<Self::Row>> {
+        block_on_repo(self.message_repo.find_latest_by_target_for_app(
             app_id,
-            "user",
-            &user_id.to_string(),
-            500,
-        ))?;
-        if collect(&mut found, incoming)? {
-            return Ok(found);
-        }
-
-        for chat_id in self.lookup_chat_ids(scope, groups)? {
-            let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                app_id,
-                "chat",
-                &chat_id.to_string(),
-                300,
-            ))?;
-            if collect(&mut found, rows)? {
-                return Ok(found);
-            }
-        }
-        for channel_id in self.lookup_channel_ids(scope, groups)? {
-            let rows = block_on_repo(self.message_repo.find_latest_by_target_for_app(
-                app_id,
-                "channel",
-                &channel_id.to_string(),
-                300,
-            ))?;
-            if collect(&mut found, rows)? {
-                break;
-            }
-        }
-        Ok(found)
+            kind,
+            &id.to_string(),
+            limit,
+        ))
     }
 
-    /// Resolves older indexed rows subject to the same application and account visibility.
-    fn indexed_messages(
-        &self,
-        scope: MessageLookupScope,
-        ids: &[i32],
-        groups: &MessageLookupGroups,
-    ) -> ProtocolResult<HashMap<i32, UkMessage>> {
-        let requested: HashSet<_> = ids.iter().copied().collect();
-        let rows = block_on_repo(
-            self.message_repo
-                .find_by_protocol_message_ids(scope.app_id, ids),
+    /// Reads older rows by the requested protocol IDs in the application.
+    fn indexed(&self, app_id: i64, ids: &[i32]) -> ProtocolResult<Vec<Self::Row>> {
+        block_on_repo(self.message_repo.find_by_protocol_message_ids(app_id, ids))
+    }
+
+    /// Maps current non-deleted chat memberships from the platform repository.
+    fn chat_ids(&self, scope: MessageLookupScope) -> ProtocolResult<Vec<i64>> {
+        let chats = block_on_repo(
+            self.chat_repo
+                .list_by_user_for_app(scope.app_id, scope.user_id),
         )?;
-        let mut found = HashMap::new();
-        self.collect_lookup_rows(scope, groups, &requested, &mut found, rows)?;
-        Ok(found)
+        Ok(chats
+            .into_iter()
+            .filter(|chat| chat.deleted_at.is_none())
+            .map(|chat| chat.id)
+            .collect())
     }
 
-    /// Keeps the first authorized and projectable row for each requested protocol ID.
-    fn collect_lookup_rows(
-        &self,
-        scope: MessageLookupScope,
-        groups: &MessageLookupGroups,
-        requested: &HashSet<i32>,
-        found: &mut HashMap<i32, UkMessage>,
-        rows: Vec<MessageEntity>,
-    ) -> ProtocolResult<()> {
-        for row in rows {
-            let id = protocol_message_id_from_entity(&row);
-            if !requested.contains(&id) || found.contains_key(&id) {
-                continue;
-            }
-            let Some(target) = peer_from_message_target(&row, Some(scope.app_id)) else {
-                continue;
-            };
-            if scope.can_read(
-                row.app_id,
-                row.sender_id,
-                &target,
-                |chat_id| Ok(self.lookup_chat_ids(scope, groups)?.contains(&chat_id)),
-                |channel_id| {
-                    Ok(self
-                        .lookup_channel_ids(scope, groups)?
-                        .contains(&channel_id))
-                },
-            )? {
-                if let Some(message) =
-                    uk_message_zymix_from_entity(&row, Some(target), Some(scope.app_id))
-                {
-                    found.insert(id, message);
-                }
-            }
+    /// Maps active channels visible through ownership or membership in the connected app.
+    fn channel_ids(&self, scope: MessageLookupScope) -> ProtocolResult<Vec<i64>> {
+        let channels = list_visible_channels_for_app(
+            &self.channel_repo,
+            &self.channel_participant_repo,
+            scope.app_id,
+            scope.user_id,
+        )?;
+        Ok(channels.into_iter().map(|channel| channel.id).collect())
+    }
+
+    /// Resolves the native or legacy protocol ID for an unprojected storage row.
+    fn identity(&self, row: &Self::Row) -> LookupIdentity {
+        LookupIdentity {
+            protocol_id: protocol_message_id_from_entity(row),
+            app_id: row.app_id,
+            sender_id: row.sender_id,
         }
-        Ok(())
+    }
+
+    /// Recovers the stored peer using the original application hint for legacy rows.
+    fn target(&self, row: &Self::Row, app_id: i64) -> Option<Peer> {
+        peer_from_message_target(row, Some(app_id))
+    }
+
+    /// Converts an already-authorized row to the compatibility wire model.
+    fn project(&self, row: &Self::Row, target: Peer, app_id: i64) -> Option<UkMessage> {
+        uk_message_zymix_from_entity(row, Some(target), Some(app_id))
     }
 }
 
 impl RpcHandler for MessagesGetMessagesHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let groups = MessageLookupGroups::default();
-        get_messages(
-            context,
-            params,
-            |scope, ids| self.recent_messages(scope, ids, &groups),
-            |scope, ids| self.indexed_messages(scope, ids, &groups),
-        )
+        lookup_messages(self, context, params)
     }
 
     fn method_id(&self) -> i32 {

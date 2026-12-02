@@ -2845,3 +2845,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 群写入、Updates 和协议服务三个宿主套件分别通过 2、38 和 34 项。Docker 探测超时，本机 PostgreSQL 17.12 的受限角色合同通过。通过已注册的实际 RPC 验证创建者与有效成员得到同一应用的频道差量，其他应用、被封禁和被移除成员、删除后创建者均返回 403。 [实库合同](../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
 - 首次宿主构建生成 FFI 归档时磁盘写满。清理失败产物和七个旧测试动态库后重试，宿主测试与 PostgreSQL 合同两个程序均生成成功。为预留数据库运行空间，停止附带的宿主主程序编译，直接执行两个已生成程序完成验收。运行后回收约 1.2 GiB 的宿主与 FFI 构建产物。
 - F5 为 54/59。1.1 接着核对兼容消息查询目录的消息、群资料和会话查询注册，继续收拢通用方法元数据和平台仓储装配。 [消息查询注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)
+
+### 2026-12-02 · 兼容消息查询目录与按 ID 查询
+
+- 八个查询方法由 `mp-im` 按原次序提供目录元数据。兼容宿主按字段装配原生处理器。`messages.getMessages` 的近期读取、索引补查、当前成员范围复用和有序选择由共享层执行。宿主沿用原仓储和协议投影，已注销的成员资格不能通过发送者窗口或索引绕开。 [调用示例](../detailed-design/services/mp-im.md)
+- 两条独立测试先触发 `not yet implemented: execute a scoped lookup across recent streams and indexed messages` 和 `not yet implemented: assemble the compatibility message query catalog`，接线后均通过。`mp-im/server` 通过 822 项，原有 1 项文档示例标为忽略。生产依赖隔离及 13 项 OpenSpec 严格校验通过。 [目录合同](../../crates/mp-im/src/protocol/message_queries.rs) [按 ID 合同](../../crates/mp-im/src/routing/history/lookup/tests.rs)
+- 兼容消息与协议服务分别通过 321 和 34 项。Docker 探测超时，本机 PostgreSQL 17.12 通过 20 项合同。通过生产注册后的 RPC 验证按 ID 查询的租户范围、退出群后的可见性，以及当前应用的群资料和成员分页。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+- Cargo 生成宿主及数据库合同测试程序后，为数据库预留空间而停止附带的宿主主程序编译。直接执行当轮生成的测试程序。实库最后一项首次建库时磁盘写满，清理约 571 MiB 闲置的宿主与 FFI 编译产物后，重新创建本机数据库并补跑通过。
+- F5 为 54/59。1.1 接着核对兼容会话已读和未读状态方法的注册与存储注入，并在合并剩余边界后刷新搬移源码包回执。 [读状态注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)

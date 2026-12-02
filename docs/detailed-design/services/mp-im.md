@@ -78,7 +78,9 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 仍注册的 `messages.readMessageContents` 使用 `mp-im::routing::read_history::contents::read_message_contents`。共享层校验消息 ID，并按同一个连接应用、账号和设备分配 PTS、标记内容已读及发布更新。宿主适配内容元数据仓储和 Updates 队列。 [调用示例](../../../crates/mp-im/src/routing/read_history/contents/tests.rs)
 
-`messages.getMessages` 使用 `mp-im::routing::history::lookup::get_messages` 校验应用、限制批量大小、去重及按请求顺序编码。宿主提供最近记录和协议 ID 索引两个查询入口。两条路径都调用 `MessageLookupScope::can_read`，复核持久记录和目标应用。私聊按发送方与收件方筛选，群与频道查询使用当前会话权限。宿主按请求复用成员范围。PostgreSQL 先按连接应用读取最近记录，兼容元数据中的旧 ID 并保留最近记录优先顺序。 [调用示例](../../../crates/mp-im/src/routing/history/lookup/tests.rs) [旧 ID 回归](../../bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
+`messages.getMessages` 使用 `mp-im::routing::history::lookup::lookup_messages(&host, context, params)` 校验应用、限制批量大小、去重及按请求顺序编码。`MessageLookupHost` 提供原生记录、群与频道成员范围及协议转换。共享层按账号、私聊收件方、群和频道的顺序读取近期记录，再用协议 ID 索引补查缺失项。两次读取都用 `MessageLookupScope::can_read` 复核记录及目标应用，并按请求复用同一次群和频道成员查询。PostgreSQL 先按连接应用读取最近账号窗口，兼容元数据中的旧 ID。 [调用示例](../../../crates/mp-im/src/routing/history/lookup/tests.rs) [旧 ID 回归](../../bugfix/BugFix-20261202-im-legacy-account-message-lookup.md)
+
+兼容宿主把八个消息查询处理器按名称填入 `mp_im::protocol::message_queries::MessageQueryHandlers`，使用 `entries()` 的次序注册。共享清单提供固定方法 ID、认证和写操作标记，宿主保留仓储构造、目录属主及信封 v2 读取覆盖接线。 [目录示例](../../../crates/mp-im/src/protocol/message_queries.rs)
 
 回复、讨论、未读提及、近期位置和浏览计数共用 `mp-im::routing::history::legacy_queries::read_legacy_history_query`。共享入口检查连接租户与应用绑定，解码后解析对端并选择仓储。`LegacyHistoryQueryHost` 提供私聊原生读取、兼容近期窗口、授权群频道读取和消息投影。原生回复页与讨论页直接投影，兼容窗口按旧规则选出结果。 [调用示例](../../../crates/mp-im/tests/legacy_history_queries_contract.rs)
 
