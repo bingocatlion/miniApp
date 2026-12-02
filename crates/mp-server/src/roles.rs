@@ -84,6 +84,7 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     "partition_maintainer",
     "ttl_cleaner",
     "dist_credential_cleanup",
+    "native_otp_cleanup",
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     "p2p_mailbox_cleanup",
     #[cfg(all(feature = "im", feature = "diesel-backend"))]

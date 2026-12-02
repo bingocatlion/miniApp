@@ -327,7 +327,7 @@ CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text
   state text NOT NULL CHECK (state IN ('next','current','retired')), activated_at timestamptz, retired_at timestamptz);
 ```
 
-`mp_auth.native_otp_challenge` 由核心迁移 0060 建立。记录包含非空租户 ID、登记设备 ID、注册或登录用途、联系地址与验证码的独立 HMAC 摘要、失败次数、创建时间、到期时间及消费时间。采用标准租户 RLS；按 `(tenant_id, contact_hash, created_at DESC)` 查询发码窗口。
+`mp_auth.native_otp_challenge` 由核心迁移 0060 建立。记录包含非空租户 ID、登记设备 ID、注册或登录用途、联系地址与验证码的独立 HMAC 摘要、失败次数、创建时间、到期时间及消费时间。采用标准租户 RLS，按 `(tenant_id, contact_hash, created_at DESC)` 查询发码窗口。迁移 0061 为过期清理增加 `(expires_at, id)` 索引。
 
 ## 11. mp_search / mp_analytics / mp_audit / mp_notify / mp_file
 

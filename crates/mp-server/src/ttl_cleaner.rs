@@ -10,6 +10,65 @@ use std::time::Duration;
 
 const BATCH_LIMIT: usize = 1000;
 
+/// Retains native account verification challenges for their full quota window.
+pub struct NativeOtpCleaner {
+    clock: Arc<dyn Clock>,
+}
+
+impl NativeOtpCleaner {
+    /// Creates a cleaner with an injectable clock.
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self { clock }
+    }
+}
+
+#[async_trait]
+impl Worker for NativeOtpCleaner {
+    /// Identifies the native OTP retention lease.
+    fn name(&self) -> &'static str {
+        "native_otp_cleanup"
+    }
+
+    /// Uses the Auth worker role to clean across tenants.
+    fn domain(&self) -> &'static str {
+        "auth"
+    }
+
+    /// Sweeps expired challenges hourly.
+    fn interval(&self) -> Duration {
+        Duration::from_secs(3600)
+    }
+
+    /// Removes a single bounded batch under a current lease.
+    async fn tick(&self, ctx: &WorkerCtx) -> Result<usize, WorkerError> {
+        let cutoff = self
+            .clock
+            .now()
+            .checked_sub_signed(TimeDelta::hours(24))
+            .ok_or_else(|| WorkerError::Other("native OTP retention cutoff underflow".into()))?;
+        let limit = self.batch_limit() as i64;
+        let worker = ctx.name;
+        ctx.tx_blocking(move |conn| {
+            let deleted = sql_query(
+                "WITH due AS (
+                    SELECT id FROM mp_auth.native_otp_challenge
+                    WHERE expires_at <= $1
+                    ORDER BY expires_at, id
+                    LIMIT $2 FOR UPDATE SKIP LOCKED
+                 )
+                 DELETE FROM mp_auth.native_otp_challenge challenge
+                 USING due WHERE challenge.id = due.id",
+            )
+            .bind::<Timestamptz, _>(cutoff)
+            .bind::<BigInt, _>(limit)
+            .execute(conn)?;
+            tracing::debug!(worker, %cutoff, deleted, "completed native OTP cleanup batch");
+            Ok(deleted)
+        })
+        .await
+    }
+}
+
 /// Cleans distribution credentials after their retention period.
 pub struct DistributionCredentialCleaner {
     clock: Arc<dyn Clock>,

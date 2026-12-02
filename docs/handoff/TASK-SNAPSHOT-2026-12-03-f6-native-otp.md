@@ -4,4 +4,6 @@
 
 最小签名桩在本地 Docker PostgreSQL 17 合同触发未实现错误。实现后用受限 `mp_auth_app` 角色验证跨租户读写隔离、并发只签发一次、并发只能消费一次、十分钟边界、限流边界及失败次数。外层业务事务回滚后，已验证的验证码可以重试。验证码合同一项及设备会话合同四项通过。核心迁移 0060 的正向、回滚和重新执行通过，迁移锁核对 198 个文件。 [合同用例](../../crates/mp-server/tests/native_otp_postgres_contract_test.rs)
 
-注册或登录路由应使用经校验的匿名设备凭据和规范化联系地址，并从部署密钥配置取得共享 HMAC 密钥。通知队列接线时应保护短期验证码。短信和邮件投递、过期行清理、密码登录限流、注册和登录路由及 SDK 交互由 F6 4.7 继续跟踪。 [Auth 设计](../detailed-design/services/mp-auth.md#11-平台原生账号sourcenative)
+已注册 `native_otp_cleanup` worker。该 worker 依赖 Auth worker 角色与有效租约，每批删除最多 1,000 条过期满 24 小时的验证码。测试先在存根处失败，再验证 1,001 条过期记录按 1,000 和 1 条清理，边界之后的记录保留，过期租约拒绝写入。迁移 0061 正向、回滚和重新执行通过，验证码、TTL 清理和 worker 调度共 12 项通过。 [过期清理合同](../../crates/mp-server/tests/ttl_cleaner_postgres_contract_test.rs)
+
+注册或登录路由应使用经校验的匿名设备凭据和规范化联系地址，并从部署密钥配置取得共享 HMAC 密钥。通知队列接线时应保护短期验证码。短信和邮件投递、密码登录限流、注册和登录路由及 SDK 交互由 F6 4.7 继续跟踪。 [Auth 设计](../detailed-design/services/mp-auth.md#11-平台原生账号sourcenative)
