@@ -1,5 +1,6 @@
 package co.mp.sdk.dimina;
 
+import co.mp.sdk.BridgeCallException;
 import co.mp.sdk.BridgeEvents;
 import com.didi.dimina.api.ext.ExtCallback;
 import com.didi.dimina.api.ext.ExtModuleHandler;
@@ -62,7 +63,9 @@ final class MpExtModule implements ExtModuleHandler {
 
     /** Preserves structured SDK failures and avoids surfacing arbitrary exception text. */
     private static JSONObject bridgeError(String event, Throwable failure) {
-        String message = failure.getMessage();
+        String message = failure instanceof BridgeCallException.Rejected
+            ? ((BridgeCallException.Rejected) failure).getFailureJson()
+            : failure.getMessage();
         if (message != null && message.startsWith("{")) {
             try {
                 JSONObject body = new JSONObject(message);

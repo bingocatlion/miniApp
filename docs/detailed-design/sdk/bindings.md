@@ -424,6 +424,10 @@ public enum MpPlatform {
 
 JSON ⇄ `DMPMap` 统一用 `JSONSerialization` 转字典后 `DMPMap(dict)` / `map.toDictionary()`（不依赖 DiminaKit 是否公开字符串构造，不改 dimina）。
 
+新的原生宿主通过 `bridgeInvokeWithDetails` 调用事件，通过 `bridgeSubscribeWithDetails` 附加回调。桥协议拒绝由 Kotlin 的 `BridgeCallException.Rejected.failureJson` 或 Swift 的 `BridgeCallError.Rejected(failureJson:)` 携带。宿主将该 JSON 交给容器失败回调，保留 `code`、`error_key`、`request_id`、`retryable` 和 `details`。运行时异常继续用宿主的通用失败处理。旧的 `bridgeInvoke` 和 `bridgeSubscribe` 继续抛出原有 `SdkError`。
+
+在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [验收回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
+
 ## 5. Web（wasm-bindgen）
 
 平台 Web 宿主使用 `mp-sdk-wasm` 的 `host` feature，包含启动和 `MPUpdate`，使用浏览器 IndexedDB。构建时显式传入 `--no-default-features --features host`。需要应用会话 IM 时使用 `--no-default-features --features host,client-storage-indexeddb`，该组合启用 `im` 并持久化发件箱。控制台构建规划见 `console-sdk.md` §9。

@@ -15,6 +15,26 @@ use zeroize::Zeroizing;
 
 use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
+/// Failure to invoke or attach a host bridge operation.
+#[derive(Debug, thiserror::Error)]
+pub enum BridgeCallError {
+    /// The bridge rejected the request with a canonical v1 failure body.
+    #[error("host bridge rejected the request")]
+    Rejected { failure_json: String },
+    /// The native executor failed before the bridge operation completed.
+    #[error(transparent)]
+    Runtime { reason: SdkError },
+}
+
+impl BridgeCallError {
+    /// Projects a core rejection into the same wire body used by the Web and C ABI bridges.
+    fn rejected(error: BridgeError, event: &'static str) -> Self {
+        Self::Rejected {
+            failure_json: error.to_failure_body(event).to_string(),
+        }
+    }
+}
+
 #[cfg(feature = "im")]
 pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
@@ -308,15 +328,9 @@ impl MpSdk {
         data_json: String,
         platform_app_id: Option<String>,
     ) -> FfiResult<String> {
-        let core = self.core.clone();
         let qualified = qualified_bridge_event(&event);
-        self.runtime
-            .run_local(move || async move {
-                core.bridge_invoke_async(&module, &event, &data_json, platform_app_id.as_deref())
-                    .await
-            })
+        self.dispatch_bridge(module, event, data_json, platform_app_id)
             .await?
-            .map(|reply| reply.to_string())
             .map_err(|error| bridge_failure(error, qualified))
     }
 
@@ -328,10 +342,68 @@ impl MpSdk {
         listener: Arc<dyn EventListener>,
         platform_app_id: Option<String>,
     ) -> FfiResult<Arc<Subscription>> {
+        self.attach_bridge_listener(&module, &ticket, listener, platform_app_id.as_deref())
+            .map_err(|error| bridge_failure(error, qualified_bridge_subscription(&module)))
+    }
+
+    /// Calls the bridge and retains its protocol rejection.
+    pub async fn bridge_invoke_with_details(
+        &self,
+        module: String,
+        event: String,
+        data_json: String,
+        platform_app_id: Option<String>,
+    ) -> Result<String, BridgeCallError> {
+        let qualified = qualified_bridge_event(&event);
+        self.dispatch_bridge(module, event, data_json, platform_app_id)
+            .await
+            .map_err(|reason| BridgeCallError::Runtime { reason })?
+            .map_err(|error| BridgeCallError::rejected(error, qualified))
+    }
+
+    /// Attaches a bridge listener and retains any admission rejection.
+    pub fn bridge_subscribe_with_details(
+        &self,
+        module: String,
+        ticket: String,
+        listener: Arc<dyn EventListener>,
+        platform_app_id: Option<String>,
+    ) -> Result<Arc<Subscription>, BridgeCallError> {
+        self.attach_bridge_listener(&module, &ticket, listener, platform_app_id.as_deref())
+            .map_err(|error| {
+                BridgeCallError::rejected(error, qualified_bridge_subscription(&module))
+            })
+    }
+
+    /// Runs the same bridge router for both native invocation entry points.
+    async fn dispatch_bridge(
+        &self,
+        module: String,
+        event: String,
+        data_json: String,
+        platform_app_id: Option<String>,
+    ) -> FfiResult<Result<String, BridgeError>> {
+        let core = self.core.clone();
+        self.runtime
+            .run_local(move || async move {
+                core.bridge_invoke_async(&module, &event, &data_json, platform_app_id.as_deref())
+                    .await
+                    .map(|reply| reply.to_string())
+            })
+            .await
+    }
+
+    /// Attaches the same cancellable native event delivery for both subscription entry points.
+    fn attach_bridge_listener(
+        &self,
+        module: &str,
+        ticket: &str,
+        listener: Arc<dyn EventListener>,
+        platform_app_id: Option<&str>,
+    ) -> Result<Arc<Subscription>, BridgeError> {
         let mut stream = self
             .core
-            .bridge_subscribe(&module, &ticket, platform_app_id.as_deref())
-            .map_err(|error| bridge_failure(error, qualified_bridge_subscription(&module)))?;
+            .bridge_subscribe(module, ticket, platform_app_id)?;
         let cancel = Box::new(stream.cancellation());
         self.core.runtime().spawn(async move {
             while let Some(event) = stream.next().await {
@@ -496,7 +568,7 @@ impl Drop for Subscription {
     }
 }
 
-/// Preserves the bridge failure's structured detail through the existing native error mapping.
+/// Converts the bridge rejection for callers of the legacy native methods.
 fn bridge_failure(error: BridgeError, event: &'static str) -> SdkError {
     CoreError::Api {
         code: error.error_code(),

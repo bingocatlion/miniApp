@@ -1,0 +1,22 @@
+{
+  "checkoutBaseRevision": "396382fa",
+  "checkedDate": "2026-12-02",
+  "scope": "structured UniFFI bridge admissions and the Android Dimina callback",
+  "rustHostTestsPassed": 3,
+  "rustHostImTestsPassed": 3,
+  "swift": {
+    "target": "aarch64-apple-darwin",
+    "nativeLibraryLink": "static",
+    "invocationCode": 1302,
+    "subscriptionCode": 1302,
+    "legacyInvocationError": "ApiError",
+    "exactSharedFailureBodyMatched": true
+  },
+  "android": {
+    "gradleTask": ":mp-sdk-dimina:test",
+    "debugTestsPassed": 9,
+    "releaseTestsPassed": 9,
+    "typedRejectionBodyDelivered": true
+  },
+  "pending": ["BD-03 on a real Android Dimina container"]
+}

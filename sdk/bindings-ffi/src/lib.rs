@@ -83,8 +83,8 @@ pub use helpers::{
 };
 #[cfg(feature = "host")]
 pub use host::{
-    AppSession, BindOptions, EventListener, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
-    PlatformDeviceSigner, Subscription,
+    AppSession, BindOptions, BridgeCallError, EventListener, LaunchPlan, MpConfig, MpSdk,
+    MpSdkBuilder, PlatformDeviceSigner, Subscription,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

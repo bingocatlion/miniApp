@@ -2151,6 +2151,10 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3048,7 +3052,11 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(`ptr`: Pointer,`module`: RustBuffer.ByValue,`event`: RustBuffer.ByValue,`dataJson`: RustBuffer.ByValue,`platformAppId`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke_with_details(`ptr`: Pointer,`module`: RustBuffer.ByValue,`event`: RustBuffer.ByValue,`dataJson`: RustBuffer.ByValue,`platformAppId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(`ptr`: Pointer,`module`: RustBuffer.ByValue,`ticket`: RustBuffer.ByValue,`listener`: Pointer,`platformAppId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe_with_details(`ptr`: Pointer,`module`: RustBuffer.ByValue,`ticket`: RustBuffer.ByValue,`listener`: Pointer,`platformAppId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(`ptr`: Pointer,`ticket`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -4178,7 +4186,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke_with_details(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe_with_details(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket(
     ): Short
@@ -5570,7 +5582,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke() != 53991.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke_with_details() != 43896.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe() != 21016.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe_with_details() != 1270.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket() != 33383.toShort()) {
@@ -18139,7 +18157,11 @@ public interface MpSdkInterface {
 
     suspend fun `bridgeInvoke`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?): kotlin.String
 
+    suspend fun `bridgeInvokeWithDetails`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?): kotlin.String
+
     fun `bridgeSubscribe`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription
+
+    fun `bridgeSubscribeWithDetails`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription
 
     fun `closeLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
 
@@ -18284,11 +18306,45 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
     }
 
 
+    @Throws(BridgeCallException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `bridgeInvokeWithDetails`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke_with_details(
+                thisPtr,
+                FfiConverterString.lower(`module`),FfiConverterString.lower(`event`),FfiConverterString.lower(`dataJson`),FfiConverterOptionalString.lower(`platformAppId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        BridgeCallException.ErrorHandler,
+    )
+    }
+
+
     @Throws(SdkException::class)override fun `bridgeSubscribe`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription {
             return FfiConverterTypeSubscription.lift(
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(
+        it, FfiConverterString.lower(`module`),FfiConverterString.lower(`ticket`),FfiConverterTypeEventListener.lower(`listener`),FfiConverterOptionalString.lower(`platformAppId`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(BridgeCallException::class)override fun `bridgeSubscribeWithDetails`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription {
+            return FfiConverterTypeSubscription.lift(
+    callWithPointer {
+    uniffiRustCallWithError(BridgeCallException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe_with_details(
         it, FfiConverterString.lower(`module`),FfiConverterString.lower(`ticket`),FfiConverterTypeEventListener.lower(`listener`),FfiConverterOptionalString.lower(`platformAppId`),_status)
 }
     }
@@ -24117,6 +24173,86 @@ public object FfiConverterTypeAuthStatus: FfiConverterRustBuffer<AuthStatus> {
 }
 
 
+
+
+
+
+
+sealed class BridgeCallException: kotlin.Exception() {
+
+    class Rejected(
+
+        val `failureJson`: kotlin.String
+        ) : BridgeCallException() {
+        override val message
+            get() = "failureJson=${ `failureJson` }"
+    }
+
+    class Runtime(
+
+        val `reason`: SdkException
+        ) : BridgeCallException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<BridgeCallException> {
+        override fun lift(error_buf: RustBuffer.ByValue): BridgeCallException = FfiConverterTypeBridgeCallError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBridgeCallError : FfiConverterRustBuffer<BridgeCallException> {
+    override fun read(buf: ByteBuffer): BridgeCallException {
+
+
+        return when(buf.getInt()) {
+            1 -> BridgeCallException.Rejected(
+                FfiConverterString.read(buf),
+                )
+            2 -> BridgeCallException.Runtime(
+                FfiConverterTypeSdkError.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: BridgeCallException): ULong {
+        return when(value) {
+            is BridgeCallException.Rejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`failureJson`)
+            )
+            is BridgeCallException.Runtime -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeSdkError.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: BridgeCallException, buf: ByteBuffer) {
+        when(value) {
+            is BridgeCallException.Rejected -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`failureJson`, buf)
+                Unit
+            }
+            is BridgeCallException.Runtime -> {
+                buf.putInt(2)
+                FfiConverterTypeSdkError.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
 
 
 

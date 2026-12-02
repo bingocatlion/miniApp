@@ -216,6 +216,9 @@ mod tests {
             "verify_launch_ticket(",
             "bridge_invoke(",
             "bridge_subscribe(",
+            "interface BridgeCallError",
+            "bridge_invoke_with_details(",
+            "bridge_subscribe_with_details(",
         ] {
             assert!(
                 !only_im.contains(name),

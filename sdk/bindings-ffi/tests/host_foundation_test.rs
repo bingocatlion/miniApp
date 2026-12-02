@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use mp_sdk_ffi::{MpConfig, MpSdkBuilder, PlatformDeviceSigner, SdkError};
+use mp_sdk_ffi::{
+    BridgeCallError, EventListener, MpConfig, MpSdkBuilder, PlatformDeviceSigner, SdkError,
+};
 
 struct NoNetworkSigner;
 
@@ -15,23 +17,28 @@ impl PlatformDeviceSigner for NoNetworkSigner {
     }
 }
 
-/// Builds, reuses, rejects incompatible configuration and closes a native foundation.
-#[tokio::test]
-async fn should_initialize_and_close_the_native_host_without_network() {
-    let storage = tempfile::tempdir().unwrap();
-    let config = MpConfig {
+/// Supplies a host configuration capable of local authorization checks without network access.
+fn offline_host_config(storage_root: &std::path::Path) -> MpConfig {
+    MpConfig {
         host_key: format!("hk_{}", "A".repeat(24)),
         host_secret: "A".repeat(43),
         base_url: "http://127.0.0.1:1".into(),
         auth_issuer: None,
-        storage_root: storage.path().display().to_string(),
+        storage_root: storage_root.display().to_string(),
         device_id: "ffi-host-contract".into(),
         platform: "ios".into(),
         device_public_key: vec![2; 32],
         virtual_file_prefix: None,
         #[cfg(feature = "im")]
         im: None,
-    };
+    }
+}
+
+/// Builds, reuses, rejects incompatible configuration and closes a native foundation.
+#[tokio::test]
+async fn should_initialize_and_close_the_native_host_without_network() {
+    let storage = tempfile::tempdir().unwrap();
+    let config = offline_host_config(storage.path());
     let builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
     let first = builder.build().await.unwrap();
     let second = builder.build().await.unwrap();
@@ -60,6 +67,91 @@ async fn should_initialize_and_close_the_native_host_without_network() {
         builder.build().await,
         Err(SdkError::AlreadyExists)
     ));
+}
+
+struct NoBridgeEvents;
+
+impl EventListener for NoBridgeEvents {
+    /// A rejected subscription never attaches a listener.
+    fn on_event(&self, _event_json: String) {
+        panic!("rejected bridge subscription delivered an event");
+    }
+}
+
+/// Checks the exact bridge envelope across both native admission APIs.
+#[tokio::test]
+async fn should_preserve_structured_native_bridge_rejections() {
+    use serde_json::{json, Value};
+
+    let storage = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(
+        offline_host_config(storage.path()),
+        Arc::new(NoNetworkSigner),
+    )
+    .unwrap()
+    .build()
+    .await
+    .unwrap();
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    let mut envelope = catalog["envelope"].clone();
+    envelope["ticket"] = json!("missing");
+    let app_id = envelope["appId"].as_str().unwrap().to_owned();
+    let data = json!({ "__mp": envelope }).to_string();
+    let reject = sdk
+        .bridge_invoke_with_details(
+            "MPUpdate".into(),
+            "MPUpdate.watch".into(),
+            data.clone(),
+            Some(app_id.clone()),
+        )
+        .await
+        .unwrap_err();
+    let mut expected = catalog["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == "ticket_mismatch")
+        .unwrap()["result"]
+        .clone();
+    let BridgeCallError::Rejected { failure_json } = reject else {
+        panic!("expected an invocation rejection with the wire body");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&failure_json).unwrap(),
+        expected
+    );
+
+    let reject = sdk
+        .bridge_subscribe_with_details(
+            "MPUpdate".into(),
+            "missing".into(),
+            Arc::new(NoBridgeEvents),
+            Some(app_id.clone()),
+        )
+        .err()
+        .unwrap();
+    let BridgeCallError::Rejected { failure_json } = reject else {
+        panic!("expected a subscription rejection with the wire body");
+    };
+    expected["request_id"] = Value::Null;
+    expected["errMsg"] = json!("MPUpdate.onEvent:fail ticket mismatch");
+    assert_eq!(
+        serde_json::from_str::<Value>(&failure_json).unwrap(),
+        expected
+    );
+
+    assert!(matches!(
+        sdk.bridge_invoke(
+            "MPUpdate".into(),
+            "MPUpdate.watch".into(),
+            data,
+            Some(app_id)
+        )
+        .await,
+        Err(SdkError::ApiError)
+    ));
+    sdk.shutdown().await.unwrap();
 }
 
 /// Generates both host bindings directly from the feature-filtered UDL outside a crate.
@@ -91,6 +183,8 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         "verifyLaunchTicket",
         "bridgeInvoke",
         "bridgeSubscribe",
+        "bridgeInvokeWithDetails",
+        "bridgeSubscribeWithDetails",
     ] {
         assert!(
             swift.contains(&format!("func {entry}(")),

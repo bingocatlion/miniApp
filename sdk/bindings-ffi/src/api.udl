@@ -87,6 +87,12 @@ interface MpSdkBuilder {
     MpSdk build();
 };
 
+[Error]
+interface BridgeCallError {
+    Rejected(string failure_json);
+    Runtime(SdkError reason);
+};
+
 interface MpSdk {
     [Async, Throws=SdkError]
     LaunchPlan prepare_launch(string app_id);
@@ -117,6 +123,12 @@ interface MpSdk {
 
     [Throws=SdkError]
     Subscription bridge_subscribe(string module, string ticket, EventListener listener, string? platform_app_id);
+
+    [Async, Throws=BridgeCallError]
+    string bridge_invoke_with_details(string module, string event, string data_json, string? platform_app_id);
+
+    [Throws=BridgeCallError]
+    Subscription bridge_subscribe_with_details(string module, string ticket, EventListener listener, string? platform_app_id);
 
     [Async, Throws=SdkError]
     void shutdown();

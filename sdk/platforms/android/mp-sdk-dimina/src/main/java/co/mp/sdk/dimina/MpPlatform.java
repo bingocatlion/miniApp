@@ -54,7 +54,8 @@ public final class MpPlatform implements AutoCloseable {
         });
         for (String module : compiled) {
             modules.put(module, new MpExtModule(module, worker, main, (name, event, json, appId, result) ->
-                SdkAsync.start(continuation -> sdk.bridgeInvoke(name, event, json, appId, continuation), result)));
+                SdkAsync.start(continuation ->
+                    sdk.bridgeInvokeWithDetails(name, event, json, appId, continuation), result)));
         }
     }
 

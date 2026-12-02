@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
 
+import co.mp.sdk.BridgeCallException;
 import com.didi.dimina.api.ext.ExtCallback;
 import java.util.ArrayDeque;
 import org.json.JSONObject;
@@ -61,6 +62,25 @@ public class MpExtModuleTest {
         assertNull(callback.failure);
         main.remove().run();
         assertEquals(1302, callback.failure.getInt("errCode"));
+        assertNull(callback.success);
+    }
+
+    /** Forwards the wire payload carried by the generated native exception. */
+    @Test
+    public void shouldPreserveTypedBridgeFailureDetails() throws Exception {
+        ArrayDeque<Runnable> main = new ArrayDeque<>();
+        RecordingCallback callback = new RecordingCallback();
+        String body = "{\"code\":1302,\"errCode\":1302,\"errMsg\":\"MPAuth.__hello:fail ticket mismatch\","
+            + "\"error_key\":\"error.tenant.access_denied\",\"request_id\":\"fixture-request\","
+            + "\"retryable\":false,\"details\":{\"reason\":\"ticket_mismatch\"}}";
+        MpExtModule module = new MpExtModule("MPAuth", Runnable::run, main::add,
+            (surface, event, data, caller, result) ->
+                result.finish(null, new BridgeCallException.Rejected(body)));
+        module.invoke("fixture-app", "MPAuth.__hello", new JSONObject(), callback);
+        main.remove().run();
+        assertEquals(1302, callback.failure.getInt("errCode"));
+        assertEquals("fixture-request", callback.failure.getString("request_id"));
+        assertEquals("ticket_mismatch", callback.failure.getJSONObject("details").getString("reason"));
         assertNull(callback.success);
     }
 
