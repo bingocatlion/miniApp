@@ -2,7 +2,11 @@
 
 mod developer;
 pub(crate) use developer::{exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest};
-pub(crate) use mp_miniapp::sdk_oauth::token::{DeveloperGrantOutcome, DeveloperProof};
+pub(crate) use mp_miniapp::sdk_oauth::token::{
+    DeveloperGrantOutcome, DeveloperProof, IdentityContext,
+};
+mod identity;
+pub(crate) use identity::{load_identity_subject, IdentityReceipt};
 
 use chrono::{DateTime, Utc};
 use diesel::PgConnection;

@@ -236,6 +236,7 @@ END $$;
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
 GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org TO mp_auth_app;
+GRANT SELECT (org_id) ON mp_miniapp.miniapp TO mp_auth_app;
 
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;

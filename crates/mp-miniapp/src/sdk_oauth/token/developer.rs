@@ -22,6 +22,7 @@ pub struct DeveloperGrant<'a> {
     pub client: &'a str,
     pub new_access: &'a [u8; 32],
     pub new_refresh: &'a [u8; 32],
+    pub signed_identity: Option<&'a IdentityContext>,
 }
 
 impl DeveloperGrant<'_> {
@@ -38,11 +39,12 @@ impl DeveloperGrant<'_> {
 }
 
 /// Checked token hashes and grant-specific form fields.
-pub enum DeveloperProof<'a> {
+#[derive(Clone)]
+pub enum DeveloperProof {
     Code {
         digest: [u8; 32],
         challenge: Option<String>,
-        redirect: Option<&'a str>,
+        redirect: Option<String>,
     },
     Refresh {
         digest: [u8; 32],
@@ -50,7 +52,22 @@ pub enum DeveloperProof<'a> {
     },
 }
 
+/// The locked authorization facts that must still match after RS256 signing.
+#[derive(Clone, Eq, PartialEq)]
+pub struct IdentityContext {
+    pub tenant: Uuid,
+    pub miniapp: Uuid,
+    pub user: Uuid,
+    pub credential: Uuid,
+    pub generation: Option<i32>,
+    pub auth_time: DateTime<Utc>,
+    pub nonce: Option<String>,
+    pub scopes: Vec<String>,
+    pub access_hash: [u8; 32],
+}
+
 /// A denial is separate from transaction failures so invalidation can commit.
+#[derive(Clone)]
 pub enum DeveloperGrantOutcome {
     Issued {
         scopes: Vec<String>,
@@ -62,14 +79,15 @@ pub enum DeveloperGrantOutcome {
     InvalidScope,
     Revoked,
     RefreshReuse,
-    IdentityTokenRequired,
+    IdentityTokenRequired(IdentityContext),
+    IdentityUnavailable,
 }
 
 /// Applies a checked grant without changing the authenticated client or tenant context.
 pub fn apply_developer_grant<E: From<diesel::result::Error> + From<RefreshGenerationExhausted>>(
     conn: &mut PgConnection,
     grant: DeveloperGrant<'_>,
-    proof: DeveloperProof<'_>,
+    proof: DeveloperProof,
     clock: &dyn Clock,
     write_event: impl FnMut(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
 ) -> Result<DeveloperGrantOutcome, E> {
@@ -83,7 +101,7 @@ pub fn apply_developer_grant<E: From<diesel::result::Error> + From<RefreshGenera
             &grant,
             &digest,
             challenge.as_deref(),
-            redirect,
+            redirect.as_deref(),
             clock,
             write_event,
         ),
@@ -109,6 +127,10 @@ struct CodeRow {
     code_challenge: String,
     #[diesel(sql_type = Nullable<Text>)]
     redirect_uri: Option<String>,
+    #[diesel(sql_type = Nullable<Text>)]
+    nonce: Option<String>,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    auth_time: Option<DateTime<Utc>>,
     #[diesel(sql_type = Array<Text>)]
     scopes: Vec<String>,
 }
@@ -125,7 +147,7 @@ fn redeem_developer_code<E: From<diesel::result::Error>>(
 ) -> Result<DeveloperGrantOutcome, E> {
     use DeveloperGrantOutcome as Outcome;
     let code = diesel::sql_query(
-        "SELECT id, user_id, device_key_id, state, expires_at, code_challenge, redirect_uri, scopes
+        "SELECT id, user_id, device_key_id, state, expires_at, code_challenge, redirect_uri, scopes, nonce, auth_time
          FROM mp_auth.authorization_code
          WHERE tenant_id = $1 AND code_hash = $2 AND client_id = $3 FOR UPDATE",
     )
@@ -166,13 +188,29 @@ fn redeem_developer_code<E: From<diesel::result::Error>>(
     )? {
         return Ok(Outcome::Revoked);
     }
-    if code.scopes.iter().any(|scope| scope == "openid") {
-        return Ok(Outcome::IdentityTokenRequired);
+    if let Err(outcome) = check_identity(
+        grant,
+        code.user_id,
+        code.id,
+        None,
+        code.auth_time,
+        code.nonce,
+        &code.scopes,
+    ) {
+        return Ok(outcome);
     }
     let storage = grant.storage(code.device_key_id);
     let offline = code.scopes.iter().any(|scope| scope == OFFLINE_SCOPE);
     let family = if offline {
-        let id = create_family(conn, &storage, code.user_id, code.id, &code.scopes, now)?;
+        let id = create_family(
+            conn,
+            &storage,
+            code.user_id,
+            code.id,
+            &code.scopes,
+            now,
+            code.auth_time,
+        )?;
         Some((id, 0))
     } else {
         None
@@ -227,6 +265,8 @@ struct RefreshRow {
     used_at: Option<DateTime<Utc>>,
     #[diesel(sql_type = Nullable<Array<Text>>)]
     developer_scopes: Option<Vec<String>>,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    auth_time: Option<DateTime<Utc>>,
 }
 
 /// Rotates a verified refresh, or retires the locked family and sends its reuse event.
@@ -241,7 +281,7 @@ fn rotate_developer_refresh<E: From<diesel::result::Error> + From<RefreshGenerat
     use DeveloperGrantOutcome as Outcome;
     let current = diesel::sql_query(
         "SELECT f.id, f.origin_code_id, f.user_id, f.device_key_id, f.state, f.generation,
-                f.absolute_expires_at, r.generation AS token_generation, r.expires_at, r.used_at,
+                f.absolute_expires_at, r.generation AS token_generation, r.expires_at, r.used_at, f.auth_time,
                 coalesce(f.developer_scopes, CASE WHEN f.generation = 0 AND c.id IS NOT NULL THEN ARRAY(
                     SELECT q.scope FROM unnest(c.scopes) AS q(scope)
                     LEFT JOIN mp_auth.scope_catalog s ON s.scope = q.scope
@@ -315,8 +355,16 @@ fn rotate_developer_refresh<E: From<diesel::result::Error> + From<RefreshGenerat
     )? {
         return Ok(Outcome::Revoked);
     }
-    if scopes.iter().any(|scope| scope == "openid") {
-        return Ok(Outcome::IdentityTokenRequired);
+    if let Err(outcome) = check_identity(
+        grant,
+        current.user_id,
+        current.id,
+        Some(current.generation),
+        current.auth_time,
+        None,
+        &scopes,
+    ) {
+        return Ok(outcome);
     }
     let generation = current
         .generation
@@ -364,6 +412,37 @@ fn rotate_developer_refresh<E: From<diesel::result::Error> + From<RefreshGenerat
         offline: true,
         expires_in,
     })
+}
+
+/// Requires a signer receipt for the exact current login and credential before any token write.
+fn check_identity(
+    grant: &DeveloperGrant<'_>,
+    user: Uuid,
+    credential: Uuid,
+    generation: Option<i32>,
+    auth_time: Option<DateTime<Utc>>,
+    nonce: Option<String>,
+    scopes: &[String],
+) -> Result<(), DeveloperGrantOutcome> {
+    if !scopes.iter().any(|scope| scope == "openid") {
+        return Ok(());
+    }
+    let context = IdentityContext {
+        tenant: grant.tenant,
+        miniapp: grant.miniapp,
+        user,
+        credential,
+        generation,
+        auth_time: auth_time.ok_or(DeveloperGrantOutcome::IdentityUnavailable)?,
+        nonce,
+        scopes: scopes.to_vec(),
+        access_hash: *grant.new_access,
+    };
+    if grant.signed_identity == Some(&context) {
+        Ok(())
+    } else {
+        Err(DeveloperGrantOutcome::IdentityTokenRequired(context))
+    }
 }
 
 #[derive(QueryableByName)]

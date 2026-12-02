@@ -157,6 +157,37 @@ impl VaultTransit {
             .ok_or(KmsEnvelopeError::BackendUnavailable)
     }
 
+    /// Signs the original JWS input with the pinned RSA key version and SHA-256.
+    pub async fn sign_rs256(
+        &self,
+        key: &str,
+        version: u32,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, KmsEnvelopeError> {
+        #[derive(Deserialize)]
+        struct Signature {
+            signature: String,
+        }
+
+        let request = self
+            .request(Method::POST, "sign", key)?
+            .json(&serde_json::json!({
+                "input": STANDARD.encode(payload), "key_version": version,
+                "hash_algorithm": "sha2-256", "signature_algorithm": "pkcs1v15",
+            }));
+        let response: Signature = self
+            .read_data(request)
+            .await
+            .ok_or(KmsEnvelopeError::BackendUnavailable)?;
+        let (actual_version, body) =
+            versioned_payload(&response.signature).ok_or(KmsEnvelopeError::BackendUnavailable)?;
+        STANDARD
+            .decode(body)
+            .ok()
+            .filter(|signature| actual_version == version && (256..=512).contains(&signature.len()))
+            .ok_or(KmsEnvelopeError::BackendUnavailable)
+    }
+
     /// Builds one request using only validated mount, operation and key path segments.
     fn request(
         &self,

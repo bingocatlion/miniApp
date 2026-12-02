@@ -297,13 +297,15 @@ CREATE TABLE mp_auth.authorization_code (  -- [搬: 0018，account_kind 加 user
   user_id uuid NOT NULL, client_id text NOT NULL, device_key_id uuid NOT NULL, scopes text[] NOT NULL,
   code_challenge text NOT NULL CHECK (code_challenge ~ '^[A-Za-z0-9_-]{43}$'), code_challenge_method text NOT NULL DEFAULT 'S256' CHECK (code_challenge_method='S256'),
   nonce text, redirect_uri text, state text NOT NULL DEFAULT 'issued' CHECK (state IN ('issued','consumed','expired')), expires_at timestamptz NOT NULL, consumed_at timestamptz,
+  auth_time timestamptz,  -- 开发者授权所用设备会话的建立时间
   CONSTRAINT ck_code_ttl CHECK (expires_at <= created_at + interval '60 seconds'));
 CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, user_id uuid, client_id text NOT NULL,
   origin_code_id uuid,   -- 授权码重放时据此吊销整族
   device_key_id uuid, generation int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), absolute_expires_at timestamptz NOT NULL,
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text,
   sdk_scopes text[],       -- SDK 刷新族当前 scope，轮换后只可缩小
-  developer_scopes text[]);  -- 机密客户端刷新族当前 scope，轮换后只可缩小
+  developer_scopes text[], -- 机密客户端刷新族当前 scope，轮换后只可缩小
+  auth_time timestamptz);  -- 开发者首次认证时间，身份令牌轮换时沿用
 CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
   user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,

@@ -162,7 +162,7 @@ macro_rules! oauth_app {
                 .configure(|cfg| {
                     surfaces::configure(
                         cfg,
-                        &BTreeSet::from([Surface::OAuth]),
+                        &BTreeSet::from([Surface::OAuth, Surface::WellKnown]),
                         &surfaces::SurfaceChains::offline(),
                         surfaces::mount_all,
                     );
@@ -331,6 +331,220 @@ async fn should_redeem_registered_developer_code_with_basic_and_pkce() {
            AND EXISTS (SELECT 1 FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}'
                         AND last_used_at IS NOT NULL) AS ok"
     )).get_result::<Check>(&mut owner).unwrap().ok);
+}
+
+/// Verifies code and refresh identity tokens against the issuer's published RSA key.
+#[actix_web::test]
+async fn should_sign_developer_openid_tokens_bound_to_the_issuer_and_access_token() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
+    use mp_server::{
+        security::kms::LocalKmsEnvelope,
+        services::tenant_key::TenantKeyService,
+        surfaces::{oauth_jwks::JwksRuntime, IdTokenRuntime},
+    };
+    use sha2::{Digest, Sha256};
+
+    #[derive(QueryableByName)]
+    struct LoginTime {
+        #[diesel(sql_type = diesel::sql_types::Timestamptz)]
+        auth_time: chrono::DateTime<chrono::Utc>,
+    }
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    enable_offline_access(&mut owner, tenant, miniapp);
+    register_developer_client(&mut owner, tenant, miniapp, developer, "client_secret_post");
+    let key_dir = tempfile::tempdir().unwrap();
+    let rsa_path = key_dir.path().join("rsa.pem");
+    let generated = std::process::Command::new("openssl")
+        .args([
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+            "-out",
+        ])
+        .arg(&rsa_path)
+        .output()
+        .unwrap();
+    assert!(generated.status.success());
+    let public = std::process::Command::new("openssl")
+        .args(["rsa", "-noout", "-modulus", "-in"])
+        .arg(&rsa_path)
+        .output()
+        .unwrap();
+    assert!(public.status.success());
+    let modulus_hex = std::str::from_utf8(&public.stdout)
+        .unwrap()
+        .trim()
+        .strip_prefix("Modulus=")
+        .unwrap();
+    let modulus = URL_SAFE_NO_PAD.encode(hex::decode(modulus_hex).unwrap());
+    let exponent = "AQAB";
+    let key_ref = "local:developer-oidc-fixture";
+    let kid = "developer-oidc-rsa-fixture";
+    owner.batch_execute(&format!(
+        "UPDATE public.tenants SET tenant_ref = 'mp_tnt_oidc_fixture' WHERE id = '{tenant}';
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['openid','profile','unionid','offline_access'] WHERE id = '{miniapp}';
+         UPDATE mp_auth.consent SET scopes = ARRAY['profile','unionid','offline_access'] WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';
+         UPDATE mp_auth.mp_user SET nickname = 'OIDC Fixture', locale = 'zh-CN',
+             avatar_url = 'https://local-client.fixture.invalid/avatar', email = 'private@example.invalid',
+             phone_e164 = '+15550100000' WHERE id = '{user}';
+         INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+           VALUES ('openid','{{}}','{{}}',false,true),('profile','{{}}','{{}}',false,true),('unionid','{{}}','{{}}',false,true)
+           ON CONFLICT (scope) DO NOTHING;
+         INSERT INTO mp_auth.signing_key (kid,tenant_id,alg,public_jwk,kms_ref,state)
+           VALUES ('{kid}','{tenant}','RS256',jsonb_build_object('n','{modulus}','e','{exponent}'),'{key_ref}','current');"
+    )).unwrap();
+    let auth_time = diesel::sql_query(format!(
+        "SELECT created_at AS auth_time FROM mp_auth.device_session WHERE tenant_id = '{tenant}' AND device_key_id = '{device}'"
+    )).get_result::<LoginTime>(&mut owner).unwrap().auth_time.timestamp();
+    let signer =
+        IdTokenRuntime::local("development", key_ref, &std::fs::read(&rsa_path).unwrap()).unwrap();
+    let wrapping_path = key_dir.path().join("wrap.bin");
+    std::fs::write(&wrapping_path, [0x67; 32]).unwrap();
+    let envelope = Arc::new(LocalKmsEnvelope::from_file("development", &wrapping_path).unwrap());
+    let tenant_keys = TenantKeyService::new(pool.clone(), envelope, "local:developer-oidc-wrap");
+    let app = oauth_app!(
+        verifier,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None),
+        tenant_keys,
+        signer
+    );
+    let (status, authorized) = authorize!(
+        &app,
+        session,
+        json!({"client_id":developer,
+        "scope":"openid profile unionid offline_access", "nonce":"fixture-id-token-nonce",
+        "code_challenge":CHALLENGE, "code_challenge_method":"S256"})
+    );
+    assert_eq!(status, 200, "{authorized}");
+    let code = authorized["data"]["code"].as_str().unwrap();
+    let exchange = |grant: &str, proof: &[(&str, &str)]| {
+        let mut fields = vec![
+            ("grant_type", grant),
+            ("client_id", developer),
+            ("client_secret", DEVELOPER_SECRET),
+        ];
+        fields.extend_from_slice(proof);
+        test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .set_form(fields)
+            .to_request()
+    };
+    let redeem = || {
+        exchange(
+            "authorization_code",
+            &[("code", code), ("code_verifier", VERIFIER)],
+        )
+    };
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.signing_key SET public_jwk = jsonb_build_object('n','AQAB','e','{exponent}') WHERE kid = '{kid}'"
+    )).unwrap();
+    let unavailable = test::call_service(&app, redeem()).await;
+    assert_eq!(unavailable.status(), 503);
+    let unspent = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}' AND state = 'issued')
+            AND NOT EXISTS (SELECT 1 FROM mp_auth.access_token WHERE tenant_id = '{tenant}') AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(unspent.ok);
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.signing_key SET public_jwk = jsonb_build_object('n','{modulus}','e','{exponent}') WHERE kid = '{kid}'"
+    )).unwrap();
+    let first = test::call_service(&app, redeem()).await;
+    let status = first.status();
+    let first: Value = test::read_body_json(first).await;
+    assert_eq!(status, 200, "{first}");
+    let refreshed = test::call_service(
+        &app,
+        exchange(
+            "refresh_token",
+            &[("refresh_token", first["refresh_token"].as_str().unwrap())],
+        ),
+    )
+    .await;
+    let status = refreshed.status();
+    let refreshed: Value = test::read_body_json(refreshed).await;
+    assert_eq!(status, 200, "{refreshed}");
+    let discovery = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/.well-known/jwks.json")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(discovery.status(), 200);
+    let published: Value = test::read_body_json(discovery).await;
+    let jwk = published["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|key| key["kid"] == kid)
+        .unwrap();
+    let public_key =
+        DecodingKey::from_rsa_components(jwk["n"].as_str().unwrap(), jwk["e"].as_str().unwrap())
+            .unwrap();
+    let mut validation = Validation::new(Algorithm::RS256);
+    let issuer = format!("https://{DEVELOPER_ISSUER}");
+    validation.set_issuer(&[&issuer]);
+    validation.set_audience(&[developer]);
+    let inspect = |response: &Value| {
+        let token = decode::<Value>(
+            response["id_token"].as_str().unwrap(),
+            &public_key,
+            &validation,
+        )
+        .unwrap();
+        assert_eq!(token.header.kid.as_deref(), Some(kid));
+        let claims = token.claims;
+        let access_hash = Sha256::digest(response["access_token"].as_str().unwrap().as_bytes());
+        assert_eq!(
+            claims["at_hash"],
+            URL_SAFE_NO_PAD.encode(&access_hash[..16])
+        );
+        assert_eq!(claims["auth_time"], auth_time);
+        assert_eq!(
+            claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+            900
+        );
+        assert_eq!(claims["tenant"], "mp_tnt_oidc_fixture");
+        assert_eq!(claims["azp"], developer);
+        assert_eq!(claims["name"], "OIDC Fixture");
+        assert_eq!(
+            claims["picture"],
+            "https://local-client.fixture.invalid/avatar"
+        );
+        assert_eq!(claims["locale"], "zh-CN");
+        assert!(claims.get("email").is_none() && claims.get("phone_number").is_none());
+        claims
+    };
+    let initial_claims = inspect(&first);
+    let refresh_claims = inspect(&refreshed);
+    assert_eq!(initial_claims["nonce"], "fixture-id-token-nonce");
+    assert!(refresh_claims.get("nonce").is_none());
+    assert_eq!(initial_claims["sub"], refresh_claims["sub"]);
+    assert_eq!(initial_claims["unionid"], refresh_claims["unionid"]);
+    let subject = initial_claims["sub"].as_str().unwrap();
+    let union = initial_claims["unionid"].as_str().unwrap();
+    let persisted = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.openid_mapping WHERE user_id = '{user}' AND miniapp_id = '{miniapp}' AND openid = '{subject}')
+           AND EXISTS (SELECT 1 FROM mp_auth.unionid_mapping WHERE user_id = '{user}' AND unionid = '{union}') AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(persisted.ok);
 }
 
 /// A registered POST credential can redeem fresh codes while a bad PKCE proof burns only its code.

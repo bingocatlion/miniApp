@@ -283,7 +283,7 @@ const SDK_POLICY_CTE: &str = r"WITH device_rows AS MATERIALIZED (
 
 /// Adds confidential-client identity, exact redirect, and sandbox issuer provenance.
 const DEVELOPER_CLIENT_CTE: &str = r", developer AS (
-    SELECT p.miniapp_id, p.user_id, p.device_key_id, p.user_source, m.name AS app_name,
+    SELECT p.miniapp_id, p.user_id, p.device_key_id, p.user_source, m.name AS app_name, d.created_at AS auth_time,
            ($10::text IS NULL OR $10 = ANY(c.redirect_uris)) AS redirect_allowed
     FROM policy p
     JOIN device d ON d.device_key_id = p.device_key_id
@@ -308,8 +308,8 @@ const DEVELOPER_AUTHORIZATION: &str = r", required_consent AS (
 ), issued AS (
     INSERT INTO mp_auth.authorization_code
         (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
-         code_challenge, nonce, redirect_uri, created_at, expires_at)
-    SELECT $6, $1, d.user_id, $9, d.device_key_id, $5, $7, $8, $10, $4, $4 + interval '60 seconds'
+         code_challenge, nonce, redirect_uri, created_at, expires_at, auth_time)
+    SELECT $6, $1, d.user_id, $9, d.device_key_id, $5, $7, $8, $10, $4, $4 + interval '60 seconds', d.auth_time
     FROM developer d
     WHERE d.redirect_allowed AND d.user_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM decisions WHERE invalid OR needs_consent)
@@ -356,13 +356,13 @@ const DEVELOPER_CONSENT: &str = r", eligible AS (
 ), issued AS (
     INSERT INTO mp_auth.authorization_code
         (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
-         code_challenge, nonce, redirect_uri, created_at, expires_at)
+         code_challenge, nonce, redirect_uri, created_at, expires_at, auth_time)
     SELECT $6, $1, e.user_id, $9, e.device_key_id,
            ARRAY(SELECT q.scope FROM decisions q
                  WHERE (q.reconfirm AND q.scope = ANY($14))
                     OR (NOT q.reconfirm AND (NOT q.consent_required OR q.scope = ANY(c.scopes)))
                  ORDER BY q.scope),
-           $7, $8, $10, $4, $4 + interval '60 seconds'
+           $7, $8, $10, $4, $4 + interval '60 seconds', e.auth_time
     FROM eligible e JOIN consent c USING (miniapp_id, user_id)
     RETURNING scopes
 )

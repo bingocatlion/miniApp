@@ -195,7 +195,7 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 
 Auth 对开发者授权码支持 `client_secret_basic` 和 `client_secret_post`。请求的 Host 按现有 OAuth issuer 规则解析到租户，客户端按登记的认证方式校验 Argon2 密钥。客户端认证和限流先于授权码处理。SDK 的 `Authorization: Device` 使用同一路径上的设备凭据路由。
 
-兑换以认证客户端和租户为键锁定授权码，用常量时间比较 S256 challenge，并核对原回调地址。成功后在同一事务写入哈希访问令牌、可选首代刷新族、同意使用时间和 `TokenIssued`。失败的 PKCE 令授权码失效。同客户端重放会撤销原授权码关联的令牌。当前开发者兑换遇到需要 `id_token` 的 `openid` 授权码返回暂不可用，保留授权码原状态。RS256 签发继续跟踪。
+兑换以认证客户端和租户为键锁定授权码，用常量时间比较 S256 challenge，并核对原回调地址。成功后在同一事务写入哈希访问令牌、可选首代刷新族、同意使用时间和 `TokenIssued`。失败的 PKCE 令授权码失效。同客户端重放会撤销原授权码关联的令牌。`openid` 兑换按 §9 签发 RS256 `id_token`。
 
 **refresh_token**：`refresh_token, scope?`
 1. `refresh_token WHERE token_hash` → family；family `revoked` → `OAuthTokenRevoked`（3414）；family 的 `client_id` 与认证客户端不符 → `OAuthInvalidGrant`。
@@ -255,6 +255,10 @@ SDK 轮换向同一路径提交 `grant_type=refresh_token&client_id=<app_id>.sdk
 | id_token | JWT RS256，`kid` = current | 不存 | 15min |
 
 id_token claims：`iss`、`sub`（= openid，pairwise per miniapp）、`aud`（= client_id）、`exp`、`iat`、`auth_time`（设备会话建立时间）、`nonce`（authorize 提供时）、`azp`（= client_id）、`at_hash`（access token 左半 SHA-256 base64url）、`tenant`（tenant_ref）、`unionid`（scope 含 `unionid`）、`name`/`picture`/`locale`（scope 含 `profile`）。`phone_number`、`email` 不进 id_token，只经 userinfo / `open.users.phone`。
+
+迁移 0059 将已校验设备会话的建立时间写入开发者授权码，并在首代刷新族保留。同一刷新族签发的身份令牌沿用原始 `auth_time`，省略授权请求的 `nonce`。较早且缺少认证时间的 OpenID 授权码需重新授权。
+
+签发使用 JWKS 所发布的当前 RS256 密钥。租户可用的密钥集优先于平台共享密钥。生产 Vault signer 按 `signing_key.kms_ref` 中的 `vault:<name>#<version>` 签名。开发环境可用 `OAUTH_SIGNING_KEY_REF=local:<pem-path>` 读取已明确配置的 RSA PEM，并要求同一引用登记到 `signing_key`。签名后以公开坐标验签，再复查当前签名密钥及授权码或刷新族。KMS 在令牌事务外运行，失败时凭据保持原状态。
 
 openid / unionid 派生（`ids-time-config.md` §1）：`openid = "o_" + base32(HMAC-SHA256(tenant_key, "oid\0" ‖ user_id ‖ miniapp_id))[..26]`，首次使用时写 `openid_mapping`（反查用）；`unionid` 同理以 `org_id`。
 

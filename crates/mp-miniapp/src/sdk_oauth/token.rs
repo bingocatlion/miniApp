@@ -13,7 +13,9 @@ use uuid::Uuid;
 use super::postgres::{current_sdk_application, RedactedDigest, SdkApplicationPolicy};
 
 mod developer;
-pub use developer::{apply_developer_grant, DeveloperGrant, DeveloperGrantOutcome, DeveloperProof};
+pub use developer::{
+    apply_developer_grant, DeveloperGrant, DeveloperGrantOutcome, DeveloperProof, IdentityContext,
+};
 
 const ACCESS_TTL: TimeDelta = TimeDelta::minutes(15);
 const REFRESH_TTL: TimeDelta = TimeDelta::days(30);
@@ -218,7 +220,7 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
     let offline = code.scopes.iter().any(|scope| scope == OFFLINE_SCOPE);
     let storage = grant.storage();
     let family = if offline {
-        let id = create_family(conn, &storage, user, code.id, &code.scopes, now)?;
+        let id = create_family(conn, &storage, user, code.id, &code.scopes, now, None)?;
         Some((id, 0))
     } else {
         None
@@ -418,13 +420,14 @@ fn create_family(
     code_id: Uuid,
     scopes: &[String],
     now: DateTime<Utc>,
+    auth_time: Option<DateTime<Utc>>,
 ) -> QueryResult<Uuid> {
     let family = Uuid::now_v7();
     let expires_at = now + FAMILY_TTL;
     diesel::sql_query(
         "INSERT INTO mp_auth.refresh_family
          (id, tenant_id, user_id, client_id, device_key_id, origin_code_id, created_at,
-          absolute_expires_at, sdk_scopes, developer_scopes)
+          absolute_expires_at, sdk_scopes, developer_scopes, auth_time)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                  CASE WHEN $9 THEN $10::text[] END,
                  CASE WHEN NOT $9 THEN ARRAY(
@@ -432,7 +435,7 @@ fn create_family(
                      LEFT JOIN mp_auth.scope_catalog s ON s.scope = req.scope
                      WHERE NOT coalesce(s.reconfirm_each_time, false)
                      ORDER BY req.scope
-                 ) END)",
+                 ) END, $11)",
     )
     .bind::<SqlUuid, _>(family)
     .bind::<SqlUuid, _>(grant.tenant_id)
@@ -444,6 +447,7 @@ fn create_family(
     .bind::<Timestamptz, _>(expires_at)
     .bind::<diesel::sql_types::Bool, _>(grant.client.ends_with(".sdk"))
     .bind::<Array<Text>, _>(scopes)
+    .bind::<Nullable<Timestamptz>, _>(auth_time)
     .execute(conn)?;
     write_refresh(conn, grant, family, 0, now, expires_at)?;
     Ok(family)

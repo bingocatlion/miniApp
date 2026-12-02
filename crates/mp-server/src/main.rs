@@ -1136,10 +1136,10 @@ async fn main() -> std::io::Result<()> {
                 Arc::new(worker::SystemClock),
             ))
         });
-    #[cfg(all(feature = "miniapp-sdk-oauth", feature = "redis-cache"))]
+    #[cfg(feature = "miniapp-sdk-oauth")]
     let oauth_tenant_keys = db_pool
         .clone()
-        .filter(|_| device_challenge_runtime.is_some())
+        .filter(|_| serves_oauth)
         .zip(_kms_envelope.clone())
         .zip(app_config.kms.tenant_key_wrap_ref.as_deref())
         .map(|((pool, kms), key_ref)| {
@@ -1147,6 +1147,16 @@ async fn main() -> std::io::Result<()> {
                 pool, kms, key_ref,
             ))
         });
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    let id_token_runtime = if serves_oauth {
+        app_config
+            .kms
+            .open_oauth_identity_signer(kms_run_mode, app_config.oauth.signing_key_ref.as_deref())
+            .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?
+            .map(web::Data::new)
+    } else {
+        None
+    };
     #[cfg(feature = "miniapp-distribution")]
     let dist_snapshots = db_pool
         .clone()
@@ -1276,9 +1286,13 @@ async fn main() -> std::io::Result<()> {
         if let Some(challenge) = &device_challenge_runtime {
             app = app.app_data(challenge.clone());
         }
-        #[cfg(all(feature = "miniapp-sdk-oauth", feature = "redis-cache"))]
+        #[cfg(feature = "miniapp-sdk-oauth")]
         if let Some(keys) = &oauth_tenant_keys {
             app = app.app_data(keys.clone());
+        }
+        #[cfg(feature = "miniapp-sdk-oauth")]
+        if let Some(signer) = &id_token_runtime {
+            app = app.app_data(signer.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {

@@ -378,6 +378,7 @@ pub mod mp_auth {
             state -> Text,
             expires_at -> Timestamptz,
             consumed_at -> Nullable<Timestamptz>,
+            auth_time -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
         }
@@ -521,6 +522,7 @@ pub mod mp_auth {
             revoked_reason -> Nullable<Text>,
             sdk_scopes -> Nullable<Array<Nullable<Text>>>,
             developer_scopes -> Nullable<Array<Nullable<Text>>>,
+            auth_time -> Nullable<Timestamptz>,
         }
     }
 

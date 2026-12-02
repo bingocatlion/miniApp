@@ -8,12 +8,12 @@ use diesel::{
 use mp_miniapp::sdk_oauth::token::{apply_developer_grant, DeveloperGrant};
 
 use super::{
-    write_token_event, Clock, DeveloperGrantOutcome, DeveloperProof, PgConnection, RepositoryError,
-    TenantTx, Uuid,
+    write_token_event, Clock, DeveloperGrantOutcome, DeveloperProof, IdentityReceipt, PgConnection,
+    RepositoryError, TenantTx, Uuid,
 };
 use crate::{
     middleware::rate_limit::{check_oauth_token_client, OAuthTokenQuotaError},
-    repository::diesel_impl::oauth_jwks::resolve_issuer,
+    repository::diesel_impl::oauth_jwks::{current_rsa_key, resolve_issuer},
 };
 
 /// Presented client credential, issuer and fresh token digests for this exchange.
@@ -23,9 +23,10 @@ pub(crate) struct DeveloperExchangeRequest<'a> {
     pub client: &'a str,
     pub secret: &'a str,
     pub method: &'static str,
-    pub proof: Result<DeveloperProof<'a>, DeveloperGrantOutcome>,
+    pub proof: Result<DeveloperProof, DeveloperGrantOutcome>,
     pub access: &'a [u8; 32],
     pub refresh: &'a [u8; 32],
+    pub identity: Option<&'a IdentityReceipt>,
 }
 
 /// Separates client authentication and quota errors from grant outcomes.
@@ -76,8 +77,10 @@ pub(crate) fn exchange_developer_grant(
         else {
             return Ok(DeveloperExchange::InvalidClient);
         };
-        if let Err(quota) = check_oauth_token_client(tenant, input.client) {
-            return Ok(DeveloperExchange::Quota(quota));
+        if input.identity.is_none() {
+            if let Err(quota) = check_oauth_token_client(tenant, input.client) {
+                return Ok(DeveloperExchange::Quota(quota));
+            }
         }
         let proof = match input.proof {
             Ok(proof) => proof,
@@ -91,11 +94,21 @@ pub(crate) fn exchange_developer_grant(
                 client: input.client,
                 new_access: input.access,
                 new_refresh: input.refresh,
+                signed_identity: input.identity.map(|receipt| &receipt.context),
             },
             proof,
             clock,
             write_token_event,
         )?;
+        if matches!(&result, DeveloperGrantOutcome::Issued { .. }) {
+            if let Some(identity) = input.identity {
+                if current_rsa_key(conn, tenant, clock.now())? != identity.key {
+                    return Err(RepositoryError::Internal(
+                        "OIDC signer changed during grant".into(),
+                    ));
+                }
+            }
+        }
         Ok(DeveloperExchange::Grant(result))
     })
 }

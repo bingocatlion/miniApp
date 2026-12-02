@@ -126,6 +126,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
         "PLATFORM_AUTH_BASE_DOMAIN",
         "oauth.platform_auth_base_domain",
     ),
+    ("OAUTH_SIGNING_KEY_REF", "oauth.signing_key_ref"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("REDIS_KEY_PREFIX", "redis.key_prefix"),
@@ -287,9 +288,49 @@ pub struct KmsConfig {
 pub struct OauthConfig {
     /// Base DNS domain for tenants without an active custom issuer domain.
     pub platform_auth_base_domain: Option<String>,
+    /// Development RSA PEM reference. Vault obtains versioned references from the issuer key table.
+    pub signing_key_ref: Option<String>,
 }
 
 impl KmsConfig {
+    /// Configures OAuth identity signing without loading or logging private production key material.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub fn open_oauth_identity_signer(
+        &self,
+        run_mode: &str,
+        local_reference: Option<&str>,
+    ) -> Result<Option<crate::surfaces::IdTokenRuntime>, KmsEnvelopeError> {
+        use std::{fs::File, io::Read};
+        use zeroize::Zeroizing;
+
+        if self.backend.as_deref() == Some("vault") {
+            return Ok(Some(crate::surfaces::IdTokenRuntime::vault(
+                self.open_vault(run_mode)?,
+            )));
+        }
+        let Some(reference) = local_reference else {
+            return Ok(None);
+        };
+        if self.backend.as_deref() != Some("local") || run_mode != "development" {
+            return Err(KmsEnvelopeError::LocalForbidden);
+        }
+        let path = reference
+            .strip_prefix("local:")
+            .filter(|path| !path.is_empty())
+            .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)?;
+        const PEM_LIMIT: usize = 16 * 1024;
+        let mut pem = Zeroizing::new(Vec::new());
+        File::open(path)
+            .and_then(|file| file.take((PEM_LIMIT + 1) as u64).read_to_end(&mut pem))
+            .map_err(|_| KmsEnvelopeError::InvalidLocalKeyFile)?;
+        if pem.len() > PEM_LIMIT {
+            return Err(KmsEnvelopeError::InvalidLocalKeyFile);
+        }
+        crate::surfaces::IdTokenRuntime::local(run_mode, reference, &pem)
+            .map(Some)
+            .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)
+    }
+
     /// Opens the shared wrapping and signing transport for an explicitly selected Vault backend.
     fn open_vault(&self, run_mode: &str) -> Result<VaultTransit, KmsEnvelopeError> {
         let address = self

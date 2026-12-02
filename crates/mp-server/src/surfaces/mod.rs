@@ -42,6 +42,8 @@ pub mod push_credentials;
 mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_token;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub use sdk_token::IdTokenRuntime;
 pub mod state;
 pub mod tenancy;
 #[cfg(feature = "diesel-backend")]

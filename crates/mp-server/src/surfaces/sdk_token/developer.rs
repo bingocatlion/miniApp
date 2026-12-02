@@ -1,5 +1,7 @@
 //! Form and credential handling for registered OAuth clients.
 
+use std::sync::Arc;
+
 use actix_web::{http::header, middleware::DefaultHeaders, web, HttpRequest};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use mp_contract::{
@@ -12,14 +14,15 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::{
-    grant_error, parse_scopes, pkce_challenge, unavailable, TokenEndpointError, TokenForm,
+    grant_error, identity::issue_identity_token, parse_scopes, pkce_challenge, unavailable,
+    TokenEndpointError, TokenForm,
 };
 use crate::{
     errors::{ErrorCode, JsonApiError},
     repository::{
         diesel_impl::sdk_token::{
             exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest,
-            DeveloperGrantOutcome, DeveloperProof,
+            DeveloperGrantOutcome, DeveloperProof, IdentityReceipt,
         },
         RepositoryError,
     },
@@ -85,7 +88,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
         _path: Vec<String>,
         mut form: DeveloperForm,
     ) -> Result<OauthTokenResponse, Self::Error> {
-        let credential = credentials(&request, &mut form)?;
+        let credential = Arc::new(credentials(&request, &mut form)?);
         let host = request_host(&request).ok_or_else(invalid_client)?;
         let runtime = request
             .app_data::<web::Data<JwksRuntime>>()
@@ -96,30 +99,49 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
             OpaqueToken::generate(TokenPrefix::RefreshToken).map_err(|_| unavailable())?;
         let access_hash = access.hash();
         let refresh_hash = refresh.hash();
-        let result = web::block(move || {
-            let (pool, clock, base_domain) = runtime.authority();
-            let mut conn = pool.get().map_err(RepositoryError::from)?;
-            exchange_developer_grant(
-                &mut conn,
-                DeveloperExchangeRequest {
-                    host: &host,
-                    base_domain,
-                    client: &credential.id,
-                    secret: &credential.secret,
-                    method: credential.method,
-                    proof: form.proof(),
-                    access: &access_hash,
-                    refresh: &refresh_hash,
-                },
-                clock,
-            )
-        })
-        .await
-        .map_err(|_| unavailable())?
-        .map_err(|_| {
-            tracing::warn!("developer token grant database failed");
-            unavailable()
-        })?;
+        let proof = form.proof();
+        let exchange = |identity: Option<Arc<IdentityReceipt>>| {
+            let runtime = runtime.clone();
+            let credential = credential.clone();
+            let host = host.clone();
+            let proof = proof.clone();
+            async move {
+                web::block(move || {
+                    let (pool, clock, base_domain) = runtime.authority();
+                    let mut conn = pool.get().map_err(RepositoryError::from)?;
+                    exchange_developer_grant(
+                        &mut conn,
+                        DeveloperExchangeRequest {
+                            host: &host,
+                            base_domain,
+                            client: &credential.id,
+                            secret: &credential.secret,
+                            method: credential.method,
+                            proof,
+                            access: &access_hash,
+                            refresh: &refresh_hash,
+                            identity: identity.as_deref(),
+                        },
+                        clock,
+                    )
+                })
+                .await
+                .map_err(|_| unavailable())?
+                .map_err(|_| {
+                    tracing::warn!("developer token grant database failed");
+                    unavailable()
+                })
+            }
+        };
+        let (result, id_token) = match exchange(None).await? {
+            DeveloperExchange::Grant(DeveloperGrantOutcome::IdentityTokenRequired(context)) => {
+                let signed =
+                    issue_identity_token(&request, runtime.clone(), &host, &credential.id, context)
+                        .await?;
+                (exchange(Some(signed.receipt)).await?, Some(signed.token))
+            }
+            result => (result, None),
+        };
         match result {
             DeveloperExchange::InvalidClient => Err(invalid_client().into()),
             DeveloperExchange::Quota(quota) => Err(quota.into()),
@@ -138,7 +160,8 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                     tracing::info!("developer refresh reuse revoked a token family");
                     Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
                 }
-                DeveloperGrantOutcome::IdentityTokenRequired => Err(unavailable().into()),
+                DeveloperGrantOutcome::IdentityTokenRequired(_)
+                | DeveloperGrantOutcome::IdentityUnavailable => Err(unavailable().into()),
                 DeveloperGrantOutcome::Issued {
                     scopes,
                     offline,
@@ -152,7 +175,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                     Ok(OauthTokenResponse {
                         access_token: access.expose().to_owned(),
                         expires_in,
-                        id_token: None,
+                        id_token: id_token.filter(|_| scopes.iter().any(|scope| scope == "openid")),
                         refresh_token: offline.then(|| refresh.expose().to_owned()),
                         scope: scopes.join(" "),
                         token_type: "Bearer".into(),
@@ -165,7 +188,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
 
 impl DeveloperForm {
     /// Converts grant credentials to hashes and separates the fields of each grant.
-    fn proof(&mut self) -> Result<DeveloperProof<'_>, DeveloperGrantOutcome> {
+    fn proof(&mut self) -> Result<DeveloperProof, DeveloperGrantOutcome> {
         use DeveloperGrantOutcome as Outcome;
         let code = self.code.take().map(Zeroizing::new);
         let verifier = self.code_verifier.take().map(Zeroizing::new);
@@ -181,7 +204,7 @@ impl DeveloperForm {
                 Ok(DeveloperProof::Code {
                     digest,
                     challenge: verifier.as_ref().and_then(|value| pkce_challenge(value)),
-                    redirect: self.redirect_uri.as_deref(),
+                    redirect: self.redirect_uri.take(),
                 })
             }
             Some("refresh_token")

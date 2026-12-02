@@ -1,6 +1,8 @@
 //! OAuth form grants for authenticated mini-app SDK clients.
 
 mod developer;
+mod identity;
+pub use identity::IdTokenRuntime;
 
 use actix_web::{
     guard, http::header, middleware::DefaultHeaders, web, HttpRequest, HttpResponse, ResponseError,
