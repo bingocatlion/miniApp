@@ -929,6 +929,9 @@ async fn should_check_virtual_paths_after_ticket_and_capability_gates() {
             .to_failure_body(event)
     };
     let upload = "MPFile.upload";
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    let expected = fixture_failure(&catalog, "invalid_virtual_path", upload);
     for path in [
         "/tmp/private.png",
         "C:/private.png",
@@ -948,9 +951,7 @@ async fn should_check_virtual_paths_after_ticket_and_capability_gates() {
         ),
     ] {
         let body = invoke(&ticket, upload, json!({"path":path}));
-        assert_eq!(body["code"], 1103, "{path}");
-        assert_eq!(body["error_key"], "error.permission.denied");
-        assert_eq!(body["details"]["reason"], "invalid_virtual_path");
+        assert_eq!(body, expected, "{path}");
         assert!(!body.to_string().contains(path));
     }
     for path in [
@@ -1061,11 +1062,20 @@ async fn should_isolate_and_cancel_readiness_watches_in_the_host_bridge() {
             .bridge_invoke("MPUpdate", event, &request(ticket, sub), caller)
     };
     let app = Some(fixture.app_id.as_str());
+    let event = "MPUpdate.watch";
+    let payload = json!({"__mp":{
+        "v":1, "appId":fixture.app_id, "ticket":first,
+        "rid":"0193fc00-0000-7000-8000-000000000001"
+    }});
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
     assert_eq!(
-        invoke("MPUpdate.watch", &first, None, app)
+        fixture
+            .sdk
+            .bridge_invoke("MPUpdate", event, &payload.to_string(), app)
             .unwrap_err()
-            .error_code(),
-        9011
+            .to_failure_body(event),
+        fixture_failure(&catalog, "account_not_bound", event)
     );
     let mapping = Some(fixture.host_user.expose());
     let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
