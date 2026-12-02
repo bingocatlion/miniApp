@@ -40,20 +40,9 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_tmp_password, chat, dialog, input_dialog_peer, message_peer_reaction,
-    message_reactions, messages_affected_messages, peer, peer_notify_settings, uk_message,
-    uk_update, user, AccountChangePhoneRequest, AccountConfirmPasswordEmailRequest,
-    AccountConfirmPhoneRequest, AccountGetAuthorizationsRequest,
-    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
-    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetTmpPasswordRequest,
-    AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
-    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
-    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
-    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
-    AccountSetGlobalPrivacySettingsRequest, AccountTmpPassword, AccountTmpPasswordCtor,
-    AccountUpdateNotifySettingsRequest, AccountUpdatePasswordSettingsRequest,
-    AccountUpdateStatusRequest, AccountVerifyEmailRequest, AccountVerifyPhoneRequest, ApiMethodId,
-    ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
+    chat, dialog, input_dialog_peer, message_peer_reaction, message_reactions,
+    messages_affected_messages, peer, peer_notify_settings, uk_message, uk_update, user,
+    ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
     ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, MessageEmptyCtor,
     MessageReactions, MessageZymixCtor, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
@@ -1942,21 +1931,9 @@ fn clamp_i64_to_i32(value: i64) -> i32 {
     }
 }
 
+#[cfg(test)]
 fn now_ts() -> i64 {
     chrono::Utc::now().timestamp()
-}
-
-fn generate_tmp_password_bytes(user_id: i64) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(24);
-    bytes.extend_from_slice(&user_id.to_be_bytes());
-    bytes.extend_from_slice(
-        &chrono::Utc::now()
-            .timestamp_nanos_opt()
-            .unwrap_or_default()
-            .to_be_bytes(),
-    );
-    bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
-    bytes
 }
 
 fn write_admin_log(

@@ -542,3 +542,4 @@
 | 2026-12-02 | BF-20261202-16 | 兼容资料查询跨出已授权宿主范围 | Wire2 / `users.getFullUser` | 平台资料未命中后继续查找旧账号映射 | 由已验证的平台绑定选定资料路径，覆盖 404 和旧账号兼容 | [详情](docs/bugfix/BugFix-20261202-im-platform-profile-fallback.md) |
 | 2026-12-02 | BF-20261202-17 | 平台会话可进入旧账号操作 | Wire2 / 资料修改、用户名、软删除 | 兼容处理器只区分登录与未登录 | 在旧账号目录访问前核对分发身份，保持旧账号回执 | [详情](docs/bugfix/BugFix-20261202-im-legacy-account-boundary.md) |
 | 2026-12-02 | BF-20261202-18 | 兼容相片入口缺少身份与记录所有权校验 | Wire2 / `photos.*` | 平台会话沿用旧目录，联系人相片写入直接选择目标账号 | 平台调用返回 501，非本人的公开头像修改返回 403 | [详情](docs/bugfix/BugFix-20261202-im-legacy-avatar-boundary.md) |
+| 2026-12-02 | BF-20261202-19 | 平台会话收到旧临时密码兼容回包 | Wire2 / `account.getTmpPassword` | 旧处理器仅判断请求已经认证 | 在生成兼容回包前根据会话绑定返回 501 | [详情](docs/bugfix/BugFix-20261202-im-legacy-tmp-password-scope.md) |

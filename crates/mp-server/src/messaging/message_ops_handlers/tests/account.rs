@@ -1636,3 +1636,58 @@ fn account_get_tmp_password_returns_payload() {
         other => panic!("unexpected account.getTmpPassword result: {:?}", other),
     }
 }
+
+/// Ensures platform sessions cannot obtain the legacy temporary-password response.
+#[tokio::test]
+async fn should_deny_legacy_tmp_password_for_platform_sessions() {
+    use im_protocol::protocol::{api_response, ApiRequest};
+    use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
+    use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+
+    let mut server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    server
+        .rpc_server_mut()
+        .register_handler(Box::new(AccountGetTmpPasswordHandler::new()));
+    let platform = AuthenticatedIdentity {
+        user_id: 42,
+        device_id: 1,
+        session_id: 1,
+        app_id: 701,
+        auth_session_id: Uuid::new_v4().to_string(),
+        tenant_id: Uuid::new_v4().to_string(),
+        session_expires_at_us: i64::MAX,
+        platform_binding: Some(PlatformChannelBinding {
+            noise_key_hash: [7; 32],
+            device_auth_session_id: None,
+        }),
+        ..Default::default()
+    };
+    let response = server
+        .dispatch_identified_request(
+            "platform-account-settings",
+            1,
+            1,
+            Some(&platform),
+            ApiRequest {
+                request_id: 1,
+                method_id: ApiMethodId::ApiAccountGettmppassword as i32,
+                method: "account.getTmpPassword".into(),
+                app_id: 701,
+                request_time: now_ts(),
+                params: AccountGetTmpPasswordRequest {
+                    password: Some(make_input_check_password_empty()),
+                    period: 120,
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(
+        matches!(response.result, Some(api_response::Result::Error(error)) if error.code == 501),
+        "expected the platform session to be rejected by account.getTmpPassword"
+    );
+}

@@ -39,6 +39,64 @@ fn register_produces_expected_handlers() {
     assert_eq!(edit_meta.name, "messages.editMessage");
     assert_eq!(edit_meta.revoke_time_limit, None);
 
+    let account_start = entries
+        .iter()
+        .position(|(meta, _)| meta.name == "account.updateProfile")
+        .unwrap();
+    let account_end = entries
+        .iter()
+        .position(|(meta, _)| meta.name == "users.getFullUser")
+        .unwrap();
+    let account_metadata = entries[account_start..=account_end]
+        .iter()
+        .map(|(meta, handler)| {
+            assert_eq!(meta.method_id, handler.method_id(), "{}", meta.name);
+            assert!(meta.requires_auth, "{}", meta.name);
+            assert_eq!(meta.revoke_time_limit, None, "{}", meta.name);
+            (meta.name.as_str(), meta.mutating)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        account_metadata,
+        [
+            ("account.updateProfile", true),
+            ("account.updateStatus", true),
+            ("account.checkUsername", false),
+            ("account.updateUsername", true),
+            ("account.deleteAccount", true),
+            ("photos.updateProfilePhoto", true),
+            ("photos.uploadProfilePhoto", true),
+            ("photos.uploadContactProfilePhoto", true),
+            ("photos.deletePhotos", true),
+            ("photos.getUserPhotos", false),
+            ("account.setPrivacy", true),
+            ("account.getPrivacy", false),
+            ("contacts.getBlocked", false),
+            ("account.updateNotifySettings", true),
+            ("account.getNotifySettings", false),
+            ("account.resetNotifySettings", true),
+            ("account.getGlobalPrivacySettings", false),
+            ("account.setGlobalPrivacySettings", true),
+            ("account.getAuthorizations", false),
+            ("account.resetAuthorization", true),
+            ("account.getPassword", false),
+            ("account.getPasswordSettings", false),
+            ("account.updatePasswordSettings", true),
+            ("account.getTmpPassword", false),
+            ("account.confirmPasswordEmail", true),
+            ("account.resendPasswordEmail", true),
+            ("account.sendChangePhoneCode", true),
+            ("account.changePhone", true),
+            ("account.sendConfirmPhoneCode", true),
+            ("account.confirmPhone", true),
+            ("account.sendVerifyPhoneCode", true),
+            ("account.verifyPhone", true),
+            ("account.sendVerifyEmailCode", true),
+            ("account.verifyEmail", true),
+            ("users.getFullUser", false),
+        ]
+    );
+
     let by_name = entries
         .iter()
         .map(|(meta, _)| (meta.name.as_str(), meta))

@@ -472,6 +472,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 兼容相片目录由 `mp_im::protocol::legacy_photo::LegacyPhotoHandlers` 按原次序提供五条方法。`LegacyPhotoHost` 接入旧账号映射和头像引用仓储。例如，旧账号以文件号 `9101` 上传头像时保存 `photo:9101`，返回 `PhotoEmpty` 和相片号 `9101`。平台会话调用这些旧入口返回 501。联系人相片上传在目标为当前旧账号时写入公开头像，目标为其他账号时返回 403。 [相片调用示例](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/account.rs) [方法目录](../../../crates/mp-im/src/protocol/legacy_photo.rs)
 
+`mp_im::protocol::account_methods::CompatibilityAccountHandlers` 组装 35 条账号及资料方法。宿主注入账号资料、隐私、黑名单和相片处理器。尚未实现的通知设置、电话与邮箱验证、授权管理和账号密码等方法在认证及解码后返回 501。平台会话调用 `account.getTmpPassword` 时返回 501，平台设备凭据仍由 Auth 签发。 [目录](../../../crates/mp-im/src/protocol/account_methods.rs) [宿主注册示例](../../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs) [生产目录回归](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/registration.rs)
+
 ### 3.1 设备会话换取 IM 凭据
 
 授权中心用 `Device mpdv_…` 查找当前有效的设备会话，并按服务配置的 `production` 或 `sandbox` 环境选择同宿主的 IM 应用。迁移 0126 在一次租户事务内复核会话，绑定不透明授权引用，并登记 IM 用户和设备号。JWT 的 `aud` 为 `mp-im`，同一设备会话的签发结果复用授权引用，每次签发生成独立的 `jti`。剩余设备或宿主会话不足 900 秒时缩短 JWT，有效期通过 `expires_in` 返回。

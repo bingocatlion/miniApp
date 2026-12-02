@@ -2912,3 +2912,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 旧实现的协议分发回归在平台会话调用 `photos.updateProfilePhoto` 时未返回预期的 501。共享层由分发器确认身份后拒绝平台会话进入旧目录。联系人相片上传只允许修改当前旧账号的公开头像。 [回归记录](../bugfix/BugFix-20261202-im-legacy-avatar-boundary.md)
 - `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。兼容宿主在 PostgreSQL、ScyllaDB、Redis、NATS feature 下通过消息 RPC 324 项和协议服务 34 项。核对五条方法的编号、注册顺序和鉴权元数据，生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验均通过。
 - F5 仍为 54/59。1.1 接着核对账号目录里的固定状态、验证和安全占位方法，随后用最新提交复验搬移源码包。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 兼容账号注册目录
+
+- 35 条账号及资料方法的注册目录进入 `mp-im`。兼容宿主注入旧账号资料、隐私、黑名单及相片适配器。21 条固定状态方法从共享库处理认证、解码及原有 501。宿主原导入路径继续提供处理器类型。 [共享目录](../../crates/mp-im/src/protocol/account_methods.rs) [宿主注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)
+- `account.getTmpPassword` 的分发回归在旧实现上未收到预期的 501。共享处理器根据分发器验证的平台绑定拒绝平台会话，旧账号兼容回包继续按原字段生成。 [身份回归](../bugfix/BugFix-20261202-im-legacy-tmp-password-scope.md)
+- `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。PostgreSQL、ScyllaDB、Redis、NATS feature 下的兼容宿主通过消息 RPC 325 项及协议服务 34 项。生产目录回归逐条核对 35 个账号方法的次序、编号、鉴权与写操作元数据。生产依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。
+- F5 仍为 54/59。1.1 接着检查剩余宿主边界，并以最新提交复验搬移源码包。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

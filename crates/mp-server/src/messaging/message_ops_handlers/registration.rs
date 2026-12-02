@@ -4,7 +4,8 @@
 //! order, so the produced `(MethodMeta, handler)` list is identical to the former single function.
 
 use super::*;
-use mp_im::protocol::contacts::{blocked_entry, ContactHandlers};
+use mp_im::protocol::account_methods::CompatibilityAccountHandlers;
+use mp_im::protocol::contacts::ContactHandlers;
 use mp_im::protocol::emoji_reactions::{emoji_peer_settings_entries, reaction_draft_entries};
 use mp_im::protocol::legacy_photo::LegacyPhotoHandlers;
 use mp_im::protocol::message_mutations::message_mutation_entries;
@@ -488,380 +489,67 @@ pub(super) fn register_contact_handlers(
     );
 }
 
-/// Registers the account, photos, privacy, notify, password, phone/email verification and users.getFullUser handlers.
-///
-/// Methods (in order): `account.updateProfile`, `account.updateStatus`, `account.checkUsername`, `account.updateUsername`, `account.deleteAccount`, `photos.updateProfilePhoto`, `photos.uploadProfilePhoto`, `photos.uploadContactProfilePhoto`, `photos.deletePhotos`, `photos.getUserPhotos`, `account.setPrivacy`, `account.getPrivacy`, `contacts.getBlocked`, `account.updateNotifySettings`, `account.getNotifySettings`, `account.resetNotifySettings`, `account.getGlobalPrivacySettings`, `account.setGlobalPrivacySettings`, `account.getAuthorizations`, `account.resetAuthorization`, `account.getPassword`, `account.getPasswordSettings`, `account.updatePasswordSettings`, `account.getTmpPassword`, `account.confirmPasswordEmail`, `account.resendPasswordEmail`, `account.sendChangePhoneCode`, `account.changePhone`, `account.sendConfirmPhoneCode`, `account.confirmPhone`, `account.sendVerifyPhoneCode`, `account.verifyPhone`, `account.sendVerifyEmailCode`, `account.verifyEmail`, `users.getFullUser`.
+/// Registers the compatibility account catalog using the native host adapters.
 pub(super) fn register_account_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
 ) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountUpdateprofile as i32,
-            name: "account.updateProfile".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountUpdateProfileHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountUpdatestatus as i32,
-            name: "account.updateStatus".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountUpdateStatusHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountCheckusername as i32,
-            name: "account.checkUsername".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountCheckUsernameHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountUpdateusername as i32,
-            name: "account.updateUsername".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountUpdateUsernameHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountDeleteaccount as i32,
-            name: "account.deleteAccount".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountDeleteAccountHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
     entries.extend(
-        LegacyPhotoHandlers {
-            update_profile: Box::new(PhotosUpdateProfilePhotoHandler::new(
+        CompatibilityAccountHandlers {
+            update_profile: Box::new(AccountUpdateProfileHandler::new(
                 Arc::clone(&deps.user_repo),
                 Arc::clone(&deps.connection_manager),
             )),
-            upload_profile: Box::new(PhotosUploadProfilePhotoHandler::new(
+            check_username: Box::new(AccountCheckUsernameHandler::new(
                 Arc::clone(&deps.user_repo),
                 Arc::clone(&deps.connection_manager),
             )),
-            upload_contact: Box::new(PhotosUploadContactProfilePhotoHandler::new(
+            update_username: Box::new(AccountUpdateUsernameHandler::new(
                 Arc::clone(&deps.user_repo),
                 Arc::clone(&deps.connection_manager),
             )),
-            delete: Box::new(PhotosDeletePhotosHandler::new(
+            delete_account: Box::new(AccountDeleteAccountHandler::new(
                 Arc::clone(&deps.user_repo),
                 Arc::clone(&deps.connection_manager),
             )),
-            get_user_photos: Box::new(PhotosGetUserPhotosHandler::new(
+            photos: LegacyPhotoHandlers {
+                update_profile: Box::new(PhotosUpdateProfilePhotoHandler::new(
+                    Arc::clone(&deps.user_repo),
+                    Arc::clone(&deps.connection_manager),
+                )),
+                upload_profile: Box::new(PhotosUploadProfilePhotoHandler::new(
+                    Arc::clone(&deps.user_repo),
+                    Arc::clone(&deps.connection_manager),
+                )),
+                upload_contact: Box::new(PhotosUploadContactProfilePhotoHandler::new(
+                    Arc::clone(&deps.user_repo),
+                    Arc::clone(&deps.connection_manager),
+                )),
+                delete: Box::new(PhotosDeletePhotosHandler::new(
+                    Arc::clone(&deps.user_repo),
+                    Arc::clone(&deps.connection_manager),
+                )),
+                get_user_photos: Box::new(PhotosGetUserPhotosHandler::new(
+                    Arc::clone(&deps.user_repo),
+                    Arc::clone(&deps.connection_manager),
+                )),
+            },
+            set_privacy: Box::new(AccountSetPrivacyHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            get_privacy: Box::new(AccountGetPrivacyHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            get_blocked: Box::new(ContactsGetBlockedHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            get_full_user: Box::new(UsersGetFullUserHandler::new(
                 Arc::clone(&deps.user_repo),
                 Arc::clone(&deps.connection_manager),
             )),
         }
         .entries(),
     );
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSetprivacy as i32,
-            name: "account.setPrivacy".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSetPrivacyHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetprivacy as i32,
-            name: "account.getPrivacy".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetPrivacyHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push(blocked_entry(Box::new(ContactsGetBlockedHandler::new(
-        Arc::clone(&deps.contact_repo),
-    ))));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountUpdatenotifysettings as i32,
-            name: "account.updateNotifySettings".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountUpdateNotifySettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetnotifysettings as i32,
-            name: "account.getNotifySettings".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetNotifySettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountResetnotifysettings as i32,
-            name: "account.resetNotifySettings".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountResetNotifySettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetglobalprivacysettings as i32,
-            name: "account.getGlobalPrivacySettings".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetGlobalPrivacySettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSetglobalprivacysettings as i32,
-            name: "account.setGlobalPrivacySettings".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSetGlobalPrivacySettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetauthorizations as i32,
-            name: "account.getAuthorizations".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetAuthorizationsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountResetauthorization as i32,
-            name: "account.resetAuthorization".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountResetAuthorizationHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetpassword as i32,
-            name: "account.getPassword".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetPasswordHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGetpasswordsettings as i32,
-            name: "account.getPasswordSettings".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetPasswordSettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountUpdatepasswordsettings as i32,
-            name: "account.updatePasswordSettings".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountUpdatePasswordSettingsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountGettmppassword as i32,
-            name: "account.getTmpPassword".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountGetTmpPasswordHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountConfirmpasswordemail as i32,
-            name: "account.confirmPasswordEmail".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountConfirmPasswordEmailHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountResendpasswordemail as i32,
-            name: "account.resendPasswordEmail".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountResendPasswordEmailHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSendchangephonecode as i32,
-            name: "account.sendChangePhoneCode".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSendChangePhoneCodeHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountChangephone as i32,
-            name: "account.changePhone".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountChangePhoneHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSendconfirmphonecode as i32,
-            name: "account.sendConfirmPhoneCode".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSendConfirmPhoneCodeHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountConfirmphone as i32,
-            name: "account.confirmPhone".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountConfirmPhoneHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSendverifyphonecode as i32,
-            name: "account.sendVerifyPhoneCode".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSendVerifyPhoneCodeHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountVerifyphone as i32,
-            name: "account.verifyPhone".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountVerifyPhoneHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountSendverifyemailcode as i32,
-            name: "account.sendVerifyEmailCode".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountSendVerifyEmailCodeHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiAccountVerifyemail as i32,
-            name: "account.verifyEmail".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(AccountVerifyEmailHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiUsersGetfulluser as i32,
-            name: "users.getFullUser".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(UsersGetFullUserHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
 }
 
 /// Registers the send/forward handlers (sendMessage, screenshot, media, multi-media, encrypted file, forward).
