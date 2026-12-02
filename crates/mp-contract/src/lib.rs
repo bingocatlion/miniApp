@@ -28,6 +28,9 @@ pub enum Surface {
 
 impl Surface {
     /// URL prefix placed before the catalog path.
+    ///
+    /// Host SDK call sites evaluate their allowed surface prefix at compile time.
+    #[inline]
     pub const fn prefix(self) -> &'static str {
         match self {
             Surface::Public => "/api/v1/public",
@@ -62,6 +65,7 @@ pub struct MethodInfo {
 
 impl MethodInfo {
     /// Full request path including the surface prefix.
+    #[inline]
     pub fn full_path(&self) -> String {
         format!("{}{}", self.surface.prefix(), self.path)
     }

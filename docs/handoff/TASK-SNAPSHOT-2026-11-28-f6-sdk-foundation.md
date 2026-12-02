@@ -1163,3 +1163,8 @@
 
 - 修复格式错误的特性标记导致可选声明泄漏。15 项过滤测试及当前 UDL 的 64 种组合均通过。精简宿主与 IM/P2P 宿主生成了 Swift、Kotlin 绑定。
 - F6 仍为 45/73。组聊与加密声明的独立门控和原生构建继续由 7.1 跟踪。 [回归记录](../bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
+
+## 2026-12-02 · F6 7.8 原生 SDK 管理面路径扫描
+
+- 最近的 Android APK、AAR 和 iOS 模拟器 xcframework 复现了管理面路径混入。宿主在编译期选择分发和 OAuth 前缀后，新编译的契约对象和含 IM/P2P 的 SDK 核心库均为零命中。
+- SDK 工作流已加入 Android、Swift 和 Dart 产物扫描。跨目标重新打包和 CI 回执待验，F6 仍为 45/73。 [回归记录](../bugfix/BugFix-20261202-native-sdk-management-paths.md)

@@ -715,7 +715,7 @@ impl MpSdk {
         let mut endpoint = self.base_url().clone();
         endpoint.set_path(&format!(
             "{}{}",
-            DistManifestGet::SURFACE.prefix(),
+            const { DistManifestGet::SURFACE.prefix() },
             DistManifestGet::PATH.replace("{appId}", namespace.app_id())
         ));
         let manifest_url =

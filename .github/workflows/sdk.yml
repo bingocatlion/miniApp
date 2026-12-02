@@ -15,6 +15,7 @@ jobs:
           node-version: 22
       - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs
       - run: node scripts/ci/sdk-static.mjs
+      - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
 
   sdk-bridge-fixtures:
     runs-on: ubuntu-24.04
@@ -99,6 +100,8 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p test_verify_android_aar.py
           python3 scripts/ci/verify_android_aar.py \
             --llvm-nm "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          python3 scripts/ci/verify_native_sdk_surface.py \
+            sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar
       - uses: actions/upload-artifact@v4
         with:
           name: sdk-android-${{ github.sha }}
@@ -109,14 +112,29 @@ jobs:
 
   sdk-ios:
     runs-on: macos-14
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
-          targets: aarch64-apple-ios
-      - run: |
-          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
-          cargo build -p mp-sdk-core --target aarch64-apple-ios
+          targets: aarch64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - name: Build and verify the Swift xcframework
+        env:
+          MP_SDK_FFI_FEATURES: native-tls,host,im,animation
+        run: |
+          sdk/scripts/build-xcframework.sh
+          python3 scripts/ci/verify_native_sdk_surface.py sdk/platforms/ios/MpSdk.xcframework
+
+  sdk-dart-native-surface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Build and verify the Dart Linux native library
+        run: |
+          cargo build --locked --release -p mp-sdk-ffi --lib --features bundled-sqlite
+          python3 scripts/ci/verify_native_sdk_surface.py target/release/libmp_sdk_ffi.so
 
   sdk-harmony:
     runs-on: ubuntu-24.04

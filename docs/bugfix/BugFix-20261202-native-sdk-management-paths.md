@@ -1,0 +1,14 @@
+# 原生 SDK 管理面路径隔离
+
+F6 7.8 的回归在真实 Android ARM64 演示 APK、标准和 P2P AAR、iOS ARM64 模拟器 xcframework 中均可复现。解压后的原生库含 `/api/v1/admin`、`/api/v1/tenant` 和 `/api/v1/dev`。原生宿主只调用分发和 OAuth，但是调试构建把契约的整个 `Surface::prefix` 分支表链接到了二进制。
+
+宿主签名根据已支持的方法在编译期选择分发或 OAuth 前缀。生成清单地址也在编译期取得分发前缀。共享契约保留通用函数供服务端和控制台使用，并允许消费方编译时内联。相同 Rust 编译器的未优化对象对照中，旧契约的对象包含全部三个前缀，修复后的对象均无命中。本机新编译的 `host,im,p2p,rustls-tls` SDK 核心库扫描同样零命中。
+
+`scripts/ci/verify_native_sdk_surface.py` 解压并扫描 APK/AAR 成员，读取 xcframework 声明的每个库，也支持 Dart 动态库。它按固定大小流式读取，检查横跨读取边界的路径。四项回归覆盖压缩 Android 成员、原生库跨读取边界、xcframework 多切片和缺少 SDK 的包。Android 发布 AAR、Swift xcframework 和 Dart Linux 库已接入 SDK 工作流。
+
+```sh
+python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
+python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_sdk_ffi.dylib
+```
+
+本机 Dart 动态库重编在余量约 5.34 GB 时提前停止，尚未得到新的链接产物。SDK 工作流在本次核验时为手动停用状态。F6 7.8 继续跟踪各目标重新打包后的零命中和 CI 运行回执。

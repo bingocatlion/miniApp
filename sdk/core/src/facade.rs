@@ -276,13 +276,17 @@ impl MpSdk {
         device_proof: &[(&'static str, &str)],
     ) -> SdkResult<crate::platform_http::PlatformReply> {
         self.ensure_open()?;
-        let origin = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
-            (HttpMethod::Post, Surface::Dist, true) => &self.dist,
-            (HttpMethod::Post, Surface::Oauth, true) => self.auth(),
+        let (origin, prefix) = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
+            (HttpMethod::Post, Surface::Dist, true) => {
+                (&self.dist, const { Surface::Dist.prefix() })
+            }
+            (HttpMethod::Post, Surface::Oauth, true) => {
+                (self.auth(), const { Surface::Oauth.prefix() })
+            }
             _ => return Err(SdkError::Internal("unsupported host-signed method".into())),
         };
         let mut endpoint = origin.url().clone();
-        endpoint.set_path(&format!("{}{}", M::SURFACE.prefix(), M::PATH));
+        endpoint.set_path(&format!("{prefix}{}", M::PATH));
         let timestamp = crate::time::utc_now().timestamp().to_string();
         let request_id = uuid::Uuid::now_v7().to_string();
         // The signed body distinguishes legitimate same-second operations in the replay cache.
