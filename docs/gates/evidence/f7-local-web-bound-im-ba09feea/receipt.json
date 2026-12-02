@@ -1,0 +1,20 @@
+{
+  "checkoutBaseRevision": "ba09feea",
+  "checkedDate": "2026-12-02",
+  "scope": "loopback Chrome app-bound IM and PostgreSQL Wire2 gateway",
+  "postgresVersion": "17.12",
+  "wasmFeatures": ["host", "im", "wasm-only", "single-threaded"],
+  "browserContract": "should_emit_bound_im_readiness_in_a_browser_host",
+  "nativeRegression": "should_reconnect_bound_native_im_over_wss",
+  "onlineMessages": 2,
+  "onlinePositions": ["1", "2"],
+  "recoveredMessages": 5,
+  "recoveredPositions": ["3", "4", "5", "6", "7"],
+  "historyPositions": ["7", "6", "5", "4", "3"],
+  "foreignConversationRejected": true,
+  "accountAfterLogout": "unbound",
+  "registeredPushOwners": 1,
+  "loggedOutPushOwners": 0,
+  "hostOnlyWasmCargoCheck": true,
+  "generatedDeclarationsTypeCheck": true
+}

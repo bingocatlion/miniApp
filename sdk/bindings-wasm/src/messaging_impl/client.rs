@@ -77,6 +77,36 @@ fn parse_outbox_id(value: &str) -> Result<Uuid, JsValue> {
         .map_err(|_| to_js_sdk_error("InvalidInput", "client message ID must be a UUIDv7"))
 }
 
+/// Projects a stored send receipt without rounding full-width Wire2 positions.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn encode_outbox_status(
+    status: Option<mp_sdk_core::im::outbox::AppOutboxStatus>,
+) -> Result<JsValue, JsValue> {
+    use mp_sdk_core::im::outbox::AppOutboxStatus;
+
+    let value = match status {
+        None => return Ok(JsValue::NULL),
+        Some(AppOutboxStatus::Queued) => serde_json::json!({"state":"queued"}),
+        Some(AppOutboxStatus::Rejected { code }) => {
+            serde_json::json!({"state":"rejected", "code":code})
+        }
+        Some(AppOutboxStatus::Sent(receipt)) => {
+            let key = receipt.key.ok_or_else(|| {
+                to_js_sdk_error("StorageUnavailable", "stored send receipt is incomplete")
+            })?;
+            serde_json::json!({
+                "state":"sent",
+                "convSeq":key.conv_seq.to_string(),
+                "randomId":key.random_id.to_string(),
+                "pts":receipt.pts.to_string(),
+            })
+        }
+    };
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(map_core_error)
+}
+
 /// Requires a runtime previously authenticated for this client instance.
 #[cfg(target_arch = "wasm32")]
 fn wire2_outbox_not_ready() -> JsValue {
@@ -478,8 +508,6 @@ impl MessagingClient {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = getWire2OutboxStatus, unchecked_return_type = "Promise<Wire2OutboxStatus | null>")]
     pub fn get_wire2_outbox_status(&self, client_message_id: String) -> Promise {
-        use mp_sdk_core::im::outbox::AppOutboxStatus;
-
         let outbox = self.wire2_outbox.clone();
         let configure_lock = protocol_runtime_configure_lock();
         wasm_bindgen_futures::future_to_promise(async move {
@@ -490,25 +518,7 @@ impl MessagingClient {
                 .clone()
                 .ok_or_else(wire2_outbox_not_ready)?;
             let id = parse_outbox_id(&client_message_id)?;
-            let value = match outbox.status(id).await.map_err(map_outbox_error)? {
-                None => return Ok(JsValue::NULL),
-                Some(AppOutboxStatus::Queued) => serde_json::json!({"state":"queued"}),
-                Some(AppOutboxStatus::Rejected { code }) => {
-                    serde_json::json!({"state":"rejected", "code":code})
-                }
-                Some(AppOutboxStatus::Sent(receipt)) => {
-                    let key = receipt.key.ok_or_else(|| {
-                        to_js_sdk_error("StorageUnavailable", "stored send receipt is incomplete")
-                    })?;
-                    serde_json::json!({
-                        "state":"sent",
-                        "convSeq":key.conv_seq.to_string(),
-                        "randomId":key.random_id.to_string(),
-                        "pts":receipt.pts.to_string(),
-                    })
-                }
-            };
-            value.serialize(&serde_wasm_bindgen::Serializer::json_compatible()).map_err(map_core_error)
+            encode_outbox_status(outbox.status(id).await.map_err(map_outbox_error)?)
         })
     }
 

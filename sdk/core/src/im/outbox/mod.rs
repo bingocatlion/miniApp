@@ -20,10 +20,39 @@ mod native;
 
 #[cfg(target_arch = "wasm32")]
 pub use browser::BrowserImOutbox;
+#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
+pub(super) use native::AppOutbox;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeImOutbox;
-#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
-pub(super) use native::{plain_text_envelope, AppOutbox};
+
+/// Builds the canonical PLAIN text envelope for the authenticated sender.
+#[cfg(any(feature = "updates", not(target_arch = "wasm32")))]
+pub(super) fn plain_text_envelope(
+    conversation: &str,
+    user_id: i64,
+    text: String,
+) -> SdkResult<MessageEnvelope> {
+    use im_protocol::protocol::{message_content, MessageContent, TextContent};
+
+    let conversation = super::private_conversation(conversation, user_id)?;
+    if text.trim().is_empty() || text.chars().take(4097).count() > 4096 {
+        return Err(SdkError::InvalidInput(
+            "message text must contain 1 to 4096 characters".into(),
+        ));
+    }
+    Ok(MessageEnvelope {
+        version: 1,
+        conversation: Some(conversation),
+        payload: Some(message_envelope::Payload::Plain(MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text,
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+        ..Default::default()
+    })
+}
 
 /// Delivery state for a client message ID in the application outbox.
 #[derive(Debug, PartialEq)]

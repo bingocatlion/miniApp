@@ -436,6 +436,21 @@ macOS 上使用 LLVM `llvm-ar` 归档 `ring` 的 WASM 对象。若曾用 Apple `
 
 `MpSdk.create` 接收 `HostConfiguration` 和 `HostDevicePorts`。由可信宿主提供 `hostKey`、`hostSecret`、`baseUrl`、`storageRoot`、`deviceId` 以及可选 `authIssuer`。`storageRoot` 是单段 IndexedDB 命名空间。`devicePublicKey` 是 32 字节 Ed25519 公钥。`signDevice` 接收待签字节，同步或异步返回 64 字节签名。签名回调可直接使用宿主保管的不可导出 `CryptoKey`。
 
+启用 IM 的 WASM 产物通过已绑定的 `WasmAppSession.im()` 打开 PLAIN 私聊。宿主使用 `subscribeImMessages` 接收已提交的消息。订阅沿用同一应用票据，允许断线后重连。保留每次发送的 UUIDv7，可查询发件箱状态或安全重试同一条消息。用户 ID、会话位置和 PTS 以十进制字符串传递。
+
+```ts
+const subscription = session.subscribeImMessages(event => {
+  if (event.kind === 'message') renderMessage(event)
+  else refreshHistory()
+})
+const im = await session.im()
+await im.send(conversation, clientMessageUuidV7, '你好')
+const sendStatus = await im.sendStatus(clientMessageUuidV7)
+const history = await im.history(conversation, { limit: 20 })
+```
+
+`conversation` 使用当前 IM 用户参与的 `dm:<low>:<high>`。通过 `im.userId()` 读取当前账号 ID，通过 `session.readiness().connection` 读取连接状态。需要恢复连接时再次调用 `session.im()`。宿主卸载时释放订阅和外部句柄。
+
 虚拟文件前缀默认是 `difile://`。需要自定义时，将同一个值（例如 `appfiles://`）传给 WASM 的 `config.virtualFilePrefix` 和 dimina 的 `containerOptions.virtualFilePrefix`。使用 Rust SDK 的原生宿主通过 `MpSdkBuilder::virtual_file_prefix("appfiles://")` 接入同一个 dimina 前缀。
 
 ```ts

@@ -20,7 +20,7 @@ pub mod transport;
 pub use session as app_runtime;
 
 /// Parses a canonical DM reference and requires the authenticated account to be a member.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(feature = "updates", not(target_arch = "wasm32")))]
 fn private_conversation(
     conversation: &str,
     user_id: i64,

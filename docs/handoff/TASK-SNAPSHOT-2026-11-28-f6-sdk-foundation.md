@@ -1143,3 +1143,9 @@
 - Web demo 可用本机同源入口接入已配置的分发服务。WASM 签名的路径、查询参数、头和 body 保持原样。服务端回归初次运行因强制进入 `startMockDist` 而读取了未传入的样本路径，接入后通过。
 - Chrome 使用真实 `mp-server/miniapp-distribution`、隔离 PostgreSQL 17.12 及回环 CDN 夹具。设备登记、启动检查、清单读取均返回 200，取得 `mplt_` 后渲染示例首页并读到启动参数。mock 浏览器回归、两项服务端合同与 13 项 Web 宿主单测通过。 [本机回执](../gates/evidence/f7-local-web-dist-cb72ccc3/receipt.json)
 - F7 仍为 31/67。11.1 还需由正式种子命令发布样本，并完成三个原生 demo 和预发验收。 [任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)
+
+## 2026-12-02 · F7 12.1 Web 应用会话 IM
+
+- 生成的 `WasmAppSession.im()` 实现发送、发送状态、历史和断开。消息订阅绑定当前启动票据，重连复用同一已验证账号与设备的同步游标。
+- Chrome 双宿主经本机 Auth 和 Wire2 在线互发两条、断线补齐五条。验证回调顺序、规范历史位置、跨账号历史拒绝和退出清理。原生应用会话重连回归通过。关闭 IM 的 WASM 构建通过编译检查，启用 IM 的生成类型通过 TypeScript 严格检查。
+- F7 仍为 31/67。Web demo 的界面接线及三个原生 demo 继续由 12.1 跟踪。 [本机回执](../gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)

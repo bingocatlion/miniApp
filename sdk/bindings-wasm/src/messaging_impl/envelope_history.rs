@@ -66,7 +66,7 @@ pub(super) fn private_conversation(conversation: &str) -> Result<ConversationRef
 }
 
 /// Decodes the Web query into the matching private Wire2 coordinates.
-pub(super) fn request(
+pub(crate) fn request(
     conversation: &str,
     query: JsValue,
 ) -> Result<MessagesGetHistoryRequest, JsValue> {
@@ -228,7 +228,7 @@ fn message_json(conversation: &str, message: &StoredMessage) -> Result<Value, St
 }
 
 /// Returns plain JavaScript objects with exact opaque cursor strings.
-pub(super) fn response(
+pub(crate) fn response(
     conversation: &str,
     page: MessagesGetHistoryResponse,
 ) -> Result<JsValue, JsValue> {

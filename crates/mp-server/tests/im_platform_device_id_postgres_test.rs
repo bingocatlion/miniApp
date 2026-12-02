@@ -1982,6 +1982,7 @@ async fn exercise_bound_platform_credentials(
                 BoundAppCase::Resume
                 | BoundAppCase::LoadGate
                 | BoundAppCase::GeneratedIm { .. }
+                | BoundAppCase::BrowserHost
                 | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
                 | BoundAppCase::PeerRegistration(_),
@@ -2408,6 +2409,9 @@ async fn exercise_bound_platform_credentials(
                 return;
             }
             if let Some(package) = browser_host_package {
+                use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+
+                let (peer_key, peer_signer, peer_token) = peer.unwrap();
                 let listener = browser_request_listener.unwrap();
                 let developer = tokio::spawn(async move {
                     use tokio::io::AsyncReadExt;
@@ -2416,7 +2420,7 @@ async fn exercise_bound_platform_credentials(
                     let (mut socket, _) = listener.accept().await.unwrap();
                     assert_eq!(socket.read_u8().await.unwrap(), 0x16);
                 });
-                let result = run_browser_platform_case(
+                let browser = Box::pin(run_browser_platform_case(
                     &package,
                     serde_json::json!({
                         "scenario": "hostBridge",
@@ -2432,9 +2436,35 @@ async fn exercise_bound_platform_credentials(
                         "noisePrivateKey": hex::encode(noise_private),
                         "signingPrivateKey": hex::encode(device_signer.to_bytes()),
                         "signingPublicKey": hex::encode(device_signer.verifying_key().to_bytes()),
+                        "peer": {
+                            "hostKey": peer_key.host_key,
+                            "hostSecret": peer_key.secret.as_str(),
+                            "hostUserToken": peer_token.expose(),
+                            "noisePrivateKey": hex::encode([0x7b_u8; 32]),
+                            "signingPrivateKey": hex::encode(peer_signer.to_bytes()),
+                            "signingPublicKey": hex::encode(peer_signer.verifying_key().to_bytes()),
+                        },
+                        "sendIds": (0..7).map(|_| Uuid::now_v7()).collect::<Vec<_>>(),
                     }),
-                )
-                .await;
+                ));
+                let consumer = protocol
+                    .updates_manager()
+                    .build_event_consumer()
+                    .unwrap()
+                    .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+                        protocol.message_server().clone(),
+                    )));
+                let delivery = Box::pin(async {
+                    let mut poll = tokio::time::interval(std::time::Duration::from_millis(20));
+                    loop {
+                        poll.tick().await;
+                        consumer.consume_once_async(32).await;
+                    }
+                });
+                let result = tokio::select! {
+                    result = browser => result,
+                    () = delivery => unreachable!("delivery runs until the browser exits"),
+                };
                 assert!(result["error"].is_null(), "{result}");
                 developer.await.unwrap();
                 assert!(result["signatures"].as_i64().unwrap() >= 2);
@@ -2442,6 +2472,8 @@ async fn exercise_bound_platform_credentials(
                 assert_eq!(result["offlineRequestCode"], 9001);
                 assert_eq!(result["registeredPushOwners"], 1);
                 assert_eq!(result["loggedOutPushOwners"], 0);
+                assert_eq!(result["onlineMessages"], 2);
+                assert_eq!(result["recoveredMessages"], 5);
                 println!("WASM_HOST_BRIDGE_RECEIPT {result}");
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();

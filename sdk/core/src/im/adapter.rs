@@ -216,7 +216,7 @@ pub struct ProtocolClientRuntime {
 
 enum BearerClose {
     Retire,
-    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    #[cfg(feature = "updates")]
     SuspendApplication,
     ReconnectApplication,
 }
@@ -504,7 +504,7 @@ impl ProtocolClientRuntime {
     }
 
     /// Stops the bearer while the owning application still authorizes local history.
-    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    #[cfg(feature = "updates")]
     pub(crate) async fn suspend_application_bearer(&self) -> Result<()> {
         self.close_bearer(BearerClose::SuspendApplication).await
     }
@@ -518,7 +518,7 @@ impl ProtocolClientRuntime {
                     self.client.retire_transport();
                     None
                 }
-                #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+                #[cfg(feature = "updates")]
                 BearerClose::SuspendApplication => self.client.retire_application_transport(false),
                 BearerClose::ReconnectApplication => self.client.retire_application_transport(true),
             };

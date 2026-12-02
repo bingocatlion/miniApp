@@ -20,6 +20,11 @@ use wasm_bindgen::{prelude::*, JsCast};
 
 use crate::device_signer::{sign_device, SignatureError};
 
+#[cfg(feature = "im")]
+mod im;
+#[cfg(feature = "im")]
+pub use im::WasmAppImClient;
+
 #[wasm_bindgen(typescript_custom_section)]
 const HOST_TYPES: &str = r#"
 export interface HostConfiguration {
@@ -396,9 +401,7 @@ impl WasmAppSession {
     #[cfg(feature = "im")]
     #[wasm_bindgen(js_name = connectIm)]
     pub async fn connect_im(&self) -> Result<(), JsValue> {
-        let host = self.host.upgrade().ok_or_else(stopped)?;
-        host.run(|_sdk| async { self.session.im().await.map(|_| ()).map_err(sdk_failure) })
-            .await
+        self.im().await.map(|_| ())
     }
 
     /// Registers a system notification token under this application's bound IM device.

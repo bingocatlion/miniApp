@@ -21,9 +21,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use url::Url;
 use zeroize::Zeroizing;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod messages;
-#[cfg(not(target_arch = "wasm32"))]
 pub use messages::{AppImMessage, AppImMessageEvent, AppImMessages};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,11 +32,12 @@ use super::credentials::{
 };
 use super::encryption_disabled;
 use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
+use super::outbox::plain_text_envelope;
+#[cfg(not(target_arch = "wasm32"))]
+use super::outbox::AppOutbox;
 pub use super::outbox::AppOutboxStatus;
 #[cfg(target_arch = "wasm32")]
 use super::outbox::BrowserImOutbox;
-#[cfg(not(target_arch = "wasm32"))]
-use super::outbox::{plain_text_envelope, AppOutbox};
 use super::sync::updates::{
     SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend,
     UpdatesStorageFactory,
@@ -138,8 +137,13 @@ struct PeerCertificate {
 }
 
 impl AppImSession {
+    /// Returns the authenticated Wire2 user ID while this application lease is valid.
+    pub fn user_id(&self) -> SdkResult<i64> {
+        self.lease.check()?;
+        Ok(self.messages.user_id())
+    }
+
     /// Queues a private PLAIN text message under this application's authenticated account.
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn queue_text(
         &self,
         conversation: &str,
@@ -156,7 +160,6 @@ impl AppImSession {
     }
 
     /// Suspends this application's Wire2 transport while its local lease remains valid.
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn disconnect(&self) -> SdkResult<()> {
         self.lease.check()?;
         self.runtime.suspend_application_bearer().await?;
@@ -234,7 +237,6 @@ impl AppImSession {
     }
 
     /// Resolves a private conversation owned by this authenticated application account.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn private_conversation(
         &self,
         conversation: &str,
@@ -302,7 +304,6 @@ impl AccountSendQueue for AppImSession {
 
 impl AppSession {
     /// Subscribes to committed private messages for this launch before or after opening Wire2.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn subscribe_im_messages(&self) -> SdkResult<AppImMessages> {
         let (_, slot) = self.im_context()?;
         slot.lease.check()?;
@@ -645,7 +646,10 @@ async fn attach_account(
     let user_id = scope
         .account_user_id()
         .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
+    #[cfg(not(target_arch = "wasm32"))]
     let storage = open_account_storage(sdk, namespace, lease, &scope).await?;
+    #[cfg(target_arch = "wasm32")]
+    let storage = open_account_storage(sdk, namespace, slot, &scope)?;
     #[cfg(not(target_arch = "wasm32"))]
     let outbox = open_account_outbox(sdk, namespace, lease, &scope).await?;
     #[cfg(target_arch = "wasm32")]
@@ -671,7 +675,6 @@ async fn attach_account(
     )
     .with_app_id(scope.app_id);
     updates.register_update_listener(Arc::new(SyncReadiness(slot.changed.clone())))?;
-    #[cfg(not(target_arch = "wasm32"))]
     updates.register_update_listener(Arc::new(messages::AppMessageDispatch::new(
         user_id,
         slot.messages.clone(),
@@ -798,25 +801,33 @@ async fn open_native_app_db<T: Send + 'static>(
         .map_err(|_| cache_open_error())?
 }
 
-/// Uses the browser storage factory scoped to this host instance and application account.
+/// Reuses the browser cursor across bearers for this launch and verified Wire2 account.
 #[cfg(target_arch = "wasm32")]
-async fn open_account_storage(
+fn open_account_storage(
     sdk: &MpSdk,
     namespace: &AppNamespace,
-    lease: &ImLease,
+    slot: &ImSlot,
     scope: &EnvelopeSyncScope,
 ) -> SdkResult<Arc<dyn UpdatesStorage>> {
-    lease.check()?;
+    slot.lease.check()?;
+    let mut existing = slot.browser_updates.lock();
+    if let Some((verified_scope, storage)) = existing.as_ref() {
+        if verified_scope == scope {
+            return Ok(storage.clone());
+        }
+    }
     let database_name = format!(
         "{}::{}::{}",
         sdk.storage_root().display(),
         namespace.im_scope(),
-        account_storage_name(scope, &lease.container),
+        account_storage_name(scope, &slot.lease.container),
     );
-    Ok(UpdatesStorageFactory::create(
+    let storage = UpdatesStorageFactory::create(
         &UpdatesStorageBackend::SqliteWasm { database_name },
         scope.app_id,
-    )?)
+    )?;
+    *existing = Some((scope.clone(), storage.clone()));
+    Ok(storage)
 }
 
 /// Identifies a cache setup failure without exposing local paths.
@@ -877,8 +888,9 @@ pub(crate) struct ImSlot {
     #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
     p2p_listener: Mutex<Option<P2pListener>>,
     changed: watch::Sender<()>,
-    #[cfg(not(target_arch = "wasm32"))]
     messages: tokio::sync::broadcast::Sender<AppImMessage>,
+    #[cfg(target_arch = "wasm32")]
+    browser_updates: crate::lock::Mutex<Option<(EnvelopeSyncScope, Arc<dyn UpdatesStorage>)>>,
     watches: Arc<crate::bridge::BridgeWatches>,
 }
 
@@ -902,8 +914,9 @@ impl ImSlot {
             #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
             p2p_listener: Mutex::new(None),
             changed: watch::Sender::new(()),
-            #[cfg(not(target_arch = "wasm32"))]
             messages: messages::channel(),
+            #[cfg(target_arch = "wasm32")]
+            browser_updates: crate::lock::Mutex::new(None),
             watches,
         }
     }

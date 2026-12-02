@@ -154,6 +154,8 @@ try {
   check(bound.readiness().connection === 'online', 'bound IM is not online');
   check(packets.every((packet, index) => packet.sub === sub && packet.seq === index + 1),
     'watch ID and sequence must stay scoped to this subscription');
+  stage = 'bound_im';
+  const traffic = await verifyBoundIm(wasm, fixture, bound, fromHex, check, sleep);
   stage = 'push';
   await bound.registerPushToken(wasm.ImPushTokenProvider.Fcm, 'browser-bound-host-notification');
   const pushOwners = async () => {
@@ -196,10 +198,124 @@ try {
   check(signatures >= 2, 'device challenge and Wire2 proof must both be signed');
   await fetch('/result', { method: 'POST', body: JSON.stringify({
     signatures, packets: packets.length, offlineRequestCode, hostRefreshProofs,
-    accountAfterLogout, registeredPushOwners, loggedOutPushOwners,
+    accountAfterLogout, registeredPushOwners, loggedOutPushOwners, ...traffic,
   }) });
 } catch (error) {
-  await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message }) });
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message ?? String(error) }) });
+}
+
+// Uses two isolated device accounts and the same app-bound IM API a Web host calls.
+async function verifyBoundIm(wasm, fixture, bound, fromHex, check, sleep) {
+  check(typeof bound.im === 'function', 'bound app must expose its typed IM client');
+  const { peer, appId, wireAppRef, sendIds } = fixture;
+  const signingKey = await crypto.subtle.importKey(
+    'pkcs8', fromHex('302e020100300506032b657004220420' + peer.signingPrivateKey),
+    'Ed25519', false, ['sign'],
+  );
+  const sdk = await wasm.MpSdk.create({
+    baseUrl: location.origin, hostKey: peer.hostKey, hostSecret: peer.hostSecret,
+    storageRoot: 'mp-sdk-host-fixture-peer', deviceId: 'browser-host-device-peer',
+    im: { wireAppRef, noisePrivateKey: fromHex(peer.noisePrivateKey) },
+  }, {
+    devicePublicKey: fromHex(peer.signingPublicKey),
+    async signDevice(input) {
+      return new Uint8Array(await crypto.subtle.sign('Ed25519', signingKey, input));
+    },
+  });
+  const plan = await sdk.prepareLaunch(appId);
+  const peerBound = await sdk.bindApp(appId, plan.ticket, peer.hostUserToken);
+  const leftEvents = [];
+  const rightEvents = [];
+  const leftWatch = bound.subscribeImMessages(event => leftEvents.push(event));
+  const rightWatch = peerBound.subscribeImMessages(event => rightEvents.push(event));
+  const left = await bound.im();
+  const right = await peerBound.im();
+  const users = [left.userId(), right.userId()].map(BigInt).sort((a, b) => a < b ? -1 : 1);
+  check(users[0] < users[1], 'browser hosts must use distinct wire accounts');
+  const conversation = 'dm:' + users.join(':');
+
+  // Wait for a committed receipt or a recipient callback under the live gateway.
+  async function observe(read, failure) {
+    const end = Date.now() + 6000;
+    do {
+      const value = await read();
+      if (value) return value;
+      await sleep(15);
+    } while (Date.now() < end);
+    throw new Error(failure);
+  }
+
+  async function send(client, index, text) {
+    const id = sendIds[index];
+    await client.send(conversation, id, text);
+    return observe(async () => {
+      const status = await client.sendStatus(id);
+      check(status?.state !== 'rejected', 'browser send was rejected');
+      return status?.state === 'sent' && status;
+    }, 'missing committed browser send receipt');
+  }
+
+  function incoming(events, receipt, text) {
+    return observe(() => events.find(event => event.kind === 'message'
+      && !event.outgoing && event.conversation === conversation
+      && event.convSeq === receipt.convSeq && event.text === text),
+    'missing committed browser callback for position ' + receipt.convSeq);
+  }
+
+  try {
+    await observe(() => [bound, peerBound].every(session => {
+      const state = session.readiness();
+      return state.connection === 'online' && state.im === 'caught_up';
+    }), 'browser accounts did not complete initial synchronization');
+    const foreignUser = users[1] + 1n;
+    try {
+      await left.history('dm:' + foreignUser + ':' + (foreignUser + 1n), { limit: 1 });
+      throw new Error('browser accepted history for another account');
+    } catch (error) {
+      check(error.code === 4000, 'browser must reject history outside the bound account');
+    }
+    const first = await send(left, 0, 'from first browser');
+    await incoming(rightEvents, first, 'from first browser');
+    const second = await send(right, 1, 'from second browser');
+    await incoming(leftEvents, second, 'from second browser');
+    check(BigInt(second.convSeq) === BigInt(first.convSeq) + 1n, 'second browser receipt is out of order');
+    await left.disconnect();
+    check(bound.readiness().connection === 'offline', 'disconnect must report offline');
+    const offline = [];
+    for (let index = 0; index < 5; index++) {
+      offline.push(await send(right, index + 2, 'offline-' + index));
+    }
+    const resume = await bound.im();
+    try {
+      for (let index = 0; index < offline.length; index++) {
+        await incoming(leftEvents, offline[index], 'offline-' + index);
+      }
+      check(bound.readiness().connection === 'online', 'reconnected browser must report online');
+      const recoveredPositions = offline.map(receipt => receipt.convSeq);
+      const delivered = leftEvents.filter(event => !event.outgoing && event.text?.startsWith('offline-'));
+      check(delivered.map(event => event.convSeq).join(',') === recoveredPositions.join(','),
+        'offline callbacks must arrive in order and without duplicates');
+      const history = await resume.history(conversation, { after: second.convSeq, limit: 5 });
+      check(history.messages.map(message => message.convSeq).join(',') ===
+        [...recoveredPositions].reverse().join(','), 'history must contain the recovered positions in descending order');
+    } finally {
+      resume.free();
+    }
+    return {
+      onlineMessages: 2, recoveredMessages: 5,
+      onlinePositions: [first.convSeq, second.convSeq],
+      recoveredPositions: offline.map(receipt => receipt.convSeq),
+    };
+  } finally {
+    leftWatch.free();
+    rightWatch.free();
+    await sdk.onHostLogout();
+    await sdk.shutdown();
+    peerBound.free();
+    left.free();
+    right.free();
+    sdk.free();
+  }
 }
 </script>`;
 

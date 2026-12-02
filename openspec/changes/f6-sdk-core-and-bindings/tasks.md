@@ -268,6 +268,7 @@
   - 原生 `AppSession.subscribeImMessages` 跨同一票据重连。双宿主在本地 Auth、PG17 与 WSS 核对在线通知和五条离线消息的顺序回调，取消或退出会结束订阅。 [原生订阅合同](../../../docs/bugfix/BugFix-20261129-native-im-message-subscription.md)
   - 两个生成绑定的 Swift 进程通过本地实库合同。网关切断收件端 TCP，Swift 经 `MPUpdate.watch` 观察离线。原订阅在重连后按序收到五条私聊，历史页的位置一致。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
   - API 34 Android 模拟器内两个生成绑定实例通过同一合同。已核对离线状态、五条回调的顺序与历史位置。预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
+  - 2026-12-02 Chrome 生成绑定通过本机 Auth、PostgreSQL 和 Wire2 合同。同一启动票据重连后按序收到位置 3–7，历史页按 7–3 返回。关闭 IM 的 Web 宿主通过编译检查。 [Web 合同](../../../docs/gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
 
 - [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。

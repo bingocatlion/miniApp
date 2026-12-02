@@ -545,3 +545,4 @@
 | 2026-12-02 | BF-20261202-19 | 平台会话收到旧临时密码兼容回包 | Wire2 / `account.getTmpPassword` | 旧处理器仅判断请求已经认证 | 在生成兼容回包前根据会话绑定返回 501 | [详情](docs/bugfix/BugFix-20261202-im-legacy-tmp-password-scope.md) |
 | 2026-12-02 | BF-20261202-20 | 回退目录测试要求重新注册已退役论坛方法 | IM / 兼容 RPC 回退清单 | 测试按 unsupported 状态计数，遗漏 Wire2 退役表 | 回退目录完整性测试按共享退役表确定应注册方法 | [详情](docs/bugfix/BugFix-20261202-im-retired-fallback-inventory.md) |
 | 2026-12-02 | BF-20261202-21 | 小程序独立宿主缺少反向依赖门禁 | 平台构建 / IM 源码导出 | 原门禁只核对平台包存在，导出保留种子 ZIP 依赖 | 真实双向依赖图、模拟边拒绝、本机分发与锁定导出 | [详情](docs/bugfix/BugFix-20261202-miniapp-im-build-boundary.md) |
+| 2026-12-02 | BF-20261202-22 | Web 应用会话重连漏掉离线 IM 消息 | SDK WASM / 差量同步 | 重连创建内存存储，首次差量重置游标 | Chrome 同票据重连补齐五条，验证回调与历史位置 | [详情](docs/bugfix/BugFix-20261202-wasm-app-im-reconnect.md) |

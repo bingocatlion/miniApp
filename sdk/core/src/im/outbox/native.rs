@@ -5,23 +5,19 @@ use std::{
     sync::Arc,
 };
 
-use im_protocol::{
-    protocol::{message_content, message_envelope, MessageContent, MessageEnvelope, TextContent},
-    wire2::control::MESSAGE_ENVELOPE_V2,
-};
+use im_protocol::{protocol::MessageEnvelope, wire2::control::MESSAGE_ENVELOPE_V2};
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::{runtime::Handle, sync::Notify};
 use uuid::Uuid;
 
 use super::{
-    conflict, drive, hash_parts, send, unavailable, validate_client_id, AppOutboxStatus,
-    DispatchQueue, Submission,
+    conflict, drive, hash_parts, plain_text_envelope, send, unavailable, validate_client_id,
+    AppOutboxStatus, DispatchQueue, Submission,
 };
 #[cfg(feature = "updates")]
 use crate::im::app_runtime::ImLease;
 use crate::{
     group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
-    im::private_conversation,
     im_protocol_adapter::{AccountSendQueue, ProtocolClientRuntime},
     SdkError, SdkResult,
 };
@@ -133,32 +129,6 @@ fn storage_path(root: &Path, name: &str) -> SdkResult<PathBuf> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(path),
         _ => Err(unavailable()),
     }
-}
-
-/// Builds the canonical PLAIN text envelope for the authenticated sender.
-pub(in crate::im) fn plain_text_envelope(
-    conversation: &str,
-    user_id: i64,
-    text: String,
-) -> SdkResult<MessageEnvelope> {
-    let conversation = private_conversation(conversation, user_id)?;
-    if text.trim().is_empty() || text.chars().take(4097).count() > 4096 {
-        return Err(SdkError::InvalidInput(
-            "message text must contain 1 to 4096 characters".into(),
-        ));
-    }
-    Ok(MessageEnvelope {
-        version: 1,
-        conversation: Some(conversation),
-        payload: Some(message_envelope::Payload::Plain(MessageContent {
-            kind: Some(message_content::Kind::Text(TextContent {
-                text,
-                ..Default::default()
-            })),
-            ..Default::default()
-        })),
-        ..Default::default()
-    })
 }
 
 /// Opens an account queue shared across launch tickets under one SDK application.
