@@ -1,8 +1,10 @@
 package co.mp.demo.android
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Toast
 import com.didi.dimina.Dimina
 import com.didi.dimina.bean.MiniProgram
@@ -14,9 +16,16 @@ class MainActivity : Activity() {
     /** Shows the local sample launch action. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(Button(this).apply {
-            text = "启动示例小程序"
-            setOnClickListener { launchBundledSample() }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Button(context).apply {
+                text = "启动示例小程序"
+                setOnClickListener { launchBundledSample() }
+            })
+            addView(Button(context).apply {
+                text = "宿主内 IM"
+                setOnClickListener { startActivity(Intent(context, ImActivity::class.java)) }
+            })
         })
     }
 

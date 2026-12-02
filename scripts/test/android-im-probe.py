@@ -18,16 +18,16 @@ from urllib.parse import urlsplit
 
 TEST_APP = "co.mp.sdk.test"
 TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
-TEST_RUNNER = f"{TEST_APP}/androidx.test.runner.AndroidJUnitRunner"
 RUST_CASE = "should_reconnect_bound_android_im_over_wss"
 
 
 def adb(*args, check=True):
     """Use the explicitly selected test device for every ADB operation."""
-    return subprocess.run(
-        [os.environ["MP_ANDROID_PROBE_ADB"], "-s", os.environ["MP_ANDROID_PROBE_SERIAL"], *args],
-        check=check, capture_output=True, text=True, timeout=30,
-    ).stdout.strip()
+    command = [os.environ["MP_ANDROID_PROBE_ADB"], "-s", os.environ["MP_ANDROID_PROBE_SERIAL"], *args]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    if check and result.returncode:
+        raise RuntimeError(f"ADB {args[0]} failed: {result.stderr.strip() or result.stdout.strip()}")
+    return result.stdout.strip()
 
 
 def reverse_ports(fixture):
@@ -96,6 +96,11 @@ def run_device(args):
     """Install the APK, run the complete Rust contract, and remove its port mappings."""
     os.environ["MP_ANDROID_PROBE_ADB"] = args.adb
     os.environ["MP_ANDROID_PROBE_SERIAL"] = args.serial
+    test_app = "co.mp.demo.android.test" if args.demo_app_apk else TEST_APP
+    test_class = "co.mp.demo.android.HostImRuntimeTest" if args.demo_app_apk else TEST_CLASS
+    test_runner = f"{test_app}/androidx.test.runner.AndroidJUnitRunner"
+    if args.demo_app_apk:
+        adb("install", "-r", str(args.demo_app_apk))
     adb("install", "-r", str(args.apk))
     with tempfile.TemporaryDirectory(prefix="mp-android-im-probe-") as directory:
         root = Path(directory)
@@ -106,7 +111,7 @@ def run_device(args):
         with log.open("wb") as instrument_log:
             instrument = subprocess.Popen(
                 [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
-                 "-e", "class", TEST_CLASS, TEST_RUNNER],
+                 "-e", "class", test_class, test_runner],
                 stdout=instrument_log, stderr=subprocess.STDOUT,
             )
         try:
@@ -123,12 +128,13 @@ def run_device(args):
             )
             if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
                 raise RuntimeError("Android IM instrumentation did not finish successfully")
+            print(f"{test_class}: OK (1 test)")
         except Exception:
             print(log.read_text(), file=sys.stderr)
             raise
         finally:
             if instrument.poll() is None:
-                adb("shell", "am", "force-stop", TEST_APP, check=False)
+                adb("shell", "am", "force-stop", test_app, check=False)
                 instrument.terminate()
                 instrument.wait(timeout=10)
             for target in reverses.read_text().splitlines():
@@ -147,6 +153,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--test-binary", type=Path, required=True)
+    parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
     run_device(parser.parse_args())
 
 

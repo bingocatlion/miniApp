@@ -19,7 +19,10 @@ class SampleLaunchTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
-        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        instrumentation.waitForIdleSync()
         val launch = device.wait(Until.findObject(By.text("启动示例小程序")), 5_000)
         assertNotNull("Host launch button is visible", launch)
         launch.click()

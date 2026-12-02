@@ -4,10 +4,10 @@
 
 ## 本机启动
 
-准备 JDK 17、Android SDK 36、支持 ARM64 的 Android API 26+ 设备，以及 Dimina 的 `shared/jsapp/wx92269e3b2f304afc` 目录。若 Dimina 参考检出位于仓库的 `dimina/`，可以省略 `-Pmp.demo.sampleDir`。
+准备 JDK 17、Android SDK 36、支持 ARM64 的 Android API 26+ 设备、启用 host 和 IM 的平台 SDK AAR，以及 Dimina 的 `shared/jsapp/wx92269e3b2f304afc` 目录。若 Dimina 参考检出位于仓库的 `dimina/`，可以省略 `-Pmp.demo.sampleDir`。SDK AAR 位于 `sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar` 时可省略 `-Pmp.demo.sdkAar`。从同一源码版本构建绑定与 AAR，见[平台 SDK](../../../sdk/platforms/android/README.md)。
 
 ```sh
-./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" :app:installDebug
+./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" -Pmp.demo.sdkAar="$MP_ANDROID_SDK_AAR" :app:installDebug
 ```
 
 在设备上打开“小程序 Android 宿主”，点击“启动示例小程序”。首页应显示以“WeUI 是一套”开头的正文。安装完成后，内置包可以离线启动。
@@ -17,13 +17,13 @@
 选定本机 Android 设备，将其序列号设为 `ANDROID_SERIAL`。
 
 ```sh
-./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" :app:connectedCheck
+./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" -Pmp.demo.sdkAar="$MP_ANDROID_SDK_AAR" :app:connectedCheck
 ```
 
 也可直接安装同一套 APK 并通过 ADB 运行测试。
 
 ```sh
-./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" -Pmp.demo.sdkAar="$MP_ANDROID_SDK_AAR" :app:assembleDebug :app:assembleDebugAndroidTest
 adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w \
@@ -31,4 +31,34 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w \
   co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-2026-12-02，在 API 34 ARM64 模拟器上通过 ADB 运行，上述用例确认实际显示 WeUI 正文。Gradle `connectedCheck` 离线缺少测试平台依赖，联网补齐依赖后执行期间模拟器因本机磁盘空间不足停机，该次 Gradle 执行未产生有效设备回执。
+2026-12-02，API 34 ARM64 模拟器上的 `:app:connectedCheck` 通过两项测试，确认宿主实际显示 WeUI 首页，未配置 IM 时显示配置提示。参见[验收回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)。
+
+## 宿主私聊
+
+1. 使用本机分发与 Auth 环境的已登记宿主和设备，准备单个 Android 账号的授权配置。需要 `app_id`、`base_url`、`host_key`、`host_secret`、`host_user_token`、`wire_app_ref`、`signer_seed` 和 `noise_key`。两个私钥字段使用 32 个无符号字节的 JSON 数组。配置仅用于本地可信测试，使用独立测试账号和签名材料。独立 Auth 入口可另配 `auth_issuer`。
+2. 将配置放到 Debug 安装的应用私有目录。先按需对本机 Auth 与 Wire2 的监听端口设置 `adb reverse`。Wire2 证书须被测试设备信任。
+
+   ```sh
+   adb -s "$ANDROID_SERIAL" shell -T 'run-as co.mp.demo.android mkdir -p files'
+   adb -s "$ANDROID_SERIAL" shell -T 'run-as co.mp.demo.android sh -c "umask 077; cat > files/im-host.json"' < "$MP_IM_HOST_PROFILE"
+   ```
+
+3. 打开“宿主内 IM”并点击“连接 / 重连”。界面进入在线后，填写 `dm:<较小账号 ID>:<较大账号 ID>`，发送消息或打开会话历史。界面在服务器确认序号后标记“已发送”。对方消息到达时，空白会话栏会填入实际会话 ID。退出会撤销当前宿主会话并清空界面。
+
+### 本机双账号回归
+
+准备一次性的 PostgreSQL 17 测试库和已经构建的 F6 IM 合同测试二进制。运行器给两个 Activity 提供独立的短期宿主身份、应用私有目录和只供测试进程使用的 TLS 信任。它读取真实的 Android 控件状态并在本机 Auth 与 Wire2 上断开及恢复连接。
+
+在仓库根目录运行下面的命令。ADB 仅操作指定测试设备。
+
+```sh
+(cd examples/host-demo/android && ./gradlew \
+  -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" -Pmp.demo.sdkAar="$MP_ANDROID_SDK_AAR" \
+  -Pmp.demo.imProbe=true :app:assembleDebug :app:assembleDebugAndroidTest)
+TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
+  --serial "$ANDROID_SERIAL" --test-binary "$IM_PLATFORM_TEST_BINARY" \
+  --demo-app-apk examples/host-demo/android/app/build/outputs/apk/debug/app-debug.apk \
+  --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+回执 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5` 表示两个 Android 宿主界面已在本机联调通过，包含退出后的界面清理。物理双设备和四端合并验收由 F7 12.1 继续跟踪。

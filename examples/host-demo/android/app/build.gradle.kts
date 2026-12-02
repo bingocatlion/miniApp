@@ -13,6 +13,9 @@ val sampleId = "wx92269e3b2f304afc"
 val sampleDir = providers.gradleProperty("mp.demo.sampleDir")
     .map { rootProject.file(it) }
     .orElse(rootProject.layout.projectDirectory.dir("../../../dimina/shared/jsapp/$sampleId").asFile)
+val sdkArtifact = providers.gradleProperty("mp.demo.sdkAar")
+    .map { rootProject.file(it) }
+    .orElse(rootProject.layout.projectDirectory.file("../../../sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar").asFile)
 val sampleAssets = layout.buildDirectory.dir("generated/sample-assets")
 val prepareSample = tasks.register<Sync>("prepareSample") {
     from(sampleDir) { include("config.json", "$sampleId.zip") }
@@ -42,7 +45,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    sourceSets.getByName("main").assets.srcDir(sampleAssets.get().asFile)
+    sourceSets.getByName("main").assets.directories.add(sampleAssets.get().asFile.path)
+    if (providers.gradleProperty("mp.demo.imProbe").orNull == "true") {
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestIm/kotlin")
+    }
     androidResources.noCompress += listOf("json", "zip")
 }
 
@@ -50,10 +56,19 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
-tasks.named("preBuild").configure { dependsOn(prepareSample) }
+tasks.named("preBuild").configure {
+    dependsOn(prepareSample)
+    doFirst {
+        require(sdkArtifact.get().isFile) { "Build the host and IM Android SDK AAR and pass -Pmp.demo.sdkAar" }
+    }
+}
 
 dependencies {
     implementation("com.github.didi.dimina:dimina:v1.8.0")
+    implementation(files(sdkArtifact))
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")

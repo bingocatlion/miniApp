@@ -36,8 +36,8 @@
 
 - [x] 3.1 编写本地 mock 分发服务 `examples/host-demo/mock-dist`（返回 fixture 化的 `dist.device.register` / `manifest_token.rotate` / `launch.check` / 清单与包），可切换 `allowed=false`、`action=uninstall`、离线；第 10 周起样本改读 f3 任务 12.5 导出的 `docs/contracts/fixtures/dist/`；验证：`curl` 各端点返回与 `catalog.md` §6 字段一致的信封
   - 本地服务读取 F3 样本，实时切换正常、拒绝、下架与断开。Node 合约与 `curl` 验证登记、令牌轮换、启动、清单、真实包哈希和 Web 编译资源。
-- [ ] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
-  - 2026-12-02 API 34 ARM64 模拟器经 ADB 点击宿主按钮，Dimina v1.8.0 运行内置 WeUI 示例，正文用例通过 1 项。Gradle connectedCheck 编排待复验。 [复验说明](../../../examples/host-demo/android/README.md)
+- [x] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
+  - 2026-12-02 API 34 ARM64 模拟器通过 Gradle connectedCheck 两项，包含宿主实际启动 Dimina v1.8.0 内置包并查看 WeUI 正文。 [验收回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
 - [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
   - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器。Harmony 12.1 还需将 C ABI 的 mock 内核切换到真实 SDK，接通 ArkTS 的应用账号绑定及会话 IM。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
@@ -154,6 +154,7 @@
   - 2026-12-02 WASM 宿主已提供应用会话 IM 客户端、持久发件箱状态、历史和消息订阅。两个 Chrome 宿主账号通过本机 Auth 和 Wire2 在线互发两条、重连补齐五条。 [本机双宿主回执](../../../docs/gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
   - 2026-12-02 Web demo 私聊屏通过 Chrome 实际点击验收。两个 Dimina 视图各自绑定宿主账号，界面在线互发两条，断开后重连补齐五条，关闭视图清空当前会话。三个原生 demo 和物理双设备验收继续跟踪。 [界面联调回执](../../../docs/gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
   - 2026-12-02 iOS 私聊屏完成 Swift 模拟器目标类型检查。演示适配器通过本机 PG17、Auth 和 Wire2 WSS 的两宿主合同，在线互发两条、重连补齐五条，并核对历史及退出后句柄失效。随后用同批 `host,im` 切片在 iOS 27.2 模拟器安装启动演示，并在两个模拟器进程中复验该合同。界面双账号操作和物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
+  - 2026-12-02 Android 宿主双账号在本机 Auth、PG17 和 WSS 上在线互发两条，断开后补收五条，历史页序号一致。退出后清空界面。物理双设备和其余原生验收继续跟踪。 [Android 回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 

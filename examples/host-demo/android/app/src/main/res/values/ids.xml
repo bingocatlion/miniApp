@@ -1,0 +1,11 @@
+<resources>
+    <item name="im_connection" type="id" />
+    <item name="im_conversation" type="id" />
+    <item name="im_message" type="id" />
+    <item name="im_transcript" type="id" />
+    <item name="im_receipt" type="id" />
+    <item name="im_connect" type="id" />
+    <item name="im_history" type="id" />
+    <item name="im_send" type="id" />
+    <item name="im_logout" type="id" />
+</resources>

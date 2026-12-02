@@ -9,3 +9,12 @@
 - `:app:connectedCheck` 的 Gradle 编排需要复验。离线缺少 UTP 依赖，下载依赖后设备因磁盘空间压力停机。后续继续 Android IM 界面及 Auth/Wire2 联调。
 
 [启动和复验命令](../../examples/host-demo/android/README.md)
+
+## 2026-12-02 · 宿主内 IM
+
+- 接入 Android 平台 SDK AAR。宿主从应用私有文件加载本地身份，通过真实 launch check 确认授权，验票后绑定 AppSession。收发、回调、历史和发件箱回执均走强类型 SDK。
+- Android 仪器测试使用两个应用私有测试配置，点击实际聊天控件并读取界面，服务端使用本机 PostgreSQL 17、Auth 和 WSS。在线双向收发两条，网关断网后恢复五条，最近五条历史序号相同，登出后界面清空。
+- 内置示例和 IM 配置门禁的普通 Gradle connectedCheck 在新 API 34 ARM64 AVD 通过两项。旧 AVD 的 1 GiB 用户分区装载带原生 SDK 的 APK 时曾不足，新 AVD 的设备输出代替此前未完成的 Gradle 编排回执。
+- F7 3.2 已通过。F7 12.1 的 Android 本机部分通过，物理双设备和四端验收待继续。
+
+[双账号回归与人工运行方式](../../examples/host-demo/android/README.md#宿主私聊) · [验收回执](../gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
