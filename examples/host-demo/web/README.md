@@ -36,9 +36,9 @@ node examples/host-demo/web/server.mjs \
 
 同源转发及 mock 回归可运行 `node --test examples/host-demo/{web,mock-dist}/server.test.mjs`。
 
-### 清单令牌轮换验收
+### 清单令牌轮换与下架验收
 
-在隔离本机 PostgreSQL 数据库 `mp_platform` 上执行迁移，使用 `mp-server seed sample-app --package "$sample_zip"` 发布示例包。示例包的 ZIP 名称与相邻 `config.json` 的应用别名一致。保存首次输出的完整种子回执，并按前面的真实分发配置准备同一份编译产物的本地 CDN。此用例会调整由本次浏览器登记的令牌到期时间，测试库应为一次性夹具。
+在隔离本机 PostgreSQL 数据库 `mp_platform` 上执行迁移，使用 `mp-server seed sample-app --package "$sample_zip"` 发布示例包。示例包的 ZIP 名称与相邻 `config.json` 的应用别名一致。保存首次输出的完整种子回执，并按前面的真实分发配置准备同一份编译产物的本地 CDN。测试会调整本次浏览器登记令牌的到期时间及示例应用的上架状态，测试库应为一次性夹具。
 
 ```sh
 MP_TEST_BR11_DIST_ORIGIN=http://127.0.0.1:8080 \
@@ -50,6 +50,8 @@ node --test sdk/platforms/web/browser/manifest-rotation.mjs
 ```
 
 测试先模拟一次临时轮换失败以取得 SDK 实际使用的旧 URL，再由真实分发服务验证浏览器签名并持久化新令牌。新旧 URL 轮换后分别回读，校验同一发布的版本与包摘要，以及查询参数集合。测试回执只输出状态码和次数。
+
+E-HOST-02 先在线打开应用，随后把示例设为下架，等待分发快照过期。在线拒绝返回 `delisted/keep` 后，断开浏览器的分发请求，再次启动仍返回 9018。两次拒绝都不挂载 Dimina 页面或请求清单。
 
 ## Web 宿主私聊
 

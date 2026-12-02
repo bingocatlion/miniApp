@@ -3,11 +3,13 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, request as apiRequest } from 'playwright-core'
 import { startWebDemo } from '../../../../examples/host-demo/web/server.mjs'
 
 const registerPath = '/v1/dist/device:register'
 const rotatePath = '/v1/dist/manifest-token:rotate'
+const launchPath = '/v1/dist/launch:check'
 const dayMs = 86_400_000
 
 /** Read a required setting from the disposable local test environment. */
@@ -27,18 +29,22 @@ function localOrigin(name) {
   return url.origin
 }
 
+/** Execute fixture updates on the disposable database through its local socket. */
+function fixtureSql(sql) {
+  return execFileSync(setting('MP_TEST_BR11_PSQL'), [
+    '-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', setting('MP_TEST_BR11_PG_SOCKET'),
+    '-p', setting('MP_TEST_BR11_PG_PORT'), '-U', 'postgres', '-d', 'mp_platform',
+  ], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+}
+
 /** Persist the near-expiry timestamp for the exact newly registered test token. */
 function expireInSixDays(token) {
   assert.ok(token.startsWith('mpmt_'), 'expected a manifest token')
   const digest = createHash('sha256').update(token).digest('hex')
-  const sql = `UPDATE mp_dist.manifest_token
+  const expiry = fixtureSql(`UPDATE mp_dist.manifest_token
     SET expires_at = now() + interval '6 days'
     WHERE token_hash = decode('${digest}', 'hex') AND revoked_at IS NULL
-    RETURNING expires_at;`
-  const expiry = execFileSync(setting('MP_TEST_BR11_PSQL'), [
-    '-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', setting('MP_TEST_BR11_PG_SOCKET'),
-    '-p', setting('MP_TEST_BR11_PG_PORT'), '-U', 'postgres', '-d', 'mp_platform',
-  ], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+    RETURNING expires_at;`)
   assert.ok(Date.parse(expiry) > Date.now() + 5 * dayMs, 'one active test token expires within six days')
   return new Date(expiry).toISOString()
 }
@@ -58,12 +64,12 @@ async function checkManifest(response, release, cdnOrigin) {
   return url
 }
 
-test('BR-11 Chrome retains the old manifest URL across signed rotation', { timeout: 50_000 }, async t => {
+/** Open the real Web demo against the supplied isolated distribution fixture. */
+async function startBrowser(t) {
   const distOrigin = localOrigin('MP_TEST_BR11_DIST_ORIGIN')
   const cdnOrigin = localOrigin('MP_TEST_BR11_CDN_ORIGIN')
   const fixture = JSON.parse(await readFile(setting('MP_TEST_BR11_SEED'), 'utf8'))
   const { release } = fixture
-  const manifestPath = `/v1/dist/apps/${release.app_id}/manifest`
   const demo = await startWebDemo({
     dist: { origin: distOrigin, hostKey: fixture.host_key, hostSecret: fixture.host_key_secret, appId: release.app_alias },
     diminaDist: setting('MP_TEST_DIMINA_DIST'),
@@ -75,6 +81,12 @@ test('BR-11 Chrome retains the old manifest URL across signed rotation', { timeo
   const browser = await chromium.launch({ channel: 'chrome', args: ['--disable-background-networking'] })
   t.after(() => browser.close())
   const page = await browser.newPage()
+  return { demo, browser, page, release, cdnOrigin }
+}
+
+test('BR-11 Chrome retains the old manifest URL across signed rotation', { timeout: 50_000 }, async t => {
+  const { demo, browser, page, release, cdnOrigin } = await startBrowser(t)
+  const manifestPath = `/v1/dist/apps/${release.app_id}/manifest`
   const registration = Promise.withResolvers()
   const allowed = new Set([demo.origin, cdnOrigin])
   let registrationCount = 0
@@ -151,5 +163,68 @@ test('BR-11 Chrome retains the old manifest URL across signed rotation', { timeo
     chrome: browser.version(), registrationCount, rotationCount, initialRotation: 503,
     signedRotation: 200, expiryDays: 6, oldManifestAfterRotation: 200, newManifestAfterRotation: 200,
     renderedBeforeAndAfter: true, queryKeys: ['lang', 'mt'], versionCode: release.version_code,
+  }))
+})
+
+test('E-HOST-02 Chrome caches a real distribution delisting decision offline', { timeout: 50_000 }, async t => {
+  const { demo, browser, page, release, cdnOrigin } = await startBrowser(t)
+  const manifestPath = `/v1/dist/apps/${release.app_id}/manifest`
+  const allowed = new Set([demo.origin, cdnOrigin])
+  let manifestRequests = 0
+  let offline = false
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (!allowed.has(url.origin)) return route.abort()
+    if (url.pathname === manifestPath) manifestRequests += 1
+    if (offline && url.pathname.startsWith('/v1/dist/')) return route.abort('internetdisconnected')
+    return route.continue()
+  })
+
+  await page.goto(demo.origin)
+  const open = () => page.getByRole('button', { name: '启动小程序' }).click()
+  const launchResponse = () => page.waitForResponse(response => new URL(response.url()).pathname === launchPath)
+  const initial = launchResponse()
+  await open()
+  assert.equal((await initial).status(), 200)
+  assert.equal((await (await initial).json()).data.allowed, true)
+  await page.frameLocator('iframe').getByText('已收到宿主启动参数', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '关闭小程序' }).click()
+  await page.getByText('小程序已关闭', { exact: true }).waitFor()
+  assert.equal(manifestRequests, 1)
+
+  // The seed command constrains the alias before publication. Recheck it before using it in SQL.
+  const alias = release.app_alias
+  assert.match(alias, /^[a-z][a-z0-9_]{3,31}$/)
+  assert.equal(fixtureSql(`UPDATE mp_miniapp.miniapp SET listing = 'delisted'
+    WHERE app_alias = '${alias}' AND listing = 'listed' RETURNING app_alias;`), alias)
+  t.after(() => fixtureSql(`UPDATE mp_miniapp.miniapp SET listing = 'listed'
+    WHERE app_alias = '${alias}' AND listing = 'delisted';`))
+  // mp-server's local release snapshot cache lives for ten seconds.
+  await delay(10_500)
+
+  const online = launchResponse()
+  await open()
+  const response = await online
+  assert.equal(response.status(), 200)
+  const { code, data } = await response.json()
+  assert.equal(code, 0)
+  assert.equal(data.allowed, false)
+  assert.equal(data.reason, 'delisted')
+  assert.equal(data.action, 'keep')
+  assert.ok(data.launch_ticket == null, 'refusal contained no launch ticket')
+  const refused = () => page.getByText('小程序当前无法启动（9018）', { exact: true }).waitFor()
+  await refused()
+  assert.equal(await page.locator('#mount iframe').count(), 0)
+
+  offline = true
+  const disconnected = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === launchPath)
+  await open()
+  await disconnected
+  await refused()
+  assert.equal(await page.locator('#mount iframe').count(), 0)
+  assert.equal(manifestRequests, 1)
+  t.diagnostic(JSON.stringify({
+    chrome: browser.version(), onlineLaunch: 200, delistedLaunch: 200, reason: 'delisted', action: 'keep',
+    onlineRefusal: 9018, offlineRefusal: 9018, manifestRequests, deniedFrames: 0,
   }))
 })

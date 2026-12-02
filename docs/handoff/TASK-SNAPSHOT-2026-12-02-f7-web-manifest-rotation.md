@@ -7,3 +7,9 @@
 [复验方式](../../examples/host-demo/web/README.md#清单令牌轮换验收) · [本机回执](../gates/evidence/f7-local-web-manifest-rotation-b9817d44/receipt.json) · [F7 任务](../../openspec/changes/f7-host-integration-harmony/tasks.md)
 
 F7 11.4 的 iOS 路径待验收。
+
+## Chrome E-HOST-02
+
+同一真实分发环境先通过 SDK 启动已上架示例。夹具在隔离 PostgreSQL 标记下架，缓存到期后由服务端返回 `delisted/keep`。首次拒绝和切断分发后重试均显示 9018，没有新视图或清单请求。BR-11 与 E-HOST-02 两项 Chrome 运行时用例通过。 [下架回执](../gates/evidence/f7-local-web-delisted-offline/receipt.json)
+
+F7 11.3 的三端原生路径待验收。
