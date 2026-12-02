@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:browser": "node --test browser/launch-contract.mjs",
+    "test:browser": "node --test --test-concurrency=1 browser/launch-contract.mjs browser/native-account-contract.mjs",
     "test:demo": "node --test browser/host-demo.mjs"
   },
   "devDependencies": {

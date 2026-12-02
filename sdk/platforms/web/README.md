@@ -4,6 +4,8 @@
 
 映射账号宿主可配置 `ports.hostUserTokenProvider`，从宿主的登录缓存读取当前令牌。收到 `requestRefresh('rejected')` 后，宿主异步刷新登录缓存并向已绑定的 SDK 提交 `sdk.updateHostUserToken(newToken)`。同账号续期后原应用会话可继续使用。 [宿主端口示例](../../../docs/detailed-design/sdk/bindings.md#web-映射账号)
 
+原生账号宿主设置 `nativeAccount: true`，使用 `sdk.requestNativeOtp`、`sdk.registerNativeAccount` 和 `sdk.loginNativeAccount`。 [Web 原生账号示例](../../../docs/detailed-design/sdk/bindings.md#web-原生账号)
+
 ## 本地验收
 
 ```sh
@@ -29,6 +31,8 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 ```
 
 测试服务用本地分发和 Auth 夹具处理设备登记、启动检查和 Ed25519 设备会话证明。Chrome 运行真实编译后的小程序并执行 81 个桥事件的路由样本。已注册的模块通过 dimina worker 测试，其余模块的入口错误由浏览器中的 WASM 宿主验证。就绪流通过 worker 验证 `watch`、`onEvent`、`unwatch` 和票据结束事件。
+
+原生账号合同随 `test:browser` 运行。已有 Web 宿主构建与 `MP_TEST_WASM_HOST_PKG` 时，可以从仓库根目录执行 `node --test sdk/platforms/web/browser/native-account-contract.mjs`。单独运行此合同只需 WASM 产物和已构建的 `@mp/host-web`。
 
 worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认条数。夹具核对真实 WASM 请求的宿主签名、票据绑定版本和平台字段。
 

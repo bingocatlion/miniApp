@@ -12,12 +12,14 @@ use mp_sdk_core::{
     app_session::{AppSession, BindOptions, HostTokenRefreshReason, HostUserTokenProvider},
     developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
     device_session::DeviceSigner,
+    native_account::{NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose},
     MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
 };
 use send_wrapper::SendWrapper;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use wasm_bindgen::{prelude::*, JsCast};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::device_signer::{sign_device, SignatureError};
 
@@ -51,6 +53,9 @@ export interface HostUserTokenProvider {
     /** Schedules a host refresh after Auth rejects the device session. */
     requestRefresh(reason: 'rejected'): void | Promise<void>;
 }
+export type NativeOtpPurpose = 'register' | 'login';
+export type NativeLoginIdKind = 'email' | 'phone';
+export type NativeLoginProof = { password: string; otp?: never } | { otp: string; password?: never };
 export interface HostConsentPrompt {
     app: { name: string; icon?: string };
     scopes: { scope: string; title: string; description: string }[];
@@ -92,6 +97,13 @@ struct HostConfig {
     native_account: bool,
     virtual_file_prefix: Option<String>,
     im: Option<ImConfig>,
+}
+
+#[derive(Deserialize, Zeroize)]
+#[serde(untagged, deny_unknown_fields)]
+enum BrowserLoginProof {
+    Password { password: String },
+    Otp { otp: String },
 }
 
 #[derive(Deserialize)]
@@ -398,6 +410,85 @@ impl MpSdk {
     pub async fn update_host_user_token(&self, token: String) -> Result<(), JsValue> {
         self.state
             .run(|sdk| async move { sdk.update_host_user_token(token).await.map_err(sdk_failure) })
+            .await
+    }
+
+    /// Requests a native account verification code and returns its lifetime in seconds.
+    #[wasm_bindgen(js_name = requestNativeOtp)]
+    pub async fn request_native_otp(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeOtpPurpose")] purpose: JsValue,
+    ) -> Result<f64, JsValue> {
+        let purpose = match purpose.as_string().as_deref() {
+            Some("register") => NativeOtpPurpose::Register,
+            Some("login") => NativeOtpPurpose::Login,
+            _ => return Err(failure(1001, "invalid native OTP purpose")),
+        };
+        self.state
+            .run(|sdk| async move {
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .request_code(&login_id, purpose)
+                    .await
+                    .map(|ttl| ttl.as_secs_f64())
+                    .map_err(sdk_failure)
+            })
+            .await
+    }
+
+    /// Registers an account, returning its public platform user reference.
+    #[wasm_bindgen(js_name = registerNativeAccount)]
+    pub async fn register_native_account(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeLoginIdKind")] kind: JsValue,
+        password: String,
+        otp: String,
+    ) -> Result<String, JsValue> {
+        let password = Zeroizing::new(password);
+        let otp = Zeroizing::new(otp);
+        let kind = match kind.as_string().as_deref() {
+            Some("email") => NativeLoginIdKind::Email,
+            Some("phone") => NativeLoginIdKind::Phone,
+            _ => return Err(failure(1001, "invalid native login identifier kind")),
+        };
+        self.state
+            .run(|sdk| async move {
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .register(&login_id, kind, &password, &otp)
+                    .await
+                    .map_err(sdk_failure)
+            })
+            .await
+    }
+
+    /// Signs in using exactly one proof and retains the bound session in the SDK.
+    #[wasm_bindgen(js_name = loginNativeAccount)]
+    pub async fn login_native_account(
+        &self,
+        login_id: String,
+        #[wasm_bindgen(unchecked_param_type = "NativeLoginProof")] proof: JsValue,
+    ) -> Result<String, JsValue> {
+        let secret = Zeroizing::new(
+            serde_wasm_bindgen::from_value(proof)
+                .map_err(|_| failure(1001, "invalid native login proof"))?,
+        );
+        self.state
+            .run(|sdk| async move {
+                let proof = match &*secret {
+                    BrowserLoginProof::Password { password } => {
+                        NativeLoginProof::Password(password)
+                    }
+                    BrowserLoginProof::Otp { otp } => NativeLoginProof::Otp(otp),
+                };
+                sdk.native_account()
+                    .map_err(sdk_failure)?
+                    .login(&login_id, proof)
+                    .await
+                    .map_err(sdk_failure)
+            })
             .await
     }
 

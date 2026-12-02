@@ -475,6 +475,18 @@ const hostUserTokenProvider: HostUserTokenProvider = {
 
 `accountStore` 由可信宿主提供，刷新应更新其内存缓存。`hasBoundApp()` 由宿主根据已成功返回且仍在使用的应用会话维护。请求刷新时的 `reason` 为 `'rejected'`，SDK 发出通知后继续完成当前调用，由宿主决定后续重试。若首次绑定尚未成功，刷新缓存后重试 `bindApp`。已绑定会话用 `updateHostUserToken` 续期。同账号续期后原应用票据仍可使用。显式传给 `bindApp` 的令牌优先于缓存。平台原生账户模式不接受映射账号端口。
 
+### Web 原生账号
+
+受信 Web 宿主设置 `nativeAccount: true`，并在宿主界面调用生成的 WASM 入口。`requestNativeOtp` 返回验证码有效秒数，注册与登录返回平台用户引用。成功后 SDK 持有已绑定设备会话，可用启动票据调用 `sdk.bindApp(appId, ticket)`。
+
+```ts
+const expiresIn = await sdk.requestNativeOtp(email, 'register')
+// 宿主在有效期内收集用户键入的验证码。
+const userRef = await sdk.registerNativeAccount(email, 'email', password, otp)
+```
+
+已有账号用 `sdk.loginNativeAccount(email, { password })` 登录。若错误的 `code` 为 `1104`，用 `requestNativeOtp(email, 'login')` 发码，再用 `loginNativeAccount(email, { otp })` 提交验证码。错误码 `1005` 表示操作受限流约束。登录允许且仅允许一种证明。原生账号入口只在宿主持有的 `MpSdk` 上提供。`onHostLogout()` 清除设备授权并使旧应用会话失效。
+
 ### Web IM
 
 启用 IM 的 WASM 产物通过已绑定的 `WasmAppSession.im()` 打开 PLAIN 私聊。宿主使用 `subscribeImMessages` 接收已提交的消息。订阅沿用同一应用票据，允许断线后重连。保留每次发送的 UUIDv7，可查询发件箱状态或安全重试同一条消息。用户 ID、会话位置和 PTS 以十进制字符串传递。

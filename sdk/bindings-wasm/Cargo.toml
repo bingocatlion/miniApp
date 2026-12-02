@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 # needs the matching core features, so `default` names them explicitly.
 default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
 # Platform host facade and launch/bridge APIs, also usable without IM.
-host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper"]
+host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper", "dep:zeroize"]
 # Dedicated HTTP-only console packages, each with a separate generated surface.
 console-dev = ["dep:mp-contract", "mp-sdk-core/management-dev", "js"]
 console-tenant = ["dep:mp-contract", "mp-sdk-core/management-tenant", "js"]
@@ -55,6 +55,7 @@ web-sys = { version = "0.3", features = ["console", "Window", "Document", "Stora
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
+zeroize = { workspace = true, optional = true }
 serde-wasm-bindgen = { version = "0.6" }
 prost = "0.12"
 prost-reflect = { version = "0.12", features = ["serde"], optional = true }
