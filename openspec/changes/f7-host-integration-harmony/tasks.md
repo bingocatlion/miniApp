@@ -60,8 +60,9 @@
   - 完成（宿主验证）：`SdkSession::Unsubscribe` 幂等（C 层 unsubscribe 只调一次、napi_ref 只释放一次），已入队未投递的事件在取消后丢弃
 - [x] 4.6 NAPI Port 回调：`napi_tsfn_blocking` + `std::promise`，Rust 侧线程断言（非 blocking 池调用 → debug 断言 / release 返回 9030）；验证：单测 BD-04 在 ArkTS 线程触发 Port 时断言生效
   - 完成（宿主验证）：SDK 线程上 Port 经阻塞唤醒 + `std::promise` 等待（超时 9002，环境销毁 9010）；在 JS 线程上触发 Port 立即返回 9030 且不等待（BD-04）。Rust 侧 `CPortBridge` 在非 blocking 池线程调用时 debug 构建 panic、release 返回 9030（单测覆盖两种策略）
-- [ ] 4.7 ASan 构建跑 C ABI 与 NAPI 单测；验证：无泄漏与重复释放报告
+- [x] 4.7 ASan 构建跑 C ABI 与 NAPI 单测；验证：无泄漏与重复释放报告
   - 部分完成：`scripts/test-host.sh --asan` 下 C++ 核心 14 例 + 真实 C ABI 集成 5 例无 ASan 报告（跨边界的 free_string / malloc-free 由 ASan 拦截校验）。macOS 上 Apple clang 17 的 ASan 运行时启动即挂起（dyld 头遍历死循环），改链 Rust 工具链自带的 compiler-rt ASan 运行时；macOS 不支持 LeakSanitizer，泄漏检测待 Linux CI。Rust 侧 ASan 需 nightly（`-Zsanitizer=address`），本机未安装，待补
+  - 2026-12-02 本机以固定 Rust nightly 运行 ASan，C ABI 51 项、Harmony 真实内核 3 项、NAPI C++ 核心和跨 ABI 集成 19 项均通过。macOS `leaks` 在识别阳性对照后复验相同源码的 6 个测试进程，全部报告 0 泄漏。 [本机回执](../../../docs/gates/evidence/f7-local-harmony-sanitizers-c6246677/receipt.json)
 - [ ] 4.8 **G2 检查（第 6 周）**：两个 ohos target 编译通过、NAPI 骨架在模拟器加载 `libmp_sdk_napi.so` 并以 mock 内核返回 `__hello`；验证：G2 评审记录附模拟器日志
   - 未做：需要 HarmonyOS 模拟器 / hvigor（本机无）；`.so` 已可产出，ArkTS 包装 `ets/*.ets` 与 `ets/types/libmp_sdk_napi/index.d.ts` 已写但未经 hvigor 编译
   - 2026-12-02 修复 Android NDK 目录不完整导致 Harmony 构建提前退出。当前源码复建 arm64-v8a 和 x86_64 两份 `.so`，宿主 53 个 Rust 测试和 19 个 C++ 测试通过。模拟器加载与 ArkTS 运行仍待验收。 [跨编译回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
