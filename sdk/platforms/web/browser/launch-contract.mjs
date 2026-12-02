@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium, webkit } from 'playwright-core'
-import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyImGroupWorker, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -428,6 +428,13 @@ if (imSdkPath) {
     await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
     return { page, fixture }
   }
+
+  test('routes the four feature-gated MPIM group commands through the Dimina worker', { timeout: 40_000 }, async t => {
+    const { page, fixture } = await openImFixture(t)
+    const result = await verifyImGroupWorker(page, { appId, ticket: fixture.ticket })
+    assert.deepEqual(result, ['MPIM.groupCreate', 'MPIM.groupInvite', 'MPIM.groupLeave', 'MPIM.groupOpen'])
+    assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest'])
+  })
 
   test('BR-10 sends an IM credential denial to the Dimina worker stream', { timeout: 40_000 }, async t => {
     const { page, fixture } = await openImFixture(t)

@@ -202,6 +202,27 @@ export async function verifyImConnectionStream(page, { appId, ticket, hostUser }
   assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
 }
 
+/** Checks the IM group routes and their ticket failures through the real worker. */
+export async function verifyImGroupWorker(page, { appId, ticket }) {
+  const catalog = loadCatalog()
+  const group = catalog.modules.find(module => module.module === 'MPIM').events
+    .filter(event => event.feature === 'im-group')
+  const entries = group.map(event => {
+    const { request } = materializeFixture(catalog, event, ticket)
+    request.__mp.appId = appId
+    return { module: event.module, name: `${event.module}.${event.event}`, request }
+  })
+  const worker = serviceWorker(page)
+  assert.deepEqual(await invokeWorker(worker, entries),
+    entries.map(({ name }) => ({ failure: fixtureFailure(catalog, 'not_implemented', name) })))
+  const mismatched = entries.map(entry => ({
+    ...entry, request: { ...entry.request, __mp: { ...entry.request.__mp, ticket: 'wrong-ticket' } },
+  }))
+  assert.deepEqual(await invokeWorker(worker, mismatched),
+    entries.map(({ name }) => ({ failure: fixtureFailure(catalog, 'ticket_mismatch', name) })))
+  return entries.map(entry => entry.name)
+}
+
 /** Fills a logical watch with real IM credential denials before its callback is attached. */
 async function rejectImConnections(page, count) {
   const codes = await page.evaluate(async count => {
