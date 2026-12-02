@@ -2,7 +2,7 @@
  * dimina ext-module registration for HarmonyOS (bindings.md §6, f7 task 10.3).
  *
  * Call registerMpExtModules(app, sdk) after creating the DMPApp and before launch. Each closure
- * captures app.appConfig.appId and passes it to bridgeInvoke, so Rust cross-checks it against
+ * reads its DMPApp's current appConfig.appId on dispatch, so Rust cross-checks it against
  * __mp.appId and the ticket's appId (R28, BD-03). `onEvent` subscriptions bind to the ticket of
  * this container (sdk.ticketOf(appId)); dimina calls the returned function on extOffBridge or on
  * mini program destruction.
@@ -45,9 +45,9 @@ function failMap(e: Object, module: string, event: string): DMPMap {
 
 /** Registers every compiled MP* module on this DMPApp. */
 export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
-  const appId: string = app.appConfig.appId;
   for (const m of sdk.readiness().modules) {
     app.registerExtModule(m, (event: string, data: DMPMap, cb: DMPExtCallback): (() => void) | null => {
+      const appId: string = app.appConfig.appId;
       if (event === 'onEvent') {
         let id: number = 0;
         try {

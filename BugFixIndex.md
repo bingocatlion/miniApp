@@ -558,3 +558,4 @@
 | 2026-12-02 | BF-20261202-F7-IOS-01 | iOS 冷启动拒绝分发清单 | 分发服务 / DiminaKit | 清单的空入口不满足 iOS 解析条件 | PostgreSQL 稳定与候选入口、Android 兼容及真服务端回归 | [详情](docs/bugfix/BugFix-20261202-f7-ios-manifest-path.md) |
 | 2026-12-02 | BF-20261202-HARMONY-02 | Harmony 安全存储替换中断时旧值丢失 | F7 / Harmony SecureStorage | 删除和新增分为两次系统调用 | API 12 夹具验证故障写入返回 9020、保留旧值和重试成功 | [详情](docs/bugfix/BugFix-20261202-harmony-asset-replacement.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-03 | Dimina DEBUG 日志写出完整启动票据 | F7 / Android 宿主打包 | QuickJSEngine 直接打印 `firstRender.query` | API 34 BR-08、日志计数与 APK DEX 核验 | [详情](docs/bugfix/BugFix-20261202-f7-android-dimina-launch-log.md) |
+| 2026-12-02 | BF-20261202-HARMONY-03 | Harmony 扩展派发沿用注册时的旧 App ID | F7 / Harmony Dimina 桥 | 处理器捕获初始 App ID | Dimina 1.8.0 派发连真实 NAPI/Rust 核对 1302、嵌套转换与订阅 | [详情](docs/bugfix/BugFix-20261202-harmony-ext-app-scope.md) |

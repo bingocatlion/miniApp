@@ -1,0 +1,35 @@
+{
+  "checkoutBaseRevision": "a5883176",
+  "checkedDate": "2026-12-02",
+  "scope": "MpExtModules.ets and MpSdk.ets compiled as TypeScript with pinned Dimina extension dispatch, macOS Node N-API, cached real Rust C ABI and loopback distribution",
+  "upstream": {
+    "release": "https://github.com/didi/dimina/releases/tag/v1.8.0",
+    "sourceArchiveSha256": "57f5d28f3e10117f821a7efecc0ca432fa31168770ade657671d813685d56ffa",
+    "compiledSourcePaths": [
+      "Utils/DMPMap.ts",
+      "Bridges/DMPExtModuleHandler.ets",
+      "Bridges/DMPAppModuleManagerLifecycle.ets",
+      "Bridges/DMPContainerBridgesModule+Ext.ets"
+    ]
+  },
+  "localToolchain": {
+    "nodeVersion": "26.7.0",
+    "typescriptVersion": "5.9.3",
+    "cachedHostRustStaticSha256": "b5b128b689165b8999687fc923718a3b3372b979a0e31d0bbdd5183ab89fc97c",
+    "openHarmonySdkComponents": ["native", "toolchains"],
+    "hdcTargets": 0
+  },
+  "baselineRegression": "A registered handler retained the initial app ID and succeeded after a native app-config replacement",
+  "extRegistrationContractsPassed": 4,
+  "asyncPortRegressionContractsPassed": 4,
+  "verified": [
+    "DMPMap round-trip preserves mixed nested objects, arrays, null and nested keys",
+    "Same authorized envelope succeeds through its own registration and fails through a second app's registration",
+    "After trusted app-config replacement the old authorized request returns 1302 with request ID and ticket_mismatch",
+    "Native watch delivers its initial event and Dimina dispatcher disposal calls native unsubscribe once"
+  ],
+  "pendingValidations": [
+    "Harmony ETS SDK and ArkTS/Hvigor HAR build",
+    "Harmony NEXT device or emulator executing BD-03 through a full DMPApp and worker"
+  ]
+}

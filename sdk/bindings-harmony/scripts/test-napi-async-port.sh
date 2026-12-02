@@ -35,4 +35,7 @@ if [[ -n "${TSC:-}" ]]; then
   "$TSC" --strict --target ES2022 --module commonjs --esModuleInterop \
     --outDir "$stage/ts/build" "$stage/ts/MpSdk.ts"
   MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/async-port.mjs"
+  if [[ -n "${DIMINA_HARMONY_ROOT:-}" ]]; then
+    MP_TEST_HARMONY_STAGE="$stage/ts" node --test "$here/napi/tests/ext-modules.mjs"
+  fi
 fi

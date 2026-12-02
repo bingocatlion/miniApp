@@ -517,9 +517,9 @@ void     mp_sdk_ffi_free_string(char*);
 ```ts
 // ets/MpExtModules.ets
 export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
-  const appId = app.appConfig.appId          // Harmony 按 App 注册，闭包取 appId 做交叉校验（R28）
   for (const m of sdk.readiness().modules) {
     app.registerExtModule(m, (event: string, data: DMPMap, cb: DMPExtCallback) => {
+      const appId = app.appConfig.appId      // 每次用本容器的当前配置交叉校验（R28）
       if (event === 'onEvent') { const id = sdk.bridgeSubscribe(m, sdk.ticketOf(appId), (j: string) => cb.onSuccess(toDMPMap(j))); return () => sdk.unsubscribe(id) }
       const json = data.toJsonString()
       sdk.bridgeInvoke(m, event, json, appId)   // Harmony 注册时已知 appId，Rust 侧与 __mp.appId 比对
@@ -531,7 +531,7 @@ export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
 }
 ```
 
-经 `DMPApp.registerExtModule`（DMPApp.ets:694）注册，最终由 `DMPContainerBridgesModuleExt.handleExtBridge` 分发。`toDMPMap` / `toJsonString` 为 `ets/MpExtModules.ets` 内的辅助函数：`JSON.parse` 后逐键 `DMPMap.set`，反向逐键读出后 `JSON.stringify`，只用 `DMPMap` 的 get/set/keys，不依赖其 JSON 方法。启动：`registerMpExtModules` 在宿主创建 `DMPApp` 后、`launch` 前调用；票据写 `DMPLaunchConfig.query['__mpt']`。目标 ABI：`arm64-v8a`、`x86_64`（模拟器）；Rust target `aarch64-unknown-linux-ohos`、`x86_64-unknown-linux-ohos`。
+经 `DMPApp.registerExtModule`（DMPApp.ets:694）注册，由 `DMPContainerBridgesModuleExt.handleExtBridge` 分发。Dimina 1.8.0 的 `DMPMap` 通过 `toMap().keys()` 枚举键。包装使用 `get`、`set` 和标准 JSON，嵌套对象、数组和空值保持原形。宿主创建 `DMPApp` 后、`launch` 前调用 `registerMpExtModules`，票据写入 `DMPLaunchConfig.query['__mpt']`。目标 ABI 为 `arm64-v8a` 和 `x86_64`，对应 Rust target `aarch64-unknown-linux-ohos` 和 `x86_64-unknown-linux-ohos`。
 
 ### 真实平台内核的原生构建
 
@@ -558,6 +558,8 @@ TSC="$PWD/sdk/platforms/web/node_modules/.bin/tsc" \
 ```
 
 该 macOS 测试用 Node 加载 NAPI 和真实 SDK，对回环分发服务校验异步签名及错误码。指定 `TSC` 时同时执行 ArkTS 包装的 TypeScript 兼容性核对和 Node 联测。Harmony 宿主的系统密钥实现、ArkTS/Hvigor 编译和设备运行独立验收。 [异步签名回执](../../gates/evidence/f7-local-harmony-async-port-fa5c74fb/receipt.json)
+
+为同一条命令同时设置 `DIMINA_HARMONY_ROOT` 和 `TSC` 可运行扩展注册联测。`DIMINA_HARMONY_ROOT` 指向 Dimina 1.8.0 源码中的 `harmony/dimina` 目录。联测用该版本的公开 `DMPMap`、应用模块生命周期和扩展派发，连接真实 NAPI 及 Rust SDK，验证嵌套值与两份独立 App 配置。真实 `DMPApp` 及设备 BD-03 由 Harmony 工具链验收。 [扩展注册回执](../../gates/evidence/f7-local-harmony-ext-registration-a5883176/receipt.json)
 
 ### 安全存储 Port
 
