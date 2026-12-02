@@ -76,9 +76,20 @@ interface PlatformDeviceSigner {
     bytes sign_device(bytes input);
 };
 
+enum HostTokenRefreshReason { "Rejected" };
+
+[Trait, WithForeign]
+interface PlatformHostUserTokenProvider {
+    string? current_token();
+    void request_refresh(HostTokenRefreshReason reason);
+};
+
 interface MpSdkBuilder {
     [Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
+
+    [Name=for_mapped_account, Throws=SdkError]
+    constructor(MpConfig config, PlatformDeviceSigner signer, PlatformHostUserTokenProvider provider);
 
     [Name=for_native_account, Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);

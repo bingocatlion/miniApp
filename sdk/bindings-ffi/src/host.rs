@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use mp_sdk_core::{
-    app_session::{AppSession as CoreAppSession, BindOptions as CoreBindOptions},
+    app_session::{
+        AppSession as CoreAppSession, BindOptions as CoreBindOptions, HostUserTokenProvider,
+    },
     bridge::{
         compiled_bridge_modules, qualified_bridge_event, qualified_bridge_subscription, BridgeError,
     },
@@ -46,6 +48,7 @@ pub enum LaunchCheckError {
     Sdk { reason: SdkError },
 }
 
+pub use mp_sdk_core::app_session::HostTokenRefreshReason;
 #[cfg(feature = "im")]
 pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
@@ -86,6 +89,29 @@ pub trait PlatformDeviceSigner: Send + Sync {
     fn sign_device(&self, input: Vec<u8>) -> FfiResult<Vec<u8>>;
 }
 
+/// Cached credentials and refresh notifications for a mapped native host.
+pub trait PlatformHostUserTokenProvider: Send + Sync {
+    /// Reads the current account's in-memory token from the SDK worker.
+    fn current_token(&self) -> Option<String>;
+
+    /// Schedules a refresh on the host's own executor and returns immediately.
+    fn request_refresh(&self, reason: HostTokenRefreshReason);
+}
+
+struct NativeHostUserTokenProvider(Arc<dyn PlatformHostUserTokenProvider>);
+
+impl HostUserTokenProvider for NativeHostUserTokenProvider {
+    /// Reads the foreign host's cache after launch admission.
+    fn current_token(&self) -> Option<String> {
+        self.0.current_token()
+    }
+
+    /// Sends the rejection notice without blocking on host sign-in.
+    fn request_refresh(&self, reason: HostTokenRefreshReason) {
+        self.0.request_refresh(reason);
+    }
+}
+
 struct NativeDeviceSigner {
     key: [u8; 32],
     callback: Arc<dyn PlatformDeviceSigner>,
@@ -122,6 +148,7 @@ pub struct MpSdkBuilder {
     device_id: String,
     platform: String,
     signer: Arc<NativeDeviceSigner>,
+    host_token_provider: Option<Arc<NativeHostUserTokenProvider>>,
     virtual_file_prefix: Option<String>,
     #[cfg(feature = "im")]
     im: Option<(String, Zeroizing<[u8; 32]>)>,
@@ -168,11 +195,23 @@ impl MpSdkBuilder {
                 key,
                 callback: signer,
             }),
+            host_token_provider: None,
             virtual_file_prefix: config.virtual_file_prefix,
             #[cfg(feature = "im")]
             im,
             runtime: InstanceRuntime::default(),
         })
+    }
+
+    /// Builds a mapped host that obtains missing credentials from its live account cache.
+    pub fn for_mapped_account(
+        config: MpConfig,
+        signer: Arc<dyn PlatformDeviceSigner>,
+        provider: Arc<dyn PlatformHostUserTokenProvider>,
+    ) -> FfiResult<Self> {
+        let mut builder = Self::new(config, signer)?;
+        builder.host_token_provider = Some(Arc::new(NativeHostUserTokenProvider(provider)));
+        Ok(builder)
     }
 
     /// Builds a host whose account session is issued and revoked by the platform.
@@ -208,6 +247,9 @@ impl MpSdkBuilder {
         .identity(self.identity);
         if let Some(issuer) = &self.auth_issuer {
             builder = builder.auth_issuer(issuer);
+        }
+        if let Some(provider) = &self.host_token_provider {
+            builder = builder.host_user_token_provider(provider.clone());
         }
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);

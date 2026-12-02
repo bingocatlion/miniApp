@@ -209,6 +209,24 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    for (swift_entry, kotlin_entry) in [
+        ("func forMappedAccount(", "fun forMappedAccount("),
+        (
+            "protocol PlatformHostUserTokenProvider",
+            "interface PlatformHostUserTokenProvider",
+        ),
+        ("func currentToken()", "fun currentToken()"),
+        (
+            "func requestRefresh(reason: HostTokenRefreshReason)",
+            "fun requestRefresh(reason: HostTokenRefreshReason)",
+        ),
+    ] {
+        assert!(swift.contains(swift_entry), "Swift missing {swift_entry}");
+        assert!(
+            kotlin.contains(kotlin_entry),
+            "Kotlin missing {kotlin_entry}"
+        );
+    }
     for entry in [
         "prepareLaunch",
         "prepareLaunchWithDetails",

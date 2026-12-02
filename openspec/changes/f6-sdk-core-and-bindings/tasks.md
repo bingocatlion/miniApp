@@ -155,6 +155,7 @@
   - Rust `AppTokenProvider` 按绑定代数和 scope 集合共享凭据。SC-03 的 HTTP 合同验证十路 1101 只发一次刷新、各请求各重试一次和不确定结果后退役旧刷新凭据。安全存储、交互式账户端口以及应用 IM 接线继续跟踪。
   - 2026-12-02 Rust 映射宿主接入缓存凭据和 3414 刷新通知。签名 HTTP 验证无效票据不会读取宿主缓存、并发拒绝只通知一次、设备续期失败后提交同账号新令牌可继续使用原应用会话。原生交互登录和各语言宿主适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-mapped-host-token.md)
   - Web/WASM 接入可选 `hostUserTokenProvider`。Chromium 中验证无效票据和缓存缺失、Ed25519 设备证明、Auth 3414 只通知一次、异步回调拒绝的处理，以及同账号设备会话替换后原应用可继续完成 OAuth 授权。常规宿主与 IM 浏览器合同共六项通过。另用本地 Docker PostgreSQL 17 和 Redis 验证真实 Auth 的开发者授权链。 [端口与用法](../../../docs/detailed-design/sdk/bindings.md#web-映射账号)
+  - Swift/Kotlin UniFFI 增加 `forMappedAccount` 与 `PlatformHostUserTokenProvider`。两端实际加载同次编译的原生库，经回环 HTTP 验证缓存为空、设备证明、3414 通知和原会话继续授权。Android 已同步生成源代码，设备包实测和其他宿主端口继续跟踪。 [原生用法](../../../docs/detailed-design/sdk/bindings.md#swift-和-kotlin-映射账号)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

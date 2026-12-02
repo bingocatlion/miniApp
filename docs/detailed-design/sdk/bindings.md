@@ -36,7 +36,7 @@ sdk/
 | `P2pChatService`（354）/ `P2pDiscoveryService`（390） | 合并为 `P2pClient`（`@feature(p2p)`） |
 | `AnimationManager`（417） | 保留，`@feature(animation)`，挂到 `MediaClient.animation()` |
 | `PlatformMediaProcessor`（641）/ `PlatformMediaCompositionProcessor`（656） | **原样保留**（`[Trait, WithForeign]`） |
-| `ProgressListener` / `ConnectionStateListener` / `MessageListener` | 保留；新增 `EventListener`、`ConsentUi`、`HostUserTokenProvider`、`SecureStorage`、`VirtualPathResolver` |
+| `ProgressListener` / `ConnectionStateListener` / `MessageListener` | 保留。新增 `EventListener`、`ConsentUi`、`PlatformHostUserTokenProvider`、`SecureStorage`、`VirtualPathResolver` |
 | `[Error] enum SdkError`（220） | 改为 `[Error] interface SdkError`，带 `code/error_key/request_id/retryable/details_json` |
 
 ### 2.1 新增 UDL（节选）
@@ -53,6 +53,39 @@ if let ticket = plan.ticket {
     try sdk.verifyLaunchTicket(ticket: ticket, appId: appId)
 }
 ```
+
+### Swift 和 Kotlin 映射账号
+
+已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
+
+```swift
+let builder = try MpSdkBuilder.forMappedAccount(
+    config: config, signer: deviceSigner, provider: hostTokens
+)
+let sdk = try await builder.build()
+let launch = try await sdk.prepareLaunch(appId: appId)
+if let ticket = launch.ticket {
+    let session = try await sdk.bindApp(
+        appId: appId, options: BindOptions(launchTicket: ticket, hostUserToken: nil)
+    )
+    try await launchContainer(session)
+}
+```
+
+```kotlin
+MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
+    val sdk = builder.build()
+    val launch = sdk.prepareLaunch(appId)
+    val session = sdk.bindApp(appId, BindOptions(requireNotNull(launch.ticket), hostUserToken = null))
+    launchContainer(sdk, session)
+}
+```
+
+`currentToken()` 在 SDK 工作线程同步读取线程安全的内存缓存。有效票据且省略显式令牌时才调用此方法。缓存为空时等待宿主缓存就绪，再重试应用绑定。`requestRefresh(reason:)` 在同一宿主端口收到 `.rejected`（Kotlin 为 `REJECTED`）时应调度宿主异步刷新并立即返回。已绑定账号由宿主调用 `updateHostUserToken` 提交新令牌。同账号续期后原应用会话仍可使用。首次绑定失败时，宿主更新缓存后重试 `bindApp`。
+
+生成的 Swift/Kotlin 代码与同一 feature 配置的原生库一起分发。原始构造器继续支持在绑定时显式传入宿主令牌。
+
+### 应用 IM 会话
 
 启用 `host,im` 时，Swift 和 Kotlin 可等待 `AppSession.im()` 打开当前应用的 Wire2 会话。应用绑定同时决定发件箱的账号与存储位置。断开期间可通过已取到的句柄入队，再次调用 `AppSession.im()` 后继续投递。宿主退出使用 `MpSdk.onHostLogout()`。
 
