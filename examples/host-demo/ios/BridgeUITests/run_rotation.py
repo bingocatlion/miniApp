@@ -23,6 +23,7 @@ from run_local import run_xctest
 REGISTER = "/v1/dist/device:register"
 ROTATE = "/v1/dist/manifest-token:rotate"
 LAUNCH = "/v1/dist/launch:check"
+EVENTS = "/v1/dist/events"
 DAY = 86400
 SNAPSHOT_TTL_SECONDS = 10.5
 
@@ -96,10 +97,12 @@ def check_manifest(status, cache, raw, release):
     assert data["appId"] == release["app_id"], "manifest app differs from the canonical release"
     assert data["versionCode"] == release["version_code"], "manifest release version changed"
     assert data["sha256"] == release["sha256"], "manifest package digest changed"
-    assert local_http(data["packageUrl"]).path, "manifest package must stay on loopback"
+    package = local_http(data["packageUrl"])
+    assert package.path, "manifest package must stay on loopback"
+    return package
 
 
-def check_launch(status, response, delisted):
+def check_launch(status, response, delisted, app_id):
     """Validate the actual signed server allowance or delisting decision."""
     result = json.loads(response)
     data = result["data"]
@@ -109,7 +112,52 @@ def check_launch(status, response, delisted):
         assert (data["reason"], data["action"]) == ("delisted", "keep"), "expected delisted/keep"
         assert data.get("launch_ticket") is None, "delisted response contained a launch ticket"
     else:
+        assert data["app_id"] == app_id, "launch did not resolve to the seeded release"
         assert data["launch_ticket"].startswith("mplt_"), "allowed response had no launch ticket"
+
+
+def check_event_batch(status, response, body, headers, release):
+    """Verify that the production route accepted the signed iOS launch report."""
+    assert all(headers.get(name) for name in ("x-host-key", "x-host-ts", "x-host-sign")), "missing Host signature"
+    result = json.loads(response)
+    assert status == 200 and result["code"] == 0, "signed event batch did not reach the server"
+    assert result["data"] == {"accepted": 1, "dropped": 0}, "the server did not accept one event"
+    batch = json.loads(body)
+    assert batch["os"] == "ios" and len(batch["events"]) == 1, "expected one native iOS event"
+    event = batch["events"][0]
+    assert event["app_id"] == release["app_id"] and event["version_code"] == release["version_code"]
+    assert event["type"] == "launch" and event["scene"] == "1001", "unexpected launch telemetry"
+
+
+def event_counts(release):
+    """Count this seeded release's iOS launch receipts and analytics intents."""
+    app_id, version = release["app_id"], release["version_code"]
+    assert re.fullmatch(r"mp_app_[0-9A-HJKMNP-TV-Z]{26}", app_id), "expected the canonical seeded app ID"
+    assert type(version) is int and version > 0, "expected a positive release version"
+    fields = [{"app_id": app_id, "version_code": version, "type": "launch", "scene": "1001"}]
+    counts = fixture_sql(f"""SELECT
+         (SELECT count(*) FROM mp_dist.sdk_event_inbox
+          WHERE processed_at IS NOT NULL AND batch ->> 'os' = 'ios'
+            AND batch -> 'events' @> '{json.dumps(fields)}'::jsonb),
+         (SELECT count(*) FROM mp_analytics.analytics_outbox AS outbox
+          JOIN mp_miniapp.miniapp AS app ON outbox.payload ->> 'app_id' = app.id::text
+          WHERE app.app_id = '{app_id}' AND outbox.event = 'MiniAppLaunch'
+            AND outbox.payload ->> 'version_code' = '{version}' AND outbox.payload ->> 'os' = 'ios');""")
+    return tuple(map(int, counts.split("|")))
+
+
+def telemetry_receipt(state, release, before):
+    """Match the real batch, downloaded archive and persisted launch telemetry."""
+    assert state["registers"] == 1 and state["launches"] == [False], "expected one signed allowance"
+    assert state["manifest_requests"] == len(state["manifests"]) == 1, "expected a single cold manifest GET"
+    assert state["package_digest_verified"] and state["event_batches"] == 1, "package or event proof missing"
+    assert event_counts(release) == tuple(value + 1 for value in before), "expected one inbox and one analytics outbox row"
+    return {
+        "register": 200, "launch": 200, "manifest": 200, "package": 200, "events": 200,
+        "archiveDigestVerified": True, "launchInfoVersion": release["version_code"],
+        "hello": 1, "queued": 1, "sent": 1, "accepted": 1, "dropped": 0,
+        "sdkInboxRowsAdded": 1, "analyticsOutboxRowsAdded": 1,
+    }
 
 
 def rotation_receipt(state, origin, release):
@@ -145,16 +193,18 @@ def delisted_receipt(state):
 def run(args):
     """Drive the selected native scenario through the real signed distribution transport."""
     rotation = args.scenario == "rotation"
+    telemetry = args.scenario == "telemetry"
     upstream = local_http(os.environ["MP_TEST_BR11_DIST_ORIGIN"])
     assert not (upstream.path or upstream.query or upstream.fragment), "set a distribution origin"
     seed = json.loads(Path(os.environ["MP_TEST_BR11_SEED"]).read_text())
     release = seed["release"]
+    before = event_counts(release) if telemetry else None
     config_path = "/" + secrets.token_urlsafe(24)
     manifest_path = f"/v1/dist/apps/{release['app_id']}/manifest"
     state = {
         "registers": 0, "rotations": 0, "manifests": [], "errors": [],
         "manifest_requests": 0, "offline_launch_attempts": 0, "launches": [],
-        "delisted": False, "offline": False,
+        "delisted": False, "offline": False, "event_batches": 0, "package_digest_verified": False,
     }
 
     class Relay(BaseHTTPRequestHandler):
@@ -178,7 +228,7 @@ def run(args):
                 state["configuration_delivered"] = True
                 config = {
                     "origin": origin, "hostKey": seed["host_key"], "hostSecret": seed["host_key_secret"],
-                    "appId": release["app_id"], "appAlias": release["app_alias"],
+                    "appId": release["app_id"], "appAlias": release["app_alias"], "trackStartup": telemetry,
                 }
                 self.reply(200, "no-store", json.dumps(config).encode())
             elif self.path == config_path + "/observed":
@@ -188,12 +238,12 @@ def run(args):
 
         def do_POST(self):
             """Apply the test controls or forward an actual signed SDK request."""
-            if not rotation and self.path == config_path + "/delist":
+            if args.scenario == "delisted" and self.path == config_path + "/delist":
                 set_delisted(release, True)
                 state["delisted"] = True
                 time.sleep(SNAPSHOT_TTL_SECONDS)
                 self.reply(200, "no-store", b"")
-            elif not rotation and self.path == config_path + "/offline":
+            elif args.scenario == "delisted" and self.path == config_path + "/offline":
                 assert state["launches"] == [False, True], "offline requires the completed server refusal"
                 state["offline"] = True
                 self.reply(200, "no-store", b"")
@@ -206,6 +256,8 @@ def run(args):
             if self.command == "GET" and path.startswith("/v1/dist/apps/") and path.endswith("/manifest"):
                 state["manifest_requests"] += 1
             routes = {"GET": {manifest_path}, "POST": {REGISTER, ROTATE, LAUNCH}}
+            if telemetry:
+                routes["POST"].add(EVENTS)
             if path not in routes[self.command]:
                 self.reply(404, "no-store", b"{}")
                 return
@@ -244,11 +296,19 @@ def run(args):
                     expiry = datetime.fromisoformat(rotated["data"]["expires_at"].replace("Z", "+00:00"))
                     assert expiry.timestamp() > time.time() + 29 * DAY, "replacement needs a fresh expiry"
                 elif path == LAUNCH and not rotation:
-                    check_launch(status, response, state["delisted"])
+                    check_launch(status, response, state["delisted"], release["app_id"])
                     state["launches"].append(state["delisted"])
+                elif path == EVENTS:
+                    check_event_batch(status, response, body, self.headers, release)
+                    state["event_batches"] += 1
                 elif path == manifest_path:
                     manifest_token(self.path)
-                    check_manifest(status, cache, response, release)
+                    package = check_manifest(status, cache, response, release)
+                    if telemetry:
+                        target = package.path + ("?" + package.query if package.query else "")
+                        download, _, archive = exchange(package, "GET", target)
+                        assert download == 200 and hashlib.sha256(archive).hexdigest() == release["sha256"], "archive digest mismatch"
+                        state["package_digest_verified"] = True
                     state["manifests"].append(self.path)
                 self.reply(status, cache, response)
             except (AssertionError, KeyError, ValueError, OSError, http.client.HTTPException,
@@ -261,9 +321,17 @@ def run(args):
         origin = f"http://127.0.0.1:{server.server_port}"
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            test_case = "RotationTests" if rotation else "DelistedTests"
-            run_xctest(args, {"MP_HOST_PUBLISHED_FIXTURE": origin + config_path}, f"MiniAppHostBridgeUITests/{test_case}")
-            receipt = rotation_receipt(state, origin, release) if rotation else delisted_receipt(state)
+            cases = {"rotation": "RotationTests", "delisted": "DelistedTests", "telemetry": "TelemetryTests"}
+            environment = {"MP_HOST_PUBLISHED_FIXTURE": origin + config_path}
+            if telemetry:
+                environment["MP_HOST_EXPECTED_RELEASE_VERSION"] = str(release["version_code"])
+            run_xctest(args, environment, f"MiniAppHostBridgeUITests/{cases[args.scenario]}")
+            if telemetry:
+                receipt = telemetry_receipt(state, release, before)
+            elif rotation:
+                receipt = rotation_receipt(state, origin, release)
+            else:
+                receipt = delisted_receipt(state)
             assert not state["errors"], "distribution relay encountered a contract failure"
         finally:
             server.shutdown()
@@ -281,7 +349,7 @@ def main():
     parser.add_argument("--xctestrun", type=Path, required=True)
     parser.add_argument("--simulator", required=True)
     parser.add_argument("--result", type=Path, required=True)
-    parser.add_argument("--scenario", choices=("rotation", "delisted"), default="rotation")
+    parser.add_argument("--scenario", choices=("rotation", "delisted", "telemetry"), default="rotation")
     run(parser.parse_args())
 
 

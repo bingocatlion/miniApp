@@ -137,7 +137,8 @@ private final class LocalLaunchController: UIViewController {
             }
             let sdk = try await fixtureSdk(current)
             publishedLaunch = try await MpPlatform.startMiniProgram(
-                sdk: sdk, appId: current.appAlias, appName: "宿主演示", navigationController: navigationController
+                sdk: sdk, appId: current.appAlias, appName: "宿主演示", navigationController: navigationController,
+                query: current.trackStartup == true ? ["__mpStartup": "telemetry"] : [:]
             )
         } catch let refusal as MpLaunchRefused {
             let installed = fixture.map { manager.isExistsApp(appId: $0.appId) } == true
@@ -176,6 +177,7 @@ private struct PublishedLaunchFixture: Decodable {
     let hostSecret: String
     let appId: String
     let appAlias: String
+    let trackStartup: Bool?
 
     /// The release scheme still uses fixture credentials only when XCTest supplies an address.
     static var isConfigured: Bool {
@@ -202,7 +204,7 @@ private struct PublishedLaunchFixture: Decodable {
         }
         return Self(origin: origin, hostKey: "hk_" + String(repeating: "A", count: 24),
                     hostSecret: String(repeating: "A", count: 43),
-                    appId: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ", appAlias: "demo_app")
+                    appId: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ", appAlias: "demo_app", trackStartup: nil)
     }
 
     /// Fixture configuration and SDK traffic stay inside the simulator's loopback interface.

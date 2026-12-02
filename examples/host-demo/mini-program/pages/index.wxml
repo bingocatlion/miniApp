@@ -4,4 +4,6 @@
   <view wx:if="{{bridgeReady}}">iOS 宿主桥已连接</view>
   <view wx:if="{{ticketRejected}}">跨应用票据已拒绝</view>
   <view wx:if="{{caseRejected}}">参数格式错误已回传</view>
+  <view wx:if="{{publishedVersion}}">已读取发布版本 {{publishedVersion}}</view>
+  <view wx:if="{{startupReported}}">已上报一条启动事件</view>
 </view>

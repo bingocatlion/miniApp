@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 11.2 E-HOST-01 iOS",
+  "checkout_base_revision": "a5883176",
+  "test": "examples/host-demo/ios/BridgeUITests/run_rotation.py --scenario telemetry",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "configuration": "Release",
+    "runtime": "DiminaKit 1.8.0 with generated Swift UniFFI",
+    "rust_target": "aarch64-apple-ios-sim",
+    "sdk_features": ["host", "im", "bundled-sqlite", "client-storage-sqlite", "rustls-tls"],
+    "sdk_static_archive_sha256": "6229139c472c664ef22b588a7a565930e259b02c314b63fe73045eb04015f557"
+  },
+  "backend": {
+    "mp_server": "real loopback process with the iOS release manifest entry fix",
+    "database": "disposable PostgreSQL 17.12",
+    "package_delivery": "loopback CDN serving the compiled published sample",
+    "seeded_version_code": 1000,
+    "archive_sha256": "7fcf3fd2467f25ec734a98c31e165147ca5ef6799c2a881b19d4f338451bc0a4"
+  },
+  "http": {"register": 200, "launch": 200, "manifest": 200, "package": 200, "signed_event_batch": 200},
+  "archive_digest_verified_by_runner": true,
+  "worker_bridge": {
+    "launch_ticket_in_page": true,
+    "hello_bridge_version": 1,
+    "launch_info_version": 1000,
+    "queued": 1,
+    "sent": 1
+  },
+  "event_receipt": {"accepted": 1, "dropped": 0},
+  "processed_sdk_inbox_rows_added": 1,
+  "ios_miniapp_launch_outbox_rows_added": 1,
+  "xctest": {
+    "name": "TelemetryTests/testPublishedReleaseReportsOneLaunchEvent",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "elapsed_seconds": 29.454
+  },
+  "baseline": {
+    "setup": "same Release host, published ZIP and real distribution with previous Rust static library",
+    "displayed_ticket_hello_and_version": true,
+    "failed_flush_acknowledgement_assertion": true,
+    "failed_tests": 1,
+    "elapsed_seconds": 61.621
+  }
+}

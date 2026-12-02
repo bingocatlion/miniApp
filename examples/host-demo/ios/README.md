@@ -147,6 +147,13 @@ python3 examples/host-demo/ios/BridgeUITests/run_rotation.py \
 
 XCUITest 先打开线上发布包，再调用本机转发器将该应用改为下架。等待分发快照刷新后，真实服务返回 `delisted/keep`，宿主显示 9018。随后转发器在 TCP 层断开 SDK 的分发请求，XCUITest 再验收同样的拒绝提示和宿主界面。转发器核对两次拒绝期间均无清单请求，并在退出时恢复夹具的上架状态。 [iOS E-HOST-02 回执](../../../docs/gates/evidence/f7-local-ios-delisted-offline/receipt.json)
 
+
+### 真实发布与启动事件 E-HOST-01
+
+使用带 `MPUpdate.track` 和 `MPUpdate.flush` 的同批生成 Swift 绑定和原生库。构建使用 `host,im,bundled-sqlite,client-storage-sqlite,rustls-tls` 特性和 iOS 模拟器切片。按 [示例编译步骤](../mock-dist/README.md#准备运行资源) 重建本节的 `mini-program`，用与种子 `config.json` 对应的别名命名 ZIP，再按 [真实分发夹具步骤](../web/README.md#清单令牌轮换与下架验收) 发布该 ZIP。
+
+复用真实清单轮换的本机环境和 Release 构建。给 `run_rotation.py` 命令加 `--scenario telemetry`，为 `--result` 选择新路径。宿主向启动参数传入验收开关。发布包的逻辑线程完成 `MPAuth.__hello` 和 `MPUpdate.getLaunchInfo` 后，经 `track` 持久入队一条启动事件，再由 `flush` 发送。测试读取页面的版本和上报回执，转发器独立核对包摘要、分发签名批次回执以及 PostgreSQL 的 inbox 与 analytics outbox 增量。 [iOS E-HOST-01 回执](../../../docs/gates/evidence/f7-local-ios-published-telemetry/receipt.json)
+
 ## 当前验证
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。
