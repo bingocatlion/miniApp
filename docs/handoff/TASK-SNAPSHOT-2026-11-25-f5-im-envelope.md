@@ -2920,3 +2920,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。PostgreSQL、ScyllaDB、Redis、NATS feature 下的兼容宿主通过消息 RPC 325 项及协议服务 34 项。生产目录回归逐条核对 35 个账号方法的次序、编号、鉴权与写操作元数据。生产依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。
 - 从 `bf268c74` 导出源码并搬到独立目录后，`cargo check --locked -p mp-im --features server` 通过。导出工作区包含新账号目录，没有分发业务库和 SDK 源码。兼容宿主 `diesel-backend,im` 的生产依赖树通过隔离检查。
 - F5 仍为 54/59。1.1 接着检查剩余宿主边界，并复验搬移源码包的二进制启动和本机运行合同。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · `d8798f8b` 源码包本机复验
+
+- 从 `d8798f8b` 导出源码，在独立目录构建四个包内产物。SHA-256 校验、两种生产依赖图、迁移嵌入和包内 `cargo check --locked -p mp-im --features server` 通过。同提交的 SDK 测试程序构建通过。 [源码包回执](../gates/evidence/f5-local-source-d8798f8b/receipt.json)
+- 八项本机运行合同通过，覆盖跨节点投递、断线补差、离线推送任务排空、数据库权限恢复和停机握手拒绝。独立与 ScyllaDB 兼容网关均验证在线位置 1–2、重连补齐 3–7、PTS 增量 5。PostgreSQL 兼容宿主在受限角色下通过 95 条迁移、待执行为零、就绪和 TLS WebSocket 101。本次种子命令由同提交的 checkout 产物提供。
+- Docker 守护进程探测超时。测试使用回环 PostgreSQL、Redis、NATS 和隔离 ScyllaDB 虚拟机。虚拟机移除默认路由后应用包内 12 条 CQL 迁移，测试退出后关闭端口转发。
+- F5 仍为 54/59。1.1 余下的宿主代码包括消息及杂项固定回包目录。共享目录需要沿用宿主生成的描述符，实际注册仍要记录原宿主 owner。 [消息目录](../../crates/mp-server/src/messaging/messages_stub_handlers.rs) [杂项目录](../../crates/mp-server/src/messaging/misc_stub_handlers.rs) [宿主注册](../../crates/mp-server/src/messaging/gateway/method_registry.rs)
