@@ -4,6 +4,8 @@ import { MpSdk } from '@mp/sdk';
 import { MpMiniProgramHost, MpMiniProgramLaunch, registerMpExtModules } from '@mp/sdk-dimina';
 import { HostImController, HostImRow, HostImSnapshot } from '../host/HostImController';
 import { importProfile, newDemoMessageId, openProfile } from '../host/HostDemoKit';
+import { HostP2pSession } from '../host/HostP2pSession';
+import { P2pPanel } from './P2pPanel';
 
 interface HostFailure {
   code?: number;
@@ -15,6 +17,8 @@ struct Index {
   private readonly paths: NavPathStack = new NavPathStack();
   private sdk: MpSdk | undefined;
   private chat: HostImController | undefined;
+  private p2p: HostP2pSession | undefined;
+  private bindP2p: (() => Promise<HostP2pSession>) | undefined;
   private host: MpMiniProgramHost | undefined;
   private launch: MpMiniProgramLaunch | undefined;
   private shown: boolean = false;
@@ -25,6 +29,8 @@ struct Index {
   private polling: Promise<void> | undefined;
 
   @State private appId: string = '';
+  @State private hasP2p: boolean = false;
+  @State private p2pOpen: boolean = false;
   @State private busy: boolean = false;
   @State private notice: string = '';
   @State private view: HostImSnapshot = new HostImSnapshot();
@@ -65,6 +71,12 @@ struct Index {
       registerMpExtModules(app, sdk, ticket);
     });
     this.appId = profile.app_id;
+    this.hasP2p = sdk.readiness().modules.includes('MPP2P');
+    if (this.hasP2p) {
+      const selector = profile.app_id;
+      const account = profile.host_user_token;
+      this.bindP2p = (): Promise<HostP2pSession> => HostP2pSession.bind(sdk, selector, account);
+    }
   }
 
   /** Presents the authorized release and retires it if it already detached while opening. */
@@ -74,6 +86,22 @@ struct Index {
     await this.chat?.close();
     this.launch = await host.startMiniProgram(getContext(this) as common.UIAbilityContext, this.appId, '演示小程序');
     await this.retireDetached();
+  }
+
+  /** Opens an admitted P2P presentation after leaving the private messaging panel. */
+  private async openP2p(): Promise<void> {
+    const bind = this.bindP2p;
+    if (bind === undefined || this.p2pOpen) return;
+    await this.chat?.close();
+    this.p2p = await bind();
+    this.p2pOpen = true;
+  }
+
+  /** Releases the exact P2P ticket and returns to the host launch controls. */
+  private async closeP2p(): Promise<void> {
+    this.p2p?.close();
+    this.p2p = undefined;
+    this.p2pOpen = false;
   }
 
   /** Retires the exact ticket when Dimina's outermost route returns to the host. */
@@ -117,14 +145,22 @@ struct Index {
     this.chat = undefined;
     this.host = undefined;
     this.sdk = undefined;
+    this.bindP2p = undefined;
+    this.hasP2p = false;
     this.appId = '';
     this.view = new HostImSnapshot();
     this.peer = '';
     this.text = '';
     try {
       try {
-        await this.detaching;
-        await launch?.close();
+        try {
+          await this.closeP2p();
+        } finally {
+          this.p2p = undefined;
+          this.p2pOpen = false;
+          await this.detaching;
+          await launch?.close();
+        }
       } finally {
         await chat?.close();
       }
@@ -148,7 +184,19 @@ struct Index {
   build() {
     Navigation(this.paths) {
       NavDestination() {
-        this.hostPanel()
+        if (this.p2pOpen && this.p2p !== undefined) {
+          Column({ space: 8 }) {
+            P2pPanel({
+              session: this.p2p,
+              onClose: (): void => this.perform((): Promise<void> => this.closeP2p()),
+            }).layoutWeight(1)
+            if (this.notice) {
+              Text(this.notice).fontSize(13)
+            }
+          }.padding(16).width('100%').height('100%')
+        } else {
+          this.hostPanel()
+        }
       }
       .hideTitleBar(true)
       .onShown((): void => this.resumeHost())
@@ -184,6 +232,9 @@ struct Index {
       }.enabled(!this.busy)
       if (this.appId) {
         Text(this.appId).fontSize(13)
+        if (this.hasP2p) {
+          Button('打开 P2P').enabled(!this.busy).onClick((): void => this.perform((): Promise<void> => this.openP2p()))
+        }
         if (!this.view.userId) {
           Button('连接私聊').enabled(!this.busy).onClick((): void => this.perform(async (): Promise<void> => {
             await this.chat?.open();

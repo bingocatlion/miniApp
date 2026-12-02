@@ -250,6 +250,211 @@ export class AppImClient {
   }
 }
 
+/** An authenticated device identity. Numeric coordinates stay exact in ArkTS. */
+export interface P2pPeerId {
+  app_id: string;
+  account_id: string;
+  device_id: string;
+  endpoint_id: string;
+}
+
+/** A peer in the current application's online device directory. */
+export interface P2pPeer {
+  id: P2pPeerId;
+  display_name: string;
+  same_user: boolean;
+}
+
+/** A directory change, or a terminal status for the observation. */
+export interface P2pPeerEvent {
+  kind: string;
+  peer?: P2pPeer;
+  code?: number;
+}
+
+/** Direct or mailbox acceptance of the exact supplied ciphertext. */
+export interface P2pSendReceipt {
+  trace_id: string;
+  delivery: string;
+}
+
+/** Opaque direct ciphertext from the authenticated endpoint. */
+export interface P2pReceivedMessage {
+  trace_id: string;
+  endpoint_id: string;
+  user_ref: string;
+  device_key_ref: string;
+  encrypted_payload_b64: string;
+}
+
+/** One pending device mailbox record. Binary payloads use canonical standard Base64. */
+export interface P2pMailboxItem {
+  item_id: string;
+  trace_id: string;
+  sender_account_id: string;
+  sender_device_id: string;
+  payload_type: number;
+  encrypted_payload_b64: string;
+  encrypted_file_refs: string[];
+  created_at: string;
+  expires_at: string;
+}
+
+/** Deletion and already missing records in this exact batch. */
+export interface P2pMailboxAcknowledgement {
+  deleted_item_ids: string[];
+  missing_item_ids: string[];
+}
+
+interface P2pRequest {
+  method: string;
+  peer?: P2pPeerId;
+  connection_id?: string;
+  encrypted_payload_b64?: string;
+  limit?: number;
+  batch_id?: string;
+}
+
+interface P2pConnectionResult {
+  connection_id: string;
+}
+
+interface P2pMailboxResult {
+  batch_id: string;
+  items: P2pMailboxItem[];
+}
+
+type P2pInvoke = (request: P2pRequest) => Promise<string>;
+
+/** Cancellable observation scoped to one bound application. */
+export class P2pPeerSubscription {
+  private cancelNative: (() => void) | undefined;
+
+  constructor(cancelNative: () => void) {
+    this.cancelNative = cancelNative;
+  }
+
+  /** Ends this observation without affecting other listeners. */
+  cancel(): void {
+    const operation = this.cancelNative;
+    this.cancelNative = undefined;
+    operation?.();
+  }
+}
+
+/** Authenticated Iroh connection retained by one exact application lease. */
+export class AppP2pConnection {
+  private readonly invoke: P2pInvoke;
+  private readonly id: string;
+
+  constructor(invoke: P2pInvoke, id: string) {
+    this.invoke = invoke;
+    this.id = id;
+  }
+
+  /** Sends 1 to 65536 encrypted bytes represented as canonical padded standard Base64. */
+  async send(encryptedPayloadB64: string): Promise<P2pSendReceipt> {
+    return JSON.parse(await this.invoke({
+      method: 'send', connection_id: this.id, encrypted_payload_b64: encryptedPayloadB64,
+    })) as P2pSendReceipt;
+  }
+
+  /** Releases this host handle. Closing the launch releases all its handles. */
+  async close(): Promise<void> {
+    await this.invoke({ method: 'release', connection_id: this.id });
+  }
+}
+
+/** One retained pull. A newer pull replaces the previous acknowledgement handle. */
+export class AppP2pMailboxBatch {
+  private readonly invoke: P2pInvoke;
+  private readonly result: P2pMailboxResult;
+
+  constructor(invoke: P2pInvoke, result: P2pMailboxResult) {
+    this.invoke = invoke;
+    this.result = result;
+  }
+
+  /** Reads received items without acknowledging them. */
+  items(): P2pMailboxItem[] {
+    return this.result.items.slice();
+  }
+
+  /** Acknowledges only the items retained by the native SDK for this batch. */
+  async acknowledge(): Promise<P2pMailboxAcknowledgement> {
+    return JSON.parse(await this.invoke({ method: 'mailbox_ack', batch_id: this.result.batch_id })) as P2pMailboxAcknowledgement;
+  }
+}
+
+/** Trusted-host P2P on a bound application with the optional native Iroh mode. */
+export class AppP2pClient {
+  private readonly sdk: native.NativeSdk;
+  private readonly sessionId: string;
+
+  constructor(sdk: native.NativeSdk, sessionId: string) {
+    this.sdk = sdk;
+    this.sessionId = sessionId;
+  }
+
+  /** Starts or renews the application's signed device listener. */
+  async listen(): Promise<P2pPeerId> {
+    return JSON.parse(await this.invoke({ method: 'listen' })) as P2pPeerId;
+  }
+
+  /** Reads online devices visible to this application binding. */
+  async discover(): Promise<P2pPeer[]> {
+    return JSON.parse(await this.invoke({ method: 'discover' })) as P2pPeer[];
+  }
+
+  /** Forwards current peer changes and releases the callback on terminal status. */
+  onPeer(listener: (event: P2pPeerEvent) => void): P2pPeerSubscription {
+    let id: number = 0;
+    const subscription = new P2pPeerSubscription((): void => this.sdk.unsubscribe(id));
+    try {
+      id = this.sdk.appP2pSubscribe(this.sessionId, (json: string): void => {
+        const event = JSON.parse(json) as P2pPeerEvent;
+        try {
+          this.sdk.appSessionJson(this.sessionId);
+        } catch (_error) {
+          subscription.cancel();
+          return;
+        }
+        if (event.kind === 'closed') subscription.cancel();
+        listener(event);
+      });
+      return subscription;
+    } catch (error) {
+      throw toBridgeError(error as Object);
+    }
+  }
+
+  /** Opens a handle only after the SDK resolves the registered peer and proves both device identities. */
+  async connect(peer: P2pPeerId): Promise<AppP2pConnection> {
+    const result = JSON.parse(await this.invoke({ method: 'connect', peer: peer })) as P2pConnectionResult;
+    return new AppP2pConnection((request: P2pRequest): Promise<string> => this.invoke(request), result.connection_id);
+  }
+
+  /** Drains opaque ciphertext from the certified native listener. */
+  async receive(): Promise<P2pReceivedMessage[]> {
+    return JSON.parse(await this.invoke({ method: 'receive' })) as P2pReceivedMessage[];
+  }
+
+  /** Pulls the current device mailbox without deleting anything from the gateway. */
+  async mailboxSync(limit?: number): Promise<AppP2pMailboxBatch> {
+    const result = JSON.parse(await this.invoke({ method: 'mailbox_sync', limit: limit })) as P2pMailboxResult;
+    return new AppP2pMailboxBatch((request: P2pRequest): Promise<string> => this.invoke(request), result);
+  }
+
+  /** Preserves the native SDK error code on every host-only P2P command. */
+  private async invoke(request: P2pRequest): Promise<string> {
+    try {
+      return await this.sdk.appP2pInvoke(this.sessionId, JSON.stringify(request));
+    } catch (error) {
+      throw toBridgeError(error as Object);
+    }
+  }
+}
+
 /** Host-only account binding for one admitted launch. Native state enforces its lifetime. */
 export class AppSession {
   readonly appId: string;
@@ -281,6 +486,17 @@ export class AppSession {
       return new AppImClient(this.sdk, this.id, opened.user_id);
     } catch (e) {
       throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Opens the application's optional native P2P client after checking its current grant. */
+  async p2p(): Promise<AppP2pClient> {
+    const request: P2pRequest = { method: 'open' };
+    try {
+      await this.sdk.appP2pInvoke(this.id, JSON.stringify(request));
+      return new AppP2pClient(this.sdk, this.id);
+    } catch (error) {
+      throw toBridgeError(error as Object);
     }
   }
 

@@ -17,6 +17,7 @@ default = ["mock-kernel"]
 mock-kernel = ["mp-sdk-c-abi-core/mock-kernel"]
 real-kernel = ["mp-sdk-c-abi-core/real-kernel"]
 im = ["real-kernel", "mp-sdk-c-abi-core/im"]
+p2p-iroh = ["im", "mp-sdk-c-abi-core/p2p-iroh"]
 
 [dependencies]
 mp-sdk-c-abi-core = { path = "../c-abi-core", default-features = false }

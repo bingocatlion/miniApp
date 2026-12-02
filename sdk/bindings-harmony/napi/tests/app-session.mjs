@@ -126,6 +126,19 @@ test('refuses opening IM for an app without authorized Wire2 configuration', { t
   await sdk.shutdown()
 })
 
+test('refuses typed P2P when the exact ticket has no P2P grant', { timeout: 12_000 }, async t => {
+  const { sdk, launch } = await hostFixture(t)
+  const app = await sdk.bindApp(appId, { launchTicket: launch.ticket, hostUserToken })
+
+  assert.equal(typeof app.p2p, 'function', 'a feature-independent wrapper must preserve the native error')
+  const compiled = sdk.readiness().modules.includes('MPP2P')
+  await assert.rejects(app.p2p(), { code: compiled ? 3004 : 9012 })
+  if (process.env.MP_TEST_HARMONY_EXPECT_P2P !== undefined) {
+    assert.equal(compiled, process.env.MP_TEST_HARMONY_EXPECT_P2P === '1')
+  }
+  await sdk.shutdown()
+})
+
 test('rejects unsupported or malformed Wire2 configuration on the selected native slice', async t => {
   const storage = await mkdtemp(join(tmpdir(), 'mp-harmony-im-config-'))
   t.after(() => rm(storage, { recursive: true, force: true }))

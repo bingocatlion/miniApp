@@ -34,6 +34,10 @@ export interface NativeSdk {
   appImInvoke(sessionId: string, requestJson: string): Promise<string>;
   /** Opens its committed message stream and returns a native subscription ID. */
   appImSubscribe(sessionId: string, callback: (eventJson: string) => void): number;
+  /** Invokes a P2P command for an admitted host session. */
+  appP2pInvoke(sessionId: string, requestJson: string): Promise<string>;
+  /** Watches its application peer directory and returns a native subscription ID. */
+  appP2pSubscribe(sessionId: string, callback: (eventJson: string) => void): number;
   /** Ends all bindings for this canonical app and optionally preserves local data. */
   unbindApp(appId: string, keepData: boolean): Promise<string>;
   /** Revokes the current host account's application bindings. */

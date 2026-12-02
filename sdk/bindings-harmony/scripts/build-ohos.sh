@@ -11,11 +11,13 @@ root="$(cd "$here/../.." && pwd)"
 # shellcheck source=/dev/null
 source "$root/sdk/scripts/toolchain-env.sh"
 : "${OHOS_NDK_HOME:?OpenHarmony native SDK not found (set OHOS_NDK_HOME)}"
+# real-p2p-iroh adds the optional application P2P carrier to real-im.
 case "${MP_HARMONY_KERNEL:-mock}" in
   mock) kernel_feature=mock-kernel ;;
   real) kernel_feature=real-kernel ;;
   real-im) kernel_feature=im ;;
-  *) echo "MP_HARMONY_KERNEL must be mock, real or real-im" >&2; exit 2 ;;
+  real-p2p-iroh) kernel_feature=p2p-iroh ;;
+  *) echo "MP_HARMONY_KERNEL must be mock, real, real-im or real-p2p-iroh" >&2; exit 2 ;;
 esac
 export CARGO_INCREMENTAL=0
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
@@ -37,6 +39,7 @@ for pair in aarch64-unknown-linux-ohos:arm64-v8a x86_64-unknown-linux-ohos:x86_6
              mp_sdk_ffi_close_launch_ticket mp_sdk_ffi_bind_app mp_sdk_ffi_app_session_json \
              mp_sdk_ffi_unbind_app mp_sdk_ffi_on_host_logout \
              mp_sdk_ffi_app_im_invoke mp_sdk_ffi_app_im_subscribe \
+             mp_sdk_ffi_app_p2p_invoke mp_sdk_ffi_app_p2p_subscribe \
              mp_sdk_ffi_ticket_of mp_sdk_ffi_readiness_json mp_sdk_ffi_shutdown mp_sdk_ffi_free_string; do
     grep -q " T $sym$" <<<"$syms" || { echo "missing $sym in $lib" >&2; exit 1; }
   done

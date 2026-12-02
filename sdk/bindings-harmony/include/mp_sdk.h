@@ -165,6 +165,26 @@ int32_t mp_sdk_ffi_app_im_subscribe(struct MpSdkHandle *handle,
                                     void *user,
                                     uint64_t *sub_id);
 
+// Runs a host-only P2P command for the opaque bound app handle and completes with JSON.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_app_p2p_invoke(struct MpSdkHandle *handle,
+                               uint64_t req_id,
+                               const char *session_id,
+                               const char *request_json,
+                               mp_result_cb cb,
+                               void *user);
+
+// Subscribes to application peer directory changes and writes the nonzero subscription ID on success.
+// Cancel through `mp_sdk_ffi_unsubscribe`.
+// # Safety
+// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+int32_t mp_sdk_ffi_app_p2p_subscribe(struct MpSdkHandle *handle,
+                                     const char *session_id,
+                                     mp_event_cb cb,
+                                     void *user,
+                                     uint64_t *sub_id);
+
 // Ends all bindings for the canonical app. Completes with an empty JSON object on success.
 // # Safety
 // As [`mp_sdk_ffi_bridge_invoke`].

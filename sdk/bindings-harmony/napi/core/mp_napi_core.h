@@ -64,6 +64,8 @@ struct CAbi {
   void (*on_host_logout)(MpSdkHandle*, uint64_t, mp_result_cb, void*);
   void (*app_im_invoke)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
   int32_t (*app_im_subscribe)(MpSdkHandle*, const char*, mp_event_cb, void*, uint64_t*);
+  void (*app_p2p_invoke)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
+  int32_t (*app_p2p_subscribe)(MpSdkHandle*, const char*, mp_event_cb, void*, uint64_t*);
 };
 
 /// The real C ABI (defined in c_abi_real.cpp; link the Rust staticlib to use it).
@@ -224,6 +226,10 @@ class SdkSession {
   void AppImInvoke(void* deferred, const std::string& session_id, const std::string& request_json);
   /// Registers a committed IM message callback scoped to the app session.
   std::pair<int32_t, uint64_t> AppImSubscribe(const std::string& session_id, void* callback_ref);
+  /// Schedules an P2P operation using an admitted app's session ID.
+  void AppP2pInvoke(void* deferred, const std::string& session_id, const std::string& request_json);
+  /// Registers a peer directory callback scoped to the app session.
+  std::pair<int32_t, uint64_t> AppP2pSubscribe(const std::string& session_id, void* callback_ref);
   void Shutdown(void* deferred);
 
   /// Returns sub_id (0 on failure; the caller then still owns callback_ref).

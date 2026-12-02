@@ -195,6 +195,7 @@
   - 2026-12-02 iOS P2P 屏使用匹配的 Iroh SDK 静态库通过 ARM64 iOS Simulator 27.2 Release 构建。同一 Swift 演示适配器在本机两个独立进程经真实签名 Auth、PG17、Wire2 WSS 和 Iroh 验证 1 KiB 直连、设备发现、离线邮箱入库及重启后同步和确认。iOS 模拟器 Iroh 界面收发及物理双设备待验。 [iOS Swift 回执](../../../docs/gates/evidence/f7-local-ios-p2p-demo/receipt.json)
   - 2026-12-02 Android 配置了可选 P2P 界面和真实 PG17／Wire2 探针。ARM64 AAR、APK 和 4 项输入测试通过，API 34 实际界面入口和未绑定门禁通过。设备探针在首个监听回执前退出，Android 传输与邮箱端到端及物理双设备仍待验收。 [Android 本机回执](../../../docs/gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
   - 2026-12-02 Android 两个已绑定会话经真实 Wire2 完成 `discover()`。凭据和 JWKS 请求均返回 200，随后 `listen()` 均返回 `SdkException.NetworkException`，隔离 PG17 端点行数为 0。监听失败原因继续定位。
+  - 2026-12-02 Harmony 的原生 P2P SDK 和演示适配器分别使用两份真实宿主授权在本机回环验证。各轮均通过 1 KiB 直连、设备发现变化、离线邮箱入库、收件重放和显式确认。OHOS 链接、Harmony 界面交互和物理设备对仍待验收。 [Harmony 本机回执](../../../docs/gates/evidence/f7-local-harmony-p2p-edf497f4/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
 ## 13. F 退出联调（第 13–14 周，C2）

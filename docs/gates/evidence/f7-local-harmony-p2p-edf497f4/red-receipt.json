@@ -1,0 +1,20 @@
+{
+  "checkedDate": "2026-12-02",
+  "checkoutBaseRevision": "edf497f4",
+  "runtime": {
+    "node": "26.7.0",
+    "typescript": "5.9.3",
+    "postgresql": "17.12",
+    "network": "local Auth and Wire2, isolated loopback PostgreSQL and non-loopback denied for the Node probes"
+  },
+  "baseline": {
+    "nativeLibrarySha256": "86077b7da18da41f84c2a4c4a68c37a24fe261ba8f8588b1e784634867671aa3",
+    "fixture": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+    "result": "native SDK probe failed: app.p2p is not a function",
+    "signedAccountBindingCompleted": true
+  },
+  "demoPayload": {
+    "red": "Harmony P2P ciphertext validation is not implemented",
+    "green": "canonical standard Base64 preserves a 1 KiB byte fixture and permits 65536 bytes; malformed alphabets, omitted padding, nonzero pad bits and oversize payloads are refused"
+  }
+}

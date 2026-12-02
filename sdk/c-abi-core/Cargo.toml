@@ -30,6 +30,7 @@ real-kernel = [
     "dep:zeroize",
 ]
 im = ["real-kernel", "mp-sdk-core/im", "dep:im-protocol", "dep:url", "dep:uuid"]
+p2p-iroh = ["im", "mp-sdk-core/p2p-iroh"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }

@@ -53,3 +53,25 @@ TSC=/path/to/tsc node --test examples/host-demo/harmony/tests/{controller,profil
 本机 Wire2 合同复用现有 `should_reconnect_bound_harmony_im_over_wss` 夹具。按 SDK 私聊合同设置本机探针参数，再加 `MP_TEST_HARMONY_DEMO=1`，即可让两个真实 NAPI 进程分别运行本演示的私聊控制器。 [Harmony 私聊实库合同](../../../docs/detailed-design/sdk/bindings.md#宿主私聊)
 
 当前已复验配置和控制器、两种 ABI 的工程装配，以及双宿主本机 Auth 和 Wire2 收发。ArkTS/Hvigor 构建、文件选择器和 Crypto Framework 真机调用、Harmony UI 小程序启动与双账号交互仍是设备验收项。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)
+
+## 宿主 P2P
+
+使用以下切片生成 SDK 原生库，然后运行前面的工程装配命令。
+
+```sh
+MP_HARMONY_KERNEL=real-p2p-iroh sdk/bindings-harmony/scripts/build-ohos.sh "$napi_out"
+```
+
+导入有 `p2p` 启动能力、且所在租户启用 P2P 的本机授权配置。「打开 P2P」使用已签名 AppSession。两个账号开始监听，一端发现并连接对方设备后即可发送密文。界面接受标准 Base64，原始密文上限 64 KiB。直连收件和邮箱条目可展开查看对应的密文和追踪 ID。
+
+发送方可继续向离线设备发件。收件方重新打开后点击「同步邮箱」，处理当前批次后点击「确认」。同一批次在确认前可以再次同步，确认后从网关移除。
+
+本机回环合同使用 `p2p-iroh` 的 macOS 静态库。先准备一次性本机 PostgreSQL 和仓库的 `im_platform_device_id_postgres_test` 二进制，然后运行本机测试。
+
+```sh
+TSC="$tsc" MP_TEST_HARMONY_APPS=1 MP_TEST_HARMONY_EXPECT_IM=1 MP_TEST_HARMONY_EXPECT_P2P=1 \
+  MP_TEST_HARMONY_P2P_TEST="$local_wss_fixture" \
+  bash sdk/bindings-harmony/scripts/test-napi-async-port.sh "$p2p_host_archive"
+```
+
+设置 `MP_TEST_HARMONY_P2P_DEMO=1` 可用同一真实合同复验演示会话适配器。两个探针限制回环连接；设备页面和物理设备的 P2P 验收另行执行。

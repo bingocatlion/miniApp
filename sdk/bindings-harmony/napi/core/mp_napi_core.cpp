@@ -405,6 +405,25 @@ std::pair<int32_t, uint64_t> SdkSession::AppImSubscribe(const std::string& sessi
   return {code, id};
 }
 
+void SdkSession::AppP2pInvoke(void* deferred, const std::string& session_id,
+                             const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.app_p2p_invoke(handle_, id, session_id.c_str(), request_json.c_str(), &Dispatcher::OnResult,
+                     dispatcher_);
+}
+
+std::pair<int32_t, uint64_t> SdkSession::AppP2pSubscribe(const std::string& session_id,
+                                                      void* callback_ref) {
+  uint64_t id = 0;
+  int32_t code = abi_.app_p2p_subscribe(handle_, session_id.c_str(), &Dispatcher::OnEvent,
+                                       dispatcher_, &id);
+  if (code == kOk && id != 0) {
+    dispatcher_->AddSubscription(id, callback_ref);
+    my_subs_[id] = true;
+  }
+  return {code, id};
+}
+
 void SdkSession::Shutdown(void* deferred) {
   if (port_ctx_ != nullptr) {
     dispatcher_->ClosePortContext(port_ctx_);

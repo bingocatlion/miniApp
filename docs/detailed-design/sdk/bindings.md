@@ -630,6 +630,27 @@ subscription.cancel();
 
 Harmony 演示可通过 `stage-demo.py` 组装独立 `@mp/sdk` HAR、`@mp/sdk-dimina` HAR 和 ArkUI 宿主。设置 `MP_TEST_HARMONY_DEMO=1` 可让上述本机 Wire2 合同使用演示控制器。 [Harmony 宿主演示](../../../examples/host-demo/harmony/README.md)
 
+### 宿主 P2P
+
+`MP_HARMONY_KERNEL=real-p2p-iroh` 为 Harmony 构建透过同一 AppSession 授权和 Wire2 运行态的原生切片。应用需要当前票据的 `p2p` 能力。常规 `real-im` 切片调用 `AppSession.p2p()` 返回 9012。已启用切片遇到缺少批准能力的票据返回 3004。
+
+```ts
+const p2p = await appSession.p2p();
+await p2p.listen();
+const peer = (await p2p.discover())[0];
+const link = await p2p.connect(peer.id);
+const receipt = await link.send(ciphertextBase64);
+const batch = await p2p.mailboxSync(10);
+const items = batch.items();
+// 处理 items 后确认这一批。
+await batch.acknowledge();
+await link.close();
+```
+
+`onPeer` 提供可取消的已发现和离开事件。直连收发只传递 1 至 65536 字节的不透明密文，使用标准 Base64 穿过 NAPI。64 位账号与设备 ID 保持十进制字符串。发送结果以 `sent` 或 `queued` 表示实际路由。邮箱拉取保留当前批次，另一次拉取会替换旧确认句柄。绑定退出或关闭确切票据时清理该会话的连接、订阅与批次。
+
+按宿主演示文档准备本机 PostgreSQL、Auth 和 Wire2，设置 `MP_TEST_HARMONY_P2P_TEST` 可复验两端合同。 [Harmony 宿主演示](../../../examples/host-demo/harmony/README.md)
+
 ### 安全存储 Port
 
 Harmony 宿主可通过 `MpSdk.createPlatform(config, signer, new HarmonySecureStorage())` 接入 Asset Store Kit。存储条目以 `(ns, key)` 定位，缺键返回 `null`，删除缺键成功。创建时使用 `addSync`，收到同名资产的错误后使用 `updateSync` 写入新值，保留原有访问条件与标签。写入失败返回 9020。

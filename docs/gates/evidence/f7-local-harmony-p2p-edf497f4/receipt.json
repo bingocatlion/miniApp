@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "checkoutBaseRevision": "edf497f4",
+  "scope": "F7 12.2 Harmony host P2P using the actual NAPI binding and the same ArkTS demo session as the screen",
+  "localRuntime": {
+    "node": "26.7.0",
+    "typescript": "5.9.3",
+    "postgres": "17.12",
+    "iroh": "0.98.2",
+    "networkScope": "loopback Auth, WSS and PostgreSQL; non-loopback denied for both NAPI processes",
+    "hostArchiveBytes": 778358936,
+    "hostArchiveSha256": "cb802dae11a0c611365f3ee91007a3fbd68d7c3c6962e06e91f0424666aae4d3",
+    "fixtureSha256": "03920ed4b027eaccf03083abb5951fc57672f07ff43c5e425416fedd6c983b28",
+    "fixture": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+    "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+    "rawSdkElapsedSeconds": 4.97,
+    "actualDemoSessionElapsedSeconds": 4.59,
+    "checks": [
+      "same bound device renews its certified listener",
+      "found and lost directory events",
+      "direct ciphertext and trace preserved",
+      "malformed Base64 and noncanonical peer coordinates rejected",
+      "offline ciphertext persists in PostgreSQL",
+      "unconfirmed mailbox batch replays after receiver restart",
+      "only current exact batch can be acknowledged",
+      "closing an exact ticket invalidates its P2P handles"
+    ]
+  },
+  "checks": {
+    "napiSigningCases": 4,
+    "napiAppSessionCases": 11,
+    "pinnedDiminaRegistrationCases": 4,
+    "cppDispatcherCases": 16,
+    "demoTypeScriptCases": 11,
+    "cHeaderOpenSpecAndFormatting": "pass"
+  },
+  "pending": [
+    "OHOS ABI links",
+    "ArkTS/Hvigor HAR and HAP build",
+    "Harmony device P2P UI and physical pair"
+  ],
+  "imOnly": {
+    "hostArchiveBytes": 493940072,
+    "hostArchiveSha256": "6d915640e3c89328a53d6000a19efbbd49f0b63af54e9e27fe0e79c83dbf806e",
+    "noP2pCode": 9012,
+    "moduleCatalogHasP2p": false,
+    "irohDependency": false,
+    "wire2RegressionReceipt": "BOUND_HARMONY_NAPI_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "wire2RegressionElapsedSeconds": 10.93
+  }
+}

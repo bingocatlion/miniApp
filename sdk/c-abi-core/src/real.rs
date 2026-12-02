@@ -35,6 +35,8 @@ use crate::{
 
 #[cfg(feature = "im")]
 mod im;
+#[cfg(feature = "p2p-iroh")]
+mod p2p;
 
 #[derive(Deserialize)]
 struct Config {
@@ -183,6 +185,8 @@ struct BoundApp {
     ticket_digest: [u8; 32],
     #[cfg(feature = "im")]
     im: Option<Arc<mp_sdk_core::im::session::AppImSession>>,
+    #[cfg(feature = "p2p-iroh")]
+    p2p: p2p::Resources,
 }
 
 impl State {
@@ -238,6 +242,8 @@ impl State {
                 ticket_digest,
                 #[cfg(feature = "im")]
                 im: None,
+                #[cfg(feature = "p2p-iroh")]
+                p2p: p2p::Resources::default(),
             },
         );
         Ok(id)
@@ -519,6 +525,16 @@ impl SdkKernel for RealKernel {
     #[cfg(feature = "im")]
     fn app_im_subscribe(&self, session_id: &str, sink: EventSink) -> Result<u64, FfiError> {
         self.subscribe_im(session_id, sink)
+    }
+
+    #[cfg(feature = "p2p-iroh")]
+    fn app_p2p_invoke(&self, session_id: String, request_json: String, done: Completion) {
+        self.invoke_p2p(session_id, request_json, done);
+    }
+
+    #[cfg(feature = "p2p-iroh")]
+    fn app_p2p_subscribe(&self, session_id: &str, sink: EventSink) -> Result<u64, FfiError> {
+        self.subscribe_p2p(session_id, sink)
     }
 
     /// Revokes all launch handles of the canonical app while respecting the storage policy.

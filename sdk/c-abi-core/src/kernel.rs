@@ -63,6 +63,14 @@ pub trait SdkKernel: Send + Sync {
     fn app_im_subscribe(&self, _session_id: &str, _sink: EventSink) -> Result<u64, FfiError> {
         Err(FfiError::surface_disabled("im_not_compiled"))
     }
+    /// Runs one typed P2P operation for the bound host session.
+    fn app_p2p_invoke(&self, _session_id: String, _request_json: String, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("p2p_not_compiled"));
+    }
+    /// Watches the online device directory of the admitted app.
+    fn app_p2p_subscribe(&self, _session_id: &str, _sink: EventSink) -> Result<u64, FfiError> {
+        Err(FfiError::surface_disabled("p2p_not_compiled"))
+    }
     /// Ends all bindings for this canonical application.
     fn unbind_app(&self, _app_id: String, _keep_data: bool, done: Completion) {
         done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));
