@@ -160,6 +160,7 @@
   - 2026-12-02 Web demo 私聊屏通过 Chrome 实际点击验收。两个 Dimina 视图各自绑定宿主账号，界面在线互发两条，断开后重连补齐五条，关闭视图清空当前会话。三个原生 demo 和物理双设备验收继续跟踪。 [界面联调回执](../../../docs/gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
   - 2026-12-02 iOS 私聊屏完成 Swift 模拟器目标类型检查。演示适配器通过本机 PG17、Auth 和 Wire2 WSS 的两宿主合同，在线互发两条、重连补齐五条，并核对历史及退出后句柄失效。随后用同批 `host,im` 切片在 iOS 27.2 模拟器安装启动演示，并在两个模拟器进程中复验该合同。界面双账号操作和物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
   - 2026-12-02 Android 宿主双账号在本机 Auth、PG17 和 WSS 上在线互发两条，断开后补收五条，历史页序号一致。退出后清空界面。物理双设备和其余原生验收继续跟踪。 [Android 回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
+  - 2026-12-02 iOS 27.2 XCUITest 用真实私聊界面和独立模拟器 Swift 对端双向在线收发。界面另发五条，断线对端重连后补齐并核对历史。XCUITest 1 项通过，关闭后回到配置导入。双可视界面及物理双设备待验。 [iOS 界面合同](../../../docs/gates/evidence/f7-local-ios-host-im-ui/receipt.json)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 

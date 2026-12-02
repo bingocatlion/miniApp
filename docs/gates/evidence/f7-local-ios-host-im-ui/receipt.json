@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 12.1 iOS interface",
+  "platform": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)"
+  },
+  "fixture": {
+    "services": [
+      "local Auth",
+      "PostgreSQL 17",
+      "Wire2 WSS"
+    ],
+    "ui_actor": "signed iOS host demo under XCUITest",
+    "peer_actor": "independent native Swift process on the simulator",
+    "startup": "XCUITest opens the IM tab before the signed backend fixture starts",
+    "configuration": "loopback in-memory no-store response"
+  },
+  "xctest": {
+    "name": "BoundImUITests/testPrivateChatWithBoundPeer",
+    "passed": 1,
+    "failed": 0,
+    "elapsed_seconds": 49.48,
+    "received_in_ui": 1,
+    "sent_online_from_ui": 1,
+    "sent_to_offline_peer_from_ui": 5,
+    "closed_host_session": "returned to configuration import"
+  },
+  "backend_contract": {
+    "name": "should_reconnect_bound_swift_im_over_wss",
+    "receipt": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "elapsed_seconds": 32.73,
+    "peer_reconnect_history": 5,
+    "old_handle_after_logout": "rejected"
+  },
+  "diagnostics": "Xcode post-test diagnostics warned that the default developer tools lacked simctl. Its xcresult and pass status were present.",
+  "pending": [
+    "two simultaneously visible client screens",
+    "physical device E2E"
+  ]
+}

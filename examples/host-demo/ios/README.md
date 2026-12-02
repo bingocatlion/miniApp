@@ -80,9 +80,34 @@ exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
 
 将该脚本路径传给 `MP_TEST_F6_IM_SWIFT`。现有合同通过标准输入发送临时授权材料，模拟器探针只输出动作回执。
 
+## 模拟器界面收发合同
+
+界面合同将签名的 iOS 应用和一个独立 Swift 模拟器进程用作两个宿主账号。先按前述方式准备签名的模拟器探针和小程序资源，再构建界面测试。下面的编译条件仅供这个测试方式使用。
+
+```sh
+xcodebuild build-for-testing -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
+  -scheme MiniAppHostImNetworkDemo -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath "$demo_build/ios-test" MP_HOST_IM_TEST_CONDITION=MP_HOST_IM_UI_TEST
+```
+
+启动模拟器和回环 PostgreSQL。给本地测试脚本提供现有的 Rust 合同产物、调用模拟器探针的脚本和 Xcode 生成的测试运行配置。
+
+```sh
+TEST_DATABASE_URL="$local_postgres_url" \
+MP_F7_IOS_BACKEND="$im_platform_contract_executable" \
+MP_F7_IOS_NATIVE_PEER="$simulator_probe_runner" \
+MP_F7_IOS_SIMULATOR="$simulator_id" \
+MP_F7_IOS_XCTESTRUN="$network_xctestrun" \
+MP_F7_IOS_RESULT="$demo_build/im-ui.xcresult" \
+MP_F7_IOS_TEST_LOG="$demo_build/im-ui.log" \
+python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
+```
+
+脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。
+
 ## 当前验证
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。
 - 同一模拟器内的两个进程借助该切片通过本机 PostgreSQL 17、Auth、Wire2 WSS 完成双向收发、离线补齐、历史核对和退出后旧句柄失效验证。 [模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
 - F7 3.3 的 XCUITest 在 iOS 27.2 模拟器点击启动并读到「示例小程序首页」，1 项通过。 [本地包启动回执](../../../docs/gates/evidence/f7-local-ios-dimina/receipt.json) [首页截图](../../../docs/gates/evidence/f7-local-ios-dimina/sample-home.png)
-- F7 12.1 的界面双账号收发和物理设备联调待验。
+- XCUITest 用绑定的 iOS 聊天界面与独立模拟器 SDK 对端互发两条在线消息。界面在对端断线时提交五条，重连后对端核对补齐和历史，关闭宿主会话后回到配置导入。双可视界面和物理设备联调待验。 [界面收发回执](../../../docs/gates/evidence/f7-local-ios-host-im-ui/receipt.json)

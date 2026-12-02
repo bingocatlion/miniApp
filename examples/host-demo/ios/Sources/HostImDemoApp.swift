@@ -36,11 +36,23 @@ private struct HostImScreen: View {
                     if let account = model.accountID {
                         LabeledContent("本机 IM 账号", value: account)
                         LabeledContent("连接状态", value: model.connection)
+                        #if MP_HOST_IM_UI_TEST
+                        Text(model.connection).accessibilityIdentifier("host-im-test-connection")
+                        #endif
                         Button("重新连接") { Task { await model.reconnect() } }
                         Button("断开连接") { Task { await model.disconnect() } }
                         Button("关闭宿主会话", role: .destructive) { Task { await model.close() } }
                     } else {
-                        Button("导入本机配置") { importConfiguration = true }
+                        Button("导入本机配置") {
+                            #if MP_HOST_IM_UI_TEST
+                            if let endpoint = ProcessInfo.processInfo.environment["MP_HOST_IM_UI_FIXTURE"] {
+                                Task { await model.start { try await HostImFixtureConfig.fetch(endpoint) } }
+                                return
+                            }
+                            #endif
+                            importConfiguration = true
+                        }
+                        .accessibilityIdentifier("host-im-import")
                     }
                     if let notice = model.notice {
                         Text(notice).accessibilityIdentifier("host-im-result")
@@ -58,6 +70,11 @@ private struct HostImScreen: View {
                             Text(conversation.reference).font(.caption)
                             TextField("输入消息", text: $draft)
                                 .accessibilityIdentifier("host-im-draft")
+                            #if MP_HOST_IM_UI_TEST
+                            if let sequence = model.testSequence {
+                                Text(String(sequence)).accessibilityIdentifier("host-im-test-sent")
+                            }
+                            #endif
                             Button("发送") {
                                 Task {
                                     if await model.send(draft) { draft = "" }
@@ -74,6 +91,7 @@ private struct HostImScreen: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(message.outgoing ? "我" : "对方").font(.caption)
                                     Text(message.text)
+                                        .accessibilityIdentifier("host-im-message-\(message.id)")
                                 }
                             }
                         }
@@ -88,7 +106,8 @@ private struct HostImScreen: View {
             .fileImporter(isPresented: $importConfiguration, allowedContentTypes: [.json]) { result in
                 Task {
                     switch result {
-                    case .success(let url): await model.start(configurationURL: url)
+                    case .success(let url):
+                        await model.start { try HostImConfiguration.open(url) }
                     case .failure: model.notice = "无法读取本机配置"
                     }
                 }
@@ -114,9 +133,14 @@ private struct HostImConfiguration: Decodable {
     static func open(_ url: URL) throws -> HostImConfiguration {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
+        return try parse(Data(contentsOf: url))
+    }
+
+    /// Applies the same validation to configuration obtained through either host input.
+    static func parse(_ data: Data) throws -> HostImConfiguration {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let config = try decoder.decode(Self.self, from: Data(contentsOf: url))
+        let config = try decoder.decode(Self.self, from: data)
         guard config.signerSeed.count == 32, config.noiseKey.count == 32,
               let id = Int64(config.imUserId), id > 0, String(id) == config.imUserId else {
             throw AppError.invalidConfiguration
@@ -124,6 +148,27 @@ private struct HostImConfiguration: Decodable {
         return config
     }
 }
+
+#if MP_HOST_IM_UI_TEST
+/// Admits only an ephemeral loopback fixture. JSON credentials stay in memory.
+private enum HostImFixtureConfig {
+    /// Stages the fixture's public trust certificate and parses the same host configuration as Files.
+    static func fetch(_ endpoint: String) async throws -> HostImConfiguration {
+        guard let base = URL(string: endpoint), base.scheme == "http", base.host == "127.0.0.1" else {
+            throw AppError.invalidConfiguration
+        }
+        let source = URLSession(configuration: .ephemeral)
+        defer { source.finishTasksAndInvalidate() }
+        let (cert, _) = try await source.data(from: base.appendingPathComponent("certificate"))
+        let certURL = Foundation.FileManager.default.temporaryDirectory
+            .appendingPathComponent("host-im-fixture-public.pem")
+        try cert.write(to: certURL, options: .atomic)
+        setenv("SSL_CERT_FILE", certURL.path, 1)
+        let (data, _) = try await source.data(from: base.appendingPathComponent("configuration"))
+        return try HostImConfiguration.parse(data)
+    }
+}
+#endif
 
 private enum AppError: Error {
     case invalidConfiguration
@@ -208,6 +253,10 @@ private final class HostImModel: ObservableObject {
     @Published private(set) var messages: [TimelineMessage] = []
     @Published private(set) var busy = false
     @Published var notice: String?
+    #if MP_HOST_IM_UI_TEST
+    @Published private(set) var testSequence: Int64?
+    private var fixtureStorage: URL?
+    #endif
 
     private let logger = Logger(subsystem: "co.mp.host-demo", category: "im")
     private var sdk: MpSdk?
@@ -215,16 +264,14 @@ private final class HostImModel: ObservableObject {
     private var generation = UUID()
 
     /// Requests an approved ticket, binds the configured account and connects to its IM runtime.
-    func start(configurationURL: URL) async {
+    func start(loadConfiguration: () async throws -> HostImConfiguration) async {
         guard !busy, sdk == nil else { return }
         busy = true
         defer { busy = false }
         do {
-            let config = try HostImConfiguration.open(configurationURL)
+            let config = try await loadConfiguration()
             let signer = try HostImSigner(seed: config.signerSeed)
-            let storage = try Foundation.FileManager.default.url(
-                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-            ).appendingPathComponent("HostImDemo", isDirectory: true)
+            let storage = try storageURL()
             let mpConfig = MpConfig(
                 hostKey: config.hostKey, hostSecret: config.hostSecret, baseUrl: config.origin,
                 authIssuer: nil, storageRoot: storage.path, deviceId: config.deviceId, platform: "ios",
@@ -298,7 +345,18 @@ private final class HostImModel: ObservableObject {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         var queued = false
         await run(failure: "消息入队失败") { session in
-            try await session.send(conversation: conversation.reference, id: UUIDv7.new(), text: text)
+            let id = UUIDv7.new()
+            try await session.send(conversation: conversation.reference, id: id, text: text)
+            #if MP_HOST_IM_UI_TEST
+            testSequence = nil
+            for _ in 0..<400 {
+                if let status = try await session.sendStatus(id: id), status.state == .sent {
+                    testSequence = status.convSeq
+                    break
+                }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            #endif
             queued = true
             self.notice = "消息已加入发件箱"
         }
@@ -360,6 +418,21 @@ private final class HostImModel: ObservableObject {
         messages = Array(ordered.values.sorted { $0.id < $1.id }.suffix(100))
     }
 
+    /// Keeps fixture state scoped to an isolated temporary directory.
+    private func storageURL() throws -> URL {
+        #if MP_HOST_IM_UI_TEST
+        if ProcessInfo.processInfo.environment["MP_HOST_IM_UI_FIXTURE"] != nil {
+            let storage = Foundation.FileManager.default.temporaryDirectory
+                .appendingPathComponent("HostImFixture-\(UUID().uuidString)", isDirectory: true)
+            fixtureStorage = storage
+            return storage
+        }
+        #endif
+        return try Foundation.FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        ).appendingPathComponent("HostImDemo", isDirectory: true)
+    }
+
     /// Cancels callbacks first, then releases SDK and UI state.
     private func release() async {
         generation = UUID()
@@ -375,6 +448,13 @@ private final class HostImModel: ObservableObject {
         }
         session = nil
         sdk = nil
+        #if MP_HOST_IM_UI_TEST
+        if let fixtureStorage {
+            try? Foundation.FileManager.default.removeItem(at: fixtureStorage)
+            self.fixtureStorage = nil
+        }
+        testSequence = nil
+        #endif
         accountID = nil
         conversation = nil
         connection = "离线"
