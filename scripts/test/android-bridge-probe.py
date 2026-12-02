@@ -13,7 +13,7 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from android_dist_fixture import android_delisted_fixture, android_delisted_receipt
+from android_dist_fixture import android_delisted_receipt, android_published_fixture, android_telemetry_receipt
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,7 +26,9 @@ ANDROID_TESTS = {
     "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
     "delisted": f"{LAUNCH_TEST}#shouldHonorPublishedDelistingOnlineAndOffline",
+    "telemetry": f"{LAUNCH_TEST}#shouldReportPublishedAndroidLaunch",
 }
+PUBLISHED_RECEIPTS = {"delisted": android_delisted_receipt, "telemetry": android_telemetry_receipt}
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
 LOG_ENTRY = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+([VDIWEFA])\s+([^:]+): (.*)$")
 LAUNCH_CREDENTIAL = re.compile(r"mp(?:lt|mt)_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
@@ -115,7 +117,7 @@ def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
     launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline"} else None
-    if args.scenario == "delisted":
+    if args.scenario in PUBLISHED_RECEIPTS:
         assets.mkdir(parents=True)
     else:
         native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
@@ -133,10 +135,10 @@ def run_probe(args, stage):
     apk = DEMO / "app/build/outputs/apk"
     adb("install", "-r", str(apk / "debug/app-debug.apk"))
     adb("install", "-r", str(apk / "androidTest/debug/app-debug-androidTest.apk"))
-    if args.scenario == "delisted":
-        with android_delisted_fixture() as (origin, config_path, cdn_port, app_id, state):
+    if args.scenario in PUBLISHED_RECEIPTS:
+        with android_published_fixture(args.scenario) as (origin, config_path, cdn_port, app_id, state):
             run_device_probe(adb, args.scenario, urlsplit(origin), app_id, config_path, cdn_port)
-        print(json.dumps(android_delisted_receipt(state)))
+        print(json.dumps(PUBLISHED_RECEIPTS[args.scenario](state)))
         return
 
     web = stage / "web"
@@ -175,14 +177,14 @@ def run_device_probe(adb, scenario, origin, launch_app, config_path=None, cdn_po
         launch_args = ["-e", "mp_launch_app_id", launch_app] if launch_app else []
         if config_path is not None:
             launch_args.extend(["-e", "mp_dist_probe_config", origin.geturl() + config_path])
-        if scenario in {"launch", "delisted"}:
+        if scenario == "launch" or scenario in PUBLISHED_RECEIPTS:
             adb("shell", "log", "-t", "MpLaunchProbe", launch_app)
         result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TESTS[scenario],
                      "-e", "mp_bd03_origin", origin.geturl(), *launch_args, RUNNER, capture_output=True, text=True)
         print(result.stdout, end="")
         if "OK (1 test)" not in result.stdout:
             raise RuntimeError(f"Android worker scenario {scenario} failed")
-        if scenario in {"launch", "delisted"}:
+        if scenario == "launch" or scenario in PUBLISHED_RECEIPTS:
             audit = adb("logcat", "-d", "-v", "threadtime", capture_output=True, encoding="utf-8", errors="replace")
             check_launch_logs(audit.stdout, launch_app, scenario)
     finally:

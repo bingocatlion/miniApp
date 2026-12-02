@@ -103,3 +103,9 @@ scripts/test/android-bridge-probe.py --scenario delisted --serial "$ANDROID_SERI
 ```
 
 仪器先通过真实清单下载应用，检查 worker 收到启动票据。运行器对该夹具应用执行下架，再断开测试转发连接。两次拒绝均应返回 9018，保留本地包且没有新容器。运行器检查拒绝期间没有清单或包请求，并在退出时恢复上架状态。 [设备回执](../../../docs/gates/evidence/f7-local-android-delisted-offline-a5883176/receipt.json)
+
+## 发布启动遥测（E-HOST-01）
+
+使用 `@dimina/compiler@1.3.3` 编译 `examples/host-demo/mini-program`，将产出的 `main/` 打成 ZIP 并发布到同一类型的本机夹具。运行上述命令时选用 `--scenario telemetry`。
+
+仪器通过带桥上下文的启动入口核对规范 `pages/index`、票据、实际 Android 握手、发布版本和上报确认。运行器还会核对下载包摘要、实际签名事件批次，以及该发布版本在 PostgreSQL 收件箱和分析 outbox 中各新增 1 条记录。 [设备回执](../../../docs/gates/evidence/f7-local-android-published-telemetry-0bccd8b6/receipt.json)

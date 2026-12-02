@@ -1,0 +1,65 @@
+{
+  "checkoutBaseRevision": "0bccd8b61b1f129ca0236c493201e9ddc1275f3c",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 11.2 E-HOST-01 Android",
+  "device": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "diminaVersion": "1.8.0",
+    "wifiEnabled": false,
+    "mobileDataEnabled": false
+  },
+  "backend": {
+    "database": "disposable PostgreSQL 17.12",
+    "mpServerSha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+    "publishedEntryPath": "pages/index",
+    "androidManifestPath": "",
+    "seededVersionCode": 1000,
+    "workerCompiler": "@dimina/compiler 1.3.3",
+    "archiveSha256": "2fc299ef466d111546f441d962cf392395912db595e0d37a45777052702aa8f2",
+    "downloadedArchiveMatchesPublishDigest": true
+  },
+  "baseline": {
+    "sdkAarSha256": "65ff177b62bb86a0b3a38d0c051708614385c8ddc58ad4fac61f738938224e7c",
+    "durationSeconds": 25.88,
+    "ticketHelloAndVersionRendered": true,
+    "failedOnStartupTelemetryAcknowledgement": true,
+    "processedInboxRows": 0,
+    "analyticsOutboxRows": 0
+  },
+  "verified": {
+    "test": "HostLaunchTest.shouldReportPublishedAndroidLaunch",
+    "instrumentationTestsPassed": 1,
+    "durationSeconds": 5.84,
+    "signedRegistrationStatus": 200,
+    "signedLaunchStatus": 200,
+    "manifestRequests": 2,
+    "packageRequests": 1,
+    "helloBridgeVersion": 1,
+    "launchInfoVersion": 1000,
+    "launchInfoScene": 1001,
+    "queued": 1,
+    "sent": 1,
+    "signedEventBatchStatus": 200,
+    "accepted": 1,
+    "dropped": 0,
+    "processedSdkInboxRowsAdded": 1,
+    "androidMiniAppLaunchOutboxRowsAdded": 1,
+    "plaintextCredentialLines": 0
+  },
+  "regressions": {
+    "actualAndroidDelistingTestsPassed": 1,
+    "delistedDefaultLaunchAddedTelemetry": false,
+    "fixtureListingRestored": true,
+    "legacyBr08Bd02TestsPassed": 1,
+    "adapterDebugUnitTestsPassed": 18,
+    "adapterReleaseUnitTestsPassed": 18,
+    "iosAndAndroidWorkerTransportShapeChecksPassed": true
+  },
+  "artifacts": {
+    "sdkAarSha256": "166a120d7d7970be45a9d557879f38a29277f9c6c7377711c1b69047ddea49c1",
+    "adapterAarSha256": "28f65fd206cf667a998e38a57f64f0be9c339855fae6edb91170736f50ffb160",
+    "probeAppApkSha256": "127f8609c523d4ca34b3ad3d5968721a20f10d6c8efeed82e6ac8db079ba748b",
+    "probeTestApkSha256": "5325bd4eca5ab0e2a73b2f9ac9fbc19401939c085731427ecb98e9386c152ff2"
+  }
+}

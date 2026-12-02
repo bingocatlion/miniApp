@@ -125,7 +125,13 @@ public final class MpPlatform implements AutoCloseable {
     /** Starts a single Dimina app after the SDK has authorized and registered its launch. */
     public void startMiniProgram(Dimina dimina, Activity host, String appId, String name, int scene,
         String entry, boolean clearUserData, LaunchCallback callback) {
-        launcher.start(dimina, host, appId, name, scene, entry, clearUserData, callback);
+        launcher.start(dimina, host, appId, name, scene, entry, clearUserData, false, callback);
+    }
+
+    /** Starts an admitted worker with the canonical app ID and Android bridge transport in its query. */
+    public void startMiniProgramWithBridgeContext(Dimina dimina, Activity host, String appId, String name, int scene,
+        String entry, boolean clearUserData, LaunchCallback callback) {
+        launcher.start(dimina, host, appId, name, scene, entry, clearUserData, true, callback);
     }
 
     /** Provides the native facade for beginning and ending application launch tickets. */

@@ -67,3 +67,11 @@
 - 两次拒绝期间无新增容器、清单或包请求，原包保留。日志审计命中凭据为零，夹具恢复原上架状态。Harmony 端 E-HOST-02 待验。
 
 [设备回执](../gates/evidence/f7-local-android-delisted-offline-a5883176/receipt.json)
+
+## 2026-12-02 · Android 发布启动与遥测
+
+- `startMiniProgramWithBridgeContext` 在同一准入流程中附带规范 appId 和 Android 桥标识。原启动入口继续传递票据。共享演示页按各平台的一次性桥协议处理回调。
+- API 34 ARM64 从本机实际分发下载种子发布包，确认 ZIP 摘要、规范 `pages/index` 和 worker 收到票据。实际桥返回版本 1000、场景 1001。启动事件经 `track` 和 `flush` 上报，隔离 PG17 收件箱、分析 outbox 各新增 1 条。
+- 旧 SDK 已显示票据、握手和版本，但上报确认缺失、两表新增 0。新 SDK 的 E-HOST-02 与原 BR-08、BD-02 回归通过。Harmony 端 E-HOST-01 待验。
+
+[设备回执](../gates/evidence/f7-local-android-published-telemetry-0bccd8b6/receipt.json)

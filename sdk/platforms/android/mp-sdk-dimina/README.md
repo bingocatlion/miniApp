@@ -38,6 +38,8 @@ SDK 先完成设备登记、启动检查和票据校验。Dimina 收到规范 ap
 
 无可用离线启动授权时回调提供 `9001` 和 `launch_offline_no_cache`。这一数字来自 `prepareLaunchWithDetails` 的结构化错误，应用可直接按 `code` 处理。适配器需要与该 Kotlin 绑定同批构建的原生 SDK。
 
+页面需要从启动 query 构造桥请求时，可用 `startMiniProgramWithBridgeContext`，参数和回调与原入口一致。宿主在票据旁注入已核验的规范应用 ID `__mpa` 与传输标识 `__mpTransport=dimina-android`。Android worker 将 `__mp` 直接放入 `wx.extBridge` 的 `data`，其中 `appId` 和 `ticket` 分别取自 `__mpa` 与 `__mpt`。
+
 使用 Dimina v1.8.0 时，在 Android 应用打包阶段启用启动日志脱敏插件，避免 QuickJS 将完整启动查询写入 DEBUG 日志。 [宿主 Gradle 配置](../dimina-launch-log-redaction/README.md)
 
 ### Dimina 版本告警

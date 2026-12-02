@@ -50,8 +50,8 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
 
     /** Captures the caller's UI context while arranging admission off the main Looper. */
     void start(Dimina dimina, Activity host, String appId, String name, int scene, String entry,
-        boolean clearUserData, MpPlatform.LaunchCallback callback) {
-        Request request = new Request(dimina, host, appId, name, scene, entry, clearUserData, callback);
+        boolean clearUserData, boolean bridgeContext, MpPlatform.LaunchCallback callback) {
+        Request request = new Request(dimina, host, appId, name, scene, entry, clearUserData, bridgeContext, callback);
         main.post(() -> {
             if (stopped.get()) {
                 request.callback.complete(null, failure("host_closed"));
@@ -99,7 +99,8 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
                     return;
                 }
                 try {
-                    MiniProgram program = LaunchPreparation.toProgram(plan, request.name, request.scene, request.entry);
+                    MiniProgram program = LaunchPreparation.toProgram(
+                        plan, request.name, request.scene, request.entry, request.bridgeContext);
                     sdk.verifyLaunchTicket(plan.getTicket(), program.getAppId());
                     main.post(() -> open(request, plan, program));
                 } catch (Exception invalid) {
@@ -175,9 +176,7 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
         String appId = program.getAppId();
         RunningLaunch previous = running.get(appId);
         if (previous != null && previous.container == null) previous.container = activity;
-        if (expectedActivity != null && opening != null && afterClose == null
-            && expectedActivity.getAppId().equals(appId)
-            && expectedActivity.getPath().equals(program.getPath())) {
+        if (opening != null && afterClose == null && isExpectedLaunch(program)) {
             int standaloneTask = activity.isTaskRoot() && activity.getTaskId() != active.host.getTaskId()
                 ? activity.getTaskId() : -1;
             running.put(appId, new RunningLaunch(opening, activity, standaloneTask));
@@ -206,7 +205,7 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
             main.post(next);
             return;
         }
-        if (ownsPath(opening, program)) abortOpen("container_start_failed");
+        if (isExpectedLaunch(program)) abortOpen("container_start_failed");
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
@@ -244,10 +243,10 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
         }
     }
 
-    /** Compares the issued ticket without logging its contents. */
-    private static boolean ownsPath(LaunchPlan plan, MiniProgram program) {
-        return plan != null && plan.getAppId().equals(program.getAppId()) && program.getPath() != null
-            && program.getPath().endsWith("?__mpt=" + plan.getTicket());
+    /** Compares the admitted entry without logging its query. */
+    private boolean isExpectedLaunch(MiniProgram program) {
+        return expectedActivity != null && expectedActivity.getAppId().equals(program.getAppId())
+            && expectedActivity.getPath().equals(program.getPath());
     }
 
     /** Invalidates an admitted launch if Android could not open its container. */
@@ -337,11 +336,12 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
         final int scene;
         final String entry;
         final boolean clearUserData;
+        final boolean bridgeContext;
         final MpPlatform.LaunchCallback callback;
 
         /** Retains request-local launch and cleanup parameters until this handoff completes. */
         Request(Dimina dimina, Activity host, String selector, String name, int scene, String entry,
-            boolean clearUserData, MpPlatform.LaunchCallback callback) {
+            boolean clearUserData, boolean bridgeContext, MpPlatform.LaunchCallback callback) {
             this.dimina = dimina;
             this.host = host;
             this.selector = selector;
@@ -349,6 +349,7 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
             this.scene = scene;
             this.entry = entry;
             this.clearUserData = clearUserData;
+            this.bridgeContext = bridgeContext;
             this.callback = callback;
         }
     }

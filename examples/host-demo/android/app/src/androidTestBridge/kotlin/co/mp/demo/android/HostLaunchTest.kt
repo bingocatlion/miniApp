@@ -43,8 +43,8 @@ class HostLaunchTest {
         withLaunchFixture {
             val container = dimina
             assertFalse("Fixture has no preinstalled canonical package", container.isExistsApp(appId))
-            val firstTicket = verifyAdmitted(this, "example/index", ::verifyBridgeReceipt)
-            val ticket = verifyAdmitted(this, "example/index", ::verifyBridgeReceipt)
+            val firstTicket = verifyAdmitted(this, "example/index", verifyWorker = ::verifyBridgeReceipt)
+            val ticket = verifyAdmitted(this, "example/index", verifyWorker = ::verifyBridgeReceipt)
             assertTrue("Relaunch gives the replacement worker a fresh ticket", firstTicket != ticket)
             verifyTicketRetired(platform, appId, firstTicket)
 
@@ -109,6 +109,29 @@ class HostLaunchTest {
         }
     }
 
+    /** Reads actual native acknowledgements rendered by the seeded Android worker. */
+    @Test
+    fun shouldReportPublishedAndroidLaunch() = runBlocking {
+        withLaunchFixture {
+            val version = requireNotNull(publishedVersion)
+            clearPreviousFixturePackage(this)
+            assertFalse("Published fixture starts without a local package", dimina.isExistsApp(appId))
+            val ticket = verifyAdmitted(this, "pages/index", bridgeContext = true) { device ->
+                requirePageReceipt(device, "已收到宿主启动参数")
+                requirePageReceipt(device, "Android 宿主桥已连接")
+                requirePageReceipt(device, "已读取发布版本 $version")
+                requirePageReceipt(device, "已上报一条启动事件")
+            }
+            instrumentation.runOnMainSync { assertTrue(dimina.closeMiniProgram(appId)) }
+            verifyTicketRetired(platform, appId, ticket)
+        }
+    }
+
+    /** A UI label appears only after the corresponding released page callback succeeds. */
+    private fun requirePageReceipt(device: UiDevice, text: String) {
+        assertNotNull("The released worker did not show: $text", device.wait(Until.findObject(By.text(text)), 20_000))
+    }
+
     /** Removes a prior run's disposable installation so the real CDN download is observable again. */
     private suspend fun clearPreviousFixturePackage(fixture: LaunchFixture) = with(fixture) {
         if (!dimina.isExistsApp(appId)) return@with
@@ -153,7 +176,7 @@ class HostLaunchTest {
             }
             LaunchFixture(
                 instrumentation, platform, checkNotNull(dimina), host, origin, appId,
-                published?.getString("appAlias") ?: "demo_app", configEndpoint,
+                published?.getString("appAlias") ?: "demo_app", configEndpoint, published?.getLong("versionCode"),
             ).verify()
         } finally {
             instrumentation.runOnMainSync {
@@ -174,29 +197,38 @@ class HostLaunchTest {
         val appId: String,
         val selector: String,
         val configEndpoint: URI?,
+        val publishedVersion: Long?,
     )
 
     /** Checks the runtime path and manifest, then waits for the worker's rendered receipt. */
     private suspend fun verifyAdmitted(
         fixture: LaunchFixture,
         entry: String,
+        bridgeContext: Boolean = false,
         verifyWorker: (UiDevice) -> Unit,
     ): String = with(fixture) {
         val monitor = instrumentation.addMonitor(DiminaActivity::class.java.name, null, false)
         try {
-            val (prepared, failure) = launch(platform, dimina, host, selector)
+            val (prepared, failure) = launch(platform, dimina, host, selector, bridgeContext)
             assertNull(failure?.reason, failure)
             val plan = checkNotNull(prepared)
             assertTrue(plan.allowed)
             assertEquals(appId, plan.appId)
+            assertEquals(entry, plan.entryPath)
+            if (publishedVersion != null) {
+                assertEquals(publishedVersion, plan.versionCode)
+                assertFalse(plan.fromCache)
+            }
             val ticket = requireNotNull(plan.ticket)
             val activity = monitor.waitForActivityWithTimeout(10_000) as? DiminaActivity
             assertNotNull("Published container resumed", activity)
             instrumentation.runOnMainSync {
                 val program = checkNotNull(activity).getMiniProgram()
                 assertEquals(appId, program.appId)
-                assertTrue("Issued ticket is the only launch query parameter",
-                    program.path == "$entry?__mpt=$ticket")
+                val context = if (bridgeContext) "&__mpa=$appId&__mpTransport=dimina-android" else ""
+                assertTrue("Expected the admitted Android launch query",
+                    program.path == "$entry?__mpt=$ticket$context")
+                if (bridgeContext) assertEquals(1001, program.scene)
                 assertTrue("Dimina receives the manifest URL verbatim",
                     program.updateManifestUrl == plan.manifestUrl)
                 assertEquals(setOf("mt", "lang"), Uri.parse(program.updateManifestUrl).queryParameterNames)
@@ -284,14 +316,20 @@ class HostLaunchTest {
         container: Dimina,
         host: Activity,
         selector: String,
+        bridgeContext: Boolean = false,
     ): Pair<LaunchPlan?, MpPlatform.LaunchFailure?> = withTimeout(25_000) {
         suspendCancellableCoroutine { pending ->
-            platform.startMiniProgram(container, host, selector, "启动探针", 1007, null, true) { plan, failure ->
+            val callback = MpPlatform.LaunchCallback { plan, failure ->
                 if (Looper.myLooper() != Looper.getMainLooper()) {
                     pending.resumeWithException(AssertionError("Launch callback missed the main Looper"))
                 } else if (pending.isActive) {
                     pending.resume(plan to failure)
                 }
+            }
+            if (bridgeContext) {
+                platform.startMiniProgramWithBridgeContext(container, host, selector, "启动探针", 1001, null, true, callback)
+            } else {
+                platform.startMiniProgram(container, host, selector, "启动探针", 1007, null, true, callback)
             }
         }
     }
