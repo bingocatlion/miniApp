@@ -5357,9 +5357,15 @@ dependencies = [
 name = "mp-sdk-c-abi-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "mp-sdk-core",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -5474,7 +5480,12 @@ dependencies = [
 name = "mp-sdk-harmony"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "ed25519-dalek 2.2.0",
  "mp-sdk-c-abi-core",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

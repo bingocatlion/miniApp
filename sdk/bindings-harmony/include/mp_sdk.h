@@ -50,7 +50,8 @@ extern "C" {
 //
 // # Safety
 // `config_json` must be null or a NUL-terminated string; `err_json` null or writable; `user`
-// must stay valid (and usable from any thread) until the handle is freed.
+// must stay valid (and usable from any thread) until the handle is freed and any accepted
+// asynchronous operations using its Port callback have finished.
 struct MpSdkHandle *mp_sdk_ffi_create(const char *config_json,
                                       mp_port_cb ports,
                                       void *user,

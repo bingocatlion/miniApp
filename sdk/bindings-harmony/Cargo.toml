@@ -15,6 +15,14 @@ crate-type = ["staticlib", "rlib"]
 [features]
 default = ["mock-kernel"]
 mock-kernel = ["mp-sdk-c-abi-core/mock-kernel"]
+real-kernel = ["mp-sdk-c-abi-core/real-kernel"]
 
 [dependencies]
 mp-sdk-c-abi-core = { path = "../c-abi-core", default-features = false }
+
+[dev-dependencies]
+base64 = "0.22"
+chrono = { workspace = true }
+ed25519-dalek = "2.2"
+serde_json = { workspace = true }
+tempfile = { workspace = true }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds libmp_sdk_harmony.a (Rust, release) and libmp_sdk_napi.so for arm64-v8a and x86_64 (f7 task 4.3).
 #   scripts/build-ohos.sh [out_dir]      default out_dir: <target>/ohos-napi/<abi>/libmp_sdk_napi.so
+#   MP_HARMONY_KERNEL=real            build the platform SDK adapter (default: mock scaffold)
 # Needs the OpenHarmony native SDK (OHOS_NDK_HOME, exported by sdk/scripts/toolchain-env.sh) and the
 # rustup targets aarch64-unknown-linux-ohos / x86_64-unknown-linux-ohos.
 set -euo pipefail
@@ -9,6 +10,11 @@ root="$(cd "$here/../.." && pwd)"
 # shellcheck source=/dev/null
 source "$root/sdk/scripts/toolchain-env.sh"
 : "${OHOS_NDK_HOME:?OpenHarmony native SDK not found (set OHOS_NDK_HOME)}"
+case "${MP_HARMONY_KERNEL:-mock}" in
+  mock) kernel_feature=mock-kernel ;;
+  real) kernel_feature=real-kernel ;;
+  *) echo "MP_HARMONY_KERNEL must be mock or real" >&2; exit 2 ;;
+esac
 export CARGO_INCREMENTAL=0
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
 out="${1:-$target_dir/ohos-napi}"
@@ -19,7 +25,8 @@ nm_bin="$OHOS_NDK_HOME/llvm/bin/llvm-nm"
 for pair in aarch64-unknown-linux-ohos:arm64-v8a x86_64-unknown-linux-ohos:x86_64; do
   rust_target="${pair%%:*}"; abi="${pair##*:}"
   echo "== $rust_target ($abi)"
-  (cd "$root" && cargo build --release -p mp-sdk-harmony --target "$rust_target")
+  (cd "$root" && cargo build --release -p mp-sdk-harmony --target "$rust_target" \
+    --no-default-features --features "$kernel_feature")
   lib="$target_dir/$rust_target/release/libmp_sdk_harmony.a"
   # llvm-nm exits non-zero on the archive's symbol-less members; only the listing matters.
   syms="$("$nm_bin" --defined-only "$lib" 2>/dev/null || true)"

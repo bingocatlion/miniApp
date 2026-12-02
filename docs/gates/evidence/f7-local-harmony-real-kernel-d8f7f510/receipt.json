@@ -1,0 +1,26 @@
+{
+  "checkoutBaseRevision": "d8f7f510",
+  "checkedDate": "2026-12-02",
+  "scope": "native Harmony C ABI real-kernel and OHOS NAPI cross-link",
+  "openHarmonyNativeSdk": "5.0.1",
+  "nativeContract": {
+    "signedDistributionRegistration": true,
+    "signedLaunchCheck": true,
+    "ed25519ManifestRotationProofVerified": true,
+    "canonicalTicketLookup": true,
+    "bridgeHelloVersion": 1,
+    "wrongContainerCode": 1302,
+    "initialAuthSubscriptionSeq": 1,
+    "callAfterShutdownCode": 9010,
+    "repeatedShutdownSucceeded": true
+  },
+  "realKernelRustTestsPassed": 3,
+  "mockScaffoldRustTestsPassed": 53,
+  "mockScaffoldCppTestsPassed": 19,
+  "cHeaderVerifiedOffline": true,
+  "nativeOutputSha256": {
+    "arm64-v8a": "5edc2eae31ba7ac7bbdafee9fbf5257b522a0a400ec55fca70cb58b63eacbe67",
+    "x86_64": "ba58a16df81084beed5b9f7cb233c7051bb3b7cd00160558cc248f26cc68b12a"
+  },
+  "pendingValidations": ["ArkTS host configuration and device signing port", "hvigor/Harmony runtime", "account-bound AppSession.im"]
+}

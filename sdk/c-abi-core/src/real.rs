@@ -1,0 +1,388 @@
+//! Adapts the platform SDK to the existing C ABI for the Harmony host.
+
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use mp_sdk_core::{
+    bridge::{compiled_bridge_modules, qualified_bridge_event},
+    device_session::DeviceSigner,
+    mini_updates::launch::LaunchOptions,
+    runtime::RuntimeHolder,
+    MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkResult,
+};
+use serde::Deserialize;
+use serde_json::json;
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+use crate::{
+    callbacks::{Completion, EventSink},
+    error::FfiError,
+    kernel::{BridgeCall, SdkKernel},
+    ports::HostPorts,
+    threading::mark_current_thread_as_blocking_pool,
+};
+
+#[derive(Deserialize)]
+struct Config {
+    host_key: String,
+    host_secret: String,
+    base_url: String,
+    auth_issuer: Option<String>,
+    storage_root: PathBuf,
+    device_id: String,
+    device_public_key_b64: String,
+    virtual_file_prefix: Option<String>,
+    locale: Option<String>,
+}
+
+/// Initializes the real platform SDK without executing any host callbacks on the caller thread.
+pub(crate) fn create(
+    config: &str,
+    ports: Arc<dyn HostPorts>,
+) -> Result<Arc<dyn SdkKernel>, FfiError> {
+    let config: Config = serde_json::from_str(config)
+        .map_err(|_| FfiError::invalid_with_reason("invalid_config"))?;
+    let public_key = URL_SAFE_NO_PAD
+        .decode(config.device_public_key_b64)
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or_else(|| FfiError::invalid_params(&["device_public_key_b64"]))?;
+    let stopped = CancellationToken::new();
+    let signer = Arc::new(PortSigner {
+        public_key,
+        ports,
+        stopped: stopped.clone(),
+    });
+    let runtime = RuntimeHolder::new(None).map_err(sdk_error)?;
+    let mut builder = MpSdkBuilder::new(MpConfig {
+        host_key: config.host_key,
+        host_secret: Zeroizing::new(config.host_secret),
+        base_url: config.base_url,
+        storage_root: config.storage_root,
+    })
+    .device(&config.device_id, "harmony", signer)
+    .runtime(runtime.handle().clone());
+    if let Some(issuer) = config.auth_issuer {
+        builder = builder.auth_issuer(issuer);
+    }
+    if let Some(prefix) = config.virtual_file_prefix {
+        builder = builder.virtual_file_prefix(prefix);
+    }
+    Ok(Arc::new(RealKernel {
+        state: Arc::new(State {
+            sdk: builder.build_foundation().map_err(sdk_error)?,
+            tickets: Mutex::new(HashMap::new()),
+            subscriptions: Mutex::new(HashMap::new()),
+            locale: config.locale.unwrap_or_else(|| "zh-CN".into()),
+            stopped,
+        }),
+        runtime,
+    }))
+}
+
+struct PortSigner {
+    public_key: [u8; 32],
+    ports: Arc<dyn HostPorts>,
+    stopped: CancellationToken,
+}
+
+#[async_trait::async_trait]
+impl DeviceSigner for PortSigner {
+    /// Returns the enrolled public key without entering the foreign runtime.
+    fn public_key(&self) -> [u8; 32] {
+        self.public_key
+    }
+
+    /// Calls the non-exportable signing key on a marked blocking worker.
+    async fn sign(&self, message: &[u8]) -> SdkResult<[u8; 64]> {
+        #[derive(Deserialize)]
+        struct Signature {
+            signature_b64: String,
+        }
+
+        let body = json!({"message_b64": URL_SAFE_NO_PAD.encode(message)}).to_string();
+        let ports = self.ports.clone();
+        let stopped = self.stopped.clone();
+        tokio::task::spawn_blocking(move || {
+            mark_current_thread_as_blocking_pool();
+            if stopped.is_cancelled() {
+                return Err(SdkError::NotInitialized);
+            }
+            let response = ports
+                .call("device.sign", &body)
+                .map_err(|error| SdkError::Api {
+                    code: error.code,
+                    message: "device signing port failed".into(),
+                })?;
+            let signature = response
+                .and_then(|value| serde_json::from_str::<Signature>(&value).ok())
+                .and_then(|value| URL_SAFE_NO_PAD.decode(value.signature_b64).ok())
+                .and_then(|bytes| <[u8; 64]>::try_from(bytes).ok());
+            signature
+                .ok_or_else(|| SdkError::AuthenticationError("invalid device signature".into()))
+        })
+        .await
+        .map_err(|_| SdkError::Internal("device signer worker stopped".into()))?
+    }
+}
+
+struct RealKernel {
+    state: Arc<State>,
+    runtime: RuntimeHolder,
+}
+
+struct State {
+    sdk: Arc<MpSdk>,
+    tickets: Mutex<HashMap<String, Zeroizing<String>>>,
+    subscriptions: Mutex<HashMap<u64, Arc<Subscription>>>,
+    locale: String,
+    stopped: CancellationToken,
+}
+
+impl State {
+    /// Fences new subscriptions and synchronous port operations while closing the host.
+    fn stop(&self) {
+        self.stopped.cancel();
+        let entries =
+            std::mem::take(&mut *self.subscriptions.lock().unwrap_or_else(|e| e.into_inner()));
+        for (id, subscription) in entries {
+            subscription.stop(id);
+        }
+    }
+}
+
+impl Drop for RealKernel {
+    /// Prevents stream callbacks from outliving the opaque C handle.
+    fn drop(&mut self) {
+        self.state.stop();
+    }
+}
+
+static NEXT_SUBSCRIPTION: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static DELIVERING: Cell<u64> = const { Cell::new(0) };
+}
+
+struct Subscription {
+    sink: Mutex<Option<EventSink>>,
+    cancelled: CancellationToken,
+    cancel_stream: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Subscription {
+    /// Stops further delivery and drains any foreign callback already in progress.
+    fn stop(&self, id: u64) {
+        self.cancelled.cancel();
+        (self.cancel_stream)();
+        if DELIVERING.with(Cell::get) != id {
+            self.sink.lock().unwrap_or_else(|e| e.into_inner()).take();
+        }
+    }
+
+    /// Invokes a live callback while holding its unsubscribe gate.
+    fn deliver(&self, id: u64, json: &str) {
+        let sink = self.sink.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(sink) = sink.as_ref().filter(|_| !self.cancelled.is_cancelled()) {
+            DELIVERING.with(|current| current.set(id));
+            sink.emit(id, json);
+            DELIVERING.with(|current| current.set(0));
+        }
+    }
+}
+
+impl SdkKernel for RealKernel {
+    /// Dispatches the typed bridge handler and preserves its wire error and request ID.
+    fn bridge_invoke(&self, call: BridgeCall, done: Completion) {
+        let state = self.state.clone();
+        self.runtime.handle().spawn(async move {
+            let qualified = qualified_bridge_event(&call.event);
+            if state.stopped.is_cancelled() {
+                let error = FfiError::not_initialized();
+                done.reject(error.code, &error.to_bridge_fail_json(qualified, None));
+                return;
+            }
+            match state
+                .sdk
+                .bridge_invoke_async(
+                    &call.module,
+                    &call.event,
+                    &call.data_json,
+                    call.platform_app_id.as_deref(),
+                )
+                .await
+            {
+                Ok(response) => done.resolve(&response.to_string()),
+                Err(error) => done.reject(
+                    error.error_code(),
+                    &error.to_failure_body(qualified).to_string(),
+                ),
+            }
+        });
+    }
+
+    /// Opens the real SDK bridge stream and returns an opaque callback id.
+    fn bridge_subscribe(
+        &self,
+        module: &str,
+        ticket: &str,
+        sink: EventSink,
+    ) -> Result<u64, FfiError> {
+        let mut entries = self
+            .state
+            .subscriptions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.state.stopped.is_cancelled() {
+            return Err(FfiError::not_initialized());
+        }
+        let mut stream = self
+            .state
+            .sdk
+            .bridge_subscribe(module, ticket, None)
+            .map_err(|error| FfiError::new(error.error_code(), "bridge subscription rejected"))?;
+        let id = NEXT_SUBSCRIPTION.fetch_add(1, Ordering::Relaxed);
+        let subscription = Arc::new(Subscription {
+            sink: Mutex::new(Some(sink)),
+            cancelled: CancellationToken::new(),
+            cancel_stream: Box::new(stream.cancellation()),
+        });
+        entries.insert(id, subscription.clone());
+        let state = self.state.clone();
+        self.runtime.handle().spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    () = subscription.cancelled.cancelled() => break,
+                    event = stream.next() => event,
+                };
+                let Some(event) = event else { break };
+                let Ok(body) = serde_json::to_string(&event) else {
+                    break;
+                };
+                subscription.deliver(id, &body);
+            }
+            state
+                .subscriptions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
+        });
+        Ok(id)
+    }
+
+    /// Cancels delivery before releasing the caller's callback context.
+    fn unsubscribe(&self, sub_id: u64) {
+        let subscription = self
+            .state
+            .subscriptions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&sub_id);
+        if let Some(subscription) = subscription {
+            subscription.stop(sub_id);
+        }
+    }
+
+    /// Obtains a real distribution decision and retains the current canonical ticket for the host.
+    fn prepare_launch(&self, app_id: &str, done: Completion) {
+        let state = self.state.clone();
+        let selector = app_id.to_owned();
+        self.runtime.handle().spawn(async move {
+            if state.stopped.is_cancelled() {
+                done.reject_err(&FfiError::not_initialized());
+                return;
+            }
+            match state
+                .sdk
+                .prepare_launch_with(
+                    &selector,
+                    LaunchOptions {
+                        locale: &state.locale,
+                        ..Default::default()
+                    },
+                )
+                .await
+            {
+                Ok(plan) => {
+                    if let (Some(app_id), Some(ticket)) = (&plan.app_id, &plan.ticket) {
+                        let mut tickets = state.tickets.lock().unwrap_or_else(|e| e.into_inner());
+                        tickets.retain(|app, ticket| {
+                            state.sdk.verify_launch_ticket(ticket, app).is_ok()
+                        });
+                        if state.sdk.verify_launch_ticket(ticket, app_id).is_ok() {
+                            tickets.insert(app_id.clone(), Zeroizing::new(ticket.clone()));
+                        }
+                    }
+                    match serde_json::to_string(&plan) {
+                        Ok(json) => done.resolve(&json),
+                        Err(_) => done.reject_err(&FfiError::general("serialize_launch_plan")),
+                    }
+                }
+                Err(error) => done.reject_err(&sdk_error(error)),
+            }
+        });
+    }
+
+    /// Cross-checks the ticket using the platform SDK instead of trusting the C caller.
+    fn verify_launch_ticket(&self, ticket: &str, app_id: &str) -> Result<(), FfiError> {
+        self.state
+            .sdk
+            .verify_launch_ticket(ticket, app_id)
+            .map_err(sdk_error)
+    }
+
+    /// Returns only a live ticket for the exact app currently requested by the host.
+    fn ticket_of(&self, app_id: &str) -> Option<String> {
+        let tickets = self.state.tickets.lock().unwrap_or_else(|e| e.into_inner());
+        let ticket = tickets.get(app_id)?;
+        self.verify_launch_ticket(ticket, app_id).ok()?;
+        Some(ticket.to_string())
+    }
+
+    /// Projects core readiness with the module catalog expected by the ArkTS extension registry.
+    fn readiness_json(&self) -> String {
+        let mut readiness = json!(self.state.sdk.readiness());
+        readiness["modules"] = json!(compiled_bridge_modules());
+        readiness.to_string()
+    }
+
+    /// Closes the real platform foundation while preserving the executor for idempotent shutdown.
+    fn shutdown(&self, done: Completion) {
+        let state = self.state.clone();
+        self.runtime.handle().spawn(async move {
+            state.stop();
+            state
+                .tickets
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+            match state.sdk.shutdown().await {
+                Ok(()) => done.resolve("{}"),
+                Err(error) => done.reject_err(&sdk_error(error)),
+            }
+        });
+    }
+}
+
+/// Maps non-bridge failures without leaking paths, credentials or platform error text.
+fn sdk_error(error: SdkError) -> FfiError {
+    match error {
+        SdkError::NotInitialized => FfiError::not_initialized(),
+        SdkError::ConfigurationError(_) | SdkError::InvalidInput(_) => {
+            FfiError::invalid_with_reason("invalid_config")
+        }
+        SdkError::Timeout => FfiError::new(9002, "operation timed out"),
+        SdkError::Api { code: 1302, .. } => FfiError::ticket_mismatch(),
+        error => FfiError::new(error.error_code(), "platform SDK operation failed"),
+    }
+}

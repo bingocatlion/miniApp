@@ -9,7 +9,8 @@
 //! ```text
 //! ffi        extern "C" functions: null / UTF-8 checks, catch_unwind, string ownership
 //!  └─ kernel  SdkKernel trait (the seam the real MpSdk facade plugs into) + factory registry
-//!      ├─ mock      mock kernel (feature `mock-kernel`) used until f6 group 4 lands
+//!      ├─ mock      fixture kernel (feature `mock-kernel`)
+//!      ├─ real      platform SDK adapter (feature `real-kernel`)
 //!      ├─ callbacks exactly-once Completion, EventSink
 //!      ├─ ports     host Port callback bridge with the blocking-pool thread assertion (BD-04)
 //!      └─ threading blocking-pool marker and ThreadPolicy
@@ -29,6 +30,8 @@ pub mod kernel;
 #[cfg(feature = "mock-kernel")]
 pub mod mock;
 pub mod ports;
+#[cfg(all(feature = "real-kernel", not(feature = "mock-kernel")))]
+mod real;
 pub mod strings;
 pub mod threading;
 

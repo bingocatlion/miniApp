@@ -61,7 +61,8 @@ unsafe fn write_out(out: *mut *mut c_char, value: Option<String>) {
 ///
 /// # Safety
 /// `config_json` must be null or a NUL-terminated string; `err_json` null or writable; `user`
-/// must stay valid (and usable from any thread) until the handle is freed.
+/// must stay valid (and usable from any thread) until the handle is freed and any accepted
+/// asynchronous operations using its Port callback have finished.
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_create(
     config_json: *const c_char,
@@ -74,7 +75,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_create(
         Err(FfiError::general("panic")),
         || -> Result<*mut MpSdkHandle, FfiError> {
             let config = read_str(config_json, "config_json")?;
-            tracing::debug!(target: LOG, config = %scrub(&config), has_ports = ports.is_some(), "create");
+            tracing::debug!(target: LOG, has_ports = ports.is_some(), "create");
             let host_ports: Arc<dyn HostPorts> =
                 match CPortBridge::from_c(ports, UserData(user), ThreadPolicy::for_build()) {
                     Some(bridge) => Arc::new(bridge),

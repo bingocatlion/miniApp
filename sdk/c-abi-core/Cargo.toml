@@ -11,13 +11,31 @@ description = "Owl SDK C ABI (mp_sdk_ffi_*), shared by the HarmonyOS NAPI bindin
 name = "mp_sdk_c_abi_core"
 crate-type = ["rlib"]
 
+[[test]]
+name = "c_abi"
+required-features = ["mock-kernel"]
+
 [features]
-# The mock kernel backs the C ABI until the real MpSdk facade lands (f6 group 4).
-# The kernel seam is the `SdkKernel` trait; see src/kernel.rs.
+# The default keeps the scaffold's C ABI fixture configuration.
+# Real host builds select `real-kernel` with the default features disabled.
 default = ["mock-kernel"]
 mock-kernel = []
+real-kernel = [
+    "dep:async-trait",
+    "dep:base64",
+    "dep:mp-sdk-core",
+    "dep:tokio",
+    "dep:tokio-util",
+    "dep:zeroize",
+]
 
 [dependencies]
+async-trait = { workspace = true, optional = true }
+base64 = { version = "0.22", optional = true }
+mp-sdk-core = { path = "../core", default-features = false, features = ["updates", "request", "rustls-tls"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, optional = true }
+tokio-util = { workspace = true, features = ["rt"], optional = true }
 tracing = { workspace = true }
+zeroize = { workspace = true, optional = true }

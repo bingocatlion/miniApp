@@ -473,6 +473,12 @@ impl MpSdkBuilder {
 
     /// Initialize the SDK foundation and reuse an identical live instance.
     pub async fn build(self) -> SdkResult<Arc<MpSdk>> {
+        self.build_foundation()
+    }
+
+    /// Initializes local configuration and the runtime without making network or host-port calls.
+    /// Synchronous bindings use this before dispatching SDK operations on the runtime.
+    pub fn build_foundation(self) -> SdkResult<Arc<MpSdk>> {
         let MpConfig {
             host_key,
             mut host_secret,

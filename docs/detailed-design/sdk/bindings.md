@@ -569,6 +569,21 @@ export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
 
 经 `DMPApp.registerExtModule`（DMPApp.ets:694）注册，最终由 `DMPContainerBridgesModuleExt.handleExtBridge` 分发。`toDMPMap` / `toJsonString` 为 `ets/MpExtModules.ets` 内的辅助函数：`JSON.parse` 后逐键 `DMPMap.set`，反向逐键读出后 `JSON.stringify`，只用 `DMPMap` 的 get/set/keys，不依赖其 JSON 方法。启动：`registerMpExtModules` 在宿主创建 `DMPApp` 后、`launch` 前调用；票据写 `DMPLaunchConfig.query['__mpt']`。目标 ABI：`arm64-v8a`、`x86_64`（模拟器）；Rust target `aarch64-unknown-linux-ohos`、`x86_64-unknown-linux-ohos`。
 
+### 真实平台内核的原生构建
+
+使用 `MP_HARMONY_KERNEL=real bash sdk/bindings-harmony/scripts/build-ohos.sh` 构建 arm64-v8a 与 x86_64 的 NAPI 库。真实模式使用同一份 C ABI，创建实例后通过 `mp-sdk-core` 执行设备登记、启动检查、桥调用及订阅。需要保留 F7 G2 骨架构建时，使用默认的 mock 模式。
+
+真实模式的创建设备配置需要 `base_url`、`host_key`、`host_secret`、`storage_root`、`device_id` 及 `device_public_key_b64`。支持可选的 `auth_issuer`、`locale` 和 `virtual_file_prefix`。密钥由宿主配置加载，创建日志只记录是否有宿主 Port。
+
+需要更新清单令牌时，SDK 在阻塞工作线程调用 `device.sign`。请求为 `{"message_b64":"…"}`，返回 `{"signature_b64":"…"}`。两者都使用无填充 base64url，签名是 64 字节 Ed25519 原始值。宿主持有签名私钥，并保留 Port 上下文直到句柄已释放且已接受的 Port 操作结束。
+
+```sh
+cargo test -p mp-sdk-harmony --no-default-features --features real-kernel
+CARGO_NET_OFFLINE=true bash sdk/bindings-harmony/scripts/check-header.sh
+```
+
+本机 C ABI 合同使用实际 SDK 和回环分发服务，验证清单签名、应用 ID 校验、授权订阅与关闭。ArkTS 宿主配置和签名回调仍需接线并在 Harmony 环境执行。 [本机验收回执](../../gates/evidence/f7-local-harmony-real-kernel-d8f7f510/receipt.json)
+
 ## 7. Dart（Flutter）
 
 保留 [搬: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 的 `uakweb_sdk_ffi_*` 机制，改名前缀 `mp_sdk_ffi_*`，函数集与 §6 头文件一致（同一份 `c_abi` 模块在 bindings-ffi 与 bindings-harmony 共用，放到 `sdk/c-abi-core/`）。删除 E2EE / messaging raw / feed compat 等 40+ 个 UakWeb 专用导出。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。

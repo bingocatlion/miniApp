@@ -1,10 +1,8 @@
 //! The kernel seam behind the C ABI.
 //!
 //! The `extern "C"` layer only validates arguments and moves data; all behaviour lives behind
-//! [`SdkKernel`]. Until the real `MpSdk` facade lands (f6 group 4) the default factory builds the
-//! mock kernel (feature `mock-kernel`). Swapping in the real kernel means implementing
-//! [`SdkKernel`] over `mp_sdk_core::MpSdk` and either changing [`default_factory`] or calling
-//! [`install_kernel_factory`] before the first `mp_sdk_ffi_create`.
+//! [`SdkKernel`]. Fixture builds select the mock kernel and the real host feature selects
+//! `mp_sdk_core::MpSdk`. A host can install its own factory before the first creation.
 
 use crate::callbacks::{Completion, EventSink};
 use crate::error::FfiError;
@@ -69,14 +67,18 @@ pub fn kernel_factory() -> KernelFactory {
     INSTALLED.get().copied().unwrap_or_else(default_factory)
 }
 
-/// Compile-time default: the mock kernel with feature `mock-kernel`, otherwise a factory that
-/// refuses with 9010 (no kernel linked).
+/// Returns the selected feature's default factory. Mock fixtures retain their configuration
+/// when Cargo combines features. Real hosts select `real-kernel` with default features disabled.
 pub fn default_factory() -> KernelFactory {
     #[cfg(feature = "mock-kernel")]
     {
         crate::mock::MockKernel::factory
     }
-    #[cfg(not(feature = "mock-kernel"))]
+    #[cfg(all(feature = "real-kernel", not(feature = "mock-kernel")))]
+    {
+        crate::real::create
+    }
+    #[cfg(not(any(feature = "mock-kernel", feature = "real-kernel")))]
     {
         |_config, _ports| Err(FfiError::not_initialized())
     }
