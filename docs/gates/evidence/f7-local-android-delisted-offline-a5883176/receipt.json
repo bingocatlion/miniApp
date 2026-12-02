@@ -1,0 +1,63 @@
+{
+  "checkoutBaseRevision": "a58831767a501a08143c2264f5cee1dba89db895",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 11.3 E-HOST-02 Android",
+  "device": {
+    "apiLevel": 34,
+    "abi": "arm64-v8a",
+    "diminaVersion": "1.8.0",
+    "wifiEnabled": false,
+    "mobileDataEnabled": false
+  },
+  "backend": {
+    "database": "disposable PostgreSQL 17.12",
+    "mpServerSha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+    "seededVersionCode": 1000,
+    "actualPackageDigestVerified": true,
+    "originalListingRestored": true
+  },
+  "beforeFix": {
+    "onlineRefusalCode": 9018,
+    "offlineRefusalCode": 9001,
+    "snapshotCreated": false,
+    "deviceRustFileLockError": "Unsupported",
+    "deviceFileWriteAndSyncSucceeded": true
+  },
+  "afterFix": {
+    "test": "HostLaunchTest.shouldHonorPublishedDelistingOnlineAndOffline",
+    "instrumentationTestsPassed": 1,
+    "durationSeconds": 15.936,
+    "signedRegistrations": 1,
+    "onlineLaunchStatus": 200,
+    "delistedLaunchStatus": 200,
+    "initialWorkerRenderedItsLaunchTicket": true,
+    "onlineRefusalCode": 9018,
+    "offlineRefusalCode": 9018,
+    "offlineFromCache": true,
+    "reason": "delisted",
+    "action": "keep",
+    "offlineLaunchAttempts": 1,
+    "manifestRequests": 2,
+    "packageRequests": 1,
+    "deniedManifestRequests": 0,
+    "deniedPackageRequests": 0,
+    "deniedActivities": 0,
+    "localPackageRetained": true,
+    "privateCacheSnapshotBytes": 292,
+    "plaintextCredentialLines": 0
+  },
+  "regressions": {
+    "br08Bd02AndroidTestsPassed": 1,
+    "androidOfflineNoCache9001TestsPassed": 1,
+    "launchCacheRustUnitTestsPassed": 2,
+    "rustCachedOfflineAllowanceTestsPassed": 1
+  },
+  "artifacts": {
+    "nativeFeatures": ["android", "host", "im", "animation"],
+    "nativeLibrarySha256": "cdc8fef3285845dab151872db43281431d7c0f58365e267fbd143fa766bd3fab",
+    "sdkAarSha256": "166a120d7d7970be45a9d557879f38a29277f9c6c7377711c1b69047ddea49c1",
+    "adapterAarSha256": "eda8c2e638cd5fb8de528ee0e4acc95468a1f6d26c1dc03bf755cad2faea93b4",
+    "probeAppApkSha256": "b88b361277612e2875966e56bbef4088e7a1102d9cf46bc141b8a00093804689",
+    "probeTestApkSha256": "466fc5ee96c6aff881a3a3436d5d1dd914e71283efef827b27c5653d857e6583"
+  }
+}

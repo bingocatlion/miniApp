@@ -15,11 +15,17 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Builds the real native platform and verifies the platform callback runs on Android's main Looper. */
-internal suspend fun initProbePlatform(context: Context, origin: URI, storage: File): MpPlatform = suspendCancellableCoroutine { pending ->
+internal suspend fun initProbePlatform(
+    context: Context,
+    origin: URI,
+    storage: File,
+    hostKey: String = "hk_${"A".repeat(24)}",
+    hostSecret: String = "A".repeat(43),
+): MpPlatform = suspendCancellableCoroutine { pending ->
     val key = Ed25519PrivateKeyParameters(SecureRandom())
     val config = MpConfig(
-        hostKey = "hk_${"A".repeat(24)}",
-        hostSecret = "A".repeat(43),
+        hostKey = hostKey,
+        hostSecret = hostSecret,
         baseUrl = origin.toASCIIString(),
         authIssuer = null,
         storageRoot = storage.absolutePath,

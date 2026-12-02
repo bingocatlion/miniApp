@@ -28,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import kotlin.coroutines.resume
@@ -42,8 +43,8 @@ class HostLaunchTest {
         withLaunchFixture {
             val container = dimina
             assertFalse("Fixture has no preinstalled canonical package", container.isExistsApp(appId))
-            val firstTicket = verifyAdmitted(instrumentation, platform, container, host, appId)
-            val ticket = verifyAdmitted(instrumentation, platform, container, host, appId)
+            val firstTicket = verifyAdmitted(this, "example/index", ::verifyBridgeReceipt)
+            val ticket = verifyAdmitted(this, "example/index", ::verifyBridgeReceipt)
             assertTrue("Relaunch gives the replacement worker a fresh ticket", firstTicket != ticket)
             verifyTicketRetired(platform, appId, firstTicket)
 
@@ -51,11 +52,11 @@ class HostLaunchTest {
             verifyTicketRetired(platform, appId, ticket)
 
             setMode(origin, "refused")
-            verifyRefused(instrumentation, platform, container, host, "keep", null)
+            verifyRefused(this, "keep", null, fromCache = false)
             assertTrue("Keep retains the installed Dimina package", container.isExistsApp(appId))
 
             setMode(origin, "uninstall")
-            verifyRefused(instrumentation, platform, container, host, "uninstall", true)
+            verifyRefused(this, "uninstall", true, fromCache = false)
             assertFalse("Uninstall removes the installed Dimina package", container.isExistsApp(appId))
         }
     }
@@ -84,6 +85,44 @@ class HostLaunchTest {
         }
     }
 
+    /** The signed production decision keeps its package while offline replays the refusal. */
+    @Test
+    fun shouldHonorPublishedDelistingOnlineAndOffline() = runBlocking {
+        withLaunchFixture {
+            val control = requireNotNull(configEndpoint)
+            clearPreviousFixturePackage(this)
+            assertFalse("Published fixture starts without a local package", dimina.isExistsApp(appId))
+            val ticket = verifyAdmitted(this, "pages/index") { device ->
+                val node = device.wait(Until.findObject(By.text("已收到宿主启动参数")), 20_000)
+                assertNotNull("Released worker rendered its launch ticket receipt", node)
+            }
+            instrumentation.runOnMainSync { assertTrue(dimina.closeMiniProgram(appId)) }
+            verifyTicketRetired(platform, appId, ticket)
+
+            changePublishedFixture(control, "delist")
+            verifyRefused(this, "keep", null, fromCache = false)
+            assertTrue("The online refusal retains the package", dimina.isExistsApp(appId))
+
+            changePublishedFixture(control, "offline")
+            verifyRefused(this, "keep", null, fromCache = true)
+            assertTrue("The cached refusal retains the package", dimina.isExistsApp(appId))
+        }
+    }
+
+    /** Removes a prior run's disposable installation so the real CDN download is observable again. */
+    private suspend fun clearPreviousFixturePackage(fixture: LaunchFixture) = with(fixture) {
+        if (!dimina.isExistsApp(appId)) return@with
+        withTimeout(10_000) {
+            suspendCancellableCoroutine<Unit> { pending ->
+                instrumentation.runOnMainSync {
+                    dimina.uninstallMiniProgram(appId, clearUserData = false) { result ->
+                        if (pending.isActive) pending.resumeWith(result)
+                    }
+                }
+            }
+        }
+    }
+
     /** Creates a fresh SDK storage root and opens a native Activity for one probe. */
     private suspend fun withLaunchFixture(verify: suspend LaunchFixture.() -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -92,19 +131,30 @@ class HostLaunchTest {
         val origin = URI(requireNotNull(args.getString("mp_bd03_origin")))
         require(origin.scheme == "http" && origin.host == "127.0.0.1" && origin.port in 1..65535)
         val appId = requireNotNull(args.getString("mp_launch_app_id"))
+        val configEndpoint = args.getString("mp_dist_probe_config")?.let(::URI)
+        val published = configEndpoint?.let { readPublishedConfiguration(it, origin, appId) }
         val storage = File(context.cacheDir, "launch-${System.nanoTime()}")
         check(storage.mkdir())
         val host = instrumentation.startActivitySync(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        val platform = withTimeout(15_000) { initProbePlatform(context, origin, storage) }
+        val platform = withTimeout(15_000) {
+            if (published == null) {
+                initProbePlatform(context, origin, storage)
+            } else {
+                initProbePlatform(context, origin, storage, published.getString("hostKey"), published.getString("hostSecret"))
+            }
+        }
         var dimina: Dimina? = null
         try {
             instrumentation.runOnMainSync {
                 dimina = Dimina.init(context, Dimina.DiminaConfig.Builder().build()).also(platform::registerExtModules)
             }
-            LaunchFixture(instrumentation, platform, checkNotNull(dimina), host, origin, appId).verify()
+            LaunchFixture(
+                instrumentation, platform, checkNotNull(dimina), host, origin, appId,
+                published?.getString("appAlias") ?: "demo_app", configEndpoint,
+            ).verify()
         } finally {
             instrumentation.runOnMainSync {
                 dimina?.closeMiniProgram(appId)
@@ -122,19 +172,19 @@ class HostLaunchTest {
         val host: Activity,
         val origin: URI,
         val appId: String,
+        val selector: String,
+        val configEndpoint: URI?,
     )
 
-    /** Checks the runtime path, manifest query and actual JavaScript bridge receipt. */
+    /** Checks the runtime path and manifest, then waits for the worker's rendered receipt. */
     private suspend fun verifyAdmitted(
-        instrumentation: Instrumentation,
-        platform: MpPlatform,
-        container: Dimina,
-        host: Activity,
-        appId: String,
-    ): String {
+        fixture: LaunchFixture,
+        entry: String,
+        verifyWorker: (UiDevice) -> Unit,
+    ): String = with(fixture) {
         val monitor = instrumentation.addMonitor(DiminaActivity::class.java.name, null, false)
         try {
-            val (prepared, failure) = launch(platform, container, host, "demo_app")
+            val (prepared, failure) = launch(platform, dimina, host, selector)
             assertNull(failure?.reason, failure)
             val plan = checkNotNull(prepared)
             assertTrue(plan.allowed)
@@ -146,39 +196,44 @@ class HostLaunchTest {
                 val program = checkNotNull(activity).getMiniProgram()
                 assertEquals(appId, program.appId)
                 assertTrue("Issued ticket is the only launch query parameter",
-                    program.path == "example/index?__mpt=$ticket")
+                    program.path == "$entry?__mpt=$ticket")
                 assertTrue("Dimina receives the manifest URL verbatim",
                     program.updateManifestUrl == plan.manifestUrl)
                 assertEquals(setOf("mt", "lang"), Uri.parse(program.updateManifestUrl).queryParameterNames)
             }
-            val node = UiDevice.getInstance(instrumentation)
-                .wait(Until.findObject(By.textStartsWith("MP_LAUNCH:")), 20_000)
-            assertNotNull("Real worker published the BR-08 receipt", node)
-            val receipt = JSONObject(node.text.removePrefix("MP_LAUNCH:"))
-            assertEquals("success", receipt.getString("callback"))
-            assertEquals(1, receipt.getInt("version"))
-            assertEquals(1, receipt.getJSONArray("keys").length())
-            assertEquals("__mpt", receipt.getJSONArray("keys").getString(0))
-            assertTrue("Dimina downloaded and installed the fixture", container.isExistsApp(appId))
-            return ticket
+            verifyWorker(UiDevice.getInstance(instrumentation))
+            assertTrue("Dimina downloaded and installed the fixture", dimina.isExistsApp(appId))
+            ticket
         } finally {
             instrumentation.removeMonitor(monitor)
         }
     }
 
+    /** The mock worker performs a signed bridge handshake using its launch query. */
+    private fun verifyBridgeReceipt(device: UiDevice) {
+        val node = device.wait(Until.findObject(By.textStartsWith("MP_LAUNCH:")), 20_000)
+        assertNotNull("Real worker published the BR-08 receipt", node)
+        val receipt = JSONObject(node.text.removePrefix("MP_LAUNCH:"))
+        assertEquals("success", receipt.getString("callback"))
+        assertEquals(1, receipt.getInt("version"))
+        assertEquals(1, receipt.getJSONArray("keys").length())
+        assertEquals("__mpt", receipt.getJSONArray("keys").getString(0))
+    }
+
     /** Checks 9018 and the action without opening a new container for a refused request. */
     private suspend fun verifyRefused(
-        instrumentation: Instrumentation,
-        platform: MpPlatform,
-        container: Dimina,
-        host: Activity,
+        fixture: LaunchFixture,
         action: String,
         removed: Boolean?,
-    ) {
+        fromCache: Boolean,
+    ) = with(fixture) {
         val monitor = instrumentation.addMonitor(DiminaActivity::class.java.name, null, false)
         try {
-            val (plan, failure) = launch(platform, container, host, "demo_app")
+            val (plan, failure) = launch(platform, dimina, host, selector)
+            assertNotNull("Expected a refusal plan, callback code ${failure?.code}", plan)
             assertFalse(checkNotNull(plan).allowed)
+            assertEquals(fromCache, plan.fromCache)
+            assertNull(plan.ticket)
             val result = checkNotNull(failure)
             assertEquals(9018, result.code)
             assertEquals("delisted", result.reason)
@@ -187,6 +242,39 @@ class HostLaunchTest {
             assertNull("A refused launch cannot open Dimina", monitor.waitForActivityWithTimeout(700))
         } finally {
             instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    /** Loads only the supplied loopback relay's one-time seeded host configuration. */
+    private fun readPublishedConfiguration(endpoint: URI, origin: URI, appId: String): JSONObject {
+        require(endpoint.scheme == origin.scheme && endpoint.authority == origin.authority)
+        val connection = endpoint.toURL().openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            val config = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            assertEquals(origin.toASCIIString(), config.getString("origin"))
+            assertEquals(appId, config.getString("appId"))
+            return config
+        } catch (_: IOException) {
+            throw AssertionError("The local published fixture configuration was unavailable")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Changes the disposable fixture listing or disconnects its distribution transport. */
+    private fun changePublishedFixture(endpoint: URI, transition: String) {
+        val connection = endpoint.resolve(endpoint.path + "/" + transition).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 20_000
+            connection.requestMethod = "POST"
+            assertEquals(200, connection.responseCode)
+        } catch (_: IOException) {
+            throw AssertionError("The local published fixture could not change state")
+        } finally {
+            connection.disconnect()
         }
     }
 

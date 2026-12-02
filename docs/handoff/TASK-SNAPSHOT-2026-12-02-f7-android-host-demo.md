@@ -59,3 +59,11 @@
 - 本机 API 34 ARM64 上，BR-08 和 BD-02 通过。两次启动完成真实桥握手，完整凭据命中从 2 行降到 0，其他 QuickJS DEBUG 可见。普通 Android `connectedCheck` 通过 2 项。
 
 [设备与打包回执](../gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json) · [宿主接入](../../sdk/platforms/android/dimina-launch-log-redaction/README.md)
+
+## 2026-12-02 · Android 真实下架及离线拒绝
+
+- API 34 ARM64 上以签名请求通过实际 `mp-server` 和隔离 PG17 登记、启动、下载包。已发布 worker 显示收到启动参数，包摘要经本机 CDN 转发器核对。
+- 旧 Android 原生库在线返回 9018，断网返回 9001。Android Rust 标准文件锁返回 `Unsupported`。SDK 改用 Android `flock` 后写入加密快照，实际服务在线及断网均返回 9018。断网结果明确来自缓存。
+- 两次拒绝期间无新增容器、清单或包请求，原包保留。日志审计命中凭据为零，夹具恢复原上架状态。Harmony 端 E-HOST-02 待验。
+
+[设备回执](../gates/evidence/f7-local-android-delisted-offline-a5883176/receipt.json)

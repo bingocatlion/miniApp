@@ -13,6 +13,8 @@ from uuid import uuid4
 from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from android_dist_fixture import android_delisted_fixture, android_delisted_receipt
+
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "examples/host-demo/android"
@@ -23,6 +25,7 @@ ANDROID_TESTS = {
     "bd03": "co.mp.demo.android.HostBridgeAppIdTest",
     "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
+    "delisted": f"{LAUNCH_TEST}#shouldHonorPublishedDelistingOnlineAndOffline",
 }
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
 LOG_ENTRY = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+([VDIWEFA])\s+([^:]+): (.*)$")
@@ -72,9 +75,10 @@ def write_probe_package(original, code, output):
             probe.writestr(name, code if name == "main/logic.js" else original.read(name))
 
 
-def check_launch_logs(logcat, marker):
+def check_launch_logs(logcat, marker, scenario):
     """Checks the current BR-08 process while keeping log payloads out of the receipt."""
-    method = ANDROID_TESTS["launch"].split("#")[1]
+    method = ANDROID_TESTS[scenario].split("#")[1]
+    expected_launches = 2 if scenario == "launch" else 1
     records = [match.groups() for line in logcat.splitlines() if (match := LOG_ENTRY.match(line))]
     boundary = next((index for index in reversed(range(len(records)))
                      if records[index][2].strip() == "MpLaunchProbe" and records[index][3] == marker), None)
@@ -101,8 +105,8 @@ def check_launch_logs(logcat, marker):
     engine_debug = sum(level == "D" and tag == "QuickJSEngine" for level, tag, _ in session)
     exposed = sum(bool(LAUNCH_CREDENTIAL.search(message)) for _, _, message in session)
     print(f"ANDROID_LAUNCH_LOG_SCAN launches={launches} quickjs_debug_lines={engine_debug} credential_lines={exposed}")
-    if launches != 2 or engine_debug == 0:
-        raise RuntimeError("Android launch log scan did not observe both admitted launches and QuickJS debug logs")
+    if launches != expected_launches or engine_debug == 0:
+        raise RuntimeError("Android launch log scan did not observe the expected admissions and QuickJS debug logs")
     if exposed != 0:
         raise RuntimeError("Android Dimina launch logged a plaintext credential")
 
@@ -111,7 +115,10 @@ def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
     launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline"} else None
-    native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
+    if args.scenario == "delisted":
+        assets.mkdir(parents=True)
+    else:
+        native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
     subprocess.run([
         str(DEMO / "gradlew"), "--max-workers=2", f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",
         f"-Pmp.demo.sdkAar={args.sdk_aar.resolve()}",
@@ -126,6 +133,12 @@ def run_probe(args, stage):
     apk = DEMO / "app/build/outputs/apk"
     adb("install", "-r", str(apk / "debug/app-debug.apk"))
     adb("install", "-r", str(apk / "androidTest/debug/app-debug-androidTest.apk"))
+    if args.scenario == "delisted":
+        with android_delisted_fixture() as (origin, config_path, cdn_port, app_id, state):
+            run_device_probe(adb, args.scenario, urlsplit(origin), app_id, config_path, cdn_port)
+        print(json.dumps(android_delisted_receipt(state)))
+        return
+
     web = stage / "web"
     (web / (launch_app or APP_A)).mkdir(parents=True)
     server_args = ["--app-id", launch_app, "--entry-path", entry_path] if launch_app else []
@@ -133,38 +146,54 @@ def run_probe(args, stage):
         "node", str(ROOT / "examples/host-demo/mock-dist/server.mjs"),
         "--native-package", str(native_package), "--web-assets", str(web), "--port", "0", *server_args,
     ], cwd=ROOT, stdout=subprocess.PIPE, text=True)
-    forwarded = None
     try:
         if not select.select([server.stdout], [], [], 10)[0]:
             raise TimeoutError("Loopback distribution fixture did not start")
         origin = urlsplit(server.stdout.readline().strip())
         if origin.scheme != "http" or origin.hostname != "127.0.0.1" or origin.port is None:
             raise RuntimeError("Invalid loopback distribution fixture address")
-        port = f"tcp:{origin.port}"
-        adb("reverse", "--no-rebind", port, port)
-        forwarded = port
+        run_device_probe(adb, args.scenario, origin, launch_app)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+
+
+def run_device_probe(adb, scenario, origin, launch_app, config_path=None, cdn_port=None):
+    """Installs scoped loopback forwards and verifies one real instrumentation case."""
+    forwarded = []
+    relay_port = f"tcp:{origin.port}"
+    try:
+        for port in (origin.port, cdn_port):
+            if port is not None:
+                remote = f"tcp:{port}"
+                adb("reverse", "--no-rebind", remote, relay_port)
+                forwarded.append(remote)
         launch_args = ["-e", "mp_launch_app_id", launch_app] if launch_app else []
-        if args.scenario == "launch":
+        if config_path is not None:
+            launch_args.extend(["-e", "mp_dist_probe_config", origin.geturl() + config_path])
+        if scenario in {"launch", "delisted"}:
             adb("shell", "log", "-t", "MpLaunchProbe", launch_app)
-        result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TESTS[args.scenario],
+        result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TESTS[scenario],
                      "-e", "mp_bd03_origin", origin.geturl(), *launch_args, RUNNER, capture_output=True, text=True)
         print(result.stdout, end="")
         if "OK (1 test)" not in result.stdout:
-            raise RuntimeError(f"Android worker scenario {args.scenario} failed")
-        if args.scenario == "launch":
+            raise RuntimeError(f"Android worker scenario {scenario} failed")
+        if scenario in {"launch", "delisted"}:
             audit = adb("logcat", "-d", "-v", "threadtime", capture_output=True, encoding="utf-8", errors="replace")
-            check_launch_logs(audit.stdout, launch_app)
+            check_launch_logs(audit.stdout, launch_app, scenario)
     finally:
-        try:
-            if forwarded:
-                adb("reverse", "--remove", forwarded)
-        finally:
-            server.terminate()
+        removal_failure = None
+        for remote in reversed(forwarded):
             try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
+                adb("reverse", "--remove", remote)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                removal_failure = error
+        if removal_failure is not None:
+            raise removal_failure
 
 
 def main():

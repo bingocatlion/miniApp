@@ -560,3 +560,4 @@
 | 2026-12-02 | BF-20261202-F7-ANDROID-03 | Dimina DEBUG 日志写出完整启动票据 | F7 / Android 宿主打包 | QuickJSEngine 直接打印 `firstRender.query` | API 34 BR-08、日志计数与 APK DEX 核验 | [详情](docs/bugfix/BugFix-20261202-f7-android-dimina-launch-log.md) |
 | 2026-12-02 | BF-20261202-HARMONY-03 | Harmony 扩展派发沿用注册时的旧 App ID | F7 / Harmony Dimina 桥 | 处理器捕获初始 App ID | Dimina 1.8.0 派发连真实 NAPI/Rust 核对 1302、嵌套转换与订阅 | [详情](docs/bugfix/BugFix-20261202-harmony-ext-app-scope.md) |
 | 2026-12-02 | BF-20261202-HARMONY-04 | Harmony 冷启动拒绝分发清单 | 分发服务 / Harmony Dimina | 已登记 Harmony 设备收到空入口 | PostgreSQL 清单合同核对发布入口、Android 兼容及令牌边界 | [详情](docs/bugfix/BugFix-20261202-f7-harmony-manifest-path.md) |
+| 2026-12-02 | BF-20261202-F7-ANDROID-04 | Android 下架拒绝未写入离线启动缓存 | F7 / SDK 启动缓存 | Android Rust 标准文件锁返回 Unsupported | API 34 ARM64、签名分发与 PG17 的 E-HOST-02 | [详情](docs/bugfix/BugFix-20261202-f7-android-launch-cache-lock.md) |

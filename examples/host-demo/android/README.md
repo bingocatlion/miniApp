@@ -90,3 +90,16 @@ scripts/test/android-bridge-probe.py --scenario launch --serial "$ANDROID_SERIAL
 ```
 
 把 `--scenario launch` 改为 `--scenario offline` 可单独验收无缓存离线启动。运行器会分配新的 appId 与 SDK 缓存目录，切断本机分发连接，再检查宿主回调的 9001 和 `launch_offline_no_cache`。仪器同时检查 Dimina 未打开 Activity，且设备上没有安装该应用包。 [设备回执](../../../docs/gates/evidence/f7-local-android-offline-device-89a5e1be/receipt.json)
+
+## 真实下架及离线拒绝（E-HOST-02）
+
+在本机 PostgreSQL、`mp-server` 和本机包服务中发布示例应用。使用独立测试库与设备。按发布夹具准备 `MP_TEST_BR11_DIST_ORIGIN`、`MP_TEST_BR11_CDN_ORIGIN`、`MP_TEST_BR11_SEED`、`MP_TEST_BR11_PSQL`、`MP_TEST_BR11_PG_SOCKET` 和 `MP_TEST_BR11_PG_PORT`。 [发布夹具](../web/README.md#清单令牌轮换与下架验收)
+
+```sh
+scripts/test/android-bridge-probe.py --scenario delisted --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_SDK_AAR" \
+  --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```
+
+仪器先通过真实清单下载应用，检查 worker 收到启动票据。运行器对该夹具应用执行下架，再断开测试转发连接。两次拒绝均应返回 9018，保留本地包且没有新容器。运行器检查拒绝期间没有清单或包请求，并在退出时恢复上架状态。 [设备回执](../../../docs/gates/evidence/f7-local-android-delisted-offline-a5883176/receipt.json)

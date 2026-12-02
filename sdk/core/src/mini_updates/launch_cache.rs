@@ -259,6 +259,9 @@ impl LaunchCache {
             .write(true)
             .open(self.root.join(format!("{}.lock", self.name)))
             .map_err(|_| storage_error())?;
+        #[cfg(target_os = "android")]
+        lock_android_guard(&guard).map_err(|_| storage_error())?;
+        #[cfg(not(target_os = "android"))]
         guard.lock().map_err(|_| storage_error())?;
         let mut snapshot = match File::open(&destination) {
             Ok(file) => {
@@ -342,6 +345,23 @@ impl LaunchCache {
         tx.done().await.map_err(|_| storage_error())?;
         db.close();
         Ok(result)
+    }
+}
+
+/// Android's Rust standard library does not implement `File::lock` on this target.
+#[cfg(target_os = "android")]
+fn lock_android_guard(guard: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    loop {
+        // SAFETY: the borrowed File owns the descriptor for the call and releases the lock on drop.
+        if unsafe { libc::flock(guard.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
 }
 
