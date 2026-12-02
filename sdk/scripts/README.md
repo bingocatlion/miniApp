@@ -156,6 +156,10 @@ Builds WASM bindings for web and Node.js environments.
 #### `build-dart.sh` - Dart FFI Build System
 Builds Dart FFI bindings for Flutter applications.
 
+The script uses the repository's `target/` by default. Set `CARGO_TARGET_DIR` to
+use a different output directory for building, copying, or `--verify-only`.
+Relative paths are resolved from the directory that invokes the script.
+
 **Features:**
 - 🎯 Multi-platform support
 - 🔗 FFI bindings generation

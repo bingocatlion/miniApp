@@ -565,6 +565,8 @@
 | 2026-12-02 | BF-20261202-IOS-02 | iOS Iroh 特性切片无法编译 | F7 / Darwin 依赖 | 旧 netdev、netwatch 依赖当前 libc 在 iOS 未导出的类型和常量 | ARM64 模拟器切片编译与符号，独立 IM 导出依赖图 | [详情](docs/bugfix/BugFix-20261202-ios-iroh-darwin-dependencies.md) |
 | 2026-12-02 | BF-20261202-FFI-01 | Native UDL 格式错误的特性标记可泄漏声明 | F6 / UniFFI | 解析失败时当作普通注释 | 15 项过滤测试、64 种组合及 Swift 和 Kotlin 生成 | [详情](docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md) |
 | 2026-12-02 | BF-20261202-FFI-02 | 原生 SDK 打包产物包含管理面路径 | F6 / 原生绑定 | 宿主和共享契约调用通用路由前缀函数 | 编译对象对照和压缩包装回归 | [详情](docs/bugfix/BugFix-20261202-native-sdk-management-paths.md) |
+| 2026-12-02 | BF-20261202-DART-01 | Dart 打包找不到 Cargo 输出目录中的动态库 | F6 / Dart 发布包 | 复制与验证固定读取 `sdk/target` | 默认、绝对、相对路径及缺失目录的 CLI 回归 | [详情](docs/bugfix/BugFix-20261202-native-sdk-management-paths.md#dart-release-打包) |
+| 2026-12-02 | BF-20261202-DART-02 | macOS Dart Release 动态库无法加载 | F6 / Dart 发布包 | Rust 后置裁剪破坏 Mach-O 字符串表对齐 | 捕获裁剪前后的真实库，使用 Apple 链接器裁剪并验证 Dart 加载 | [详情](docs/bugfix/BugFix-20261202-native-sdk-management-paths.md#dart-release-打包) |
 | 2026-12-02 | BF-20261202-WEB-03 | WebKit 计时刻度使 BR-06 无法区分亚毫秒耗时 | F7 / Web 桥测试 | 普通页面的时钟按 1 ms 量化 | 跨源隔离实测约 0.02 ms，双引擎各四项 1,000 次性能采样 | [回执](docs/gates/evidence/f7-local-web-bridge-1000/receipt.json) |
 | 2026-12-02 | BF-20261202-IOS-03 | Swift P2P 切片链接时选错 SDK | F6 / xcframework 打包 | Cargo 继承调用环境的 SDKROOT 或采用命令行工具默认值 | 四目标 SDKROOT 回归和实际 iOS Simulator Framework 链接 | [详情](docs/bugfix/BugFix-20261202-xcframework-sysroot.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-05 | Android 宿主 P2P 监听返回网络错误 | F7 / Android Iroh | 宿主未初始化 Android JVM 和应用 Context，Iroh 查 DNS 时触发原生 panic | API 34 实际宿主 RED/GREEN，真实证书直连、失效事件及邮箱重放 | [详情](docs/bugfix/BugFix-20261202-f7-android-p2p-runtime-context.md) |

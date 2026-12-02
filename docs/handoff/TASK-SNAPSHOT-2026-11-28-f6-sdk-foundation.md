@@ -1174,3 +1174,4 @@
 - Android ARM64 发布 AAR 和签名演示 APK 的管理面路径零命中。AAR 与 APK 包含同一原生库，AAR 校验 1,181 个 UniFFI 导出和 Maven 坐标。 [产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
 - macOS ARM64 与 iOS 设备 ARM64 Release 静态库零命中，Swift 程序通过 macOS 静态链接验证。Cargo Release 动态库复现加载失败，本机同源重链保留 1,248 个导出并通过三项 Dart 测试。 [Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
 - 完整 Swift Release xcframework 通过三切片架构和路径扫描。SwiftPM 本机 35 项通过、4 项跳过。标准 macOS 动态库打包、Dart Linux 和 CI 验收继续跟踪。
+- 标准 Dart macOS ARM64 Release 打包已通过。修复 Cargo 产物目录及 Darwin 后置裁剪，包内库保留 1,175 个外部定义符号，三个管理面路径均为零。七项 Dart 原生测试通过。F6 仍为 45/73，7.8 的 Dart Linux 和 SDK 工作流继续跟踪。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)

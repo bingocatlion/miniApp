@@ -11,10 +11,18 @@ NC='\033[0m' # No Color
 # Script configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_DIR="$(dirname "$WORKSPACE_DIR")"
 FFI_DIR="$WORKSPACE_DIR/bindings-ffi"
 DART_DIR="$WORKSPACE_DIR/bindings-dart"
 FLUTTER_DIR="$WORKSPACE_DIR/platforms/flutter"
-FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$(cd "$WORKSPACE_DIR/.." && pwd)/ffmpeg_lib}"
+FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$REPO_DIR/ffmpeg_lib}"
+# Resolve a caller-relative override before the script changes directories.
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_DIR/target}"
+case "$CARGO_TARGET_DIR" in
+    /*) ;;
+    *) CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR" ;;
+esac
+export CARGO_TARGET_DIR
 DART_BIN="${DART_BIN:-}"
 FLUTTER_BIN="${FLUTTER_BIN:-}"
 PUB_RUNNER=""
@@ -327,12 +335,14 @@ build_target() {
             # iOS builds - disable OpenSSL, use native TLS
             cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,im)"
             ;;
-        *windows*)
-            # Windows builds
-            cargo build $build_args --features "$(feature_list bundled-sqlite)"
+        *apple-darwin)
+            # Strip debug data at link time. Rust's Darwin objcopy pass can
+            # misalign the Mach-O string table and make the dylib unloadable.
+            cargo rustc $build_args --lib --features "$(feature_list bundled-sqlite)" -- \
+                -C strip=none -C link-arg=-Wl,-S
             ;;
         *)
-            # Linux and macOS builds
+            # Linux and Windows builds
             cargo build $build_args --features "$(feature_list bundled-sqlite)"
             ;;
     esac
@@ -415,7 +425,7 @@ generate_c_header() {
     local extension=$(get_lib_extension "$platform")
     
     # Try current platform first
-    local potential_path="$WORKSPACE_DIR/target/$current_target/release/libmp_sdk_ffi.$extension"
+    local potential_path="$CARGO_TARGET_DIR/$current_target/release/libmp_sdk_ffi.$extension"
     if [ -f "$potential_path" ]; then
         lib_path="$potential_path"
     else
@@ -423,7 +433,7 @@ generate_c_header() {
         for target in "x86_64-unknown-linux-gnu" "aarch64-unknown-linux-gnu" "x86_64-pc-windows-msvc" "x86_64-apple-darwin" "aarch64-apple-darwin" "aarch64-linux-android" "armv7-linux-androideabi" "x86_64-linux-android" "i686-linux-android" "aarch64-apple-ios" "aarch64-apple-ios-sim" "x86_64-apple-ios"; do
             local target_platform=$(get_platform_name "$target")
             local target_extension=$(get_lib_extension "$target_platform")
-            potential_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$target_extension"
+            potential_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$target_extension"
             if [ -f "$potential_path" ]; then
                 lib_path="$potential_path"
                 break
@@ -920,7 +930,7 @@ copy_native_libraries() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local src_lib="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local src_lib="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$src_lib" ]; then
             local dst_dir="$lib_dir/$platform"
@@ -1075,7 +1085,7 @@ verify_build_outputs() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local lib_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local lib_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$lib_path" ]; then
             local size=$(stat -f%z "$lib_path" 2>/dev/null || stat -c%s "$lib_path" 2>/dev/null)
@@ -1168,7 +1178,7 @@ print_build_summary() {
     for target in $all_targets; do
         local platform=$(get_platform_name "$target")
         local extension=$(get_lib_extension "$platform")
-        local lib_path="$WORKSPACE_DIR/target/$target/release/libmp_sdk_ffi.$extension"
+        local lib_path="$CARGO_TARGET_DIR/$target/release/libmp_sdk_ffi.$extension"
         
         if [ -f "$lib_path" ]; then
             echo -e "  • ${GREEN}$platform${NC} ($target)"

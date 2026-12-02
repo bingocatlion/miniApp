@@ -17,8 +17,18 @@ python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_
 
 重新构建的 Android ARM64 发布 AAR 和签名演示 APK 均零命中。两份包中的 SDK 库摘要相同。AAR 的 1,181 个 UniFFI 导出与同次生成的 Kotlin 一致。53 项 Gradle Release 单测通过，1 项缺少本地演示视频夹具跳过。 [Android 产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
 
-macOS ARM64 与 iOS 设备 ARM64 Release 静态库也均零命中，macOS 程序经本次 UDL 生成的 Swift 绑定读取版本和 Git 版本号。macOS Cargo Release 动态库通过路径扫描，实际加载报 `mis-aligned LINKEDIT string pool`。从本次静态库用 Xcode clang 和原导出清单重链后，1,248 个导出与原库完全一致，零路径命中。Dart 通过实际加载和两项本机认证测试。标准动态库构建流程仍待处理。 [Apple Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
+macOS ARM64 与 iOS 设备 ARM64 Release 静态库也均零命中，macOS 程序经本次 UDL 生成的 Swift 绑定读取版本和 Git 版本号。macOS Cargo Release 动态库通过路径扫描，实际加载报 `mis-aligned LINKEDIT string pool`。从本次静态库用 Xcode clang 和原导出清单重链后，1,248 个导出与原库完全一致，零路径命中。Dart 通过实际加载和两项本机认证测试。 [Apple Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
 
 标准脚本构建了 macOS ARM64、iOS 设备 ARM64 及双架构模拟器的完整 Swift Release xcframework。四个 Rust 目标的 UDL 摘要一致，包内切片的 lipo 检查和路径扫描通过。SwiftPM 本机测试 35 项通过，两个 iOS/tvOS 媒体用例和两个真实后端用例按现有条件跳过。
 
-F6 7.8 继续跟踪标准 macOS 动态库打包、Dart Linux 库及 CI 回执。远端 SDK 工作流本次仍显示手动停用。
+## Dart Release 打包
+
+`build-dart.sh --current-only --no-bindings` 完成 Cargo Release 编译后，复制步骤跳过了实际产物，验证报告 `No FFI libraries found`。脚本固定查找 `sdk/target`，Cargo 的默认目录是仓库根目录的 `target`，本机隔离构建还可通过 `CARGO_TARGET_DIR` 指定位置。编译、头文件生成、复制、验证和构建汇总现共用同一目录。CLI 回归覆盖默认目录、绝对与相对路径覆盖，以及指定目录缺少产物。
+
+```sh
+node --test sdk/scripts/build-dart.test.mjs
+```
+
+同一 macOS ARM64 Release 构建复现了动态库加载失败。采集 Rust 调用 Apple 链接器结束时的原文件，字符串表偏移按 8 字节对齐。对该原文件单独运行 `rust-objcopy --strip-debug` 后，`dyld_info` 报告与标准 Cargo 产物相同的未对齐偏移 `0x029EAF04`。Dart 的 macOS 打包现在用 `cargo rustc --lib` 将调试信息裁剪交给 Apple 链接器，关闭 Rust 的后置裁剪。 [Rust 1.96.0 的 Darwin 链接实现](https://github.com/rust-lang/rust/blob/1.96.0/compiler/rustc_codegen_ssa/src/back/link.rs#L1051-L1067)
+
+标准脚本在调用目录使用相对的 `CARGO_TARGET_DIR` 完成构建和复制。包内 ARM64 动态库通过 Mach-O、签名和动态加载检查，与原库的 1,175 个外部定义符号一致，三个管理面路径均零命中。Dart 原生加载、认证、生命周期和 SQLite KV 共七项通过。F6 7.8 继续跟踪 Dart Linux 库及 SDK 工作流回执。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
