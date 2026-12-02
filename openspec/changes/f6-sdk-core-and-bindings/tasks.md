@@ -273,7 +273,7 @@
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。
   - Dart `ImClient.fromPlatform` 支持显式选择。`e2ee` 在加载原生库和请求签名前返回 9012。实际 Dart 与 PG17/WSS 合同验证 `plain` 首次认证、续期、推送登记和退出解绑。
   - UniFFI 的异步 `fromPlatformWithEncryption` 和浏览器 `configureProtocolRuntimeWithEncryption` 复用核心门禁。生成的 Kotlin 和 Swift 绑定在本机调用实际库得到结构化 9012。生成的 Web 绑定在 Chrome 验证在线拒绝 E2EE 后可继续登记和注销令牌。PG17 与 WSS 验证原生显式 PLAIN 建连及重连发送。
-- [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
+- [x] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
   - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。Swift、Kotlin 和 Dart 已导出 `ImClient` 的设备令牌登记与宿主退出方法。原生 `ImClient` 和实际 Dart FFI 在受限 PostgreSQL 与 Wire2 验证单账号登记、换绑及退出后解绑。宿主多账号、平台 `AppSession.im()` 和公开 RPC 继续按本项验收。
   - 原生两个账号与 Dart 搭配原生账号均完成顺序登记、换绑和逐账号退出。退出时按服务端当前设备状态解绑，即使本账号缺少登记记录。继续验证并发登记与退出，接入平台 `AppSession.im()` 和公开 RPC。
   - 已覆盖旧授权快照先读、退出后落库的并发顺序。宿主解绑与授权撤销之间的收敛、平台 `AppSession.im()` 和公开 RPC 继续跟踪。
@@ -291,6 +291,7 @@
   - Kotlin、Swift 和 Web 宿主的绑定 `AppSession` 提供 `registerPushToken`。生成的 Swift 和 Kotlin JVM 调用样例通过编译。Chrome 经本地 Auth、PG17 和 WSS 验证登记后产生 1 条端点归属，退出后归属清除，旧会话再次登记返回 9010。平台 ScyllaDB 与真机送达待验收。
   - Kotlin 与 Swift 的 `AppSession.im()` 可通过共享 IM 会话登记推送令牌。原生绑定在真实本地 WSS、Auth 和 PG17 验证端点登记与宿主退出清理。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
   - 新增 PostgreSQL 与 ScyllaDB 端点仓储共用的真实 WSS 合同，覆盖两宿主、换绑幂等、断线退出和隔离清理。Scylla 运行时仍待真实服务验收。 [双库合同](../../../docs/bugfix/BugFix-20261129-platform-push-lifecycle.md)
+  - 2026-12-02 双库合同在本机 PostgreSQL 17.12 和隔离 ScyllaDB 5.4.9 通过。两种仓储均确认两个宿主登记、换绑只保留新端点、重复提交沿用版本、断线退出删除当前设备端点。Swift 与 Kotlin 绑定调用通过编译，Dart 经真实 WSS 验证登记、续期及退出后拒绝旧句柄。三通道通知送达按 F5 8.2 和 F6 12.2 验收。 [本机回执](../../../docs/gates/evidence/f6-local-push-6185a3a8/receipt.json)
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

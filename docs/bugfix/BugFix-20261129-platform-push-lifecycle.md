@@ -15,4 +15,6 @@ MP_TEST_ENV_SCYLLA=1 MP_TEST_ENV_NATS=0 scripts/migrate/test-env.sh run -- \
   --exact should_rotate_and_clear_platform_push_tokens_in_scylla --nocapture
 ```
 
-PostgreSQL 专项通过，回执为 `PLATFORM_PUSH_LIFECYCLE_PASS backend=Postgres hosts=2 rotations=1 logged_out=2`。默认合同组 23 项通过，6 项保留独立运行。启用 `im,scylla-backend` 的同一测试目标通过编译检查。Docker Engine 的本地 socket 无响应。Scylla 真实运行仍待核验。
+PostgreSQL 专项通过，回执为 `PLATFORM_PUSH_LIFECYCLE_PASS backend=Postgres hosts=2 rotations=1 logged_out=2`。默认合同组 23 项通过，6 项保留独立运行。启用 `im,scylla-backend` 的同一测试目标通过编译检查。Docker Engine 的本地 socket 无响应。
+
+2026-12-02 在隔离的本机 ScyllaDB 5.4.9 虚拟机执行真实双库合同。PostgreSQL 仍负责平台授权，ScyllaDB 保存端点，回执为 `PLATFORM_PUSH_LIFECYCLE_PASS backend=Scylla hosts=2 rotations=1 logged_out=2`。单独复验 PostgreSQL 端点及 Dart FFI 也通过。 [双库与绑定回执](../gates/evidence/f6-local-push-6185a3a8/receipt.json)

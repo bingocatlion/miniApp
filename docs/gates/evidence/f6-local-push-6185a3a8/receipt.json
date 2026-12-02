@@ -1,0 +1,55 @@
+{
+  "checkedAt": "2026-12-02T05:22:33.995727+00:00",
+  "sourceRevision": "6185a3a8add8be057f0fffe0f2d0f55ec28a8e5e",
+  "checkoutRevision": "7e695b4f3786cce8c8bf60885a6c7d9deddd4b53",
+  "testBinarySha256": "61b258dea23f5d0b7eea6440307f62646bc5c5253a2a6b51e2b848302755f397",
+  "environment": {
+    "platformAuthorityPostgres": "17.12 (Homebrew)",
+    "endpointScylla": "5.4.9-0.20240703.fdcbbb85adcd",
+    "localTrustedWss": true,
+    "scyllaGuestDefaultRoutesRemoved": true,
+    "deviceTokenValues": "synthetic-local-fixture"
+  },
+  "deviceTokenLifecycle": [
+    {
+      "test": "should_rotate_and_clear_platform_push_tokens_in_postgres",
+      "endpointBackend": "Postgres",
+      "receipt": "PLATFORM_PUSH_LIFECYCLE_PASS backend=Postgres hosts=2 rotations=1 logged_out=2"
+    },
+    {
+      "test": "should_rotate_and_clear_platform_push_tokens_in_scylla",
+      "endpointBackend": "Scylla",
+      "receipt": "PLATFORM_PUSH_LIFECYCLE_PASS backend=Scylla hosts=2 rotations=1 logged_out=2"
+    }
+  ],
+  "bindings": {
+    "swift": {
+      "verification": "typecheck",
+      "api": [
+        "ImClient.registerPushToken",
+        "ImClient.onHostLogout"
+      ]
+    },
+    "kotlin": {
+      "verification": "compile",
+      "androidApi": 36,
+      "jna": "5.14.0",
+      "api": [
+        "ImClient.registerPushToken",
+        "ImClient.onHostLogout",
+        "MpSdk.onHostLogout"
+      ]
+    },
+    "dart": {
+      "verification": "native-ffi-wss",
+      "test": "should_open_and_close_bound_app_session_im_over_wss",
+      "nativeLibrarySha256": "43e5901b2d85b9d909dd6ec2bec8afc091402ec40498a1255340cc49f6896834",
+      "operations": [
+        "register",
+        "renewal",
+        "logout",
+        "reject_registration_after_logout"
+      ]
+    }
+  }
+}

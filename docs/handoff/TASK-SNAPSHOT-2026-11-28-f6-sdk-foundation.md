@@ -1132,3 +1132,8 @@
 
 - 修正动画时钟推进和解析缓存回收。动画专项 14 项通过，SDK 套件 391 项通过，51 项沿用原有忽略配置。公开动画产物含播放器符号，`nm` 无 rlottie 命中。
 - Kotlin 绑定验证动画 feature 的开关。8.1 和 8.2 完成，F6 为 40/73。APNG 与媒体门面仍由 8.3 跟踪。 [验收记录](../bugfix/BugFix-20261129-animation-clock-and-cache.md)
+
+## 2026-12-02 · F6 9.7 SDK 推送令牌验收
+
+- 用 `6185a3a8` 的测试程序复验真实 WSS 与受限 PostgreSQL 平台授权。PostgreSQL 17.12 和隔离 ScyllaDB 5.4.9 的端点合同各通过一项。两条路径均验证两名宿主登记、一次换绑、版本幂等、断线退出及另一宿主隔离。
+- Swift 类型检查和 Android API 36 下的 Kotlin 绑定编译通过。Dart 通过原生 FFI 及本机 WSS 验证签名、登记、续期、退出清理和旧句柄拒绝。F6 9.7 关闭，F6 为 41/73。供应商推送送达继续按 F5 8.2 与 F6 12.2 验收。 [验收回执](../gates/evidence/f6-local-push-6185a3a8/receipt.json)

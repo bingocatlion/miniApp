@@ -441,6 +441,7 @@
   - 2026-12-02 `541c1194` 的搬移源码包与同提交的 SDK 测试程序再次通过八项本机合同。独立和 ScyllaDB 兼容网关的双 SDK 均验证在线位置 1–2、重连位置 3–7、PTS 增量 5。 [源码包回执](../../../docs/gates/evidence/f5-local-source-541c1194/receipt.json)
   - 2026-12-02 `d8798f8b` 的搬移源码包与同提交的 SDK 测试程序复验八项合同。独立和 ScyllaDB 兼容网关均验证在线 2 条、断线补齐 5 条，PTS 增量 5。 [最新源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
+  - 2026-12-02 F6 9.7 的 SDK 令牌登记、换绑和登出清理通过 PostgreSQL 与 ScyllaDB 本机合同。三端供应商通知及送达时延待真机验收。 [SDK 前置回执](../../../docs/gates/evidence/f6-local-push-6185a3a8/receipt.json)
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5
