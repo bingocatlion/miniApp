@@ -195,7 +195,7 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 
 Auth 对开发者授权码支持 `client_secret_basic` 和 `client_secret_post`。请求的 Host 按现有 OAuth issuer 规则解析到租户，客户端按登记的认证方式校验 Argon2 密钥。客户端认证和限流先于授权码处理。SDK 的 `Authorization: Device` 使用同一路径上的设备凭据路由。
 
-兑换以认证客户端和租户为键锁定授权码，用常量时间比较 S256 challenge，并核对原回调地址。成功后在同一事务写入哈希访问令牌、可选首代刷新族、同意使用时间和 `TokenIssued`。失败的 PKCE 令授权码失效。同客户端重放会撤销原授权码关联的令牌。当前开发者兑换遇到需要 `id_token` 的 `openid` 授权码返回暂不可用，保留授权码原状态。RS256 签发和机密客户端刷新继续跟踪。
+兑换以认证客户端和租户为键锁定授权码，用常量时间比较 S256 challenge，并核对原回调地址。成功后在同一事务写入哈希访问令牌、可选首代刷新族、同意使用时间和 `TokenIssued`。失败的 PKCE 令授权码失效。同客户端重放会撤销原授权码关联的令牌。当前开发者兑换遇到需要 `id_token` 的 `openid` 授权码返回暂不可用，保留授权码原状态。RS256 签发继续跟踪。
 
 **refresh_token**：`refresh_token, scope?`
 1. `refresh_token WHERE token_hash` → family；family `revoked` → `OAuthTokenRevoked`（3414）；family 的 `client_id` 与认证客户端不符 → `OAuthInvalidGrant`。
@@ -203,6 +203,10 @@ Auth 对开发者授权码支持 `client_secret_basic` 和 `client_secret_post`�
 3. 过期：`expires_at < now` 或 `family.absolute_expires_at < now` → 3411。
 4. consent 校验：consent 已撤销或 scope 被禁用 → 3414。`scope` 参数只能缩小。
 5. 轮换（同事务，`SELECT family FOR UPDATE`）：旧 token `used_at=now`；`generation += 1`；新 refresh `expires_at = min(now+30d, absolute_expires_at)`（滑动）；新 access token；id_token 仅当原授权含 `openid` 且请求 scope 含 `openid`。
+
+机密客户端的当前范围存于 `refresh_family.developer_scopes`。首次兑换仅保留可续期的范围，每次确认的 scope 只用于该次授权码。后续省略 `scope` 时沿用当前范围。即使缩小的访问令牌范围已去掉 `offline_access`，轮换仍会检查该授权、当前同意、租户策略、用户、设备和小程序状态。刷新和访问令牌的到期时间均不超过刷新族的绝对到期时间。重用撤销和通知入队在同一租户事务提交。
+
+迁移 0058 从来源匹配的已消费授权码回填存量首代机密刷新族。滚动升级期间，旧实例新写入的首代刷新族可按同一条件恢复范围。回滚迁移会撤销已轮换的机密刷新族及其访问令牌，避免重新应用后恢复旧范围。
 
 **SDK 公开子客户端（`oauth.token.device`）**：`client_id = <app_id>.sdk`，不建 `oauth_client` 行（schema §10 注释：服务端派生），以 `Authorization: Device mpdv_…` 代替客户端认证。
 1. SDK 需要用户令牌时，为 `client_id=<app_id>.sdk` 单独发起一次静默 authorize。SDK 专用 code 与开发者服务器接收的 code 各自绑定独立的 PKCE verifier，分别只可兑换一次。`need=∅` 时静默授权直接返回 code。

@@ -1,10 +1,8 @@
 //! Platform tenant, session and outbox adapter for SDK token grants.
 
 mod developer;
-pub(crate) use developer::{
-    exchange_developer_code, ClientCodeProof, DeveloperExchange, DeveloperExchangeRequest,
-};
-pub(crate) use mp_miniapp::sdk_oauth::token::DeveloperCodeOutcome;
+pub(crate) use developer::{exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest};
+pub(crate) use mp_miniapp::sdk_oauth::token::{DeveloperGrantOutcome, DeveloperProof};
 
 use chrono::{DateTime, Utc};
 use diesel::PgConnection;

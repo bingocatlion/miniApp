@@ -409,6 +409,205 @@ async fn should_consume_failed_pkce_only_after_authenticating_the_post_client() 
     assert!(body.get("refresh_token").is_none());
 }
 
+/// Maintains narrowing across developer refresh generations and retires the original family on reuse.
+#[actix_web::test]
+async fn should_rotate_developer_refresh_scope_and_revoke_the_family_on_reuse() {
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    enable_offline_access(&mut owner, tenant, miniapp);
+    register_developer_client(&mut owner, tenant, miniapp, developer, "client_secret_post");
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.oauth_client SET webhook_url = 'https://fixture.invalid/revocations',
+           webhook_events = ARRAY['authorization.revoked'] WHERE client_id = '{developer}'"
+        ))
+        .unwrap();
+    let app = oauth_app!(
+        verifier,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None)
+    );
+    let (status, authorization) = authorize!(
+        &app,
+        session,
+        json!({"client_id": developer,
+        "scope": "im.session offline_access", "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+    );
+    assert_eq!(status, 200, "{authorization}");
+    let code = authorization["data"]["code"].as_str().unwrap();
+    let issued = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("code_verifier", VERIFIER),
+                ("client_id", developer),
+                ("client_secret", DEVELOPER_SECRET),
+            ])
+            .to_request(),
+    )
+    .await;
+    let body: Value = test::read_body_json(issued).await;
+    let initial = body["refresh_token"]
+        .as_str()
+        .expect("initial developer refresh token");
+    // An older Auth replica can still write a generation-zero family during a rolling upgrade.
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.refresh_family SET developer_scopes = NULL
+         WHERE tenant_id = '{tenant}' AND client_id = '{developer}' AND generation = 0"
+        ))
+        .unwrap();
+    let rotate = |refresh: &str, scope: Option<&str>| {
+        let mut fields = vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", developer),
+            ("client_secret", DEVELOPER_SECRET),
+        ];
+        fields.extend(scope.map(|value| ("scope", value)));
+        test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .set_form(fields)
+            .to_request()
+    };
+
+    let isolated =
+        test::call_service(&app, refresh_request(&session, &client_id, initial, None)).await;
+    let isolated: Value = test::read_body_json(isolated).await;
+    assert_eq!(isolated["code"], 3411, "{isolated}");
+    let rotated = test::call_service(&app, rotate(initial, Some("im.session"))).await;
+    let status = rotated.status();
+    let first: Value = test::read_body_json(rotated).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["scope"], "im.session");
+    let current = first["refresh_token"].as_str().unwrap();
+    assert_ne!(current, initial);
+
+    let expanded =
+        test::call_service(&app, rotate(current, Some("im.session offline_access"))).await;
+    let expanded: Value = test::read_body_json(expanded).await;
+    assert_eq!(expanded["code"], 3412, "{expanded}");
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.consent SET revoked_at = now() WHERE tenant_id = '{tenant}' AND miniapp_id = '{miniapp}'"
+    )).unwrap();
+    let stale = test::call_service(&app, rotate(current, None)).await;
+    let stale: Value = test::read_body_json(stale).await;
+    assert_eq!(stale["code"], 3414, "{stale}");
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.consent SET revoked_at = NULL WHERE tenant_id = '{tenant}' AND miniapp_id = '{miniapp}'"
+    )).unwrap();
+    let rotated = test::call_service(&app, rotate(current, None)).await;
+    let status = rotated.status();
+    let second: Value = test::read_body_json(rotated).await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["scope"], "im.session");
+    let newest = second["refresh_token"].as_str().unwrap();
+
+    let reused = test::call_service(&app, rotate(initial, None)).await;
+    let reused: Value = test::read_body_json(reused).await;
+    assert_eq!(reused["code"], 3415, "{reused}");
+    let revoked = test::call_service(&app, rotate(newest, None)).await;
+    let revoked: Value = test::read_body_json(revoked).await;
+    assert_eq!(revoked["code"], 3414, "{revoked}");
+    let state = diesel::sql_query(format!(
+        "SELECT (SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id = '{tenant}'
+                AND client_id = '{developer}' AND state = 'revoked' AND generation = 2 AND revoked_reason = 'reuse'
+                AND developer_scopes = ARRAY['im.session']) = 1
+            AND (SELECT count(*) FROM mp_auth.access_token WHERE tenant_id = '{tenant}' AND client_id = '{developer}'
+                 AND revoked_at IS NOT NULL AND refresh_family_id IS NOT NULL) = 3
+            AND (SELECT count(*) FROM mp_notify.webhook_delivery WHERE tenant_id = '{tenant}' AND client_id = '{developer}'
+                 AND event = 'authorization.revoked' AND payload ->> 'reason' = 'refresh_reuse') = 1
+            AND (SELECT count(*) FROM mp_analytics.analytics_outbox WHERE tenant_id = '{tenant}'
+                 AND event = 'TokenIssued' AND payload ->> 'grant' = 'refresh_token') = 2 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(state.ok);
+}
+
+/// Backfills existing initial grants and preserves narrowing when the migration is reverted and reapplied.
+#[actix_web::test]
+async fn should_migrate_developer_refresh_scopes_without_restoring_rotated_privileges() {
+    const UP: &str = include_str!(
+        "../../../db/migrations/core/2026-12-02-000058_0058_developer_refresh_scope/up.sql"
+    );
+    const DOWN: &str = include_str!(
+        "../../../db/migrations/core/2026-12-02-000058_0058_developer_refresh_scope/down.sql"
+    );
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        device,
+        miniapp,
+        client_id,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    let legacy = Uuid::now_v7();
+    let unrotated = Uuid::now_v7();
+    let sdk = Uuid::now_v7();
+    enable_offline_access(&mut owner, tenant, miniapp);
+    register_developer_client(&mut owner, tenant, miniapp, developer, "client_secret_post");
+    owner.batch_execute(DOWN).unwrap();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.scope_catalog
+            (scope,title_i18n,description_i18n,consent_required,tenant_disableable,reconfirm_each_time)
+          VALUES ('fixture.once','{{}}','{{}}',true,true,true);
+         INSERT INTO mp_auth.authorization_code
+            (id,tenant_id,user_id,client_id,device_key_id,code_hash,code_challenge,scopes,state,expires_at)
+         SELECT coordinate, '{tenant}', '{user}', client_id, '{device}', decode(repeat(bytes,32),'hex'),
+                '{CHALLENGE}', ARRAY['fixture.once','offline_access','im.session'], 'consumed', now() + interval '60 seconds'
+         FROM (VALUES ('{legacy}'::uuid,'{developer}','a1'),('{unrotated}'::uuid,'{developer}','a2'),
+                      ('{sdk}'::uuid,'{client_id}','a3')) seed(coordinate,client_id,bytes);
+         INSERT INTO mp_auth.refresh_family (id,tenant_id,user_id,client_id,device_key_id,origin_code_id,
+                                            absolute_expires_at,sdk_scopes)
+         SELECT id,tenant_id,user_id,client_id,device_key_id,id,now() + interval '90 days',
+                CASE WHEN client_id = '{client_id}' THEN ARRAY['im.session','offline_access'] END
+           FROM mp_auth.authorization_code WHERE id IN ('{legacy}','{unrotated}','{sdk}');"
+    )).unwrap();
+    owner.batch_execute(UP).unwrap();
+    let backfill = diesel::sql_query(format!(
+        "SELECT (SELECT count(*) FROM mp_auth.refresh_family WHERE id IN ('{legacy}','{unrotated}')
+                 AND developer_scopes = ARRAY['im.session','offline_access'] AND sdk_scopes IS NULL) = 2
+             AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{sdk}' AND developer_scopes IS NULL
+                         AND sdk_scopes = ARRAY['im.session','offline_access']) AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(backfill.ok);
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.refresh_family SET generation = 1, developer_scopes = ARRAY['im.session'] WHERE id = '{legacy}';
+         INSERT INTO mp_auth.access_token
+           (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,generation,origin_code_id,expires_at)
+         VALUES (decode(repeat('b1',32),'hex'),'{tenant}','user','{user}','{developer}',ARRAY['im.session'],
+                 '{legacy}',1,'{legacy}',now() + interval '15 minutes');"
+    )).unwrap();
+    owner.batch_execute(DOWN).unwrap();
+    owner.batch_execute(UP).unwrap();
+    let reapplied = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{legacy}' AND state = 'revoked'
+                         AND revoked_reason = 'developer_scope_rollback' AND developer_scopes IS NULL)
+             AND EXISTS (SELECT 1 FROM mp_auth.access_token WHERE refresh_family_id = '{legacy}' AND revoked_at IS NOT NULL)
+             AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{unrotated}' AND state = 'active'
+                         AND developer_scopes = ARRAY['im.session','offline_access'])
+             AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{sdk}' AND state = 'active'
+                         AND sdk_scopes = ARRAY['im.session','offline_access'] AND developer_scopes IS NULL) AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(reapplied.ok);
+}
+
 /// Checks developer authorization without allowing it to use the derived SDK client.
 #[actix_web::test]
 async fn should_apply_developer_client_redirect_scope_and_environment() {

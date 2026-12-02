@@ -302,12 +302,13 @@ CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uui
   origin_code_id uuid,   -- 授权码重放时据此吊销整族
   device_key_id uuid, generation int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), absolute_expires_at timestamptz NOT NULL,
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text,
-  sdk_scopes text[]);  -- SDK 刷新族当前 scope，轮换后只可缩小
+  sdk_scopes text[],       -- SDK 刷新族当前 scope，轮换后只可缩小
+  developer_scopes text[]);  -- 机密客户端刷新族当前 scope，轮换后只可缩小
 CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
   user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,
   expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
-  origin_code_id uuid);  -- SDK 兑换来源，允许吊销未产生刷新族的访问令牌
+  origin_code_id uuid);  -- 授权码兑换来源，允许吊销未产生刷新族的访问令牌
 CREATE INDEX ix_access_token_family ON mp_auth.access_token(refresh_family_id);
 CREATE INDEX ix_access_token_live_code_origin ON mp_auth.access_token(tenant_id, origin_code_id)
   WHERE origin_code_id IS NOT NULL AND revoked_at IS NULL;

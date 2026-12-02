@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::postgres::{current_sdk_application, RedactedDigest, SdkApplicationPolicy};
 
 mod developer;
-pub use developer::{redeem_developer_code, DeveloperCodeGrant, DeveloperCodeOutcome};
+pub use developer::{apply_developer_grant, DeveloperGrant, DeveloperGrantOutcome, DeveloperProof};
 
 const ACCESS_TTL: TimeDelta = TimeDelta::minutes(15);
 const REFRESH_TTL: TimeDelta = TimeDelta::days(30);
@@ -287,7 +287,15 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         if !effects.session_is_current(conn, grant.session, now)? {
             return Ok(SdkTokenOutcome::Revoked);
         }
-        revoke_refresh_family(conn, effects, grant, user, current.id, now)?;
+        revoke_refresh_family(
+            conn,
+            tenant,
+            grant.app,
+            user,
+            current.id,
+            now,
+            |conn, tenant, event| effects.write_event(conn, tenant, event),
+        )?;
         return Ok(SdkTokenOutcome::RefreshReuse);
     }
     let expiry = (now + ACCESS_TTL).min(current.absolute_expires_at);
@@ -315,13 +323,7 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         .checked_add(1)
         .ok_or(RefreshGenerationExhausted)?;
 
-    diesel::sql_query(
-        "UPDATE mp_auth.refresh_token SET used_at = $3 WHERE token_hash = $1 AND family_id = $2",
-    )
-    .bind::<Binary, _>(RedactedDigest(digest.as_slice()))
-    .bind::<SqlUuid, _>(current.id)
-    .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
+    consume_refresh_token(conn, digest, current.id, now)?;
     diesel::sql_query(
         "UPDATE mp_auth.refresh_family SET generation = $3, sdk_scopes = $4
          WHERE tenant_id = $1 AND id = $2",
@@ -365,6 +367,23 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
     })
 }
 
+/// Retires the presented hash after its family row has been locked and checked.
+fn consume_refresh_token(
+    conn: &mut PgConnection,
+    digest: &[u8; 32],
+    family: Uuid,
+    now: DateTime<Utc>,
+) -> QueryResult<()> {
+    diesel::sql_query(
+        "UPDATE mp_auth.refresh_token SET used_at = $3 WHERE token_hash = $1 AND family_id = $2",
+    )
+    .bind::<Binary, _>(RedactedDigest(digest.as_slice()))
+    .bind::<SqlUuid, _>(family)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(())
+}
+
 /// Compares the calculated S256 challenge without leaking matching bytes.
 fn check_pkce(candidate: Option<&str>, expected: &str) -> bool {
     candidate.is_some_and(|candidate| bool::from(candidate.as_bytes().ct_eq(expected.as_bytes())))
@@ -405,8 +424,15 @@ fn create_family(
     diesel::sql_query(
         "INSERT INTO mp_auth.refresh_family
          (id, tenant_id, user_id, client_id, device_key_id, origin_code_id, created_at,
-          absolute_expires_at, sdk_scopes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+          absolute_expires_at, sdk_scopes, developer_scopes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+                 CASE WHEN $9 THEN $10::text[] END,
+                 CASE WHEN NOT $9 THEN ARRAY(
+                     SELECT req.scope FROM unnest($10::text[]) AS req(scope)
+                     LEFT JOIN mp_auth.scope_catalog s ON s.scope = req.scope
+                     WHERE NOT coalesce(s.reconfirm_each_time, false)
+                     ORDER BY req.scope
+                 ) END)",
     )
     .bind::<SqlUuid, _>(family)
     .bind::<SqlUuid, _>(grant.tenant_id)
@@ -416,7 +442,8 @@ fn create_family(
     .bind::<SqlUuid, _>(code_id)
     .bind::<Timestamptz, _>(now)
     .bind::<Timestamptz, _>(expires_at)
-    .bind::<Nullable<Array<Text>>, _>(grant.client.ends_with(".sdk").then_some(scopes))
+    .bind::<diesel::sql_types::Bool, _>(grant.client.ends_with(".sdk"))
+    .bind::<Array<Text>, _>(scopes)
     .execute(conn)?;
     write_refresh(conn, grant, family, 0, now, expires_at)?;
     Ok(family)
@@ -546,15 +573,15 @@ struct WebhookClient {
 }
 
 /// Retires a locked family and queues revocation for subscribed clients of the same app.
-fn revoke_refresh_family<E: SdkTokenEffects>(
+fn revoke_refresh_family<E: From<diesel::result::Error>>(
     conn: &mut PgConnection,
-    effects: &E,
-    grant: &SdkGrant<'_>,
+    tenant: Uuid,
+    app: &str,
     user: Uuid,
     family: Uuid,
     now: DateTime<Utc>,
-) -> Result<(), E::Error> {
-    let tenant = grant.tenant_id;
+    mut write_event: impl FnMut(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
+) -> Result<(), E> {
     diesel::sql_query(
         "UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'reuse'
          WHERE tenant_id = $1 AND id = $2",
@@ -580,11 +607,11 @@ fn revoke_refresh_family<E: SdkTokenEffects>(
            AND c.webhook_url IS NOT NULL AND c.webhook_disabled_at IS NULL",
     )
     .bind::<SqlUuid, _>(tenant)
-    .bind::<Text, _>(grant.app)
+    .bind::<Text, _>(app)
     .bind::<SqlUuid, _>(user)
     .load::<WebhookClient>(conn)?;
     for client in clients {
-        effects.write_event(
+        write_event(
             conn,
             tenant,
             SdkTokenEvent::RefreshReused {

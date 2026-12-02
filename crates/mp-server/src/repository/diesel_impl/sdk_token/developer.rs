@@ -1,26 +1,20 @@
-//! Confidential client authentication and authorization-code exchange in the issuer tenant.
+//! Confidential client authentication and token grants in the issuer tenant.
 
 use argon2::{password_hash::PasswordHash, Argon2, PasswordVerifier};
 use diesel::{
     sql_types::{Text, Uuid as SqlUuid},
     OptionalExtension, QueryableByName, RunQueryDsl,
 };
-use mp_miniapp::sdk_oauth::token::{redeem_developer_code, DeveloperCodeGrant};
+use mp_miniapp::sdk_oauth::token::{apply_developer_grant, DeveloperGrant};
 
 use super::{
-    write_token_event, Clock, DeveloperCodeOutcome, PgConnection, RepositoryError, TenantTx, Uuid,
+    write_token_event, Clock, DeveloperGrantOutcome, DeveloperProof, PgConnection, RepositoryError,
+    TenantTx, Uuid,
 };
 use crate::{
     middleware::rate_limit::{check_oauth_token_client, OAuthTokenQuotaError},
     repository::diesel_impl::oauth_jwks::resolve_issuer,
 };
-
-/// Parsed code proof or a rejection that is reported only after client authentication.
-pub(crate) struct ClientCodeProof<'a> {
-    pub digest: [u8; 32],
-    pub challenge: Option<String>,
-    pub redirect: Option<&'a str>,
-}
 
 /// Presented client credential, issuer and fresh token digests for this exchange.
 pub(crate) struct DeveloperExchangeRequest<'a> {
@@ -29,16 +23,16 @@ pub(crate) struct DeveloperExchangeRequest<'a> {
     pub client: &'a str,
     pub secret: &'a str,
     pub method: &'static str,
-    pub proof: Result<ClientCodeProof<'a>, &'static str>,
+    pub proof: Result<DeveloperProof<'a>, DeveloperGrantOutcome>,
     pub access: &'a [u8; 32],
     pub refresh: &'a [u8; 32],
 }
 
-/// Separates client authentication and quota errors from authorization-code outcomes.
+/// Separates client authentication and quota errors from grant outcomes.
 pub(crate) enum DeveloperExchange {
     InvalidClient,
     Quota(OAuthTokenQuotaError),
-    Code(DeveloperCodeOutcome),
+    Grant(DeveloperGrantOutcome),
 }
 
 #[derive(QueryableByName)]
@@ -49,8 +43,8 @@ struct ClientRow {
     secret_hash: String,
 }
 
-/// Resolves the request issuer before verifying credentials, then spends a code only as that client.
-pub(crate) fn exchange_developer_code(
+/// Resolves the issuer and processes the grant only as the verified client.
+pub(crate) fn exchange_developer_grant(
     conn: &mut PgConnection,
     input: DeveloperExchangeRequest<'_>,
     clock: &dyn Clock,
@@ -87,28 +81,22 @@ pub(crate) fn exchange_developer_code(
         }
         let proof = match input.proof {
             Ok(proof) => proof,
-            Err(reason) => {
-                return Ok(DeveloperExchange::Code(DeveloperCodeOutcome::InvalidGrant(
-                    reason,
-                )))
-            }
+            Err(outcome) => return Ok(DeveloperExchange::Grant(outcome)),
         };
-        let result = redeem_developer_code(
+        let result = apply_developer_grant(
             conn,
-            DeveloperCodeGrant {
+            DeveloperGrant {
                 tenant,
                 miniapp: client.miniapp_id,
                 client: input.client,
-                digest: &proof.digest,
-                challenge: proof.challenge.as_deref(),
-                redirect: proof.redirect,
                 new_access: input.access,
                 new_refresh: input.refresh,
             },
+            proof,
             clock,
             write_token_event,
         )?;
-        Ok(DeveloperExchange::Code(result))
+        Ok(DeveloperExchange::Grant(result))
     })
 }
 

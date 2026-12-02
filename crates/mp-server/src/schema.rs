@@ -520,6 +520,7 @@ pub mod mp_auth {
             state -> Text,
             revoked_reason -> Nullable<Text>,
             sdk_scopes -> Nullable<Array<Nullable<Text>>>,
+            developer_scopes -> Nullable<Array<Nullable<Text>>>,
         }
     }
 

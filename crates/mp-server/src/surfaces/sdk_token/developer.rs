@@ -11,13 +11,15 @@ use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use super::{grant_error, pkce_challenge, unavailable, TokenEndpointError, TokenForm};
+use super::{
+    grant_error, parse_scopes, pkce_challenge, unavailable, TokenEndpointError, TokenForm,
+};
 use crate::{
     errors::{ErrorCode, JsonApiError},
     repository::{
         diesel_impl::sdk_token::{
-            exchange_developer_code, ClientCodeProof, DeveloperCodeOutcome, DeveloperExchange,
-            DeveloperExchangeRequest,
+            exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest,
+            DeveloperGrantOutcome, DeveloperProof,
         },
         RepositoryError,
     },
@@ -76,7 +78,7 @@ struct DeveloperGrant;
 impl Handle<DeveloperFormMethod> for DeveloperGrant {
     type Error = TokenEndpointError;
 
-    /// Authenticates the registered client before processing its PKCE authorization code.
+    /// Authenticates the client before processing either confidential grant.
     async fn handle(
         &self,
         request: HttpRequest,
@@ -97,7 +99,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
         let result = web::block(move || {
             let (pool, clock, base_domain) = runtime.authority();
             let mut conn = pool.get().map_err(RepositoryError::from)?;
-            exchange_developer_code(
+            exchange_developer_grant(
                 &mut conn,
                 DeveloperExchangeRequest {
                     host: &host,
@@ -105,7 +107,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                     client: &credential.id,
                     secret: &credential.secret,
                     method: credential.method,
-                    proof: form.code_proof(),
+                    proof: form.proof(),
                     access: &access_hash,
                     refresh: &refresh_hash,
                 },
@@ -115,22 +117,29 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| {
-            tracing::warn!("developer authorization-code exchange database failed");
+            tracing::warn!("developer token grant database failed");
             unavailable()
         })?;
         match result {
             DeveloperExchange::InvalidClient => Err(invalid_client().into()),
             DeveloperExchange::Quota(quota) => Err(quota.into()),
-            DeveloperExchange::Code(outcome) => match outcome {
-                DeveloperCodeOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
-                DeveloperCodeOutcome::RedirectMismatch => {
+            DeveloperExchange::Grant(outcome) => match outcome {
+                DeveloperGrantOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+                DeveloperGrantOutcome::RedirectMismatch => {
                     Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch).into())
                 }
-                DeveloperCodeOutcome::Revoked => {
+                DeveloperGrantOutcome::InvalidScope => {
+                    Err(JsonApiError::new(ErrorCode::OAuthInvalidScope).into())
+                }
+                DeveloperGrantOutcome::Revoked => {
                     Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into())
                 }
-                DeveloperCodeOutcome::IdentityTokenRequired => Err(unavailable().into()),
-                DeveloperCodeOutcome::Issued {
+                DeveloperGrantOutcome::RefreshReuse => {
+                    tracing::info!("developer refresh reuse revoked a token family");
+                    Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
+                }
+                DeveloperGrantOutcome::IdentityTokenRequired => Err(unavailable().into()),
+                DeveloperGrantOutcome::Issued {
                     scopes,
                     offline,
                     expires_in,
@@ -138,7 +147,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                     tracing::debug!(
                         scopes_count = scopes.len(),
                         offline,
-                        "developer OAuth code redeemed"
+                        "developer OAuth token issued"
                     );
                     Ok(OauthTokenResponse {
                         access_token: access.expose().to_owned(),
@@ -155,25 +164,46 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
 }
 
 impl DeveloperForm {
-    /// Converts bearer code and verifier to digests, retaining the exact redirect address for comparison.
-    fn code_proof(&mut self) -> Result<ClientCodeProof<'_>, &'static str> {
+    /// Converts grant credentials to hashes and separates the fields of each grant.
+    fn proof(&mut self) -> Result<DeveloperProof<'_>, DeveloperGrantOutcome> {
+        use DeveloperGrantOutcome as Outcome;
         let code = self.code.take().map(Zeroizing::new);
         let verifier = self.code_verifier.take().map(Zeroizing::new);
-        if self.grant_type.as_deref() != Some("authorization_code") {
-            return Err("unsupported_grant_type");
+        let refresh = self.refresh_token.take().map(Zeroizing::new);
+        match self.grant_type.as_deref() {
+            Some("authorization_code") if refresh.is_none() && self.scope.is_none() => {
+                let digest = code
+                    .as_ref()
+                    .and_then(|code| {
+                        OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code)
+                    })
+                    .ok_or(Outcome::InvalidGrant("invalid_code"))?;
+                Ok(DeveloperProof::Code {
+                    digest,
+                    challenge: verifier.as_ref().and_then(|value| pkce_challenge(value)),
+                    redirect: self.redirect_uri.as_deref(),
+                })
+            }
+            Some("refresh_token")
+                if code.is_none() && verifier.is_none() && self.redirect_uri.is_none() =>
+            {
+                let digest = refresh
+                    .as_ref()
+                    .and_then(|value| OpaqueToken::presented_hash(TokenPrefix::RefreshToken, value))
+                    .ok_or(Outcome::InvalidGrant("invalid_refresh_token"))?;
+                let scopes = self
+                    .scope
+                    .as_deref()
+                    .map(parse_scopes)
+                    .transpose()
+                    .map_err(|_| Outcome::InvalidScope)?;
+                Ok(DeveloperProof::Refresh { digest, scopes })
+            }
+            Some("authorization_code" | "refresh_token") => {
+                Err(Outcome::InvalidGrant("unexpected_grant_fields"))
+            }
+            _ => Err(Outcome::InvalidGrant("unsupported_grant_type")),
         }
-        if self.scope.is_some() || self.refresh_token.take().map(Zeroizing::new).is_some() {
-            return Err("unexpected_grant_fields");
-        }
-        let digest = code
-            .as_ref()
-            .and_then(|code| OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code))
-            .ok_or("invalid_code")?;
-        Ok(ClientCodeProof {
-            digest,
-            challenge: verifier.as_ref().and_then(|value| pkce_challenge(value)),
-            redirect: self.redirect_uri.as_deref(),
-        })
     }
 }
 
