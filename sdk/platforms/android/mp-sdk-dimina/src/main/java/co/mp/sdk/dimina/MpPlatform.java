@@ -43,6 +43,10 @@ public final class MpPlatform implements AutoCloseable {
 
     /** Called on Android's main Looper after the SDK has started or reported a setup error. */
     public interface InitCallback {
+        /** Receives one host diagnostic event when its Dimina version is outside the supported range. */
+        default void onDiminaVersionWarning(String runtimeVersion, String supportedRange) {}
+
+        /** Delivers the initialized host or a setup error. */
         void complete(MpPlatform platform, String error);
     }
 
@@ -149,7 +153,18 @@ public final class MpPlatform implements AutoCloseable {
         try {
             Set<String> compiled = extensionModules(new JSONObject(sdk.readinessJson()));
             MpPlatform platform = new MpPlatform(sdk, compiled, worker, main);
-            main.post(() -> callback.complete(platform, null));
+            String diminaVersion = DiminaCompatibility.runtimeVersion();
+            main.post(() -> {
+                DiminaCompatibility.check(diminaVersion, (version, range) -> {
+                    Log.w(TAG, "Dimina SDK " + version + " outside supported range " + range);
+                    try {
+                        callback.onDiminaVersionWarning(version, range);
+                    } catch (RuntimeException failure) {
+                        Log.d(TAG, "Dimina version warning callback failed");
+                    }
+                });
+                callback.complete(platform, null);
+            });
         } catch (Exception failure) {
             SdkAsync.<Unit>start(worker, sdk::shutdown, (ignored, shutdownFailure) -> {
                 sdk.close();

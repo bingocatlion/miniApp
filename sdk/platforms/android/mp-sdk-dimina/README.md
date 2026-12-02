@@ -22,6 +22,10 @@ MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
 
 一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。适配器使用与其绑定同批构建的平台 SDK，通过 `bridgeInvokeWithDetails` 将规范桥错误送回失败回调。缺少可信调用者的全局扩展入口会拒绝。流式 `onEvent` 生命周期、实体容器的 BD-03 交叉校验和 BR-06 取样仍由 F7 后续任务跟踪。
 
+### Dimina 版本告警
+
+适配器支持稳定版 `[1.8.0, 1.9.0)`。初始化读取宿主实际加载的 Dimina AAR 版本。越界或缺失版本元数据时，适配器在 `MpPlatform` 写一条 warn，并在 `complete` 前调用一次 `InitCallback.onDiminaVersionWarning`。可覆盖该回调，把版本和支持区间送入宿主自己的诊断系统。应用和票据尚未绑定时，该事件属于宿主诊断。调用方仍可通过 `complete` 获得初始化成功的宿主。
+
 ## 本机验证
 
 直接指定 `mp-sdk-dimina` 的任务会载入适配模块。需要同步整个项目时使用 `-Pmp.android.dimina=true`，并安装 Android SDK 36。原 SDK 的默认构建和测试仍使用自身的工具链。

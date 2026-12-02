@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 7.4",
+  "scope": "Android Dimina adapter JVM and release AAR",
+  "compiledDependencyVersion": "1.8.0",
+  "loadedAarVersion": "1.8.0",
+  "declaredStableRange": "[1.8.0, 1.9.0)",
+  "advisoryFixtureVersion": "1.9.2",
+  "advisoryCallbackCount": 1,
+  "advisoryReturnedToInitialization": true,
+  "coverage": ["installed AAR metadata", "lower and upper boundaries", "malformed metadata"],
+  "red": "reportsAnUnsupportedVersionOnceAndContinues reached the explicit unimplemented stub",
+  "debugTestsPassed": 13,
+  "releaseTestsPassed": 13,
+  "releaseAarBuilt": true,
+  "releaseAarContainsRuntimeVersionKeepRule": true
+}
