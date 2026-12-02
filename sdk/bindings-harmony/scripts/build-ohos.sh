@@ -2,6 +2,7 @@
 # Builds libmp_sdk_harmony.a (Rust, release) and libmp_sdk_napi.so for arm64-v8a and x86_64 (f7 task 4.3).
 #   scripts/build-ohos.sh [out_dir]      default out_dir: <target>/ohos-napi/<abi>/libmp_sdk_napi.so
 #   MP_HARMONY_KERNEL=real            build the platform SDK adapter (default: mock scaffold)
+#   MP_HARMONY_KERNEL=real-im         build the platform SDK with application Wire2 support
 # Needs the OpenHarmony native SDK (OHOS_NDK_HOME, exported by sdk/scripts/toolchain-env.sh) and the
 # rustup targets aarch64-unknown-linux-ohos / x86_64-unknown-linux-ohos.
 set -euo pipefail
@@ -13,7 +14,8 @@ source "$root/sdk/scripts/toolchain-env.sh"
 case "${MP_HARMONY_KERNEL:-mock}" in
   mock) kernel_feature=mock-kernel ;;
   real) kernel_feature=real-kernel ;;
-  *) echo "MP_HARMONY_KERNEL must be mock or real" >&2; exit 2 ;;
+  real-im) kernel_feature=im ;;
+  *) echo "MP_HARMONY_KERNEL must be mock, real or real-im" >&2; exit 2 ;;
 esac
 export CARGO_INCREMENTAL=0
 target_dir="${CARGO_TARGET_DIR:-$root/target}"
@@ -34,6 +36,7 @@ for pair in aarch64-unknown-linux-ohos:arm64-v8a x86_64-unknown-linux-ohos:x86_6
              mp_sdk_ffi_unsubscribe mp_sdk_ffi_prepare_launch mp_sdk_ffi_verify_launch_ticket \
              mp_sdk_ffi_close_launch_ticket mp_sdk_ffi_bind_app mp_sdk_ffi_app_session_json \
              mp_sdk_ffi_unbind_app mp_sdk_ffi_on_host_logout \
+             mp_sdk_ffi_app_im_invoke mp_sdk_ffi_app_im_subscribe \
              mp_sdk_ffi_ticket_of mp_sdk_ffi_readiness_json mp_sdk_ffi_shutdown mp_sdk_ffi_free_string; do
     grep -q " T $sym$" <<<"$syms" || { echo "missing $sym in $lib" >&2; exit 1; }
   done

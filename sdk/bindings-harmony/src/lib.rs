@@ -11,7 +11,7 @@ pub use mp_sdk_c_abi_core::*;
 /// Names of the C ABI symbols `libmp_sdk_napi.so` links against (checked by `scripts/build-ohos.sh`
 /// with `llvm-nm` on the staticlib). `#[no_mangle]` exports of `mp-sdk-c-abi-core` are kept in the
 /// staticlib because they are reachable through the `pub use` above.
-pub const C_ABI_SYMBOLS: [&str; 16] = [
+pub const C_ABI_SYMBOLS: [&str; 18] = [
     "mp_sdk_ffi_create",
     "mp_sdk_ffi_free",
     "mp_sdk_ffi_bridge_invoke",
@@ -24,6 +24,8 @@ pub const C_ABI_SYMBOLS: [&str; 16] = [
     "mp_sdk_ffi_app_session_json",
     "mp_sdk_ffi_unbind_app",
     "mp_sdk_ffi_on_host_logout",
+    "mp_sdk_ffi_app_im_invoke",
+    "mp_sdk_ffi_app_im_subscribe",
     "mp_sdk_ffi_ticket_of",
     "mp_sdk_ffi_readiness_json",
     "mp_sdk_ffi_shutdown",

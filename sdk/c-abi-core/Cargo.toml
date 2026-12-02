@@ -29,10 +29,12 @@ real-kernel = [
     "dep:tokio-util",
     "dep:zeroize",
 ]
+im = ["real-kernel", "mp-sdk-core/im", "dep:im-protocol", "dep:url", "dep:uuid"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
 base64 = { version = "0.22", optional = true }
+im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"], optional = true }
 mp-sdk-core = { path = "../core", default-features = false, features = ["updates", "request", "rustls-tls"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -40,4 +42,6 @@ sha2 = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-util = { workspace = true, features = ["rt"], optional = true }
 tracing = { workspace = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }

@@ -1,0 +1,48 @@
+{
+  "checkedDate": "2026-12-02",
+  "checkoutBaseRevision": "2c714f4d",
+  "scope": "Two local macOS Node processes using actual Harmony ETS source compiled as TypeScript, real N-API and Rust SDK, local Auth, PostgreSQL and Wire2 WSS",
+  "baselineRed": "After a successful account bind, the real Harmony wrapper had no AppSession.im method.",
+  "runtime": {
+    "node": "26.7.0",
+    "typescript": "5.9.3",
+    "postgresql": "17.12",
+    "postgresqlIsolation": "fresh loopback cluster stopped and cleaned after each run",
+    "diminaRegressionSource": "1.8.0"
+  },
+  "featureGates": {
+    "im": {
+      "archiveBytes": 186462976,
+      "archiveSha256": "86077b7da18da41f84c2a4c4a68c37a24fe261ba8f8588b1e784634867671aa3",
+      "accountAndImConfigCasesPassed": 10,
+      "existingSigningAndDiminaCasesPassed": 8,
+      "mpImProtocolLinked": true,
+      "mpImPublishedInSharedModuleCatalog": true
+    },
+    "real-kernel": {
+      "archiveBytes": 102328368,
+      "archiveSha256": "19ab2aecc8e49e2f2a9c08569a444a4d62ddcbe7090a4b3dc0497fad059b2cf5",
+      "accountAndImConfigCasesPassed": 10,
+      "existingSigningAndDiminaCasesPassed": 8,
+      "mpImProtocolLinked": false,
+      "mpImPublishedInSharedModuleCatalog": false,
+      "explicitImConfigError": 9012
+    }
+  },
+  "wire2": {
+    "fixture": "should_reconnect_bound_harmony_im_over_wss",
+    "fixtureExecutableSha256": "645bb441d51adaa642c5b66910072c3a3e80836dec057636625e666e08118c55",
+    "receipt": "BOUND_HARMONY_NAPI_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "elapsedSeconds": 3.57,
+    "integrationRetestElapsedSeconds": 2.10,
+    "physicalInterruptionAndRecovery": "pass",
+    "explicitDisconnectAndSameBindingReopen": "pass",
+    "oldImHandleAndSubscriptionAfterLogout": 9010
+  },
+  "checks": {
+    "cppDispatcherCasesPassed": 16,
+    "changedRustCratesStrictClippyNoDeps": "pass",
+    "cbindgenC11SyntaxStaticAndOpenSpec": "pass"
+  },
+  "pendingValidations": ["OHOS target cross-link of this revision", "ArkTS/Hvigor HAR packaging", "Harmony NEXT UI and physical device pair"]
+}

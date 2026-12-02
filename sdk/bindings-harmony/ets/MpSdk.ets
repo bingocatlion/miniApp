@@ -24,6 +24,15 @@ export interface PlatformMpConfig extends MpConfig {
   device_public_key_b64: string;
   auth_issuer?: string;
   virtual_file_prefix?: string;
+  im?: PlatformWire2Config;
+}
+
+/** Wire2 configuration supplied by the trusted host with the opt-in native IM slice. */
+export interface PlatformWire2Config {
+  app_ref: string;
+  /** Independent 32-byte X25519 private key encoded as unpadded base64url. */
+  noise_private_key_b64: string;
+  expected_gateway?: string;
 }
 
 /** Signs with the host's registered Ed25519 key. Both values use unpadded base64url. */
@@ -124,6 +133,123 @@ interface AppSessionSnapshot {
   readiness: AppReadinessVector;
 }
 
+/** Persisted state of a submitted private message. */
+export interface ImSendStatus {
+  state: string;
+  conv_seq?: string;
+  random_id?: string;
+  pts?: string;
+  code?: number;
+}
+
+/** A verified history entry. Wire2 identifiers remain exact decimal strings. */
+export interface ImHistoryMessage {
+  conv_seq: string;
+  author_user_id: string;
+  sent_at_ms: string;
+  outgoing: boolean;
+  text: string | null;
+}
+
+/** Private conversation history, latest entry first. */
+export interface ImHistoryPage {
+  messages: ImHistoryMessage[];
+  top_conv_seq: string;
+}
+
+/** Committed message or an indication that the consumer must reload history. */
+export interface ImMessageEvent {
+  kind: string;
+  conversation?: string;
+  conv_seq?: string;
+  author_user_id?: string;
+  outgoing?: boolean;
+  text?: string | null;
+  skipped?: string;
+}
+
+interface ImOpenResult {
+  user_id: string;
+}
+
+interface ImRequest {
+  method: string;
+  conversation?: string;
+  client_message_id?: string;
+  text?: string;
+  limit?: number;
+}
+
+/** One application-scoped committed message listener. */
+export class ImMessageSubscription {
+  private close: (() => void) | null;
+
+  /** Retains its native cancellation action. */
+  constructor(close: () => void) {
+    this.close = close;
+  }
+
+  /** Stops future events and releases the native callback. */
+  cancel(): void {
+    const close = this.close;
+    this.close = null;
+    close?.();
+  }
+}
+
+/** Trusts only the SDK's admitted application session for private IM operations. */
+export class AppImClient {
+  private readonly sdk: native.NativeSdk;
+  private readonly sessionId: string;
+  private readonly wireUserId: string;
+
+  /** Holds an opaque session field without carrying launch or device credentials. */
+  constructor(sdk: native.NativeSdk, sessionId: string, wireUserId: string) {
+    this.sdk = sdk;
+    this.sessionId = sessionId;
+    this.wireUserId = wireUserId;
+  }
+
+  /** Reads the exact Wire2 account identifier while the app session remains valid. */
+  userId(): string {
+    try {
+      this.sdk.appSessionJson(this.sessionId);
+      return this.wireUserId;
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Queues a private text message with a caller-provided stable UUIDv7. */
+  async send(conversation: string, clientMessageId: string, text: string): Promise<void> {
+    await this.invoke({ method: 'send', conversation: conversation, client_message_id: clientMessageId, text: text });
+  }
+
+  /** Reads the outbox state and precise server receipt coordinates. */
+  async sendStatus(clientMessageId: string): Promise<ImSendStatus | null> {
+    return JSON.parse(await this.invoke({ method: 'send_status', client_message_id: clientMessageId })) as ImSendStatus | null;
+  }
+
+  /** Reads the latest page from the admitted conversation's verified history. */
+  async history(conversation: string, limit: number): Promise<ImHistoryPage> {
+    return JSON.parse(await this.invoke({ method: 'history', conversation: conversation, limit: limit })) as ImHistoryPage;
+  }
+
+  /** Suspends the current connection. Call AppSession.im() to reopen the same launch. */
+  async disconnect(): Promise<void> {
+    await this.invoke({ method: 'disconnect' });
+  }
+
+  /** Preserves the SDK code for all host IM commands. */
+  private async invoke(request: ImRequest): Promise<string> {
+    try {
+      return await this.sdk.appImInvoke(this.sessionId, JSON.stringify(request));
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+}
+
 /** Host-only account binding for one admitted launch. Native state enforces its lifetime. */
 export class AppSession {
   readonly appId: string;
@@ -145,6 +271,43 @@ export class AppSession {
   /** Returns current readiness and capabilities for this bound launch. */
   readiness(): AppReadinessVector {
     return this.snapshot().readiness;
+  }
+
+  /** Opens or reconnects Wire2 for this exact admitted application and account. */
+  async im(): Promise<AppImClient> {
+    const request: ImRequest = { method: 'open' };
+    try {
+      const opened: ImOpenResult = JSON.parse(await this.sdk.appImInvoke(this.id, JSON.stringify(request))) as ImOpenResult;
+      return new AppImClient(this.sdk, this.id, opened.user_id);
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Observes committed messages on this application's launch across reconnects. */
+  subscribeImMessages(listener: (event: ImMessageEvent) => void): ImMessageSubscription {
+    let id: number = 0;
+    const subscription: ImMessageSubscription = new ImMessageSubscription(() => this.sdk.unsubscribe(id));
+    try {
+      id = this.sdk.appImSubscribe(this.id, (json: string) => {
+        const event: ImMessageEvent = JSON.parse(json) as ImMessageEvent;
+        if (event.kind === 'closed') {
+          subscription.cancel();
+          return;
+        }
+        try {
+          this.snapshot();
+        } catch (_e) {
+          // Native delivery may have queued this event just before the launch was revoked.
+          subscription.cancel();
+          return;
+        }
+        listener(event);
+      });
+      return subscription;
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
   }
 
   /** Reads live native state, allowing the exact ticket and account epoch to be rechecked. */
@@ -197,7 +360,9 @@ export class MpSdk {
     try {
       return new MpSdk(native.create(JSON.stringify(config), handler));
     } catch (e) {
-      throw toBridgeError(e as Object);
+      const failure: MpBridgeError = toBridgeError(e as Object);
+      const reply: NativeError = JSON.parse(failure.failJson) as NativeError;
+      throw new MpBridgeError(reply.code ?? failure.code, failure.failJson);
     }
   }
 

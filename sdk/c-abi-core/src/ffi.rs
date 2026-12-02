@@ -351,6 +351,67 @@ pub unsafe extern "C" fn mp_sdk_ffi_app_session_json(
     }
 }
 
+/// Runs a host-only IM command for the opaque bound app handle and completes with JSON.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_im_invoke(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    session_id: *const c_char,
+    request_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "app_im_invoke",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match (
+            read_str(session_id, "session_id"),
+            read_str(request_json, "request_json"),
+        ) {
+            (Ok(id), Ok(request)) => kernel.app_im_invoke(id, request, done),
+            (Err(error), _) | (_, Err(error)) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Subscribes to committed IM messages and writes the nonzero subscription ID on success.
+/// Cancel through `mp_sdk_ffi_unsubscribe`.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_subscribe`]. `sub_id` must be null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_im_subscribe(
+    handle: *mut MpSdkHandle,
+    session_id: *const c_char,
+    cb: mp_event_cb,
+    user: *mut c_void,
+    sub_id: *mut u64,
+) -> i32 {
+    guard("app_im_subscribe", codes::GENERAL, || {
+        let (Some(cb), Some(sub_id)) = (cb, sub_id.as_mut()) else {
+            return codes::INVALID_PARAMS;
+        };
+        *sub_id = 0;
+        let Some(kernel) = kernel(handle) else {
+            return codes::NOT_INITIALIZED;
+        };
+        let Ok(session_id) = read_str(session_id, "session_id") else {
+            return codes::INVALID_PARAMS;
+        };
+        match kernel.app_im_subscribe(&session_id, EventSink::new(cb, UserData(user))) {
+            Ok(id) => {
+                *sub_id = id;
+                codes::OK
+            }
+            Err(error) => error.code,
+        }
+    })
+}
+
 /// Ends all bindings for the canonical app. Completes with an empty JSON object on success.
 /// # Safety
 /// As [`mp_sdk_ffi_bridge_invoke`].

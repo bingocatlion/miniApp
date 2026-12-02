@@ -370,6 +370,44 @@ napi_value AppSessionJson(napi_env env, napi_callback_info info) {
   return code == mp_napi::kOk ? MakeString(env, json) : ThrowHostError(env, code, json);
 }
 
+/// Schedules a trusted host operation on the bound application's IM runtime.
+napi_value AppImInvoke(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string id, request;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &id) ||
+      !GetHostString(env, ci.argv[1], &request)) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->AppImInvoke(deferred, id, request);
+  return promise;
+}
+
+/// Opens the bound app's committed-message stream for the ArkTS host.
+napi_value AppImSubscribe(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string id;
+  napi_valuetype type = napi_undefined;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &id) ||
+      napi_typeof(env, ci.argv[1], &type) != napi_ok || type != napi_function) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_ref ref = nullptr;
+  if (napi_create_reference(env, ci.argv[1], 1, &ref) != napi_ok) {
+    return ThrowHostError(env, mp_napi::kGeneral, R"({"code":1000})");
+  }
+  auto [code, sub] = ci.session->AppImSubscribe(id, ref);
+  if (code != mp_napi::kOk || sub == 0) {
+    napi_delete_reference(env, ref);
+    if (code == mp_napi::kOk) code = mp_napi::kGeneral;
+    return ThrowHostError(env, code, "{\"code\":" + std::to_string(code) + "}");
+  }
+  napi_value out = nullptr;
+  napi_create_int64(env, static_cast<int64_t>(sub), &out);
+  return out;
+}
+
 /// Removes all of the indicated application's bindings and applies its data retention policy.
 napi_value UnbindApp(napi_env env, napi_callback_info info) {
   CallInfo ci;
@@ -527,6 +565,8 @@ napi_value Create(napi_env env, napi_callback_info info) {
       {"prepareLaunch", nullptr, PrepareLaunch, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"bindApp", nullptr, BindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"appSessionJson", nullptr, AppSessionJson, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"appImInvoke", nullptr, AppImInvoke, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"appImSubscribe", nullptr, AppImSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unbindApp", nullptr, UnbindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"onHostLogout", nullptr, OnHostLogout, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"shutdown", nullptr, Shutdown, nullptr, nullptr, nullptr, napi_default, nullptr},

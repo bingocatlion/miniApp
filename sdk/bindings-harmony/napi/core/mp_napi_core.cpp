@@ -386,6 +386,25 @@ void SdkSession::OnHostLogout(void* deferred) {
   abi_.on_host_logout(handle_, req_id, &Dispatcher::OnResult, dispatcher_);
 }
 
+void SdkSession::AppImInvoke(void* deferred, const std::string& session_id,
+                             const std::string& request_json) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.app_im_invoke(handle_, id, session_id.c_str(), request_json.c_str(), &Dispatcher::OnResult,
+                     dispatcher_);
+}
+
+std::pair<int32_t, uint64_t> SdkSession::AppImSubscribe(const std::string& session_id,
+                                                      void* callback_ref) {
+  uint64_t id = 0;
+  int32_t code = abi_.app_im_subscribe(handle_, session_id.c_str(), &Dispatcher::OnEvent,
+                                       dispatcher_, &id);
+  if (code == kOk && id != 0) {
+    dispatcher_->AddSubscription(id, callback_ref);
+    my_subs_[id] = true;
+  }
+  return {code, id};
+}
+
 void SdkSession::Shutdown(void* deferred) {
   if (port_ctx_ != nullptr) {
     dispatcher_->ClosePortContext(port_ctx_);

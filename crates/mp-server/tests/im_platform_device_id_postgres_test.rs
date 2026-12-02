@@ -1127,6 +1127,20 @@ async fn should_reconnect_bound_android_im_over_wss() {
     .await;
 }
 
+/// Drives the Harmony ArkTS host API and real N-API addon in two local Node processes.
+#[actix_web::test]
+#[ignore = "requires the Harmony real-kernel IM addon and typed host probe"]
+async fn should_reconnect_bound_harmony_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_harmony_im_over_wss",
+        Some(BoundAppCase::GeneratedIm {
+            program_env: "MP_TEST_F7_IM_HARMONY",
+            runtime: "HARMONY_NAPI",
+        }),
+    )
+    .await;
+}
+
 /// Registers and renews the bound SDK device's signed P2P endpoint on the real gateway.
 #[actix_web::test]
 async fn should_register_a_certified_p2p_endpoint_from_the_bound_sdk() {
@@ -1324,6 +1338,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
+                || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
     {

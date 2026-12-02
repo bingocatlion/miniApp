@@ -38,6 +38,11 @@ if [[ -n "${TSC:-}" ]]; then
   if [[ "${MP_TEST_HARMONY_APPS:-}" == 1 ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/app-session.mjs"
   fi
+  if [[ -n "${MP_TEST_HARMONY_WSS_TEST:-}" ]]; then
+    MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" \
+      MP_TEST_F7_IM_HARMONY="$here/napi/tests/bound-im.mjs" \
+      "$MP_TEST_HARMONY_WSS_TEST" --ignored --exact should_reconnect_bound_harmony_im_over_wss --nocapture
+  fi
   if [[ "${MP_TEST_HARMONY_PUBLISHED:-}" == 1 ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/published-launch.mjs"
   fi

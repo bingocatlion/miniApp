@@ -55,6 +55,14 @@ pub trait SdkKernel: Send + Sync {
     fn app_session_json(&self, _session_id: &str) -> Result<String, FfiError> {
         Err(FfiError::surface_disabled("host_app_sessions_unavailable"))
     }
+    /// Runs one typed application IM operation on the bound host session.
+    fn app_im_invoke(&self, _session_id: String, _request_json: String, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("im_not_compiled"));
+    }
+    /// Receives committed messages for the exact bound application session.
+    fn app_im_subscribe(&self, _session_id: &str, _sink: EventSink) -> Result<u64, FfiError> {
+        Err(FfiError::surface_disabled("im_not_compiled"))
+    }
     /// Ends all bindings for this canonical application.
     fn unbind_app(&self, _app_id: String, _keep_data: bool, done: Completion) {
         done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));

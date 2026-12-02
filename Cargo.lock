@@ -5359,6 +5359,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "mp-im-protocol",
  "mp-sdk-core",
  "serde",
  "serde_json",
@@ -5366,6 +5367,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
+ "uuid",
  "zeroize",
 ]
 

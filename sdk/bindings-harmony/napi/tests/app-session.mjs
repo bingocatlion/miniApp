@@ -112,6 +112,39 @@ test('binds the admitted Harmony application through the enrolled device signer'
   await sdk.shutdown()
 })
 
+test('refuses opening IM for an app without authorized Wire2 configuration', { timeout: 12_000 }, async t => {
+  const { sdk, launch } = await hostFixture(t)
+  const app = await sdk.bindApp(appId, { launchTicket: launch.ticket, hostUserToken })
+
+  assert.equal(typeof app.im, 'function', 'the Harmony host must expose typed AppSession IM')
+  await assert.rejects(app.im(), { code: 9012 })
+
+  assert.equal(app.readiness().im, 'disabled')
+  if (process.env.MP_TEST_HARMONY_EXPECT_IM !== undefined) {
+    assert.equal(sdk.readiness().modules.includes('MPIM'), process.env.MP_TEST_HARMONY_EXPECT_IM === '1')
+  }
+  await sdk.shutdown()
+})
+
+test('rejects unsupported or malformed Wire2 configuration on the selected native slice', async t => {
+  const storage = await mkdtemp(join(tmpdir(), 'mp-harmony-im-config-'))
+  t.after(() => rm(storage, { recursive: true, force: true }))
+  const { publicKey } = generateKeyPairSync('ed25519')
+  const { MpSdk } = require(process.env.MP_TEST_HARMONY_SDK_MODULE)
+  const config = {
+    base_url: 'http://127.0.0.1:1', host_key: `hk_${'A'.repeat(24)}`, host_secret: 'A'.repeat(43),
+    storage_root: storage, device_id: 'harmony-im-config-fixture', device_public_key_b64: publicKey.export({ format: 'jwk' }).x,
+  }
+  const signer = { signDevice: async () => assert.fail('configuration cannot invoke the device signer') }
+  const unconfigured = MpSdk.createPlatform(config, signer)
+  const selected = unconfigured.readiness().modules.includes('MPIM')
+  unconfigured.free()
+
+  assert.throws(() => MpSdk.createPlatform({
+    ...config, im: { app_ref: 'fixture', noise_private_key_b64: 'invalid-length' },
+  }, signer), { code: selected ? 1001 : 9012 })
+})
+
 test('rejects a foreign app ID before invoking the account proof port', { timeout: 12_000 }, async t => {
   const { sdk, launch, requests } = await hostFixture(t)
   const foreignAppId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY'

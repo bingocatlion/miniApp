@@ -4,4 +4,6 @@
 
 基线在有效票据下缺少 `bindApp`。修复后，macOS Node 使用实际包装和签名验真的回环 Auth 夹具验证成功绑定、跨 App 1302、签名失败 9020、关闭中拒绝、退出、解绑及待签名时的关闭。当前构建的依赖图无 `mp-im-protocol`。 [验收回执](../gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
 
-12.1 后续需接入可选 Wire2，在同一绑定上验证双账号收发和离线补齐。Harmony 打包和设备验收需 ETS SDK、Hvigor、Dimina HAR 与可用设备或模拟器。 [F7 任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)
+可选 Wire2 切片随后开放 `AppSession.im()`、发件箱状态、私聊历史和可取消的消息订阅。真实 Auth、隔离 PG17 与 WSS 验证两个本机 Harmony NAPI 宿主在线互发两条、网络断开后补齐五条、历史序号一致及退出后旧句柄失效。常规无 IM 切片单独复验。 [Wire2 回执](../gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
+
+12.1 仍需完成 Harmony 界面和双设备验收。打包和设备验收需 ETS SDK、Hvigor、Dimina HAR 与可用设备或模拟器。 [F7 任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)

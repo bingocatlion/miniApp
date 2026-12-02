@@ -33,6 +33,9 @@ use crate::{
     threading::mark_current_thread_as_blocking_pool,
 };
 
+#[cfg(feature = "im")]
+mod im;
+
 #[derive(Deserialize)]
 struct Config {
     host_key: String,
@@ -44,6 +47,10 @@ struct Config {
     device_public_key_b64: String,
     virtual_file_prefix: Option<String>,
     locale: Option<String>,
+    #[cfg(feature = "im")]
+    im: Option<im::WireConfig>,
+    #[cfg(not(feature = "im"))]
+    im: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +93,14 @@ pub(crate) fn create(
     if let Some(prefix) = config.virtual_file_prefix {
         builder = builder.virtual_file_prefix(prefix);
     }
+    #[cfg(feature = "im")]
+    if let Some(config) = config.im {
+        builder = config.apply(builder)?;
+    }
+    #[cfg(not(feature = "im"))]
+    if config.im.is_some() {
+        return Err(FfiError::surface_disabled("im_not_compiled"));
+    }
     Ok(Arc::new(RealKernel {
         state: Arc::new(State {
             sdk: builder.build_foundation().map_err(sdk_error)?,
@@ -96,6 +111,8 @@ pub(crate) fn create(
             stopped,
         }),
         runtime,
+        #[cfg(feature = "im")]
+        im_worker: std::sync::OnceLock::new(),
     }))
 }
 
@@ -148,6 +165,8 @@ impl DeviceSigner for PortSigner {
 struct RealKernel {
     state: Arc<State>,
     runtime: RuntimeHolder,
+    #[cfg(feature = "im")]
+    im_worker: std::sync::OnceLock<tokio_util::task::LocalPoolHandle>,
 }
 
 struct State {
@@ -162,6 +181,8 @@ struct State {
 struct BoundApp {
     app: AppSession,
     ticket_digest: [u8; 32],
+    #[cfg(feature = "im")]
+    im: Option<Arc<mp_sdk_core::im::session::AppImSession>>,
 }
 
 impl State {
@@ -210,7 +231,15 @@ impl State {
             return Ok(id.clone());
         }
         let id = NEXT_APP_SESSION.fetch_add(1, Ordering::Relaxed).to_string();
-        sessions.insert(id.clone(), BoundApp { app, ticket_digest });
+        sessions.insert(
+            id.clone(),
+            BoundApp {
+                app,
+                ticket_digest,
+                #[cfg(feature = "im")]
+                im: None,
+            },
+        );
         Ok(id)
     }
 }
@@ -482,6 +511,16 @@ impl SdkKernel for RealKernel {
         .to_string())
     }
 
+    #[cfg(feature = "im")]
+    fn app_im_invoke(&self, session_id: String, request_json: String, done: Completion) {
+        self.invoke_im(session_id, request_json, done);
+    }
+
+    #[cfg(feature = "im")]
+    fn app_im_subscribe(&self, session_id: &str, sink: EventSink) -> Result<u64, FfiError> {
+        self.subscribe_im(session_id, sink)
+    }
+
     /// Revokes all launch handles of the canonical app while respecting the storage policy.
     fn unbind_app(&self, app_id: String, keep_data: bool, done: Completion) {
         let state = self.state.clone();
@@ -501,7 +540,7 @@ impl SdkKernel for RealKernel {
     /// Revokes account work and its launch tickets through the existing logout path.
     fn on_host_logout(&self, done: Completion) {
         let state = self.state.clone();
-        self.runtime.handle().spawn(async move {
+        let logout = move || async move {
             if state.stopped.is_cancelled() {
                 return done.reject_err(&FfiError::not_initialized());
             }
@@ -517,7 +556,11 @@ impl SdkKernel for RealKernel {
                 Ok(()) => done.resolve("{}"),
                 Err(error) => done.reject_err(&sdk_error(error)),
             }
-        });
+        };
+        #[cfg(feature = "im")]
+        self.protocol_worker().spawn_pinned(logout);
+        #[cfg(not(feature = "im"))]
+        self.runtime.handle().spawn(logout());
     }
 
     /// Returns only a live ticket for the exact app currently requested by the host.

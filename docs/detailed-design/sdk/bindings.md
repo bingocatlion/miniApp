@@ -606,9 +606,27 @@ const status = session.readiness();
 sdk.closeLaunchTicket(plan.ticket, plan.app_id);
 ```
 
-设置 `MP_TEST_HARMONY_APPS=1` 和 `TSC` 后，`test-napi-async-port.sh` 会用实际包装代码跑本机账号绑定合同。当前产物仍是默认关闭 IM 的宿主切片。 [验收回执](../../gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
+设置 `MP_TEST_HARMONY_APPS=1` 和 `TSC` 后，`test-napi-async-port.sh` 会用实际包装代码跑本机账号绑定合同。 [验收回执](../../gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
 
 设置 `MP_TEST_HARMONY_PUBLISHED=1` 可对同一宿主包装跑真实分发冒烟。用本机种子工具发布示例包，并提供与 [原生发布夹具](../../../examples/host-demo/ios/README.md) 一致的 `MP_TEST_BR11_*` 环境。测试用 Harmony 设备签名请求，直接通过本机 NAPI 核对清单入口、包摘要、桥元数据及上报入库。 [分发回执](../../gates/evidence/f7-local-harmony-published-smoke/receipt.json)
+
+### 宿主私聊
+
+`mp-sdk-harmony` 的 `im` 特性启用 Rust 的应用会话 IM。构建 OHOS 库时选 `MP_HARMONY_KERNEL=real-im`。常规 `real` 切片遇到非空 IM 配置返回 9012，并且依赖图无 `mp-im-protocol`。IM 切片的 `PlatformMpConfig.im` 由宿主提供 `app_ref` 和 32 字节 X25519 私钥的无填充 base64url，可用 `expected_gateway` 核对 Auth 签发的 WSS 地址。已有 Ed25519 设备签名端口参与凭据交换。
+
+```ts
+const subscription = session.subscribeImMessages((event) => renderImEvent(event));
+const im = await session.im();
+await im.send(conversation, clientMessageId, text);
+const sendStatus = await im.sendStatus(clientMessageId);
+const page = await im.history(conversation, 50);
+const readiness = session.readiness();
+subscription.cancel();
+```
+
+发送沿用当前应用会话的持久发件箱和 UUIDv7 幂等键。退出、解绑和关闭启动票据会使相应句柄失效。网络中断或调用 `disconnect()` 后，可在同一个 `AppSession` 上再次调用 `im()`。消息订阅跟随应用会话并可跨重连，序号和用户 ID 以十进制字符串返回。共享 `MPIM` 事件和能力校验沿用 Rust 的编译目录。
+
+通过 `MP_TEST_HARMONY_WSS_TEST` 指向编译好的 `im_platform_device_id_postgres_test` 可在 Node 跑真实 Auth 与 Wire2 双宿主合同。测试需要本机隔离 `TEST_DATABASE_URL`，同时设置 `TSC` 和 `MP_TEST_HARMONY_APPS=1`。 [Wire2 回执](../../gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
 
 ### 安全存储 Port
 

@@ -119,7 +119,7 @@ CAbi MockCAbi() {
   return CAbi{&MockCreate,   &MockFree,     &MockInvoke,    &MockSubscribe,
               &MockUnsubscribe, &MockPrepare, &MockVerify, &MockTicketOf,
               &MockReadiness, &MockShutdown, &MockFreeString,
-              nullptr, nullptr, nullptr, nullptr, nullptr};
+              nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 }
 
 /// Per-test fixture: dispatcher on this (JS) thread + session over the mock.

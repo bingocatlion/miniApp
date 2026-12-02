@@ -30,6 +30,10 @@ export interface NativeSdk {
   bindApp(appId: string, optionsJson: string): Promise<string>;
   /** Reads a live app-session snapshot; throws when the handle is no longer valid. */
   appSessionJson(sessionId: string): string;
+  /** Invokes an IM command for an admitted host session. */
+  appImInvoke(sessionId: string, requestJson: string): Promise<string>;
+  /** Opens its committed message stream and returns a native subscription ID. */
+  appImSubscribe(sessionId: string, callback: (eventJson: string) => void): number;
   /** Ends all bindings for this canonical app and optionally preserves local data. */
   unbindApp(appId: string, keepData: boolean): Promise<string>;
   /** Revokes the current host account's application bindings. */
