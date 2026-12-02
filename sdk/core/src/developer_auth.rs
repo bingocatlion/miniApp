@@ -7,13 +7,14 @@ use mp_contract::{
     OauthAuthorizeConsentResponse, OauthAuthorizeRequest, OauthAuthorizeResponse,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     app_session::AppSession,
     app_token::{
-        auth_rejected, decode, invalid_receipt, normalize_scopes, pkce_proof, post, CODE_TTL_MAX,
+        auth_body, auth_json, auth_rejected, invalid_receipt, normalize_scopes, pkce_proof,
+        CODE_TTL_MAX,
     },
     device_session::DeviceSession,
     MpSdk, SdkResult,
@@ -212,36 +213,4 @@ fn authorize_result(
         expires_in,
         granted_scopes,
     })
-}
-
-#[derive(Deserialize)]
-struct Envelope<T> {
-    code: i32,
-    data: Option<T>,
-}
-
-/// Posts a typed OAuth request without exposing the device credential to the mini-program.
-async fn auth_json<T: DeserializeOwned>(
-    sdk: &MpSdk,
-    device: &DeviceSession,
-    path: &str,
-    body: &impl Serialize,
-) -> SdkResult<T> {
-    let body = Zeroizing::new(serde_json::to_vec(body).map_err(|_| invalid_receipt())?);
-    auth_body(sdk, device, path, body).await
-}
-
-/// Reads a typed success envelope and retains only the platform code on rejection.
-async fn auth_body<T: DeserializeOwned>(
-    sdk: &MpSdk,
-    device: &DeviceSession,
-    path: &str,
-    body: Zeroizing<Vec<u8>>,
-) -> SdkResult<T> {
-    let (status, body) = post(sdk, device, path, "application/json", body).await?;
-    let response: Envelope<T> = decode(status, &body)?;
-    if response.code != 0 {
-        return Err(auth_rejected(response.code));
-    }
-    response.data.ok_or_else(invalid_receipt)
 }

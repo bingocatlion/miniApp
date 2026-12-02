@@ -13,7 +13,7 @@ use mp_contract::{
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use rand::{rngs::OsRng, RngCore};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 #[cfg(not(target_arch = "wasm32"))]
@@ -354,6 +354,38 @@ pub(crate) async fn post(
     #[cfg(target_arch = "wasm32")]
     let reply = origin.post(url, &headers, body).await?;
     Ok((reply.status, reply.body))
+}
+
+/// Posts a typed OAuth request without exposing the device credential to the mini-program.
+pub(crate) async fn auth_json<T: DeserializeOwned>(
+    sdk: &MpSdk,
+    device: &DeviceSession,
+    path: &str,
+    body: &impl Serialize,
+) -> SdkResult<T> {
+    let body = Zeroizing::new(serde_json::to_vec(body).map_err(|_| invalid_receipt())?);
+    auth_body(sdk, device, path, body).await
+}
+
+/// Reads a typed success envelope and retains only the platform code on rejection.
+pub(crate) async fn auth_body<T: DeserializeOwned>(
+    sdk: &MpSdk,
+    device: &DeviceSession,
+    path: &str,
+    body: Zeroizing<Vec<u8>>,
+) -> SdkResult<T> {
+    let (status, body) = post(sdk, device, path, "application/json", body).await?;
+    let response: TypedAuthEnvelope<T> = decode(status, &body)?;
+    if response.code != 0 {
+        return Err(auth_rejected(response.code));
+    }
+    response.data.ok_or_else(invalid_receipt)
+}
+
+#[derive(Deserialize)]
+struct TypedAuthEnvelope<T> {
+    code: i32,
+    data: Option<T>,
 }
 
 #[derive(Deserialize)]

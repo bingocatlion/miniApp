@@ -252,6 +252,20 @@ sdk.on_host_logout().await?;
 
 使用平台原生账号的宿主在 Rust 构建时选择 `.identity(HostIdentity::Native)`，在 Kotlin 和 Swift 使用 `MpSdkBuilder.forNativeAccount`，在 Web 设置 `nativeAccount: true`。此模式绑定已登录设备时省略 `host_user_token`。登出先清除当前实例的应用凭据、设备会话和票据，再使用退出前的设备会话调用 `oauth.session.logout`。Auth 返回失败时，SDK 保持本地退出并将错误返回给宿主。
 
+Rust 宿主可从 `sdk.native_account()` 获取账号端口，在受信的宿主登录界面调用 `request_code`、`register` 或 `login`。SDK 用现有登记和 Ed25519 证明取得匿名设备会话，通过配置的 Auth issuer 发码及提交凭据。成功后校验并缓存新设备会话，账号端口只返回平台用户引用。应用仍需有效启动票据才能调用 `bind_app`。
+
+```rust,ignore
+use mp_sdk_core::native_account::{NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose};
+
+let account = sdk.native_account()?;
+let ttl = account.request_code(login_id, NativeOtpPurpose::Register).await?;
+// 宿主在 ttl 内收集用户输入的验证码，再提交注册。
+let user_ref = account.register(login_id, NativeLoginIdKind::Email, password, otp).await?;
+// 已有账号可提交 NativeLoginProof::Password(password) 或 NativeLoginProof::Otp(otp)。
+```
+
+口令登录收到 1104 后，宿主以 `NativeOtpPurpose::Login` 请求验证码，再提交 `NativeLoginProof::Otp`。SDK 保留服务端拒绝码和同一个有效的匿名设备会话。认证请求没有自动重放。设备凭据失效，或注册、登录发生网络或回执校验错误时，下一次操作通过新签名证明获取当前设备绑定。已登录设备续期后变为匿名时，SDK 退役旧应用句柄与启动票据。
+
 `AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：
 
 ```rust

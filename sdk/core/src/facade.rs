@@ -192,6 +192,12 @@ impl MpSdk {
         Ok(())
     }
 
+    /// Signals to trusted Auth operations that this SDK instance is closing.
+    #[cfg(feature = "updates")]
+    pub(crate) fn closing(&self) -> &tokio_util::sync::CancellationToken {
+        &self.closing
+    }
+
     /// The SDK's device provider configured by the host.
     pub fn device_sessions(&self) -> SdkResult<&DeviceSessionProvider> {
         self.ensure_open()?;

@@ -162,6 +162,7 @@
   - `oauth.native.register` 已挂载。PG17 验证注册验证码作用域、Argon2id 密码验证器、账号唯一性、旧匿名凭据失效及签发失败时的事务回滚。七项注册、登录、验证码与设备会话合同通过。发码路由、邮件短信及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-registration.md)
   - `oauth.native.otp` 已挂载，挑战与加密邮件或短信任务原子提交。PG17 验证返包不暴露验证码、Auth 只能入队、两通道密文可正确解开、跨设备限流与队列写入失败回滚。发码、注册、登录和 TTL 合同共六项通过。通知消费、实际发送及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp-delivery.md)
   - `native_otp_sender` 已接入邮件和短信网关配置。本地 PG17 与回环接收端验证两通道投递、失效租约拒绝、过期剔除、进程重启后持续重试和幂等请求标识。迁移 0064 核对存量回填与旧入队进程兼容。共 14 项路由、验证码和 worker 合同通过。供应商实际投递与 SDK 原生交互继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp-delivery.md)
+  - Rust 宿主 `MpSdk::native_account()` 已接入发码、注册、口令和验证码登录。回环 HTTP 合同核对匿名设备签名、登录 1104 后复用设备、换发凭据与启动绑定。Swift、Kotlin、Web 等宿主绑定、原生账号 UI 和本地真实 Auth 的 SDK 链路继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-sdk-native-account.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

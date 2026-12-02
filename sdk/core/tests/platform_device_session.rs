@@ -383,6 +383,355 @@ async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account
     assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
 }
 
+/// Native registration replaces the anonymous receipt and authorizes the waiting app launch.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_bind_app_with_registered_native_device_session() {
+    use mp_sdk_core::{
+        native_account::{NativeLoginIdKind, NativeOtpPurpose},
+        readiness::AccountState,
+        HostIdentity,
+    };
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    let ticket = fixture.authorize_with_capabilities(true, &[]).await;
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let enrolled = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth = async {
+        fixture
+            .reply_to_host_binding(
+                None,
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": anonymous.expose(), "expires_in": 86400,
+                }}),
+            )
+            .await;
+        let authorized = format!("Device {}", anonymous.expose());
+        let (mut stream, headers, body) = read_request(&fixture.server, "/oauth2/native:otp").await;
+        assert_eq!(headers["authorization"], authorized);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({
+                "login_id": "fixture@example.org", "purpose": "register"
+            })
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"expires_in": 600}}),
+        )
+        .await;
+        let (mut stream, headers, body) =
+            read_request(&fixture.server, "/oauth2/native:register").await;
+        assert_eq!(headers["authorization"], authorized);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({
+                "login_id": "fixture@example.org", "login_id_kind": "email",
+                "password": "fixture-password", "otp": "012345"
+            })
+        );
+        reply(&mut stream, "200 OK", json!({"code": 0, "data": {
+            "device_session": enrolled.expose(), "expires_in": 86400, "user_ref": fixture.user_ref,
+        }})).await;
+    };
+
+    // when
+    let flow = async {
+        let ttl = account
+            .request_code("fixture@example.org", NativeOtpPurpose::Register)
+            .await
+            .unwrap();
+        assert_eq!(ttl, Duration::from_secs(600));
+        assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+        account
+            .register(
+                "fixture@example.org",
+                NativeLoginIdKind::Email,
+                "fixture-password",
+                "012345",
+            )
+            .await
+            .unwrap()
+    };
+    let ((), user_ref) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(user_ref, fixture.user_ref);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    let bound = tokio::time::timeout(
+        Duration::from_secs(2),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(bound.user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(None)
+            .await
+            .unwrap()
+            .token(),
+        enrolled.expose()
+    );
+}
+
+/// The MFA rejection keeps the anonymous device available for an explicit OTP login.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_use_same_anonymous_device_when_native_login_requires_otp() {
+    use mp_sdk_core::{
+        native_account::{NativeLoginProof, NativeOtpPurpose},
+        readiness::AccountState,
+        HostIdentity,
+    };
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    fixture.authorize_with_capabilities(true, &[]).await;
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let enrolled = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth =
+        async {
+            fixture
+                .reply_to_host_binding(
+                    None,
+                    "200 OK",
+                    json!({"code":0,"data":{
+                        "device_session": anonymous.expose(), "expires_in":86400,
+                    }}),
+                )
+                .await;
+            let authorized = format!("Device {}", anonymous.expose());
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:login").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "password": "fixture-password",
+                })
+            );
+            reply(&mut stream, "401 Unauthorized", json!({"code":1104})).await;
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:otp").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "purpose": "login",
+                })
+            );
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({"code":0,"data":{"expires_in":600}}),
+            )
+            .await;
+            let (mut stream, headers, body) =
+                read_request(&fixture.server, "/oauth2/native:login").await;
+            assert_eq!(headers["authorization"], authorized);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "login_id": "+12025550124", "otp": "032145",
+                })
+            );
+            reply(&mut stream, "200 OK", json!({"code":0,"data":{
+            "device_session":enrolled.expose(),"expires_in":86400,"user_ref":fixture.user_ref,
+        }})).await;
+        };
+
+    // when
+    let flow = async {
+        let error = account
+            .login(
+                "+12025550124",
+                NativeLoginProof::Password("fixture-password"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.error_code(), 1104);
+        assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+        account
+            .request_code("+12025550124", NativeOtpPurpose::Login)
+            .await
+            .unwrap();
+        account
+            .login("+12025550124", NativeLoginProof::Otp("032145"))
+            .await
+            .unwrap()
+    };
+    let ((), user_ref) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(user_ref, fixture.user_ref);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    assert_eq!(
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(None)
+            .await
+            .unwrap()
+            .token(),
+        enrolled.expose()
+    );
+    assert_eq!(
+        account
+            .request_code("+12025550124", NativeOtpPurpose::Login)
+            .await
+            .unwrap_err()
+            .error_code(),
+        9011
+    );
+}
+
+/// A newly anonymous device invalidates launches from the previous native account.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_revoke_old_app_when_native_device_becomes_anonymous() {
+    use mp_sdk_core::{native_account::NativeOtpPurpose, readiness::AccountState, HostIdentity};
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    let ticket = fixture.authorize_with_capabilities(true, &[]).await;
+    let previous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let anonymous = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), previous_app) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_host_binding(None, "200 OK", json!({"code":0,"data":{
+                "device_session":previous.expose(), "expires_in":3600,"user_ref":fixture.user_ref,
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {launch_ticket: &ticket, host_user_token: None})
+        )
+    }).await.unwrap();
+    let previous_app = previous_app.unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let auth = async {
+        fixture
+            .reply_to_host_binding(
+                None,
+                "200 OK",
+                json!({"code":0,"data":{
+                    "device_session":anonymous.expose(),"expires_in":86400,
+                }}),
+            )
+            .await;
+        let (mut stream, headers, _) = read_request(&fixture.server, "/oauth2/native:otp").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Device {}", anonymous.expose())
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{"expires_in":600}}),
+        )
+        .await;
+    };
+
+    // when
+    let ((), result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            auth,
+            account.request_code("fixture@example.org", NativeOtpPurpose::Login)
+        )
+    })
+    .await
+    .unwrap();
+
+    // then
+    assert_eq!(result.unwrap(), Duration::from_secs(600));
+    assert!(previous_app.user_ref().is_err());
+    assert!(fixture
+        .sdk
+        .verify_launch_ticket(&ticket, &fixture.app_id)
+        .is_err());
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+}
+
+/// A revoked receipt is retired without resending the OTP request automatically.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_issue_fresh_device_session_on_explicit_retry_after_native_otp_revocation() {
+    use mp_sdk_core::{native_account::NativeOtpPurpose, HostIdentity};
+
+    // given
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+    fixture.authorize_with_capabilities(true, &[]).await;
+    let revoked = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let fresh = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let account = fixture.sdk.native_account().unwrap();
+    let request_code = || account.request_code("fixture@example.org", NativeOtpPurpose::Login);
+    let auth = async {
+        for (receipt, status, response) in [
+            (&revoked, "401 Unauthorized", json!({"code":3414})),
+            (
+                &fresh,
+                "200 OK",
+                json!({"code":0,"data":{"expires_in":600}}),
+            ),
+        ] {
+            fixture
+                .reply_to_host_binding(
+                    None,
+                    "200 OK",
+                    json!({"code":0,"data":{
+                        "device_session":receipt.expose(), "expires_in":86400,
+                    }}),
+                )
+                .await;
+            let (mut stream, headers, _) =
+                read_request(&fixture.server, "/oauth2/native:otp").await;
+            assert_eq!(
+                headers["authorization"],
+                format!("Device {}", receipt.expose())
+            );
+            reply(&mut stream, status, response).await;
+        }
+    };
+
+    // when
+    let flow = async {
+        let error = request_code().await.unwrap_err();
+        assert_eq!(error.error_code(), 3414);
+        request_code().await
+    };
+    let ((), result) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, flow) })
+            .await
+            .unwrap();
+
+    // then
+    assert_eq!(result.unwrap(), Duration::from_secs(600));
+}
+
 /// Native logout uses the last device credential after clearing all local app authority.
 #[cfg(feature = "updates")]
 #[tokio::test]

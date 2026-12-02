@@ -508,7 +508,6 @@ impl ApplicationBindings {
     }
 
     /// Shares the gate for mutations that depend on the current device binding.
-    #[cfg(any(feature = "im", feature = "store"))]
     pub(crate) fn device_gate(&self) -> Arc<AsyncMutex<()>> {
         self.device_gate.clone()
     }
@@ -716,11 +715,10 @@ impl ApplicationBindings {
     }
 
     /// Invalidates every application binding and its cached OAuth token slots.
-    fn clear_account(&self) -> SdkResult<()> {
+    pub(crate) fn clear_account(&self) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.epochs.clear();
-        state.account = None;
-        Ok(())
+        Ok(state.account.take().is_some())
     }
 
     /// Records a verified host refresh only when it matches the existing principal.

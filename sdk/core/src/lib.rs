@@ -103,6 +103,8 @@ pub mod media;
 /// Mini-program distribution updates (events, manifest, launch); not the IM update stream.
 #[cfg(feature = "updates")]
 pub mod mini_updates;
+#[cfg(feature = "updates")]
+pub mod native_account;
 /// SDK peer-to-peer messaging (kept, disabled by default). Enable with the `p2p` cargo feature;
 /// with it off nothing P2P is compiled or exported (user decision 2026-10-27).
 #[cfg(feature = "p2p")]
