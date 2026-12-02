@@ -247,6 +247,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     }
     for (swift_entry, kotlin_entry) in [
         (
+            "func bindNativeApp(appId: String, launchTicket: String) async throws",
+            "suspend fun bindNativeApp(appId: kotlin.String, launchTicket: kotlin.String): AppSession",
+        ),
+        (
             "func requestNativeOtp(loginId: String, purpose: NativeOtpPurpose) async throws",
             "suspend fun requestNativeOtp(loginId: kotlin.String, purpose: NativeOtpPurpose): kotlin.ULong",
         ),

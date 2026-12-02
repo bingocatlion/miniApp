@@ -141,6 +141,9 @@ interface MpSdk {
     [Async, Throws=SdkError]
     AppSession bind_app(string app_id, BindOptions options);
 
+    [Async, Throws=NativeAccountError]
+    AppSession bind_native_app(string app_id, string launch_ticket);
+
     [Async, Throws=SdkError]
     void unbind_app(string app_id, boolean keep_data);
 

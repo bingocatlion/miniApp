@@ -50,6 +50,12 @@ final class DeviceSigner: PlatformDeviceSigner, @unchecked Sendable {
         if !live {
             try await expectPlatformCode(1005) { try await sdk.requestNativeOtp(loginId: loginId, purpose: .register) }
         }
+        try await expectPlatformCode(1302) { try await sdk.bindNativeApp(appId: appId, launchTicket: "invalid") }
+        let firstLaunch = live ? try await sdk.prepareLaunch(appId: appId) : nil
+        if let firstLaunch {
+            precondition(firstLaunch.allowed && firstLaunch.ticket != nil)
+            try await expectPlatformCode(9011) { try await sdk.bindNativeApp(appId: appId, launchTicket: firstLaunch.ticket!) }
+        }
         let ttl = try await sdk.requestNativeOtp(loginId: loginId, purpose: .register)
         precondition(ttl == 600)
         let registrationCode = live ? fixtureReply("code") : "012345"
@@ -57,9 +63,10 @@ final class DeviceSigner: PlatformDeviceSigner, @unchecked Sendable {
             loginId: loginId, kind: .email, password: password, otp: registrationCode
         )
         if !live { precondition(registered == "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ") }
-        let launch = try await sdk.prepareLaunch(appId: appId)
+        let launch: LaunchPlan
+        if let firstLaunch { launch = firstLaunch } else { launch = try await sdk.prepareLaunch(appId: appId) }
         precondition(launch.allowed && launch.ticket != nil)
-        let bound = try await sdk.bindApp(appId: appId, options: BindOptions(launchTicket: launch.ticket!, hostUserToken: nil))
+        let bound = try await sdk.bindNativeApp(appId: appId, launchTicket: launch.ticket!)
         let boundUser = try bound.userRef()
         precondition(boundUser == registered)
         try await sdk.onHostLogout()
@@ -67,6 +74,7 @@ final class DeviceSigner: PlatformDeviceSigner, @unchecked Sendable {
             _ = try bound.userRef()
             fatalError("logged-out application remains bound")
         } catch is SdkError {}
+        try await expectPlatformCode(1302) { try await sdk.bindNativeApp(appId: appId, launchTicket: launch.ticket!) }
         do {
             try sdk.verifyLaunchTicket(ticket: launch.ticket!, appId: appId)
             fatalError("logged-out launch ticket remains active")

@@ -2197,6 +2197,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3092,6 +3094,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_free_mpsdk(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app(`ptr`: Pointer,`appId`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_native_app(`ptr`: Pointer,`appId`: RustBuffer.ByValue,`launchTicket`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(`ptr`: Pointer,`module`: RustBuffer.ByValue,`event`: RustBuffer.ByValue,`dataJson`: RustBuffer.ByValue,`platformAppId`: RustBuffer.ByValue,
     ): Long
@@ -4246,6 +4250,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_native_app(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke(
     ): Short
@@ -5654,6 +5660,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app() != 34042.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_native_app() != 52046.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke() != 53991.toShort()) {
@@ -18253,6 +18262,8 @@ public interface MpSdkInterface {
 
     suspend fun `bindApp`(`appId`: kotlin.String, `options`: BindOptions): AppSession
 
+    suspend fun `bindNativeApp`(`appId`: kotlin.String, `launchTicket`: kotlin.String): AppSession
+
     suspend fun `bridgeInvoke`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?): kotlin.String
 
     suspend fun `bridgeInvokeWithDetails`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?): kotlin.String
@@ -18387,6 +18398,27 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
         { FfiConverterTypeAppSession.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `bindNativeApp`(`appId`: kotlin.String, `launchTicket`: kotlin.String) : AppSession {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_native_app(
+                thisPtr,
+                FfiConverterString.lower(`appId`),FfiConverterString.lower(`launchTicket`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeAppSession.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
     )
     }
 

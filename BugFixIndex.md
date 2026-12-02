@@ -590,3 +590,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-01 | 原生账号锁定解除后登录失败计数无法累积 | F6 / Auth | 公共 PostgreSQL 触发器用数据库时钟覆盖 `updated_at` | 锁定结束后再次达到 OTP 阈值 | [详情](docs/bugfix/BugFix-20261203-native-login-failure-time.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-02 | 原生设备续期为匿名后仍保留旧应用权限 | F6 / SDK | 设备回执不再含用户，应用绑定和票据仍有效 | 回环合同核对旧句柄、票据失效和匿名发码 | [详情](docs/bugfix/BugFix-20261203-sdk-native-anonymous-device.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-03 | 原生验证码发码持续使用已撤销设备凭据 | F6 / SDK | 发码接口返回 3414 后仍保留该回执 | 显式重试前完成新挑战，使用新凭据发码 | [详情](docs/bugfix/BugFix-20261203-sdk-native-anonymous-device.md#匿名凭据被撤销后的发码重试) |
+| 2026-12-03 | BF-20261203-F6-AUTH-04 | 原生账号绑定丢失登录与票据判定 | F6 / UniFFI | 通用绑定把所有平台错误折叠为 ApiError | Swift 与 Kotlin 真实 Auth 验证 1302、9011、原票据继续绑定和注销 | [详情](docs/bugfix/BugFix-20261203-ffi-native-binding-codes.md) |

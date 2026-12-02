@@ -169,6 +169,7 @@
   - WASM 在实际 Chrome 和 WebKit 中完成真实 Auth 与分发联调。浏览器使用 WebCrypto 签署设备挑战，完成注册、真实应用票据绑定、口令登录、1104 后的验证码登录和退出。每个浏览器的隔离 PG 数据库均核对两条已消费验证码和六条已撤销设备会话。Swift/Kotlin 的真实 Auth、宿主登录界面及其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-live.md)
   - 生成的 Swift 与 Kotlin/JVM 绑定加载同一原生库，接入真实本地 `mp-server`、Docker PG17 和 Redis。两端独立验证实投验证码、注册、口令登录、1104 后的验证码登录、真实票据绑定与退出。分发凭据合同含四种 SDK 运行时共 20 项通过。宿主登录界面、其余语言与移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ffi-native-live.md)
   - Web 受信宿主通过 `createNativeAppBinder` 在有效票据绑定返回 9011 后打开原生账号弹窗。Chrome 和 WebKit 通过本地 Auth、分发和真实通知 worker 验证注册、口令登录、1104 后的验证码登录及原票据重试。浏览器合同另外覆盖无效票据和取消后迟到的认证成功结果。其他原生宿主界面、语言绑定和移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-login-ui.md)
+  - Swift 和 Kotlin 原生宿主新增 `bindNativeApp`，保留 9011 登录需要与 1302 票据拒绝。两种绑定通过本地真实 Auth 和分发验证注册后重试原票据、退出后票据失效。原生登录界面和移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-bind-codes.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

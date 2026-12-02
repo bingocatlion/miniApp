@@ -87,13 +87,14 @@ MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
 
 ### Swift 和 Kotlin 原生账号
 
-使用 `MpSdkBuilder.forNativeAccount` 构建的宿主可以异步发码、注册或登录。`requestNativeOtp` 返回验证码有效秒数。`registerNativeAccount` 和 `loginNativeAccount` 返回平台用户引用。调用成功后，SDK 持有已绑定的设备会话，宿主可使用有效启动票据调用 `bindApp`，并省略 `hostUserToken`。
+使用 `MpSdkBuilder.forNativeAccount` 构建的宿主可以异步发码、注册或登录。`requestNativeOtp` 返回验证码有效秒数。`registerNativeAccount` 和 `loginNativeAccount` 返回平台用户引用。可信宿主用 `bindNativeApp` 提交有效的启动票据，已认证时直接复用设备会话。有效票据返回 9011 时可打开宿主登录界面，认证后用原票据重试。1302 表示票据不适用或已失效，应结束本次绑定。
 
 ```swift
 let sdk = try await MpSdkBuilder.forNativeAccount(config: config, signer: deviceSigner).build()
 let expiresIn = try await sdk.requestNativeOtp(loginId: email, purpose: .register)
 // 宿主在有效期内收集用户输入的验证码。
 let user = try await sdk.registerNativeAccount(loginId: email, kind: .email, password: password, otp: otp)
+let session = try await sdk.bindNativeApp(appId: appId, launchTicket: ticket)
 ```
 
 ```kotlin
@@ -101,9 +102,10 @@ val user = sdk.loginNativeAccount(email, NativeLoginProof.Password(password))
 // 收到 1104 后请求登录验证码，再提交用户输入。
 val expiresIn = sdk.requestNativeOtp(email, NativeOtpPurpose.LOGIN)
 val verifiedUser = sdk.loginNativeAccount(email, NativeLoginProof.Otp(otp))
+val session = sdk.bindNativeApp(appId, ticket)
 ```
 
-Swift 抛出 `NativeAccountError`，Kotlin 抛出 `NativeAccountException`。`Platform` 保留 Auth 的数字错误码。收到 1104 时宿主可以提示用户改用验证码，1005 表示当前操作受限流约束。SDK 不会自动重放发码或登录请求。宿主退出沿用 `onHostLogout` 清除设备会话和应用授权。
+Swift 抛出 `NativeAccountError`，Kotlin 抛出 `NativeAccountException`。`Platform` 保留 Auth 和绑定的数字错误码。收到 1104 时宿主可以提示用户改用验证码，1005 表示当前操作受限流约束。SDK 不会自动重放发码或登录请求。宿主退出沿用 `onHostLogout` 清除设备会话和应用授权。Kotlin 和 Swift 的原生库须与各自生成文件成套更新。
 
 ### 应用 IM 会话
 

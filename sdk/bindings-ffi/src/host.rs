@@ -364,6 +364,33 @@ impl MpSdk {
         app_id: String,
         options: BindOptions,
     ) -> FfiResult<Arc<AppSession>> {
+        Ok(self.dispatch_bind(app_id, options).await??)
+    }
+
+    /// Binds a native account and preserves 9011 so trusted hosts can prompt for sign-in.
+    pub async fn bind_native_app(
+        &self,
+        app_id: String,
+        launch_ticket: String,
+    ) -> Result<Arc<AppSession>, NativeAccountError> {
+        self.core.native_account()?;
+        Ok(self
+            .dispatch_bind(
+                app_id,
+                BindOptions {
+                    launch_ticket,
+                    host_user_token: None,
+                },
+            )
+            .await??)
+    }
+
+    /// Dispatches both bindings on this SDK's executor before choosing the foreign error type.
+    async fn dispatch_bind(
+        &self,
+        app_id: String,
+        options: BindOptions,
+    ) -> FfiResult<Result<Arc<AppSession>, CoreError>> {
         let core = self.core.clone();
         let core = self
             .runtime
@@ -379,11 +406,13 @@ impl MpSdk {
                 )
                 .await
             })
-            .await??;
-        Ok(Arc::new(AppSession {
-            core,
-            #[cfg(feature = "im")]
-            runtime: self.runtime.clone(),
+            .await?;
+        Ok(core.map(|core| {
+            Arc::new(AppSession {
+                core,
+                #[cfg(feature = "im")]
+                runtime: self.runtime.clone(),
+            })
         }))
     }
 
