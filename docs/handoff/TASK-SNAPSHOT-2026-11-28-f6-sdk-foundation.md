@@ -1149,3 +1149,9 @@
 - 生成的 `WasmAppSession.im()` 实现发送、发送状态、历史和断开。消息订阅绑定当前启动票据，重连复用同一已验证账号与设备的同步游标。
 - Chrome 双宿主经本机 Auth 和 Wire2 在线互发两条、断线补齐五条。验证回调顺序、规范历史位置、跨账号历史拒绝和退出清理。原生应用会话重连回归通过。关闭 IM 的 WASM 构建通过编译检查，启用 IM 的生成类型通过 TypeScript 严格检查。
 - F7 仍为 31/67。Web demo 的界面接线及三个原生 demo 继续由 12.1 跟踪。 [本机回执](../gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
+
+## 2026-12-02 · F7 12.1 Web demo 私聊屏
+
+- 启用 Wire2 配置后，Web 演示用当前 Dimina 启动票据绑定宿主账号。回环代理按配置转发 Auth 请求，分发转发继续排除账号授权头。
+- 两个 Chrome 页面启动真实 Dimina 视图。界面双向收发两条、重连补齐五条，关闭后清空会话。实库使用本机 PostgreSQL 17.12，OAuth 和 Wire2 经过实际服务，启动与清单由分发夹具提供。
+- F7 仍为 31/67。三个原生 IM demo 和物理双设备验收继续跟踪。 [界面联调回执](../gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)

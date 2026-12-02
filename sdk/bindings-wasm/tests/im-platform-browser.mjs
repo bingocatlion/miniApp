@@ -407,6 +407,12 @@ try {
     `--ignore-certificate-errors-spki-list=${certificatePin}`,
   ]);
   result = await finished;
+  if (hostBridge && !result.error && process.env.MP_TEST_WEB_IM_ASSETS) {
+    await closeBrowser(browser);
+    browser = undefined;
+    const { verifyHostImDemo } = await import('../../platforms/web/browser/host-im-demo.mjs');
+    result.demo = await verifyHostImDemo({ fixture, authOrigin, certificatePin, wasmPkg: packageDir });
+  }
 } finally {
   clearTimeout(deadline);
   await closeBrowser(browser);

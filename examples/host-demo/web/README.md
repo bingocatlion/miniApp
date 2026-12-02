@@ -35,3 +35,17 @@ node examples/host-demo/web/server.mjs \
 分发端需要提供已批准的宿主绑定和可用发布。清单中的 Web 资源地址需要允许 demo 来源读取。凭据文件由演示服务读取，浏览器在本机 demo 页面中获取。
 
 同源转发及 mock 回归可运行 `node --test examples/host-demo/{web,mock-dist}/server.test.mjs`。
+
+## Web 宿主私聊
+
+给真实分发的启动命令加上 `--wire-app-ref "$wire_app_ref"`，并使用启用了 `host,client-storage-indexeddb` 的 WASM 产物。这里的 Wire2 应用引用取自网关配置。Auth 单独部署时，再传入 `--auth-origin http://127.0.0.1:8081`，使用本机实际监听地址。
+
+小程序的启动许可需要包含 `im` 能力和 `im.session` scope，两个宿主账号需要相应授权。给两个账号分别签发短期 `mphu_` 宿主用户令牌。演示页使用本地配置文件中的演示 Host Key。 [签发和双宿主配置](../../../docs/detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
+
+1. 在两个浏览器会话打开演示页。各自启动小程序，再输入对应的宿主用户令牌并连接 IM。
+2. 交换页面显示的 IM 用户 ID。各自在「对方 IM 用户 ID」输入另一方的 ID，打开会话并发送消息。
+3. 在一端断开 IM，另一端继续发送。点击「重新连接 IM」，界面会补齐该会话的离线消息。
+
+浏览器使用 `AppSession.im()` 与网关建立连接。演示服务仅转发应用会话需要的 Auth 路由，凭据响应带 `Cache-Control: no-store`。 [浏览器合同回执](../../../docs/gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
+
+本机界面验收使用 `im_platform_device_id_postgres_test` 的 `should_emit_bound_im_readiness_in_a_browser_host`。设置该用例已有的 `TEST_DATABASE_URL` 和 `MP_TEST_WASM_HOST_PKG`，再设置 `MP_TEST_WEB_IM_ASSETS` 指向示例编译产物的 `main` 目录。通过 `MP_TEST_DIMINA_DIST` 和 `MP_TEST_DIMINA_MITT` 提供与启动演示相同的 Dimina 资源。用例启动两个 Web 演示实例，将分发夹具、Auth 和 WSS 都绑定到回环地址。

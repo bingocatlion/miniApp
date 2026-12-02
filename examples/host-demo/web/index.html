@@ -18,6 +18,32 @@
       <button id="close" type="button" disabled>关闭小程序</button>
     </div>
     <p id="status" role="status">等待启动</p>
+    <section id="im" aria-labelledby="im-heading" hidden>
+      <h2 id="im-heading">IM 私聊</h2>
+      <form id="im-connect" class="im-form">
+        <label>宿主用户令牌
+          <input id="im-token" type="password" autocomplete="off" spellcheck="false" required>
+        </label>
+        <button id="im-open" type="submit" disabled>连接 IM</button>
+        <button id="im-disconnect" type="button" disabled>断开 IM</button>
+      </form>
+      <p id="im-status" role="status">等待启动小程序</p>
+      <p id="im-account" hidden>我的 IM 用户 ID <output id="im-user"></output></p>
+      <form id="im-peer-form" class="im-form">
+        <label>对方 IM 用户 ID
+          <input id="im-peer" inputmode="numeric" pattern="[1-9][0-9]{0,18}" maxlength="19" required disabled>
+        </label>
+        <button id="im-history" type="submit" disabled>打开会话</button>
+      </form>
+      <ol id="im-messages" aria-label="聊天消息" aria-live="polite"></ol>
+      <form id="im-compose" class="im-form">
+        <label>消息
+          <input id="im-text" maxlength="4096" required disabled>
+        </label>
+        <button id="im-send" type="submit" disabled>发送</button>
+      </form>
+      <p id="im-result" aria-live="polite"></p>
+    </section>
     <div id="mount" aria-label="Dimina 小程序容器"></div>
   </main>
 </body>

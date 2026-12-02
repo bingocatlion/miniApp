@@ -67,6 +67,8 @@ NAPI 层用一个全局 `napi_threadsafe_function` 加 `req_id → napi_deferred
 
 Web demo 可以接入指定的分发来源和演示 Host Key。分发面按设计未开启跨域访问，回环 demo 服务在同一来源提供网页和四个启动相关的分发入口。浏览器仍由 WASM SDK 签名，转发保持请求路径、参数和 body 的原始字节，资源地址取真实清单。 [配置方式](../../../examples/host-demo/web/README.md)
 
+配置 Wire2 应用引用后，Web demo 启用私聊屏。回环服务将用于设备会话、应用授权和 IM 凭据的指定 POST 请求转发到配置的 Auth 来源。界面使用本次 Dimina 启动票据绑定用户并调用 `AppSession.im()`。重新连接沿用启动票据、消息订阅和当前会话。 [Web IM 用法](../../../examples/host-demo/web/README.md#web-宿主私聊)
+
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
 

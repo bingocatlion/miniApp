@@ -1,0 +1,17 @@
+{
+  "checkoutBaseRevision": "3aaa9e42",
+  "checkedDate": "2026-12-02",
+  "scope": "loopback Chrome, Dimina Web demo, Auth and Wire2",
+  "postgresVersion": "17.12",
+  "distribution": "loopback fixture with compiled Dimina app assets",
+  "browserContract": "should_emit_bound_im_readiness_in_a_browser_host",
+  "hostAccounts": 2,
+  "diminaViews": 2,
+  "onlineMessages": 2,
+  "recoveredMessages": 5,
+  "recoveredInOrder": true,
+  "closedLaunches": 2,
+  "nativeRegression": "should_reconnect_bound_native_im_over_wss",
+  "launchAndRefusalBrowserRegressionPassed": true,
+  "demoServerContractsPassed": 3
+}
