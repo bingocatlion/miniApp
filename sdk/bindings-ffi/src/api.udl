@@ -110,6 +110,21 @@ interface LaunchCheckError {
     Sdk(SdkError reason);
 };
 
+enum NativeOtpPurpose { "Register", "Login" };
+enum NativeLoginIdKind { "Email", "Phone" };
+
+[Enum]
+interface NativeLoginProof {
+    Password(string password);
+    Otp(string otp);
+};
+
+[Error]
+interface NativeAccountError {
+    Platform(i32 code);
+    Sdk(SdkError reason);
+};
+
 interface MpSdk {
     [Async, Throws=SdkError]
     LaunchPlan prepare_launch(string app_id);
@@ -131,6 +146,15 @@ interface MpSdk {
 
     [Async, Throws=SdkError]
     void update_host_user_token(string token);
+
+    [Async, Throws=NativeAccountError]
+    u64 request_native_otp(string login_id, NativeOtpPurpose purpose);
+
+    [Async, Throws=NativeAccountError]
+    string register_native_account(string login_id, NativeLoginIdKind kind, string password, string otp);
+
+    [Async, Throws=NativeAccountError]
+    string login_native_account(string login_id, NativeLoginProof proof);
 
     [Async, Throws=SdkError]
     void on_host_logout();

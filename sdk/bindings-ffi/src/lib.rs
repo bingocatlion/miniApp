@@ -84,7 +84,8 @@ pub use helpers::{
 #[cfg(feature = "host")]
 pub use host::{
     AppSession, BindOptions, BridgeCallError, EventListener, HostTokenRefreshReason,
-    LaunchCheckError, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder, PlatformDeviceSigner,
+    LaunchCheckError, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder, NativeAccountError,
+    NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose, PlatformDeviceSigner,
     PlatformHostUserTokenProvider, Subscription,
 };
 #[cfg(all(feature = "host", feature = "im"))]

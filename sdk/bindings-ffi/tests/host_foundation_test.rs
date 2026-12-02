@@ -246,6 +246,27 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         );
     }
     for (swift_entry, kotlin_entry) in [
+        (
+            "func requestNativeOtp(loginId: String, purpose: NativeOtpPurpose) async throws",
+            "suspend fun requestNativeOtp(loginId: kotlin.String, purpose: NativeOtpPurpose): kotlin.ULong",
+        ),
+        (
+            "func registerNativeAccount(loginId:",
+            "suspend fun registerNativeAccount(loginId:",
+        ),
+        (
+            "func loginNativeAccount(loginId: String, proof: NativeLoginProof) async throws",
+            "suspend fun loginNativeAccount(loginId: kotlin.String, proof: NativeLoginProof): kotlin.String",
+        ),
+        ("enum NativeAccountError", "class NativeAccountException"),
+    ] {
+        assert!(swift.contains(swift_entry), "Swift missing {swift_entry}");
+        assert!(
+            kotlin.contains(kotlin_entry),
+            "Kotlin missing {kotlin_entry}"
+        );
+    }
+    for (swift_entry, kotlin_entry) in [
         ("class SdkClient", "class SdkClient"),
         ("func createClient(", "fun createClient("),
         ("class ImClient", "class ImClient"),

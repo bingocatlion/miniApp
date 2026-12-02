@@ -2191,6 +2191,12 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3097,6 +3103,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(`ptr`: Pointer,`ticket`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_login_native_account(`ptr`: Pointer,`loginId`: RustBuffer.ByValue,`proof`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(`ptr`: Pointer,`appId`: RustBuffer.ByValue,
@@ -3105,6 +3113,10 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_register_native_account(`ptr`: Pointer,`loginId`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`otp`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_request_native_otp(`ptr`: Pointer,`loginId`: RustBuffer.ByValue,`purpose`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_shutdown(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_unbind_app(`ptr`: Pointer,`appId`: RustBuffer.ByValue,`keepData`: Byte,
@@ -4245,6 +4257,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_login_native_account(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch(
@@ -4252,6 +4266,10 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_register_native_account(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_request_native_otp(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown(
     ): Short
@@ -5653,6 +5671,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket() != 33383.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_login_native_account() != 29112.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout() != 30375.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5663,6 +5684,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_register_native_account() != 19418.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_request_native_otp() != 18573.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown() != 20309.toShort()) {
@@ -18236,6 +18263,8 @@ public interface MpSdkInterface {
 
     fun `closeLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
 
+    suspend fun `loginNativeAccount`(`loginId`: kotlin.String, `proof`: NativeLoginProof): kotlin.String
+
     suspend fun `onHostLogout`()
 
     suspend fun `prepareLaunch`(`appId`: kotlin.String): LaunchPlan
@@ -18243,6 +18272,10 @@ public interface MpSdkInterface {
     suspend fun `prepareLaunchWithDetails`(`appId`: kotlin.String): LaunchPlan
 
     fun `readinessJson`(): kotlin.String
+
+    suspend fun `registerNativeAccount`(`loginId`: kotlin.String, `kind`: NativeLoginIdKind, `password`: kotlin.String, `otp`: kotlin.String): kotlin.String
+
+    suspend fun `requestNativeOtp`(`loginId`: kotlin.String, `purpose`: NativeOtpPurpose): kotlin.ULong
 
     suspend fun `shutdown`()
 
@@ -18438,6 +18471,27 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
 
 
 
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `loginNativeAccount`(`loginId`: kotlin.String, `proof`: NativeLoginProof) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_login_native_account(
+                thisPtr,
+                FfiConverterString.lower(`loginId`),FfiConverterTypeNativeLoginProof.lower(`proof`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
+    )
+    }
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `onHostLogout`() {
@@ -18513,6 +18567,48 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
     )
     }
 
+
+
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `registerNativeAccount`(`loginId`: kotlin.String, `kind`: NativeLoginIdKind, `password`: kotlin.String, `otp`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_register_native_account(
+                thisPtr,
+                FfiConverterString.lower(`loginId`),FfiConverterTypeNativeLoginIdKind.lower(`kind`),FfiConverterString.lower(`password`),FfiConverterString.lower(`otp`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `requestNativeOtp`(`loginId`: kotlin.String, `purpose`: NativeOtpPurpose) : kotlin.ULong {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_request_native_otp(
+                thisPtr,
+                FfiConverterString.lower(`loginId`),FfiConverterTypeNativeOtpPurpose.lower(`purpose`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterULong.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
+    )
+    }
 
 
     @Throws(SdkException::class)
@@ -25142,6 +25238,216 @@ public object FfiConverterTypeMediaTaskStatus: FfiConverterRustBuffer<MediaTaskS
     override fun allocationSize(value: MediaTaskStatus) = 4UL
 
     override fun write(value: MediaTaskStatus, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+sealed class NativeAccountException: kotlin.Exception() {
+
+    class Platform(
+
+        val `code`: kotlin.Int
+        ) : NativeAccountException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+
+    class Sdk(
+
+        val `reason`: SdkException
+        ) : NativeAccountException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<NativeAccountException> {
+        override fun lift(error_buf: RustBuffer.ByValue): NativeAccountException = FfiConverterTypeNativeAccountError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNativeAccountError : FfiConverterRustBuffer<NativeAccountException> {
+    override fun read(buf: ByteBuffer): NativeAccountException {
+
+
+        return when(buf.getInt()) {
+            1 -> NativeAccountException.Platform(
+                FfiConverterInt.read(buf),
+                )
+            2 -> NativeAccountException.Sdk(
+                FfiConverterTypeSdkError.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: NativeAccountException): ULong {
+        return when(value) {
+            is NativeAccountException.Platform -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterInt.allocationSize(value.`code`)
+            )
+            is NativeAccountException.Sdk -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeSdkError.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: NativeAccountException, buf: ByteBuffer) {
+        when(value) {
+            is NativeAccountException.Platform -> {
+                buf.putInt(1)
+                FfiConverterInt.write(value.`code`, buf)
+                Unit
+            }
+            is NativeAccountException.Sdk -> {
+                buf.putInt(2)
+                FfiConverterTypeSdkError.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+enum class NativeLoginIdKind {
+
+    EMAIL,
+    PHONE;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNativeLoginIdKind: FfiConverterRustBuffer<NativeLoginIdKind> {
+    override fun read(buf: ByteBuffer) = try {
+        NativeLoginIdKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: NativeLoginIdKind) = 4UL
+
+    override fun write(value: NativeLoginIdKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class NativeLoginProof {
+
+    data class Password(
+        val `password`: kotlin.String) : NativeLoginProof() {
+        companion object
+    }
+
+    data class Otp(
+        val `otp`: kotlin.String) : NativeLoginProof() {
+        companion object
+    }
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNativeLoginProof : FfiConverterRustBuffer<NativeLoginProof>{
+    override fun read(buf: ByteBuffer): NativeLoginProof {
+        return when(buf.getInt()) {
+            1 -> NativeLoginProof.Password(
+                FfiConverterString.read(buf),
+                )
+            2 -> NativeLoginProof.Otp(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: NativeLoginProof) = when(value) {
+        is NativeLoginProof.Password -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`password`)
+            )
+        }
+        is NativeLoginProof.Otp -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`otp`)
+            )
+        }
+    }
+
+    override fun write(value: NativeLoginProof, buf: ByteBuffer) {
+        when(value) {
+            is NativeLoginProof.Password -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`password`, buf)
+                Unit
+            }
+            is NativeLoginProof.Otp -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`otp`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class NativeOtpPurpose {
+
+    REGISTER,
+    LOGIN;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNativeOtpPurpose: FfiConverterRustBuffer<NativeOtpPurpose> {
+    override fun read(buf: ByteBuffer) = try {
+        NativeOtpPurpose.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: NativeOtpPurpose) = 4UL
+
+    override fun write(value: NativeOtpPurpose, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }

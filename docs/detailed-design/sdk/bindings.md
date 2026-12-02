@@ -85,6 +85,26 @@ MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
 
 生成的 Swift/Kotlin 代码与同一 feature 配置的原生库一起分发。原始构造器继续支持在绑定时显式传入宿主令牌。
 
+### Swift 和 Kotlin 原生账号
+
+使用 `MpSdkBuilder.forNativeAccount` 构建的宿主可以异步发码、注册或登录。`requestNativeOtp` 返回验证码有效秒数。`registerNativeAccount` 和 `loginNativeAccount` 返回平台用户引用。调用成功后，SDK 持有已绑定的设备会话，宿主可使用有效启动票据调用 `bindApp`，并省略 `hostUserToken`。
+
+```swift
+let sdk = try await MpSdkBuilder.forNativeAccount(config: config, signer: deviceSigner).build()
+let expiresIn = try await sdk.requestNativeOtp(loginId: email, purpose: .register)
+// 宿主在有效期内收集用户输入的验证码。
+let user = try await sdk.registerNativeAccount(loginId: email, kind: .email, password: password, otp: otp)
+```
+
+```kotlin
+val user = sdk.loginNativeAccount(email, NativeLoginProof.Password(password))
+// 收到 1104 后请求登录验证码，再提交用户输入。
+val expiresIn = sdk.requestNativeOtp(email, NativeOtpPurpose.LOGIN)
+val verifiedUser = sdk.loginNativeAccount(email, NativeLoginProof.Otp(otp))
+```
+
+Swift 抛出 `NativeAccountError`，Kotlin 抛出 `NativeAccountException`。`Platform` 保留 Auth 的数字错误码。收到 1104 时宿主可以提示用户改用验证码，1005 表示当前操作受限流约束。SDK 不会自动重放发码或登录请求。宿主退出沿用 `onHostLogout` 清除设备会话和应用授权。
+
 ### 应用 IM 会话
 
 启用 `host,im` 时，Swift 和 Kotlin 可等待 `AppSession.im()` 打开当前应用的 Wire2 会话。应用绑定同时决定发件箱的账号与存储位置。断开期间可通过已取到的句柄入队，再次调用 `AppSession.im()` 后继续投递。宿主退出使用 `MpSdk.onHostLogout()`。

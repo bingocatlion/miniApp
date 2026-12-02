@@ -10,6 +10,7 @@ use mp_sdk_core::{
         compiled_bridge_modules, qualified_bridge_event, qualified_bridge_subscription, BridgeError,
     },
     device_session::DeviceSigner,
+    native_account::NativeLoginProof as CoreLoginProof,
     readiness::ReadinessVector,
     MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder, SdkError as CoreError,
 };
@@ -48,10 +49,46 @@ pub enum LaunchCheckError {
     Sdk { reason: SdkError },
 }
 
+/// Preserves native authentication decisions that the host UI can act on.
+#[derive(Debug, thiserror::Error)]
+pub enum NativeAccountError {
+    /// The platform rejected the authentication request with a catalog code.
+    #[error("platform native account request failed with code {code}")]
+    Platform { code: i32 },
+    /// SDK configuration, transport or runtime failure.
+    #[error(transparent)]
+    Sdk {
+        #[from]
+        reason: SdkError,
+    },
+}
+
+impl From<CoreError> for NativeAccountError {
+    /// Keeps rejection codes without retaining potentially sensitive response text.
+    fn from(error: CoreError) -> Self {
+        match error {
+            CoreError::Api { code, .. } => Self::Platform { code },
+            other => Self::Sdk {
+                reason: other.into(),
+            },
+        }
+    }
+}
+
+/// Exactly one credential for an existing native account.
+#[derive(zeroize::Zeroize)]
+pub enum NativeLoginProof {
+    /// Account password.
+    Password { password: String },
+    /// Verification code issued for sign-in.
+    Otp { otp: String },
+}
+
 pub use mp_sdk_core::app_session::HostTokenRefreshReason;
 #[cfg(feature = "im")]
 pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
+pub use mp_sdk_core::native_account::{NativeLoginIdKind, NativeOtpPurpose};
 
 /// Host configuration accepted by the native SDK.
 #[derive(Clone)]
@@ -365,6 +402,65 @@ impl MpSdk {
         Ok(self
             .runtime
             .run_local(move || async move { core.update_host_user_token(token).await })
+            .await??)
+    }
+
+    /// Requests a scoped verification code and returns its lifetime in seconds.
+    pub async fn request_native_otp(
+        &self,
+        login_id: String,
+        purpose: NativeOtpPurpose,
+    ) -> Result<u64, NativeAccountError> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move {
+                core.native_account()?
+                    .request_code(&login_id, purpose)
+                    .await
+                    .map(|ttl| ttl.as_secs())
+            })
+            .await??)
+    }
+
+    /// Registers a platform account and binds its session to this device.
+    pub async fn register_native_account(
+        &self,
+        login_id: String,
+        kind: NativeLoginIdKind,
+        password: String,
+        otp: String,
+    ) -> Result<String, NativeAccountError> {
+        let core = self.core.clone();
+        let password = Zeroizing::new(password);
+        let otp = Zeroizing::new(otp);
+        Ok(self
+            .runtime
+            .run_local(move || async move {
+                core.native_account()?
+                    .register(&login_id, kind, &password, &otp)
+                    .await
+            })
+            .await??)
+    }
+
+    /// Signs in with one proof and caches the resulting bound device session.
+    pub async fn login_native_account(
+        &self,
+        login_id: String,
+        proof: NativeLoginProof,
+    ) -> Result<String, NativeAccountError> {
+        let core = self.core.clone();
+        let secret = Zeroizing::new(proof);
+        Ok(self
+            .runtime
+            .run_local(move || async move {
+                let proof = match &*secret {
+                    NativeLoginProof::Password { password } => CoreLoginProof::Password(password),
+                    NativeLoginProof::Otp { otp } => CoreLoginProof::Otp(otp),
+                };
+                core.native_account()?.login(&login_id, proof).await
+            })
             .await??)
     }
 
