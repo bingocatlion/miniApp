@@ -45,5 +45,22 @@
     "failed_flush_acknowledgement_assertion": true,
     "failed_tests": 1,
     "elapsed_seconds": 61.621
+  },
+  "shared_android_ios_rerun": {
+    "date": "2026-12-02",
+    "checkout_base_revision": "799a5e3e",
+    "host_build_reused": true,
+    "sdk_static_archive_reused": true,
+    "server_binary_sha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+    "archive_sha256": "2fc299ef466d111546f441d962cf392395912db595e0d37a45777052702aa8f2",
+    "archive_matches_android_receipt": true,
+    "archive_digest_verified_by_runner": true,
+    "seeded_version_code": 1000,
+    "http": {"register": 200, "launch": 200, "manifest": 200, "package": 200, "signed_event_batch": 200},
+    "worker_bridge": {"hello_bridge_version": 1, "launch_info_version": 1000, "queued": 1, "sent": 1},
+    "event_receipt": {"accepted": 1, "dropped": 0},
+    "processed_sdk_inbox_rows_added": 1,
+    "ios_miniapp_launch_outbox_rows_added": 1,
+    "xctest": {"passed": 1, "failed": 0, "skipped": 0, "elapsed_seconds": 29.203}
   }
 }
