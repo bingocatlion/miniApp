@@ -819,6 +819,113 @@ fn account_check_and_update_username_roundtrip() {
     }
 }
 
+/// Verifies that the dispatcher keeps platform sessions out of the legacy account directory.
+#[tokio::test]
+async fn should_keep_platform_identity_out_of_legacy_account_operations() {
+    use im_protocol::protocol::{api_response, ApiRequest};
+    use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
+    use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+
+    let connections = Arc::new(ConnectionManager::new());
+    let repository = make_user_repo_with_mapping(&connections, 42, "legacy_user", None);
+    let mut server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    let handlers: [(&str, Box<dyn RpcHandler>, Vec<u8>); 4] = [
+        (
+            "account.updateProfile",
+            Box::new(AccountUpdateProfileHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            AccountUpdateProfileRequest {
+                first_name: Some("Changed".into()),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "account.checkUsername",
+            Box::new(AccountCheckUsernameHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            AccountCheckUsernameRequest {
+                username: "legacy_user".into(),
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "account.updateUsername",
+            Box::new(AccountUpdateUsernameHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            AccountUpdateUsernameRequest {
+                username: "updated_user".into(),
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "account.deleteAccount",
+            Box::new(AccountDeleteAccountHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            AccountDeleteAccountRequest::default().encode_to_vec(),
+        ),
+    ];
+    let platform = AuthenticatedIdentity {
+        user_id: 42,
+        device_id: 1,
+        session_id: 1,
+        app_id: 701,
+        auth_session_id: Uuid::new_v4().to_string(),
+        tenant_id: Uuid::new_v4().to_string(),
+        session_expires_at_us: i64::MAX,
+        platform_binding: Some(PlatformChannelBinding {
+            noise_key_hash: [7; 32],
+            device_auth_session_id: None,
+        }),
+        ..Default::default()
+    };
+    let business_id = connections.get_user_id_by_protocol_id(42).unwrap();
+    for (index, (method, handler, params)) in handlers.into_iter().enumerate() {
+        let method_id = handler.method_id();
+        server.rpc_server_mut().register_handler(handler);
+        let response = server
+            .dispatch_identified_request(
+                "platform-account",
+                1,
+                1,
+                Some(&platform),
+                ApiRequest {
+                    request_id: index as i64 + 1,
+                    method: method.into(),
+                    method_id,
+                    app_id: 701,
+                    request_time: now_ts(),
+                    params,
+                    ..Default::default()
+                },
+            )
+            .await;
+        assert!(
+            matches!(response.result, Some(api_response::Result::Error(error)) if error.code == 501),
+            "expected the platform session to be rejected by {method}"
+        );
+    }
+
+    assert_eq!(
+        connections.get_user_id_by_protocol_id(42),
+        Some(business_id)
+    );
+    let legacy = repository.find_by_id(business_id).await.unwrap().unwrap();
+    assert_eq!(legacy.username, "legacy_user");
+    assert_eq!(legacy.real_name, None);
+}
+
 #[test]
 fn account_delete_account_soft_deletes_user() {
     let connection_manager = Arc::new(ConnectionManager::new());

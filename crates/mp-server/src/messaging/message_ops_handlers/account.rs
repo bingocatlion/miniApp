@@ -3,6 +3,8 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use crate::repository::UserEntity;
+use mp_im::protocol::legacy_account::{self, LegacyAccountHost};
 use mp_im::protocol::privacy::{get_privacy, set_privacy, PrivacyStore, StoredPrivacyRule};
 use mp_im::protocol::user_profile::{
     get_compatible_full_user, profile_not_found, FullUserHost, LegacyImUserProfile,
@@ -45,10 +47,7 @@ impl FullUserHost for UsersGetFullUserHandler {
     fn read_legacy_profile(&self, target: i64) -> ProtocolResult<LegacyImUserProfile> {
         let id = resolve_business_user_id(&self.connection_manager, target)?;
         let user = block_on_repo(self.user_repo.find_by_id(id))?.ok_or_else(profile_not_found)?;
-        Ok(LegacyImUserProfile {
-            username: user.username,
-            real_name: user.real_name,
-        })
+        Ok(legacy_profile(user))
     }
 
     /// Limits platform presence to verified connections in the same application.
@@ -78,6 +77,94 @@ impl RpcHandler for UsersGetFullUserHandler {
     }
 }
 
+/// Bridges the shared account handlers to the host's original repository and directory.
+struct LegacyAccountAccess<'a> {
+    repository: &'a dyn UserRepository,
+    connections: &'a ConnectionManager,
+}
+
+impl<'a> LegacyAccountAccess<'a> {
+    /// Borrows the native account services for a single compatibility request.
+    fn new(repository: &'a dyn UserRepository, connections: &'a ConnectionManager) -> Self {
+        Self {
+            repository,
+            connections,
+        }
+    }
+}
+
+impl LegacyAccountHost for LegacyAccountAccess<'_> {
+    /// Resolves a legacy business ID through the authenticated connection mapping.
+    fn account_id(&self, protocol_user_id: i64) -> Option<i64> {
+        self.connections
+            .get_user_id_by_protocol_id(protocol_user_id)
+    }
+
+    /// Returns the owner from the original global legacy username directory.
+    fn username_owner(&self, username: &str) -> ProtocolResult<Option<i64>> {
+        block_on_repo(self.repository.find_by_username_global(username))
+            .map(|user| user.map(|user| user.id))
+    }
+
+    /// Reads the stored display fields for a mapped business ID.
+    fn read_profile(&self, account_id: i64) -> ProtocolResult<Option<LegacyImUserProfile>> {
+        block_on_repo(self.repository.find_by_id(account_id)).map(|user| user.map(legacy_profile))
+    }
+
+    /// Updates only the real name through the original account repository.
+    fn write_display_name(
+        &self,
+        account_id: i64,
+        display_name: String,
+    ) -> ProtocolResult<LegacyImUserProfile> {
+        block_on_repo(self.repository.update(
+            account_id,
+            UpdateUserEntity {
+                email: None,
+                real_name: Some(display_name),
+                avatar: None,
+                phone: None,
+                is_active: None,
+                password_hash: None,
+            },
+        ))
+        .map(legacy_profile)
+    }
+
+    /// Uses the repository to apply legacy username uniqueness rules and persist the update.
+    fn write_username(
+        &self,
+        account_id: i64,
+        username: &str,
+    ) -> ProtocolResult<LegacyImUserProfile> {
+        block_on_repo(self.repository.update_username(account_id, username)).map(legacy_profile)
+    }
+
+    /// Soft-deletes the native account.
+    fn soft_delete_account(&self, account_id: i64) -> ProtocolResult<()> {
+        block_on_repo(self.repository.soft_delete(account_id))
+    }
+
+    /// Clears the directory only after the native delete succeeds.
+    fn clear_deleted_account(&self, account_id: i64) {
+        self.connections.unregister_connection(account_id);
+        self.connections.remove_protocol_user_id(account_id);
+    }
+
+    /// Uses the original local presence projection for legacy accounts.
+    fn is_online(&self, protocol_user_id: i64) -> bool {
+        is_protocol_user_online(self.connections, protocol_user_id)
+    }
+}
+
+/// Keeps the portable reply limited to the legacy account display fields.
+fn legacy_profile(user: UserEntity) -> LegacyImUserProfile {
+    LegacyImUserProfile {
+        username: user.username,
+        real_name: user.real_name,
+    }
+}
+
 pub struct AccountUpdateProfileHandler {
     pub(super) user_repo: Arc<dyn UserRepository>,
     pub(super) connection_manager: Arc<ConnectionManager>,
@@ -97,67 +184,10 @@ impl AccountUpdateProfileHandler {
 }
 
 impl RpcHandler for AccountUpdateProfileHandler {
+    /// Executes the shared RPC against the native legacy account services.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = AccountUpdateProfileRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.about.is_some() || req.gender.is_some() || req.age.is_some() || req.region.is_some()
-        {
-            return Err(user_state_mutation_pending(
-                "account.updateProfile metadata",
-            ));
-        }
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        let existing =
-            block_on_repo(self.user_repo.find_by_id(business_user_id))?.ok_or_else(|| {
-                ProtocolError::RpcError {
-                    code: 404,
-                    message: "user not found".to_string(),
-                }
-            })?;
-
-        let updated = if req.first_name.is_some() || req.last_name.is_some() {
-            let first_name = req.first_name.as_deref().unwrap_or("").trim();
-            let last_name = req.last_name.as_deref().unwrap_or("").trim();
-            let merged = [first_name, last_name]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if merged.is_empty() {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "profile name cannot be empty".to_string(),
-                });
-            }
-            block_on_repo(self.user_repo.update(
-                business_user_id,
-                UpdateUserEntity {
-                    email: None,
-                    real_name: Some(merged),
-                    avatar: None,
-                    phone: None,
-                    is_active: None,
-                    password_hash: None,
-                },
-            ))?
-        } else {
-            existing
-        };
-
-        let result = build_user_result(
-            caller_id,
-            Some(updated.username.as_str()),
-            updated.real_name.as_deref(),
-            is_protocol_user_online(&self.connection_manager, caller_id),
-        );
-
-        Ok(AccountUpdateProfileResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_account::update_profile(&host, context, params, || chrono::Utc::now().timestamp())
     }
 
     fn method_id(&self) -> i32 {
@@ -215,24 +245,10 @@ impl AccountCheckUsernameHandler {
 }
 
 impl RpcHandler for AccountCheckUsernameHandler {
+    /// Executes the shared RPC against the native legacy account services.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = AccountCheckUsernameRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let username = validate_account_username(&req.username)?;
-
-        let existing = block_on_repo(self.user_repo.find_by_username_global(&username))?;
-        let caller_business_user_id = self
-            .connection_manager
-            .get_user_id_by_protocol_id(caller_id);
-        let available = match existing {
-            None => true,
-            Some(entity) => caller_business_user_id
-                .map(|user_id| user_id == entity.id)
-                .unwrap_or(false),
-        };
-
-        Ok(AccountCheckUsernameResponse { result: available }.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_account::check_username(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -263,34 +279,10 @@ impl AccountUpdateUsernameHandler {
 }
 
 impl RpcHandler for AccountUpdateUsernameHandler {
+    /// Executes the shared RPC against the native legacy account services.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = AccountUpdateUsernameRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let username = validate_account_username(&req.username)?;
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        if let Some(existing) = block_on_repo(self.user_repo.find_by_username_global(&username))? {
-            if existing.id != business_user_id {
-                return Err(ProtocolError::RpcError {
-                    code: 409,
-                    message: "USERNAME_OCCUPIED".to_string(),
-                });
-            }
-        }
-
-        let updated = block_on_repo(self.user_repo.update_username(business_user_id, &username))?;
-        let result = build_user_result(
-            caller_id,
-            Some(updated.username.as_str()),
-            updated.real_name.as_deref(),
-            is_protocol_user_online(&self.connection_manager, caller_id),
-        );
-
-        Ok(AccountUpdateUsernameResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_account::update_username(&host, context, params, || chrono::Utc::now().timestamp())
     }
 
     fn method_id(&self) -> i32 {
@@ -321,19 +313,10 @@ impl AccountDeleteAccountHandler {
 }
 
 impl RpcHandler for AccountDeleteAccountHandler {
+    /// Executes the shared RPC against the native legacy account services.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let _req = AccountDeleteAccountRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        block_on_repo(self.user_repo.soft_delete(business_user_id))?;
-        self.connection_manager
-            .unregister_connection(business_user_id);
-        self.connection_manager
-            .remove_protocol_user_id(business_user_id);
-
-        Ok(AccountDeleteAccountResponse { result: true }.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_account::delete_account(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {

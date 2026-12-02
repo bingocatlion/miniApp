@@ -468,6 +468,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 例如，宿主 701 的平台用户修改昵称后，认证连接用原 IM 用户 ID 调用 `users.getFullUser` 即可读取新昵称。独立与兼容入口共用 `protocol::user_profile::postgres::find_platform_im_profile`，以已验证的平台会话范围执行限界查询。宿主型账号必须属于该宿主。原生账号必须有该宿主内的活跃设备。两种网关均对平台会话范围外或不可见的资料返回 404，成功时返回协议用户 ID 和展示姓名。兼容宿主按当前应用读取平台会话的本地在线状态，并对旧账号身份保留原资料回源。 [WSS 调用示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_delivery.rs) [兼容入口实库合同](../../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
 
+兼容宿主通过 `mp_im::protocol::legacy_account::LegacyAccountHost` 装配 `account.updateProfile`、`account.checkUsername`、`account.updateUsername` 和 `account.deleteAccount`。旧账号更新姓名后，以仓储保存的展示字段和原协议账号生成响应。软删除成功后才清理本地连接和映射。平台会话调用这四个兼容入口时返回 501，平台资料修改和账号生命周期通过各自的平台服务办理。 [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/account.rs) [调用示例与范围合同](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/account.rs)
+
 ### 3.1 设备会话换取 IM 凭据
 
 授权中心用 `Device mpdv_…` 查找当前有效的设备会话，并按服务配置的 `production` 或 `sandbox` 环境选择同宿主的 IM 应用。迁移 0126 在一次租户事务内复核会话，绑定不透明授权引用，并登记 IM 用户和设备号。JWT 的 `aud` 为 `mp-im`，同一设备会话的签发结果复用授权引用，每次签发生成独立的 `jti`。剩余设备或宿主会话不足 900 秒时缩短 JWT，有效期通过 `expires_in` 返回。

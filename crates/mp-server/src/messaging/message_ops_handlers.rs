@@ -43,21 +43,18 @@ use im_protocol::protocol::{
     account_tmp_password, chat, dialog, input_dialog_peer, input_file, input_photo,
     message_peer_reaction, message_reactions, messages_affected_messages, peer,
     peer_notify_settings, photo, photos_photo, photos_photos, uk_message, uk_update, user,
-    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
-    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
-    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
-    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
-    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetTmpPasswordRequest,
-    AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
+    AccountChangePhoneRequest, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
+    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
+    AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
     AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
     AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
     AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
     AccountSetGlobalPrivacySettingsRequest, AccountTmpPassword, AccountTmpPasswordCtor,
     AccountUpdateNotifySettingsRequest, AccountUpdatePasswordSettingsRequest,
-    AccountUpdateProfileRequest, AccountUpdateProfileResponse, AccountUpdateStatusRequest,
-    AccountUpdateUsernameRequest, AccountUpdateUsernameResponse, AccountVerifyEmailRequest,
-    AccountVerifyPhoneRequest, ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest,
-    ChannelsDeleteMessagesResponse, ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
+    AccountUpdateStatusRequest, AccountVerifyEmailRequest, AccountVerifyPhoneRequest, ApiMethodId,
+    ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
+    ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
     ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, InputFile, InputPhoto,
     MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
     MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest, MessagesGetDialogsRequest,
@@ -1317,39 +1314,6 @@ where
     } else {
         run()
     }
-}
-
-fn validate_account_username(username: &str) -> ProtocolResult<String> {
-    let normalized = username.trim();
-    let len = normalized.chars().count();
-    if !(5..=32).contains(&len) {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "USERNAME_INVALID".to_string(),
-        });
-    }
-
-    let mut chars = normalized.chars();
-    let Some(first) = chars.next() else {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "USERNAME_INVALID".to_string(),
-        });
-    };
-    if !first.is_ascii_alphabetic() {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "USERNAME_INVALID".to_string(),
-        });
-    }
-    if !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "USERNAME_INVALID".to_string(),
-        });
-    }
-
-    Ok(normalized.to_string())
 }
 
 fn build_protocol_message_metadata(

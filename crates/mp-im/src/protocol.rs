@@ -35,6 +35,7 @@ pub mod file_transfer;
 #[cfg(any(feature = "postgres", feature = "scylla-backend"))]
 pub mod id_allocator;
 pub mod init_connection;
+pub mod legacy_account;
 pub mod legacy_auth;
 pub mod legacy_chat;
 pub mod legacy_upload;

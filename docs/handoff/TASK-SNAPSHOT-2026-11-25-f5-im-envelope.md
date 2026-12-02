@@ -2898,3 +2898,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 隐私规则由 `mp-im` 整批校验、调用宿主注入的原仓储、回读并生成协议响应。独立合同先触发 `not yet implemented: validate and persist compatibility privacy rules`，接线后通过。`mp-im/server` 合计 829 项通过，原有 1 项文档示例标为忽略。生产依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [隐私合同](../../crates/mp-im/src/protocol/privacy/tests.rs)
 - PostgreSQL、ScyllaDB、Redis 和 NATS feature 下的兼容宿主构建通过。消息 RPC 322 项和协议服务 34 项通过。本机 PostgreSQL 17.12 严格合同通过，受限角色经协议分发读取同宿主最新昵称，跨宿主请求返回 404。 [实库合同](../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs)
 - F5 仍为 54/59。1.1 接着核对兼容用户名、资料编辑和其他账号注册项，最终复验新的搬移源码包。当前进程级源码包回执关联 `541c1194`。 [账号入口](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs) [源码包回执](../gates/evidence/f5-local-source-541c1194/receipt.json)
+
+### 2026-12-02 · 兼容旧账号资料修改、用户名与删除
+
+- 四条旧账号方法的解码、身份校验、姓名与用户名规则、仓储调用顺序和协议投影进入 `mp-im`。兼容宿主注入原账号映射、仓储和连接目录。旧账号软删除成功后才清理连接及映射。 [共享处理器](../../crates/mp-im/src/protocol/legacy_account.rs) [宿主接线](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs)
+- 协议分发回归在旧实现的 `account.updateProfile` 平台会话拒绝断言处失败。首次两轮构建因磁盘写满未执行测试。确认无占用后清理了上一轮可重建的验证产物，Go 构建结束后清理约 5 GiB 闲置缓存，第三轮得到有效的失败证据。 [回归记录](../bugfix/BugFix-20261202-im-legacy-account-boundary.md)
+- `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。兼容宿主以 PostgreSQL、ScyllaDB、Redis、NATS feature 构建，消息 RPC 323 项与协议服务 34 项均通过。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。
+- F5 仍为 54/59。1.1 接着核对兼容相片入口及剩余账号目录，随后按新提交复验搬移源码包。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
