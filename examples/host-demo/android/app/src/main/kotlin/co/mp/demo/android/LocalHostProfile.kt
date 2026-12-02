@@ -4,6 +4,7 @@ import co.mp.sdk.MpConfig
 import co.mp.sdk.MpSdk
 import co.mp.sdk.MpSdkBuilder
 import co.mp.sdk.MpWire2Config
+import co.mp.sdk.PlatformConsentUi
 import co.mp.sdk.PlatformDeviceSigner
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -11,7 +12,12 @@ import org.json.JSONObject
 import java.io.File
 
 /** Loads one app-private profile for either typed native demo. */
-internal suspend fun buildLocalHostSdk(profile: JSONObject, storage: File, nativeAccount: Boolean = false): MpSdk {
+internal suspend fun buildLocalHostSdk(
+    profile: JSONObject,
+    storage: File,
+    nativeAccount: Boolean = false,
+    consent: PlatformConsentUi? = null,
+): MpSdk {
     val seed = profile.keyBytes("signer_seed")
     val signer = try {
         Ed25519PrivateKeyParameters(seed, 0)
@@ -35,7 +41,10 @@ internal suspend fun buildLocalHostSdk(profile: JSONObject, storage: File, nativ
         val deviceSigner = DeviceSigner(signer)
         val builder = if (nativeAccount) MpSdkBuilder.forNativeAccount(config, deviceSigner)
         else MpSdkBuilder(config, deviceSigner)
-        builder.use { it.build() }
+        builder.use {
+            consent?.let(it::setConsentUi)
+            it.build()
+        }
     } finally {
         noise.fill(0)
     }

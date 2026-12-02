@@ -17,4 +17,6 @@
     <string name="mp_native_login_invalid">Check your account and credentials and try again.</string>
     <string name="mp_native_login_failed">Could not complete the request. Try again.</string>
     <string name="mp_native_login_code_sent">Verification code sent.</string>
+    <string name="mp_native_consent_allow">Allow</string>
+    <string name="mp_native_consent_deny">Deny</string>
 </resources>

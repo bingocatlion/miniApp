@@ -14,4 +14,6 @@
     <string name="mp_native_login_invalid">请检查账号和凭据后重试。</string>
     <string name="mp_native_login_failed">暂时无法完成请求，请重试。</string>
     <string name="mp_native_login_code_sent">验证码已发送。</string>
+    <string name="mp_native_consent_allow">允许</string>
+    <string name="mp_native_consent_deny">拒绝</string>
 </resources>

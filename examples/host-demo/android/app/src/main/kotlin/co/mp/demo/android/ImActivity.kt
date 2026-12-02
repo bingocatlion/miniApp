@@ -38,6 +38,7 @@ class ImActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var profileDir: File
     private lateinit var status: TextView
+    private lateinit var account: TextView
     private lateinit var conversation: EditText
     private lateinit var draft: EditText
     private lateinit var transcript: LinearLayout
@@ -82,6 +83,8 @@ class ImActivity : Activity() {
         setPadding(padding, padding, padding, padding)
         status = TextView(context).apply { id = R.id.im_connection }
         addView(status)
+        account = TextView(context).apply { id = R.id.im_account }
+        addView(account)
         connectButton = addAction(R.id.im_connect, "连接 / 重连", ::connect)
         conversation = EditText(context).apply {
             id = R.id.im_conversation
@@ -137,15 +140,22 @@ class ImActivity : Activity() {
             try {
                 val session = host ?: openProfile().also { host = it }
                 val connected = session.connect()
+                val userId = try {
+                    connected.userId()
+                } catch (failure: Exception) {
+                    connected.close()
+                    throw failure
+                }
                 client?.close()
                 client = connected
+                account.text = "账号 $userId"
                 status.text = "在线"
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
                 logFailure("connect", failure)
                 status.text = if (failure is NativeAccountException.Platform && failure.code == 9003) {
-                    "已取消登录"
+                    if (host == null) "已取消登录" else "已取消授权"
                 } else {
                     "连接失败，请重试"
                 }
@@ -270,6 +280,7 @@ class ImActivity : Activity() {
         if (operation?.isActive == true) return
         val previous = host ?: return
         operation = scope.launch {
+            connectButton.isEnabled = false
             generation++
             sending?.cancel()
             try {
@@ -285,11 +296,16 @@ class ImActivity : Activity() {
                 client?.close()
                 client = null
                 host = null
+                account.text = ""
                 transcript.removeAllViews()
                 conversation.text.clear()
                 draft.text.clear()
                 receipt.text = ""
-                closeHost(previous)
+                try {
+                    closeHost(previous)
+                } finally {
+                    connectButton.isEnabled = true
+                }
             }
         }
     }

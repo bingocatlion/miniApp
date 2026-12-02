@@ -7,6 +7,7 @@ import co.mp.sdk.EventListener
 import co.mp.sdk.ImClient
 import co.mp.sdk.ImMessageListener
 import co.mp.sdk.MpNativeAccountBinder
+import co.mp.sdk.MpNativeConsentUi
 import co.mp.sdk.MpSdk
 import co.mp.sdk.Subscription
 import kotlinx.coroutines.NonCancellable
@@ -22,15 +23,17 @@ internal class BoundHostIm private constructor(
     private val ticket: String,
     private val messages: Subscription,
     private val readiness: Subscription,
+    private val consent: MpNativeConsentUi?,
 ) {
     /** Connects or resumes the exact application session. */
-    suspend fun connect(): ImClient = app.im()
+    suspend fun connect(): ImClient = if (consent == null) app.im() else app.imWithConsent()
 
     /** Revokes the current host account through the SDK. */
     suspend fun logout() = sdk.onHostLogout()
 
     /** Stops callbacks before closing the launch and releasing native resources. */
     suspend fun close() = withContext(NonCancellable) {
+        consent?.close()
         sdk.use {
             app.use {
                 try {
@@ -55,7 +58,13 @@ internal class BoundHostIm private constructor(
         ): BoundHostIm {
             val appId = profile.getString("app_id")
             val nativeAccount = profile.optBoolean("native_account")
-            val sdk = buildLocalHostSdk(profile, storage, nativeAccount)
+            val consent = if (nativeAccount) MpNativeConsentUi(activity) else null
+            val sdk = try {
+                buildLocalHostSdk(profile, storage, nativeAccount, consent)
+            } catch (failure: Exception) {
+                consent?.close()
+                throw failure
+            }
             try {
                 val plan = sdk.prepareLaunch(appId)
                 check(plan.allowed)
@@ -70,7 +79,7 @@ internal class BoundHostIm private constructor(
                             .put("v", 1).put("appId", appId).put("ticket", ticket).put("rid", newRequestId())
                         sdk.bridgeInvoke("MPUpdate", "MPUpdate.watch", JSONObject().put("__mp", metadata).toString(), appId)
                         val state = sdk.bridgeSubscribe("MPUpdate", ticket, readiness, appId)
-                        return BoundHostIm(sdk, app, ticket, incoming, state)
+                        return BoundHostIm(sdk, app, ticket, incoming, state, consent)
                     } catch (failure: Exception) {
                         incoming.use { it.cancel() }
                         throw failure
@@ -80,6 +89,7 @@ internal class BoundHostIm private constructor(
                     throw failure
                 }
             } catch (failure: Exception) {
+                consent?.close()
                 withContext(NonCancellable) { runCatching { sdk.use { it.shutdown() } } }
                 throw failure
             }

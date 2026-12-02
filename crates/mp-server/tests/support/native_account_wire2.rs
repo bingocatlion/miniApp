@@ -493,30 +493,114 @@ fn verify_durable(stack: &mut NativeAccountStack, conversation: &str) {
     );
 }
 
-/// Replies to the iOS host's actual persisted message through a separate authenticated SDK.
-async fn reply_to_ios(peer: &AppImSession, events: &mut AppImMessages) -> String {
+/// Resolves the public platform reference for the account rendered by the Android IM screen.
+pub(super) fn native_user_reference(stack: &mut NativeAccountStack, account: i64) -> String {
+    #[derive(QueryableByName)]
+    struct NativeUser {
+        #[diesel(sql_type = Text)]
+        user_ref: String,
+    }
+
+    assert!(account > 0 && stack.wire2.is_some());
+    diesel::sql_query(
+        "SELECT u.user_ref FROM mp_im.user_map m
+         JOIN mp_auth.mp_user u ON u.tenant_id=m.tenant_id AND u.id=m.mp_user_id
+         WHERE m.tenant_id=$1 AND m.im_user_id=$2 AND u.source='native'",
+    )
+    .bind::<SqlUuid, _>(stack.tenant)
+    .bind::<BigInt, _>(account)
+    .get_result::<NativeUser>(&mut stack.admin)
+    .unwrap()
+    .user_ref
+}
+
+/// Replies to the mobile host's committed message through a separate authenticated SDK.
+async fn reply_to_mobile(
+    peer: &AppImSession,
+    events: &mut AppImMessages,
+    platform: &str,
+) -> String {
     let event = tokio::time::timeout(Duration::from_secs(130), events.next())
         .await
-        .expect("iOS host sent a private message");
+        .expect("mobile host sent a private message");
     let Some(AppImMessageEvent::Message(message)) = event else {
-        panic!("expected a committed iOS message, got {event:?}");
+        panic!("expected a committed mobile message, got {event:?}");
     };
     assert_eq!(message.conv_seq, 1);
     assert!(!message.outgoing);
-    assert_eq!(message.text.as_deref(), Some("ios to peer"));
+    assert_eq!(message.text, Some(format!("{platform} to peer")));
     let peer_id = peer.user_id().unwrap();
-    let ios_id = message.author_user_id;
-    assert!(ios_id > 0 && ios_id != peer_id);
+    let host_id = message.author_user_id;
+    assert!(host_id > 0 && host_id != peer_id);
     assert_eq!(
         message.conversation,
-        format!("dm:{}:{}", ios_id.min(peer_id), ios_id.max(peer_id))
+        format!("dm:{}:{}", host_id.min(peer_id), host_id.max(peer_id))
     );
     let id = Uuid::now_v7();
-    peer.queue_text(&message.conversation, id, "peer to ios".into())
+    peer.queue_text(&message.conversation, id, format!("peer to {platform}"))
         .await
         .unwrap();
     require_send_receipt(peer, id, 2).await;
     message.conversation
+}
+
+/// Runs a native mobile host against the same Auth, delivery and revocation checks.
+async fn exercise_mobile(tls: &Path, platform: &str) {
+    let mut stack = NativeAccountStack::start_with(Some(tls)).await;
+    let peer_sdk = host_sdk(&stack, "mobile-wire-rust-peer", 0x58).await;
+    let peer_user = register(&mut stack, &peer_sdk, PEER_CONTACT).await;
+    let ticket = peer_sdk
+        .prepare_launch(&stack.app_ref)
+        .await
+        .unwrap()
+        .ticket
+        .unwrap();
+    let bound = peer_sdk
+        .bind_app(
+            &stack.app_ref,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        )
+        .await
+        .unwrap();
+    bound
+        .authorize(&["im.session"], Prompt::Consent)
+        .await
+        .unwrap();
+    let peer = bound.im().await.unwrap();
+    let peer_id = peer.user_id().unwrap();
+    let mut events = bound.subscribe_im_messages().unwrap();
+    let mut command = Command::new("node");
+    command
+        .arg(format!(
+            "sdk/bindings-ffi/tests/native-account/{platform}-fixture.mjs"
+        ))
+        .env(
+            "MP_TEST_NATIVE_MOBILE_WIRE",
+            &stack.wire2.as_ref().unwrap().endpoint,
+        )
+        .env(
+            "MP_TEST_NATIVE_MOBILE_CERT",
+            fs::read_to_string(tls.join("cert.pem")).unwrap(),
+        )
+        .env("MP_TEST_NATIVE_MOBILE_PEER", peer_id.to_string());
+    let (user, conversation) = tokio::join!(
+        drive_host(&mut stack, command, platform, Duration::from_secs(150)),
+        reply_to_mobile(&peer, &mut events, platform),
+    );
+    assert_ne!(user, peer_user);
+    assert_eq!(active_im_authorities(&mut stack), [peer_id]);
+    peer_sdk.on_host_logout().await.unwrap();
+    peer_sdk.shutdown().await.unwrap();
+    assert!(active_im_authorities(&mut stack).is_empty());
+    verify_durable(&mut stack, &conversation);
+    stack.stop().await;
+    println!(
+        "{}_NATIVE_ACCOUNT_WIRE2_PASS consent=approved online=2 receipts=2 revoked_hosts=2",
+        platform.to_ascii_uppercase()
+    );
 }
 
 /// Exercises the shipped iOS login and consent UI through a real private conversation.
@@ -524,70 +608,26 @@ async fn reply_to_ios(peer: &AppImSession, events: &mut AppImMessages) -> String
 #[ignore = "requires the built iOS simulator and standalone Wire2 gateway fixtures"]
 async fn should_exchange_wire2_messages_after_ios_native_account_login() {
     if let Some(tls) = std::env::var_os(TLS_DIR) {
-        let tls = Path::new(&tls);
-        let mut stack = NativeAccountStack::start_with(Some(tls)).await;
-        let peer_sdk = host_sdk(&stack, "ios-wire-rust-peer", 0x58).await;
-        let peer_user = register(&mut stack, &peer_sdk, PEER_CONTACT).await;
-        let ticket = peer_sdk
-            .prepare_launch(&stack.app_ref)
-            .await
-            .unwrap()
-            .ticket
-            .unwrap();
-        let bound = peer_sdk
-            .bind_app(
-                &stack.app_ref,
-                BindOptions {
-                    launch_ticket: &ticket,
-                    host_user_token: None,
-                },
-            )
-            .await
-            .unwrap();
-        bound
-            .authorize(&["im.session"], Prompt::Consent)
-            .await
-            .unwrap();
-        let peer = bound.im().await.unwrap();
-        let peer_id = peer.user_id().unwrap();
-        let mut events = bound.subscribe_im_messages().unwrap();
-        let mut command = Command::new("node");
-        command
-            .arg("sdk/bindings-ffi/tests/native-account/ios-fixture.mjs")
-            .env(
-                "MP_TEST_NATIVE_IOS_WIRE",
-                &stack.wire2.as_ref().unwrap().endpoint,
-            )
-            .env(
-                "MP_TEST_NATIVE_IOS_CERT",
-                fs::read_to_string(tls.join("cert.pem")).unwrap(),
-            )
-            .env("MP_TEST_NATIVE_IOS_PEER", peer_id.to_string());
-        let (user, conversation) = tokio::join!(
-            drive_host(
-                &mut stack,
-                command,
-                "iOS native IM",
-                Duration::from_secs(150)
-            ),
-            reply_to_ios(&peer, &mut events),
-        );
-        assert_ne!(user, peer_user);
-        assert_eq!(active_im_authorities(&mut stack), [peer_id]);
-        peer_sdk.on_host_logout().await.unwrap();
-        peer_sdk.shutdown().await.unwrap();
-        assert!(active_im_authorities(&mut stack).is_empty());
-        verify_durable(&mut stack, &conversation);
-        stack.stop().await;
-        println!(
-            "IOS_NATIVE_ACCOUNT_WIRE2_PASS consent=approved online=2 receipts=2 revoked_hosts=2"
-        );
+        exercise_mobile(Path::new(&tls), "ios").await;
         return;
     }
     run_with_tls(
         "native_account_live::wire2::should_exchange_wire2_messages_after_ios_native_account_login",
     )
     .await;
+}
+
+/// Exercises the shipped Android login and consent UI through a real private conversation.
+#[actix_web::test]
+#[ignore = "requires the installed Android instrumentation and standalone Wire2 gateway fixtures"]
+async fn should_exchange_wire2_messages_after_android_native_account_login() {
+    if let Some(tls) = std::env::var_os(TLS_DIR) {
+        exercise_mobile(Path::new(&tls), "android").await;
+        return;
+    }
+    run_with_tls(
+        "native_account_live::wire2::should_exchange_wire2_messages_after_android_native_account_login",
+    ).await;
 }
 
 /// Verifies the same path through the Rust SDK.

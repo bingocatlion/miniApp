@@ -126,6 +126,8 @@ if (plan.allowed) {
 
 用户关闭弹窗时返回 `NativeAccountException.Platform(9003)`。Activity 销毁时宿主应取消协程。若认证在窗口关闭后才成功，绑定入口等待设备会话撤销后才允许下一次绑定。 [Android 宿主演示](../../../examples/host-demo/android/README.md#原生账号登录)
 
+Android 受信宿主可复用 `MpNativeConsentUi(activity)`，在构建 SDK 前调用 `setConsentUi`。运行界面从已绑定的 `AppSession` 调用 `imWithConsent()`。活动窗口展示作用域，用户可允许、拒绝或按返回键取消。宿主关闭会话时调用 `close()` 结束未处理的提示，再释放 SDK。IM 界面从认证后的客户端读取 `userId()`，用于组成私聊引用。
+
 #### iOS 受信宿主登录
 
 iOS 演示使用 `MpNativeAccountBinder` 调用 `bindNativeApp`，遇到 9011 在宿主的 SwiftUI sheet 中收集注册或登录信息。宿主退出表单时使用 9003。认证成功后沿用原票据，取消后完成的认证会在绑定队列恢复前退出。SwiftUI 表单与绑定逻辑可复用。 [iOS 宿主演示](../../../examples/host-demo/ios/README.md#原生账号登录合同)

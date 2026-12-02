@@ -584,16 +584,26 @@ async fn drive_host(
                 let input = input.as_mut().unwrap();
                 input.write_all(code.as_bytes()).await.unwrap();
                 input.write_all(b"\n").await.unwrap();
+                continue;
             } else if line == "native-account-control:age-registration" {
                 stack.age_registration();
                 input.as_mut().unwrap().write_all(b"ready\n").await.unwrap();
+                continue;
             } else if let Some(reference) = line.strip_prefix("native-account-control:user:") {
                 assert!(PublicIdKind::EndUser.decode(reference).is_some());
                 assert!(user.replace(reference.to_owned()).is_none());
                 drop(input.take());
-            } else {
-                diagnostics.push(line);
+                continue;
             }
+            #[cfg(feature = "im")]
+            if let Some(account) = line.strip_prefix("native-account-control:im-account:") {
+                let reference = wire2::native_user_reference(stack, account.parse().unwrap());
+                assert!(PublicIdKind::EndUser.decode(&reference).is_some());
+                assert!(user.replace(reference).is_none());
+                drop(input.take());
+                continue;
+            }
+            diagnostics.push(line);
         }
         child.wait().await.unwrap()
     })

@@ -47,7 +47,7 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w \
 
 ### 原生账号登录
 
-在应用私有的 `im-host.json` 中设置 `"native_account": true`，即可在“宿主内 IM”的“连接 / 重连”操作中使用原生账号。该模式可以省略 `host_user_token`。发布应用和宿主仍需在本地 Auth 启用相关权限，配置的邮件或短信网关负责投递验证码。有效启动票据需要登录时，宿主会显示注册、口令和验证码界面。认证后 SDK 使用原票据继续进入 IM。
+在应用私有的 `im-host.json` 中设置 `"native_account": true`，即可在“宿主内 IM”的“连接 / 重连”操作中使用原生账号。该模式可以省略 `host_user_token`。发布应用和宿主仍需在本地 Auth 启用相关权限，配置的邮件或短信网关负责投递验证码。有效启动票据需要登录时，宿主会显示注册、口令和验证码界面。认证后 SDK 使用原票据继续绑定。首次需要 `im.session` 时，受信宿主展示签发方的权限说明。拒绝或取消后可以重试。连接成功后显示经 Wire2 验证的数字账号，可与对端账号组成私聊引用。
 
 使用当前 Android SDK AAR 和 `-Pmp.demo.nativeAccountProbe=true` 构建并安装 `:app:assembleDebug` 与 `:app:assembleDebugAndroidTest`。使用隔离的 API 34 ARM64 模拟器，将模拟器语言设为英文并设置 `MP_TEST_NATIVE_ANDROID_SERIAL` 指向该设备。从仓库根目录运行下列真实本地合同。它自动创建并移除本轮 ADB 回环映射。
 
@@ -57,6 +57,8 @@ scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server \
   --test manifest_token_repository_postgres_contract_test \
   native_account_live::should_complete_live_native_account_in_android_dialog -- --ignored --exact
 ```
+
+使用同一套测试 APK，可以继续联调独立 Wire2 网关上的首次授权与双向私聊。将 `MP_TEST_NATIVE_IM_GATEWAY_BIN` 设为同版本独立网关的绝对路径，增加测试的 `im` feature，并选择 `native_account_live::wire2::should_exchange_wire2_messages_after_android_native_account_login`。 [构建、复验命令和回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-wire2.md)
 
 ### 本机双账号回归
 

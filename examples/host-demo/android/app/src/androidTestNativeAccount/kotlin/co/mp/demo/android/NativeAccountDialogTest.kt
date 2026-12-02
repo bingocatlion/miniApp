@@ -1,6 +1,7 @@
 package co.mp.demo.android
 
 import android.content.Intent
+import android.system.Os
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -30,6 +31,86 @@ import java.util.regex.Pattern
 
 @RunWith(AndroidJUnit4::class)
 class NativeAccountDialogTest {
+    /** Uses the demo's real screen for native password login and both sides of a private conversation. */
+    @Test
+    fun exchangesPrivateMessagesAfterNativePasswordLogin() = runBlocking(Dispatchers.IO) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val port = InstrumentationRegistry.getArguments().getString("nativeAccountPort")!!.toInt()
+        val profileDir = File(context.cacheDir, "native-wire-${UUID.randomUUID()}")
+        check(profileDir.mkdir())
+        val originalTrust = Os.getenv("SSL_CERT_FILE")
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress("127.0.0.1", port), 5_000)
+                socket.soTimeout = 10_000
+                val input = socket.getInputStream().bufferedReader()
+                val output = socket.getOutputStream().bufferedWriter()
+                val fixture = JSONObject(checkNotNull(input.readLine()))
+                val certificate = File(profileDir, "gateway.pem")
+                certificate.writeText(fixture.remove("tls_certificate") as String)
+                Os.setenv("SSL_CERT_FILE", certificate.absolutePath, true)
+                val contact = fixture.remove("contact") as String
+                val password = fixture.remove("password") as String
+                val peer = (fixture.remove("peer_account") as String).toLong()
+                File(profileDir, "im-host.json").writeText(fixture.toString())
+                val activity = instrumentation.startActivitySync(
+                    Intent(context, ImActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        .putExtra(IM_PROFILE, profileDir.name),
+                )
+                val screen = Screen(UiDevice.getInstance(instrumentation), context.packageName)
+                try {
+                    screen.press("im_connect")
+                    screen.fillContact(contact)
+                    screen.click("Register")
+                    screen.fillPassword(password)
+                    screen.click("Send code")
+                    screen.awaitText("Verification code sent.")
+                    output.write("code\n")
+                    output.flush()
+                    screen.fillCode(checkNotNull(input.readLine()))
+                    screen.click("Create account")
+                    screen.click("Deny")
+                    screen.awaitImStatus("已取消授权")
+                    screen.press("im_logout")
+                    screen.awaitImStatus("已退出")
+
+                    screen.press("im_connect")
+                    screen.fillContact(contact)
+                    screen.fillPassword(password)
+                    screen.submit()
+                    screen.awaitText("Allow")
+                    screen.back()
+                    screen.awaitImStatus("已取消授权")
+                    check(!screen.has("im_account", "账号 [1-9][0-9]*"))
+                    screen.press("im_connect")
+                    screen.click("Allow")
+                    screen.awaitImStatus("在线")
+                    val account = screen.value("im_account", "账号 [1-9][0-9]*").substringAfter(' ').toLong()
+                    check(account > 0 && account != peer)
+                    val conversation = "dm:${minOf(account, peer)}:${maxOf(account, peer)}"
+                    screen.fill("im_conversation", conversation)
+                    screen.fill("im_message", "android to peer")
+                    screen.press("im_send")
+                    screen.value("im_receipt", "已发送 #1")
+                    screen.awaitText("对方 · peer to android")
+                    screen.press("im_logout")
+                    screen.awaitImStatus("已退出")
+                    check(!screen.has("im_account", "账号 [1-9][0-9]*"))
+                    output.write("im-account:$account\n")
+                    output.flush()
+                } finally {
+                    instrumentation.runOnMainSync { activity.finish() }
+                    instrumentation.waitForIdleSync()
+                }
+            }
+        } finally {
+            if (originalTrust == null) Os.unsetenv("SSL_CERT_FILE") else Os.setenv("SSL_CERT_FILE", originalTrust, true)
+            profileDir.deleteRecursively()
+        }
+    }
+
     /** Drives the SDK dialog through local Auth, delivery, and distribution on Android. */
     @Test
     fun authenticatesThroughTheTrustedAndroidDialog() = runBlocking(Dispatchers.IO) {
@@ -171,6 +252,17 @@ class NativeAccountDialogTest {
         fun submit() = find(By.res("android", "button1"), "submit").click()
         fun awaitText(label: String) { find(text(label), label) }
         fun click(label: String) = find(text(label), label).click()
+        fun back() { check(device.pressBack()) }
+        fun press(id: String) = find(By.res(packageName, id).enabled(true), id).click()
+        fun fill(id: String, value: String) { find(By.res(packageName, id), id).text = value }
+        fun value(id: String, pattern: String): String = find(selector(id, pattern), id).text
+        fun has(id: String, pattern: String): Boolean = device.hasObject(selector(id, pattern))
+
+        /** Waits for a confirmed transition on the production IM screen. */
+        fun awaitImStatus(expected: String) { value("im_connection", Pattern.quote(expected)) }
+
+        /** Selects a display field without requiring private fixture data in accessibility IDs. */
+        private fun selector(id: String, pattern: String) = By.res(packageName, id).text(Pattern.compile(pattern))
 
         /** Waits for the corresponding accessible widget. */
         private fun find(selector: BySelector, name: String) = checkNotNull(device.wait(Until.findObject(selector), 5_000)) {

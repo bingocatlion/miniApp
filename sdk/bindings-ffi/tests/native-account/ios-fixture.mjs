@@ -25,10 +25,10 @@ for (const endpoint of [profile.origin, profile.auth]) {
   const url = new URL(endpoint)
   assert.ok(url.protocol === 'http:' && url.hostname === '127.0.0.1' && endpoint === url.origin)
 }
-if (process.env.MP_TEST_NATIVE_IOS_WIRE) {
-  profile.wireEndpoint = process.env.MP_TEST_NATIVE_IOS_WIRE
-  profile.wireCertificate = process.env.MP_TEST_NATIVE_IOS_CERT
-  profile.peerAccount = process.env.MP_TEST_NATIVE_IOS_PEER
+if (process.env.MP_TEST_NATIVE_MOBILE_WIRE) {
+  profile.wireEndpoint = process.env.MP_TEST_NATIVE_MOBILE_WIRE
+  profile.wireCertificate = process.env.MP_TEST_NATIVE_MOBILE_CERT
+  profile.peerAccount = process.env.MP_TEST_NATIVE_MOBILE_PEER
   const endpoint = new URL(profile.wireEndpoint)
   assert.ok(endpoint.protocol === 'wss:' && endpoint.hostname === '127.0.0.1'
     && endpoint.pathname === '/ws/integrated')

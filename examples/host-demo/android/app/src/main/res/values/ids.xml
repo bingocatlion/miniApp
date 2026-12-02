@@ -1,5 +1,6 @@
 <resources>
     <item name="im_connection" type="id" />
+    <item name="im_account" type="id" />
     <item name="im_conversation" type="id" />
     <item name="im_message" type="id" />
     <item name="im_transcript" type="id" />
