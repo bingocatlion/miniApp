@@ -11,4 +11,6 @@ python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
 python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_sdk_ffi.dylib
 ```
 
-本机 Dart 动态库重编在余量约 5.34 GB 时提前停止，尚未得到新的链接产物。SDK 工作流在本次核验时为手动停用状态。F6 7.8 继续跟踪各目标重新打包后的零命中和 CI 运行回执。
+本机 Dart 动态库首次重编在余量约 5.34 GB 时提前停止。空间回升后复用已编译的依赖，成功链接 macOS ARM64 动态库。产物 SHA-256 为 `ea6264c6ef158589bd723aa0fb8110777432c70ac28c084ef9ac40287ef72a13`，扫描三个路径均为零。Dart 从该路径加载 SDK，原生库加载、生命周期和 KV 五项测试全部通过。
+
+SDK 工作流在本次核验时为手动停用状态。F6 7.8 继续跟踪重新打包的 Android APK、Swift xcframework、Dart Linux 库及 CI 回执。
