@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Locally verify the same N-API glue and real Rust C ABI on macOS in Node.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+rust_lib="${1:?pass the host libmp_sdk_harmony.a built with real-kernel}"
+node_include="${NODE_INCLUDE_DIR:-$(node -p 'require("node:path").resolve(process.execPath, "../../include/node")')}"
+[[ -f "$rust_lib" && -f "$node_include/node_api.h" ]] || {
+  echo "need the real host static library and Node headers (NODE_INCLUDE_DIR)" >&2
+  exit 2
+}
+
+stage="$(mktemp -d "${TMPDIR:-/tmp}/mp-napi-async-port.XXXXXX")"
+trap 'rm -r "$stage"' EXIT
+mkdir -p "$stage/include/napi"
+printf '#include <node_api.h>\n' > "$stage/include/napi/native_api.h"
+"${CXX:-clang++}" -std=c++17 -Wall -Wextra -Werror -Wno-deprecated-declarations \
+  -bundle -undefined dynamic_lookup -I"$stage/include" -I"$node_include" \
+  -I"$here/include" -I"$here/napi" "$here/napi/mp_sdk_napi.cpp" \
+  "$here/napi/core/mp_napi_core.cpp" "$here/napi/c_abi_real.cpp" "$rust_lib" \
+  -framework CoreFoundation -framework Security -o "$stage/mp_sdk_napi.node"
+
+export MP_TEST_HARMONY_NAPI_MODULE="$stage/mp_sdk_napi.node"
+MP_TEST_HARMONY_SDK_MODULE= node --test "$here/napi/tests/async-port.mjs"
+
+# TSC optionally checks the ETS wrapper's TypeScript subset and exercises the same
+# wrapper through the addon. It does not replace the ArkTS/Hvigor build.
+if [[ -n "${TSC:-}" ]]; then
+  mkdir -p "$stage/ts/node_modules/libmp_sdk_napi.so"
+  cp "$here/ets/MpSdk.ets" "$stage/ts/MpSdk.ts"
+  cp "$here/ets/types/libmp_sdk_napi/index.d.ts" "$stage/ts/node_modules/libmp_sdk_napi.so/"
+  printf 'export declare class HarmonySecureStorage { handlePort(port: string, req: string): string | null | undefined; }\n' \
+    > "$stage/ts/HarmonySecureStorage.d.ts"
+  printf 'module.exports = require(process.env.MP_TEST_HARMONY_NAPI_MODULE)\n' \
+    > "$stage/ts/node_modules/libmp_sdk_napi.so/index.js"
+  "$TSC" --strict --target ES2022 --module commonjs --esModuleInterop \
+    --outDir "$stage/ts/build" "$stage/ts/MpSdk.ts"
+  MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/async-port.mjs"
+fi

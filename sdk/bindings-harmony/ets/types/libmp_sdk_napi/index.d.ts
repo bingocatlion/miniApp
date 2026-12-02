@@ -12,11 +12,13 @@ export interface NativeSdkError extends Error {
 }
 
 /**
- * Synchronous host Port handler, called on the ArkTS thread while an SDK blocking-pool thread waits.
- * Return a JSON string, or null / undefined for "no value". Throw an Error with numeric `code` to fail.
- * Ports: secure_storage.get | secure_storage.put | secure_storage.delete | path.resolve | path.to_virtual.
+ * Runs on the ArkTS thread while an SDK blocking-pool thread awaits the result.
+ * Return a JSON string, null / undefined, or a Promise resolving to one of those values.
+ * A thrown error or Promise rejection with a numeric `code` is returned to the SDK.
+ * Ports include secure_storage.*, path.resolve, path.to_virtual and device.sign.
  */
-export type PortHandler = (port: string, reqJson: string) => string | null | undefined;
+export type PortValue = string | null | undefined;
+export type PortHandler = (port: string, reqJson: string) => PortValue | Promise<PortValue>;
 
 /** One SDK instance (wraps an `MpSdkHandle*`). */
 export interface NativeSdk {

@@ -311,6 +311,45 @@ MP_TEST(port_wait_times_out_with_9002_when_js_never_drains) {
   f.dispatcher.Drain();  // late answer goes to an abandoned promise: no crash
 }
 
+MP_TEST(shutdown_releases_an_inflight_async_port_and_ignores_its_late_reply) {
+  Fixture f;
+  void* handler = reinterpret_cast<void*>(0xC6);
+  EXPECT_TRUE(f.session.Create("{}", handler, nullptr));
+  int32_t rc = -1;
+  char* response = nullptr;
+  std::thread sdk([&] {
+    rc = f.mock.port_cb("device.sign", "{}", &response, f.mock.port_user);
+  });
+  const bool started = f.waker.RunUntil(f.dispatcher, [&] { return bool(f.host.sign_reply); });
+  EXPECT_TRUE(started);
+  f.session.Shutdown(f.Deferred(17));
+  sdk.join();
+  EXPECT_EQ(rc, 9010);
+  EXPECT_TRUE(response == nullptr);
+  if (started) {
+    f.host.sign_reply({mp_napi::kOk, R"({"signature_b64":"late"})"});
+    f.host.sign_reply({mp_napi::kGeneral, std::nullopt});
+  }
+  f.session.Destroy();
+  EXPECT_EQ(f.host.released[handler], 1);
+}
+
+MP_TEST(dispatched_async_port_preserves_timeout_and_ignores_settlement_afterward) {
+  Fixture f;
+  EXPECT_TRUE(f.session.Create("{}", reinterpret_cast<void*>(0xC7), nullptr));
+  int32_t rc = -1;
+  char* response = nullptr;
+  std::thread sdk([&] {
+    rc = f.mock.port_cb("device.sign", "{}", &response, f.mock.port_user);
+  });
+  const bool started = f.waker.RunUntil(f.dispatcher, [&] { return bool(f.host.sign_reply); });
+  EXPECT_TRUE(started);
+  sdk.join();
+  EXPECT_EQ(rc, 9002);
+  EXPECT_TRUE(response == nullptr);
+  if (started) f.host.sign_reply({mp_napi::kOk, "late"});
+}
+
 MP_TEST(port_after_destroy_answers_9010_and_handler_ref_is_released_once) {
   Fixture f;
   void* handler = reinterpret_cast<void*>(0xC4);

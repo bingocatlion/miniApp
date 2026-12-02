@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,8 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "mp_sdk.h"
 
@@ -59,6 +62,9 @@ struct CAbi {
 /// The real C ABI (defined in c_abi_real.cpp; link the Rust staticlib to use it).
 CAbi RealCAbi();
 
+using PortReply = std::pair<int32_t, std::optional<std::string>>;
+using PortCompletion = std::function<void(PortReply)>;
+
 /// JS-thread side effects. Every method is called on the JS thread only.
 class JsHost {
  public:
@@ -69,9 +75,9 @@ class JsHost {
   virtual void Deliver(void* callback_ref, uint64_t sub_id, const std::string& json) = 0;
   /// Releases a subscription's JS callback reference.
   virtual void ReleaseCallback(void* callback_ref) = 0;
-  /// Calls the ArkTS Port handler. Returns a code; sets *resp / *has_resp when it returned a value.
-  virtual int32_t CallPort(void* handler_ref, const std::string& port, const std::string& req,
-                           std::string* resp, bool* has_resp) = 0;
+  /// Starts the ArkTS handler and completes immediately or when its Promise settles.
+  virtual void CallPort(void* handler_ref, const std::string& port, const std::string& req,
+                        PortCompletion complete) = 0;
 };
 
 /// Wakes the JS thread so it calls Dispatcher::Drain (a threadsafe function in NAPI).
@@ -118,6 +124,8 @@ class Dispatcher {
   void Close();
   /// Allocates a Port context owned by the dispatcher (it must outlive late SDK Port calls).
   PortContext* NewPortContext(void* handler_ref);
+  /// Cancels this context's waiting calls and releases its handler reference on the JS thread.
+  void ClosePortContext(PortContext* ctx);
   /// Releases a JS reference through the host (JS thread).
   void ReleaseRef(void* ref);
 
@@ -136,7 +144,10 @@ class Dispatcher {
     PortContext* ctx;
     std::string port;
     std::string req;
-    std::promise<std::pair<int32_t, std::optional<std::string>>> answer;
+    std::promise<PortReply> answer;
+    std::atomic<bool> finished{false};
+    /// Resolves the native waiter at most once, including timeout / teardown races.
+    void Complete(PortReply reply);
   };
   struct Item {
     enum Kind { kResult, kEvent, kPort } kind;
@@ -164,6 +175,7 @@ class Dispatcher {
   std::unordered_map<uint64_t, void*> requests_;
   std::unordered_map<uint64_t, void*> subscriptions_;
   std::deque<std::unique_ptr<PortContext>> port_contexts_;
+  std::vector<std::weak_ptr<PortCall>> active_ports_;  // accessed only on the JS thread
 
   mutable std::mutex stats_mu_;
   DispatcherStats stats_;

@@ -1,0 +1,22 @@
+{
+  "checkoutBaseRevision": "fa5c74fb",
+  "checkedDate": "2026-12-02",
+  "scope": "macOS Node N-API, real Rust C ABI and loopback distribution",
+  "nodeVersion": "26.7.0",
+  "typescriptVersion": "5.9.3",
+  "openHarmonyNativeSdk": "5.0.1",
+  "redBeforeNapiChange": 1001,
+  "nodeNapiContractsPassed": 2,
+  "wrapperAsTypescriptContractsPassed": 2,
+  "cppDispatcherTestsPassed": 16,
+  "cppMockKernelIntegrationTestsPassed": 5,
+  "asyncSignatureVerified": true,
+  "asyncRejectionCode": 9020,
+  "asyncTimeoutCode": 9002,
+  "asyncShutdownCode": 9010,
+  "ohosNativeLinkSha256": {
+    "arm64-v8a": "7f7b9425fd8737e01f9fac9f406c8660bc2521fc9309bce37768ca22d3425a7b",
+    "x86_64": "2398ca30459e733ed61a7275c88931758e56462924240b0eeb71ef581c2bd3b3"
+  },
+  "pendingValidations": ["Harmony host keystore", "ArkTS and hvigor build", "Harmony device or emulator"]
+}

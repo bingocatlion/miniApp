@@ -57,15 +57,17 @@ class FakeHost : public mp_napi::JsHost {
     std::lock_guard<std::mutex> l(mu);
     released[ref] += 1;
   }
-  int32_t CallPort(void* handler, const std::string& port, const std::string& req,
-                   std::string* resp, bool* has_resp) override {
+  void CallPort(void* handler, const std::string& port, const std::string& req,
+                mp_napi::PortCompletion complete) override {
     std::lock_guard<std::mutex> l(mu);
     port_calls.push_back({handler, port, req});
     if (port == "secure_storage.get") {
-      *resp = R"({"value_b64":"eA"})";
-      *has_resp = true;
+      complete({mp_napi::kOk, R"({"value_b64":"eA"})"});
+    } else if (port == "device.sign") {
+      sign_reply = std::move(complete);
+    } else {
+      complete({mp_napi::kOk, std::nullopt});
     }
-    return 0;
   }
   struct Delivery {
     void* ref;
@@ -82,6 +84,7 @@ class FakeHost : public mp_napi::JsHost {
   std::vector<Delivery> deliveries;
   std::map<void*, int> released;
   std::vector<PortCall> port_calls;
+  mp_napi::PortCompletion sign_reply;
 };
 
 /// Fake threadsafe function: counts wakes and lets the JS loop wait for one.

@@ -546,7 +546,18 @@ cargo test -p mp-sdk-harmony --no-default-features --features real-kernel
 CARGO_NET_OFFLINE=true bash sdk/bindings-harmony/scripts/check-header.sh
 ```
 
-本机 C ABI 合同使用实际 SDK 和回环分发服务，验证清单签名、应用 ID 校验、授权订阅与关闭。ArkTS 宿主配置和签名回调仍需接线并在 Harmony 环境执行。 [本机验收回执](../../gates/evidence/f7-local-harmony-real-kernel-d8f7f510/receipt.json)
+本机 C ABI 合同使用实际 SDK 和回环分发服务，验证清单签名、应用 ID 校验、授权订阅与关闭。 [本机验收回执](../../gates/evidence/f7-local-harmony-real-kernel-d8f7f510/receipt.json)
+
+ArkTS 宿主通过 `MpSdk.createPlatform(config, signer)` 传入 `PlatformMpConfig` 与 `PlatformDeviceSigner`。签名器的 `signDevice(messageB64)` 用宿主已经登记的 Ed25519 密钥签名并返回 Promise。NAPI 在 ArkTS 线程登记履约和拒绝处理器，SDK 工作线程仍遵循原有的 Port 超时。关闭实例会结束该实例正在等候的 Port 请求，迟到的 Promise 结果会被丢弃。
+
+```sh
+cargo build -p mp-sdk-harmony --no-default-features --features real-kernel
+TSC="$PWD/sdk/platforms/web/node_modules/.bin/tsc" \
+  bash sdk/bindings-harmony/scripts/test-napi-async-port.sh \
+  "${CARGO_TARGET_DIR:-target}/debug/libmp_sdk_harmony.a"
+```
+
+该 macOS 测试用 Node 加载 NAPI 和真实 SDK，对回环分发服务校验异步签名及错误码。指定 `TSC` 时同时执行 ArkTS 包装的 TypeScript 兼容性核对和 Node 联测。Harmony 宿主的系统密钥实现、ArkTS/Hvigor 编译和设备运行独立验收。 [异步签名回执](../../gates/evidence/f7-local-harmony-async-port-fa5c74fb/receipt.json)
 
 ## 7. Dart（Flutter）
 

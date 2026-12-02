@@ -16,6 +16,21 @@ export interface MpConfig {
   modules?: string[];
 }
 
+/** Device and origin configuration for a library built with the real platform kernel. */
+export interface PlatformMpConfig extends MpConfig {
+  host_secret: string;
+  storage_root: string;
+  device_id: string;
+  device_public_key_b64: string;
+  auth_issuer?: string;
+  virtual_file_prefix?: string;
+}
+
+/** Signs with the host's registered Ed25519 key. Both values use unpadded base64url. */
+export interface PlatformDeviceSigner {
+  signDevice(messageB64: string): Promise<string>;
+}
+
 /** Result of prepareLaunch (mp-sdk-core.md §5 LaunchPlan). */
 export interface LaunchPlan {
   allowed: boolean;
@@ -67,6 +82,30 @@ function toBridgeError(e: Object): MpBridgeError {
   return new MpBridgeError(n.code ?? 1000, n.failJson ?? '{}');
 }
 
+interface DeviceSignRequest {
+  message_b64: string;
+}
+
+class DeviceSignature {
+  signature_b64: string;
+
+  constructor(signatureB64: string) {
+    this.signature_b64 = signatureB64;
+  }
+}
+
+/** Forwards the exact challenge to the configured signing key without exporting private key bytes. */
+async function signDevice(reqJson: string, signer?: PlatformDeviceSigner): Promise<string> {
+  if (signer === undefined) {
+    throw new MpBridgeError(9012, '{}');
+  }
+  const request: DeviceSignRequest = JSON.parse(reqJson) as DeviceSignRequest;
+  if (typeof request.message_b64 !== 'string' || request.message_b64.length === 0) {
+    throw new MpBridgeError(1001, '{}');
+  }
+  return JSON.stringify(new DeviceSignature(await signer.signDevice(request.message_b64)));
+}
+
 export class MpSdk {
   private readonly inner: native.NativeSdk;
 
@@ -75,11 +114,15 @@ export class MpSdk {
   }
 
   /**
-   * Creates an SDK instance. `storage` answers the SecureStorage Port, `paths` the path Ports.
+   * Creates an SDK instance with optional SecureStorage, paths and device signing Ports.
    * Throws MpBridgeError (1001) for an invalid configuration.
    */
-  static create(config: MpConfig, storage?: HarmonySecureStorage, paths?: MpPathResolver): MpSdk {
-    const handler = (port: string, reqJson: string): string | null | undefined => {
+  static create(config: MpConfig, storage?: HarmonySecureStorage, paths?: MpPathResolver,
+    signer?: PlatformDeviceSigner): MpSdk {
+    const handler: native.PortHandler = (port: string, reqJson: string): native.PortValue | Promise<native.PortValue> => {
+      if (port === 'device.sign') {
+        return signDevice(reqJson, signer);
+      }
       if (storage !== undefined && port.startsWith('secure_storage.')) {
         return storage.handlePort(port, reqJson);
       }
@@ -93,6 +136,12 @@ export class MpSdk {
     } catch (e) {
       throw toBridgeError(e as Object);
     }
+  }
+
+  /** Creates a real platform SDK using an enrolled key supplied by the Harmony host. */
+  static createPlatform(config: PlatformMpConfig, signer: PlatformDeviceSigner,
+    storage?: HarmonySecureStorage, paths?: MpPathResolver): MpSdk {
+    return MpSdk.create(config, storage, paths, signer);
   }
 
   /** One bridge call; appId is the DMPApp's appId (cross-checked with __mp.appId, R28). */

@@ -1,7 +1,7 @@
 // NAPI module libmp_sdk_napi.so (bindings.md §6, f7 tasks 4.4-4.6).
 //
 // ArkTS surface (types in ets/libmp_sdk_napi.d.ts):
-//   create(configJson: string, portHandler?: (port: string, reqJson: string) => string | null): NativeSdk
+//   create(configJson: string, portHandler?: PortHandler): NativeSdk
 //   NativeSdk.bridgeInvoke(module, event, dataJson, platformAppId?) : Promise<string>
 //   NativeSdk.prepareLaunch(appId) : Promise<string>
 //   NativeSdk.shutdown() : Promise<string>
@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "core/mp_napi_core.h"
 #include "core/mp_napi_log.h"
@@ -85,6 +86,77 @@ napi_value ThrowInvalid(napi_env env, const char* what) {
   return nullptr;
 }
 
+/// Converts a fulfilled host Port to the original C response shape.
+mp_napi::PortReply PortValue(napi_env env, napi_value value) {
+  std::optional<std::string> response;
+  if (!GetOptString(env, value, &response)) return {mp_napi::kInvalidParams, std::nullopt};
+  return {mp_napi::kOk, std::move(response)};
+}
+
+/// Preserves a numeric code from a synchronous throw or a rejected Promise.
+int32_t PortErrorCode(napi_env env, napi_value error) {
+  napi_value code = nullptr;
+  int32_t value = 0;
+  if (error != nullptr && napi_get_named_property(env, error, "code", &code) == napi_ok &&
+      napi_get_value_int32(env, code, &value) == napi_ok && value != 0) {
+    return value;
+  }
+  napi_value ignored = nullptr;
+  napi_get_and_clear_last_exception(env, &ignored);
+  return mp_napi::kGeneral;
+}
+
+struct PortContinuation {
+  mp_napi::PortCompletion complete;
+  bool rejected;
+};
+
+/// Runs on the JS thread when the host's Port Promise settles.
+napi_value CompletePortPromise(napi_env env, napi_callback_info info) {
+  void* data = nullptr;
+  size_t argc = 1;
+  napi_value value = Undefined(env);
+  if (napi_get_cb_info(env, info, &argc, &value, nullptr, &data) != napi_ok || data == nullptr) {
+    return Undefined(env);
+  }
+  auto* continuation = static_cast<PortContinuation*>(data);
+  if (argc == 0) value = Undefined(env);
+  if (continuation->rejected) {
+    continuation->complete({PortErrorCode(env, value), std::nullopt});
+  } else {
+    continuation->complete(PortValue(env, value));
+  }
+  return Undefined(env);
+}
+
+/// Releases the continuation even if the host never settles its Promise.
+void DeletePortContinuation(napi_env /*env*/, void* data, void* /*hint*/) {
+  delete static_cast<PortContinuation*>(data);
+}
+
+/// Creates a JS-owned continuation without retaining the dispatcher or expired native requests.
+bool MakePortContinuation(napi_env env, const mp_napi::PortCompletion& complete, bool rejected,
+                          napi_value* out) {
+  auto data = std::make_unique<PortContinuation>(PortContinuation{complete, rejected});
+  const char* name = rejected ? "rejectPort" : "resolvePort";
+  if (napi_create_function(env, name, NAPI_AUTO_LENGTH, CompletePortPromise, data.get(), out) != napi_ok ||
+      napi_add_finalizer(env, *out, data.get(), DeletePortContinuation, nullptr, nullptr) != napi_ok) {
+    return false;
+  }
+  data.release();
+  return true;
+}
+
+/// Registers settlement handlers without waiting on the ArkTS event loop.
+bool AttachPortPromise(napi_env env, napi_value promise, const mp_napi::PortCompletion& complete) {
+  napi_value then = nullptr;
+  napi_value callbacks[2] = {nullptr, nullptr};
+  return napi_get_named_property(env, promise, "then", &then) == napi_ok &&
+         MakePortContinuation(env, complete, false, &callbacks[0]) &&
+         MakePortContinuation(env, complete, true, &callbacks[1]) &&
+         napi_call_function(env, promise, then, 2, callbacks, nullptr) == napi_ok;
+}
+
 // ---------------------------------------------------------------------------------------------
 // JsHost / Waker over napi
 // ---------------------------------------------------------------------------------------------
@@ -126,41 +198,37 @@ class NapiHost : public mp_napi::JsHost {
     if (ref != nullptr) napi_delete_reference(env_, static_cast<napi_ref>(ref));
   }
 
-  int32_t CallPort(void* handler_ref, const std::string& port, const std::string& req,
-                   std::string* resp, bool* has_resp) override {
+  void CallPort(void* handler_ref, const std::string& port, const std::string& req,
+                mp_napi::PortCompletion complete) override {
     napi_handle_scope scope = nullptr;
-    napi_open_handle_scope(env_, &scope);
-    int32_t code = mp_napi::kGeneral;
+    if (napi_open_handle_scope(env_, &scope) != napi_ok) {
+      complete({mp_napi::kGeneral, std::nullopt});
+      return;
+    }
     napi_value fn = nullptr;
+    bool dispatched = false;
     if (napi_get_reference_value(env_, static_cast<napi_ref>(handler_ref), &fn) == napi_ok &&
         fn != nullptr) {
       napi_value args[2] = {MakeString(env_, port), MakeString(env_, req)};
       napi_value result = nullptr;
       if (napi_call_function(env_, Undefined(env_), fn, 2, args, &result) == napi_ok) {
-        napi_valuetype t;
-        napi_typeof(env_, result, &t);
-        if (t == napi_undefined || t == napi_null) {
-          code = mp_napi::kOk;
-        } else if (GetString(env_, result, resp)) {
-          *has_resp = true;
-          code = mp_napi::kOk;
-        } else {
-          code = mp_napi::kInvalidParams;
-        }
-      } else {
-        // A thrown error with a numeric `code` (e.g. 9020 storage error) is passed through.
-        napi_value exc = nullptr;
-        napi_get_and_clear_last_exception(env_, &exc);
-        napi_value code_v = nullptr;
-        int32_t thrown = 0;
-        if (exc != nullptr && napi_get_named_property(env_, exc, "code", &code_v) == napi_ok &&
-            napi_get_value_int32(env_, code_v, &thrown) == napi_ok && thrown != 0) {
-          code = thrown;
+        bool promise = false;
+        if (napi_is_promise(env_, result, &promise) == napi_ok) {
+          if (promise) {
+            dispatched = AttachPortPromise(env_, result, complete);
+          } else {
+            complete(PortValue(env_, result));
+            dispatched = true;
+          }
         }
       }
     }
+    if (!dispatched) {
+      napi_value error = nullptr;
+      napi_get_and_clear_last_exception(env_, &error);
+      complete({PortErrorCode(env_, error), std::nullopt});
+    }
     napi_close_handle_scope(env_, scope);
-    return code;
   }
 
  private:
@@ -373,7 +441,6 @@ napi_value Create(napi_env env, napi_callback_info info) {
   auto session = std::make_unique<SdkSession>(mp_napi::RealCAbi(), &state->dispatcher);
   std::string err;
   if (!session->Create(config, port_ref, &err)) {
-    if (port_ref != nullptr) napi_delete_reference(env, port_ref);
     napi_throw(env, MakeSdkError(env, mp_napi::kInvalidParams, err));
     return nullptr;
   }

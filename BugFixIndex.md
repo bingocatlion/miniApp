@@ -553,3 +553,4 @@
 | 2026-12-02 | BF-20261202-F7-03 | 原生桥拒绝丢失错误详情 | F7 / UniFFI | 旧的平面错误只保留通用文本 | Rust、实际 Swift FFI 与 Android 回调验证规范错误 | [详情](docs/bugfix/BugFix-20261202-f7-native-bridge-error-details.md) |
 | 2026-12-02 | BF-20261202-F7-04 | Android 原生宿主桥初始化失败或超时 | F7 / JNI 与 Kotlin 协程 | JNI 包名不符，Java 恢复路径缺少调度器 | API 34 ARM64 双 Dimina 容器实际执行 BD-03 | [详情](docs/bugfix/BugFix-20261202-f7-android-native-bridge-start.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-01 | Android 重开 Dimina 容器时恢复旧入口 | F7 / Android SDK | Android 最近任务持有已关闭容器的 Intent | API 34 ARM64 同一小程序重开、新票据、拒绝与卸载 | [详情](docs/bugfix/BugFix-20261202-f7-android-launch-task-history.md) |
+| 2026-12-02 | BF-20261202-HARMONY-01 | Harmony NAPI 把异步设备签名响应当成无效参数 | F7 / Harmony 设备签名 | Port 回调只识别同步字符串，Promise 被拒绝为 1001 | 实际 Node NAPI 与 Rust 验签，拒绝、超时、关闭和双 ABI 链接 | [详情](docs/bugfix/BugFix-20261202-harmony-async-device-sign.md) |
