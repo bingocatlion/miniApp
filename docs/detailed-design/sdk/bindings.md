@@ -400,6 +400,30 @@ macOS 上使用 LLVM `llvm-ar` 归档 `ring` 的 WASM 对象。若曾用 Apple `
 
 `MpSdk.create` 接收 `HostConfiguration` 和 `HostDevicePorts`。由可信宿主提供 `hostKey`、`hostSecret`、`baseUrl`、`storageRoot`、`deviceId` 以及可选 `authIssuer`。`storageRoot` 是单段 IndexedDB 命名空间。`devicePublicKey` 是 32 字节 Ed25519 公钥。`signDevice` 接收待签字节，同步或异步返回 64 字节签名。签名回调可直接使用宿主保管的不可导出 `CryptoKey`。
 
+### Web 映射账号
+
+在 `MpSdk.create` 或 `createMiniProgramWebHost` 的设备端口中传入 `hostUserTokenProvider`。有效票据调用 `sdk.bindApp(appId, ticket)` 时同步读取缓存。缓存未就绪时返回 9011，宿主取得令牌后可重试。应用桥只接收授权结果及稳定的错误码。
+
+```ts
+import type { HostUserTokenProvider } from './pkg/mp_sdk_wasm.js'
+
+const hostUserTokenProvider: HostUserTokenProvider = {
+  currentToken() {
+    return accountStore.cachedHostToken()
+  },
+  async requestRefresh() {
+    const newToken = await accountStore.refreshHostToken()
+    if (hasBoundApp()) {
+      await sdk.updateHostUserToken(newToken)
+    }
+  },
+}
+```
+
+`accountStore` 由可信宿主提供，刷新应更新其内存缓存。`hasBoundApp()` 由宿主根据已成功返回且仍在使用的应用会话维护。请求刷新时的 `reason` 为 `'rejected'`，SDK 发出通知后继续完成当前调用，由宿主决定后续重试。若首次绑定尚未成功，刷新缓存后重试 `bindApp`。已绑定会话用 `updateHostUserToken` 续期。同账号续期后原应用票据仍可使用。显式传给 `bindApp` 的令牌优先于缓存。平台原生账户模式不接受映射账号端口。
+
+### Web IM
+
 启用 IM 的 WASM 产物通过已绑定的 `WasmAppSession.im()` 打开 PLAIN 私聊。宿主使用 `subscribeImMessages` 接收已提交的消息。订阅沿用同一应用票据，允许断线后重连。保留每次发送的 UUIDv7，可查询发件箱状态或安全重试同一条消息。用户 ID、会话位置和 PTS 以十进制字符串传递。
 
 ```ts

@@ -9,7 +9,7 @@ use std::{
 
 use js_sys::{Function, Reflect, Uint8Array};
 use mp_sdk_core::{
-    app_session::{AppSession, BindOptions},
+    app_session::{AppSession, BindOptions, HostTokenRefreshReason, HostUserTokenProvider},
     developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
     device_session::DeviceSigner,
     MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
@@ -43,6 +43,13 @@ export interface HostDevicePorts {
     devicePublicKey: Uint8Array;
     signDevice(input: Uint8Array): Uint8Array | Promise<Uint8Array>;
     showConsent?(prompt: HostConsentPrompt, signal: AbortSignal): HostConsentDecision | Promise<HostConsentDecision>;
+    hostUserTokenProvider?: HostUserTokenProvider;
+}
+export interface HostUserTokenProvider {
+    /** Reads the current mapped host token from memory. */
+    currentToken(): string | null;
+    /** Schedules a host refresh after Auth rejects the device session. */
+    requestRefresh(reason: 'rejected'): void | Promise<void>;
 }
 export interface HostConsentPrompt {
     app: { name: string; icon?: string };
@@ -100,6 +107,64 @@ struct HostDeviceSigner {
 }
 
 struct BrowserConsentUi(SendWrapper<Function>);
+
+struct BrowserHostTokenProvider {
+    receiver: SendWrapper<JsValue>,
+    current_token: SendWrapper<Function>,
+    request_refresh: SendWrapper<Function>,
+}
+
+impl BrowserHostTokenProvider {
+    /// Resolves the optional trusted host port and checks both callbacks before opening the SDK.
+    fn from_ports(ports: &JsValue) -> Result<Option<Self>, JsValue> {
+        let receiver = Reflect::get(ports, &"hostUserTokenProvider".into())
+            .map_err(|_| failure(1001, "invalid hostUserTokenProvider port"))?;
+        if receiver.is_undefined() {
+            return Ok(None);
+        }
+        let method = |name: &str| {
+            Reflect::get(&receiver, &name.into())
+                .ok()
+                .and_then(|value| value.dyn_into::<Function>().ok())
+                .map(SendWrapper::new)
+                .ok_or_else(|| failure(1001, "hostUserTokenProvider requires both callbacks"))
+        };
+        Ok(Some(Self {
+            current_token: method("currentToken")?,
+            request_refresh: method("requestRefresh")?,
+            receiver: SendWrapper::new(receiver),
+        }))
+    }
+}
+
+impl HostUserTokenProvider for BrowserHostTokenProvider {
+    /// Reads the callback synchronously and treats an invalid result as a missing credential.
+    fn current_token(&self) -> Option<String> {
+        self.current_token.call0(&self.receiver).ok()?.as_string()
+    }
+
+    /// Dispatches the rejection notification and consumes a failed asynchronous callback.
+    fn request_refresh(&self, reason: HostTokenRefreshReason) {
+        let reason = match reason {
+            HostTokenRefreshReason::Rejected => "rejected",
+        };
+        match self
+            .request_refresh
+            .call1(&self.receiver, &JsValue::from_str(reason))
+        {
+            Ok(result) if !result.is_undefined() => {
+                let promise = js_sys::Promise::resolve(&result);
+                wasm_bindgen_futures::spawn_local(async move {
+                    if wasm_bindgen_futures::JsFuture::from(promise).await.is_err() {
+                        tracing::debug!("browser host token refresh callback rejected");
+                    }
+                });
+            }
+            Err(_) => tracing::debug!("browser host token refresh callback threw"),
+            Ok(_) => {}
+        }
+    }
+}
 
 struct AbortConsent(Option<web_sys::AbortController>);
 
@@ -234,6 +299,9 @@ impl MpSdk {
                 .dyn_into::<Function>()
                 .map_err(|_| failure(1001, "showConsent must be a function"))?;
             builder = builder.consent_ui(Arc::new(BrowserConsentUi(SendWrapper::new(callback))));
+        }
+        if let Some(provider) = BrowserHostTokenProvider::from_ports(&ports)? {
+            builder = builder.host_user_token_provider(Arc::new(provider));
         }
         if input.native_account {
             builder = builder.identity(mp_sdk_core::HostIdentity::Native);

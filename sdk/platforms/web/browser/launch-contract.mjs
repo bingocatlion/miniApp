@@ -52,6 +52,7 @@ const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><m
     ports: {
       devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
       async signDevice(message) { return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, message)) },
+      hostUserTokenProvider: window.hostUserTokenProvider,
     },
     createContainer(options) {
       if (${measureBridge}) {
@@ -120,14 +121,16 @@ async function developerFixture(t) {
 }
 
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', { imPackage, developer, authBackend } = {}) {
+async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', { imPackage, developer, authBackend, mappedHost } = {}) {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
   const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
   const deviceSession = authBackend?.device ?? `mpdv_${randomBytes(32).toString('base64url')}`
+  const rotatedHostUser = mappedHost && `mphu_${randomBytes(32).toString('base64url')}`
+  const rotatedDevice = mappedHost && `mpdv_${randomBytes(32).toString('base64url')}`
   const authorizationCode = `mpac_${randomBytes(32).toString('base64url')}`
   const accessToken = developer?.accessToken ?? `mpat_${randomBytes(32).toString('base64url')}`
-  const scope = developer ? 'openid' : 'im.session'
+  const scope = developer || mappedHost ? 'openid' : 'im.session'
   const challenge = randomBytes(32)
   let devicePublicKey
   const now = Date.now()
@@ -192,17 +195,18 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
         }
         observed.push(`auth:${result.data?.status ?? result.code}`)
         response.writeHead(upstream.status, { 'content-type': 'application/json' }).end(bytes)
-      } else if ((imPackage || developer) && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
+      } else if ((imPackage || developer || mappedHost) && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
         const buffers = []
         for await (const buffer of request) buffers.push(buffer)
         const body = Buffer.concat(buffers).toString('utf8')
         if (url.pathname === '/oauth2/authorize') {
-          assert.ok(request.headers.authorization === `Device ${deviceSession}`)
+          assert.ok(request.headers.authorization === `Device ${rotatedDevice || deviceSession}`)
           const grant = JSON.parse(body)
           assert.equal(grant.scope, scope)
-          assert.equal(grant.client_id, `${appId}.sdk`)
+          assert.equal(grant.client_id, mappedHost ? appId : `${appId}.sdk`)
           pkceChallenge = grant.code_challenge
+          if (mappedHost) observed.push('authorize:rotated')
           json({ status: 'code', code: authorizationCode, expires_in: 60 })
         } else if (url.pathname === '/oauth2/token') {
           assert.ok(request.headers.authorization === `Device ${deviceSession}`)
@@ -264,7 +268,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
             allowed: true, app_id: appId, path: 'pages/index', launch_ticket: legacyTicket ?? ticket,
             ...(legacyTicket ? {} : { version_code: 7, version_name: '7.0.0' }),
             ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities,
-            scopes: authBackend ? ['profile', 'fixture.invalid'] : imPackage || developer ? [scope] : [],
+            scopes: authBackend ? ['profile', 'fixture.invalid'] : imPackage || developer || mappedHost ? [scope] : [],
             allowed_domains: { request: developer ? [developer.authority] : [], upload: [], download: [], socket: [] },
           })
         } else if (url.pathname.endsWith('device:challenge')) {
@@ -272,10 +276,20 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
           json({ challenge: challenge.toString('base64url'), expires_in: 60 })
         } else {
           assert.equal(body.device_key_ref, deviceKey)
-          assert.equal(body.host_user_token === hostUser, true)
           const message = Buffer.concat([challenge, Buffer.from('https://127.0.0.1')])
           assert.equal(verify(null, message, devicePublicKey, Buffer.from(body.signature, 'base64url')), true)
-          json({ device_session: deviceSession, user_ref: 'mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ', expires_in: 86400 })
+          const userRef = 'mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
+          if (mappedHost && observed.includes('device:initial') && body.host_user_token == null) {
+            observed.push('device:rejected')
+            response.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 3414 }))
+          } else if (mappedHost && body.host_user_token === rotatedHostUser) {
+            observed.push('device:rotated')
+            json({ device_session: rotatedDevice, user_ref: userRef, expires_in: 86400 })
+          } else {
+            assert.ok(body.host_user_token === hostUser, 'device binding must use the cached host token')
+            if (mappedHost) observed.push('device:initial')
+            json({ device_session: deviceSession, user_ref: userRef, expires_in: mappedHost ? 3600 : 86400 })
+          }
         }
       } else if (url.pathname === manifestPath) {
         assert.equal(request.method, 'GET')
@@ -301,7 +315,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   origin = `http://127.0.0.1:${server.address().port}`
   return {
-    origin, ticket, hostUser, observed,
+    origin, ticket, hostUser, rotatedHostUser, observed,
     verifyPkce(verifier) { return createHash('sha256').update(verifier).digest('base64url') === pkceChallenge },
     setRefusal(value) { refusal = value },
     useLegacyReceipt() {
@@ -434,6 +448,77 @@ test(`routes the generated bridge catalog through ${browserTitle} and the dimina
   assert.equal(developer.received, 1)
   assert.equal(fixture.observed.filter(entry => entry === 'events').length, 1)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
+})
+
+test('mapped host refresh preserves the browser application session', { timeout: 45_000 }, async t => {
+  const fixture = await fixtureServer([], 'difile://', { mappedHost: true })
+  t.after(fixture.close)
+  const browser = await openBrowser(t)
+  const page = await browser.newPage()
+  await page.addInitScript(() => {
+    window.hostUserTokenProvider = {
+      token: null,
+      reads: 0,
+      refreshes: [],
+      currentToken() {
+        this.reads++
+        return this.token
+      },
+      async requestRefresh(reason) {
+        this.refreshes.push(reason)
+        throw new Error('fixture host refresh failed')
+      },
+    }
+    window.unhandledHostRefresh = false
+    window.addEventListener('unhandledrejection', () => { window.unhandledHostRefresh = true })
+  })
+  await page.goto(fixture.origin)
+  await page.waitForFunction(() => window.hostReady !== undefined)
+  const result = await page.evaluate(async ({ selector, appId, ticket, hostUser, rotatedHostUser }) => {
+    const host = await window.hostReady
+    const { sdk } = host
+    const provider = window.hostUserTokenProvider
+    await host.startMiniProgram(selector)
+    const bindFailure = async launchTicket => {
+      try {
+        await sdk.bindApp(appId, launchTicket)
+        return 0
+      } catch (error) {
+        return error.code
+      }
+    }
+    const invalidTicket = await bindFailure('invalid')
+    const readsBeforeBind = provider.reads
+    const missingToken = await bindFailure(ticket)
+    if (missingToken !== 9011) throw new Error(`missing cached token returned ${missingToken}`)
+    provider.token = hostUser
+    const session = await sdk.bindApp(appId, ticket)
+    const authorize = () => sdk.bridgeInvoke('MPAuth', 'MPAuth.authorize', JSON.stringify({
+      scopes: ['openid'], prompt: 'none',
+      __mp: { v: 1, appId, ticket, rid: '0193fc00-0000-7000-8000-000000000001' },
+    }), appId)
+    let rejection
+    try {
+      await authorize()
+    } catch (error) {
+      rejection = error.code
+    }
+    provider.token = rotatedHostUser
+    await sdk.updateHostUserToken(rotatedHostUser)
+    const { code, granted_scopes: scopes } = JSON.parse(await authorize())
+    return {
+      invalidTicket, readsBeforeBind, reads: provider.reads, refreshes: provider.refreshes, rejection,
+      unhandledRefresh: window.unhandledHostRefresh,
+      account: session.readiness().account, scopes, granted: /^mpac_[A-Za-z0-9_-]{43}$/.test(code),
+    }
+  }, { selector, appId, ticket: fixture.ticket, hostUser: fixture.hostUser, rotatedHostUser: fixture.rotatedHostUser })
+  assert.deepEqual(result, {
+    invalidTicket: 1302, readsBeforeBind: 0, reads: 2, refreshes: ['rejected'], rejection: 1000,
+    unhandledRefresh: false, account: 'authenticated', scopes: ['openid'], granted: true,
+  })
+  assert.deepEqual(fixture.observed, [
+    'register', 'launch', 'manifest', 'device:initial', 'device:rejected', 'device:rotated', 'authorize:rotated',
+  ])
 })
 
 if (process.env.MP_TEST_AUTHORIZE_ORIGIN) {

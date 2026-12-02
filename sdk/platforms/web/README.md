@@ -2,6 +2,8 @@
 
 `createMiniProgramWebHost` 初始化 WASM 和 dimina 容器。使用返回的 `startMiniProgram(appId, entry?)` 启动，使用 dimina 容器的销毁接口结束视图及其启动票据。 [配置和调用示例](../../../docs/detailed-design/sdk/bindings.md#5-webwasm-bindgen)
 
+映射账号宿主可配置 `ports.hostUserTokenProvider`，从宿主的登录缓存读取当前令牌。收到 `requestRefresh('rejected')` 后，宿主异步刷新登录缓存并向已绑定的 SDK 提交 `sdk.updateHostUserToken(newToken)`。同账号续期后原应用会话可继续使用。 [宿主端口示例](../../../docs/detailed-design/sdk/bindings.md#web-映射账号)
+
 ## 本地验收
 
 ```sh
