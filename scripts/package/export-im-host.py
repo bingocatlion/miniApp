@@ -116,6 +116,7 @@ def production_manifest(text, member):
     projected = replace_definition(projected, r'^miniapp-distribution = \[[^\n]*\]\n', "")
     projected = replace_definition(projected, r'^miniapp-sdk-oauth = \[[^\n]*\]\n', "")
     projected = replace_definition(projected, r'^mp-miniapp = \{[^\n]*\}\n', "")
+    projected = replace_definition(projected, r'^zip = \{[^\n]*\}\n', "")
     projected = replace_definition(projected, r'^\[package\]$', "[package]\nautobins = false")
     # The shared Rust source has cfgs for the platform profile. Cargo still checks all other features.
     return projected + '''

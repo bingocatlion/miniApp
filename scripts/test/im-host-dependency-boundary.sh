@@ -40,6 +40,12 @@ platform_deps=$(production_tree -p mp-server)
 grep -Eq '^mp-miniapp ' <<< "$platform_deps"
 grep -Eq '^mp-dist ' <<< "$platform_deps"
 
+miniapp_server_deps=$(production_tree -p mp-server --no-default-features \
+    --features miniapp-distribution,miniapp-sdk-oauth)
+reject_dependencies 'standalone miniapp platform' '^mp-im(-[^ ]+)? ' "$miniapp_server_deps"
+grep -Eq '^mp-miniapp ' <<< "$miniapp_server_deps"
+grep -Eq '^mp-dist ' <<< "$miniapp_server_deps"
+
 miniapp_deps=$(production_tree -p mp-miniapp --features sdk-oauth-postgres)
 reject_dependencies 'miniapp business library' '^mp-(server|im|im-protocol) ' "$miniapp_deps"
 grep -Eq '^diesel ' <<< "$miniapp_deps"

@@ -329,6 +329,17 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 默认构建开启 `miniapp-distribution`，装配清单、清单令牌轮换、启动检查、发布快照仓储和 SDK 事件上报。选择 `--no-default-features --features diesel-backend,im` 时，IM 宿主保留设备注册、设备会话和 IM 凭据接入。清单、轮换、启动检查和事件上报返回 404 / 1002，并使用通用 HTTP 配额。设备注册仍按现有契约返回首个清单令牌。 [业务库接入](mp-miniapp.md#21-分发规则的独立接入)
 
+### 小程序平台单独部署
+
+使用下列组合构建小程序平台宿主。部署时应用 PostgreSQL `core` 迁移，按需运行 `api`、`auth` 和 `worker` 角色。HTTP、数据库及存储适配器由 `mp-server` 装配，分发和应用授权规则由 `mp-miniapp` 提供。
+
+```sh
+cargo build --locked -p mp-server --no-default-features \
+  --features miniapp-distribution,miniapp-sdk-oauth --bin mp-server
+```
+
+该组合的生产与构建依赖图排除 IM 运行时和协议库。`checks.im.status` 报告 `disabled`，`oauth.im.credentials` 返回 404 / 3800。单独部署仍支持设备注册、启动、清单、包下载和 SDK OAuth 路由。接入小程序内 IM 时，使用启用 `im` 的 Auth 签发服务，客户端持凭据连接独立 IM 网关的 Wire2 地址。 [双向依赖门禁](../../../scripts/test/im-host-dependency-boundary.sh) [本机验收](../../gates/evidence/platform-only-1135f6ff/receipt.json)
+
 ### PostgreSQL IM 源码迁移
 
 在平台工作区运行 `python3 scripts/package/export-im-host.py output/im-host-source`，从当前 Git 提交导出到新目录。导出目录是独立 Cargo workspace，包含 `mp-server`、`mp-im`、协议、公共库、`mp-migrate`、PostgreSQL 迁移和编译所需的契约。目录内的 `README.md` 记录构建命令，`SOURCE_REVISION` 记录源提交。 [导出器](../../../scripts/package/export-im-host.py)

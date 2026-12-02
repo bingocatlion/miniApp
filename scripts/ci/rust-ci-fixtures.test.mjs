@@ -142,7 +142,7 @@ test('app-bound IM process fixtures compile the checkout with MiniApp SDK OAuth'
   assert.ok(scyllaFeatures?.includes('miniapp-sdk-oauth'), 'Scylla platform fixture needs SDK grant routes');
 });
 
-test('the IM dependency gate rejects platform edges in all migration profiles', () => {
+test('the dependency gate rejects edges between independently deployable profiles', () => {
   const directory = mkdtempSync(join(tmpdir(), 'miniapp-im-dependency-'));
   try {
     writeFileSync(join(directory, 'cargo'), `#!/usr/bin/env bash
@@ -155,6 +155,8 @@ case " $* " in
     printf '%s\\n' 'mp-miniapp v0.1.0' 'diesel v2.3.5' 'mp-dist v0.1.0' "$MINIAPP_OAUTH_DEPENDENCY" ;;
   *" -p mp-miniapp "*)
     printf '%s\\n' 'mp-miniapp v0.1.0' 'mp-dist v0.1.0' ;;
+  *" -p mp-server --no-default-features --features miniapp-distribution,miniapp-sdk-oauth "*)
+    printf '%s\\n' 'mp-server v0.1.0' 'mp-miniapp v0.1.0' 'mp-dist v0.1.0' "$MINIAPP_SERVER_DEPENDENCY" ;;
   *" -p mp-server --no-default-features "*)
     printf '%s\\n' 'mp-server v0.1.0' 'mp-im v0.1.0' 'mp-im-protocol v0.1.0' 'diesel v2.3.5' "$HOST_DEPENDENCY" ;;
   *" -p mp-server "*)
@@ -170,6 +172,7 @@ esac
         HOST_DEPENDENCY: '',
         GATEWAY_DEPENDENCY: '',
         COMBINED_DEPENDENCY: '',
+        MINIAPP_SERVER_DEPENDENCY: '',
         MINIAPP_OAUTH_DEPENDENCY: '',
         ...edge,
       },
@@ -182,6 +185,8 @@ esac
       [{ GATEWAY_DEPENDENCY: 'mp-server v0.1.0' }, /standalone IM gateway/],
       [{ GATEWAY_DEPENDENCY: 'mp-miniapp-protocol v0.1.0' }, /standalone IM gateway/],
       [{ COMBINED_DEPENDENCY: 'mp-sdk-core v0.1.0' }, /combined IM workspace/],
+      [{ MINIAPP_SERVER_DEPENDENCY: 'mp-im v0.1.0' }, /standalone miniapp platform/],
+      [{ MINIAPP_SERVER_DEPENDENCY: 'mp-im-protocol v0.1.0' }, /standalone miniapp platform/],
       [{ MINIAPP_OAUTH_DEPENDENCY: 'mp-im-protocol v0.1.0' }, /miniapp business library/],
     ]) {
       const result = run(edge);

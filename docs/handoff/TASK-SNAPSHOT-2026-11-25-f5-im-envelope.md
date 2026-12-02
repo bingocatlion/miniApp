@@ -2949,3 +2949,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `6185a3a8` 导出源码并先搬移，构建独立网关、PostgreSQL 兼容宿主、ScyllaDB 兼容宿主及迁移工具。校验四个包内产物的 SHA-256。共享库 `server` 编译检查和迁移嵌入搬移合同通过，生产依赖图排除小程序业务和 SDK。独立网关无需链接兼容宿主。 [源码包回执](../gates/evidence/f5-local-source-6185a3a8/receipt.json)
 - 同提交的 SDK 测试程序构建通过，八项本机进程合同无失败。独立网关与 ScyllaDB 兼容宿主均验证在线位置 1–2、断线后位置 3–7、PTS 增量 5。PostgreSQL 兼容宿主通过 95 条迁移、零条待执行、就绪及 TLS WebSocket 101。ScyllaDB 虚拟机移除默认路由，在隔离环境应用包内 12 条 CQL 迁移，测试后关闭。 [本机 G4 验收记录](../gates/G4-f2.md)
 - 关闭 1.1，F5 进度为 55/59。余下为三通道真机推送、物理双设备 P2P、性能基线 PR 评审和 G4 总验收。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 小程序与 IM 双向部署边界
+
+- 小程序宿主用 `miniapp-distribution,miniapp-sdk-oauth` 构建，以 `api,auth` 在本机启动。数据库仅应用 57 条 Core 迁移。分发四项返回 200，下载摘要与官方 ZIP 一致。IM 就绪标为 `disabled`，换凭据返回 404 / 3800。
+- 现有依赖门禁补上小程序部署组合。16 项 CI 夹具合同通过。IM 源码包去掉种子 ZIP 依赖，搬移后通过兼容宿主和独立网关的锁定依赖解析与编译检查。 [双向部署证据](../gates/evidence/platform-only-1135f6ff/receipt.json)

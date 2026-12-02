@@ -38,6 +38,10 @@ cd "$fixture/host"
 test ! -e crates/mp-miniapp
 test ! -e crates/mp-dist
 test ! -e sdk
+if grep -Eq '^zip = ' crates/mp-server/Cargo.toml; then
+    echo 'exported IM host retains the miniapp seed ZIP dependency' >&2
+    exit 1
+fi
 test "$(cat SOURCE_REVISION)" = "$(git -C "$repo_root" rev-parse HEAD)"
 sh scripts/migrate/scylla-migrations.sh crates/mp-server/scylla/migrations crates/mp-im/scylla/migrations >/dev/null
 scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$(cat SOURCE_REVISION)" \

@@ -1,0 +1,34 @@
+{
+  "checkedDate": "2026-12-02",
+  "serverSourceRevision": "1135f6ff",
+  "environment": "isolated loopback services with native PostgreSQL 17.12",
+  "serverFeatures": ["miniapp-distribution", "miniapp-sdk-oauth"],
+  "serverRoles": ["api", "auth"],
+  "coreMigrationsApplied": 57,
+  "imSchemasPresent": false,
+  "mountedRoutes": [
+    "dist.device.register",
+    "dist.launch.check",
+    "dist.manifest.get",
+    "oauth.authorize",
+    "oauth.token.device"
+  ],
+  "http": {
+    "readiness": 200,
+    "imReadiness": "disabled",
+    "imCredentialStatus": 404,
+    "imCredentialCode": 3800,
+    "deviceRegistration": 200,
+    "launchCheck": 200,
+    "manifest": 200,
+    "signedDownload": 200,
+    "zipSha256Verified": true
+  },
+  "boundary": {
+    "lockedProductionGraphs": 6,
+    "ciFixtureContractsPassed": 16,
+    "exportedHostAndGatewayLockedGraph": true,
+    "exportedHostAndGatewayCargoCheck": true,
+    "exportedSeedZipDependencyPresent": false
+  }
+}
