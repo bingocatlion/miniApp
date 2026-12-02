@@ -1,0 +1,15 @@
+{
+  "checkoutBaseRevision": "68b81cd3",
+  "checkedDate": "2026-12-02",
+  "scope": "Android Dimina v1.8.0 adapter JVM contracts and native readiness metadata",
+  "gradleTask": ":mp-sdk-dimina:test",
+  "debugTestsPassed": 8,
+  "releaseTestsPassed": 8,
+  "aarTask": ":mp-sdk-dimina:assembleRelease",
+  "aarSha256": "d7e7bd5ebdf5df6f4abf68e12a29c0ed11bc48a471d14adc1204c14c9112f870",
+  "nativeHostFoundationTestsPassed": 2,
+  "nativeHostImFoundationTestsPassed": 2,
+  "nativeReadinessBuildModulesVerified": true,
+  "nativeBindingTemplatesGeneratedInBothConfigurations": true,
+  "coreAarTaskDidNotSelectDiminaDryRun": true
+}

@@ -472,7 +472,7 @@ package_android_aar() {
     done
     local abi_property
     abi_property="$(IFS=,; echo "${abis[*]}")"
-    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" "-Pmp.android.ndkDir=$ndk_path" assembleRelease; then
+    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" "-Pmp.android.ndkDir=$ndk_path" :assembleRelease; then
         print_error "❌ Android AAR packaging failed: Gradle assembleRelease exited non-zero"
         return 1
     fi

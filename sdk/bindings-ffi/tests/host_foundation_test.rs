@@ -36,10 +36,13 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     let first = builder.build().await.unwrap();
     let second = builder.build().await.unwrap();
     assert!(Arc::ptr_eq(&first, &second));
-    assert!(first
-        .readiness_json()
-        .unwrap()
-        .contains("\"foundation\":\"ready\""));
+    let readiness: serde_json::Value =
+        serde_json::from_str(&first.readiness_json().unwrap()).unwrap();
+    assert_eq!(readiness["foundation"], "ready");
+    assert_eq!(
+        readiness["modules"],
+        serde_json::json!(mp_sdk_core::bridge::compiled_bridge_modules())
+    );
     let different = MpConfig {
         device_id: "different-device".into(),
         ..config

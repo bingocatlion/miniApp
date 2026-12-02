@@ -4,8 +4,11 @@ use std::sync::Arc;
 
 use mp_sdk_core::{
     app_session::{AppSession as CoreAppSession, BindOptions as CoreBindOptions},
-    bridge::{qualified_bridge_event, qualified_bridge_subscription, BridgeError},
+    bridge::{
+        compiled_bridge_modules, qualified_bridge_event, qualified_bridge_subscription, BridgeError,
+    },
     device_session::DeviceSigner,
+    readiness::ReadinessVector,
     MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder, SdkError as CoreError,
 };
 use zeroize::Zeroizing;
@@ -281,9 +284,20 @@ impl MpSdk {
             .await??)
     }
 
-    /// Serializes the platform host's readiness axes.
+    /// Serializes readiness together with the modules included in this build.
     pub fn readiness_json(&self) -> FfiResult<String> {
-        serde_json::to_string(&self.core.readiness()).map_err(|_| SdkError::SerializationError)
+        #[derive(serde::Serialize)]
+        struct HostReadiness {
+            #[serde(flatten)]
+            vector: ReadinessVector,
+            modules: Vec<&'static str>,
+        }
+
+        serde_json::to_string(&HostReadiness {
+            vector: self.core.readiness(),
+            modules: compiled_bridge_modules(),
+        })
+        .map_err(|_| SdkError::SerializationError)
     }
 
     /// Dispatches one JSON event for the exact approved container.

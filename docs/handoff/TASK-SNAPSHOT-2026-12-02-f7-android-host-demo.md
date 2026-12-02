@@ -26,3 +26,5 @@
 - `:mp-sdk-dimina:test` 在 Debug 和 Release 各通过 8 项；`assembleRelease` 生成适配层 AAR。实体容器 BD-03、流式生命周期、全量错误码和 BR-06 实机取样继续跟踪。
 
 [接入与复验命令](../../sdk/platforms/android/mp-sdk-dimina/README.md)
+
+原生就绪 JSON 发布 `modules`，由 Rust 编译产物决定。`host` 和 `host,im` 两种本机 native feature 的合同各通过 2 项，原有 UniFFI 生成签名与错误枚举保持兼容。根 Android SDK 的 `:assembleRelease` 任务预演只运行根组件。7.1 的 Gradle 任务通过并已勾选。 [完整回执](../gates/evidence/f7-local-android-dimina-adapter-68b81cd3/receipt.json)
