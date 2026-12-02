@@ -136,7 +136,7 @@ pub trait SecureStorage: Send + Sync {            // token 族、device_key 落�
 }
 pub trait HostUserTokenProvider: Send + Sync {    // HostIdentity::Mapped；宿主同步返回缓存，SDK 不在 UI 线程等它
     fn current_token(&self) -> Option<String>;
-    fn request_refresh(&self, reason: RefreshReason);   // 宿主异步刷新后调 MpSdk::update_host_user_token
+    fn request_refresh(&self, reason: HostTokenRefreshReason); // 宿主异步刷新后调 MpSdk::update_host_user_token
 }
 pub trait ConsentUi: Send + Sync {                // SDK UI Kit 默认实现；宿主可换肤或自绘
     fn show_consent(&self, req: ConsentRequest, done: Box<dyn FnOnce(ConsentDecision) + Send>);
@@ -437,6 +437,8 @@ store.delete("theme").await?;
 | 管理面 | `ManagementCredentialProvider` | Bearer JWT（D18） | `auth.refresh`，单飞；见 `console-sdk.md` |
 
 同一进程两个 `MpSdk`（不同 host_key / base_url）互不共享 provider、Store 路径、token（`P-ENV-ISO`）。
+
+Rust 映射宿主通过 `MpSdkBuilder::host_user_token_provider(Arc<dyn HostUserTokenProvider>)` 接入现有登录缓存。Foundation 构建及无效票据请求均不调用缓存。有效票据绑定先用显式 `BindOptions.host_user_token`，省略时读该端口。已配置的缓存为空时返回 9011，由宿主取得令牌后重试。绑定或已绑定设备续期收到 3414 时，SDK 在释放设备锁后调用 `request_refresh(HostTokenRefreshReason::Rejected)`。宿主应立即返回，再异步取得新令牌。已绑定账号可调用 `MpSdk::update_host_user_token`。同账号保留现有应用会话，换账号继续遵守原有重新绑定校验。
 
 应用 OAuth 回执由实例内的应用绑定和 scope 集合持有。即使同一进程中 app ID 和 scope 同时相同，另一实例的 SDK 子客户端仍需用自己的设备授权请求凭据。解绑使指定应用代数的凭据门面失效，退出清除当前实例剩余应用的授权缓存。
 

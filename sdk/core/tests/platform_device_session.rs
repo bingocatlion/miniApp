@@ -25,8 +25,45 @@ use tokio::{
 mod signed_host;
 
 #[cfg(feature = "updates")]
+use mp_sdk_core::app_session::{BindOptions, HostTokenRefreshReason, HostUserTokenProvider};
+#[cfg(feature = "updates")]
 use signed_host::AppBindingFixture;
 use signed_host::{exchange, exchange_envelope, read_request, reply, TestSigner};
+
+/// Records refresh signals from the SDK while providing a cached host token.
+#[cfg(feature = "updates")]
+struct TestHostTokenProvider {
+    token: OpaqueToken,
+    reads: std::sync::atomic::AtomicUsize,
+    refreshes: std::sync::Mutex<Vec<HostTokenRefreshReason>>,
+}
+
+#[cfg(feature = "updates")]
+impl TestHostTokenProvider {
+    /// Starts with a unique fixture token and no refresh signals.
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            token: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
+            reads: Default::default(),
+            refreshes: Default::default(),
+        })
+    }
+}
+
+#[cfg(feature = "updates")]
+impl HostUserTokenProvider for TestHostTokenProvider {
+    /// Supplies the fixture's locally cached token.
+    fn current_token(&self) -> Option<String> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(self.token.expose().to_owned())
+    }
+
+    /// Stores the refresh reason without running a network operation.
+    fn request_refresh(&self, reason: HostTokenRefreshReason) {
+        self.refreshes.lock().unwrap().push(reason);
+    }
+}
 
 /// Closing one SDK on a shared runtime aborts its signed request while another SDK still enrolls.
 #[tokio::test]
@@ -103,6 +140,118 @@ async fn should_cancel_only_the_closed_foundations_requests_on_a_host_runtime() 
     assert_eq!(receipt.unwrap().token(), manifest.expose());
     live.shutdown().await.unwrap();
     assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
+}
+
+/// Reads the mapped host's cached token and requests one refresh for a shared rejection.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_read_the_mapped_host_port_and_notify_once_after_device_binding_is_rejected() {
+    let port = TestHostTokenProvider::new();
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.host_user_token_provider(port.clone()))
+            .await;
+    let invalid = fixture
+        .sdk
+        .bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: "invalid",
+                host_user_token: None,
+            },
+        )
+        .await;
+    assert_eq!(invalid.unwrap_err().error_code(), 1302);
+    assert_eq!(port.reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let ticket = fixture.authorize(true).await;
+    let bind = || {
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        )
+    };
+    let (first, second, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            bind(),
+            bind(),
+            fixture.reply_to_host_binding(
+                Some(port.token.expose()),
+                "401 Unauthorized",
+                json!({"code":3414}),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(first.unwrap_err().error_code(), 3414);
+    assert_eq!(second.unwrap_err().error_code(), 3414);
+    assert_eq!(
+        *port.refreshes.lock().unwrap(),
+        [HostTokenRefreshReason::Rejected]
+    );
+}
+
+/// A rejected background renewal signals the mapped host and accepts a same-user replacement.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_notify_the_host_when_a_bound_device_renewal_is_rejected() {
+    let port = TestHostTokenProvider::new();
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.host_user_token_provider(port.clone()))
+            .await;
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let binding = fixture.sdk.bind_app(
+        &fixture.app_id,
+        BindOptions {
+            launch_ticket: &ticket,
+            host_user_token: None,
+        },
+    );
+    let (bound, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(binding, fixture.reply_to_host_binding(Some(port.token.expose()), "200 OK", json!({"code":0,"data":{
+            "device_session":device.expose(), "expires_in":3600, "user_ref":fixture.user_ref,
+        }})))
+    }).await.unwrap();
+    let bound = bound.unwrap();
+    let tokens = bound.token_provider(&["openid"]).unwrap();
+    let (declined, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            tokens.current(),
+            fixture.reply_to_host_binding(None, "401 Unauthorized", json!({"code":3414}))
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(declined.unwrap_err().error_code(), 3414);
+    assert_eq!(
+        *port.refreshes.lock().unwrap(),
+        [HostTokenRefreshReason::Rejected]
+    );
+
+    let rotated = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+    let replacement = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let (updated, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(fixture.sdk.update_host_user_token(rotated.expose().to_owned()), fixture.reply_to_host_binding(Some(rotated.expose()), "200 OK", json!({"code":0,"data":{
+            "device_session":replacement.expose(), "expires_in":86400, "user_ref":fixture.user_ref,
+        }})))
+    }).await.unwrap();
+    updated.unwrap();
+    assert_eq!(bound.user_ref().unwrap(), fixture.user_ref);
+    let current = tokio::time::timeout(
+        Duration::from_secs(1),
+        fixture
+            .sdk
+            .device_sessions()
+            .unwrap()
+            .current(Some(rotated.expose())),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(current.token() == replacement.expose());
 }
 
 /// A refreshed host token is accepted only for the current account and never after logout.

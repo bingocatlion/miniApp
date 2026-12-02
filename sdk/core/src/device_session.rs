@@ -273,7 +273,15 @@ impl DeviceSessionProvider {
         let host_user = *host_user;
         state.session = None;
         let enrollment = self.enrollment(&sdk, &mut state).await?;
-        let receipt = self.issue(&sdk, &enrollment.device_key_ref, None).await?;
+        let issued = self.issue(&sdk, &enrollment.device_key_ref, None).await;
+        let receipt = match issued {
+            Err(error) if host_user.is_some() && error.error_code() == 3414 => {
+                drop(state);
+                sdk.request_host_token_refresh();
+                return Err(error);
+            }
+            outcome => outcome?,
+        };
         if receipt.user_ref() != Some(user_ref) {
             return Err(missing_binding());
         }

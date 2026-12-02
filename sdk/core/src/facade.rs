@@ -17,6 +17,8 @@ use subtle::ConstantTimeEq;
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
+#[cfg(feature = "updates")]
+use crate::app_session::HostUserTokenProvider;
 use crate::{
     device_session::{DeviceSessionProvider, DeviceSigner},
     platform_http::{parse_origin, PlatformOrigin},
@@ -65,6 +67,8 @@ pub struct MpSdk {
     device: Option<DeviceSessionProvider>,
     #[cfg(feature = "updates")]
     pub(crate) identity: HostIdentity,
+    #[cfg(feature = "updates")]
+    pub(crate) host_user_token_provider: Option<Arc<dyn HostUserTokenProvider>>,
     #[cfg(feature = "updates")]
     pub(crate) consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(all(feature = "im", feature = "updates"))]
@@ -386,6 +390,8 @@ pub struct MpSdkBuilder {
     #[cfg(feature = "updates")]
     identity: HostIdentity,
     #[cfg(feature = "updates")]
+    host_user_token_provider: Option<Arc<dyn HostUserTokenProvider>>,
+    #[cfg(feature = "updates")]
     consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(feature = "updates")]
     virtual_file_prefix: String,
@@ -410,6 +416,8 @@ impl MpSdkBuilder {
             device: None,
             #[cfg(feature = "updates")]
             identity: HostIdentity::default(),
+            #[cfg(feature = "updates")]
+            host_user_token_provider: None,
             #[cfg(feature = "updates")]
             consent_ui: None,
             #[cfg(feature = "updates")]
@@ -441,6 +449,13 @@ impl MpSdkBuilder {
     #[cfg(feature = "updates")]
     pub fn identity(mut self, identity: HostIdentity) -> Self {
         self.identity = identity;
+        self
+    }
+
+    /// Configures the trusted host's mapped account credential port.
+    #[cfg(feature = "updates")]
+    pub fn host_user_token_provider(mut self, provider: Arc<dyn HostUserTokenProvider>) -> Self {
+        self.host_user_token_provider = Some(provider);
         self
     }
 
@@ -505,6 +520,12 @@ impl MpSdkBuilder {
         let base_url = parse_origin(&base_url)?;
         let issuer = self.auth_issuer.as_deref().map(parse_origin).transpose()?;
         #[cfg(feature = "updates")]
+        if self.identity == HostIdentity::Native && self.host_user_token_provider.is_some() {
+            return Err(SdkError::ConfigurationError(
+                "native account does not accept a mapped host token provider".into(),
+            ));
+        }
+        #[cfg(feature = "updates")]
         let virtual_file_prefix =
             crate::bridge::virtual_path::VirtualFilePrefix::new(&self.virtual_file_prefix)?;
         #[cfg(all(feature = "im", feature = "updates"))]
@@ -558,6 +579,17 @@ impl MpSdkBuilder {
             #[cfg(not(feature = "updates"))]
             let same_prefix = true;
             #[cfg(feature = "updates")]
+            let same_provider = match (
+                &self.host_user_token_provider,
+                &instance.host_user_token_provider,
+            ) {
+                (None, None) => true,
+                (Some(configured), Some(previous)) => Arc::ptr_eq(configured, previous),
+                _ => false,
+            };
+            #[cfg(not(feature = "updates"))]
+            let same_provider = true;
+            #[cfg(feature = "updates")]
             let same_identity = self.identity == instance.identity
                 && match (&self.consent_ui, &instance.consent_ui) {
                     (None, None) => true,
@@ -569,6 +601,7 @@ impl MpSdkBuilder {
             if same_runtime
                 && same_im
                 && same_prefix
+                && same_provider
                 && same_identity
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
@@ -608,6 +641,8 @@ impl MpSdkBuilder {
             }),
             #[cfg(feature = "updates")]
             identity: self.identity,
+            #[cfg(feature = "updates")]
+            host_user_token_provider: self.host_user_token_provider,
             #[cfg(feature = "updates")]
             consent_ui: self.consent_ui,
             #[cfg(all(feature = "im", feature = "updates"))]

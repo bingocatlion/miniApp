@@ -153,6 +153,7 @@
 - [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
   - 认证服务已挂载 `oauth.authorize` 的 SDK 静默授权与 `oauth.token.device` 兑换及刷新。受限 PG17 验证 S256、设备和应用约束、首次签发、并发消费、scope 只减、刷新重用吊销及授权撤销 webhook。OAuth 客户端额度按租户与应用累计。
   - Rust `AppTokenProvider` 按绑定代数和 scope 集合共享凭据。SC-03 的 HTTP 合同验证十路 1101 只发一次刷新、各请求各重试一次和不确定结果后退役旧刷新凭据。安全存储、交互式账户端口以及应用 IM 接线继续跟踪。
+  - 2026-12-02 Rust 映射宿主接入缓存凭据和 3414 刷新通知。签名 HTTP 验证无效票据不会读取宿主缓存、并发拒绝只通知一次、设备续期失败后提交同账号新令牌可继续使用原应用会话。原生交互登录和各语言宿主适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-mapped-host-token.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

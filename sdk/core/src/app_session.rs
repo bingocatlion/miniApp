@@ -15,12 +15,28 @@ use crate::{
     AppNamespace, HostIdentity, MpSdk, SdkError, SdkResult,
 };
 
+/// Indicates why the host should refresh its cached mapped credential.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostTokenRefreshReason {
+    /// Auth rejected the mapped device binding with code 3414.
+    Rejected,
+}
+
+/// Trusted host port for cached mapped account credentials and refresh notifications.
+pub trait HostUserTokenProvider: Send + Sync {
+    /// Returns the current cached host token without performing network or UI work.
+    fn current_token(&self) -> Option<String>;
+
+    /// Notifies the host to start an asynchronous refresh.
+    fn request_refresh(&self, reason: HostTokenRefreshReason);
+}
+
 /// Authority supplied by the host when binding an admitted mini-app.
 #[derive(Clone, Copy)]
 pub struct BindOptions<'a> {
     /// The ticket returned for the current container.
     pub launch_ticket: &'a str,
-    /// Current host-mapped credential. Native devices omit it.
+    /// Explicit host credential. Mapped hosts may supply it through their configured port.
     pub host_user_token: Option<&'a str>,
 }
 
@@ -864,8 +880,23 @@ impl MpSdk {
         }
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)
             .ok_or_else(ticket_mismatch)?;
-        let host_user = options
+        let cached = if options.host_user_token.is_none() {
+            self.host_user_token_provider
+                .as_ref()
+                .map(|provider| {
+                    provider
+                        .current_token()
+                        .map(zeroize::Zeroizing::new)
+                        .ok_or_else(bridge_account_not_bound)
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let host_user_token = options
             .host_user_token
+            .or(cached.as_deref().map(String::as_str));
+        let host_user = host_user_token
             .map(|token| {
                 OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
                     .ok_or_else(|| SdkError::AuthenticationError("invalid host user token".into()))
@@ -877,9 +908,14 @@ impl MpSdk {
             host_user,
         })?;
         if let Some(leader) = leader {
-            let result = self
-                .bind_once(namespace, ticket, options.host_user_token)
-                .await;
+            let result = self.bind_once(namespace, ticket, host_user_token).await;
+            if host_user.is_some()
+                && result
+                    .as_ref()
+                    .is_err_and(|error| error.error_code() == 3414)
+            {
+                self.request_host_token_refresh();
+            }
             return leader.finish(result);
         }
         let mut result = flight.result.subscribe();
@@ -888,6 +924,14 @@ impl MpSdk {
             .await
             .map_err(|_| registry_unavailable())?;
         completed.clone().ok_or_else(registry_unavailable)?
+    }
+
+    /// Notifies the configured host after the device operation has released its lock.
+    pub(crate) fn request_host_token_refresh(&self) {
+        if let Some(provider) = &self.host_user_token_provider {
+            tracing::debug!("requesting refresh of a rejected mapped host binding");
+            provider.request_refresh(HostTokenRefreshReason::Rejected);
+        }
     }
 
     /// Perform the platform device proof and record the resulting binding once.
