@@ -1,6 +1,7 @@
 //! Updates data, storage contracts and transport-independent processing.
 
 pub mod backends;
+pub mod channel_rpc;
 pub mod cleanup;
 pub mod computation;
 pub mod config;

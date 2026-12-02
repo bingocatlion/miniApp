@@ -67,7 +67,7 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::messaging::auth_handlers::{register_account_security_handlers, register_auth_handlers};
-use crate::messaging::chat_handlers::register_chat_handlers;
+use crate::messaging::chat_handlers::register_legacy_chat_routes;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::device_token_handlers::register_public_device_token_handlers;
 use crate::messaging::file_gateway_handlers::register_file_handlers;
@@ -821,11 +821,7 @@ impl ProtocolServer {
         let admin_log: Arc<dyn AdminLogRepository + Send + Sync> =
             Arc::new(InMemoryAdminLog::new());
 
-        register_chat_handlers(
-            &mut registry,
-            Arc::clone(&chat_repo),
-            Arc::clone(&chat_participant_repo),
-        );
+        register_legacy_chat_routes(&mut registry);
 
         let connection_manager = self
             .connection_manager

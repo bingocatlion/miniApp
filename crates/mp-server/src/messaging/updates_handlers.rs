@@ -1,11 +1,16 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use im_protocol::error::{ProtocolError, ProtocolResult};
+#[cfg(any(not(feature = "diesel-backend"), test))]
+use im_protocol::error::ProtocolError;
+use im_protocol::error::ProtocolResult;
 use im_protocol::protocol::ApiMethodId;
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::RpcHandler;
 use mp_im::routing::read_history::channel::ChannelReadScope;
+use mp_im::updates::channel_rpc::{
+    channel_access_denied, is_channel_reader, ChannelDifferenceHandler,
+};
 use mp_im::updates::rpc;
 
 use crate::messaging::message_ops_handlers::block_on_repo;
@@ -184,11 +189,8 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
     }
 }
 
-pub struct UpdatesGetChannelDifferenceHandler {
-    updates_manager: Arc<UpdatesManager>,
-    slow_request_ms: u64,
-    authorize: Box<dyn Fn(ChannelReadScope) -> ProtocolResult<()> + Send + Sync>,
-}
+/// Binds the shared channel difference handler to the platform's Updates manager.
+pub struct UpdatesGetChannelDifferenceHandler(ChannelDifferenceHandler);
 
 impl UpdatesGetChannelDifferenceHandler {
     /// Builds a handler that denies channel reads until a membership authority is attached.
@@ -204,20 +206,22 @@ impl UpdatesGetChannelDifferenceHandler {
         updates_manager: Arc<UpdatesManager>,
         slow_request_ms: u64,
     ) -> Self {
-        Self {
-            updates_manager,
-            slow_request_ms,
-            authorize: Box::new(|_| Err(channel_access_denied())),
-        }
+        Self(ChannelDifferenceHandler::new(
+            crate::config::get_default_app_id,
+            move |app_id, channel_id, pts, limit| {
+                updates_manager
+                    .compute_get_channel_difference_for_app(app_id, channel_id, pts, limit)
+            },
+            move |started_at| record_updates_request_observability(started_at, slow_request_ms),
+        ))
     }
 
     /// Supplies the host authorization check required for channel difference.
     pub fn with_authorization(
-        mut self,
+        self,
         authorize: impl Fn(ChannelReadScope) -> ProtocolResult<()> + Send + Sync + 'static,
     ) -> Self {
-        self.authorize = Box::new(authorize);
-        self
+        Self(self.0.with_authorization(authorize))
     }
 
     /// Checks visibility through the application's channel and participant repositories.
@@ -227,19 +231,20 @@ impl UpdatesGetChannelDifferenceHandler {
         participants: Arc<dyn ChannelParticipantRepository>,
     ) -> Self {
         self.with_authorization(move |scope| {
-            let allowed = block_on_repo(async {
-                let Some(channel) = channels
-                    .find_by_id_for_app(scope.app_id, scope.channel_id)
-                    .await?
-                    .filter(|channel| channel.deleted_at.is_none())
-                else {
-                    return Ok(false);
-                };
-                Ok(channel.creator_id == scope.user_id
-                    || participants
-                        .is_member_for_app(scope.app_id, scope.channel_id, scope.user_id)
-                        .await?)
-            })?;
+            let allowed = block_on_repo(is_channel_reader(
+                scope,
+                async {
+                    let active = channels
+                        .find_by_id_for_app(scope.app_id, scope.channel_id)
+                        .await?
+                        .filter(|channel| channel.deleted_at.is_none())
+                        .map(|channel| channel.creator_id);
+                    Ok(active)
+                },
+                |scope| {
+                    participants.is_member_for_app(scope.app_id, scope.channel_id, scope.user_id)
+                },
+            ))?;
             if allowed {
                 Ok(())
             } else {
@@ -249,48 +254,20 @@ impl UpdatesGetChannelDifferenceHandler {
     }
 }
 
-/// Returns the same denial for an inaccessible or absent channel.
-fn channel_access_denied() -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 403,
-        message: "CHANNEL_ACCESS_DENIED".into(),
-    }
-}
-
 impl RpcHandler for UpdatesGetChannelDifferenceHandler {
-    #[cfg_attr(
-        feature = "otel",
-        tracing::instrument(
-            skip_all,
-            fields(
-                method = "updates.getChannelDifference",
-                request.slow = tracing::field::Empty,
-                request.class = tracing::field::Empty,
-                request.duration_ms = tracing::field::Empty
-            )
-        )
-    )]
+    /// Uses the shared authorization, request parsing and response encoding.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let started_at = Instant::now();
-        rpc::get_channel_difference(
-            context,
-            params,
-            crate::config::get_default_app_id,
-            |scope| (self.authorize)(scope),
-            |app_id, channel_id, pts, limit| {
-                self.updates_manager
-                    .compute_get_channel_difference_for_app(app_id, channel_id, pts, limit)
-            },
-            || record_updates_request_observability(started_at, self.slow_request_ms),
-        )
+        self.0.handle(context, params)
     }
 
+    /// Returns the shared route's protocol identifier.
     fn method_id(&self) -> i32 {
-        ApiMethodId::ApiUpdatesGetchanneldifference as i32
+        self.0.method_id()
     }
 
+    /// Returns the shared route's timeout.
     fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
+        self.0.timeout()
     }
 }
 

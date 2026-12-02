@@ -1429,6 +1429,15 @@ fn should_read_postgres_channel_difference_only_for_authorized_members() {
         .execute(&mut owner)
         .unwrap();
         denied(call(member, app_id, Some(app_id)));
+
+        diesel::sql_query(
+            "UPDATE ab_im.channels SET deleted_at = NOW() WHERE app_id = $1 AND id = $2",
+        )
+        .bind::<BigInt, _>(app_id)
+        .bind::<BigInt, _>(channel_id)
+        .execute(&mut owner)
+        .unwrap();
+        denied(call(creator, app_id, Some(app_id)));
     });
     let compatibility = DieselPgUpdatesBackend::from_url(&app_url).unwrap();
     assert_eq!(

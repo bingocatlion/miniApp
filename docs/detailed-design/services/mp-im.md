@@ -245,7 +245,9 @@ Updates 消费者调用 `AuthorizationPolicyVersions::apply` 校验授权策略�
 
 嵌入兼容 Updates RPC 时，调用 `mp_im::updates::rpc` 的 `get_state`、`get_difference` 或 `get_channel_difference`。传入经过网关验证的 `RpcContext`、默认应用解析器及所需的读取回调。账号差量以认证连接的应用、账号和设备为范围，携带 `from_state` 时要求已协商信封 v2。旧差量保留已覆盖的 PTS，省略只适用于信封 v2 的已读更新。返回值是可直接发送的 Protobuf 响应。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)
 
-频道差量额外接收成员授权回调。回调以 `ChannelReadScope` 的应用、调用者和频道查询成员，授权成功后再读 PTS 与差量。兼容宿主从原有频道和成员仓储取得权限，受限 PostgreSQL 角色查询频道日志时复用应用租户事务。 [宿主实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+频道差量可通过 `mp_im::updates::channel_rpc::ChannelDifferenceHandler::new(default_app_id, read, observe)` 注册到 RPC 服务。构造后的处理器默认拒绝频道读取，宿主用 `with_authorization` 接入成员授权。`is_channel_reader` 先读取 `ChannelReadScope` 所属应用的有效频道，再检查创建者或成员。授权成功后读取 PTS 与差量。兼容宿主接入原频道和成员仓储，受限 PostgreSQL 角色查询频道日志时复用应用租户事务。 [宿主实库示例](../../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+
+兼容群管理的七个固定写操作通过 `mp_im::protocol::legacy_chat::mutation_handlers()` 提供。返回值按现有顺序携带方法 ID、名称、认证和写操作标记。兼容宿主把这些条目注册进原目录，已认证的请求继续收到各方法约定的 501 响应。 [独立注册示例](../../../crates/mp-im/src/protocol/legacy_chat.rs)
 
 ```rust
 use mp_im::{

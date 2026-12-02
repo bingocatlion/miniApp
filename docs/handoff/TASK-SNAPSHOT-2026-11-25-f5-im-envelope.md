@@ -2836,3 +2836,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 同提交的 SDK 联调程序构建通过。Docker 探测超时，本轮使用回环 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9。ScyllaDB 应用包内 12 条迁移，八项进程合同全部通过。两种网关的双 SDK 收发均验证在线位置 1–2、断线补齐 3–7、PTS 增量 5。
 - PostgreSQL 兼容 `MP_ROLE=im` 以受限角色通过就绪及 TLS WebSocket 101，迁移已应用 95 条，待执行为零。验收逐阶段清理可重建的编译产物，运行结束回收一次性服务、虚拟机和播种链接。核对回执中 SHA-256 和文件占用后，回收约 716 MiB 的五个临时二进制。 [本地 G4 证据](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
 - F5 为 54/59。1.1 的源码搬移和本机部署验证已有当前回执，兼容协议服务的群和频道处理器仍由宿主装配，继续核对共享注册与原仓储注入的边界。真机推送、物理双设备 P2P、性能评审及 G4 总验收仍按各自条目跟踪。 [兼容注册入口](../../crates/mp-server/src/messaging/protocol_server.rs)
+
+### 2026-12-02 · 兼容群管理注册与频道补差
+
+- 七个固定群管理写操作的处理器和目录元数据由 `mp-im` 生成。生产兼容入口使用同一清单，保留原注册顺序、平台目录、认证和 501 结果。频道补差的方法 ID、超时、默认拒绝和有效成员规则由共享处理器负责，宿主接入原频道、参与者及差量仓储和观测。 [接口与示例](../detailed-design/services/mp-im.md)
+- 两条独立合同先触发 `not yet implemented: assemble compatibility chat mutations without a platform repository` 与 `not yet implemented: dispatch the shared channel difference handler`。验证原群写操作顺序、方法 ID、认证、超时和返回值，以及频道补差在授权前拒绝访问存储。 [群路由合同](../../crates/mp-im/src/protocol/legacy_chat.rs) [频道补差合同](../../crates/mp-im/src/updates/channel_rpc.rs)
+- `mp-im/server` 通过 820 项，原有 1 个文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。核对 Git 忽略规则、文件占用和当前构建引用后，清理已用完的共享测试产物和其他组合的旧 Rust 产物。
+- 群写入、Updates 和协议服务三个宿主套件分别通过 2、38 和 34 项。Docker 探测超时，本机 PostgreSQL 17.12 的受限角色合同通过。通过已注册的实际 RPC 验证创建者与有效成员得到同一应用的频道差量，其他应用、被封禁和被移除成员、删除后创建者均返回 403。 [实库合同](../../crates/mp-server/tests/updates_postgres_runtime_test.rs)
+- 首次宿主构建生成 FFI 归档时磁盘写满。清理失败产物和七个旧测试动态库后重试，宿主测试与 PostgreSQL 合同两个程序均生成成功。为预留数据库运行空间，停止附带的宿主主程序编译，直接执行两个已生成程序完成验收。运行后回收约 1.2 GiB 的宿主与 FFI 构建产物。
+- F5 为 54/59。1.1 接着核对兼容消息查询目录的消息、群资料和会话查询注册，继续收拢通用方法元数据和平台仓储装配。 [消息查询注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)
