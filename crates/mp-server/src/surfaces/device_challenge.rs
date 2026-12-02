@@ -66,6 +66,12 @@ impl DeviceChallengeRuntime {
             clock,
         }
     }
+
+    /// Uses the same deployment-isolated Redis cache for expiring OAuth proofs.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) fn cache(&self) -> &CacheClient {
+        &self.cache
+    }
 }
 
 /// Mounts the OAuth challenge with raw-body host authentication.

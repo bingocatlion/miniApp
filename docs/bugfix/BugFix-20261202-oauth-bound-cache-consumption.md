@@ -10,6 +10,6 @@ let consumed = cache.delete_if_value(&logical_key, &verified_record).await?;
 
 测试先在签名桩复现未实现，随后 `mp-infra` 的 31 项测试通过，沿用 5 项文档示例忽略。另在回环 Docker Redis 7.4.12 上通过实测，覆盖二进制值、更新后拒绝旧值、两连接并发仅一次成功、缺失与过期，以及命名空间隔离。
 
-`mp-server` 类型检查在编译依赖时触发磁盘保护线。完整 Auth 构建与设备挑战 HTTP 回归待验。
+最初的 `mp-server` 类型检查在编译依赖时触发磁盘保护线。后续补验 Auth 类型检查和三项签名设备 HTTP 合同通过。真实 Redis 中并发签发仅一次成功，重放继续返回 3411。 [补验记录](BugFix-20261202-developer-oauth-authorize.md)
 
 开发者 OAuth 同意端点的设计采用同一消费语义。F7 9.3 继续跟踪运行路由、开发者授权码兑换和浏览器回传。 [Auth 同意设计](../detailed-design/services/mp-auth.md)

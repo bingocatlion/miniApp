@@ -56,6 +56,8 @@ struct Fixture {
     miniapp: Uuid,
     client_id: String,
     session: OpaqueToken,
+    #[cfg(feature = "redis-cache")]
+    pool: mp_server::db::DbPool,
     verifier: DeviceSessionVerifier,
 }
 
@@ -122,16 +124,19 @@ fn fixture() -> Fixture {
         miniapp,
         client_id,
         session,
+        #[cfg(feature = "redis-cache")]
+        pool: pool.clone(),
         verifier: DeviceSessionVerifier::new(pool, Arc::new(SystemClock)),
     }
 }
 
 /// Exercises the same catalog route assembly as the Auth serving process.
 macro_rules! oauth_app {
-    ($verifier:expr) => {{
+    ($verifier:expr $(, $runtime:expr)?) => {{
         test::init_service(
             App::new()
                 .app_data(web::Data::new($verifier))
+                $(.app_data(web::Data::new($runtime)))?
                 .configure(|cfg| {
                     surfaces::configure(
                         cfg,
@@ -147,6 +152,171 @@ macro_rules! oauth_app {
 
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+/// Checks developer authorization without allowing it to use the derived SDK client.
+#[actix_web::test]
+async fn should_apply_developer_client_redirect_scope_and_environment() {
+    let Fixture {
+        mut owner,
+        tenant,
+        device,
+        miniapp,
+        client_id,
+        session,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    let sandbox = format!("{developer}.sandbox");
+    let redirect = "https://fixture.example/callback";
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id,redirect_uris)
+           VALUES ('{tenant}','{miniapp}','production','{developer}',ARRAY['{redirect}']),
+                  ('{tenant}','{miniapp}','sandbox','{sandbox}',ARRAY['{redirect}']);
+         INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+           VALUES ('fixture.consent','{{}}','{{}}',true,true);
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','fixture.consent']
+           WHERE id = '{miniapp}';"
+    )).unwrap();
+    let app = oauth_app!(verifier);
+    let mut request = json!({
+        "client_id": developer, "scope": "im.session",
+        "redirect_uri": redirect, "prompt": "none",
+        "code_challenge": CHALLENGE, "code_challenge_method": "S256",
+    });
+    let (status, granted) = authorize!(&app, session, request);
+    assert_eq!(status, 200);
+    assert_eq!(granted["data"]["status"], "code");
+    assert_eq!(granted["data"]["expires_in"], 60);
+    let code = granted["data"]["code"].as_str().unwrap();
+    let digest = OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code).unwrap();
+    assert!(
+        diesel::sql_query(format!(
+            "SELECT client_id = '{developer}' AND redirect_uri = '{redirect}'
+            AND code_challenge = '{CHALLENGE}' AS ok
+         FROM mp_auth.authorization_code WHERE code_hash = decode('{}','hex')",
+            hex::encode(digest),
+        ))
+        .get_result::<Check>(&mut owner)
+        .unwrap()
+        .ok
+    );
+
+    request["redirect_uri"] = json!(format!("{redirect}/extra"));
+    let (_, denial) = authorize!(&app, session, request);
+    assert_eq!(denial["code"], 3417);
+    request["redirect_uri"] = json!(redirect);
+    request["scope"] = json!("not.approved");
+    let (_, denial) = authorize!(&app, session, request);
+    assert_eq!(denial["code"], 3412);
+    assert_eq!(denial["details"]["scopes"], json!(["not.approved"]));
+    request["scope"] = json!("fixture.consent");
+    let (_, denial) = authorize!(&app, session, request);
+    assert_eq!(denial["code"], 3413);
+
+    request["scope"] = json!("im.session");
+    request["client_id"] = json!(sandbox);
+    let (_, denial) = authorize!(&app, session, request);
+    assert_eq!(denial["code"], 3410);
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.device_session SET host_key_environment = 'sandbox' WHERE device_key_id = '{device}';"
+    )).unwrap();
+    let (_, granted) = authorize!(&app, session, request);
+    assert_eq!(granted["data"]["status"], "code");
+    assert!(
+        diesel::sql_query(format!(
+            "SELECT count(*) = 2 AND count(*) FILTER (WHERE client_id = '{sandbox}') = 1 AS ok
+           FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}'"
+        ))
+        .get_result::<Check>(&mut owner)
+        .unwrap()
+        .ok
+    );
+}
+
+/// Persists a consent reference bound to the actual client, device and requested scopes.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_reserve_bound_developer_consent_in_redis() {
+    use mp_infra::{
+        cache::{CacheClient, CacheKeyspace},
+        redis_state::RedisStateClient,
+    };
+    use mp_server::surfaces::device_challenge::DeviceChallengeRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id)
+           VALUES ('{tenant}','{miniapp}','production','{developer}');
+         DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';"
+        ))
+        .unwrap();
+    let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:developer-consent:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&address, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let runtime = DeviceChallengeRuntime::new(pool, cache.clone(), None, Arc::new(SystemClock));
+    let app = oauth_app!(verifier, runtime);
+    let (status, response) = authorize!(
+        &app,
+        session,
+        json!({
+            "client_id": developer, "scope": "im.session",
+            "code_challenge": CHALLENGE, "code_challenge_method": "S256",
+        })
+    );
+    assert_eq!(status, 200);
+    let data = &response["data"];
+    assert_eq!(data["status"], "consent_required");
+    assert_eq!(data["consent"]["app"]["name"], "SDK OAuth app");
+    assert_eq!(data["consent"]["scopes"][0]["scope"], "im.session");
+    assert!(data.get("code").is_none());
+    let reference = data["consent_ref"].as_str().unwrap();
+    assert_eq!(reference.len(), 22);
+    let payload: Vec<u8> = cache
+        .connect()
+        .await
+        .unwrap()
+        .get(&format!("mp:consent:{reference}"))
+        .await
+        .unwrap();
+    let pending: Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(pending["tenant_id"], tenant.to_string());
+    assert_eq!(pending["user_id"], user.to_string());
+    assert_eq!(pending["device_key_id"], device.to_string());
+    assert_eq!(pending["client_id"], developer);
+    assert_eq!(pending["requested"], json!(["im.session"]));
+    assert_eq!(pending["need"], json!(["im.session"]));
+    assert_eq!(pending["code_challenge"], CHALLENGE);
+    let ttl = RedisStateClient::open(&address)
+        .unwrap()
+        .connect()
+        .unwrap()
+        .ttl(&format!("{prefix}consent:{reference}"))
+        .unwrap();
+    assert!((590..=600).contains(&ttl));
+    assert!(
+        diesel::sql_query(format!(
+        "SELECT count(*) = 0 AS ok FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}'"
+    ))
+        .get_result::<Check>(&mut owner)
+        .unwrap()
+        .ok
+    );
+}
 
 /// Creates an OAuth wire form with an independent PKCE verifier.
 fn token_request(
@@ -383,6 +553,7 @@ async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay()
         client_id,
         session,
         verifier,
+        ..
     } = fixture();
     let app = oauth_app!(verifier);
     let other_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();

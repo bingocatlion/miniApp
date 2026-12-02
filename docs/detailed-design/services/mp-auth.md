@@ -160,6 +160,12 @@ Content-Type: application/json
 
 SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier 原值。授权响应携带 `Cache-Control: no-store`。生产更新在数据库应用最新版 `db/roles.sql` 后启动 Auth 进程，读取范围由列级权限和租户 RLS 共同约束。
 
+### 开发者客户端授权入口
+
+`<app_id>` 和 `<app_id>.sandbox` 按同租户的 OAuth 客户端登记核对。sandbox 客户端要求当前会话的 Host Key 签发环境为 `sandbox`。Auth 在同一租户事务内校验宿主绑定、scope 和精确回调地址，直接发码时记录真实客户端及回调地址。
+
+需要用户同意且请求没有指定 `prompt=none` 时，授权入口把租户、用户、设备、客户端、scope、PKCE challenge 和回调地址绑定到同一个 Redis 引用。记录有效期为 10 分钟，返回按请求语言选取的同意文案。`prompt=none` 需要同意时返回 3413。开发者引用处理和授权码兑换由后续阶段接入。
+
 ## 6. Consent（`POST /oauth2/authorize:consent`）
 
 `{consent_ref, granted_scopes[], decision}`：

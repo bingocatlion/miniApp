@@ -11,3 +11,5 @@
 Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。Auth 完整类型检查触发磁盘保护线，设备挑战 HTTP 回归待验。这一阶段还发现设备会话缺少 sandbox 策略所需的 Host Key 签发环境。 [缓存回归](../bugfix/BugFix-20261202-oauth-bound-cache-consumption.md)
 
 0057 已为设备会话添加签发环境，签发入口写入已验签 Host Key 的环境。PG17 验证了生产、sandbox、存量空值、无效值拒绝与迁移往返。Rust 全量 Auth 类型检查触发磁盘保护线，签发与挑战的 HTTP 回归待运行。开发者授权仍需读取该字段并执行 sandbox 策略，之后验收同意、兑换及真实 Worker 回传。 [回归记录](../bugfix/BugFix-20261202-device-session-host-key-environment.md)
+
+开发者授权入口已接入签发环境、登记客户端、回调与 scope 判定，以及 Redis 同意记录。`mp-miniapp` 和 Auth 类型检查、九组 PG17 查询以及 13 项本机 HTTP 和仓库合同通过。补齐了此前的设备挑战及签发 HTTP 回归。待接入同意决策、真实兑换及宿主 Worker 回归。 [授权入口回归](../bugfix/BugFix-20261202-developer-oauth-authorize.md)

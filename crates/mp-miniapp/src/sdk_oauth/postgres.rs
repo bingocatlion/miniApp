@@ -95,6 +95,62 @@ pub fn issue_sdk_code(
         .get_result(conn)
 }
 
+/// Developer client and redirect bound to one device authorization request.
+pub struct DeveloperCodeRequest<'a> {
+    pub authorization: SdkCodeRequest<'a>,
+    pub client_id: &'a str,
+    pub redirect_uri: Option<&'a str>,
+    pub locale: &'a str,
+}
+
+/// Tenant-scoped authorization decision and localized consent text.
+#[derive(QueryableByName)]
+pub struct DeveloperCodeDecision {
+    #[diesel(sql_type = Bool)]
+    pub session_active: bool,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub user_source: Option<String>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    pub user_id: Option<Uuid>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    pub device_key_id: Option<Uuid>,
+    #[diesel(sql_type = Nullable<Text>)]
+    pub app_name: Option<String>,
+    #[diesel(sql_type = Bool)]
+    pub redirect_allowed: bool,
+    #[diesel(sql_type = Array<Text>)]
+    pub invalid: Vec<String>,
+    #[diesel(sql_type = Array<Text>)]
+    pub needs_consent: Vec<String>,
+    #[diesel(sql_type = Array<Text>)]
+    pub titles: Vec<String>,
+    #[diesel(sql_type = Array<Text>)]
+    pub descriptions: Vec<String>,
+    #[diesel(sql_type = Bool)]
+    pub issued: bool,
+}
+
+/// Issues a developer code only when the same tenant snapshot authorizes the entire request.
+pub fn issue_developer_code(
+    conn: &mut PgConnection,
+    input: DeveloperCodeRequest<'_>,
+) -> QueryResult<DeveloperCodeDecision> {
+    let auth = input.authorization;
+    diesel::sql_query(format!("{SDK_POLICY_CTE}{DEVELOPER_AUTHORIZATION}"))
+        .bind::<SqlUuid, _>(auth.tenant_id)
+        .bind::<Binary, _>(RedactedDigest(auth.session.as_slice()))
+        .bind::<Text, _>(auth.app_id)
+        .bind::<Timestamptz, _>(auth.now)
+        .bind::<Array<Text>, _>(auth.scopes)
+        .bind::<Binary, _>(RedactedDigest(auth.code.as_slice()))
+        .bind::<Text, _>(auth.challenge)
+        .bind::<Nullable<Text>, _>(auth.nonce)
+        .bind::<Text, _>(input.client_id)
+        .bind::<Nullable<Text>, _>(input.redirect_uri)
+        .bind::<Text, _>(input.locale)
+        .get_result(conn)
+}
+
 /// Current tenant, device and permission scope for a code exchange or refresh.
 pub(super) struct SdkApplicationPolicy<'a> {
     pub tenant_id: Uuid,
@@ -172,3 +228,48 @@ const SDK_POLICY_CTE: &str = r"WITH device_rows AS MATERIALIZED (
                 FROM policy p
                 CROSS JOIN unnest($5::text[]) req(scope)
                 LEFT JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope)";
+
+/// Adds confidential-client identity, exact redirect, and sandbox issuer provenance.
+const DEVELOPER_AUTHORIZATION: &str = r", developer AS (
+    SELECT p.user_id, p.device_key_id, p.user_source, m.name AS app_name,
+           ($10::text IS NULL OR $10 = ANY(c.redirect_uris)) AS redirect_allowed
+    FROM policy p
+    JOIN device d ON d.device_key_id = p.device_key_id
+    JOIN mp_miniapp.miniapp m ON m.tenant_id = d.tenant_id AND m.id = p.miniapp_id
+    JOIN mp_auth.oauth_client c ON c.tenant_id = d.tenant_id AND c.miniapp_id = p.miniapp_id
+        AND c.client_id = $9
+    JOIN mp_auth.device_session s ON s.tenant_id = d.tenant_id AND s.device_key_id = d.device_key_id
+        AND s.token_hash = $2 AND s.created_at = d.created_at
+    WHERE (c.environment = 'production' AND c.client_id = $3)
+       OR (c.environment = 'sandbox' AND c.client_id = $3 || '.sandbox'
+           AND s.host_key_environment = 'sandbox')
+), required_consent AS (
+    SELECT q.scope,
+           coalesce(sc.title_i18n ->> $11, sc.title_i18n ->> 'zh-CN', sc.title_i18n ->> 'en', q.scope) AS title,
+           coalesce(sc.description_i18n ->> $11, sc.description_i18n ->> 'zh-CN', sc.description_i18n ->> 'en', '') AS description
+    FROM decisions q
+    JOIN mp_auth.scope_catalog sc ON sc.scope = q.scope
+    WHERE q.needs_consent AND EXISTS (SELECT 1 FROM developer WHERE redirect_allowed AND user_id IS NOT NULL)
+), issued AS (
+    INSERT INTO mp_auth.authorization_code
+        (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
+         code_challenge, nonce, redirect_uri, created_at, expires_at)
+    SELECT $6, $1, d.user_id, $9, d.device_key_id, $5, $7, $8, $10, $4, $4 + interval '60 seconds'
+    FROM developer d
+    WHERE d.redirect_allowed AND d.user_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM decisions WHERE invalid OR needs_consent)
+    RETURNING id
+)
+SELECT EXISTS (SELECT 1 FROM device) AS session_active,
+       (SELECT user_source FROM developer) AS user_source,
+       (SELECT user_id FROM developer) AS user_id,
+       (SELECT device_key_id FROM developer) AS device_key_id,
+       (SELECT app_name FROM developer) AS app_name,
+       coalesce((SELECT redirect_allowed FROM developer), false) AS redirect_allowed,
+       ARRAY(SELECT scope FROM decisions WHERE invalid
+             AND EXISTS (SELECT 1 FROM developer WHERE redirect_allowed AND user_id IS NOT NULL)
+             ORDER BY scope) AS invalid,
+       ARRAY(SELECT scope FROM required_consent ORDER BY scope) AS needs_consent,
+       ARRAY(SELECT title FROM required_consent ORDER BY scope) AS titles,
+       ARRAY(SELECT description FROM required_consent ORDER BY scope) AS descriptions,
+       EXISTS (SELECT 1 FROM issued) AS issued";

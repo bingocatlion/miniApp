@@ -149,6 +149,7 @@
   - 2026-12-02 按 ADR-0010 校正同意结果契约。批准返回授权码和实际签发范围，拒绝只返回状态，`consent_ref` 列为日志 D 类。后续验收覆盖开发者客户端的 S256 授权和兑换、设备绑定的一次性同意决策，以及由真实 Worker 回传的 9003、3412。 [契约 ADR](../../../docs/adr/0010-oauth-consent-response.md)
   - 2026-12-02 Redis 已验证按核验值原子消费状态，设备挑战已复用同一接口。同意运行路由仍需接入。开发者 sandbox 授权须从设备会话读出签发时的 Host Key 环境，当前会话仓库尚无该字段。 [缓存回归](../../../docs/bugfix/BugFix-20261202-oauth-bound-cache-consumption.md)
   - 2026-12-02 已将验签得到的 Host Key 环境写入设备会话。PG17 验证生产、sandbox、存量空值及 RLS 隔离。开发者授权路由仍需在同一租户事务内使用该信息。 [ADR-0011](../../../docs/adr/0011-device-session-host-key-environment.md)
+  - 2026-12-02 开发者授权入口已使用会话签发环境与客户端登记，并接入精确 redirect、scope 校验和 Redis 待同意记录。九组 PG17 查询及 13 项本机 HTTP 和仓库合同通过。设备挑战及签发 HTTP 回归已补验，同意决策、兑换及 Worker 验收仍待接入。 [授权入口回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-authorize.md)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

@@ -1,4 +1,6 @@
-//! Silent PKCE authorization for a mini-app SDK sub-client.
+//! Device-bound PKCE authorization for SDK and developer clients.
+
+mod developer;
 
 use std::collections::BTreeSet;
 
@@ -66,8 +68,12 @@ impl Handle<OauthAuthorize> for Authorize {
         let verifier = request
             .app_data::<web::Data<DeviceSessionVerifier>>()
             .ok_or_else(unavailable)?;
+        if !body.client_id.ends_with(".sdk") {
+            return developer::authorize(&request, verifier, body, session).await;
+        }
+        sdk_app_id(&body.client_id)?;
         let (pool, clock) = verifier.authority();
-        let scopes = requested_scopes(&body)?;
+        let scopes = requested_scopes(&body, false)?;
         let code =
             OpaqueToken::generate(TokenPrefix::AuthorizationCode).map_err(|_| unavailable())?;
         let code_digest = code.hash();
@@ -139,9 +145,11 @@ impl Handle<OauthAuthorize> for Authorize {
     }
 }
 
-/// Validates the derived SDK client, S256 proof and the bounded request.
-fn requested_scopes(request: &OauthAuthorizeRequest) -> Result<Vec<String>, JsonApiError> {
-    sdk_app_id(&request.client_id)?;
+/// Validates the S256 proof and shared authorization request fields.
+fn requested_scopes(
+    request: &OauthAuthorizeRequest,
+    allow_redirect: bool,
+) -> Result<Vec<String>, JsonApiError> {
     if request.code_challenge_method.as_deref() != Some("S256") {
         return Err(oauth_error(ErrorCode::OAuthInvalidGrant, "pkce_method"));
     }
@@ -154,7 +162,11 @@ fn requested_scopes(request: &OauthAuthorizeRequest) -> Result<Vec<String>, Json
     {
         return Err(oauth_error(ErrorCode::OAuthInvalidGrant, "pkce_challenge"));
     }
-    if request.redirect_uri.is_some() {
+    if request
+        .redirect_uri
+        .as_ref()
+        .is_some_and(|redirect| !allow_redirect || redirect.contains('\0'))
+    {
         return Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch));
     }
     if request

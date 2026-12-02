@@ -6,4 +6,4 @@
 
 0057 的增量检查及迁移锁检查通过。全量增量检查测试在本次修改前后均报既有 0015 outbox 迁移的两个索引未使用 `CONCURRENTLY`。
 
-已在 Rust 签发仓库测试和签名 HTTP 测试中补充环境断言。Rust 全量 Auth 类型检查触发磁盘保护线，HTTP 回归待运行。F7 9.3 仍需开发者授权路由读取此字段，以及同意、兑换和桥接验收。 [任务快照](../handoff/TASK-SNAPSHOT-2026-12-02-f7-web-bridge-fixtures.md)
+磁盘空间恢复后，Auth 类型检查、设备会话仓库和签名 HTTP 合同共六项通过。用生产 Host Key 签名的请求即使携带 sandbox 字段，写入的仍是生产环境。开发者授权已使用此字段校验 sandbox。F7 9.3 仍待同意、兑换和桥接验收。 [补验记录](BugFix-20261202-developer-oauth-authorize.md)

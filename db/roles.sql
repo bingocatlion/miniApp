@@ -239,7 +239,7 @@ GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org T
 
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;
-GRANT SELECT (app_id, state, listing, approved_scopes) ON mp_miniapp.miniapp TO mp_auth_app;
+GRANT SELECT (app_id, state, listing, approved_scopes, name) ON mp_miniapp.miniapp TO mp_auth_app;
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_auth_app;
 GRANT SELECT (tenant_id, auth_policy) ON mp_saas.tenant_settings TO mp_auth_app;
