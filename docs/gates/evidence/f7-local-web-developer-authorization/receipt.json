@@ -1,0 +1,23 @@
+{
+  "checkoutBaseRevision": "c20b32fe",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 9.3 Web bridge catalog and end-to-end developer authorization",
+  "chromeVersion": "158.0.8127.38",
+  "nodeVersion": "26.7.0",
+  "hostWasmSha256": "78c6ac8344b2f967305569e1614c30020e303221975db114ef997935102487c9",
+  "imWasmSha256": "0bcdad11d3e4fc0afcee206c3b4f4cfcdeeb03ecb5ce6d09b3385c5e7c5b32de",
+  "browserCatalog": { "totalEvents": 81, "throughDiminaWorker": 21, "throughWasmHost": 60, "contractsPassed": 5 },
+  "nativeBridgeContractsPassed": 14,
+  "webHostVitestContractsPassed": 13,
+  "liveDeveloperAuthorization": {
+    "test": "should_complete_developer_authorization_through_the_real_web_worker",
+    "auth": "production Actix route assembly on loopback using restricted Docker PG17 and Redis",
+    "launch": "signed local launch and device-binding fixture",
+    "fullFailureEnvelopes": [9003, 3412],
+    "observedAuthOrder": ["consent_required", "denied", 3412, "consent_required", "code"],
+    "approvedScopes": ["profile"],
+    "confirmedPkceExchange": true,
+    "databaseAuthorizationCodes": 1,
+    "associatedAccessToken": true
+  }
+}

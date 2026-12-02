@@ -32,6 +32,10 @@ worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认�
 
 `MPAuth` 在绑定前和绑定后都通过 worker 验证初始 `auth_changed` 和重复取消。原生签名合约还覆盖 OAuth 兑换后的 scope 签发、过期、跨票据隔离和 3414 撤销。
 
+宿主默认在顶层文档展示 `MPAuth.authorize` 的同意提示。自定义宿主可在设备 ports 中传入 `showConsent(prompt, signal)`，用取消信号结束提示。提示不接收设备凭据、授权码或 PKCE verifier。
+
+配置上方 `MP_TEST_*` 浏览器产物路径后，可从仓库根目录运行 `cargo test -p mp-server --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache --test sdk_authorize_postgres_contract_test should_complete_developer_authorization_through_the_real_web_worker -- --ignored --test-threads=1`。该合同还需要本机 Docker 的 `TEST_DATABASE_URL` 与 `MP_TEST_REDIS_URL`，并在临时回环端口运行实际 Auth 路由。验收内容包含拒绝 9003、无效 scope 3412、批准、开发者 S256 兑换以及数据库授权行。
+
 测试使用 `openssl` 为临时回环 HTTPS 服务签发测试证书。通过 worker 发起的 `MPRequest.request` 兑换 `openid` 授权，服务端核对 Bearer 并返回响应。另一个未列入许可清单的端口返回 3416。测试还核对授权快照后的 scope 更新。
 
 用 `--no-default-features --features host,mp-sdk-core/file` 构建第二个 WASM 产物。将 `MP_TEST_WASM_HOST_PKG` 指向该包，并以 `MP_TEST_BRIDGE_FILE=1` 跑同一命令。该构建验证未授权文件操作返回 3004、合法自定义前缀通过路径校验，以及绝对路径、遍历路径和跨应用路径返回 1103。

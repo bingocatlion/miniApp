@@ -5,12 +5,50 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use crate::{
     app_session::AppLifetime, readiness::AccountState, AppNamespace, MpSdk, SdkError, SdkResult,
 };
+
+use super::{AuthorizedBridgeCall, BridgeError, Rejection};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthorizeArgs {
+    scopes: Vec<String>,
+    #[serde(default)]
+    prompt: crate::developer_auth::Prompt,
+}
+
+/// Runs developer OAuth using the bound application rather than any identity supplied by JS.
+pub(super) async fn authorize(
+    sdk: &Arc<MpSdk>,
+    call: AuthorizedBridgeCall,
+) -> Result<Value, BridgeError> {
+    let request_id = Some(call.request_id);
+    let args: AuthorizeArgs = serde_json::from_value(Value::Object(call.parameters))
+        .map_err(|_| BridgeError::new(Rejection::InvalidField("scopes"), request_id))?;
+    let app = sdk
+        .bound_bridge_auth(&call.policy.namespace, call.ticket)
+        .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+    let scopes: Vec<&str> = args.scopes.iter().map(String::as_str).collect();
+    let grant = app.authorize(&scopes, args.prompt).await.map_err(|cause| {
+        let rejection = match cause.error_code() {
+            9003 => Rejection::ConsentCancelled,
+            3412 => Rejection::AuthInvalidScope,
+            3413 => Rejection::AuthConsentRequired,
+            _ => return BridgeError::from_sdk(cause, request_id),
+        };
+        BridgeError::new(rejection, request_id)
+    })?;
+    Ok(
+        json!({"code":grant.code(), "code_verifier":grant.code_verifier(),
+              "granted_scopes":grant.granted_scopes,"expires_in":grant.expires_in}),
+    )
+}
 
 /// One authorization event for the current mini-program container.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]

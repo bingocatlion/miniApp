@@ -1,5 +1,8 @@
 import { createWebLauncher, type LaunchApp, type LaunchContainer, type LaunchPorts, type WebLaunchSdk } from './launch.js'
 import { BRIDGE_EVENTS } from './bridgeEvents.js'
+import { withConsentUi } from './consent.js'
+
+export type { HostConsentDecision, HostConsentPrompt } from './consent.js'
 
 /** Browser WASM methods used by the dimina bridge. */
 export interface HostBridge {
@@ -177,7 +180,7 @@ export async function createHostWeb<Sdk extends HostBridge, Config, Ports, Optio
 ): Promise<{ sdk: Sdk, container: Container }> {
   const wasm = await options.loadWasm()
   await wasm.default()
-  const sdk = await wasm.MpSdk.create(options.config, options.ports)
+  const sdk = await wasm.MpSdk.create(options.config, withConsentUi(options.ports))
   try {
     const bridge = createBridgeRegistration(sdk, options.launchFor)
     const container = options.createContainer({

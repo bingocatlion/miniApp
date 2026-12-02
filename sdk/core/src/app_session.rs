@@ -772,6 +772,15 @@ impl Drop for PendingAccount<'_> {
 }
 
 impl MpSdk {
+    /// Resolves the account bound to this exact bridge ticket for developer OAuth.
+    pub(crate) fn bound_bridge_auth(
+        self: &Arc<Self>,
+        namespace: &AppNamespace,
+        ticket: [u8; 32],
+    ) -> SdkResult<AppSession> {
+        self.with_bound_bridge_container(namespace, ticket, |session, _| Ok(session))
+    }
+
     /// Resolves a bridge call to the exact container that completed account binding.
     pub(crate) fn bound_bridge_container(
         self: &Arc<Self>,

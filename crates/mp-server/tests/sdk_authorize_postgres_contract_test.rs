@@ -178,6 +178,109 @@ const DEVELOPER_SECRET: &str = "local-fixture-client-credential";
 const DEVELOPER_ISSUER: &str = "developer-auth.fixture.invalid";
 const DEVELOPER_REDIRECT: &str = "https://local-client.fixture.invalid/callback";
 
+/// Runs the real browser worker against production OAuth handlers and restricted PG/Redis fixtures.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires installed Chrome and local Dimina/WASM artifact paths"]
+async fn should_complete_developer_authorization_through_the_real_web_worker() {
+    use actix_web::HttpServer;
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+    use std::{net::TcpListener, path::Path, time::Duration};
+
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let app_id = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ";
+    owner.batch_execute(&format!(
+        "UPDATE mp_miniapp.miniapp SET app_id = '{app_id}', approved_scopes = ARRAY['im.session','profile']
+         WHERE id = '{miniapp}';
+         UPDATE mp_auth.mp_user SET user_ref = 'mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ' WHERE id = '{user}';
+         INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+         VALUES ('profile','{{\"en\":\"Profile\"}}','{{\"en\":\"Read fixture profile\"}}',true,true)
+         ON CONFLICT (scope) DO UPDATE SET consent_required = true, min_auth_tier = 'basic',
+         title_i18n = EXCLUDED.title_i18n, description_i18n = EXCLUDED.description_i18n;"
+    )).unwrap();
+    register_developer_client(&mut owner, tenant, miniapp, app_id, "client_secret_post");
+    let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:developer-web-approval:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&address, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let runtime = web::Data::new(DeviceChallengeRuntime::new(
+        pool.clone(),
+        cache,
+        None,
+        Arc::new(SystemClock),
+    ));
+    let verifier = web::Data::new(verifier);
+    let issuer = web::Data::new(JwksRuntime::new(pool, Arc::new(SystemClock), None));
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(runtime.clone())
+            .app_data(verifier.clone())
+            .app_data(issuer.clone())
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([Surface::OAuth]),
+                    &surfaces::SurfaceChains::offline(),
+                    surfaces::mount_all,
+                );
+            })
+    })
+    .workers(1)
+    .listen(listener)
+    .unwrap()
+    .run();
+    let handle = server.handle();
+    actix_web::rt::spawn(server);
+
+    let browser = tokio::process::Command::new("node")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args([
+            "--test",
+            "--test-name-pattern",
+            "developer authorization uses live Auth",
+            "sdk/platforms/web/browser/launch-contract.mjs",
+        ])
+        .env("MP_TEST_AUTHORIZE_ORIGIN", origin)
+        .env("MP_TEST_AUTHORIZE_DEVICE", session.expose())
+        .env("MP_TEST_AUTHORIZE_ISSUER", DEVELOPER_ISSUER)
+        .env("MP_TEST_AUTHORIZE_CLIENT_SECRET", DEVELOPER_SECRET)
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(Duration::from_secs(45), browser).await;
+    handle.stop(false).await;
+    let output = output
+        .expect("browser timed out")
+        .expect("installed Node starts Chrome");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let checked = diesel::sql_query(format!(
+        "SELECT (SELECT count(*) FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}') = 1
+         AND EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}'
+                     AND client_id = '{app_id}' AND state = 'consumed' AND scopes = ARRAY['profile'])
+         AND EXISTS (SELECT 1 FROM mp_auth.access_token WHERE tenant_id = '{tenant}'
+                     AND client_id = '{app_id}' AND scopes = ARRAY['profile'] AND origin_code_id IS NOT NULL)
+         AND EXISTS (SELECT 1 FROM mp_auth.consent WHERE tenant_id = '{tenant}' AND miniapp_id = '{miniapp}'
+                     AND user_id = '{user}' AND 'profile' = ANY(scopes)) AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(checked.ok);
+}
+
 /// Registers a confidential client and issuer visible to the restricted Auth connection.
 fn register_developer_client(
     owner: &mut PgConnection,

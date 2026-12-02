@@ -140,7 +140,7 @@
   - `@mp/host-web` 用生成的事件目录和 WASM 的编译模块列表注册 API 与扩展。Vitest 验证可信 `this.appId`、票据隔离、模块过滤及取消。Chrome 的真实 dimina 小程序经 `wx.extBridge` 完成握手和版本查询。全量桥样本由 9.3 跟踪。
 - [x] 9.2 实现 `startMiniProgram`：宿主 GET 清单 URL（只带 `mt`、`lang`）取 `webBaseUrl` → `openApp({appId, path:"<entry>?__mpt=<T>", resourceBaseUrl})`；`action=uninstall` 只拒绝并清除 `dimina:manifest:<appId>`；验证：Playwright BR-08、BD-02 Web 部分通过
   - 2026-11-28 Playwright 驱动真实 Chrome、生成的 WASM、dimina 容器和编译后的小程序。BR-08 核对逻辑线程读取启动票据、地址栏无票据、销毁后校验返回 1302。BD-02 核对 `keep` 保留清单记录、`uninstall` 清除规范 appId 的清单记录，两种拒绝均返回 9018 且无小程序视图。分发服务用本地 HTTP 夹具。
-- [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
+- [x] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
   - 2026-11-28 最小 host 和启用 file 的构建都遍历 80 个事件。最小构建 17 个、file 构建 27 个通过真实 dimina worker，其余通过浏览器 WASM 宿主核对入口错误。共验证 9 个可用失败样本、就绪初值、重复取消和票据结束。9015 溢出、路径校验及 9003、3412、3416 的事件业务路径继续跟踪。
   - 启用 IM 的 WASM 产物单独验证 `MPIM` 连接初值、重复取消和 Auth 返回 3801 时由 worker 的 `onEvent` 接收固定错误体。
   - 带 file 的构建由真实 worker 验证 28 个事件，其余 53 个经浏览器 WASM 入口验证。新增 `MPAuth` 绑定前后快照和重复取消。
@@ -155,6 +155,7 @@
   - 2026-12-02 开发者授权码兑换已支持 Basic 与 POST 密钥，并验证 PKCE、精确回调、重放和首代刷新族。`openid` 的 RS256 签发、机密客户端刷新和真实 Worker 的 9003、3412 验收仍需完成。 [兑换回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-code-exchange.md)
   - 2026-12-02 机密客户端刷新已接通。PG17 验证范围缩小持久化、存量首代轮换、同意撤销、重用撤销和 0058 迁移往返。RS256 `id_token` 与真实 Worker 的 9003、3412 验收继续跟踪。 [刷新回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-refresh.md)
   - 2026-12-02 开发者授权码与刷新已签发 RS256 `id_token`，本机 issuer JWKS 验签覆盖配对身份、`auth_time`、`nonce`、`at_hash` 和签名失败重试。真实 Worker 的 9003、3412 验收继续跟踪。 [身份令牌回归](../../../docs/bugfix/BugFix-20261202-developer-oidc-id-token.md)
+  - 2026-12-02 Chrome 158 复验宿主和 IM WASM，5 项浏览器合同通过，覆盖 81 个目录事件。独立浏览器合同连接真实授权及兑换路由、PG17 和 Redis，通过 Dimina Worker 核对 9003、3412、批准、S256 兑换及拒绝无发码。 [浏览器回执](../../../docs/gates/evidence/f7-local-web-developer-authorization/receipt.json)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

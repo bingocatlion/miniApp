@@ -2,9 +2,7 @@
 
 使用现有 WASM、小程序编译包和 Chrome 158，本机回归 5 项通过。主机切片仍跑 81 个目录事件，另用 IM 切片在实际 Dimina Worker 调用四个组事件。每个事件都核对有效票据的 9012、错配票据的 1302，以及完整结构化错误体。BR-10 继续验证 3801、一次 9015 和重订阅恢复。 [Chrome 回执](../gates/evidence/f7-local-web-bridge-groups-3f76a6d9/receipt.json)
 
-9.3 保持开放。`MPAuth.authorize` 的真实用户拒绝 9003 和无效 scope 3412 需要可用的开发者授权流。当前桥处理器标记 `implemented:false`。 [桥接事件](../../sdk/core/src/bridge/events.rs)
-
-Web 宿主验收使用同一份启动票据和设备绑定调用实际授权流程。浏览器需验证拒绝和非法 scope 的完整错误体，并检查拒绝后未发码。
+9.3 已完成本机验收。Chrome 158、真实 Dimina Worker、运行中的 Auth 路由、PG17 和 Redis 核对 9003、3412、授权码签发和 PKCE 兑换。 [浏览器回执](../gates/evidence/f7-local-web-developer-authorization/receipt.json)
 
 同意端点的契约已同步到 Rust、TypeScript 与 OpenAPI。批准带实际授权范围，拒绝仅带状态。同意引用已归为日志 D 类。290 项 Rust 与 53 项 Node 契约测试通过。运行路由、开发者授权码兑换和宿主同意界面仍待接入。 [契约 ADR](../adr/0010-oauth-consent-response.md) · [回归记录](../bugfix/BugFix-20261202-oauth-consent-contract.md)
 
@@ -23,3 +21,5 @@ Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。A
 机密客户端刷新已支持范围缩小、存量首代轮换和旧令牌重用撤销。0058 持久化当前范围，回滚不会恢复已缩小的授权。RS256 `id_token` 及真实 Worker 的 9003、3412 验收继续跟踪。 [刷新回归](../bugfix/BugFix-20261202-developer-oauth-refresh.md)
 
 开发者授权码与刷新已支持 RS256 `id_token`。本机合同用真实 RSA 签名与 issuer 公布的公钥验签，覆盖配对身份、登录时间、nonce、访问令牌绑定和签名失败重试。真实 Worker 的 9003、3412 端到端验收继续跟踪。 [身份令牌回归](../bugfix/BugFix-20261202-developer-oidc-id-token.md)
+
+Web 宿主已接入受信同意弹层，真实 Worker 的用户拒绝、Auth 拒绝非法 scope 及成功授权可完整回传。服务端数据库只记录批准后的一次授权码和关联访问令牌。 [桥接回归](../bugfix/BugFix-20261202-web-developer-authorize.md)

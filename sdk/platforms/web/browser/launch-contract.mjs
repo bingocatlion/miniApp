@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium, webkit } from 'playwright-core'
-import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyImGroupWorker, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyDeveloperAuthorization, verifyImGroupWorker, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -120,11 +120,11 @@ async function developerFixture(t) {
 }
 
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', { imPackage, developer } = {}) {
+async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', { imPackage, developer, authBackend } = {}) {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
   const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
-  const deviceSession = `mpdv_${randomBytes(32).toString('base64url')}`
+  const deviceSession = authBackend?.device ?? `mpdv_${randomBytes(32).toString('base64url')}`
   const authorizationCode = `mpac_${randomBytes(32).toString('base64url')}`
   const accessToken = developer?.accessToken ?? `mpat_${randomBytes(32).toString('base64url')}`
   const scope = developer ? 'openid' : 'im.session'
@@ -144,6 +144,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
     ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
     ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
+    ['/sdk/consent.js', new URL('../dist/consent.js', import.meta.url)],
     ...Array.from(miniappEntries, entry => [`/sdk/miniapp/${basename(entry)}`, new URL(entry, miniappRoot)]),
     ['/wasm/mp_sdk_wasm.js', join(imPackage ?? sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(imPackage ?? sdkPath, 'mp_sdk_wasm_bg.wasm')],
@@ -169,6 +170,28 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
     try {
       if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
         response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage(virtualFilePrefix, imPackage) : framePage)
+      } else if (authBackend && ['/oauth2/authorize', '/oauth2/authorize:consent'].includes(url.pathname)) {
+        assert.equal(request.method, 'POST')
+        assert.ok(request.headers.authorization === `Device ${deviceSession}`)
+        const buffers = []
+        for await (const buffer of request) buffers.push(buffer)
+        const body = Buffer.concat(buffers)
+        const payload = JSON.parse(body)
+        if (url.pathname === '/oauth2/authorize') {
+          assert.equal(payload.client_id, appId)
+          assert.equal(payload.code_challenge_method, 'S256')
+          pkceChallenge = payload.code_challenge
+        }
+        const upstream = await fetch(new URL(url.pathname, authBackend.origin), {
+          method: 'POST', headers: { authorization: request.headers.authorization, 'content-type': 'application/json' }, body,
+        })
+        const bytes = Buffer.from(await upstream.arrayBuffer())
+        const result = JSON.parse(bytes)
+        if (url.pathname === '/oauth2/authorize:consent' && payload.decision === 'deny') {
+          assert.deepEqual(result.data, { status: 'denied' })
+        }
+        observed.push(`auth:${result.data?.status ?? result.code}`)
+        response.writeHead(upstream.status, { 'content-type': 'application/json' }).end(bytes)
       } else if ((imPackage || developer) && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
         const buffers = []
@@ -240,7 +263,8 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
           json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
             allowed: true, app_id: appId, path: 'pages/index', launch_ticket: legacyTicket ?? ticket,
             ...(legacyTicket ? {} : { version_code: 7, version_name: '7.0.0' }),
-            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: imPackage || developer ? [scope] : [],
+            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities,
+            scopes: authBackend ? ['profile', 'fixture.invalid'] : imPackage || developer ? [scope] : [],
             allowed_domains: { request: developer ? [developer.authority] : [], upload: [], download: [], socket: [] },
           })
         } else if (url.pathname.endsWith('device:challenge')) {
@@ -278,6 +302,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
   origin = `http://127.0.0.1:${server.address().port}`
   return {
     origin, ticket, hostUser, observed,
+    verifyPkce(verifier) { return createHash('sha256').update(verifier).digest('base64url') === pkceChallenge },
     setRefusal(value) { refusal = value },
     useLegacyReceipt() {
       refusal = undefined
@@ -410,6 +435,55 @@ test(`routes the generated bridge catalog through ${browserTitle} and the dimina
   assert.equal(fixture.observed.filter(entry => entry === 'events').length, 1)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })
+
+if (process.env.MP_TEST_AUTHORIZE_ORIGIN) {
+  test(`${browserTitle} developer authorization uses live Auth and the real Dimina Worker`, async t => {
+    const origin = new URL(process.env.MP_TEST_AUTHORIZE_ORIGIN)
+    assert.equal(origin.origin, process.env.MP_TEST_AUTHORIZE_ORIGIN)
+    assert.equal(origin.protocol, 'http:')
+    assert.equal(origin.hostname, '127.0.0.1')
+    assert.ok(origin.port)
+    const device = process.env.MP_TEST_AUTHORIZE_DEVICE
+    assert.ok(/^mpdv_[A-Za-z0-9_-]{43}$/.test(device ?? ''))
+    const fixture = await fixtureServer([], 'difile://', { authBackend: { origin, device } })
+    t.after(fixture.close)
+    const browser = await openBrowser(t)
+    const page = await browser.newPage()
+    await page.goto(fixture.origin)
+    await page.waitForFunction(() => window.hostReady !== undefined)
+    await page.evaluate(async ({ selector, appId, ticket, hostUser }) => {
+      const host = await window.hostReady
+      await host.startMiniProgram(selector, 'pages/index?mode=contract')
+      await host.sdk.bindApp(appId, ticket, hostUser)
+    }, { selector, appId, ticket: fixture.ticket, hostUser: fixture.hostUser })
+    await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+    const { code, verifier } = await verifyDeveloperAuthorization(page, { appId, ticket: fixture.ticket })
+    assert.ok(fixture.verifyPkce(verifier), 'worker verifier must match the server-bound S256 challenge')
+    assert.deepEqual(fixture.observed.filter(entry => entry.startsWith('auth:')),
+      ['auth:consent_required', 'auth:denied', 'auth:3412', 'auth:consent_required', 'auth:code'])
+    const form = new URLSearchParams({ grant_type: 'authorization_code', client_id: appId,
+      client_secret: process.env.MP_TEST_AUTHORIZE_CLIENT_SECRET, code, code_verifier: verifier }).toString()
+    const exchanged = await new Promise((resolve, reject) => {
+      const client = httpRequest(new URL('/oauth2/token', origin), { method: 'POST', headers: {
+        host: process.env.MP_TEST_AUTHORIZE_ISSUER,
+        'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(form),
+      } }, response => {
+        const buffers = []
+        response.on('data', chunk => buffers.push(chunk))
+        response.on('error', reject)
+        response.on('end', () => {
+          try { resolve({ status: response.statusCode, body: JSON.parse(Buffer.concat(buffers)) }) }
+          catch (error) { reject(error) }
+        })
+      })
+      client.on('error', reject)
+      client.end(form)
+    })
+    assert.equal(exchanged.status, 200, `developer exchange returned ${exchanged.body.code ?? 'an unexpected status'}`)
+    assert.ok(/^mpat_[A-Za-z0-9_-]{43}$/.test(exchanged.body.access_token ?? ''))
+    assert.equal(exchanged.body.scope, 'profile')
+  })
+}
 
 if (imSdkPath) {
   /** Opens one real Dimina worker with a repeatable, local credential denial. */

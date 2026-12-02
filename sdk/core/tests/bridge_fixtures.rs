@@ -34,6 +34,181 @@ fn fixture_failure(catalog: &Value, name: &str, event: &str) -> Value {
     body
 }
 
+/// Rejects a scope outside the bound ticket before opening a developer grant or any UI.
+#[tokio::test]
+async fn should_return_the_bridge_invalid_scope_for_a_bound_developer_authorization() {
+    use mp_sdk_core::app_session::BindOptions;
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), bound) =
+        tokio::join!(
+        fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+            "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+        }})),
+        fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+            launch_ticket: &ticket, host_user_token: Some(fixture.host_user.expose())
+        }),
+    );
+    bound.unwrap();
+    let request = json!({"scopes":["outside.launch"], "__mp":{
+        "v":1,"appId":fixture.app_id,"ticket":ticket,"rid":"0193fc00-0000-7000-8000-000000000001"
+    }});
+    let error = fixture
+        .sdk
+        .bridge_invoke_async(
+            "MPAuth",
+            "MPAuth.authorize",
+            &request.to_string(),
+            Some(&fixture.app_id),
+        )
+        .await
+        .unwrap_err();
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    assert_eq!(
+        error.to_failure_body("MPAuth.authorize"),
+        fixture_failure(&catalog, "invalid_scope", "MPAuth.authorize")
+    );
+}
+
+/// Sends a device-bound partial approval or denial through the trusted consent port.
+#[tokio::test]
+async fn should_submit_developer_consent_and_return_only_the_granted_scope_and_pkce() {
+    use mp_sdk_core::{
+        app_session::BindOptions,
+        developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
+        SdkResult,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct Consent(AtomicUsize);
+    #[async_trait::async_trait]
+    impl ConsentUi for Consent {
+        async fn decide(&self, prompt: ConsentPrompt) -> SdkResult<ConsentDecision> {
+            assert_eq!(prompt.app.name, "Fixture app");
+            assert_eq!(prompt.scopes[0].scope, "profile");
+            assert_eq!(prompt.scopes[0].description, "Read public profile");
+            Ok(if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                ConsentDecision::Approve {
+                    granted_scopes: vec!["profile".into()],
+                }
+            } else {
+                ConsentDecision::Deny
+            })
+        }
+    }
+    let consent = Arc::new(Consent::default());
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.consent_ui(consent.clone())).await;
+    let ticket = fixture
+        .authorize_for_scopes(
+            &fixture.app_id,
+            true,
+            &[],
+            None,
+            None,
+            &["openid", "profile"],
+        )
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), bound) = tokio::join!(
+        fixture.reply_to_binding(
+            "200 OK",
+            json!({"code":0,"data":{
+        "device_session":device.expose(), "expires_in":86400,"user_ref":fixture.user_ref}})
+        ),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose())
+            }
+        )
+    );
+    bound.unwrap();
+    let request = json!({"scopes":["profile","openid"],"prompt":"consent","__mp":{
+        "v":1,"appId":fixture.app_id,"ticket":ticket,"rid":"0193fc00-0000-7000-8000-000000000001"
+    }})
+    .to_string();
+    let invoke = || {
+        fixture.sdk.bridge_invoke_async(
+            "MPAuth",
+            "MPAuth.authorize",
+            &request,
+            Some(&fixture.app_id),
+        )
+    };
+    let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+    let simulate = |deny: bool| {
+        let fixture = &fixture;
+        let device = &device;
+        let code = &code;
+        async move {
+            let (mut wire, headers, bytes) =
+                read_request(&fixture.server, "/oauth2/authorize").await;
+            assert_eq!(
+                headers["authorization"],
+                format!("Device {}", device.expose())
+            );
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["client_id"], fixture.app_id);
+            assert_eq!(body["scope"], "openid profile");
+            assert_eq!(body["code_challenge_method"], "S256");
+            let reference = URL_SAFE_NO_PAD.encode([u8::from(deny); 16]);
+            reply(&mut wire, "200 OK",json!({"code":0,"data":{"status":"consent_required", "consent_ref":reference,
+                "consent":{"app":{"name":"Fixture app"},"scopes":[{"scope":"profile","title":"Profile","description":"Read public profile"}]}}})).await;
+            let (mut wire, headers, bytes) =
+                read_request(&fixture.server, "/oauth2/authorize:consent").await;
+            assert_eq!(
+                headers["authorization"],
+                format!("Device {}", device.expose())
+            );
+            let submitted: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(submitted["consent_ref"], reference);
+            assert_eq!(submitted["decision"], if deny { "deny" } else { "approve" });
+            assert_eq!(
+                submitted["granted_scopes"],
+                if deny { json!([]) } else { json!(["profile"]) }
+            );
+            let data = if deny {
+                json!({"status":"denied"})
+            } else {
+                json!({"status":"code","code":code.expose(),"expires_in":60,"granted_scopes":["profile"]})
+            };
+            reply(&mut wire, "200 OK", json!({"code":0,"data":data})).await;
+            body["code_challenge"].as_str().unwrap().to_owned()
+        }
+    };
+    let (approved, proof) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(invoke(), simulate(false))
+    })
+    .await
+    .unwrap();
+    let approved = approved.unwrap();
+    assert_eq!(approved["code"], code.expose());
+    assert_eq!(approved["granted_scopes"], json!(["profile"]));
+    assert_eq!(approved["expires_in"], 60);
+    assert_eq!(
+        URL_SAFE_NO_PAD.encode(Sha256::digest(approved["code_verifier"].as_str().unwrap())),
+        proof
+    );
+    let (denied, next) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(invoke(), simulate(true))
+    })
+    .await
+    .unwrap();
+    assert_ne!(proof, next);
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    assert_eq!(
+        denied.unwrap_err().to_failure_body("MPAuth.authorize"),
+        fixture_failure(&catalog, "user_cancelled", "MPAuth.authorize")
+    );
+}
+
 /// Persists a launch event through the authorized bridge and delivers the signed platform batch.
 #[tokio::test]
 async fn should_track_and_flush_launch_events_for_the_ticket_release() {

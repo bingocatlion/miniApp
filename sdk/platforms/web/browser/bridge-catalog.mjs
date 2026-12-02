@@ -53,6 +53,36 @@ async function invokeWorker(worker, entries) {
   }))), entries)
 }
 
+/** Exercises both authorization decisions and both bridge failure envelopes in a live Dimina worker. */
+export async function verifyDeveloperAuthorization(page, { appId, ticket }) {
+  const catalog = await loadCatalog()
+  const worker = serviceWorker(page)
+  const name = 'MPAuth.authorize'
+  const invoke = async scope => (await invokeWorker(worker, [{ module: 'MPAuth', name, request: {
+    scopes: [scope], prompt: 'consent', __mp: { ...catalog.envelope, appId, ticket },
+  } }]))[0]
+  const prompt = page.locator('dialog[data-mp-consent]')
+  const reject = invoke('profile')
+  await prompt.waitFor({ state: 'visible' })
+  assert.match(await prompt.textContent(), /Read fixture profile/)
+  await prompt.locator('button[type=button]').click()
+  assert.deepEqual(await reject, { failure: fixtureFailure(catalog, 'user_cancelled', name) })
+
+  assert.deepEqual(await invoke('fixture.invalid'), { failure: fixtureFailure(catalog, 'invalid_scope', name) })
+  assert.equal(await prompt.count(), 0)
+  const approve = invoke('profile')
+  await prompt.waitFor({ state: 'visible' })
+  await prompt.locator('input[type=checkbox]').check()
+  await prompt.locator('button[type=submit]').click()
+  const accepted = await approve
+  assert.ok(accepted?.success, 'worker must receive a developer authorization code')
+  assert.match(accepted.success.code, /^mpac_[A-Za-z0-9_-]{43}$/)
+  assert.match(accepted.success.code_verifier, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual(accepted.success.granted_scopes, ['profile'])
+  assert.equal(accepted.success.expires_in, 60)
+  return { code: accepted.success.code, verifier: accepted.success.code_verifier }
+}
+
 /** Opens and retires real worker streams without leaving a live callback between samples. */
 async function roundTripAuthStreams(worker, envelope, count) {
   await worker.evaluate(async ({ envelope, count }) => {
@@ -412,6 +442,9 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
       assert.deepEqual(response, { failure: capabilityFailure(entry) }, entry.name)
     } else if (!entry.implemented) {
       assert.deepEqual(response, { failure: failure('not_implemented', entry) }, entry.name)
+    } else if (entry.name === 'MPAuth.authorize') {
+      // The catalog requests profile while this launch receipt approves only openid.
+      assert.deepEqual(response, { failure: failure('invalid_scope', entry) }, entry.name)
     } else if (entry.name.endsWith('.__hello')) {
       const { contract_release_id, ...reported } = response.success ?? {}
       assert.match(contract_release_id ?? '', /^(?:dev|[0-9a-f]{12})-[0-9a-f]{8}$/)

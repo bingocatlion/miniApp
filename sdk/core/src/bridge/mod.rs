@@ -179,6 +179,9 @@ enum Rejection {
     RequestNetwork,
     RequestTimeout,
     RequestCancelled,
+    ConsentCancelled,
+    AuthInvalidScope,
+    AuthConsentRequired,
     Unavailable,
 }
 
@@ -237,7 +240,9 @@ impl BridgeError {
             Rejection::RequestDomain => 3416,
             Rejection::RequestNetwork => 9001,
             Rejection::RequestTimeout => 9002,
-            Rejection::RequestCancelled => 9003,
+            Rejection::RequestCancelled | Rejection::ConsentCancelled => 9003,
+            Rejection::AuthInvalidScope => 3412,
+            Rejection::AuthConsentRequired => 3413,
             Rejection::Unavailable => 1000,
         }
     }
@@ -305,6 +310,15 @@ impl BridgeError {
             ),
             Rejection::RequestTimeout => ("sdk.timeout", "request timed out", Value::Null),
             Rejection::RequestCancelled => ("sdk.cancelled", "request cancelled", Value::Null),
+            Rejection::ConsentCancelled => ("sdk.cancelled", "cancel", Value::Null),
+            Rejection::AuthInvalidScope => {
+                ("error.oauth.invalid_scope", "invalid scope", Value::Null)
+            }
+            Rejection::AuthConsentRequired => (
+                "error.oauth.consent_required",
+                "consent required",
+                Value::Null,
+            ),
             Rejection::Unavailable => ("error.general", "bridge unavailable", Value::Null),
         };
         let err_msg = match self.rejection {
@@ -348,6 +362,10 @@ impl MpSdk {
         platform_app_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
         match event {
+            "MPAuth.authorize" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return auth::authorize(self, call).await;
+            }
             "MPUpdate.track" => {
                 let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
                 return update_events::track(self, call).await;

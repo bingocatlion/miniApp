@@ -345,6 +345,8 @@ dimina 声明了 `wx.login` / `wx.getUserInfo` / `wx.authorize` 的 JS 入口（
 - 差异：`MPP2P` 不注册；`MPMedia.compressVideo/transcode/compose` 返回 9016（与 dimina Web 不支持 `compressVideo` 一致）；`compressImage` 用 OffscreenCanvas；文件路径为 OPFS / `blob:`，`VirtualPathResolver` 映射到 OPFS 句柄；Store 用 IndexedDB `{database_name}_store_{appId}`（`database_name` 每个 `MpSdk` 实例一份）；清单附带的 `webBaseUrl`（R30）由 dimina Web 自己使用，SDK 不改写；SecureStorage 用 IndexedDB + WebCrypto 不可导出 AES-GCM 密钥。
 - 授权 UI：wasm 不渲染原生页，`ConsentUi` 由 `@mp/host-web` 用 DOM 弹层实现（同源宿主页面，不在小程序 iframe 内）。
 
+`MPAuth.authorize` 从经过三方校验的启动票据取已绑定会话和小程序 ID，并为每次调用独立生成 S256 verifier。浏览器宿主将同意页渲染在宿主文档，默认允许用户逐项选择。宿主也可注入 `showConsent(prompt, signal)`。提示只包含应用名称和 scope 文案，票据或绑定失效时信号关闭提示。SDK 将决定提交到 Auth。拒绝返回 9003，Auth 的无效 scope 返回 3412，批准回传授权码、verifier 和实际授权范围。
+
 ## 12. 测试点
 
 | 编号 | 用例 |

@@ -65,6 +65,8 @@ pub struct MpSdk {
     device: Option<DeviceSessionProvider>,
     #[cfg(feature = "updates")]
     pub(crate) identity: HostIdentity,
+    #[cfg(feature = "updates")]
+    pub(crate) consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(feature = "updates")]
@@ -384,6 +386,8 @@ pub struct MpSdkBuilder {
     #[cfg(feature = "updates")]
     identity: HostIdentity,
     #[cfg(feature = "updates")]
+    consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
+    #[cfg(feature = "updates")]
     virtual_file_prefix: String,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
@@ -406,6 +410,8 @@ impl MpSdkBuilder {
             device: None,
             #[cfg(feature = "updates")]
             identity: HostIdentity::default(),
+            #[cfg(feature = "updates")]
+            consent_ui: None,
             #[cfg(feature = "updates")]
             virtual_file_prefix: "difile://".into(),
             #[cfg(all(feature = "im", feature = "updates"))]
@@ -435,6 +441,13 @@ impl MpSdkBuilder {
     #[cfg(feature = "updates")]
     pub fn identity(mut self, identity: HostIdentity) -> Self {
         self.identity = identity;
+        self
+    }
+
+    /// Supplies the trusted host's consent UI for developer authorization.
+    #[cfg(feature = "updates")]
+    pub fn consent_ui(mut self, ui: Arc<dyn crate::developer_auth::ConsentUi>) -> Self {
+        self.consent_ui = Some(ui);
         self
     }
 
@@ -545,7 +558,12 @@ impl MpSdkBuilder {
             #[cfg(not(feature = "updates"))]
             let same_prefix = true;
             #[cfg(feature = "updates")]
-            let same_identity = self.identity == instance.identity;
+            let same_identity = self.identity == instance.identity
+                && match (&self.consent_ui, &instance.consent_ui) {
+                    (None, None) => true,
+                    (Some(configured), Some(previous)) => Arc::ptr_eq(configured, previous),
+                    _ => false,
+                };
             #[cfg(not(feature = "updates"))]
             let same_identity = true;
             if same_runtime
@@ -590,6 +608,8 @@ impl MpSdkBuilder {
             }),
             #[cfg(feature = "updates")]
             identity: self.identity,
+            #[cfg(feature = "updates")]
+            consent_ui: self.consent_ui,
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: self.app_im,
             #[cfg(feature = "updates")]

@@ -71,6 +71,8 @@ pub mod callbacks;
 pub mod config;
 pub mod crypto;
 pub mod data_models;
+#[cfg(feature = "updates")]
+pub mod developer_auth;
 pub mod device_session;
 pub mod error;
 pub mod errors;

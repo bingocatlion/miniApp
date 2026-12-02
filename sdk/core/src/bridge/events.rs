@@ -4,7 +4,7 @@ use super::BridgeEventSpec;
 #[rustfmt::skip]
 pub static BRIDGE_EVENTS: &[BridgeEventSpec] = &[
     BridgeEventSpec { name: "MPAuth.__hello", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: true, native_only: false, stream: false },
-    BridgeEventSpec { name: "MPAuth.authorize", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: false, native_only: false, stream: false },
+    BridgeEventSpec { name: "MPAuth.authorize", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: true, native_only: false, stream: false },
     BridgeEventSpec { name: "MPAuth.login", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPAuth.getUserInfo", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPAuth.getSession", module: "MPAuth", module_feature: None, event_feature: None, capabilities: &[], implemented: false, native_only: false, stream: false },

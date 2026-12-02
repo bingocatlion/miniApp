@@ -10,6 +10,7 @@ use std::{
 use js_sys::{Function, Reflect, Uint8Array};
 use mp_sdk_core::{
     app_session::{AppSession, BindOptions},
+    developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
     device_session::DeviceSigner,
     MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
 };
@@ -41,7 +42,13 @@ export interface HostConfiguration {
 export interface HostDevicePorts {
     devicePublicKey: Uint8Array;
     signDevice(input: Uint8Array): Uint8Array | Promise<Uint8Array>;
+    showConsent?(prompt: HostConsentPrompt, signal: AbortSignal): HostConsentDecision | Promise<HostConsentDecision>;
 }
+export interface HostConsentPrompt {
+    app: { name: string; icon?: string };
+    scopes: { scope: string; title: string; description: string }[];
+}
+export type HostConsentDecision = { decision: 'deny' } | { decision: 'approve'; granted_scopes: string[] };
 export interface HostLaunchPlan {
     allowed: boolean;
     app_id?: string;
@@ -90,6 +97,42 @@ struct ImConfig {
 struct HostDeviceSigner {
     public_key: [u8; 32],
     callback: SendWrapper<Function>,
+}
+
+struct BrowserConsentUi(SendWrapper<Function>);
+
+struct AbortConsent(Option<web_sys::AbortController>);
+
+impl Drop for AbortConsent {
+    /// Closes the browser prompt when the binding or ticket ends during user interaction.
+    fn drop(&mut self) {
+        if let Some(controller) = &self.0 {
+            controller.abort();
+        }
+    }
+}
+
+#[async_trait::async_trait(?Send)]
+impl ConsentUi for BrowserConsentUi {
+    /// Calls only the trusted host's UI with the issuer display data and a cancellation signal.
+    async fn decide(&self, prompt: ConsentPrompt) -> mp_sdk_core::SdkResult<ConsentDecision> {
+        let error = || SdkError::Internal("browser consent UI failed".into());
+        let payload = prompt
+            .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+            .map_err(|_| error())?;
+        let controller = web_sys::AbortController::new().map_err(|_| error())?;
+        let signal = controller.signal();
+        let mut abort = AbortConsent(Some(controller));
+        let response = self
+            .0
+            .call2(&JsValue::UNDEFINED, &payload, signal.as_ref())
+            .map_err(|_| error())?;
+        let response = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&response))
+            .await
+            .map_err(|_| error())?;
+        abort.0.take();
+        serde_wasm_bindgen::from_value(response).map_err(|_| error())
+    }
 }
 
 #[async_trait::async_trait(?Send)]
@@ -184,6 +227,14 @@ impl MpSdk {
             callback: SendWrapper::new(callback),
         });
         let mut builder = MpSdkBuilder::new(config).device(&input.device_id, "web", signer);
+        let consent = Reflect::get(&ports, &"showConsent".into())
+            .map_err(|_| failure(1001, "invalid showConsent port"))?;
+        if !consent.is_undefined() {
+            let callback = consent
+                .dyn_into::<Function>()
+                .map_err(|_| failure(1001, "showConsent must be a function"))?;
+            builder = builder.consent_ui(Arc::new(BrowserConsentUi(SendWrapper::new(callback))));
+        }
         if input.native_account {
             builder = builder.identity(mp_sdk_core::HostIdentity::Native);
         }
