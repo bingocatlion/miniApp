@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-02",
+  "checkoutBaseRevision": "0466211e",
+  "target": "aarch64-apple-darwin",
+  "scope": "native Rust bridge against signed loopback distribution and Auth",
+  "testTarget": "bridge_fixtures",
+  "catalog": {
+    "path": "sdk/tests/bridge-fixtures/catalog.json",
+    "ticketRejections": 81,
+    "pendingHandlerOrFeatureGateChecks": 61
+  },
+  "profiles": [
+    { "features": "default", "desktopBridgePassed": 12, "deviceSessionPassed": 25 },
+    { "features": "default,im-group,p2p,animation", "desktopBridgePassed": 13, "deviceSessionPassed": 26 }
+  ],
+  "imWatch": {
+    "credentialDenial": 3801,
+    "overflow": 9015,
+    "neighborContinued": true,
+    "recoverByRewatch": true
+  },
+  "pendingFixtureOutcomes": [
+    "MPAuth.authorize user_cancelled (9003)",
+    "MPAuth.authorize invalid_scope (3412)"
+  ]
+}

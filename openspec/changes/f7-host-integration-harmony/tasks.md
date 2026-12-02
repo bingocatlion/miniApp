@@ -88,6 +88,7 @@
 - [x] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
   - Rust 签名启动合同覆盖默认及自定义方案、原始和 URL 编码的非法路径、票据与能力门控顺序。带 file 的 WASM 通过 Chrome 和 dimina worker 验证本地文件入参返回 1103。尚无文件处理器的合法请求仍返回 `not_implemented`。
 - [ ] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
+  - 2026-12-02 桌面新增独立 Rust 测试目标，实际调用共享目录的 81 个事件并核对票据拒绝，使用共享参数核对未启用或待实现路由。默认与 IM/P2P 构建均通过，实际本机 IM 凭据请求产生 3801、单次 9015 和恢复快照。待实现授权处理器的取消与无效 scope 样本继续跟踪。 [本机桌面回执](../../../docs/gates/evidence/f7-local-desktop-bridge-0466211e/receipt.json)
 
 ## 6. 启动前置（第 7–9 周，C2）
 

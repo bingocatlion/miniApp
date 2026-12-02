@@ -12,3 +12,14 @@ node sdk/tests/bridge-fixtures/gen.mjs --check
 ```
 
 Run the generator after editing the catalog. It writes the Rust, Kotlin, Swift, ArkTS, and TypeScript event lists. The `sdk-bridge-fixtures` workflow job validates the JSON Schema, checks the event names against the protocol tables, and rejects generated files that differ from the catalog.
+
+## Desktop runtime contract
+
+```sh
+cargo test --locked -p mp-sdk-core --test bridge_fixtures
+cargo test --locked -p mp-sdk-core --test bridge_fixtures --features im-group,p2p,animation
+```
+
+The test target opens signed launch sessions against loopback distribution and Auth fixtures. It dispatches the catalog's request parameters through the native Rust bridge, checks ticket rejection for every event, and checks the feature gate or pending-handler response for unimplemented routes. It also exercises launch information, authorization snapshots, trust-domain rejection, cancellation, IM credential denial, and subscription recovery. The IM configuration checks the exact `MPIM.onEvent` overflow packet, continuity of a neighboring watch, and the recovered snapshot.
+
+The catalog specifies `MPAuth.authorize` cancellation and scope failures. Their runtime coverage requires the authorization handler. Its current native fixture exercises the documented pending-handler response.
