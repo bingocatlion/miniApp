@@ -478,6 +478,8 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 `mp_im::protocol::fallback` 组装 146 个消息候选项和 56 个杂项候选项。宿主传入方法描述符和注册回调。例如，宿主注入 `messages.getInbox` 后使用该处理器，同一消息目录的其他回退入口仍使用原 501。杂项注册只选择声明为不支持的方法，并跳过宿主交给原生设备令牌处理器的入口。 [共享目录合同](../../../crates/mp-im/src/protocol/fallback/tests.rs) [宿主信封注入](../../../crates/mp-server/src/messaging/messages_stub_handlers.rs) [宿主杂项注册](../../../crates/mp-server/src/messaging/misc_stub_handlers.rs)
 
+兼容网关的 RPC 清单门禁核对共享目录的候选项及宿主的实际装配。`acceptEncryption` 和 `requestEncryption` 由共享消息回退目录保留。两个设备令牌方法随清单切换到原生处理器，注册返回的方法 ID 传给共享杂项回退进行排除。 [RPC 清单合同](../../../crates/mp-server/tests/rpc_stub_inventory_contract_test.rs)
+
 ### 3.1 设备会话换取 IM 凭据
 
 授权中心用 `Device mpdv_…` 查找当前有效的设备会话，并按服务配置的 `production` 或 `sandbox` 环境选择同宿主的 IM 应用。迁移 0126 在一次租户事务内复核会话，绑定不透明授权引用，并登记 IM 用户和设备号。JWT 的 `aud` 为 `mp-im`，同一设备会话的签发结果复用授权引用，每次签发生成独立的 `jti`。剩余设备或宿主会话不足 900 秒时缩短 JWT，有效期通过 `expires_in` 返回。
