@@ -194,6 +194,7 @@
   - 2026-12-02 修复锁定的 Darwin 依赖在 iOS 的编译失败。`aarch64-apple-ios-sim` 含 `p2p-iroh` 的原生静态库成功构建，应用会话、发现、监听和邮箱符号已核对。独立 IM 源码包的宿主与网关锁定依赖图通过。 [构建回执](../../../docs/gates/evidence/f7-local-ios-iroh-dependencies/receipt.json)
   - 2026-12-02 iOS P2P 屏使用匹配的 Iroh SDK 静态库通过 ARM64 iOS Simulator 27.2 Release 构建。同一 Swift 演示适配器在本机两个独立进程经真实签名 Auth、PG17、Wire2 WSS 和 Iroh 验证 1 KiB 直连、设备发现、离线邮箱入库及重启后同步和确认。iOS 模拟器 Iroh 界面收发及物理双设备待验。 [iOS Swift 回执](../../../docs/gates/evidence/f7-local-ios-p2p-demo/receipt.json)
   - 2026-12-02 Android 配置了可选 P2P 界面和真实 PG17／Wire2 探针。ARM64 AAR、APK 和 4 项输入测试通过，API 34 实际界面入口和未绑定门禁通过。设备探针在首个监听回执前退出，Android 传输与邮箱端到端及物理双设备仍待验收。 [Android 本机回执](../../../docs/gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
+  - 2026-12-02 Android 复验中两个签名应用会话均能绑定，两个监听调用均返回 `SdkException.NetworkException`。已构建进一步区分 Wire2 和监听初始化阶段的诊断 APK，待磁盘空间恢复后运行。
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
 ## 13. F 退出联调（第 13–14 周，C2）

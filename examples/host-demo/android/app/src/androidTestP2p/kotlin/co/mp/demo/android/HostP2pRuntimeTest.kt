@@ -111,6 +111,8 @@ class HostP2pRuntimeTest {
             val host = BoundHostP2p.open(profile, storage)
             var watch: P2pPeerSubscription? = null
             try {
+                action = "discover_before_listen"
+                host.client.discover()
                 action = "listen"
                 val peer = host.client.listen()
                 check(host.client.listen() == peer)
