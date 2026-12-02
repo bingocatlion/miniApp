@@ -45,12 +45,47 @@
     "appApkSha256": "353523f933e3e6f0d277567b6dce28bebf99c9f913b7467e9ccf7f5cef70c8ac",
     "instrumentationApkSha256": "80ca478ea4307e559b73d9637012d0511dcdfbc5a82ea6e775d2963aecf2b841",
     "nextDiagnosticApkSha256": "c9892ec59e7cdf8edb45a89cd812b3f0672a7a5509bc4ad26466d9b01ef2bca4",
-    "nextDiagnosticExecuted": false,
+    "nextDiagnosticExecuted": true,
+    "emulatorStopped": true,
+    "postgresStopped": true
+  },
+  "discoveryAndIssuerDiagnostic": {
+    "instrumentationSourceRevision": "7d358c03",
+    "hostFixtureSourceRevision": "edf497f4",
+    "androidApi": 34,
+    "postgresVersion": "17.12",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "installedAppVerifiedBySha256": true,
+    "instrumentationApkSha256": "c9892ec59e7cdf8edb45a89cd812b3f0672a7a5509bc4ad26466d9b01ef2bca4",
+    "signedAppBindingsCompleted": 2,
+    "authenticatedWire2DiscoveriesCompleted": 2,
+    "withoutHttpTap": {
+      "listenerNetworkExceptions": 2,
+      "postgresPeerRows": 0
+    },
+    "withLoopbackHttpTap": {
+      "imCredentials": {
+        "method": "POST",
+        "path": "/oauth2/im:credentials",
+        "status": 200,
+        "count": 4
+      },
+      "issuerJwks": {
+        "method": "GET",
+        "path": "/.well-known/jwks.json",
+        "status": 200,
+        "count": 2
+      },
+      "listenerNetworkExceptions": 2,
+      "postgresPeerRows": 0,
+      "requestAndResponseBodiesRecorded": false
+    },
+    "runtimeResult": "RED",
     "emulatorStopped": true,
     "postgresStopped": true
   },
   "remaining": [
-    "Run the built diagnostic APK that discovers peers before listening. This separates errors opening Wire2 from later certificate, Iroh, and registration steps.",
+    "Identify the listener failure downstream of the HTTP 200 credential and issuer responses. The probe does not distinguish client-side verification, native Iroh startup, and peer registration failures.",
     "Pass listener registration, direct send, discovery events, offline mailbox replay and acknowledgement through the Android runtime.",
     "Verify the physical device pair and complete the native platform matrix for F7 12.2."
   ]

@@ -81,6 +81,7 @@
 - 增加 opt-in 宿主界面，复用应用私有授权配置、设备签名和强类型 `AppSession.p2p()`。界面提供监听、发现、选择设备、直连回执、直连收件、设备邮箱同步与确认。关闭时解绑应用并释放原生监听。
 - Android 与 iOS 演示采用同一套已加密数据的标准 Base64 输入。ARM64 P2P AAR、演示 APK 和仪器 APK 构建成功，4 项编码边界测试通过。普通 AAR 的绑定类清单仍无 `P2pClient`。
 - API 34 模拟器阻断非回环 IPv4 和 IPv6 后运行本机 PG17 与 Wire2 夹具。P2P 界面入口和未绑定门禁通过，双端探针在返回首个监听回执前退出。探针已补充脱敏的阶段和异常类型。重新打包后继续定位，F7 12.2 保持待验收。
-- 重新打包复验后，两个签名应用会话均已绑定，均在 `listen()` 返回 `SdkException.NetworkException`。已构建先调用 `discover()` 的诊断 APK，用于区分 Wire2 打开与后续证书校验、Iroh 和端点登记阶段。共享磁盘低于 5 GB 后关闭隔离模拟器及数据库，诊断 APK 待运行。
+- 两次复验均复用校验过 SHA256 的主 APK。两个签名应用会话均通过真实 Wire2 完成 `discover()`，随后均在 `listen()` 返回 `SdkException.NetworkException`，测试库端点行数均为 0。
+- 回环观测核对 `POST /oauth2/im:credentials` 四次 200 与 `GET /.well-known/jwks.json` 两次 200，仅记录路由、方法和状态。监听失败仍需区分客户端证书处理、Iroh 启动和 Wire2 登记。隔离模拟器和数据库已停止。
 
 [操作和复验方式](../../examples/host-demo/android/README.md#宿主-p2p) · [本机回执](../gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
