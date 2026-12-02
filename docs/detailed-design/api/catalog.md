@@ -151,7 +151,7 @@
 | `dist.manifest_token.rotate` | `POST /manifest-token:rotate`（Host 签名 + 设备签名） | `{device_key_ref}` → `{manifest_token, expires_at}` | 由 `miniapp-distribution` 装配。IM 专用宿主返回 404 / 1002 |
 | `dist.launch.check` | `POST /launch:check`（Host 签名） | `{app_id, device_key_ref, installed_version_code?}` → `{allowed: bool, reason?: 'delisted'\|'suspended'\|'host_not_bound'\|'dimina_too_old', action?: 'uninstall'\|'keep', launch_ticket: mplt_…, ticket_expires_at, app_id（规范 `mp_app_…`，别名启动时归一）, path, version_code, version_name, capabilities[], scopes[], allowed_domains{request[],upload[],download[],socket[]}}`（后三项是 SDK 运行期能力拦截 3004 与域名白名单 3416 的**权威来源**，每次启动刷新；清单里的 `capabilities[]` / `scopes[]` 仅供无 SDK 场景参考） | **宿主每次启动小程序前必调**。dimina 清单失败时会继续运行本地包，所以下架 / 封禁的强制执行在这里：`allowed=false` 时 SDK 拒绝启动，`action=uninstall` 时调 dimina `uninstallMiniProgram`。离线时按上次结果放行（缓存 24h，下架状态不过期） |
 
-清单令牌绑定的设备为 iOS 时，`dist.manifest.get` 的 `path` 是所选发布包的入口页。其他平台的清单继续使用空 `path`。 [分发清单字段](../services/mp-dist.md)
+清单令牌绑定的设备为 iOS 或 Harmony 时，`dist.manifest.get` 的 `path` 是所选发布包的入口页。Android 和 Web 清单使用空 `path`。 [分发清单字段](../services/mp-dist.md)
 
 ## 7. 授权中心 `/oauth2`、`/.well-known`
 

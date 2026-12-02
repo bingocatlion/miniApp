@@ -566,11 +566,14 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
         candidate_key.as_str(),
     )).unwrap();
     let android = seed_peer(&mut admin, &device);
+    let harmony = Uuid::new_v4();
     admin
         .batch_execute(&format!(
-            "UPDATE mp_identity.host_app SET platforms = ARRAY['ios', 'android'] WHERE id = '{}';
-         UPDATE mp_auth.device_key SET platform = 'android' WHERE id = '{android}';",
-            device.host
+            "UPDATE mp_identity.host_app SET platforms = ARRAY['ios', 'android', 'harmony'] WHERE id = '{}';
+         UPDATE mp_auth.device_key SET platform = 'android' WHERE id = '{android}';
+         INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key, platform)
+         VALUES ('{harmony}', '{}', '{}', decode(repeat('e',64),'hex'), decode(repeat('f',64),'hex'), 'harmony');",
+            device.host, device.tenant, device.host,
         ))
         .unwrap();
     let pool = DbPool::builder()
@@ -589,6 +592,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     };
     let issued = issue(device.id);
     let android_token = issue(android);
+    let harmony_token = issue(harmony);
     let scratch = tempfile::tempdir().unwrap();
     let settings = AppConfig::load_from(
         scratch.path(),
@@ -687,16 +691,21 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
         .unwrap()
         .contains("mp_dimina_version_missing_total 2\n"));
 
-    let android_request = test::TestRequest::get()
-        .uri(&format!(
-            "/v1/dist/apps/alias_2100/manifest?mt={}",
-            android_token.token.expose()
-        ))
-        .to_request();
-    let android_response = test::call_service(&app, android_request).await;
-    assert_eq!(android_response.status().as_u16(), 200);
-    let body: serde_json::Value = test::read_body_json(android_response).await;
-    assert_eq!(body["data"]["path"], "");
+    for (platform, token, path) in [
+        ("android", android_token, ""),
+        ("harmony", harmony_token, "pages/index"),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!(
+                "/v1/dist/apps/alias_2100/manifest?mt={}",
+                token.token.expose()
+            ))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200, "{platform}");
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["data"]["path"], path, "{platform} cold-start entry");
+    }
 
     for (id, code, reason) in [
         ("alias_2300", 3000, None),

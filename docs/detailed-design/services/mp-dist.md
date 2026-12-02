@@ -64,7 +64,7 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
     "versionName":"1.3.0","packageUrl":"https://cdn…?exp=…&sig=…","sha256":"…","size":812345,"minDimina":"1.8.0",
     "capabilities":["file","store"],"scopes":["openid","profile"]}}
    ```
-   Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。设备登记的平台为 iOS 时，`path` 返回所选版本包的 `app.entryPagePath`，未显式指定时使用该包的首个页面。DiminaKit v1.8.0 在冷启动下载前要求该字段非空。缺失入口的历史包在 iOS 返回服务不可用。其余平台继续使用空字符串。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
+   Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。设备登记的平台为 iOS 或 Harmony 时，`path` 返回所选版本包的 `app.entryPagePath`，未显式指定时使用该包的首个页面。Dimina v1.8.0 的 iOS 和 Harmony 容器在冷启动下载前要求该字段非空。缺失入口的历史包在这两端返回服务不可用。Android 和 Web 使用空字符串。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
 9. analytics outbox **不**在清单路径写（高 QPS）；改为进程内计数，`UpdateCheck` 由 SDK 事件上报（§8）。
 
 原生宿主可用设备注册或轮换获得的 `MANIFEST_TOKEN` 请求清单。
