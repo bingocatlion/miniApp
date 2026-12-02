@@ -151,6 +151,7 @@
 - [ ] 12.1 四端 demo 的 IM 屏：经 `AppSession.im()` 打开会话、收发消息、显示连接状态；依赖：f6 任务 9.1–9.5（IM 客户端运行态）、f5 任务 6.2、8.1；验证：两台设备不同宿主用户互发消息 E2E 用例通过
   - 2026-12-02 WASM 宿主已提供应用会话 IM 客户端、持久发件箱状态、历史和消息订阅。两个 Chrome 宿主账号通过本机 Auth 和 Wire2 在线互发两条、重连补齐五条。 [本机双宿主回执](../../../docs/gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
   - 2026-12-02 Web demo 私聊屏通过 Chrome 实际点击验收。两个 Dimina 视图各自绑定宿主账号，界面在线互发两条，断开后重连补齐五条，关闭视图清空当前会话。三个原生 demo 和物理双设备验收继续跟踪。 [界面联调回执](../../../docs/gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
+  - 2026-12-02 iOS 私聊屏完成 Swift 模拟器目标类型检查。演示适配器通过本机 PG17、Auth 和 Wire2 WSS 的两宿主合同，在线互发两条、重连补齐五条，并核对历史及退出后句柄失效。iOS 应用安装、界面收发和物理双设备待验。 [iOS 构建与复验](../../../examples/host-demo/ios/README.md)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 

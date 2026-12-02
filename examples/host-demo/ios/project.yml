@@ -1,0 +1,21 @@
+name: MiniAppHostImDemo
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  MpSdk:
+    path: ../../../sdk/platforms/ios
+targets:
+  MiniAppHostImDemo:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    dependencies:
+      - package: MpSdk
+        product: MpSdk
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
