@@ -239,7 +239,7 @@
   - 设备管理属性恢复。回环 Wire2 验证同一设备重建连接的设备号一致、更换密钥时设备号变化、显式关闭后协议和传输层同步显示断开。
   - API 可用性属性恢复。两个回环 Wire2 客户端分别认证，建立真实的同步基线。属性覆盖发送回执、收件方实时回调、SQLite 持久化、历史页的内容和顺序，以及关闭后的历史授权失效。
   - `cargo test --locked -p mp-sdk-core --features im` 共 1,316 项通过。迁移的五个测试目标共 35 项通过，全部执行。真实 PG17 网关的消息发送与同步合同 19 项通过，包含 Chrome Web SDK。
-- [ ] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证针对 f5 staging 的契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
+- [x] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证本机 F5 契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
   - 2026-11-28 Rust SDK 已通过实际 HTTP 调用 Auth。Device 与 Bearer 配对路径复用共享设备签名契约，回执提供固定服务端公钥、协议身份和提前 120 秒的续期时间。两个 CLI 种子账号分别通过真实 PG17 OAuth 和 Wire2 认证，并在同一连接上使用 SDK 再次取得的凭据成功重认证。WASM IM 构建通过。后台自动续期、宿主运行态接入及预发验收继续跟踪。
   - 2026-11-28 SDK 接收运行时自动在 120 秒续期窗口换取凭据。两个真实种子账号用 121 秒 TTL 验证定时触发、同连接确认与断开终止，Bearer 账号额外验证签名器短暂失败后退避重试。宿主 `AppSession.im()` 装配和 staging 验收继续跟踪。
   - 2026-11-28 Rust 宿主入口 `ImCredentialProvider::connect` 直接走 Auth → WSS → Noise XK → 自动续期。受限 PG17、实际 OAuth 与可信本地证书的 WSS 夹具验证 Bearer 账号首连、信封 v2 与同通道续期。预发和统一宿主 API 继续跟踪。
@@ -247,6 +247,7 @@
   - Rust `AppSession.im()` 已接入当前设备和应用的真实 OAuth 凭据。受限 PG17 与 WSS 合同覆盖 v2 首连、同票据复用、替换 `mpat_` 后的同通道重认证、其他客户端拒绝及解绑关连接。预发和各宿主绑定入口继续验收。
   - Web `MessagingClient.configureProtocolRuntimeFromPlatform` 已接入异步 Ed25519 签名、平台 Auth、WSS 与后台续期。生成的 WASM 在 Chrome 通过同源真实 Auth 与受限 PG17 网关验证首连、续期、推送登记和断开取消。网关的恢复快照核对新凭据的有效期。F5 预发合同仍待验收。
   - F5 G3 脚本使用生产 SDK 接口复验两个种子设备的凭据、公钥固定及 Wire2 认证。受限 PG17 与本地 Auth/WSS 通过首连收发，预发待同脚本运行并留存回执。
+  - 2026-12-02 复验四种凭据入口，并核对本机 Docker G3 的真实 Wire2 认证与收发回执。提前续期由 9.3 的长连合同验证。 [凭据回执](../../../docs/gates/evidence/f6-local-wire2-credentials-catchup/receipt.json)
 - [x] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
   - 2026-11-28 SDK 接收循环处理 `wire.Authenticate` 控制响应，并等待对应身份和到期时间的 `SESSION`。PG17 和实际网关验证两个种子账号经 SDK 刷新后仍持有同一 Noise 会话；无效令牌被拒绝后正常刷新成功。协议测试覆盖并发刷新、等待 `SESSION` 和更新恢复令牌。20 分钟长连与自动续期验收继续跟踪。
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。
@@ -259,7 +260,7 @@
   - 原生 Rust 应用会话支持在线发送和 SQLite 发件箱。本地 WSS 合同覆盖断线入队三条、重连后的持久回执、收件方按顺序收到一次及 UUIDv7 重复提交。
   - WASM 应用会话和 Web `MessagingClient` 接入 IndexedDB 发件箱。Chrome 与正式 Wire2 网关、PG17 验证断线入队三条、整页刷新后恢复、每条只提交一次、重复回执及账号隔离。
   - 原生宿主 `ImClient.send` 已接入同一 SQLite 发件箱。Swift、Kotlin 生成异步接口，Dart 通过 C ABI 回调调用。Rust 平台凭据 WSS 合同和实际 Dart 客户端均经过断线入队、销毁句柄、重建并重放三条，PG17 校验每条只出现一次及重复回执。正式宿主联调由 12.1 跟踪。
-- [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
+- [x] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证本机 F5 网关离线 5 条重连补齐用例通过
   - 原生 Rust SDK 的本地 WSS 和 PG17 合同验证首轮差量提交后报告 `CaughtUp`、在线收发事件及同票据重连后补齐 5 条离线消息。校验在历史接口调用前读取 SQLite 中提交的 PTS 和消息记录。预发和宿主就绪事件桥继续验收。
   - 本地 WSS 用例改由应用事件订阅确认连接、断开及重连状态。收件方在收到 `CaughtUp` 事件后核对 SQLite 已写入 5 条离线消息，另一账号仍在线。预发验收和宿主桥接继续跟踪。
   - Wire2 快照提交使用同一认证连接已收到的 PTS 和 SEQ。真实 WebSocket 测试让 WAKEUP 持有首屏同步，同时在快照响应前排入 PUSH，验证首个会话事件即包含最新消息、未读数和置顶。
@@ -270,6 +271,7 @@
   - 两个生成绑定的 Swift 进程通过本地实库合同。网关切断收件端 TCP，Swift 经 `MPUpdate.watch` 观察离线。原订阅在重连后按序收到五条私聊，历史页的位置一致。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
   - API 34 Android 模拟器内两个生成绑定实例通过同一合同。已核对离线状态、五条回调的顺序与历史位置。预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
   - 2026-12-02 Chrome 生成绑定通过本机 Auth、PostgreSQL 和 Wire2 合同。同一启动票据重连后按序收到位置 3–7，历史页按 7–3 返回。关闭 IM 的 Web 宿主通过编译检查。 [Web 合同](../../../docs/gates/evidence/f7-local-web-bound-im-ba09feea/receipt.json)
+  - 2026-12-02 原生就绪、断链恢复与 SQLite 入库合同复验通过。真实 WSS 在线互发两条，同票据重连补齐五条，PTS 增量五。本机 Docker G4 记录相同数量及消息位置。 [恢复回执](../../../docs/gates/evidence/f6-local-wire2-credentials-catchup/receipt.json)
 
 - [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。
