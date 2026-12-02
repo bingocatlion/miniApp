@@ -136,19 +136,68 @@ pub fn issue_developer_code(
     input: DeveloperCodeRequest<'_>,
 ) -> QueryResult<DeveloperCodeDecision> {
     let auth = input.authorization;
-    diesel::sql_query(format!("{SDK_POLICY_CTE}{DEVELOPER_AUTHORIZATION}"))
-        .bind::<SqlUuid, _>(auth.tenant_id)
-        .bind::<Binary, _>(RedactedDigest(auth.session.as_slice()))
-        .bind::<Text, _>(auth.app_id)
-        .bind::<Timestamptz, _>(auth.now)
-        .bind::<Array<Text>, _>(auth.scopes)
-        .bind::<Binary, _>(RedactedDigest(auth.code.as_slice()))
-        .bind::<Text, _>(auth.challenge)
-        .bind::<Nullable<Text>, _>(auth.nonce)
-        .bind::<Text, _>(input.client_id)
-        .bind::<Nullable<Text>, _>(input.redirect_uri)
-        .bind::<Text, _>(input.locale)
-        .get_result(conn)
+    diesel::sql_query(format!(
+        "{SDK_POLICY_CTE}{DEVELOPER_CLIENT_CTE}{DEVELOPER_AUTHORIZATION}"
+    ))
+    .bind::<SqlUuid, _>(auth.tenant_id)
+    .bind::<Binary, _>(RedactedDigest(auth.session.as_slice()))
+    .bind::<Text, _>(auth.app_id)
+    .bind::<Timestamptz, _>(auth.now)
+    .bind::<Array<Text>, _>(auth.scopes)
+    .bind::<Binary, _>(RedactedDigest(auth.code.as_slice()))
+    .bind::<Text, _>(auth.challenge)
+    .bind::<Nullable<Text>, _>(auth.nonce)
+    .bind::<Text, _>(input.client_id)
+    .bind::<Nullable<Text>, _>(input.redirect_uri)
+    .bind::<Text, _>(input.locale)
+    .get_result(conn)
+}
+
+/// Verified consent submitted by the same device that initiated authorization.
+pub struct DeveloperConsentRequest<'a> {
+    pub authorization: SdkCodeRequest<'a>,
+    pub client_id: &'a str,
+    pub redirect_uri: Option<&'a str>,
+    pub user_id: Uuid,
+    pub device_key_id: Uuid,
+    pub displayed: &'a [String],
+    pub approved: &'a [String],
+}
+
+/// Actual scopes recorded for an authorization code issued after consent.
+#[derive(QueryableByName)]
+pub struct DeveloperConsentCode {
+    #[diesel(sql_type = SqlUuid)]
+    pub miniapp_id: Uuid,
+    #[diesel(sql_type = Array<Text>)]
+    pub scopes: Vec<String>,
+}
+
+/// Rechecks current policy, merges persistent consent and issues the code atomically.
+pub fn approve_developer_consent(
+    conn: &mut PgConnection,
+    input: DeveloperConsentRequest<'_>,
+) -> QueryResult<Option<DeveloperConsentCode>> {
+    let auth = input.authorization;
+    diesel::sql_query(format!(
+        "{SDK_POLICY_CTE}{DEVELOPER_CLIENT_CTE}{DEVELOPER_CONSENT}"
+    ))
+    .bind::<SqlUuid, _>(auth.tenant_id)
+    .bind::<Binary, _>(RedactedDigest(auth.session.as_slice()))
+    .bind::<Text, _>(auth.app_id)
+    .bind::<Timestamptz, _>(auth.now)
+    .bind::<Array<Text>, _>(auth.scopes)
+    .bind::<Binary, _>(RedactedDigest(auth.code.as_slice()))
+    .bind::<Text, _>(auth.challenge)
+    .bind::<Nullable<Text>, _>(auth.nonce)
+    .bind::<Text, _>(input.client_id)
+    .bind::<Nullable<Text>, _>(input.redirect_uri)
+    .bind::<SqlUuid, _>(input.user_id)
+    .bind::<SqlUuid, _>(input.device_key_id)
+    .bind::<Array<Text>, _>(input.displayed)
+    .bind::<Array<Text>, _>(input.approved)
+    .get_result(conn)
+    .optional()
 }
 
 /// Current tenant, device and permission scope for a code exchange or refresh.
@@ -223,6 +272,7 @@ const SDK_POLICY_CTE: &str = r"WITH device_rows AS MATERIALIZED (
                            OR coalesce((p.auth_policy -> 'disabled_scopes') ? req.scope, false)
                            OR (CASE sc.min_auth_tier WHEN 'basic' THEN 1 WHEN 'standard' THEN 2
                                     WHEN 'enterprise' THEN 3 ELSE 4 END) > p.tier AS invalid,
+                       sc.reconfirm_each_time AS reconfirm, sc.consent_required,
                        sc.reconfirm_each_time OR (sc.consent_required
                            AND NOT coalesce(req.scope = ANY(p.consented), false)) AS needs_consent
                 FROM policy p
@@ -230,8 +280,8 @@ const SDK_POLICY_CTE: &str = r"WITH device_rows AS MATERIALIZED (
                 LEFT JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope)";
 
 /// Adds confidential-client identity, exact redirect, and sandbox issuer provenance.
-const DEVELOPER_AUTHORIZATION: &str = r", developer AS (
-    SELECT p.user_id, p.device_key_id, p.user_source, m.name AS app_name,
+const DEVELOPER_CLIENT_CTE: &str = r", developer AS (
+    SELECT p.miniapp_id, p.user_id, p.device_key_id, p.user_source, m.name AS app_name,
            ($10::text IS NULL OR $10 = ANY(c.redirect_uris)) AS redirect_allowed
     FROM policy p
     JOIN device d ON d.device_key_id = p.device_key_id
@@ -243,7 +293,10 @@ const DEVELOPER_AUTHORIZATION: &str = r", developer AS (
     WHERE (c.environment = 'production' AND c.client_id = $3)
        OR (c.environment = 'sandbox' AND c.client_id = $3 || '.sandbox'
            AND s.host_key_environment = 'sandbox')
-), required_consent AS (
+)";
+
+/// Selects localized consent and directly issues codes covered by existing permission.
+const DEVELOPER_AUTHORIZATION: &str = r", required_consent AS (
     SELECT q.scope,
            coalesce(sc.title_i18n ->> $11, sc.title_i18n ->> 'zh-CN', sc.title_i18n ->> 'en', q.scope) AS title,
            coalesce(sc.description_i18n ->> $11, sc.description_i18n ->> 'zh-CN', sc.description_i18n ->> 'en', '') AS description
@@ -273,3 +326,41 @@ SELECT EXISTS (SELECT 1 FROM device) AS session_active,
        ARRAY(SELECT title FROM required_consent ORDER BY scope) AS titles,
        ARRAY(SELECT description FROM required_consent ORDER BY scope) AS descriptions,
        EXISTS (SELECT 1 FROM issued) AS issued";
+
+/// Merges concurrent grants using the conflict row and never persists reconfirmed scopes.
+const DEVELOPER_CONSENT: &str = r", eligible AS (
+    SELECT d.* FROM developer d
+    WHERE d.redirect_allowed AND d.user_id = $11 AND d.device_key_id = $12
+      AND $14::text[] <@ $13::text[]
+      AND NOT EXISTS (SELECT 1 FROM decisions
+                      WHERE invalid OR (needs_consent AND NOT scope = ANY($13)))
+), grant_scopes AS (
+    SELECT ARRAY(SELECT scope FROM decisions
+                 WHERE consent_required AND NOT reconfirm AND scope = ANY($14)
+                 ORDER BY scope) AS scopes
+), consent AS (
+    INSERT INTO mp_auth.consent AS existing (tenant_id, user_id, miniapp_id, scopes, granted_at)
+    SELECT $1, e.user_id, e.miniapp_id, grant_scopes.scopes, $4 FROM eligible e CROSS JOIN grant_scopes
+    ON CONFLICT (user_id, miniapp_id) DO UPDATE SET
+      scopes = ARRAY(SELECT DISTINCT scope FROM unnest(EXCLUDED.scopes ||
+                 CASE WHEN existing.revoked_at IS NULL THEN existing.scopes ELSE ARRAY[]::text[] END
+               ) AS combined(scope) ORDER BY scope),
+      granted_at = CASE WHEN existing.revoked_at IS NOT NULL OR NOT EXCLUDED.scopes <@ existing.scopes
+                        THEN EXCLUDED.granted_at ELSE existing.granted_at END,
+      revoked_at = NULL, revoked_by = NULL
+    WHERE existing.tenant_id = EXCLUDED.tenant_id
+    RETURNING miniapp_id, user_id, scopes
+), issued AS (
+    INSERT INTO mp_auth.authorization_code
+        (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
+         code_challenge, nonce, redirect_uri, created_at, expires_at)
+    SELECT $6, $1, e.user_id, $9, e.device_key_id,
+           ARRAY(SELECT q.scope FROM decisions q
+                 WHERE (q.reconfirm AND q.scope = ANY($14))
+                    OR (NOT q.reconfirm AND (NOT q.consent_required OR q.scope = ANY(c.scopes)))
+                 ORDER BY q.scope),
+           $7, $8, $10, $4, $4 + interval '60 seconds'
+    FROM eligible e JOIN consent c USING (miniapp_id, user_id)
+    RETURNING scopes
+)
+SELECT e.miniapp_id, issued.scopes FROM eligible e CROSS JOIN issued";

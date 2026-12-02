@@ -164,7 +164,7 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 
 `<app_id>` 和 `<app_id>.sandbox` 按同租户的 OAuth 客户端登记核对。sandbox 客户端要求当前会话的 Host Key 签发环境为 `sandbox`。Auth 在同一租户事务内校验宿主绑定、scope 和精确回调地址，直接发码时记录真实客户端及回调地址。
 
-需要用户同意且请求没有指定 `prompt=none` 时，授权入口把租户、用户、设备、客户端、scope、PKCE challenge 和回调地址绑定到同一个 Redis 引用。记录有效期为 10 分钟，返回按请求语言选取的同意文案。`prompt=none` 需要同意时返回 3413。开发者引用处理和授权码兑换由后续阶段接入。
+需要用户同意且请求没有指定 `prompt=none` 时，授权入口把租户、用户、设备、客户端、scope、PKCE challenge 和回调地址绑定到同一个 Redis 引用。记录有效期为 10 分钟，返回按请求语言选取的同意文案。`prompt=none` 需要同意时返回 3413。启用 Redis 的 Auth 进程提供同意决策端点。
 
 ## 6. Consent（`POST /oauth2/authorize:consent`）
 
@@ -175,6 +175,8 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 3. `granted_scopes ⊆ need`（用户可部分同意；`openid` 总是隐含）。`reconfirm` 类 scope 只对本次 code 有效，**不**写入持久 consent。
 4. `consent` upsert（`UNIQUE(user_id, miniapp_id)`）：`scopes = granted ∪ (granted_scopes − reconfirm)`，`revoked_at = NULL`，`granted_at = now`（新增 scope 时）；首次授权 → webhook `user.authorized{openid, scopes}`；analytics `ConsentGranted`。
 5. 签发 code（§5.8），`scopes = (requested ∩ (consent.scopes ∪ silent)) ∪ (granted_scopes ∩ reconfirm)`。返回 `{status:"code", code, expires_in:60, granted_scopes:scopes}`。SDK 用响应中的实际 scope 构造桥接结果。
+
+批准时以当前会话、客户端、宿主、小程序与租户策略重新计算 scope。若出现先前界面未展示的待同意项，或此前核验的授权条件失效，当前请求返回 3411，宿主需重新发起 authorize。提交界面未展示的 scope 时返回 3412，并保留同意引用供宿主提交有效选择。同意记录、授权码与 `ConsentGranted` outbox 写入同一个租户事务。并发批准从数据库当前行合并持久授权范围。
 
 ## 7. Token 端点（`POST /oauth2/token`，form）
 

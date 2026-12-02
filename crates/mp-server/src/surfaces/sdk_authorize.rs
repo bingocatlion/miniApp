@@ -44,6 +44,8 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
             )
         },
     );
+    #[cfg(feature = "redis-cache")]
+    developer::mount_consent(cfg, prefix);
 }
 
 #[derive(Clone, Copy)]
@@ -59,15 +61,7 @@ impl Handle<OauthAuthorize> for Authorize {
         _path: Vec<String>,
         body: OauthAuthorizeRequest,
     ) -> Result<OauthAuthorizeResponse, Self::Error> {
-        let kind = CredentialKind::DeviceSession;
-        if !kind.is_present(&request) {
-            return Err(JsonApiError::new(kind.missing_code()));
-        }
-        let session = session_digest(&request)
-            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
-        let verifier = request
-            .app_data::<web::Data<DeviceSessionVerifier>>()
-            .ok_or_else(unavailable)?;
+        let (session, verifier) = authorization_device(&request)?;
         if !body.client_id.ends_with(".sdk") {
             return developer::authorize(&request, verifier, body, session).await;
         }
@@ -143,6 +137,22 @@ impl Handle<OauthAuthorize> for Authorize {
         response.expires_in = Some(60);
         Ok(response)
     }
+}
+
+/// Extracts the shared authorization device proof and session authority.
+fn authorization_device(
+    request: &HttpRequest,
+) -> Result<([u8; 32], &DeviceSessionVerifier), JsonApiError> {
+    let kind = CredentialKind::DeviceSession;
+    if !kind.is_present(request) {
+        return Err(JsonApiError::new(kind.missing_code()));
+    }
+    let session =
+        session_digest(request).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+    let verifier = request
+        .app_data::<web::Data<DeviceSessionVerifier>>()
+        .ok_or_else(unavailable)?;
+    Ok((session, verifier.get_ref()))
 }
 
 /// Validates the S256 proof and shared authorization request fields.

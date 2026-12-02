@@ -1,5 +1,11 @@
 //! Starts the developer client authorization and saves any required consent.
 
+#[cfg(feature = "redis-cache")]
+mod decision;
+
+#[cfg(feature = "redis-cache")]
+pub(super) use decision::mount_consent;
+
 use actix_web::{web, HttpRequest};
 use mp_contract::{
     OauthAuthorizeRequest, OauthAuthorizeResponse, OauthAuthorizeResponseConsent,
@@ -30,11 +36,7 @@ pub(super) async fn authorize(
     mut body: OauthAuthorizeRequest,
     session: [u8; 32],
 ) -> Result<OauthAuthorizeResponse, JsonApiError> {
-    let app_id = body
-        .client_id
-        .strip_suffix(".sandbox")
-        .unwrap_or(&body.client_id)
-        .to_owned();
+    let app_id = developer_app_id(&body.client_id).to_owned();
     if PublicIdKind::MiniApp.decode(&app_id).is_none() {
         return Err(JsonApiError::new(ErrorCode::OAuthInvalidClient));
     }
@@ -160,8 +162,14 @@ pub(super) async fn authorize(
     Ok(response)
 }
 
+/// Extracts the app ID from either registered developer client environment.
+fn developer_app_id(client_id: &str) -> &str {
+    client_id.strip_suffix(".sandbox").unwrap_or(client_id)
+}
+
 /// Bound server-side state required to finish a consent decision.
 #[derive(Serialize)]
+#[cfg_attr(feature = "redis-cache", derive(serde::Deserialize))]
 struct PendingConsent {
     tenant_id: Uuid,
     user_id: Uuid,

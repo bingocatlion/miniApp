@@ -46,6 +46,24 @@ macro_rules! authorize {
     }};
 }
 
+/// Submits the host decision against the device-bound consent reference.
+#[cfg(feature = "redis-cache")]
+macro_rules! decide_consent {
+    ($app:expr, $session:expr, $reference:expr, $decision:expr, $scopes:expr) => {{
+        test::call_service(
+            $app,
+            test::TestRequest::post()
+                .uri("/oauth2/authorize:consent")
+                .insert_header(("Authorization", format!("Device {}", $session.expose())))
+                .set_json(json!({
+                    "consent_ref": $reference, "decision": $decision, "granted_scopes": $scopes,
+                }))
+                .to_request(),
+        )
+        .await
+    }};
+}
+
 /// PostgreSQL authority and fixtures for the production OAuth route chain.
 struct Fixture {
     owner: PgConnection,
@@ -234,7 +252,7 @@ async fn should_apply_developer_client_redirect_scope_and_environment() {
     );
 }
 
-/// Persists a consent reference bound to the actual client, device and requested scopes.
+/// Binds a pending reference to its device and consumes a denial exactly once.
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]
 async fn should_reserve_bound_developer_consent_in_redis() {
@@ -247,6 +265,7 @@ async fn should_reserve_bound_developer_consent_in_redis() {
     let Fixture {
         mut owner,
         tenant,
+        host,
         user,
         device,
         miniapp,
@@ -257,11 +276,19 @@ async fn should_reserve_bound_developer_consent_in_redis() {
         ..
     } = fixture();
     let developer = client_id.strip_suffix(".sdk").unwrap();
+    let other_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let other_digest = hex::encode(other_session.hash());
+    let other_device = Uuid::now_v7();
     owner
         .batch_execute(&format!(
             "INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id)
            VALUES ('{tenant}','{miniapp}','production','{developer}');
-         DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';"
+         DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key, user_id)
+           VALUES ('{other_device}', '{tenant}', '{host}', decode(repeat('03',32),'hex'),
+                   decode(repeat('04',32),'hex'), '{user}');
+         INSERT INTO mp_auth.device_session (token_hash, tenant_id, device_key_id, user_id, expires_at)
+           VALUES (decode('{other_digest}', 'hex'), '{tenant}', '{other_device}', '{user}', now() + interval '1 hour');"
         ))
         .unwrap();
     let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -308,14 +335,192 @@ async fn should_reserve_bound_developer_consent_in_redis() {
         .ttl(&format!("{prefix}consent:{reference}"))
         .unwrap();
     assert!((590..=600).contains(&ttl));
+
+    let mismatch = decide_consent!(&app, other_session, reference, "deny", json!([]));
+    let body: Value = test::read_body_json(mismatch).await;
+    assert_eq!(body["code"], 3411, "{body}");
+    assert_eq!(body["details"]["reason"], "consent_expired", "{body}");
+
+    let denied = decide_consent!(&app, session, reference, "deny", json!([]));
+    assert_eq!(denied.status(), 200, "device can deny pending consent");
+    assert_eq!(denied.headers().get("cache-control").unwrap(), "no-store");
+    let body: Value = test::read_body_json(denied).await;
+    assert_eq!(body["data"], json!({"status": "denied"}));
+
+    let replay = decide_consent!(&app, session, reference, "deny", json!([]));
+    let body: Value = test::read_body_json(replay).await;
+    assert_eq!(body["code"], 3411, "{body}");
+    assert_eq!(body["details"]["reason"], "consent_expired", "{body}");
     assert!(
         diesel::sql_query(format!(
-        "SELECT count(*) = 0 AS ok FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}'"
+        "SELECT NOT EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}')
+             AND NOT EXISTS (SELECT 1 FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}') AS ok"
     ))
         .get_result::<Check>(&mut owner)
         .unwrap()
         .ok
     );
+}
+
+/// Issues only the effective scopes and persists only scopes that can be reused.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_issue_developer_code_with_partial_consent() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::surfaces::device_challenge::DeviceChallengeRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id,redirect_uris)
+             VALUES ('{tenant}','{miniapp}','production','{developer}',ARRAY['https://app.example.test/return']);
+         INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable,reconfirm_each_time)
+             VALUES ('fixture.keep','{{}}','{{}}',true,true,false),
+                    ('fixture.once','{{}}','{{}}',true,true,true),
+                    ('fixture.skip','{{}}','{{}}',true,true,false),
+                    ('fixture.silent','{{}}','{{}}',false,true,false);
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','fixture.keep','fixture.once','fixture.skip','fixture.silent']
+             WHERE id = '{miniapp}';"
+    )).unwrap();
+    let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:developer-consent:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&address, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let runtime = DeviceChallengeRuntime::new(pool, cache, None, Arc::new(SystemClock));
+    let app = oauth_app!(verifier, runtime);
+
+    let (status, response) = authorize!(
+        &app,
+        session,
+        json!({"client_id": developer,
+            "scope": "im.session fixture.keep fixture.once fixture.skip fixture.silent",
+            "redirect_uri": "https://app.example.test/return", "nonce": "local-consent",
+            "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+    );
+    assert_eq!(status, 200, "{response}");
+    let reference = response["data"]["consent_ref"].as_str().unwrap();
+
+    let invalid = decide_consent!(
+        &app,
+        session,
+        reference,
+        "approve",
+        json!(["not-displayed"])
+    );
+    let body: Value = test::read_body_json(invalid).await;
+    assert_eq!(body["code"], 3412, "{body}");
+    let approved = decide_consent!(
+        &app,
+        session,
+        reference,
+        "approve",
+        json!(["fixture.once", "fixture.keep"])
+    );
+    assert_eq!(
+        approved.status(),
+        200,
+        "device can approve a subset of pending consent"
+    );
+    let body: Value = test::read_body_json(approved).await;
+    let data = &body["data"];
+    assert_eq!(data["status"], "code");
+    assert_eq!(data["expires_in"], 60);
+    assert_eq!(
+        data["granted_scopes"],
+        json!([
+            "fixture.keep",
+            "fixture.once",
+            "fixture.silent",
+            "im.session"
+        ])
+    );
+
+    let code_hash = hex::encode(
+        OpaqueToken::presented_hash(
+            TokenPrefix::AuthorizationCode,
+            data["code"].as_str().unwrap(),
+        )
+        .unwrap(),
+    );
+    let replay = decide_consent!(&app, session, reference, "approve", json!(["fixture.once"]));
+    let replay: Value = test::read_body_json(replay).await;
+    assert_eq!(replay["code"], 3411, "{replay}");
+    assert!(diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.consent
+           WHERE user_id = '{user}' AND miniapp_id = '{miniapp}' AND revoked_at IS NULL
+             AND scopes = ARRAY['fixture.keep','im.session'])
+         AND EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE code_hash = decode('{code_hash}','hex')
+             AND client_id = '{developer}' AND code_challenge = '{CHALLENGE}' AND nonce = 'local-consent'
+             AND redirect_uri = 'https://app.example.test/return' AND expires_at - created_at = interval '60 seconds'
+             AND scopes = ARRAY['fixture.keep','fixture.once','fixture.silent','im.session'])
+         AND (SELECT count(*) FROM mp_analytics.analytics_outbox
+              WHERE tenant_id = '{tenant}' AND event = 'ConsentGranted'
+                AND payload = jsonb_build_object('app_id', '{miniapp}'::uuid, 'scopes_count', 4)) = 1 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap().ok);
+}
+
+/// Rechecks the callback registration at approval time and leaves no durable side effects on rejection.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_reject_consent_when_the_registered_redirect_changes() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::surfaces::device_challenge::DeviceChallengeRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id,redirect_uris)
+             VALUES ('{tenant}','{miniapp}','production','{developer}',ARRAY['https://app.example.test/return']);
+         DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';"
+    )).unwrap();
+    let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:developer-consent:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&address, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let runtime = DeviceChallengeRuntime::new(pool, cache, None, Arc::new(SystemClock));
+    let app = oauth_app!(verifier, runtime);
+
+    let (status, response) = authorize!(
+        &app,
+        session,
+        json!({"client_id": developer,
+        "scope": "im.session", "redirect_uri": "https://app.example.test/return",
+        "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+    );
+    assert_eq!(status, 200, "{response}");
+    let reference = response["data"]["consent_ref"].as_str().unwrap();
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.oauth_client SET redirect_uris = ARRAY['https://app.example.test/replacement']
+         WHERE tenant_id = '{tenant}' AND client_id = '{developer}'"
+    )).unwrap();
+    let rejected = decide_consent!(&app, session, reference, "approve", json!(["im.session"]));
+    let body: Value = test::read_body_json(rejected).await;
+    assert_eq!(body["code"], 3411, "{body}");
+    assert!(diesel::sql_query(format!(
+        "SELECT NOT EXISTS (SELECT 1 FROM mp_auth.consent WHERE tenant_id = '{tenant}')
+          AND NOT EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}')
+          AND NOT EXISTS (SELECT 1 FROM mp_analytics.analytics_outbox WHERE tenant_id = '{tenant}') AS ok"
+    )).get_result::<Check>(&mut owner).unwrap().ok);
 }
 
 /// Creates an OAuth wire form with an independent PKCE verifier.
