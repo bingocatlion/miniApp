@@ -23,6 +23,7 @@ APP_B = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY"
 LAUNCH_TEST = "co.mp.demo.android.HostLaunchTest"
 ANDROID_TESTS = {
     "bd03": "co.mp.demo.android.HostBridgeAppIdTest",
+    "br06": "co.mp.demo.android.HostBridgePerfTest",
     "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
     "delisted": f"{LAUNCH_TEST}#shouldHonorPublishedDelistingOnlineAndOffline",
@@ -41,11 +42,13 @@ def new_fixture_app_id():
     return "mp_app_" + "".join(alphabet[(value >> (5 * index)) & 31] for index in reversed(range(26)))
 
 
-def make_probe_assets(sample_dir, output, launch_app):
+def make_probe_assets(sample_dir, output, launch_app, scenario):
     """Repackage the archived sample with the selected test-only launch callback."""
     config = json.loads((sample_dir / "config.json").read_text())
     native_package = sample_dir / f"{config['appId']}.zip"
     script = "on-launch-check.js" if launch_app else "on-launch.js"
+    if scenario == "br06":
+        script = "on-launch-perf.js"
     hook = (DEMO / "bridge-probe" / script).read_bytes().strip()
     if launch_app:
         hook = hook.replace(b"__LAUNCH_FIXTURE_APP__", launch_app.encode("ascii"))
@@ -116,13 +119,16 @@ def check_launch_logs(logcat, marker, scenario):
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
-    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline"} else None
+    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline", "br06"} else None
     if args.scenario in PUBLISHED_RECEIPTS:
         assets.mkdir(parents=True)
     else:
-        native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
+        native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app, args.scenario)
+    gradle_opts = ["--max-workers=2"]
+    if args.scenario == "br06":
+        gradle_opts = ["--offline", "--max-workers=1", "-Pmp.demo.bridgePerf=true"]
     subprocess.run([
-        str(DEMO / "gradlew"), "--max-workers=2", f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",
+        str(DEMO / "gradlew"), *gradle_opts, f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",
         f"-Pmp.demo.sdkAar={args.sdk_aar.resolve()}",
         f"-Pmp.demo.bridgeAdapterAar={args.adapter_aar.resolve()}",
         f"-Pmp.demo.bridgeProbeAssets={assets}", ":app:assembleDebug", ":app:assembleDebugAndroidTest",

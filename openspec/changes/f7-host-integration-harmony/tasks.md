@@ -121,7 +121,8 @@
 - [x] 7.4 dimina 版本区间 `[1.8.0, 1.9.0)` 检查与 warn 上报；验证：单测以伪造版本 1.9.2 断言 warn 一次且不阻断
   - 2026-12-02 从实际 AAR 读取版本，越界时写 warn 并在主 Looper 向宿主发一次诊断回调。验证 1.9.2 告警后返回、版本边界及正式 AAR 1.8.0。Debug 与 Release 各 13 项通过，Release AAR 包含反射保留规则。 [验收回执](../../../docs/gates/evidence/f7-local-android-version-compatibility/receipt.json)
 - [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
-  - 2026-12-02 Android 启动日志脱敏通过本机 BR-08，真实 worker 两次完成票据握手，完整凭据日志由 2 行降到 0，其他 QuickJS DEBUG 保留。Debug 与 Release APK 的 DEX 验证通过。全量 bridge fixture 和 BR-06 继续跟踪。 [设备与打包回执](../../../docs/gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json)
+  - 2026-12-02 Android 启动日志脱敏通过本机 BR-08，真实 worker 两次完成票据握手，完整凭据日志由 2 行降到 0，其他 QuickJS DEBUG 保留。Debug 与 Release APK 的 DEX 验证通过。 [设备与打包回执](../../../docs/gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json)
+  - 2026-12-02 API 34 ARM64 真正的 Dimina worker 完成 1,032 次握手，预热 32 次后记录各 1,000 项。实际处理器在 `JSThread-1`，p99 为 0.262875 ms，主 Looper 回调 p99 为 0.841667 ms。Android BR-06 本机通过，完整 `connectedCheck` bridge fixture 待验。 [Android 回执](../../../docs/gates/evidence/f7-local-android-br06/receipt.json)
 
 ## 8. iOS 平台壳（第 8–10 周，C2）
 
@@ -210,4 +211,5 @@
   - 2026-12-02 补测 Chrome 真实 worker 的 `MPAuth.onEvent`。256 次建立订阅均核对首帧和取消，主线程同步注册 p99 为 0.2 ms。 [流式订阅基线](../../../perf/baseline/sdk-bridge-br06.md)
   - 2026-12-02 iOS 27.2 Release XCTest 经真实 Dimina 小程序采集 1,000 次握手，JavaScriptCore 线程处理器 p99 为 0.015792 ms，iOS 主线程回调 p99 为 0.023958 ms。物理 iOS 和其余平台门禁继续跟踪。 [iOS 回执](../../../docs/gates/evidence/f7-local-ios-br06/receipt.json)
   - 2026-12-02 Chrome 和 Playwright WebKit 各用真实 worker 对四个操作采集 1,000 次，四项 p99 均小于 1 ms。两端均通过 81 项目录及 IM 订阅拒绝和溢出恢复。实际 Safari 应用验收仍待开启 WebDriver。 [双引擎回执](../../../docs/gates/evidence/f7-local-web-bridge-1000/receipt.json)
+  - 2026-12-02 Android 两个真实同步窗口的 p99 均小于 1 ms。原生处理器与主 Looper 回调的摘要已归档。其余平台与设备继续跟踪。 [BR-06 基线](../../../perf/baseline/sdk-bridge-br06.md#android-api-34)
 - [ ] 13.3 **G4 检查（第 14 周）**：示例小程序在四端经 `launch:check` 启动并完成桥往返；两宿主用户 IM 收发、推送送达、P2P 直连演示通过；验证：G4 评审记录附 E-HOST-01 / E-HOST-02 报告与演示录屏

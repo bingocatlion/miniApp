@@ -9,7 +9,7 @@
 | `MPUpdate.getLaunchInfo` 返回票据不匹配 1302 | 256 | 0 | 0.1 | 0.1 |
 | `MPAuth.onEvent` 建立订阅 | 256 | 0.1 | 0.2 | 0.2 |
 
-每项预热 32 次，按 8 批各 32 次采样。计时从浏览器主线程进入已注册的 `extModules` 处理器开始，到处理器返回为止，包含票据检查、参数序列化和启动 WASM 调用的同步耗时。计时窗口止于函数返回，后续异步回调、网络和 worker 消息传送各由原有契约覆盖。Chrome 计时器分辨率约 0.1 ms，表中的 0 表示计时器两个读数落在同一刻度。Safari、Android 和 Harmony 待采样。
+每项预热 32 次，按 8 批各 32 次采样。计时从浏览器主线程进入已注册的 `extModules` 处理器开始，到处理器返回为止，包含票据检查、参数序列化和启动 WASM 调用的同步耗时。计时窗口止于函数返回，后续异步回调、网络和 worker 消息传送各由原有契约覆盖。Chrome 计时器分辨率约 0.1 ms，表中的 0 表示计时器两个读数落在同一刻度。
 
 订阅样本从真实 worker 执行 `MPAuth.watch` 和 `wx.extOnBridge`，核对返回的 `sub` 及序号为 1 的授权首帧，再执行 `MPAuth.unwatch`。专用夹具每次用 `wx.extOffBridge` 撤下测量回调，只统计 `MPAuth.onEvent` 的同步注册耗时。公开 JS SDK 仍由 BR-03 验证取消时没有 `extOffBridge` 调用。
 
@@ -45,3 +45,14 @@ Chrome 同批两项测试通过，事件目录 81 项，21 项经 Dimina worker�
 | `MainActor` 回调进入到返回 | 1,000 | 1,000 | 0.009875 | 0.014125 | 0.023958 | 0.054750 |
 
 Dimina 的 JavaScriptCore 服务线程调用已注册处理器，时间包含 `DMPMap` 序列化和派发 SDK 任务。SDK 在后台完成校验和握手，随后切回 iOS 主线程解析响应并交给 Dimina 回调。表中分别记录这两个同步窗口，异步执行、排队和小程序往返耗时在窗口之外。物理 iOS 设备和其余桥事件的时延继续跟踪。 [验收回执](../../docs/gates/evidence/f7-local-ios-br06/receipt.json) [XCTest 复验](../../examples/host-demo/ios/README.md#ios-桥耗时-br-06)
+
+## Android API 34
+
+2026-12-02 在 Apple M4 Pro、macOS 27.2.1 和 API 34 ARM64 模拟器运行 Debug 仪器测试。宿主使用 Dimina v1.8.0、`02b463c0` 构建的原生 SDK 和本机回环分发服务。真实 QuickJS worker 的 1,032 次 `wx.extBridge` 均收到正确握手，前 32 次用于预热。
+
+| `MPAuth.__hello` 测量窗口 | 样本数 | 线程 | p50（ms） | p95（ms） | p99（ms） | 最大（ms） |
+|---|---:|---|---:|---:|---:|---:|
+| `BaseApiHandler.handleAction` | 1,000 | `JSThread-1` | 0.037000 | 0.124542 | 0.262875 | 2.882125 |
+| `ExtCallback.onSuccess` | 1,000 | 主 Looper | 0.203583 | 0.514375 | 0.841667 | 7.629500 |
+
+两个窗口通过 Debug 夹具在实际适配器方法的入口与返回处记录单调时钟。处理器窗口包含读取参数和派发 SDK 工作，回调窗口包含成功响应和完成通知交给 Dimina。回执分别核对了两个窗口的线程和样本数。对照 APK 完成同批 worker 调用，在缺少处理器样本的断言处失败。完整 Android bridge fixture 和物理设备矩阵继续跟踪。 [验收回执](../../docs/gates/evidence/f7-local-android-br06/receipt.json) [复验命令](../../examples/host-demo/android/README.md#android-桥耗时br-06)

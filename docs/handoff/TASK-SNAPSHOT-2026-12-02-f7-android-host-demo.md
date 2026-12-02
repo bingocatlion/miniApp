@@ -88,3 +88,8 @@
 [操作和复验方式](../../examples/host-demo/android/README.md#宿主-p2p) · [本机回执](../gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
 
 主分支 `02b463c0` 重建 AAR 和 APK 后再次通过同一 API 34 本机合同。已安装 APK 摘要与测试前核对的产物一致，ARM64 SDK 条目与 AAR 一致，两个包通过管理路径扫描。Android 仪器与 PG17／Wire2 合同各通过 1 项，物理双设备待验。 [主分支产物回执](../gates/evidence/f7-local-android-p2p-final-apk-02b463c0/receipt.json)
+
+## 2026-12-02 · Android BR-06 夹具
+
+- 构建对照 APK 与启用计时的 Debug APK。DEX 检查核对对照组没有计时调用，计时组在 Dimina 原生 `handleAction` 和 `onSuccess` 各有一处采样。计时字段包含同步耗时及 Looper。
+- 本机 JavaScript 校验 1,032 次连续成功回复和不同请求号。真实 API 34 worker 同样完成全部握手。前 32 次预热后，处理器的 1,000 项采样均在 `JSThread-1`，p99 为 0.262875 ms，主 Looper 的 1,000 项回调 p99 为 0.841667 ms。对照 APK 在缺少处理器样本的断言处失败。 [验收回执](../gates/evidence/f7-local-android-br06/receipt.json) [复验命令](../../examples/host-demo/android/README.md#android-桥耗时br-06)

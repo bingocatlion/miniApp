@@ -1,0 +1,52 @@
+{
+  "benchmarkSourceRevision": "ed31f5fb",
+  "sdkSourceRevision": "02b463c0",
+  "checkedDate": "2026-12-02",
+  "host": "Apple M4 Pro, macOS 27.2.1",
+  "androidApi": 34,
+  "androidAbi": "arm64-v8a",
+  "diminaVersion": "1.8.0",
+  "variant": "Debug",
+  "nonLoopbackIpv4AndIpv6Rejected": true,
+  "workerPackageSha256": "874744d972282e693dd4587c58540f12368a88ebd817459fce39aa6522706b69",
+  "sdkAarSha256": "d918dfd0a9fec0c642510edfee4c309fd390d32ce829f3d94a0ad44ad857c6f3",
+  "nativeSdkEntrySha256": "c23283fae902c76e5705be550a1dc1fed413cdd5210815356dc16f48b04fdfad",
+  "adapterAarSha256": "28f65fd206cf667a998e38a57f64f0be9c339855fae6edb91170736f50ffb160",
+  "control": {
+    "appApkSha256": "ca604a140ff0ea3f8e36004702af62726150ea26f97fb127dc5862cda1165b49",
+    "testApkSha256": "79ea27e3fca160b665c77752657e9993bb6557b2ab9d2c555aef57a93fb931c1",
+    "successfulHandshakesBeforeSampleAssertion": 1032,
+    "observedHandlerSamples": 0,
+    "expectedFailure": "SDK handler samples expected:<1032> but was:<0>"
+  },
+  "measurement": {
+    "appApkSha256": "6308c6b71f03eaae020f15e2dece342868cb223ebe92d608cf2e564d704b52ae",
+    "testApkSha256": "537d2a4d342755666af88d784550debdd38f72edd533b63c7f97c3a6f33a5998",
+    "instrumentationTestsPassed": 1,
+    "successfulHandshakes": 1032,
+    "warmup": 32,
+    "handler": {
+      "samples": 1000,
+      "mainLooper": 0,
+      "threadCount": 1,
+      "threadNames": ["JSThread-1"],
+      "p50Ns": 37000,
+      "p95Ns": 124542,
+      "p99Ns": 262875,
+      "maxNs": 2882125
+    },
+    "callback": {
+      "samples": 1000,
+      "mainLooper": 1000,
+      "threadCount": 1,
+      "threadNames": ["main"],
+      "p50Ns": 203583,
+      "p95Ns": 514375,
+      "p99Ns": 841667,
+      "maxNs": 7629500
+    }
+  },
+  "sourceBlockOnMatches": 0,
+  "emulatorStopped": true,
+  "remaining": ["Complete the full Android bridge fixture and physical-device matrix."]
+}

@@ -8,6 +8,7 @@ buildscript {
 plugins {
     id("com.android.application") version "9.4.0"
     id("co.mp.sdk.dimina-launch-log-redaction")
+    id("co.mp.sdk.dimina-bridge-timing") apply false
 }
 
 val sampleId = "wx92269e3b2f304afc"
@@ -19,6 +20,8 @@ val sdkArtifact = providers.gradleProperty("mp.demo.sdkAar")
     .orElse(rootProject.layout.projectDirectory.file("../../../sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar").asFile)
 val bridgeProbeAssets = providers.gradleProperty("mp.demo.bridgeProbeAssets").map { rootProject.file(it) }
 val bridgeAdapter = providers.gradleProperty("mp.demo.bridgeAdapterAar").map { rootProject.file(it) }
+val bridgePerf = providers.gradleProperty("mp.demo.bridgePerf").orNull == "true"
+if (bridgePerf) apply(plugin = "co.mp.sdk.dimina-bridge-timing")
 val p2pDemo = providers.gradleProperty("mp.demo.p2p").orNull == "true"
 val sampleAssets = layout.buildDirectory.dir("generated/sample-assets")
 val prepareSample = tasks.register<Sync>("prepareSample") {
@@ -68,6 +71,11 @@ android {
     if (bridgeProbeAssets.isPresent) {
         sourceSets.getByName("debug").assets.directories.add(bridgeProbeAssets.get().path)
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestBridge/kotlin")
+    }
+    if (bridgePerf) {
+        require(bridgeProbeAssets.isPresent) { "The BR-06 probe requires the bridge fixture assets" }
+        sourceSets.getByName("debug").java.srcDir("src/bridgePerf/java")
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestBridgePerf/kotlin")
     }
     androidResources.noCompress += listOf("json", "zip")
 }

@@ -23,5 +23,9 @@ gradlePlugin {
             id = "co.mp.sdk.dimina-launch-log-redaction"
             implementationClass = "co.mp.sdk.instrumentation.DiminaLaunchLogRedactionPlugin"
         }
+        register("diminaBridgeTiming") {
+            id = "co.mp.sdk.dimina-bridge-timing"
+            implementationClass = "co.mp.sdk.instrumentation.DiminaBridgeTimingPlugin"
+        }
     }
 }

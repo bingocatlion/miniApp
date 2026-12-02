@@ -120,6 +120,19 @@ scripts/test/android-bridge-probe.py --serial "$ANDROID_SERIAL" \
 
 该命令由两个 AAR 组装 Debug 测试 APK，选择测试账号隔离的设备。测试完成后移除本轮的 ADB 映射。 [Android BD-03 回执](../../../docs/gates/evidence/f7-local-android-bd03-c6246677/receipt.json)
 
+## Android 桥耗时（BR-06）
+
+使用同一实际 Android SDK 和 Dimina 适配 AAR。在隔离设备上执行以下本机脚本。
+
+```sh
+scripts/test/android-bridge-probe.py --scenario br06 --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_SDK_AAR" \
+  --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```
+
+Debug 探针在真实 `BaseApiHandler.handleAction` 和 `ExtCallback.onSuccess` 入口与返回处记录单调时钟。实际 Dimina worker 串行验证 32 次预热与 1,000 次握手。回执报告各窗口的 p50、p95、p99、最大值和所在的 Looper。验证要求所有成功回调在主 Looper 执行，两个窗口的 p99 均低于 1 ms。
+
 ## Android 启动准入（BR-08、BD-02）
 
 在仓库根目录运行以下命令。运行器生成带独立 appId 的测试 ZIP，通过本机 mock-dist 提供清单与下载。真实 Dimina worker 从 `wx.getLaunchOptionsSync().query.__mpt` 读取票据，再执行 `MPAuth.__hello`。仪器测试还会重新启动现有容器并切换至两种下架响应。
