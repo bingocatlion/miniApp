@@ -21,10 +21,13 @@ use super::{
     device_binding::{DeviceBindingError, DeviceBindingRepository},
     device_session::{DeviceSessionBinding, DeviceSessionRepository, IssuedDeviceSession},
     host_app::RedactedBind,
-    native_otp::{NativeOtpContext, NativeOtpPurpose, NativeOtpRepository},
+    native_otp::{NativeOtpContext, NativeOtpIssuance, NativeOtpPurpose, NativeOtpRepository},
     TenantTx,
 };
-use crate::repository::RepositoryError;
+use crate::{
+    outbox::native_otp::{enqueue, NativeOtpChannel, NativeOtpDelivery},
+    repository::RepositoryError,
+};
 
 const OTP_AFTER: i32 = 5;
 const LOCK_AFTER: i32 = 10;
@@ -56,9 +59,20 @@ pub(crate) enum NativeAccountOutcome {
     OtpRequired,
     LockedUntil(DateTime<Utc>),
     UserExists,
+    OtpQueued { expires_at: DateTime<Utc> },
 }
 
 impl NativeAccountRequest<'_> {
+    /// Restricts the code to the selected tenant, device and account operation.
+    fn otp_scope(&self, purpose: NativeOtpPurpose) -> NativeOtpContext<'_> {
+        NativeOtpContext {
+            tenant_id: self.binding.tenant_id,
+            device_key_id: self.binding.device_key_id,
+            login_id: self.login_id,
+            purpose,
+        }
+    }
+
     /// Verifies the code for this contact, device and operation inside the caller's transaction.
     fn consume_otp(
         &self,
@@ -66,19 +80,60 @@ impl NativeAccountRequest<'_> {
         purpose: NativeOtpPurpose,
         code: &str,
     ) -> Result<bool, RepositoryError> {
-        NativeOtpRepository::consume(
-            conn,
-            NativeOtpContext {
-                tenant_id: self.binding.tenant_id,
-                device_key_id: self.binding.device_key_id,
-                login_id: self.login_id,
-                purpose,
-            },
-            self.key,
-            code,
-            self.now,
-        )
+        NativeOtpRepository::consume(conn, self.otp_scope(purpose), self.key, code, self.now)
     }
+}
+
+/// Issues the challenge and its notification intent under the same tenant transaction.
+pub(crate) fn queue_otp(
+    conn: &mut PgConnection,
+    input: NativeAccountRequest<'_>,
+    purpose: NativeOtpPurpose,
+) -> Result<NativeAccountOutcome, DeviceBindingError> {
+    Ok(TenantTx::run_outbox(conn, input.binding.tenant_id, |tx| {
+        let conn = tx.connection();
+        if !native_host(conn, input.binding)? {
+            return Ok(NativeAccountOutcome::InvalidDeviceMode);
+        }
+        if DeviceSessionRepository::lookup_digest(conn, input.digest, input.now)?
+            != Some(input.binding)
+        {
+            return Ok(NativeAccountOutcome::StaleDevice);
+        }
+        match NativeOtpRepository::issue(conn, input.otp_scope(purpose), input.key, input.now)? {
+            NativeOtpIssuance::RateLimited { retry_at } => {
+                Ok(NativeAccountOutcome::LockedUntil(retry_at))
+            }
+            NativeOtpIssuance::Issued {
+                challenge_id,
+                code,
+                expires_at,
+            } => {
+                let channel = match input.login_id_kind {
+                    "email" => NativeOtpChannel::Email,
+                    "phone" => NativeOtpChannel::Sms,
+                    _ => {
+                        return Err(RepositoryError::Validation(
+                            "invalid native contact kind".into(),
+                        ))
+                    }
+                };
+                enqueue(
+                    tx,
+                    NativeOtpDelivery {
+                        challenge_id,
+                        channel,
+                        destination: input.login_id,
+                        code: &code,
+                        created_at: input.now,
+                        expires_at,
+                    },
+                    input.key,
+                )?;
+                Ok(NativeAccountOutcome::OtpQueued { expires_at })
+            }
+        }
+    })?)
 }
 
 #[derive(QueryableByName)]

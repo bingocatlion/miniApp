@@ -1070,6 +1070,17 @@ pub mod mp_notify {
     }
 
     diesel::table! {
+        mp_notify.native_otp_delivery (challenge_id) {
+            challenge_id -> Uuid,
+            tenant_id -> Uuid,
+            channel -> Text,
+            envelope -> Bytea,
+            created_at -> Timestamptz,
+            expires_at -> Timestamptz,
+        }
+    }
+
+    diesel::table! {
         mp_notify.webhook_delivery (id, created_at) {
             id -> Int8,
             tenant_id -> Uuid,
@@ -1089,6 +1100,7 @@ pub mod mp_notify {
         inbox_item,
         mail_queue,
         mail_template,
+        native_otp_delivery,
         webhook_delivery,
     );
 }

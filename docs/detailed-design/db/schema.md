@@ -333,6 +333,8 @@ CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text
 
 ## 11. mp_search / mp_analytics / mp_audit / mp_notify / mp_file
 
+`mp_notify.native_otp_delivery` 由核心迁移 0063 建立，按挑战 ID 唯一。队列保存租户 ID、邮件或短信通道、加密信封和有效期，采用租户 RLS。Auth 角色拥有 INSERT 权限，通知角色拥有队列读写权限。对应挑战清理时级联删除。
+
 ```sql
 CREATE TABLE mp_search.search_outbox (id bigserial PRIMARY KEY, tenant_id uuid NOT NULL, index text NOT NULL, doc_id text NOT NULL,
   op text NOT NULL CHECK (op IN ('upsert','delete')), generation bigint NOT NULL, payload jsonb, created_at timestamptz NOT NULL DEFAULT now(), processed_at timestamptz, attempts int NOT NULL DEFAULT 0,

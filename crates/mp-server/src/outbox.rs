@@ -1,5 +1,7 @@
 //! Tenant-scoped transactional outbox writes (f2 task 11.1).
 
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod native_otp;
 pub mod relay;
 pub mod search;
 

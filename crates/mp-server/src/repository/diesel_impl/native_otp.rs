@@ -47,6 +47,7 @@ pub struct NativeOtpContext<'a> {
 /// Outcome of an issuance attempt. The plaintext code is for notification delivery only.
 pub enum NativeOtpIssuance {
     Issued {
+        challenge_id: Uuid,
         code: Zeroizing<String>,
         expires_at: DateTime<Utc>,
     },
@@ -149,7 +150,11 @@ impl NativeOtpRepository {
             if inserted != 1 {
                 return Err(RepositoryError::NotFound("eligible native device".into()));
             }
-            Ok(NativeOtpIssuance::Issued { code, expires_at })
+            Ok(NativeOtpIssuance::Issued {
+                challenge_id: id,
+                code,
+                expires_at,
+            })
         });
         tracing::debug!(tenant_id = %scope.tenant_id, purpose = scope.purpose.as_str(),
             issued = matches!(&result, Ok(NativeOtpIssuance::Issued { .. })),

@@ -83,8 +83,9 @@ fn should_enforce_native_verification_code_scope_limits_and_single_use() {
         NativeOtpRepository::issue(&mut conn, mismatched_device, &key, now),
         Err(RepositoryError::NotFound(_))
     ));
-    let NativeOtpIssuance::Issued { code, expires_at } =
-        NativeOtpRepository::issue(&mut conn, register, &key, now).unwrap()
+    let NativeOtpIssuance::Issued {
+        code, expires_at, ..
+    } = NativeOtpRepository::issue(&mut conn, register, &key, now).unwrap()
     else {
         panic!("first code was throttled");
     };
@@ -149,8 +150,9 @@ fn should_enforce_native_verification_code_scope_limits_and_single_use() {
         assert!(!NativeOtpRepository::consume(&mut conn, login, &key, wrong, after).unwrap());
     }
     assert!(!NativeOtpRepository::consume(&mut conn, login, &key, &code, after).unwrap());
-    let NativeOtpIssuance::Issued { code, expires_at } =
-        NativeOtpRepository::issue(&mut conn, login, &key, now + Duration::minutes(2)).unwrap()
+    let NativeOtpIssuance::Issued {
+        code, expires_at, ..
+    } = NativeOtpRepository::issue(&mut conn, login, &key, now + Duration::minutes(2)).unwrap()
     else {
         panic!("following challenge did not issue");
     };

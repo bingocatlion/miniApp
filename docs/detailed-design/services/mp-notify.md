@@ -67,6 +67,8 @@ sig = hex(HMAC-SHA256(webhook_secret, ts ‖ "." ‖ raw_body))
 
 ## 5. 邮件
 
+原生账号验证码由 Auth 与挑战记录原子写入 `mp_notify.native_otp_delivery`。队列区分 email 和 sms，投递凭据有效期沿用对应挑战。使用域分离的租户子密钥和随机 nonce 做 AES-256-GCM，接收地址与验证码均放在密文内。认证数据绑定租户、挑战、投递通道和到期时间。Auth 角色只需向此通知表插入，消费者使用通知领域权限。原生验证码到期后停止投递，挑战清理时级联清除其排队任务。
+
 - 模板：`mp_notify.mail_template(template, locale, tenant_id, subject, body, revision)`（schema §11）。平台模板行 `tenant_id` 取 system tenant UUID（`00000000-…`，schema 默认值）；租户覆盖行 `tenant_id = 租户`，v1 只能由 PlatformAdmin 经 `admin.notifications.templates.*`（带 `X-Tenant-Id`）维护，租户无自助入口。查找顺序：(租户, 语言) → (system, 语言) → (system, `zh-CN`)。渲染：`minijinja`（自动 HTML 转义），`body` 存预编译 HTML（MJML 在管理端编译）。语言：收件人 `users.locale` → 租户 `default_locale` → `zh-CN`；缺对应语言模板回落 `zh-CN`。
 - `mail_sender` worker：`mail_queue WHERE state='pending' AND next_attempt_at <= now()` 批 100；发送适配 `MailTransport` trait（`smtp`（lettre）/ `ses` / `log`（开发））；失败重试 1m/10m/1h 共 3 次后 `failed`；硬退信（5xx）直接 `failed` 并把地址写入 `mail_suppression`（Redis set，30 天）。
 - 发件人：`{tenant branding.app_name 或平台名} <no-reply@{MAIL_FROM_DOMAIN}>`；租户自定义发件域名 v1 不支持。

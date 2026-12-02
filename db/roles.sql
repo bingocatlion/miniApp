@@ -245,6 +245,14 @@ GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_auth_app;
 GRANT SELECT (tenant_id, auth_policy) ON mp_saas.tenant_settings TO mp_auth_app;
 
+-- Auth can atomically queue native OTP notifications. Notify owns delivery and retention.
+DO $$
+BEGIN
+  IF to_regclass('mp_notify.native_otp_delivery') IS NOT NULL THEN
+    GRANT INSERT ON mp_notify.native_otp_delivery TO mp_auth_app;
+  END IF;
+END $$;
+
 -- IM set (feature `im`, db/migrations/im 0100_ab_im_baseline, ADR-0007): only when schema ab_im exists. Roles follow the
 -- upstream ab_im_rls template: ab_im_app single writer (DML), ab_im_worker cross-tenant jobs (member of ab_im_app,
 -- RLS p_worker_all), ab_im_readonly reader; operators read through mp_ops_readonly (p_ops_read). IM code resolves its

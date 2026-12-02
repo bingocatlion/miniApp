@@ -5,8 +5,9 @@ use actix_web::{
 };
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
-    OauthNativeLogin, OauthNativeLoginRequest, OauthNativeLoginResponse, OauthNativeRegister,
-    OauthNativeRegisterRequest, OauthNativeRegisterResponse,
+    OauthNativeLogin, OauthNativeLoginRequest, OauthNativeLoginResponse, OauthNativeOtp,
+    OauthNativeOtpRequest, OauthNativeOtpResponse, OauthNativeRegister, OauthNativeRegisterRequest,
+    OauthNativeRegisterResponse,
 };
 use mp_kernel::ids::PublicIdKind;
 use serde::Deserialize;
@@ -25,15 +26,17 @@ use crate::{
             device_binding::DeviceBindingError,
             device_session::DeviceSessionBinding,
             native_account::{
-                login, register, NativeAccountOutcome, NativeAccountRequest, NativeLoginCredential,
+                login, queue_otp, register, NativeAccountOutcome, NativeAccountRequest,
+                NativeLoginCredential,
             },
+            native_otp::NativeOtpPurpose,
         },
         RepositoryError,
     },
     services::tenant_key::TenantKeyService,
 };
 
-/// Mounts native login and registration without caching its device credential.
+/// Mounts native account methods without caching their responses.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<OauthNativeLogin, _, _, _>(
         cfg,
@@ -43,6 +46,13 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
         |route| route.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
     );
     mount_scoped_resource::<OauthNativeRegister, _, _, _>(
+        cfg,
+        prefix,
+        NativeAccountEndpoint,
+        Envelope,
+        |route| route.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
+    );
+    mount_scoped_resource::<OauthNativeOtp, _, _, _>(
         cfg,
         prefix,
         NativeAccountEndpoint,
@@ -146,6 +156,63 @@ impl Handle<OauthNativeRegister> for NativeAccountEndpoint {
     }
 }
 
+impl Handle<OauthNativeOtp> for NativeAccountEndpoint {
+    type Error = JsonApiError;
+
+    /// Verifies the device receipt before handling a request to send a code.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: OauthNativeOtpRequest,
+    ) -> Result<OauthNativeOtpResponse, Self::Error> {
+        let verifier = verifier(&request)?;
+        Handle::<OauthNativeOtp>::handle(
+            &WithCredential::new(AuthenticateAccount, verifier.into_inner()),
+            request,
+            path,
+            body,
+        )
+        .await
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OtpBody {
+    login_id: String,
+    purpose: String,
+}
+
+impl Handle<OauthNativeOtp> for AuthenticateAccount {
+    type Error = JsonApiError;
+
+    /// Validates the destination and purpose before queuing a protected notification.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        body: OauthNativeOtpRequest,
+    ) -> Result<OauthNativeOtpResponse, Self::Error> {
+        let input: OtpBody = serde_json::from_value(body)
+            .map_err(|_| JsonApiError::new(ErrorCode::InvalidParams))?;
+        let (login_id, login_id_kind) = normalize_login_id(&input.login_id)
+            .ok_or_else(|| JsonApiError::invalid_fields(&[("login_id", "invalid")]))?;
+        let purpose = match input.purpose.as_str() {
+            "register" => NativeOtpPurpose::Register,
+            "login" => NativeOtpPurpose::Login,
+            _ => return Err(JsonApiError::invalid_fields(&[("purpose", "invalid")])),
+        };
+        execute_account_command(
+            &request,
+            login_id,
+            login_id_kind,
+            AccountCommand::QueueOtp(purpose),
+        )
+        .await
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RegisterBody {
@@ -195,6 +262,7 @@ impl Handle<OauthNativeRegister> for AuthenticateAccount {
 
 enum AccountCommand {
     Login(NativeLoginCredential),
+    QueueOtp(NativeOtpPurpose),
     Register {
         password: Zeroizing<String>,
         otp: Zeroizing<String>,
@@ -236,6 +304,7 @@ async fn execute_account_command(
         };
         match command {
             AccountCommand::Login(credential) => login(&mut conn, scope, credential),
+            AccountCommand::QueueOtp(purpose) => queue_otp(&mut conn, scope, purpose),
             AccountCommand::Register { password, otp } => {
                 register(&mut conn, scope, &password, &otp)
             }
@@ -249,6 +318,9 @@ async fn execute_account_command(
         DeviceBindingError::Repository(_) => unavailable(),
     })?;
     match outcome {
+        NativeAccountOutcome::OtpQueued { expires_at } => {
+            Ok(json!({ "expires_in": (expires_at - now).num_seconds() }))
+        }
         NativeAccountOutcome::Bound(issued) => {
             let user = issued.user_id.ok_or_else(unavailable)?;
             Ok(json!({

@@ -128,6 +128,8 @@
     "core/2026-12-03-000061_0061_native_otp_retention/up.sql": "95c6caacc9eceb60c2d33071eac710ed1a8ff884d8cdcca0d4694139edd43fd7",
     "core/2026-12-03-000062_0062_native_login_failure_time/down.sql": "c05c3dc72f2e2878f4e4674e96c383bd789bcf3716dffc9f5dc05d760a8e23bb",
     "core/2026-12-03-000062_0062_native_login_failure_time/up.sql": "85ea9b125845dbea4fc8f77e5fae4249ba0d82dcf3773fcb8c44983a3b286e1e",
+    "core/2026-12-03-000063_0063_native_otp_delivery/down.sql": "aa011c186d245000dfda69763299ff2bbc601d93019b2574ee9e4fd218559a0b",
+    "core/2026-12-03-000063_0063_native_otp_delivery/up.sql": "719cfbe96234f0d67910a14f2ef355b14cff69156e20f77c4d4acb6d7010b2e3",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

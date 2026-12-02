@@ -320,6 +320,156 @@ struct RegisteredAccount {
     password_hash: String,
 }
 
+#[derive(QueryableByName)]
+struct QueuedOtp {
+    #[diesel(sql_type = SqlUuid)]
+    challenge_id: Uuid,
+    #[diesel(sql_type = Text)]
+    channel: String,
+    #[diesel(sql_type = diesel::sql_types::Binary)]
+    envelope: Vec<u8>,
+}
+
+/// Checks durable issuance, quota sharing and protected notification payloads for both channels.
+#[actix_web::test]
+async fn should_queue_native_codes_atomically_without_exposing_them() {
+    use aes_gcm::{
+        aead::{Aead, KeyInit, Payload},
+        Aes256Gcm, Nonce,
+    };
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+
+    let mut fixture = fixture("native_otp_issue");
+    let app = oauth_app(&fixture).await;
+    let send = |receipt: &str, contact: &str, purpose: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/oauth2/native:otp")
+                .insert_header(("Authorization", format!("Device {receipt}")))
+                .set_json(json!({"login_id": contact, "purpose": purpose}))
+                .to_request(),
+        )
+    };
+    let contact = "notify-member@example.org";
+    let denied = send(fixture.mapped_receipt.expose(), contact, "register").await;
+    assert_eq!(test::read_body_json::<Value, _>(denied).await["code"], 1103);
+    let invalid = send(fixture.receipt.expose(), contact, "unknown").await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(invalid).await["code"],
+        1001
+    );
+
+    fixture.owner.batch_execute(
+        "ALTER TABLE mp_notify.native_otp_delivery ADD CONSTRAINT fixture_queue_failure CHECK (false) NOT VALID",
+    ).unwrap();
+    let failed = send(fixture.receipt.expose(), contact, "register").await;
+    assert_eq!(test::read_body_json::<Value, _>(failed).await["code"], 1003);
+    fixture
+        .owner
+        .batch_execute(
+            "ALTER TABLE mp_notify.native_otp_delivery DROP CONSTRAINT fixture_queue_failure",
+        )
+        .unwrap();
+
+    let accepted = send(
+        fixture.receipt.expose(),
+        "  NOTIFY-MEMBER@EXAMPLE.ORG  ",
+        "register",
+    )
+    .await;
+    assert_eq!(accepted.status().as_u16(), 200);
+    assert_eq!(accepted.headers().get("Cache-Control").unwrap(), "no-store");
+    assert_eq!(
+        test::read_body_json::<Value, _>(accepted).await["data"],
+        json!({"expires_in": 600})
+    );
+    let limited = send(fixture.sibling_receipt.expose(), contact, "login").await;
+    assert_eq!(limited.status().as_u16(), 429);
+    assert_eq!(limited.headers().get("Retry-After").unwrap(), "60");
+    assert_eq!(
+        test::read_body_json::<Value, _>(limited).await["code"],
+        1005
+    );
+    let phone = "+12025550124";
+    let sms = send(fixture.sibling_receipt.expose(), phone, "login").await;
+    assert_eq!(sms.status().as_u16(), 200);
+
+    let deliveries = diesel::sql_query(
+        "SELECT challenge_id, channel, envelope FROM mp_notify.native_otp_delivery
+         WHERE tenant_id = $1 ORDER BY channel",
+    )
+    .bind::<SqlUuid, _>(fixture.tenant)
+    .load::<QueuedOtp>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(deliveries.len(), 2);
+    assert!(diesel::sql_query(
+        "SELECT challenge_id, channel, envelope FROM mp_notify.native_otp_delivery"
+    )
+    .load::<QueuedOtp>(&mut fixture.pool.get().unwrap())
+    .is_err_and(
+        |error| matches!(error, diesel::result::Error::DatabaseError(_, info)
+            if info.message().contains("permission denied"))
+    ));
+    let tenant_key = fixture.keys.get_or_init(fixture.tenant).await.unwrap();
+    let key: &[u8; 32] = tenant_key.expose();
+    let mut derived = <Hmac<Sha256> as Mac>::new_from_slice(key).unwrap();
+    derived.update(b"mp-native-otp:delivery-key:v1\0");
+    let cipher = Aes256Gcm::new_from_slice(&derived.finalize().into_bytes()).unwrap();
+    let expires_at = fixture.clock.now() + Duration::minutes(10);
+    for (row, channel, channel_id, destination, device_key_id, purpose) in [
+        (
+            &deliveries[0],
+            "email",
+            1,
+            contact,
+            fixture.device,
+            NativeOtpPurpose::Register,
+        ),
+        (
+            &deliveries[1],
+            "sms",
+            2,
+            phone,
+            fixture.sibling,
+            NativeOtpPurpose::Login,
+        ),
+    ] {
+        assert_eq!(row.channel, channel);
+        assert_eq!(row.envelope[0], 1);
+        let mut aad = fixture.tenant.as_bytes().to_vec();
+        aad.extend_from_slice(row.challenge_id.as_bytes());
+        aad.push(channel_id);
+        aad.extend_from_slice(&expires_at.timestamp_micros().to_be_bytes());
+        let plaintext = cipher
+            .decrypt(
+                Nonce::from_slice(&row.envelope[1..13]),
+                Payload {
+                    msg: &row.envelope[13..],
+                    aad: &aad,
+                },
+            )
+            .unwrap();
+        let (code, actual_destination) = plaintext.split_at(6);
+        assert_eq!(actual_destination, destination.as_bytes());
+        let code = std::str::from_utf8(code).unwrap();
+        assert!(NativeOtpRepository::consume(
+            &mut fixture.pool.get().unwrap(),
+            NativeOtpContext {
+                tenant_id: fixture.tenant,
+                device_key_id,
+                login_id: destination,
+                purpose
+            },
+            key,
+            code,
+            fixture.clock.now(),
+        )
+        .unwrap());
+    }
+}
+
 /// Rolls back account creation and OTP consumption together if device credential issuance fails.
 #[actix_web::test]
 async fn should_register_and_bind_atomically_with_a_registration_code() {
