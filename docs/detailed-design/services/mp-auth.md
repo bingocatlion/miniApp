@@ -313,11 +313,13 @@ Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成�
 ## 11. 平台原生账号（`source=native`）
 
 宿主 `user_source=native` 时：
-- `oauth.native.register{login_id, login_id_kind, password, otp}`：先 `:otp{login_id, purpose:"register"}` 发码（`mfa_challenge(subject_kind='native_login', code_hash, 10min, attempts≤5)`，短信 / 邮件经 `mp-notify`；每 login_id 60s 1 次、每日 10 次）；校验 OTP → `mp_user(source=native, login_id, password_hash=argon2id)`（`UNIQUE(tenant, kind, login_id)` → `UserExists`）→ 绑定 `device_key.user_id`。
+- `oauth.native.register{login_id, login_id_kind, password, otp}`：先 `:otp{login_id, purpose:"register"}` 发码，短信或邮件通过 `mp-notify`。验证码通过后写入 `mp_user(source=native, login_id, password_hash=argon2id)`，唯一索引冲突返回 `UserExists`，随后绑定 `device_key.user_id`。
 - `oauth.native.login{login_id, password | otp}`：`sign_in_throttle(subject="native:{tenant}:{login_id}")`，5 次失败要求 OTP，10 次锁 15 分钟 [搬: 控制台登录限流语义]；成功绑定设备。
 - `oauth.session.logout`：解绑 `device_key.user_id` → R4 的子集（只吊销该设备族，不吊销设备公钥）。
 
 注册和登录接收宿主设备挑战换取的匿名 `Authorization: Device` 凭据。验证码或口令校验成功后，绑定事务锁定活跃租户、原生宿主、目标用户和设备，复验本次匿名凭据仍有效，并按租户套餐核对用户设备额度。事务写入 `device_key.user_id`、退役同设备的匿名凭据，并沿用原设备会话的宿主密钥环境签发新的 `mpdv_`。其他设备的会话独立保留。设备更换账号需先退出，再重新取得匿名设备会话；两个并发绑定请求只能有一个提交。
+
+原生验证码存入带租户 RLS 的 `mp_auth.native_otp_challenge`。Auth 使用部署内共享的密钥分别计算联系地址摘要和验证码摘要。每租户、每规范化联系地址跨设备和用途共享 60 秒一次、滚动 24 小时十次的发码额度。使用同一匿名设备、登录标识及用途下最新签发的验证码，十分钟内允许校验，五次失败后锁定，成功后即消费。发码计数和验证码消费在数据库事务内串行化。注册或登录调用方可在同一外层事务中验证后绑定设备，错误码校验导致的失败计数需要提交。
 
 `POST /oauth2/session:logout` 接收已绑定原生用户的设备凭据与空 JSON 对象。Auth 将设备解绑、该设备的 `mpdv_` 及 OAuth 刷新族和所属访问令牌的撤销放在同一租户事务，写入已完成的 `device_logout` 记录。设备公钥和清单令牌保留，可用于后续设备登记或重新登录。映射宿主的设备凭据返回 1103，已经失效的设备凭据返回 3414。
 

@@ -448,6 +448,21 @@ pub mod mp_auth {
     }
 
     diesel::table! {
+        mp_auth.native_otp_challenge (id) {
+            id -> Uuid,
+            tenant_id -> Uuid,
+            device_key_id -> Uuid,
+            purpose -> Text,
+            contact_hash -> Bytea,
+            code_hash -> Bytea,
+            attempts -> Int4,
+            created_at -> Timestamptz,
+            expires_at -> Timestamptz,
+            consumed_at -> Nullable<Timestamptz>,
+        }
+    }
+
+    diesel::table! {
         mp_auth.mp_user (id) {
             id -> Uuid,
             tenant_id -> Uuid,
@@ -612,6 +627,7 @@ pub mod mp_auth {
         device_key,
         device_session,
         mfa_challenge,
+        native_otp_challenge,
         mp_user,
         oauth_client,
         openid_mapping,

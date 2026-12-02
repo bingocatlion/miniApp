@@ -122,6 +122,8 @@
     "core/2026-12-02-000058_0058_developer_refresh_scope/up.sql": "251d3c224e051b10ca1785cb247d348b53eea91c300bf011141d018b74ef7504",
     "core/2026-12-02-000059_0059_oidc_authentication_time/down.sql": "1e4a8a591f3f50568b1bc5a1c507e46636e0ba26067186c46bcc3edf86883090",
     "core/2026-12-02-000059_0059_oidc_authentication_time/up.sql": "f21c6bb6b3d2a7f5d36f1de6b0c721236e78beb32d198ab2b51b33a67de0b6d8",
+    "core/2026-12-03-000060_0060_native_otp_challenge/down.sql": "aa37949ea7a8ad6db54857006c850b3a6eb18948078fc211b5f8055a0a43eb48",
+    "core/2026-12-03-000060_0060_native_otp_challenge/up.sql": "d9335493a3cb0797e5092515c236a55110ad15977c8fa268647773bc006fcf47",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

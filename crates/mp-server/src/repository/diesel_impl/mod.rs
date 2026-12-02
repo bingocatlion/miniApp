@@ -69,6 +69,8 @@ mod moderation_keyword;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod moderation_report_outbox;
 #[cfg(feature = "diesel-backend")]
+pub mod native_otp;
+#[cfg(feature = "diesel-backend")]
 pub(crate) mod oauth_jwks;
 #[cfg(feature = "miniapp-distribution")]
 pub mod release_snapshot;
