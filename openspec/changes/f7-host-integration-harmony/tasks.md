@@ -158,6 +158,7 @@
   - 2026-12-02 机密客户端刷新已接通。PG17 验证范围缩小持久化、存量首代轮换、同意撤销、重用撤销和 0058 迁移往返。RS256 `id_token` 与真实 Worker 的 9003、3412 验收继续跟踪。 [刷新回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-refresh.md)
   - 2026-12-02 开发者授权码与刷新已签发 RS256 `id_token`，本机 issuer JWKS 验签覆盖配对身份、`auth_time`、`nonce`、`at_hash` 和签名失败重试。真实 Worker 的 9003、3412 验收继续跟踪。 [身份令牌回归](../../../docs/bugfix/BugFix-20261202-developer-oidc-id-token.md)
   - 2026-12-02 Chrome 158 复验宿主和 IM WASM，5 项浏览器合同通过，覆盖 81 个目录事件。独立浏览器合同连接真实授权及兑换路由、PG17 和 Redis，通过 Dimina Worker 核对 9003、3412、批准、S256 兑换及拒绝无发码。 [浏览器回执](../../../docs/gates/evidence/f7-local-web-developer-authorization/receipt.json)
+  - 2026-12-02 独立 IM CI 的 PostgreSQL 作业已增加浏览器和制品准备步骤。本机以同一制品脚本和 Docker 数据库复验，17 项授权合同通过，无跳过。 [CI 修复记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f7-web-auth-ci.md)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

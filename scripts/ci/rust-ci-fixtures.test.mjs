@@ -113,6 +113,18 @@ test('changing a shared P2P certificate vector or its verifier triggers the inde
   assert.match(gate, /--label im-p2p-postgres[\s\S]*--test p2p_peer_certificate_postgres_contract_test/);
 });
 
+test('the IM PostgreSQL job prepares actual browser artifacts before including Web OAuth', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const prepare = gate.indexOf('bash sdk/scripts/prepare-web-auth-test.sh');
+  const run = gate.indexOf('name: Run P2P and SDK OAuth contracts with PostgreSQL');
+  assert.ok(prepare >= 0 && prepare < run, 'prepare the real Web host before running the PostgreSQL contracts');
+  assert.match(gate, /playwright-core install --with-deps --only-shell chromium/);
+  assert.match(gate, /--test sdk_authorize_postgres_contract_test --test surface_chains_test\s*\\\s*-- --include-ignored/);
+  for (const name of ['MP_TEST_WASM_HOST_PKG', 'MP_TEST_DIMINA_DIST', 'MP_TEST_DIMINA_MITT', 'MP_TEST_DIMINA_APP']) {
+    assert.ok(gate.includes(`${name}=`), `workflow must publish ${name} to the browser process`);
+  }
+});
+
 test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
   const url = new URL('../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs', import.meta.url);
   const contract = readFileSync(url, 'utf8');

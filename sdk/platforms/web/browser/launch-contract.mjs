@@ -22,14 +22,14 @@ const fixtureHostSecret = 'A'.repeat(43)
 const fixtureSigningKey = Buffer.from(hkdfSync('sha256', fixtureHostSecret, fixtureHostKey, 'mp-host-sign-v1', 32))
 const measureBridge = process.env.MP_TEST_BRIDGE_PERF === '1'
 const browserName = process.env.MP_TEST_BROWSER ?? 'chrome'
-assert.ok(['chrome', 'webkit'].includes(browserName), 'MP_TEST_BROWSER must be chrome or webkit')
-const browserTitle = browserName === 'webkit' ? 'WebKit' : 'Chrome'
+assert.ok(['chrome', 'chromium', 'webkit'].includes(browserName), 'MP_TEST_BROWSER must be chrome, chromium or webkit')
+const browserTitle = { chrome: 'Chrome', chromium: 'Chromium', webkit: 'WebKit' }[browserName]
 
 /** Starts the selected installed engine without downloading any binaries. */
 async function openBrowser(t) {
   const browser = browserName === 'webkit'
     ? await webkit.launch({ executablePath: process.env.MP_TEST_WEBKIT_EXECUTABLE })
-    : await chromium.launch({ channel: 'chrome' })
+    : await chromium.launch(browserName === 'chrome' ? { channel: 'chrome' } : {})
   t.after(() => browser.close())
   t.diagnostic(`${browserTitle} ${browser.version()}`)
   return browser
@@ -438,6 +438,7 @@ test(`routes the generated bridge catalog through ${browserTitle} and the dimina
 
 if (process.env.MP_TEST_AUTHORIZE_ORIGIN) {
   test(`${browserTitle} developer authorization uses live Auth and the real Dimina Worker`, async t => {
+    assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
     const origin = new URL(process.env.MP_TEST_AUTHORIZE_ORIGIN)
     assert.equal(origin.origin, process.env.MP_TEST_AUTHORIZE_ORIGIN)
     assert.equal(origin.protocol, 'http:')

@@ -7,6 +7,9 @@ on:
       - '.github/workflows/im-g2.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'rust-toolchain.toml'
       - 'crates/mp-im/**'
       - 'crates/mp-im-protocol/**'
@@ -52,6 +55,13 @@ on:
       - 'scripts/test/im-host-dependency-boundary.sh'
       - 'scripts/test/run-im-contracts*.mjs'
       - 'scripts/test/run-cargo-test-strict.sh'
+      - 'sdk/bindings-wasm/**'
+      - 'sdk/core/src/bridge/**'
+      - 'sdk/core/src/developer_auth.rs'
+      - 'sdk/miniapp-js/**'
+      - 'sdk/platforms/web/**'
+      - 'sdk/scripts/prepare-web-auth-test.sh'
+      - 'sdk/scripts/setup-wasm-toolchain.sh'
   workflow_dispatch:
 
 permissions:
@@ -116,6 +126,30 @@ jobs:
             --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
             --test feature_disabled_codes_test --test updates_write_storage_contract_test \
             -- --include-ignored --nocapture --test-threads=1
+      - uses: pnpm/action-setup@v4
+        if: matrix.name == 'im'
+      - uses: actions/setup-node@v4
+        if: matrix.name == 'im'
+        with:
+          node-version: 22.22.3
+      - name: Prepare Chromium, WASM and Dimina for the OAuth contract
+        if: matrix.name == 'im'
+        run: |
+          pnpm --filter @mp/host-web... --filter @mp/miniapp-sdk... install --frozen-lockfile
+          pnpm --filter @mp/host-web exec playwright-core install --with-deps --only-shell chromium
+          rustup target add wasm32-unknown-unknown
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          cargo install --locked wasm-bindgen-cli --version "=$version"
+          artifacts="$RUNNER_TEMP/web-auth"
+          bash sdk/scripts/prepare-web-auth-test.sh "$artifacts"
+          container="$artifacts/dimina/fe/packages/container-sdk"
+          {
+            echo "MP_TEST_WASM_HOST_PKG=$artifacts/wasm"
+            echo "MP_TEST_DIMINA_DIST=$container/dist"
+            echo "MP_TEST_DIMINA_MITT=$container/node_modules/mitt/dist/mitt.mjs"
+            echo "MP_TEST_DIMINA_APP=$artifacts/miniapp"
+            echo "MP_TEST_BROWSER=chromium"
+          } >> "$GITHUB_ENV"
       - name: Run P2P and SDK OAuth contracts with PostgreSQL
         if: matrix.name == 'im'
         run: |
