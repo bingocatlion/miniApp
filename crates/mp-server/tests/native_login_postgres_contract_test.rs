@@ -44,6 +44,7 @@ impl Clock for LoginClock {
 }
 
 struct NativeFixture {
+    database_url: String,
     owner: PgConnection,
     tenant: Uuid,
     device: Uuid,
@@ -54,6 +55,7 @@ struct NativeFixture {
     pool: Pool<ConnectionManager<PgConnection>>,
     clock: Arc<LoginClock>,
     keys: web::Data<TenantKeyService>,
+    kms: Arc<LocalKmsEnvelope>,
 }
 
 /// Sets up a scoped Auth login role, two anonymous native devices and a mapped host.
@@ -115,10 +117,11 @@ fn fixture(label: &str) -> NativeFixture {
     let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
     let keys = web::Data::new(TenantKeyService::new(
         pool.clone(),
-        kms,
+        kms.clone(),
         "local-native-login",
     ));
     NativeFixture {
+        database_url: url,
         owner,
         tenant,
         device,
@@ -129,6 +132,7 @@ fn fixture(label: &str) -> NativeFixture {
         pool,
         clock,
         keys,
+        kms,
     }
 }
 
@@ -467,6 +471,165 @@ async fn should_queue_native_codes_atomically_without_exposing_them() {
             fixture.clock.now(),
         )
         .unwrap());
+    }
+}
+
+/// Dispatches both channels to a loopback provider and carries the same retry identity.
+#[actix_web::test]
+async fn should_send_native_otp_with_fenced_retries_and_expiry() {
+    use actix_web::{HttpRequest, HttpResponse, HttpServer};
+    use mp_server::outbox::native_otp::{NativeOtpSender, NativeOtpTransport};
+    use mp_server::worker::{lease, Worker, WorkerCtx};
+    use std::{net::TcpListener, time::Duration as StdDuration};
+    use tokio_util::sync::CancellationToken;
+
+    let mut fixture = fixture("native_otp_sender");
+    let app = oauth_app(&fixture).await;
+    let queue = |contact: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/oauth2/native:otp")
+                .insert_header((
+                    "Authorization",
+                    format!("Device {}", fixture.receipt.expose()),
+                ))
+                .set_json(json!({"login_id": contact, "purpose": "register"}))
+                .to_request(),
+        )
+    };
+    assert_eq!(queue("expired@example.org").await.status().as_u16(), 200);
+    let now = fixture.clock.now() + Duration::minutes(10);
+    *fixture.clock.0.lock().unwrap() = now;
+    assert_eq!(queue("worker@example.org").await.status().as_u16(), 200);
+    assert_eq!(queue("+12025550124").await.status().as_u16(), 200);
+    let observed = web::Data::new(Mutex::new(Vec::<(String, String, Value)>::new()));
+    let sink = observed.clone();
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", socket.local_addr().unwrap());
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(sink.clone())
+            .default_service(web::post().to(
+                |request: HttpRequest,
+                 body: web::Json<Value>,
+                 sink: web::Data<Mutex<Vec<(String, String, Value)>>>| async move {
+                    assert_eq!(
+                        request.headers().get("Authorization").unwrap(),
+                        "Bearer local-notification-fixture"
+                    );
+                    let path = request.path().to_owned();
+                    let id = request
+                        .headers()
+                        .get("Idempotency-Key")
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .to_owned();
+                    let mut seen = sink.lock().unwrap();
+                    let retry = path == "/email" && !seen.iter().any(|(old, _, _)| old == "/email");
+                    seen.push((path, id, body.into_inner()));
+                    if retry {
+                        HttpResponse::ServiceUnavailable().finish()
+                    } else {
+                        HttpResponse::Accepted().finish()
+                    }
+                },
+            ))
+    })
+    .workers(1)
+    .listen(socket)
+    .unwrap()
+    .run();
+    let server_handle = server.handle();
+    actix_web::rt::spawn(server);
+    let worker_role = format!("otp_notify_{}", Uuid::new_v4().simple());
+    fixture
+        .owner
+        .batch_execute(&format!(
+            "CREATE ROLE {worker_role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_platform_app TO {worker_role};
+         GRANT mp_notify_worker TO {worker_role} WITH INHERIT FALSE, SET TRUE;"
+        ))
+        .unwrap();
+    let mut url = url::Url::parse(&fixture.database_url).unwrap();
+    url.set_username(&worker_role).unwrap();
+    url.set_password(None).unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(url.to_string()))
+        .unwrap();
+    let build_sender = || {
+        let transport = NativeOtpTransport::new(
+            &format!("{origin}/email"),
+            &format!("{origin}/sms"),
+            "local-notification-fixture",
+            true,
+        )
+        .unwrap();
+        let keys = Arc::new(TenantKeyService::new(
+            pool.clone(),
+            fixture.kms.clone(),
+            "local-native-login",
+        ));
+        NativeOtpSender::new(keys, fixture.clock.clone(), transport)
+    };
+    let sender = build_sender();
+    let holder = "otp-notification-fixture";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        sender.name(),
+        holder,
+        StdDuration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    let ctx = WorkerCtx {
+        pool: pool.clone(),
+        name: sender.name(),
+        domain: sender.domain(),
+        holder: holder.into(),
+        fencing,
+        cancel: CancellationToken::new(),
+    };
+    let stale = WorkerCtx {
+        fencing: fencing + 1,
+        cancel: CancellationToken::new(),
+        ..ctx.clone()
+    };
+    assert!(sender.tick(&stale).await.is_err());
+    assert!(observed.lock().unwrap().is_empty());
+    assert!(NativeOtpTransport::new(
+        &format!("{origin}/email"),
+        &format!("{origin}/sms"),
+        "local-notification-fixture",
+        false,
+    )
+    .is_err());
+    sender.tick(&ctx).await.unwrap();
+    assert_eq!(observed.lock().unwrap().len(), 2);
+    assert_eq!(sender.tick(&ctx).await.unwrap(), 0);
+    *fixture.clock.0.lock().unwrap() = now + Duration::seconds(15);
+    let sender = build_sender();
+    sender.tick(&ctx).await.unwrap();
+    assert_eq!(sender.tick(&ctx).await.unwrap(), 0);
+    server_handle.stop(false).await;
+
+    let received = observed.lock().unwrap();
+    assert_eq!(received.len(), 3);
+    let email = received
+        .iter()
+        .filter(|(path, _, _)| path == "/email")
+        .collect::<Vec<_>>();
+    assert_eq!(email.len(), 2);
+    assert_eq!(email[0], email[1]);
+    assert_eq!(email[0].2["destination"], "worker@example.org");
+    let sms = received.iter().find(|(path, _, _)| path == "/sms").unwrap();
+    assert_eq!(sms.2["destination"], "+12025550124");
+    for job in [email[0], sms] {
+        assert!(Uuid::parse_str(&job.1).is_ok());
+        let code = job.2["code"].as_str().unwrap();
+        assert!(code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()));
     }
 }
 

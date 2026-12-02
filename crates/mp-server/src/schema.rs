@@ -1077,6 +1077,8 @@ pub mod mp_notify {
             envelope -> Bytea,
             created_at -> Timestamptz,
             expires_at -> Timestamptz,
+            attempts -> Int4,
+            next_attempt_at -> Timestamptz,
         }
     }
 

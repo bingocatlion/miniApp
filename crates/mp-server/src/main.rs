@@ -812,6 +812,45 @@ async fn main() -> std::io::Result<()> {
                 .with_analytics_outbox_policy(analytics_outbox),
             ),
         ];
+        #[cfg(feature = "miniapp-sdk-oauth")]
+        if role_set.workers().contains("native_otp_sender") {
+            let delivery = &app_config.native_otp_delivery;
+            let invalid = |message| std::io::Error::new(ErrorKind::InvalidInput, message);
+            match (&delivery.email_url, &delivery.sms_url, &delivery.bearer) {
+                (None, None, None) => {}
+                (Some(email), Some(sms), Some(bearer)) => {
+                    let transport = outbox::native_otp::NativeOtpTransport::new(
+                        email,
+                        sms,
+                        bearer.expose(),
+                        kms_run_mode == "development",
+                    )
+                    .map_err(invalid)?;
+                    let (Some(pool), Some(kms), Some(reference)) = (
+                        db_pool.clone(),
+                        _kms_envelope.clone(),
+                        app_config.kms.tenant_key_wrap_ref.as_deref(),
+                    ) else {
+                        return Err(invalid(
+                            "native OTP delivery requires PostgreSQL and a tenant key KMS",
+                        ));
+                    };
+                    let keys = Arc::new(services::tenant_key::TenantKeyService::new(
+                        pool, kms, reference,
+                    ));
+                    available.push(Arc::new(outbox::native_otp::NativeOtpSender::new(
+                        keys,
+                        Arc::new(worker::SystemClock),
+                        transport,
+                    )));
+                }
+                _ => {
+                    return Err(invalid(
+                        "native OTP delivery requires both endpoints and a credential",
+                    ))
+                }
+            }
+        }
         im_bootstrap::ImHost::extend_workers(&mut available);
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {

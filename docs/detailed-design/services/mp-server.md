@@ -255,6 +255,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
 | `dist_credential_cleanup` | 每小时清理过期已满 24 小时的清单令牌和启动票据，两个表共用每批 1,000 条 | [分发服务](mp-dist.md) |
 | `native_otp_cleanup` | 每小时清理过期已满 24 小时的原生账号验证码，每批最多 1,000 条 | [认证服务](mp-auth.md) |
+| `native_otp_sender` | 网关配置齐全时投递邮件和短信验证码，持久化退避，清除过期任务 | [通知服务](mp-notify.md#5-邮件) |
 | `p2p_call_state_cleanup` | 启用 PostgreSQL IM 且使用默认 app 范围时，清理超过保留期限的通话状态 | [IM 服务](mp-im.md) |
 | `im_push` | IM 推送（feature `im`，`im` 角色） | `mp-im.md` |
 

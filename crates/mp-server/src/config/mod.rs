@@ -94,6 +94,8 @@ pub struct AppConfig {
     pub dist: DistConfig,
     /// OAuth authority and issuer configuration.
     pub oauth: OauthConfig,
+    /// Native verification-code notification gateways.
+    pub native_otp_delivery: NativeOtpDeliveryConfig,
     /// 后台 worker 框架（`WORKER_*`，services/mp-server.md §8 / §11）
     pub worker: WorkerConfig,
     /// 优雅关停（`SHUTDOWN_*`，services/mp-server.md §10）
@@ -127,6 +129,9 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
         "oauth.platform_auth_base_domain",
     ),
     ("OAUTH_SIGNING_KEY_REF", "oauth.signing_key_ref"),
+    ("NATIVE_OTP_EMAIL_URL", "native_otp_delivery.email_url"),
+    ("NATIVE_OTP_SMS_URL", "native_otp_delivery.sms_url"),
+    ("NATIVE_OTP_DELIVERY_BEARER", "native_otp_delivery.bearer"),
     ("STORAGE_BACKEND", "adapters.storage.backend"),
     ("CACHE_BACKEND", "adapters.cache.backend"),
     ("REDIS_KEY_PREFIX", "redis.key_prefix"),
@@ -290,6 +295,18 @@ pub struct OauthConfig {
     pub platform_auth_base_domain: Option<String>,
     /// Development RSA PEM reference. Vault obtains versioned references from the issuer key table.
     pub signing_key_ref: Option<String>,
+}
+
+/// Outbound service endpoints and credential for native account verification codes.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct NativeOtpDeliveryConfig {
+    /// HTTP endpoint for email notifications.
+    pub email_url: Option<String>,
+    /// HTTP endpoint for SMS notifications.
+    pub sms_url: Option<String>,
+    /// Bearer credential presented to both trusted gateways.
+    pub bearer: Option<Secret<String>>,
 }
 
 impl KmsConfig {
