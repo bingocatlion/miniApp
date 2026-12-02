@@ -246,6 +246,7 @@
 
 - `AppSession` 通过本地真实 OAuth、PG17 与 WSS 首连并观察 1,200 秒。240 次检查、公开就绪订阅及续期回执均为 `Online/CaughtUp`。900 秒凭据在原 Noise 通道上续期一次，读取到轮换的小程序访问令牌。解绑后就绪订阅返回 9010，WSS 连接关闭。用例总耗时 1,201.15 秒。
 - 短周期 CI 合同使用 121 秒凭据触发提前续期。PG17 合同 18 项和 CI 配置测试 6 项通过。F6 9.3 继续跟踪应用运行时断线恢复与 F5 6.2 预发回执。 [运行命令](../detailed-design/sdk/mp-sdk-core.md#rust-应用消息与断线恢复)
+- 2026-12-02 核对本机 Docker G3 回执和后续应用会话恢复记录，F6 9.3 的依赖及验收均已完成。恢复用例验证断链后兑换一次性令牌、保留账号与设备、及时续期，并恢复 `Online/CaughtUp`。 [Docker G3 回执](../gates/evidence/f5-local-docker-20261201/receipt.json)
 
 ## 2026-11-28 · 应用 Wire2 断线恢复
 
