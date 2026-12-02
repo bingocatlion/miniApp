@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "8cffcb96",
+    "version": "663e7545",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17385,6 +17385,10 @@
             "type": "string"
           },
           "decision": {
+            "enum": [
+              "approve",
+              "deny"
+            ],
             "type": "string"
           },
           "granted_scopes": {
@@ -17408,11 +17412,23 @@
           },
           "expires_in": {
             "type": "integer"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "code",
+              "denied"
+            ],
+            "type": "string"
           }
         },
         "required": [
-          "code",
-          "expires_in"
+          "status"
         ],
         "type": "object"
       },

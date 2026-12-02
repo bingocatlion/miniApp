@@ -146,6 +146,7 @@
   - 带 file 的构建由真实 worker 验证 28 个事件，其余 53 个经浏览器 WASM 入口验证。新增 `MPAuth` 绑定前后快照和重复取消。
   - 2026-12-02 本机 Chrome 和含 IM 的 WASM 核对 81 个事件，38 个经 Dimina worker，43 个经 WASM 入口。受信请求经真实回环 HTTPS 验证 Bearer、响应和 3416，授权流验证新增 scope。Dimina worker 的 `MPIM.onEvent` 收到一次 9015，同模块的另一订阅继续收到拒绝事件，重新订阅恢复初始快照。`MPAuth.authorize` 尚未实现，9003、3412 待验收。 [本机回执](../../../docs/gates/evidence/f7-local-web-bridge-catalog-7942b96e/receipt.json)
   - 2026-12-02 Chrome 复验 5 项通过。含 IM 的 WASM 支持对 4 个 `MPIM.group*` 命令执行真实 Dimina Worker 路由检查，有效票据返回 9012、错配返回 1302。开发者授权、同意路由及由此产生的 9003、3412 仍待联调。 [补充回执](../../../docs/gates/evidence/f7-local-web-bridge-groups-3f76a6d9/receipt.json)
+  - 2026-12-02 按 ADR-0010 校正同意结果契约。批准返回授权码和实际签发范围，拒绝只返回状态，`consent_ref` 列为日志 D 类。后续验收覆盖开发者客户端的 S256 授权和兑换、设备绑定的一次性同意决策，以及由真实 Worker 回传的 9003、3412。 [契约 ADR](../../../docs/adr/0010-oauth-consent-response.md)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

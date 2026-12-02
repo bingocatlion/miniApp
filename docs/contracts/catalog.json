@@ -1,5 +1,5 @@
 {
-  "contract_hash": "8cffcb96",
+  "contract_hash": "663e7545",
   "methods": [
     {
       "http": {
@@ -5632,6 +5632,10 @@
             "type": "string"
           },
           "decision": {
+            "enum": [
+              "approve",
+              "deny"
+            ],
             "type": "string"
           },
           "granted_scopes": {
@@ -5655,11 +5659,23 @@
           },
           "expires_in": {
             "type": "integer"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "code",
+              "denied"
+            ],
+            "type": "string"
           }
         },
         "required": [
-          "code",
-          "expires_in"
+          "status"
         ],
         "type": "object"
       },

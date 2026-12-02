@@ -41,7 +41,9 @@ function schemaKind(schema) {
 
 /** Classifies one field name with its schema kind (null when unknown); returns {class, rule}. */
 export function classify(name, kind = null) {
-  if (SECRET.test(name) && !NOT_SECRET.test(name)) return { class: 'D', rule: 'name:secret' };
+  if (name === 'consent_ref' || (SECRET.test(name) && !NOT_SECRET.test(name))) {
+    return { class: 'D', rule: 'name:secret' };
+  }
   if (name.endsWith('_hash') || name.endsWith('_hashes')) return { class: 'A', rule: 'name:already-hashed' };
   if (PERSON.test(name) && (PERSON_ID.test(name) || PERSON_BARE.test(name))) {
     return { class: 'B', rule: 'name:person-identifier' };

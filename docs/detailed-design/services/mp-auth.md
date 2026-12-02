@@ -168,7 +168,7 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 2. `decision=deny` → 返回 `{status:"denied"}`，不写库（SDK 向小程序 JS 返回 `access_denied`）。
 3. `granted_scopes ⊆ need`（用户可部分同意；`openid` 总是隐含）。`reconfirm` 类 scope 只对本次 code 有效，**不**写入持久 consent。
 4. `consent` upsert（`UNIQUE(user_id, miniapp_id)`）：`scopes = granted ∪ (granted_scopes − reconfirm)`，`revoked_at = NULL`，`granted_at = now`（新增 scope 时）；首次授权 → webhook `user.authorized{openid, scopes}`；analytics `ConsentGranted`。
-5. 签发 code（§5.8），`scopes = (requested ∩ (consent.scopes ∪ silent)) ∪ (granted_scopes ∩ reconfirm)`。
+5. 签发 code（§5.8），`scopes = (requested ∩ (consent.scopes ∪ silent)) ∪ (granted_scopes ∩ reconfirm)`。返回 `{status:"code", code, expires_in:60, granted_scopes:scopes}`。SDK 用响应中的实际 scope 构造桥接结果。
 
 ## 7. Token 端点（`POST /oauth2/token`，form）
 

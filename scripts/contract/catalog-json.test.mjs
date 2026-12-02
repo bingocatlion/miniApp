@@ -35,6 +35,20 @@ test('should_produce_identical_bytes_when_built_twice', () => {
   assert.equal(serialize(buildCatalog(loadCatalog()).doc), serialize(buildCatalog(loadCatalog()).doc));
 });
 
+test('OAuth consent describes a denial without a code and reports the approved scopes on success', () => {
+  const method = fresh().methods.find(({ id }) => id === 'oauth.authorize.consent');
+  assert.deepEqual(method.response_schema.required, ['status']);
+  assert.deepEqual(method.response_schema.properties, {
+    status: { type: 'string', enum: ['code', 'denied'] },
+    code: { type: 'string' },
+    expires_in: { type: 'integer' },
+    granted_scopes: { type: 'array', items: { type: 'string' } },
+  });
+  assert.deepEqual(method.request_schema.properties.decision, {
+    type: 'string', enum: ['approve', 'deny'],
+  });
+});
+
 test('contract generation emits log fields from the same catalog revision', () => {
   const outputs = new Map(renderAll());
   const logFields = outputs.get('docs/contracts/log-fields.json');
@@ -42,6 +56,7 @@ test('contract generation emits log fields from the same catalog revision', () =
   const report = JSON.parse(logFields);
   assert.equal(report.contract_hash, fresh().contract_hash);
   assert.equal(report.fields.code_verifier.class, 'D');
+  assert.equal(report.fields.consent_ref.class, 'D');
   assert.equal(report.fields.username.class, 'B');
 });
 

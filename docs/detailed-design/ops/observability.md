@@ -39,7 +39,7 @@
 | A 原值 | 允许（字符串仍过模式扫描） | 状态、错误码、`version_code`、`ratio`、`slot`、`app_id`、`version_ref`、`release_ref`、`scope`、`client_id`、`host_ref`、计数、时长 |
 | B 哈希 | HMAC-SHA256 截 16 hex，字段名加 `_hash` | `tenant_id`、`user_id`、`openid`、`unionid`、`device_hash`（再哈希）、`host_user_id`、`email`、`phone_e164`、IP（截 /24 后哈希） |
 | C 摘要 | `{len, h}` | `release_notes`、`description`、`reason`、`checklist`、webhook `payload`、`details.violations`、搜索 `q` |
-| D 丢弃 | `[REDACTED]` | `password`、`totp`、`app_secret`、`client_secret`、`host_secret`、`sign`、`X-Host-Sign`、`code`、`code_verifier`、`access_token`、`refresh_token`、`id_token`、`authorization`、`webhook_secret`、签名 URL query `s` |
+| D 丢弃 | `[REDACTED]` | `password`、`totp`、`app_secret`、`client_secret`、`host_secret`、`sign`、`X-Host-Sign`、`code`、`code_verifier`、`consent_ref`、`access_token`、`refresh_token`、`id_token`、`authorization`、`webhook_secret`、签名 URL query `s` |
 
 未登记字段默认 C；名字像密钥的未登记字段为 D（`SECRET_NAME` 正则 [搬]）。字段表 `contracts/log-fields.json` 由 `catalog.json` 生成，CI 校验覆盖全部 DTO 字段。
 
