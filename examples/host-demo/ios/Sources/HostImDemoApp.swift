@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import OSLog
 import SwiftUI
@@ -17,6 +16,10 @@ struct HostImDemoApp: App {
                     .tabItem { Label("本地小程序", systemImage: "square.grid.2x2") }
                 HostImScreen()
                     .tabItem { Label("IM", systemImage: "bubble.left.and.bubble.right") }
+                #if MP_HOST_P2P
+                HostP2pScreen()
+                    .tabItem { Label("P2P", systemImage: "point.3.connected.trianglepath.dotted") }
+                #endif
             }
         }
     }
@@ -107,7 +110,7 @@ private struct HostImScreen: View {
                 Task {
                     switch result {
                     case .success(let url):
-                        await model.start { try HostImConfiguration.open(url) }
+                        await model.start { try HostDemoConfiguration.open(url) }
                     case .failure: model.notice = "无法读取本机配置"
                     }
                 }
@@ -116,78 +119,8 @@ private struct HostImScreen: View {
     }
 }
 
-/// Credentials supplied via the system file picker. The app keeps no copy of the imported file.
-private struct HostImConfiguration: Decodable {
-    let appId: String
-    let wireAppRef: String
-    let origin: String
-    let hostKey: String
-    let hostSecret: String
-    let hostUserToken: String
-    let signerSeed: [UInt8]
-    let noiseKey: [UInt8]
-    let deviceId: String
-    let imUserId: String
-
-    /// Reads a security-scoped URL and enforces the device and local-account input contract.
-    static func open(_ url: URL) throws -> HostImConfiguration {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        return try parse(Data(contentsOf: url))
-    }
-
-    /// Applies the same validation to configuration obtained through either host input.
-    static func parse(_ data: Data) throws -> HostImConfiguration {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let config = try decoder.decode(Self.self, from: data)
-        guard config.signerSeed.count == 32, config.noiseKey.count == 32,
-              let id = Int64(config.imUserId), id > 0, String(id) == config.imUserId else {
-            throw AppError.invalidConfiguration
-        }
-        return config
-    }
-}
-
-#if MP_HOST_IM_UI_TEST
-/// Admits only an ephemeral loopback fixture. JSON credentials stay in memory.
-private enum HostImFixtureConfig {
-    /// Stages the fixture's public trust certificate and parses the same host configuration as Files.
-    static func fetch(_ endpoint: String) async throws -> HostImConfiguration {
-        guard let base = URL(string: endpoint), base.scheme == "http", base.host == "127.0.0.1" else {
-            throw AppError.invalidConfiguration
-        }
-        let source = URLSession(configuration: .ephemeral)
-        defer { source.finishTasksAndInvalidate() }
-        let (cert, _) = try await source.data(from: base.appendingPathComponent("certificate"))
-        let certURL = Foundation.FileManager.default.temporaryDirectory
-            .appendingPathComponent("host-im-fixture-public.pem")
-        try cert.write(to: certURL, options: .atomic)
-        setenv("SSL_CERT_FILE", certURL.path, 1)
-        let (data, _) = try await source.data(from: base.appendingPathComponent("configuration"))
-        return try HostImConfiguration.parse(data)
-    }
-}
-#endif
-
 private enum AppError: Error {
-    case invalidConfiguration
     case launchDenied
-}
-
-/// Signs only challenges supplied by the native SDK using the enrolled demo identity.
-final class HostImSigner: PlatformDeviceSigner {
-    let identity: Curve25519.Signing.PrivateKey
-
-    /// Restores the signing identity configured for this demo device.
-    init(seed: [UInt8]) throws {
-        identity = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(seed))
-    }
-
-    /// Returns the detached Ed25519 signature for the SDK challenge.
-    func signDevice(input: Data) throws -> Data {
-        try identity.signature(for: input)
-    }
 }
 
 /// Immutably transfers message data from the SDK callback worker to the main actor.
@@ -264,21 +197,14 @@ private final class HostImModel: ObservableObject {
     private var generation = UUID()
 
     /// Requests an approved ticket, binds the configured account and connects to its IM runtime.
-    func start(loadConfiguration: () async throws -> HostImConfiguration) async {
+    func start(loadConfiguration: () async throws -> HostDemoConfiguration) async {
         guard !busy, sdk == nil else { return }
         busy = true
         defer { busy = false }
         do {
             let config = try await loadConfiguration()
-            let signer = try HostImSigner(seed: config.signerSeed)
             let storage = try storageURL()
-            let mpConfig = MpConfig(
-                hostKey: config.hostKey, hostSecret: config.hostSecret, baseUrl: config.origin,
-                authIssuer: nil, storageRoot: storage.path, deviceId: config.deviceId, platform: "ios",
-                devicePublicKey: signer.identity.publicKey.rawRepresentation, virtualFilePrefix: nil,
-                im: MpWire2Config(appRef: config.wireAppRef, noisePrivateKey: Data(config.noiseKey))
-            )
-            let sdk = try await MpSdkBuilder(config: mpConfig, signer: signer).build()
+            let sdk = try await config.makeSDK(storage: storage)
             self.sdk = sdk
             let launch = try await sdk.prepareLaunch(appId: config.appId)
             guard launch.allowed, let ticket = launch.ticket else { throw AppError.launchDenied }

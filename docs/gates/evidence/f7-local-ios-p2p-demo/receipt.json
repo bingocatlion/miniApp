@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-02",
+  "sdk_source_commit": "b4819ed0",
+  "scope": "F7 12.2 iOS Swift host demo",
+  "sdk_features": [
+    "host",
+    "im",
+    "p2p-iroh",
+    "bundled-sqlite",
+    "client-storage-sqlite",
+    "rustls-tls"
+  ],
+  "payload_contract": {
+    "red": "placeholder parser changed the fixture bytes",
+    "green": "strict padded Base64, 1 to 65536 bytes, canonical roundtrip and rejected malformed input"
+  },
+  "native_contract": {
+    "host_target": "aarch64-apple-darwin",
+    "network_scope": "loopback only via a deny-nonloopback sandbox on both Swift processes",
+    "backend": "local Auth, PostgreSQL 17.12, Redis, NATS, Wire2 WSS",
+    "filter": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+    "raw_sdk": {
+      "passed": 1,
+      "elapsed_seconds": 7.23
+    },
+    "demo_adapter": {
+      "passed": 1,
+      "elapsed_seconds": 7.93
+    },
+    "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+    "checks": [
+      "independent host accounts with signed tickets",
+      "renewing a listener keeps its active endpoint",
+      "online discovery and found/lost events",
+      "authenticated Iroh direct delivery with exact bytes and trace",
+      "offline fallback persists exact bytes and trace in PostgreSQL",
+      "the sender cannot read the recipient mailbox",
+      "receiver restart restores the certified device ID",
+      "pending mailbox item replays until explicit acknowledgement",
+      "successful acknowledgement removes the item",
+      "closed exact launch cannot reuse the demo session"
+    ],
+    "native_dylib_sha256": "c57922bbb328c135afa710990d6ade757478fe9d9df7acfe0f95f802c568100f",
+    "generated_swift_sha256": "17a8d1c08fd526aa32b065890e499b19909cd03584ea56f3d62b3c5a102e483b",
+    "demo_probe_sha256": "9800fe81fdc5ff40000a860eaf5778c2729fe06ba1675c1f0afe2b4033969b26"
+  },
+  "ios": {
+    "target": "aarch64-apple-ios-sim",
+    "xcode": "27.2 (27B48)",
+    "swiftui_and_typed_ffi_typecheck": "pass",
+    "release_default_im_dimina_app_build": "pass",
+    "iroh_sdk_archive": "blocked by netdev 0.42.0 referring to libc::in6_ifreq on iOS",
+    "p2p_app_with_old_host_im_package": "missing P2P declarations and requires a new matching SDK package"
+  },
+  "pending": [
+    "Iroh-enabled iOS SDK artifact and simulator runtime",
+    "native iOS UI-driven two-account P2P contract",
+    "two physical devices and the cross-platform F7 12.2 gate"
+  ]
+}

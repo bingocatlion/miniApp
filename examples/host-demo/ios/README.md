@@ -1,4 +1,4 @@
-# iOS 小程序与宿主私聊演示
+# iOS 小程序、宿主私聊和 P2P 演示
 
 「本地小程序」使用 DiminaKit 安装并启动示例包。「IM」对应 F7 12.1 的 iOS 阶段。应用获取启动票据，通过 `MpSdk.bindApp` 绑定宿主账号，再通过 `AppSession.im()` 连接真实网关。界面通过 `MPUpdate.watch` 显示连接状态，使用 SDK 历史和订阅按完整的 Wire2 会话序号合并消息。
 
@@ -79,6 +79,37 @@ exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
 ```
 
 将该脚本路径传给 `MP_TEST_F6_IM_SWIFT`。现有合同通过标准输入发送临时授权材料，模拟器探针只输出动作回执。
+
+## P2P 发现、直连与离线邮箱
+
+使用同批生成的 Swift 绑定和带 `host,im,p2p-iroh,bundled-sqlite,client-storage-sqlite,rustls-tls` 的 iOS 切片。构建同一 scheme 时传入 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`，应用会显示「P2P」页。宿主配置字段沿用上表。选择已开启 P2P 且具备 `p2p` 和 `im.session` 授权的发布应用，然后在两个独立会话中分别导入对应宿主、账号和设备的配置。
+
+1. 两端选择「监听或续期」。登记后在发送端点击「发现在线设备」，选中对端设备连接。
+2. 输入预先准备好的标准 Base64 密文并发送。接收端点击「接收直连数据」，核对双方的追踪 ID 与完整字节。展开消息可以复制密文的标准 Base64。
+3. 保持发送端的当前目标，关闭接收端宿主会话并等该端的在线登记到期。发送端再次发送，界面显示「已存入对方邮箱」。使用同一接收设备重新绑定，分别点击「同步邮箱」和「确认处理」，再次同步时应为空。
+4. 关闭宿主会话会释放演示的 SDK、启动票据和监听状态。
+
+输入格式和 Android 演示一致。它接收经过 Base64 标准字母表编码的 1 至 65536 字节不透明密文，保留必要的 `=` 填充，允许框外粘贴空白。应用直接通过 typed `AppSession.p2p()` 发送解码后的字节。邮箱同步只读取，用户确认时才调用批次的确认 API。
+
+负载格式合同可在 macOS 独立运行。
+
+```sh
+swiftc examples/host-demo/ios/Sources/HostP2pPayload.swift \
+  examples/host-demo/ios/Tests/HostP2pPayloadTests.swift -o "$demo_build/p2p-payload-tests"
+"$demo_build/p2p-payload-tests"
+```
+
+复验宿主适配器时，用同样特性的 macOS 原生库及绑定构建 `Tests/HostP2pDemoProbe.swift`。它和 SwiftUI 页面使用同一份会话及负载实现，并遵循现有的 SDK P2P 标准输入输出合同。
+
+```sh
+swiftc -D MP_HOST_P2P -I "$generated_swift" -L "$generated_native" \
+  -lmp_sdk_ffi -Xlinker -rpath -Xlinker "$generated_native" \
+  "$generated_swift/MpSdk.swift" \
+  examples/host-demo/ios/Sources/{HostDemoConfiguration,HostP2pPayload,HostP2pSession}.swift \
+  examples/host-demo/ios/Tests/HostP2pDemoProbe.swift -o "$demo_build/p2p-demo-probe"
+```
+
+运行 `im_platform_device_id_postgres_test` 的 `should_register_a_certified_p2p_endpoint_from_the_bound_sdk`，通过 `MP_TEST_F6_P2P_LISTENER` 传入上面的探针路径，服务依赖使用一次性本机 PostgreSQL 17、Redis 和 NATS。合同经真实 Auth、分发和 Wire2 WSS 启动两个独立 Swift 进程，核对 1 KiB 直连数据、设备离线时 PostgreSQL 邮箱入库、重启收件后的同步重放与显式确认。构建探针使用的 UniFFI 生成目录需含 `module.modulemap`，由同批生成的 `MpSdkFFI.modulemap` 复制得到。执行要求仅走回环时，将带网络隔离的脚本路径提供给 `MP_TEST_F6_P2P_LISTENER`，由它启动探针。
 
 ## 模拟器界面收发合同
 
