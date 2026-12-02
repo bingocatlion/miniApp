@@ -4,7 +4,7 @@ options:
     iOS: "16.0"
 packages:
   MpSdk:
-    path: ../../../sdk/platforms/ios
+    path: .
 targets:
   MiniAppHostImDemo:
     type: application

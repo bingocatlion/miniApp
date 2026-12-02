@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-02",
+  "demo_source_commit": "9ccbae9c",
+  "runtime": {
+    "device": "iPhone 17e simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "target": "aarch64-apple-ios-sim",
+    "features": [
+      "host",
+      "im",
+      "bundled-sqlite",
+      "client-storage-sqlite",
+      "rustls-tls"
+    ]
+  },
+  "build": {
+    "simulator_static_archive": "pass",
+    "swiftpm_bindings": "pass"
+  },
+  "app_launch": {
+    "bundle_id": "co.mp.demo.host-im",
+    "result": "pass",
+    "visible_action": "导入本机配置"
+  },
+  "contract": {
+    "name": "should_reconnect_bound_swift_im_over_wss",
+    "backend": [
+      "local Auth",
+      "PostgreSQL 17",
+      "Wire2 WSS"
+    ],
+    "fixture_processes": 2,
+    "online": 2,
+    "offline": 5,
+    "history": 5,
+    "old_handle_after_logout": "rejected",
+    "receipt": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "elapsed_seconds": 4.55
+  },
+  "artifacts": {
+    "static_library_sha256": "260c9475a5996f340e8e762188c1e6368a4293365b2f010618c4a8d48bb48a0d",
+    "app_executable_sha256": "bae2c19bb38ce789dad4a6ee710ede320394f7a109d92bfae12c1bb576a773bb",
+    "probe_executable_sha256": "b204eec2a75cff3a34aba6db16ae9736b02cd3529fc37c0a0b5849f1e4345d23",
+    "launch_screenshot_sha256": "41a29b8c317a3630cbc37cc21ad48a5400f64a14ceeb48a38216e1e0fdfbbac3"
+  },
+  "pending": [
+    "UI-driven two-account flow",
+    "DiminaKit local package launch",
+    "physical-device E2E"
+  ]
+}

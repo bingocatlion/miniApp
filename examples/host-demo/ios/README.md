@@ -4,7 +4,13 @@
 
 ## 本机构建
 
-使用完整 Xcode、iOS 16 及以上模拟器或设备和 XcodeGen。先根据 SDK 构建说明准备同一次构建产生的 Swift 源文件与 `MpSdk.xcframework`，两个产物须同时提供 `host` 和 `im` 接口。
+使用完整 Xcode、iOS 16 及以上模拟器或设备和 XcodeGen。使用同一 SDK 构建生成的 `MpSdk.swift` 和 `MpSdk.xcframework`，两个产物须同时提供 `host,im` 接口和原生 SQLite 存储。演示的 SwiftPM 包只编译生成的绑定和对应原生切片。
+
+```sh
+mkdir -p examples/host-demo/ios/Generated/Bindings
+cp "$generated_swift/MpSdk.swift" examples/host-demo/ios/Generated/Bindings/
+cp -R "$generated_native/MpSdk.xcframework" examples/host-demo/ios/Generated/
+```
 
 ```sh
 xcodegen generate --spec examples/host-demo/ios/project.yml
@@ -51,8 +57,17 @@ examples/host-demo/ios/Tests/HostImDemoProbe.swift
 
 复验会通过适配器绑定两份真实宿主授权，验证双向收发、断线后的五条消息补齐、历史位置以及退出后旧会话失效。就绪订阅的桥请求 ID 和发件箱消息 ID 均使用 UUIDv7。 [Swift 私聊实库合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
 
+模拟器合同使用 iOS Simulator 同批 Swift 和库链接探针。通过一个本地可执行脚本转交标准输入输出，并从测试进程转交临时证书路径。
+
+```sh
+export SIMCTL_CHILD_SSL_CERT_FILE="$SSL_CERT_FILE"
+exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
+```
+
+将该脚本路径传给 `MP_TEST_F6_IM_SWIFT`。现有合同通过标准输入发送临时授权材料，模拟器探针只输出动作回执。
+
 ## 当前验证
 
-- iOS 模拟器目标的 Swift 源码通过 Xcode 27.2 类型检查。
-- macOS 上使用同一适配器与本机 PostgreSQL 17、Auth、Wire2 WSS 完成双向收发、离线补齐和历史校验。回执为 `BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5`。
-- iOS 应用的安装和界面收发待配套的 `host,im` 模拟器库验证。iOS DiminaKit 本地包启动由 F7 3.3 跟踪。
+- 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。
+- 同一模拟器内的两个进程借助该切片通过本机 PostgreSQL 17、Auth、Wire2 WSS 完成双向收发、离线补齐、历史核对和退出后旧句柄失效验证。 [模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
+- 界面操作的双账号收发、物理设备联调和 F7 3.3 的 DiminaKit 本地包启动待验。
