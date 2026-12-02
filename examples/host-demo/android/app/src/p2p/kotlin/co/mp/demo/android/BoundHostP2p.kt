@@ -1,7 +1,9 @@
 package co.mp.demo.android
 
+import android.content.Context
 import co.mp.sdk.AppSession
 import co.mp.sdk.BindOptions
+import co.mp.sdk.MpAndroidRuntime
 import co.mp.sdk.MpSdk
 import co.mp.sdk.P2pClient
 import co.mp.sdk.P2pConnection
@@ -60,9 +62,14 @@ internal class BoundHostP2p private constructor(
     }
 
     companion object {
+        private val runtimeLock = Any()
+
         /** Validates a launch and obtains its own capability-gated typed P2P client. */
-        suspend fun open(profile: JSONObject, storage: File): BoundHostP2p {
+        suspend fun open(context: Context, profile: JSONObject, storage: File): BoundHostP2p {
             val requestedApp = profile.getString("app_id")
+            synchronized(runtimeLock) {
+                check(MpAndroidRuntime.initialize(context).initialized) { "Android native runtime unavailable" }
+            }
             val sdk = buildLocalHostSdk(profile, storage)
             var issuedApp: String? = null
             var issuedTicket: String? = null

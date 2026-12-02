@@ -67,6 +67,8 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
 
 使用 `MP_P2P_IROH=true` 构建与当前源码匹配的 Android SDK AAR，再显式启用演示的 P2P 入口。 [SDK 构建](../../../sdk/platforms/android/README.md)
 
+独立 Android 宿主在创建 P2P SDK 前调用 `MpAndroidRuntime.initialize(applicationContext)` 并检查初始化状态。演示在绑定前完成这一步，为 Iroh 的 Android DNS 查询提供进程级 JVM 和应用 Context。
+
 ```sh
 ./gradlew -Pmp.demo.p2p=true -Pmp.demo.sampleDir="$DIMINA_SAMPLE_DIR" \
   -Pmp.demo.sdkAar="$MP_ANDROID_P2P_AAR" \

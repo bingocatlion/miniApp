@@ -84,9 +84,49 @@
     "emulatorStopped": true,
     "postgresStopped": true
   },
+  "androidRuntimeBootstrap": {
+    "androidApi": 34,
+    "androidAbi": "arm64-v8a",
+    "postgresVersion": "17.12",
+    "nonLoopbackIpv4AndIpv6Rejected": true,
+    "standaloneProbe": {
+      "sha256": "68bb9ea7b905ae7e9d2e69f0706609319476ff02e4227d1e087830a48f131b9a",
+      "modes": ["n0", "relay-disabled"],
+      "executionContexts": ["run-as application UID", "shell UID"],
+      "jvmPresent": false,
+      "missingAndroidContextPanics": 4
+    },
+    "redAppProcess": {
+      "listenerNetworkExceptions": 2,
+      "missingAndroidContextPanics": 2,
+      "appSpecificStderrCapture": "Android logwrapper"
+    },
+    "greenAppProcess": {
+      "runtimeInitializationEvents": 1,
+      "missingAndroidContextPanics": 0,
+      "instrumentationTestsPassed": 1,
+      "postgresWire2ContractTestsPassed": 1,
+      "payloadTestsPassed": 4,
+      "authenticatedAndroidSessions": 2,
+      "directPayloadBytes": 1024,
+      "offlinePayloadBytes": 1024,
+      "peerEvents": 2,
+      "queued": 1,
+      "received": 1,
+      "replayed": 1,
+      "mailboxConfirmAndDuplicateConfirm": true,
+      "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+    },
+    "nativeSdkEntrySha256": "45d0516adb096aa972ac7a0d5316a3f1f58d9d5bce299c32f327ef4b8ff17ea1",
+    "nativeSdkMatchesPriorAar": true,
+    "appApkSha256": "bfb16be1b5d605d64aec08894cd4be62d7b6ed6641196b98106b94f4cc8c58a5",
+    "instrumentationApkSha256": "b1487f69b656f9f72902f25e0a5ce63831a975fb7d0ec2d36905989f564c65cc",
+    "apkV2SignatureVerified": true,
+    "p2pActivityExported": false,
+    "emulatorStopped": true,
+    "postgresStopped": true
+  },
   "remaining": [
-    "Identify the listener failure downstream of the HTTP 200 credential and issuer responses. The probe does not distinguish client-side verification, native Iroh startup, and peer registration failures.",
-    "Pass listener registration, direct send, discovery events, offline mailbox replay and acknowledgement through the Android runtime.",
     "Verify the physical device pair and complete the native platform matrix for F7 12.2."
   ]
 }

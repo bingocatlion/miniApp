@@ -106,7 +106,7 @@ class P2pActivity : Activity() {
     private fun open() = runAction("bind", "绑定中") {
         if (host == null) {
             val profile = withContext(Dispatchers.IO) { JSONObject(profileFile().readText()) }
-            host = BoundHostP2p.open(profile, File(filesDir, "p2p-storage"))
+            host = BoundHostP2p.open(applicationContext, profile, File(filesDir, "p2p-storage"))
         }
         status.text = "已绑定"
     }

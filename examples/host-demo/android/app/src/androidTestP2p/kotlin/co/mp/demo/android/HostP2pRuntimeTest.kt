@@ -1,6 +1,7 @@
 package co.mp.demo.android
 
 import android.app.Instrumentation
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.system.Os
@@ -51,7 +52,7 @@ class HostP2pRuntimeTest {
                     repeat(3) { index ->
                         val socket = server.accept().apply { soTimeout = 45_000 }
                         launch {
-                            socket.use { serveHost(it, File(directory, "peer-$index"), certificate) }
+                            socket.use { serveHost(context, it, File(directory, "peer-$index"), certificate) }
                         }
                     }
                 }
@@ -95,7 +96,7 @@ class HostP2pRuntimeTest {
     }
 
     /** Exposes one generated Kotlin binding instance through the fixture's command stream. */
-    private suspend fun serveHost(socket: Socket, storage: File, certificate: File) {
+    private suspend fun serveHost(context: Context, socket: Socket, storage: File, certificate: File) {
         val input = socket.getInputStream().bufferedReader()
         val output = socket.getOutputStream().bufferedWriter()
         fun report(value: String) {
@@ -108,7 +109,7 @@ class HostP2pRuntimeTest {
             val profile = JSONObject(checkNotNull(input.readLine()))
             installTrust(certificate, profile.remove("tls_certificate") as String)
             action = "bind"
-            val host = BoundHostP2p.open(profile, storage)
+            val host = BoundHostP2p.open(context, profile, storage)
             var watch: P2pPeerSubscription? = null
             try {
                 action = "discover_before_listen"
