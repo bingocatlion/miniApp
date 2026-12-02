@@ -154,6 +154,7 @@
   - 原生 Rust SDK 的签名批次已在本地真实 API 和受限 PG17 验证，分发 inbox 与去重后的分析 outbox 均可查。四端 E2E 继续跟踪。 [SA-07 验收](../../../docs/bugfix/BugFix-20261128-dist-events-ingestion.md)
 - [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿
 - [ ] 11.4 清单令牌轮换端到端：把令牌到期时间夹具调到 6 天内，验证轮换后新旧 URL 均能拉清单；验证：BR-11 E2E 通过
+  - 2026-12-02 Chrome 用正式分发接口与隔离 PG17，把新登记的令牌调到六天后到期。首次临时失败复用旧 URL，随后 SDK 签名轮换得到新令牌，Dimina 两次打开均成功。轮换后用独立 HTTP 上下文回读新旧 URL 均为 200，清单发布版本和包摘要一致。iOS 侧仍待验证。 [Chrome BR-11 回执](../../../docs/gates/evidence/f7-local-web-manifest-rotation-b9817d44/receipt.json)
 - [ ] 11.5 Harmony 真机（NEXT）跑 11.2–11.3；验证：真机测试报告归档
 
 ## 12. 宿主内 IM 与 P2P 演示（第 11–13 周，C2）

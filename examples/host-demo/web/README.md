@@ -36,6 +36,21 @@ node examples/host-demo/web/server.mjs \
 
 同源转发及 mock 回归可运行 `node --test examples/host-demo/{web,mock-dist}/server.test.mjs`。
 
+### 清单令牌轮换验收
+
+在隔离本机 PostgreSQL 数据库 `mp_platform` 上执行迁移，使用 `mp-server seed sample-app --package "$sample_zip"` 发布示例包。示例包的 ZIP 名称与相邻 `config.json` 的应用别名一致。保存首次输出的完整种子回执，并按前面的真实分发配置准备同一份编译产物的本地 CDN。此用例会调整由本次浏览器登记的令牌到期时间，测试库应为一次性夹具。
+
+```sh
+MP_TEST_BR11_DIST_ORIGIN=http://127.0.0.1:8080 \
+MP_TEST_BR11_CDN_ORIGIN="$local_cdn_origin" MP_TEST_BR11_DEMO_PORT=5130 \
+MP_TEST_BR11_SEED="$demo_host_credentials" MP_TEST_BR11_PSQL="$(command -v psql)" \
+MP_TEST_BR11_PG_SOCKET="$fixture_socket_dir" MP_TEST_BR11_PG_PORT="$fixture_pg_port" \
+MP_TEST_WASM_HOST_PKG="$wasm_pkg" MP_TEST_DIMINA_DIST="$dimina_dist" MP_TEST_DIMINA_MITT="$dimina_mitt" \
+node --test sdk/platforms/web/browser/manifest-rotation.mjs
+```
+
+测试先模拟一次临时轮换失败以取得 SDK 实际使用的旧 URL，再由真实分发服务验证浏览器签名并持久化新令牌。新旧 URL 轮换后分别回读，校验同一发布的版本与包摘要，以及查询参数集合。测试回执只输出状态码和次数。
+
 ## Web 宿主私聊
 
 给真实分发的启动命令加上 `--wire-app-ref "$wire_app_ref"`，并使用启用了 `host,client-storage-indexeddb` 的 WASM 产物。这里的 Wire2 应用引用取自网关配置。Auth 单独部署时，再传入 `--auth-origin http://127.0.0.1:8081`，使用本机实际监听地址。
