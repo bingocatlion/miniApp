@@ -1,0 +1,29 @@
+{
+  "checkoutBaseRevision": "784821a3",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 Android native launch check error fidelity",
+  "platform": {
+    "nativeHost": "macOS arm64",
+    "distributionFixture": "refused loopback connection, fresh SDK storage",
+    "nativeFeatures": ["host", "rustls-tls", "bundled-sqlite"],
+    "swiftLinkage": "static Rust library"
+  },
+  "verification": {
+    "hostFoundationTestsPassed": 4,
+    "udlFilterTestsPassed": 11,
+    "generatedBindings": ["Kotlin", "Swift"],
+    "swiftNativeProbe": "NATIVE_SWIFT_LAUNCH_ERRORS_PASS offline=9001 local=InvalidInput legacy=ApiError",
+    "swiftExistingBridgeProbe": "NATIVE_SWIFT_BRIDGE_FAILURES_PASS invoke=1302 subscribe=1302 legacy=ApiError",
+    "androidDebugUnitTestsPassed": 17,
+    "androidReleaseUnitTestsPassed": 17,
+    "android9001DecodedFromWire": true,
+    "androidOtherNumericCodePreserved": 3400,
+    "androidGenericCodeForUntypedSdkFailure": 1000
+  },
+  "publicContract": {
+    "typedPrepareLaunch": "LaunchCheckError.Platform { code: 9001 }",
+    "legacyPrepareLaunch": "SdkError.ApiError",
+    "androidCallbackReason": "launch_offline_no_cache"
+  },
+  "pending": ["Android device rerun with an Android native library and bindings built from this revision"]
+}

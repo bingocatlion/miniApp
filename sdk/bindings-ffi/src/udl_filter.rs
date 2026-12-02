@@ -213,6 +213,8 @@ mod tests {
             "interface MpSdk",
             "interface AppSession",
             "prepare_launch(",
+            "interface LaunchCheckError",
+            "prepare_launch_with_details(",
             "verify_launch_ticket(",
             "bridge_invoke(",
             "bridge_subscribe(",

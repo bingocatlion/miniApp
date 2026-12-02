@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use mp_sdk_ffi::{
-    BridgeCallError, EventListener, MpConfig, MpSdkBuilder, PlatformDeviceSigner, SdkError,
+    BridgeCallError, EventListener, LaunchCheckError, MpConfig, MpSdkBuilder, PlatformDeviceSigner,
+    SdkError,
 };
 
 struct NoNetworkSigner;
@@ -67,6 +68,36 @@ async fn should_initialize_and_close_the_native_host_without_network() {
         builder.build().await,
         Err(SdkError::AlreadyExists)
     ));
+}
+
+/// Distinguishes a missing offline decision from input failure and keeps the legacy API stable.
+#[tokio::test]
+async fn should_preserve_no_cache_launch_code_in_native_host() {
+    let storage = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(
+        offline_host_config(storage.path()),
+        Arc::new(NoNetworkSigner),
+    )
+    .unwrap()
+    .build()
+    .await
+    .unwrap();
+    let app_id = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ";
+    assert!(matches!(
+        sdk.prepare_launch_with_details(app_id.into()).await,
+        Err(LaunchCheckError::Platform { code: 9001 })
+    ));
+    assert!(matches!(
+        sdk.prepare_launch_with_details(String::new()).await,
+        Err(LaunchCheckError::Sdk {
+            reason: SdkError::InvalidInput
+        })
+    ));
+    assert!(matches!(
+        sdk.prepare_launch(app_id.into()).await,
+        Err(SdkError::ApiError)
+    ));
+    sdk.shutdown().await.unwrap();
 }
 
 struct NoBridgeEvents;
@@ -180,6 +211,7 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         .replace('`', "");
     for entry in [
         "prepareLaunch",
+        "prepareLaunchWithDetails",
         "verifyLaunchTicket",
         "bridgeInvoke",
         "bridgeSubscribe",

@@ -2155,6 +2155,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3063,6 +3065,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(`ptr`: Pointer,`appId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(`ptr`: Pointer,`appId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
@@ -4197,6 +4201,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json(
     ): Short
@@ -5598,6 +5604,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch() != 27530.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details() != 36954.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697.toShort()) {
@@ -18169,6 +18178,8 @@ public interface MpSdkInterface {
 
     suspend fun `prepareLaunch`(`appId`: kotlin.String): LaunchPlan
 
+    suspend fun `prepareLaunchWithDetails`(`appId`: kotlin.String): LaunchPlan
+
     fun `readinessJson`(): kotlin.String
 
     suspend fun `shutdown`()
@@ -18404,6 +18415,27 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
         { FfiConverterTypeLaunchPlan.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(LaunchCheckException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `prepareLaunchWithDetails`(`appId`: kotlin.String) : LaunchPlan {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(
+                thisPtr,
+                FfiConverterString.lower(`appId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLaunchPlan.lift(it) },
+        // Error FFI converter
+        LaunchCheckException.ErrorHandler,
     )
     }
 
@@ -24572,6 +24604,86 @@ public object FfiConverterTypeImSendState: FfiConverterRustBuffer<ImSendState> {
 }
 
 
+
+
+
+
+
+sealed class LaunchCheckException: kotlin.Exception() {
+
+    class Platform(
+
+        val `code`: kotlin.Int
+        ) : LaunchCheckException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+
+    class Sdk(
+
+        val `reason`: SdkException
+        ) : LaunchCheckException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<LaunchCheckException> {
+        override fun lift(error_buf: RustBuffer.ByValue): LaunchCheckException = FfiConverterTypeLaunchCheckError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaunchCheckError : FfiConverterRustBuffer<LaunchCheckException> {
+    override fun read(buf: ByteBuffer): LaunchCheckException {
+
+
+        return when(buf.getInt()) {
+            1 -> LaunchCheckException.Platform(
+                FfiConverterInt.read(buf),
+                )
+            2 -> LaunchCheckException.Sdk(
+                FfiConverterTypeSdkError.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: LaunchCheckException): ULong {
+        return when(value) {
+            is LaunchCheckException.Platform -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterInt.allocationSize(value.`code`)
+            )
+            is LaunchCheckException.Sdk -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeSdkError.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: LaunchCheckException, buf: ByteBuffer) {
+        when(value) {
+            is LaunchCheckException.Platform -> {
+                buf.putInt(1)
+                FfiConverterInt.write(value.`code`, buf)
+                Unit
+            }
+            is LaunchCheckException.Sdk -> {
+                buf.putInt(2)
+                FfiConverterTypeSdkError.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
 
 
 

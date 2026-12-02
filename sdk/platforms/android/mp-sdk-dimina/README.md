@@ -36,6 +36,8 @@ SDK 先完成设备登记、启动检查和票据校验。Dimina 收到规范 ap
 
 平台拒绝时回调提供 `9018`、`reason` 和 `action`。`keep` 保留本地安装包。`uninstall` 触发 Dimina 卸载，使用宿主传入的 `clearUserData`，并在 `packageRemoved` 中报告本地包的删除结果。
 
+无可用离线启动授权时回调提供 `9001` 和 `launch_offline_no_cache`。这一数字来自 `prepareLaunchWithDetails` 的结构化错误，应用可直接按 `code` 处理。适配器需要与该 Kotlin 绑定同批构建的原生 SDK。
+
 ### Dimina 版本告警
 
 适配器支持稳定版 `[1.8.0, 1.9.0)`。初始化读取宿主实际加载的 Dimina AAR 版本。越界或缺失版本元数据时，适配器在 `MpPlatform` 写一条 warn，并在 `complete` 前调用一次 `InitCallback.onDiminaVersionWarning`。可覆盖该回调，把版本和支持区间送入宿主自己的诊断系统。应用和票据尚未绑定时，该事件属于宿主诊断。调用方仍可通过 `complete` 获得初始化成功的宿主。

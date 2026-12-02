@@ -1,5 +1,6 @@
 package co.mp.sdk.dimina;
 
+import co.mp.sdk.LaunchCheckException;
 import co.mp.sdk.LaunchPlan;
 import com.didi.dimina.bean.MiniProgram;
 import java.util.regex.Pattern;
@@ -7,8 +8,16 @@ import java.util.regex.Pattern;
 /** Converts an authorized native decision into a Dimina program. */
 final class LaunchPreparation {
     private static final Pattern TICKET = Pattern.compile("mplt_[A-Za-z0-9_-]{43}");
+    private static final int OFFLINE_NO_DECISION = 9001;
 
     private LaunchPreparation() {}
+
+    /** Converts a binding error into a host-facing launch failure. */
+    static MpPlatform.LaunchFailure checkFailure(Throwable error) {
+        int code = error instanceof LaunchCheckException.Platform platform ? platform.getCode() : 1000;
+        String reason = code == OFFLINE_NO_DECISION ? "launch_offline_no_cache" : "launch_check_failed";
+        return new MpPlatform.LaunchFailure(code, reason, null, null);
+    }
 
     /** Includes the ticket in the program path and passes the manifest URL as received. */
     static MiniProgram toProgram(LaunchPlan plan, String name, int scene, String entry) {

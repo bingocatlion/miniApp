@@ -93,9 +93,18 @@ interface BridgeCallError {
     Runtime(SdkError reason);
 };
 
+[Error]
+interface LaunchCheckError {
+    Platform(i32 code);
+    Sdk(SdkError reason);
+};
+
 interface MpSdk {
     [Async, Throws=SdkError]
     LaunchPlan prepare_launch(string app_id);
+
+    [Async, Throws=LaunchCheckError]
+    LaunchPlan prepare_launch_with_details(string app_id);
 
     [Throws=SdkError]
     void verify_launch_ticket(string ticket, string app_id);

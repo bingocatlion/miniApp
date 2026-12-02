@@ -89,9 +89,9 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
         Request request = waiting.remove();
         active = request;
         executeSafely(() -> SdkAsync.<LaunchPlan>start(worker,
-            continuation -> sdk.prepareLaunch(request.selector, continuation), (plan, error) -> {
+            continuation -> sdk.prepareLaunchWithDetails(request.selector, continuation), (plan, error) -> {
                 if (error != null) {
-                    main.post(() -> finish(null, failure("launch_check_failed")));
+                    main.post(() -> finish(null, LaunchPreparation.checkFailure(error)));
                     return;
                 }
                 if (!plan.getAllowed()) {

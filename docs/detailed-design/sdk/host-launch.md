@@ -10,6 +10,8 @@ Web 宿主使用 `@mp/host-web` 的 `startMiniProgram(appId, entry?)`。Android�
 
 下架和暂停决定持续拒绝，直到在线检查改写它们。首次离线、已有放行过期或系统时钟倒退时，按无可用离线授权处理。
 
+Android 的 `startMiniProgram` 在缺少有效离线授权时返回 `9001`，宿主错误原因为 `launch_offline_no_cache`。原生调用方可用 `prepareLaunchWithDetails` 取得 `LaunchCheckError.Platform` 的整数错误码，原有 `prepareLaunch` 继续返回 `SdkError`。生成的绑定与对应版本的原生库一起构建。
+
 ## 启动拒绝和卸载
 
 `9018 LaunchRefused` 由宿主启动调用返回，详情包含 `reason` 和 `action`。`keep` 保留本地安装包。`uninstall` 按规范应用 ID 调用平台的容器卸载 API，清除用户数据由宿主单独决定。Harmony 在同一队列串行执行安装与卸载。Web 清除相应的宿主清单记录。宿主记录卸载失败并继续向启动调用方返回原有的 `LaunchRefused`。

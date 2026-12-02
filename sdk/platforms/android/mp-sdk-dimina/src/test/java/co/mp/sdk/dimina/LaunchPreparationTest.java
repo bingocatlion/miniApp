@@ -1,10 +1,15 @@
 package co.mp.sdk.dimina;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 
+import co.mp.sdk.FfiConverterTypeLaunchCheckError;
+import co.mp.sdk.LaunchCheckException;
 import co.mp.sdk.LaunchPlan;
+import co.mp.sdk.SdkException;
 import com.didi.dimina.bean.MiniProgram;
+import java.nio.ByteBuffer;
 import org.junit.Test;
 
 public class LaunchPreparationTest {
@@ -33,5 +38,30 @@ public class LaunchPreparationTest {
             () -> LaunchPreparation.toProgram(ALLOWED, "Fixture", 1001, "pages/detail?__mpt=other"));
         assertThrows(IllegalArgumentException.class,
             () -> LaunchPreparation.toProgram(ALLOWED, "Fixture", 1001, "pages/../detail"));
+    }
+
+    /** Reads the 9001 variant from the generated binding's wire layout. */
+    @Test
+    public void shouldKeepOfflineNoDecisionCodeInTheHostCallback() {
+        ByteBuffer wire = ByteBuffer.allocate(8).putInt(1).putInt(9001);
+        wire.flip();
+        LaunchCheckException error = FfiConverterTypeLaunchCheckError.INSTANCE.read(wire);
+        MpPlatform.LaunchFailure result = LaunchPreparation.checkFailure(error);
+        assertEquals(9001, result.code);
+        assertEquals("launch_offline_no_cache", result.reason);
+        assertNull(result.action);
+        assertNull(result.packageRemoved);
+    }
+
+    /** Uses the reported code rather than parsing text from an SDK error. */
+    @Test
+    public void shouldDistinguishOtherPlatformCodesFromSdkFailures() {
+        MpPlatform.LaunchFailure platform = LaunchPreparation.checkFailure(new LaunchCheckException.Platform(3400));
+        assertEquals(3400, platform.code);
+        assertEquals("launch_check_failed", platform.reason);
+        MpPlatform.LaunchFailure local = LaunchPreparation.checkFailure(
+            new LaunchCheckException.Sdk(new SdkException.ApiException("backend returned 9001")));
+        assertEquals(1000, local.code);
+        assertEquals("launch_check_failed", local.reason);
     }
 }

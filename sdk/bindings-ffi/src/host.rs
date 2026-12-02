@@ -35,6 +35,17 @@ impl BridgeCallError {
     }
 }
 
+/// Typed failure of a native launch check, before any container starts.
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchCheckError {
+    /// A platform error, including 9001 when no offline decision is usable.
+    #[error("platform launch check failed with code {code}")]
+    Platform { code: i32 },
+    /// A local SDK or native executor failure.
+    #[error(transparent)]
+    Sdk { reason: SdkError },
+}
+
 #[cfg(feature = "im")]
 pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
@@ -231,11 +242,31 @@ pub struct AppSession {
 impl MpSdk {
     /// Gets the launch plan after authenticating the host's device.
     pub async fn prepare_launch(&self, app_id: String) -> FfiResult<LaunchPlan> {
+        Ok(self.dispatch_launch(app_id).await??)
+    }
+
+    /// Gets the same launch plan while preserving platform failure codes.
+    pub async fn prepare_launch_with_details(
+        &self,
+        app_id: String,
+    ) -> Result<LaunchPlan, LaunchCheckError> {
+        self.dispatch_launch(app_id)
+            .await
+            .map_err(|reason| LaunchCheckError::Sdk { reason })?
+            .map_err(|error| match error {
+                CoreError::Api { code, .. } => LaunchCheckError::Platform { code },
+                error => LaunchCheckError::Sdk {
+                    reason: error.into(),
+                },
+            })
+    }
+
+    /// Runs the same device enrollment and policy check for both binding surfaces.
+    async fn dispatch_launch(&self, app_id: String) -> FfiResult<Result<LaunchPlan, CoreError>> {
         let core = self.core.clone();
-        Ok(self
-            .runtime
+        self.runtime
             .run_local(move || async move { core.prepare_launch(&app_id).await })
-            .await??)
+            .await
     }
 
     /// Checks this host's ticket and application before opening the container.

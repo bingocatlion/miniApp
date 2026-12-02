@@ -44,3 +44,11 @@
 - Android Debug、Release 单测各 11 项通过。BD-03 复验通过 1 项，原 Android demo `connectedCheck` 通过 2 项。Dimina v1.8.0 的 DEBUG 日志脱敏及无缓存离线启动的 9001 透传仍需后续验收。
 
 [设备回执](../gates/evidence/f7-local-android-launch-b9817d44/receipt.json) · [接入指南](../../sdk/platforms/android/mp-sdk-dimina/README.md#启动小程序)
+
+## 2026-12-02 · Android 离线启动错误码
+
+- 共享 UniFFI 新增带结构化错误的启动检查。Android 宿主可区分 9001 无可用离线授权、其他平台码和本地错误。旧启动接口继续使用平面错误。
+- 本机原生 Rust 合同通过 4 项，实际 Swift UniFFI 验证 9001、无效输入和旧接口错误。Android Debug 与 Release 的 JVM 测试各 17 项通过，包含新生成绑定解码和宿主字段透传。
+- 待以匹配的新 ARM64 原生库和 Android 绑定复跑设备用例。Dimina 日志脱敏另行跟踪。
+
+[本机回执](../gates/evidence/f7-local-android-launch-error-784821a3/receipt.json)
