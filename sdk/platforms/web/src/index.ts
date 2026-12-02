@@ -3,6 +3,8 @@ import { BRIDGE_EVENTS } from './bridgeEvents.js'
 import { withConsentUi } from './consent.js'
 
 export type { HostConsentDecision, HostConsentPrompt } from './consent.js'
+export { createNativeAppBinder, showNativeAccount } from './nativeAccount.js'
+export type { NativeAccountPresenter, NativeAccountSdk, NativeAppSdk, NativeLoginProof } from './nativeAccount.js'
 
 /** Browser WASM methods used by the dimina bridge. */
 export interface HostBridge {

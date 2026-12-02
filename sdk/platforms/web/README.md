@@ -4,7 +4,7 @@
 
 映射账号宿主可配置 `ports.hostUserTokenProvider`，从宿主的登录缓存读取当前令牌。收到 `requestRefresh('rejected')` 后，宿主异步刷新登录缓存并向已绑定的 SDK 提交 `sdk.updateHostUserToken(newToken)`。同账号续期后原应用会话可继续使用。 [宿主端口示例](../../../docs/detailed-design/sdk/bindings.md#web-映射账号)
 
-原生账号宿主设置 `nativeAccount: true`，使用 `sdk.requestNativeOtp`、`sdk.registerNativeAccount` 和 `sdk.loginNativeAccount`。 [Web 原生账号示例](../../../docs/detailed-design/sdk/bindings.md#web-原生账号)
+原生账号宿主设置 `nativeAccount: true`，用 `createNativeAppBinder(sdk)` 在受信宿主界面按需完成登录和应用绑定。自有界面可以调用 `sdk.requestNativeOtp`、`sdk.registerNativeAccount` 和 `sdk.loginNativeAccount`。 [Web 原生账号示例](../../../docs/detailed-design/sdk/bindings.md#web-原生账号)
 
 ## 本地验收
 
@@ -34,7 +34,7 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 
 原生账号合同随 `test:browser` 运行。已有 Web 宿主构建与 `MP_TEST_WASM_HOST_PKG` 时，可以从仓库根目录执行 `node --test sdk/platforms/web/browser/native-account-contract.mjs`。单独运行此合同只需 WASM 产物和已构建的 `@mp/host-web`。
 
-真实原生账号合同使用上述 Web host 和 WASM 制品，并通过 Docker PostgreSQL 17、Redis 与本地 `mp-server` 验证发码、注册、登录及应用绑定。运行 `scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache --test manifest_token_repository_postgres_contract_test should_complete_live_native_account_in_the_web_host -- --ignored --nocapture`。可以用 `MP_TEST_BROWSER=webkit` 和本机 `MP_TEST_WEBKIT_EXECUTABLE` 切换引擎。该合同由 Rust 测试进程启动浏览器服务与回环邮件接收端。 [联调记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-live.md)
+真实原生账号合同使用上述 Web host 和 WASM 制品，在浏览器通过受信宿主弹窗操作发码、注册、登录及应用绑定。运行 `scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache --test manifest_token_repository_postgres_contract_test should_complete_live_native_account_in_the_web_host -- --ignored --nocapture`。可以用 `MP_TEST_BROWSER=webkit` 和本机 `MP_TEST_WEBKIT_EXECUTABLE` 切换引擎。合同经本地 `mp-server`、Docker PostgreSQL 17、Redis 和回环邮件接收端验证。 [联调记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-login-ui.md)
 
 worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认条数。夹具核对真实 WASM 请求的宿主签名、票据绑定版本和平台字段。
 

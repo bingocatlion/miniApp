@@ -477,7 +477,22 @@ const hostUserTokenProvider: HostUserTokenProvider = {
 
 ### Web 原生账号
 
-受信 Web 宿主设置 `nativeAccount: true`，并在宿主界面调用生成的 WASM 入口。`requestNativeOtp` 返回验证码有效秒数，注册与登录返回平台用户引用。成功后 SDK 持有已绑定设备会话，可用启动票据调用 `sdk.bindApp(appId, ticket)`。
+受信 Web 宿主设置 `nativeAccount: true`，每个 SDK 实例创建并复用一个 `createNativeAppBinder`。这个入口先验证票据并尝试绑定。SDK 返回 9011 时，默认在宿主文档打开登录弹窗。弹窗支持邮箱或国际格式手机号、注册、口令登录与验证码登录。登录成功后用原票据继续绑定。宿主已经登录时直接复用设备会话。
+
+```ts
+import { createNativeAppBinder } from '@mp/host-web'
+
+const bindNativeApp = createNativeAppBinder(sdk)
+const launch = await sdk.prepareLaunch(appId)
+if (launch.allowed && launch.ticket) {
+  const session = await bindNativeApp(appId, launch.ticket, viewAbortSignal)
+  // 宿主持有会话，退出时调用 sdk.onHostLogout() 并释放句柄。
+}
+```
+
+取消登录返回 9003。若 Auth 在弹窗关闭后才接受登录，宿主先撤销新设备会话，再结束绑定请求。每个绑定入口串行处理同一 SDK 的请求，避免并发弹窗和会话切换。可选的第二个参数用于接入自有受信登录界面，它须在认证成功后返回 `true`，并撤销取消后才成功的登录。弹窗、凭据和设备会话由受信宿主管理。小程序桥不暴露这三个原生账号操作，匿名启动仍通过 `startMiniProgram`。
+
+自有宿主界面可调用生成的 WASM 入口。`requestNativeOtp` 返回验证码有效秒数，注册与登录返回平台用户引用。成功后 SDK 持有已绑定设备会话，可用已验证的启动票据调用 `sdk.bindApp(appId, ticket)`。
 
 ```ts
 const expiresIn = await sdk.requestNativeOtp(email, 'register')

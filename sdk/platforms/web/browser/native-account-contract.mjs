@@ -12,7 +12,7 @@ function nativeAssets() {
   const sdkPath = process.env.MP_TEST_WASM_HOST_PKG
   assert.ok(sdkPath, 'set MP_TEST_WASM_HOST_PKG to a Web host build')
   const assets = new Map([
-    ...['index.js', 'launch.js', 'bridgeEvents.js', 'consent.js']
+    ...['index.js', 'launch.js', 'bridgeEvents.js', 'consent.js', 'nativeAccount.js']
       .map(name => [`/web/${name}`, new URL(`../dist/${name}`, import.meta.url)]),
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
@@ -41,10 +41,10 @@ async function openNativeBrowser(t, origin, { host, secret }) {
     ? await webkit.launch({ executablePath: process.env.MP_TEST_WEBKIT_EXECUTABLE })
     : await chromium.launch(browserName === 'chrome' ? { channel: 'chrome' } : {})
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'en-US' })
   await page.goto(origin)
   await page.evaluate(async ({ host, secret }) => {
-    const { createHostWeb } = await import('/web/index.js')
+    const { createHostWeb, createNativeAppBinder } = await import('/web/index.js')
     const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
     const { sdk } = await createHostWeb({
       loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
@@ -57,6 +57,7 @@ async function openNativeBrowser(t, origin, { host, secret }) {
       containerOptions: {}, createContainer: () => ({}), launchFor: () => undefined,
     })
     window.nativeAccountSdk = sdk
+    window.bindNativeFixture = createNativeAppBinder(sdk)
   }, { host, secret })
   return { browserName, browser, page }
 }
@@ -104,6 +105,49 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
     bound: 'authenticated', stale: 9010, mfa: 1104, loginTtl: 600, authenticated: nativeAccountSample.user, after: 'unbound',
   })
   t.diagnostic(`${browserName} ${browser.version()} completed ${fixture.assertComplete()} native account requests`)
+})
+
+if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the trusted native login preserves ticket checks and retires a late accepted login after cancellation', { timeout: 30_000 }, async t => {
+  const fixture = await startNativeAccountFixture({ servePage: nativeAssets() })
+  t.after(fixture.close)
+  const { page } = await openNativeBrowser(t, fixture.origin, nativeAccountSample)
+  const initial = await page.evaluate(async () => {
+    const { createNativeAppBinder } = await import('/web/index.js')
+    const calls = []
+    let completeLogin
+    const sdk = {
+      async bindApp(app, ticket) {
+        calls.push([app, ticket])
+        throw { code: ticket === 'invalid' ? 1302 : 9011 }
+      },
+      loginNativeAccount() { return new Promise(resolve => { completeLogin = resolve }) },
+      async requestNativeOtp() { throw new Error('unexpected OTP request') },
+      async registerNativeAccount() { throw new Error('unexpected registration') },
+      async onHostLogout() { calls.push('logout') },
+    }
+    const bind = createNativeAppBinder(sdk)
+    const invalid = await bind('app', 'invalid').catch(error => error.code)
+    const hadDialog = !!document.querySelector('dialog[open]')
+    window.nativeUi = {
+      calls,
+      complete: () => completeLogin('accepted-user'),
+      pending: bind('app', 'valid').catch(error => error.code),
+    }
+    return { invalid, hadDialog }
+  })
+  assert.deepEqual(initial, { invalid: 1302, hadDialog: false })
+  const dialog = page.getByRole('dialog', { name: 'Sign in' })
+  await dialog.getByLabel('Email or phone').fill('fixture@example.org')
+  await dialog.getByLabel('Password', { exact: true }).fill('fixture-password')
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  const result = await page.evaluate(async () => {
+    window.nativeUi.complete()
+    const code = await window.nativeUi.pending
+    return { code, calls: window.nativeUi.calls }
+  })
+  assert.deepEqual(result, { code: 9003, calls: [['app', 'invalid'], ['app', 'valid'], 'logout'] })
 })
 
 /** Keeps the local browser and all platform requests on a single loopback origin. */
@@ -180,57 +224,97 @@ if (process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host uses real Auth, d
   const login = process.env.MP_TEST_NATIVE_CONTACT
   const password = process.env.MP_TEST_NATIVE_PASSWORD
   const app = process.env.MP_TEST_NATIVE_APP
+  const dialog = page.getByRole('dialog', { name: 'Sign in' })
+  const status = dialog.getByRole('status')
+  const fillPassword = () => dialog.getByLabel('Password', { exact: true }).fill(password)
+  const submit = name => dialog.getByRole('button', { name, exact: true }).click()
+  const fillCode = code => dialog.getByLabel('Verification code', { exact: true }).fill(code)
+  const waitForStatus = message => status.filter({ hasText: message }).waitFor()
+  const authResponse = operation => page.waitForResponse(response =>
+    new URL(response.url()).pathname === `/oauth2/native:${operation}` && response.ok())
+
+  /** Opens the real binding flow and exposes only the outcome of the SDK promise to the driver. */
+  async function beginBinding() {
+    await page.evaluate(async app => {
+      const launch = await window.nativeAccountSdk.prepareLaunch(app)
+      if (!launch.allowed || !launch.ticket) throw new Error('real distribution denied the Web launch')
+      window.nativeFixtureTicket = launch.ticket
+      window.nativeFixtureBinding = window.bindNativeFixture(app, launch.ticket)
+        .then(session => ({ session }), error => ({ error }))
+    }, app)
+    await dialog.getByLabel('Email or phone').fill(login)
+  }
+
+  /** Signs out and verifies the same app handle and launch ticket are retired. */
+  async function finishBinding() {
+    const result = await page.evaluate(async app => {
+      const { session, error } = await window.nativeFixtureBinding
+      if (!session) throw new Error(`real binding failed with code ${error?.code}`)
+      const sdk = window.nativeAccountSdk
+      try {
+        const bound = session.readiness().account
+        await sdk.onHostLogout()
+        let stale
+        try { session.readiness() } catch (error) { stale = error?.code }
+        let invalidTicket
+        try { sdk.verifyLaunchTicket(window.nativeFixtureTicket, app) } catch (error) { invalidTicket = error?.code }
+        return { bound, stale, invalidTicket, account: sdk.readiness().account }
+      } finally {
+        session.free()
+      }
+    }, app)
+    assert.deepEqual(result, { bound: 'authenticated', stale: 9010, invalidTicket: 1302, account: 'unbound' })
+  }
+
   try {
-    const ttl = await page.evaluate(login => window.nativeAccountSdk.requestNativeOtp(login, 'register'), login)
-    assert.equal(ttl, 600)
+    await beginBinding()
+    await submit('Register')
+    await fillPassword()
+    await submit('Send code')
+    await waitForStatus('Verification code sent.')
     const code = await fromFixture('code')
     assert.match(code, /^[0-9]{6}$/)
-    const first = await page.evaluate(async ({ app, login, password, code }) => {
-      const sdk = window.nativeAccountSdk
-      const registered = await sdk.registerNativeAccount(login, 'email', password, code)
-      const launch = await sdk.prepareLaunch(app)
-      if (!launch.allowed || !launch.ticket) throw new Error('real distribution denied the Web launch')
-      const session = await sdk.bindApp(app, launch.ticket)
-      const bound = session.readiness().account
-      await sdk.onHostLogout()
-      let stale
-      try { session.readiness() } catch (error) { stale = error?.code }
-      session.free()
-      let invalidTicket
-      try { sdk.verifyLaunchTicket(launch.ticket, app) } catch (error) { invalidTicket = error?.code }
-      const passwordUser = await sdk.loginNativeAccount(login, { password })
-      await sdk.onHostLogout()
+    await fillCode(code)
+    const registration = authResponse('register')
+    await submit('Create account')
+    const user = (await (await registration).json()).data?.user_ref
+    assert.match(user, /^mp_usr_[A-Z0-9]{26}$/)
+    await finishBinding()
+
+    await beginBinding()
+    await fillPassword()
+    const passwordLogin = authResponse('login')
+    await submit('Sign in')
+    assert.equal((await (await passwordLogin).json()).data?.user_ref, user)
+    await finishBinding()
+
+    const rejectedPasswords = await page.evaluate(async login => {
       const rejectedPasswords = []
       for (let attempt = 0; attempt < 5; attempt++) {
-        try { await sdk.loginNativeAccount(login, { password: 'invalid-fixture-password' }) }
+        try { await window.nativeAccountSdk.loginNativeAccount(login, { password: 'invalid-fixture-password' }) }
         catch (error) { rejectedPasswords.push(error?.code) }
       }
-      let mfa
-      try { await sdk.loginNativeAccount(login, { password }) } catch (error) { mfa = error?.code }
-      let rateLimit
-      try { await sdk.requestNativeOtp(login, 'login') } catch (error) { rateLimit = error?.code }
-      return { registered, bound, stale, invalidTicket, passwordUser, rejectedPasswords, mfa, rateLimit }
-    }, { app, login, password, code })
-    assert.match(first.registered, /^mp_usr_[A-Z0-9]{26}$/)
-    assert.deepEqual(first, {
-      registered: first.registered, bound: 'authenticated', stale: 9010,
-      invalidTicket: 1302, passwordUser: first.registered,
-      rejectedPasswords: [1100, 1100, 1100, 1100, 1104], mfa: 1104, rateLimit: 1005,
-    })
+      return rejectedPasswords
+    }, login)
+    assert.deepEqual(rejectedPasswords, [1100, 1100, 1100, 1100, 1104])
+    await beginBinding()
+    await fillPassword()
+    await submit('Sign in')
+    await waitForStatus('A verification code is required.')
+    await submit('Send code')
+    await waitForStatus('Too many requests. Try again later.')
     assert.equal(await fromFixture('age-registration'), 'ready')
-    const loginTtl = await page.evaluate(login => window.nativeAccountSdk.requestNativeOtp(login, 'login'), login)
-    assert.equal(loginTtl, 600)
+    await submit('Send code')
+    await waitForStatus('Verification code sent.')
     const loginCode = await fromFixture('code')
     assert.match(loginCode, /^[0-9]{6}$/)
-    const last = await page.evaluate(async ({ login, loginCode }) => {
-      const sdk = window.nativeAccountSdk
-      const user = await sdk.loginNativeAccount(login, { otp: loginCode })
-      await sdk.onHostLogout()
-      return { user, account: sdk.readiness().account }
-    }, { login, loginCode })
-    assert.deepEqual(last, { user: first.registered, account: 'unbound' })
-    process.stdout.write(`native-account-control:user:${last.user}\n`)
-    t.diagnostic(`${browserName} ${browser.version()} verified both delivered OTPs, password login, and a real launch`)
+    await fillCode(loginCode)
+    const otpLogin = authResponse('login')
+    await submit('Sign in')
+    assert.equal((await (await otpLogin).json()).data?.user_ref, user)
+    await finishBinding()
+    process.stdout.write(`native-account-control:user:${user}\n`)
+    t.diagnostic(`${browserName} ${browser.version()} verified native account dialogs against real Auth, OTP delivery, and distribution`)
   } finally {
     await page.evaluate(async () => {
       await window.nativeAccountSdk.shutdown()
