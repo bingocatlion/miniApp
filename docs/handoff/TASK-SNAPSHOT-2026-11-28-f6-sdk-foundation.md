@@ -1175,3 +1175,4 @@
 - macOS ARM64 与 iOS 设备 ARM64 Release 静态库零命中，Swift 程序通过 macOS 静态链接验证。Cargo Release 动态库复现加载失败，本机同源重链保留 1,248 个导出并通过三项 Dart 测试。 [Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
 - 完整 Swift Release xcframework 通过三切片架构和路径扫描。SwiftPM 本机 35 项通过、4 项跳过。标准 macOS 动态库打包、Dart Linux 和 CI 验收继续跟踪。
 - 标准 Dart macOS ARM64 Release 打包已通过。修复 Cargo 产物目录及 Darwin 后置裁剪，包内库保留 1,175 个外部定义符号，三个管理面路径均为零。七项 Dart 原生测试通过。F6 仍为 45/73，7.8 的 Dart Linux 和 SDK 工作流继续跟踪。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
+- Dart Linux x86-64 Release 通过本机离线 Docker 构建、C ABI 加载、管理面路径扫描和七项 Dart 原生测试。F6 仍为 45/73，7.8 的 GitHub SDK 工作流门禁仍需验收。 [Linux Release 回执](../gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)

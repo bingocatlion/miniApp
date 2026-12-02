@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-02",
+  "sourceRevision": "3f76a6d944913c18a68ae9e5f6f2913910b518af",
+  "scope": "F6 7.8 local Dart Linux x86-64 release library",
+  "sourceMaterialization": "git archive of sourceRevision",
+  "container": {
+    "platform": "linux/amd64",
+    "distribution": "Debian GNU/Linux 12 (bookworm)",
+    "image": "rust:1.96.0-bookworm",
+    "imageDigest": "sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc",
+    "platformImageId": "sha256:c993d32d95cc146bd12c84d66f0b924a6a96f3988325f39c144f2f9893dea120",
+    "networkMode": "none"
+  },
+  "rust": "1.96.0",
+  "target": "x86_64-unknown-linux-gnu",
+  "features": ["native-tls", "im", "animation", "bundled-sqlite"],
+  "cargoCommand": "cargo build --locked --release -p mp-sdk-ffi --lib --features bundled-sqlite",
+  "cargoNetOffline": true,
+  "artifact": {
+    "path": "target/release/libmp_sdk_ffi.so",
+    "format": "ELF64 DYN x86-64",
+    "sha256": "7aed622d70cf9ab8f099592323b31997dd3f87b666c533693ed2b67ba05523c0",
+    "bytes": 63139424,
+    "definedDynamicSymbols": 1175,
+    "lddUnresolvedDependencies": 0,
+    "dlopen": "RTLD_NOW passed, SDK version 0.1.0 read and released through the C ABI",
+    "stringsHits": { "admin": 0, "tenant": 0, "dev": 0 },
+    "nativeSurfaceScanner": "pass"
+  },
+  "dart": {
+    "version": "3.13.7 (linux_x64)",
+    "archiveSha256": "eb99aed266efbcb615c6ae21c12f52cfe935b9f208bccc5fea7f64c21e867229",
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0,
+    "files": [
+      "native_library_env_loader_test.dart",
+      "auth_native_async_test.dart",
+      "sdk_native_lifecycle_test.dart",
+      "sdk_native_kv_test.dart"
+    ]
+  },
+  "pending": ["GitHub SDK workflow gate"],
+  "githubSdkWorkflowState": "disabled_manually"
+}

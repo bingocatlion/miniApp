@@ -32,3 +32,5 @@ node --test sdk/scripts/build-dart.test.mjs
 同一 macOS ARM64 Release 构建复现了动态库加载失败。采集 Rust 调用 Apple 链接器结束时的原文件，字符串表偏移按 8 字节对齐。对该原文件单独运行 `rust-objcopy --strip-debug` 后，`dyld_info` 报告与标准 Cargo 产物相同的未对齐偏移 `0x029EAF04`。Dart 的 macOS 打包现在用 `cargo rustc --lib` 将调试信息裁剪交给 Apple 链接器，关闭 Rust 的后置裁剪。 [Rust 1.96.0 的 Darwin 链接实现](https://github.com/rust-lang/rust/blob/1.96.0/compiler/rustc_codegen_ssa/src/back/link.rs#L1051-L1067)
 
 标准脚本在调用目录使用相对的 `CARGO_TARGET_DIR` 完成构建和复制。包内 ARM64 动态库通过 Mach-O、签名和动态加载检查，与原库的 1,175 个外部定义符号一致，三个管理面路径均零命中。Dart 原生加载、认证、生命周期和 SQLite KV 共七项通过。F6 7.8 继续跟踪 Dart Linux 库及 SDK 工作流回执。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
+
+Linux x86-64 Release 在本机 Debian 12 容器中使用 CI 的 Cargo 命令构建。容器禁用网络，使用已安装的 Rust 1.96.0 和本地缓存。产物经 ELF 架构、动态依赖和 C ABI 加载检查，`strings` 与 CI 产物扫描器均确认三个管理面路径零命中。Dart Linux 运行时对同一份库通过加载、认证、生命周期和 SQLite KV 共七项测试。GitHub SDK 工作流仍为手动停用，F6 7.8 继续跟踪 CI 回执。 [Linux Release 回执](../gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
