@@ -53,6 +53,43 @@ async function invokeWorker(worker, entries) {
   }))), entries)
 }
 
+/** Checks BR-06 at the installed Dimina extension handler boundary on Chrome's main thread. */
+export async function verifyBridgeHandlerLatency(page, { appId, ticket }) {
+  const catalog = loadCatalog()
+  const worker = serviceWorker(page)
+  const selection = [
+    ['hello', 'MPAuth', 'MPAuth.__hello', ticket],
+    ['launchInfo', 'MPUpdate', 'MPUpdate.getLaunchInfo', ticket],
+    ['ticketMismatch', 'MPUpdate', 'MPUpdate.getLaunchInfo', 'incorrect-ticket'],
+  ]
+  const measurements = {}
+  for (const [label, module, name, suppliedTicket] of selection) {
+    const entry = { module, name, request: { __mp: { ...catalog.envelope, appId, ticket: suppliedTicket } } }
+    const expected = label === 'ticketMismatch'
+      ? result => result.failure?.code === 1302
+      : result => result.success !== undefined
+    const batch = size => invokeWorker(worker, Array.from({ length: size }, () => entry))
+    assert.ok((await batch(32)).every(expected), `${label} warmup must exercise the expected path`)
+    await page.evaluate(event => { window.bridgeHandlerSamples = { event, times: [] } }, name)
+    for (let i = 0; i < 8; i++) {
+      assert.ok((await batch(32)).every(expected), `${label} must exercise the expected path`)
+    }
+    const samples = await page.evaluate(() => {
+      const samples = window.bridgeHandlerSamples.times
+      delete window.bridgeHandlerSamples
+      return samples
+    })
+    assert.equal(samples.length, 256)
+    samples.sort((a, b) => a - b)
+    const percentile = fraction => Number(samples[Math.ceil(samples.length * fraction) - 1].toFixed(4))
+    measurements[label] = { samples: samples.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
+  }
+  for (const [label, result] of Object.entries(measurements)) {
+    assert.ok(result.p99Ms < 1, `BR-06 ${label} exceeded the 1 ms budget (${result.p99Ms} ms)`)
+  }
+  return measurements
+}
+
 /** Waits for the requested number of stream packets without touching the native callback. */
 async function workerPackets(worker, count, code) {
   return worker.evaluate(async ({ count, code }) => {

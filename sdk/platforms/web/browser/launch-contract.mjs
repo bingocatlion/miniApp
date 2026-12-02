@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { verifyBridgeCatalog, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -20,6 +20,7 @@ const mittPath = process.env.MP_TEST_DIMINA_MITT
 const fixtureHostKey = 'hk_' + 'A'.repeat(24)
 const fixtureHostSecret = 'A'.repeat(43)
 const fixtureSigningKey = Buffer.from(hkdfSync('sha256', fixtureHostSecret, fixtureHostKey, 'mp-host-sign-v1', 32))
+const measureBridge = process.env.MP_TEST_BRIDGE_PERF === '1'
 
 const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
 <div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
@@ -39,7 +40,23 @@ const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><m
       devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
       async signDevice(message) { return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, message)) },
     },
-    createContainer,
+    createContainer(options) {
+      if (${measureBridge}) {
+        for (const [module, handler] of Object.entries(options.extModules)) {
+          options.extModules[module] = function (call) {
+            const samples = window.bridgeHandlerSamples
+            if (!samples || samples.event !== call.event) return handler.call(this, call)
+            const start = performance.now()
+            try {
+              return handler.call(this, call)
+            } finally {
+              samples.times.push(performance.now() - start)
+            }
+          }
+        }
+      }
+      return createContainer(options)
+    },
     containerOptions: { mount: document.getElementById('mount'), pageFrameUrl: location.origin + '/pageFrame.html', virtualFilePrefix },
   })
 </script>`
@@ -361,6 +378,10 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
   }, { selector, ticket: fixture.ticket, appId, hostUser: fixture.hostUser })
   await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
   await verifyPublicSdk(page)
+  if (measureBridge) {
+    const measurements = await verifyBridgeHandlerLatency(page, { appId, ticket: fixture.ticket })
+    t.diagnostic(`BR-06 ${JSON.stringify(measurements)}`)
+  }
   let matrix
   try {
     matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix, developerUrl: developer.url })
