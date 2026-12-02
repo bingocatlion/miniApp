@@ -559,6 +559,16 @@ TSC="$PWD/sdk/platforms/web/node_modules/.bin/tsc" \
 
 该 macOS 测试用 Node 加载 NAPI 和真实 SDK，对回环分发服务校验异步签名及错误码。指定 `TSC` 时同时执行 ArkTS 包装的 TypeScript 兼容性核对和 Node 联测。Harmony 宿主的系统密钥实现、ArkTS/Hvigor 编译和设备运行独立验收。 [异步签名回执](../../gates/evidence/f7-local-harmony-async-port-fa5c74fb/receipt.json)
 
+### 安全存储 Port
+
+Harmony 宿主可通过 `MpSdk.createPlatform(config, signer, new HarmonySecureStorage())` 接入 Asset Store Kit。存储条目以 `(ns, key)` 定位，缺键返回 `null`，删除缺键成功。创建时使用 `addSync`，收到同名资产的错误后使用 `updateSync` 写入新值，保留原有访问条件与标签。写入失败返回 9020。
+
+```sh
+node --test sdk/bindings-harmony/tests/secure-storage.mjs
+```
+
+测试默认使用 Web SDK 安装的 TypeScript，也可通过 `TSC` 指向其他本机编译器。Node 运行实际包装源码的编译结果，Asset Store 操作由 API 12 夹具执行。ArkTS/Hvigor 与设备的系统服务仍需验收。 [安全存储回执](../../gates/evidence/f7-local-harmony-asset-port-c594ffde/receipt.json)
+
 ## 7. Dart（Flutter）
 
 保留 [搬: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 的 `uakweb_sdk_ffi_*` 机制，改名前缀 `mp_sdk_ffi_*`，函数集与 §6 头文件一致（同一份 `c_abi` 模块在 bindings-ffi 与 bindings-harmony 共用，放到 `sdk/c-abi-core/`）。删除 E2EE / messaging raw / feed compat 等 40+ 个 UakWeb 专用导出。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。

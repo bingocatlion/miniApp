@@ -1,0 +1,31 @@
+{
+  "checkoutBaseRevision": "c594ffde",
+  "checkedDate": "2026-12-02",
+  "scope": "HarmonySecureStorage.ets compiled as TypeScript and executed in macOS Node using an API 12 Asset Store Kit host fixture",
+  "command": "node --test sdk/bindings-harmony/tests/secure-storage.mjs",
+  "nodeVersion": "26.7.0",
+  "typescriptVersion": "5.9.3",
+  "openHarmonyLocalSdk": {
+    "version": "5.0.1",
+    "installedComponents": ["native", "toolchains"],
+    "hdcTargets": 0
+  },
+  "baselineRegression": {
+    "case": "replacement interrupted before writing the new secret",
+    "expected": "prior bytes",
+    "actual": null
+  },
+  "contractsPassed": 6,
+  "verified": [
+    "missing key is null and deletion is idempotent",
+    "binary SDK Port round-trip and deletion",
+    "namespace and key isolation including Unicode and separators",
+    "secret-only replacement retains the alias and security attributes",
+    "interrupted replacement returns 9020, preserves old bytes and permits a retry",
+    "initial write errors return 9020 without an update attempt"
+  ],
+  "pendingValidations": [
+    "Harmony ETS SDK and ArkTS/Hvigor build",
+    "Harmony NEXT device or emulator running the actual Asset Store service"
+  ]
+}

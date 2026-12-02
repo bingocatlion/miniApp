@@ -149,6 +149,7 @@
   - 2026-12-02 C ABI 以 `real-kernel` 连接真实 `mp-sdk-core`。本机 C ABI 通过回环设备登记、启动检查、Ed25519 清单轮换、`MPAuth.__hello`、跨 app 1302、授权订阅及幂等关闭。arm64-v8a 与 x86_64 原生库均已链接。ArkTS 宿主配置、签名接线、`hvigorw test` 和应用会话 IM 仍待完成。 [原生回执](../../../docs/gates/evidence/f7-local-harmony-real-kernel-d8f7f510/receipt.json)
   - 2026-12-02 ArkTS SDK 增加 `createPlatform` 与异步签名 Port。macOS Node 的实际 NAPI 和 SDK 验证延时 Ed25519、拒绝码 9020、关闭和超时后忽略迟到回执。TypeScript 兼容性核对与两种 OHOS ABI 链接通过。Harmony 宿主的系统密钥实现及 `hvigorw test` 待验收。 [本机异步签名回执](../../../docs/gates/evidence/f7-local-harmony-async-port-fa5c74fb/receipt.json)
 - [ ] 10.2 `HarmonySecureStorage.ets`（Asset Store Kit，按 `(ns,key)` 隔离，缺键返回空）；验证：单测覆盖读空、写读、删除
+  - 2026-12-02 本机编译实际 `HarmonySecureStorage.ets`，使用 API 12 形状的夹具验证缺键、二进制读写、删除、命名空间与键隔离、替换中断及重试。替换仅更新秘密值，Asset Store 写入错误映射为 9020。本机只有 Harmony 原生工具链，ArkTS/Hvigor 编译与设备上的 Asset Store 验收待完成。 [本机回执](../../../docs/gates/evidence/f7-local-harmony-asset-port-c594ffde/receipt.json)
 - [ ] 10.3 `MpExtModules.ets`：`registerMpExtModules(app, sdk)` 经 `DMPApp.registerExtModule` 注册，闭包取 `app.appConfig.appId` 交叉校验；`toDMPMap` / `toJsonString` 只用 get / set / keys；验证：单测嵌套结构往返深度相等、BD-03 Harmony 部分通过
 - [ ] 10.4 启动包装：`DMPAppConfig.updateManifestUrl`、`DMPLaunchConfig.query['__mpt']`、注册早于 `launch`；卸载 / 安装 Promise 队列串行化；验证：单测 100 ms 内两次卸载均成功且无 `operation is in progress`
 - [ ] 10.5 打包 `@mp/sdk` 与 `@mp/sdk-dimina` 两个 har（版本同 core），接入 CI（两 target 编译、`hvigorw test`、`block_on` grep、fixture），并通知 f1 把 `sdk-harmony` 改为阻断；依赖：f1 任务 2.9；完成后交付 f1 任务 6.2（把 `sdk-harmony` 作业改为阻断）；验证：CI Harmony 作业全绿且无 `continue-on-error`

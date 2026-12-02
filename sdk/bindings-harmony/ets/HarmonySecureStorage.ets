@@ -61,17 +61,29 @@ export class HarmonySecureStorage {
     }
   }
 
-  /** Writes (replaces) a value. */
+  /** Creates an asset or updates its secret without removing the existing entry. */
   put(ns: string, key: string, value: Uint8Array): void {
-    this.delete(ns, key);
+    const alias: Uint8Array = this.alias(ns, key);
     const attrs: asset.AssetMap = new Map();
-    attrs.set(asset.Tag.ALIAS, this.alias(ns, key));
+    attrs.set(asset.Tag.ALIAS, alias);
     attrs.set(asset.Tag.SECRET, value);
     attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
     attrs.set(asset.Tag.DATA_LABEL_NORMAL_1, this.encoder.encodeInto(ns));
     try {
       asset.addSync(attrs);
+      return;
     } catch (e) {
+      if ((e as BusinessError).code !== asset.ErrorCode.DUPLICATED) {
+        throw new PortError(STORAGE_ERROR, 'secure storage write failed');
+      }
+    }
+    const query: asset.AssetMap = new Map();
+    query.set(asset.Tag.ALIAS, alias);
+    const changes: asset.AssetMap = new Map();
+    changes.set(asset.Tag.SECRET, value);
+    try {
+      asset.updateSync(query, changes);
+    } catch (_e) {
       throw new PortError(STORAGE_ERROR, 'secure storage write failed');
     }
   }
