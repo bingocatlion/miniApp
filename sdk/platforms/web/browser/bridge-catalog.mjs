@@ -254,6 +254,7 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
       request.path = virtualFilePrefix + request.path.slice('difile://'.length)
     }
     if (event.module === 'MPRequest' && event.event === 'request') request.url = developerUrl
+    if (event.module === 'MPUpdate' && event.event === 'track') request.events[0].ts = Date.now()
     return {
       name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
       request, success, implemented: event.implemented, feature: event.feature,
@@ -264,12 +265,13 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }))
   const workerEntries = entries.filter(entry => entry.available && !entry.stream && !entry.feature)
   const worker = serviceWorker(page)
-  const requestIndex = workerEntries.findIndex(entry => entry.name === 'MPRequest.request')
-  // Start auth watches before the developer request causes the first scope grant.
-  const workerResponses = await invokeWorker(worker, workerEntries.filter((_, index) => index !== requestIndex))
-  if (requestIndex !== -1) {
-    const [response] = await invokeWorker(worker, [workerEntries[requestIndex]])
-    workerResponses.splice(requestIndex, 0, response)
+  const deferred = new Set(['MPRequest.request', 'MPUpdate.flush'])
+  // Watches must precede the first grant, and tracking must precede its flush.
+  const workerResponses = await invokeWorker(worker, workerEntries.filter(entry => !deferred.has(entry.name)))
+  for (const [index, entry] of workerEntries.entries()) {
+    if (!deferred.has(entry.name)) continue
+    const [response] = await invokeWorker(worker, [entry])
+    workerResponses.splice(index, 0, response)
   }
   const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
   const authStream = entries.find(entry => entry.name === 'MPAuth.onEvent')

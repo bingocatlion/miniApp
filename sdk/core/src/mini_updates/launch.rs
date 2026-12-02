@@ -174,9 +174,9 @@ struct AllowedLaunch {
 /// The selected release and scene bound to one launch ticket.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LaunchInfo {
-    version_code: i64,
+    pub(crate) version_code: i64,
     version_name: String,
-    scene: u32,
+    pub(crate) scene: u32,
     from_cache: bool,
 }
 

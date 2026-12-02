@@ -4,6 +4,7 @@ mod auth;
 mod envelope;
 mod events;
 mod subscription;
+mod update_events;
 pub(crate) mod virtual_path;
 
 pub use auth::AuthBridgeEvent;
@@ -346,6 +347,17 @@ impl MpSdk {
         data_json: &str,
         platform_app_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
+        match event {
+            "MPUpdate.track" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return update_events::track(self, call).await;
+            }
+            "MPUpdate.flush" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return update_events::flush(self, call).await;
+            }
+            _ => {}
+        }
         #[cfg(feature = "request")]
         if event == "MPRequest.request" {
             let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;

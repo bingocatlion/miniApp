@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 #[cfg(feature = "request")]
 use tokio::{io::AsyncReadExt, net::TcpListener};
 
-use signed_host::{read_request, reply, AppBindingFixture};
+use signed_host::{exchange, read_request, reply, AppBindingFixture};
 
 /// Adapts the shared failure fixture to the qualified event under test.
 fn fixture_failure(catalog: &Value, name: &str, event: &str) -> Value {
@@ -32,6 +32,126 @@ fn fixture_failure(catalog: &Value, name: &str, event: &str) -> Value {
     let (_, phrase) = message.split_once(":fail ").unwrap();
     body["errMsg"] = json!(format!("{event}:fail {phrase}"));
     body
+}
+
+/// Persists a launch event through the authorized bridge and delivers the signed platform batch.
+#[tokio::test]
+async fn should_track_and_flush_launch_events_for_the_ticket_release() {
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture
+        .authorize_for_release(true, &[], Some((7, "7.0.0")), Some(1211))
+        .await;
+    let envelope = json!({
+        "v": 1, "appId": fixture.app_id, "ticket": ticket,
+        "rid": "0193fc00-0000-7000-8000-000000000001",
+    });
+    let now = chrono::Utc::now().timestamp_millis();
+    let track = json!({"__mp": envelope, "events": [{
+        "type": "launch", "ts": now, "props": {"app_id": "foreign", "version_code": 999}
+    }]});
+    let app = Some(fixture.app_id.as_str());
+    assert_eq!(
+        fixture
+            .sdk
+            .bridge_invoke_async("MPUpdate", "MPUpdate.track", &track.to_string(), app)
+            .await
+            .unwrap(),
+        json!({"queued": 1})
+    );
+    assert_eq!(
+        fixture
+            .sdk
+            .event_queue(&fixture.app_id)
+            .unwrap()
+            .pending_count()
+            .await
+            .unwrap(),
+        1
+    );
+    let flush = json!({"__mp": envelope}).to_string();
+    let (result, batch) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture
+                .sdk
+                .bridge_invoke_async("MPUpdate", "MPUpdate.flush", &flush, app),
+            exchange(
+                &fixture.server,
+                "/v1/dist/events",
+                &fixture.host,
+                &fixture.signing_key,
+                json!({"accepted": 1, "dropped": 0}),
+            )
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap(), json!({"sent": 1}));
+    let event = &batch.body["events"][0];
+    assert_eq!(event["app_id"], fixture.app_id);
+    assert_eq!(event["version_code"], 7);
+    assert_eq!(event["scene"], "1211");
+    assert_eq!(event["type"], "launch");
+    assert!(uuid::Uuid::parse_str(event["event_id"].as_str().unwrap()).is_ok());
+    assert_eq!(
+        chrono::DateTime::parse_from_rfc3339(event["ts"].as_str().unwrap())
+            .unwrap()
+            .timestamp_millis(),
+        now
+    );
+    assert!(event.get("props").is_none());
+    assert_eq!(
+        fixture
+            .sdk
+            .bridge_invoke_async("MPUpdate", "MPUpdate.flush", &flush, app)
+            .await
+            .unwrap(),
+        json!({"sent": 0})
+    );
+}
+
+/// Rejects invalid batches before they make any durable queue changes.
+#[tokio::test]
+async fn should_reject_invalid_telemetry_batches_without_partially_queuing() {
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture
+        .authorize_for_release(true, &[], Some((7, "7.0.0")), None)
+        .await;
+    let envelope = json!({
+        "v": 1, "appId": fixture.app_id, "ticket": ticket,
+        "rid": "0193fc00-0000-7000-8000-000000000001",
+    });
+    let now = chrono::Utc::now().timestamp_millis();
+    let valid = json!({"type": "launch", "ts": now});
+    for events in [
+        vec![valid.clone(), json!({"type":"private_note","ts":now})],
+        vec![json!({"type":"launch","ts":i64::MAX})],
+        vec![valid; 51],
+    ] {
+        let request = json!({"__mp": envelope, "events": events}).to_string();
+        let error = fixture
+            .sdk
+            .bridge_invoke_async(
+                "MPUpdate",
+                "MPUpdate.track",
+                &request,
+                Some(&fixture.app_id),
+            )
+            .await
+            .unwrap_err()
+            .to_failure_body("MPUpdate.track");
+        assert_eq!(error["code"], 1001);
+        assert_eq!(error["details"]["fields"], json!(["events"]));
+    }
+    assert_eq!(
+        fixture
+            .sdk
+            .event_queue(&fixture.app_id)
+            .unwrap()
+            .pending_count()
+            .await
+            .unwrap(),
+        0
+    );
 }
 
 /// Reads the build handshake and release receipt through the actual authorized bridge.

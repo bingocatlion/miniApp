@@ -4,6 +4,7 @@ import { serveSiteAsset } from '../site-assets.mjs'
 
 const DIST_POST = new Set([
   '/v1/dist/device:register', '/v1/dist/launch:check', '/v1/dist/manifest-token:rotate',
+  '/v1/dist/events',
 ])
 const DIST_MANIFEST = /^\/v1\/dist\/apps\/[A-Za-z0-9_-]+\/manifest$/
 const AUTH_POST = new Set([

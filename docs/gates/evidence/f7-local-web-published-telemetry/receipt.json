@@ -1,0 +1,23 @@
+{
+  "checkoutBaseRevision": "367c5a9f",
+  "checkedDate": "2026-12-02",
+  "scope": "F7 Chrome E-HOST-01, real loopback distribution and PostgreSQL",
+  "browser": "Chrome 158.0.8127.38",
+  "postgres": "17.12",
+  "serverSha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+  "wasmSha256": "dbcebe0b59191af73498e4515194d72140e46e86f76b1bb320d3b2d252bbc11c",
+  "wasmFeatures": ["host", "single-threaded"],
+  "http": { "register": 200, "launch": 200, "manifest": 200, "package": 200, "eventBatch": 200 },
+  "seededVersionCode": 1000,
+  "archiveDigestVerifiedByRunner": true,
+  "diminaRenderedWithLaunchTicket": true,
+  "workerBridge": { "hello": 1, "launchInfoVersion": 1000, "queued": 1, "sent": 1 },
+  "eventReceipt": { "accepted": 1, "dropped": 0 },
+  "eventInboxRowsAdded": 1,
+  "analyticsOutboxRowsAdded": 1,
+  "nativeBridgeTestsPassed": 12,
+  "browserCatalogTestsPassed": 2,
+  "browserCatalogEvents": { "worker": 21, "host": 60 },
+  "realDistributionBrowserTestsPassed": 3,
+  "realDistributionRegressions": ["BR-11", "E-HOST-02"]
+}

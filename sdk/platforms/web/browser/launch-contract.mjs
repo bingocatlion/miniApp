@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
+import { createHash, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createServer as createTlsServer } from 'node:https'
@@ -17,6 +17,9 @@ const imSdkPath = process.env.MP_TEST_WASM_IM_PKG
 const diminaPath = process.env.MP_TEST_DIMINA_DIST
 const appPath = process.env.MP_TEST_DIMINA_APP
 const mittPath = process.env.MP_TEST_DIMINA_MITT
+const fixtureHostKey = 'hk_' + 'A'.repeat(24)
+const fixtureHostSecret = 'A'.repeat(43)
+const fixtureSigningKey = Buffer.from(hkdfSync('sha256', fixtureHostSecret, fixtureHostKey, 'mp-host-sign-v1', 32))
 
 const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
 <div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
@@ -28,7 +31,7 @@ const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><m
   window.hostReady = createMiniProgramWebHost({
     loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
     config: {
-      hostKey: 'hk_' + 'A'.repeat(24), hostSecret: 'A'.repeat(43), baseUrl: location.origin,
+      hostKey: ${JSON.stringify(fixtureHostKey)}, hostSecret: ${JSON.stringify(fixtureHostSecret)}, baseUrl: location.origin,
       storageRoot: 'launch-test', deviceId: 'chromium-fixture', virtualFilePrefix,
       ${imCredentialsFixture ? "im: {wireAppRef: 'mp_fixture', noisePrivateKey: new Uint8Array(32).fill(24)}," : ''}
     },
@@ -164,6 +167,24 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
             code: 3801, error_key: 'error.im.session', message: 'private fixture denial',
           }))
         }
+      } else if (url.pathname === '/v1/dist/events') {
+        assert.equal(request.method, 'POST')
+        const buffers = []
+        for await (const buffer of request) buffers.push(buffer)
+        const raw = Buffer.concat(buffers)
+        const hash = createHash('sha256').update(raw).digest('hex')
+        const proof = `POST\n/v1/dist/events\n\n${request.headers['x-host-ts']}\n${hash}`
+        const expected = createHmac('sha256', fixtureSigningKey).update(proof).digest('hex')
+        assert.equal(request.headers['x-host-key'], fixtureHostKey)
+        assert.ok(request.headers['x-host-sign'] === expected, 'tracked batch is signed by the fixture host')
+        const body = JSON.parse(raw)
+        assert.equal(body.events.length, 1)
+        assert.equal(body.events[0].app_id, appId)
+        assert.equal(body.events[0].version_code, 7)
+        assert.equal(body.events[0].type, 'launch')
+        assert.equal(body.os, 'web')
+        observed.push('events')
+        json({ accepted: 1, dropped: 0 })
       } else if (['/v1/dist/device:register', '/v1/dist/launch:check',
         '/oauth2/device:challenge', '/oauth2/device:session'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
@@ -271,7 +292,7 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
   const bridgeResults = await page.evaluate(async ({ ticket, appId }) => {
     const { sdk } = await window.hostReady
     const data = JSON.stringify({ __mp: { v: 1, appId, ticket, rid: '0193fc00-0000-7000-8000-000000000001' } })
-    return Promise.all([['MPP2P', 'MPP2P.discover'], ['MPUpdate', 'MPUpdate.track'], ['MPUpdate', 'track']]
+    return Promise.all([['MPP2P', 'MPP2P.discover'], ['MPAuth', 'MPAuth.login'], ['MPUpdate', 'track']]
       .map(async ([module, event]) => {
         try {
           await sdk.bridgeInvoke(module, event, data, appId)
@@ -283,7 +304,7 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
   }, { ticket: fixture.ticket, appId })
   assert.deepEqual(bridgeResults, [
     { code: 9012, reason: 'not_compiled', message: 'MPP2P.discover:fail surface disabled' },
-    { code: 9012, reason: 'not_implemented', message: 'MPUpdate.track:fail surface disabled' },
+    { code: 9012, reason: 'not_implemented', message: 'MPAuth.login:fail surface disabled' },
     { code: 9013, reason: undefined, message: 'MPBridge.unknown:fail unknown bridge event' },
   ])
   assert.equal(await page.evaluate(async ({ ticket, appId }) => {
@@ -349,6 +370,7 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
   }
   assert.equal(matrix.total, 81)
   assert.equal(developer.received, 1)
+  assert.equal(fixture.observed.filter(entry => entry === 'events').length, 1)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })
 

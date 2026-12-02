@@ -243,6 +243,15 @@ console.log(response.statusCode, response.data)
 | `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
 | `onEvent` | — | `{kind:"readiness", vector:{…}}` |
 
+`track` 将整批事件写入当前票据对应应用的持久队列。应用 ID 和版本取自票据，默认场景取自启动回执。仅接收分发服务支持的五种事件，时间戳为毫秒。任一条无效时拒绝整批。`queued` 是入队后待发条数。更新失败仅传送约定原因，其余属性不进入分发收件箱。
+
+`flush` 向 `dist.events.batch` 发出一批签名事件，`sent` 是服务接受的条数。队列为空或仍在退避时返回 0，未确认的事件继续保留。没有宿主版本与语言元数据的桥调用使用 `unknown` 和 `und`。
+
+```js
+mp.track('launch', undefined, { scene: 1001 })
+const { sent } = await mp.track.flush()
+```
+
 `getLaunchInfo` 读取当前票据记录的启动版本。新版 `dist.launch.check` 返回已选中的 `version_code` 和 `version_name`，在线启动的 `from_cache` 为 `false`。宿主默认场景为 1001，Rust 宿主可在 `prepare_launch_in_scene` 时传入场景。旧回执没有版本字段时，此查询返回 9012 和 `details.reason=launch_info_unavailable`。
 
 Rust 宿主通过 `bridge_invoke("MPUpdate", "MPUpdate.watch", data_json, container_app_id)` 注册逻辑订阅，再用同一启动票据调用 `bridge_subscribe("MPUpdate", ticket, container_app_id)` 取得事件流。`next().await` 返回可序列化为 §3 格式的 `BridgeEvent`。每个 `sub` 从 `seq=1` 发初始就绪快照，后续编号连续递增。读取较慢时就绪快照合并到最新状态。容器票据关闭、到期或解绑时，仍有效的 `sub` 收到 `end`。

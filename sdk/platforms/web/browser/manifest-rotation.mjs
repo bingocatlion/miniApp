@@ -166,6 +166,80 @@ test('BR-11 Chrome retains the old manifest URL across signed rotation', { timeo
   }))
 })
 
+test('E-HOST-01 Chrome launches a published release and persists signed startup telemetry', { timeout: 50_000 }, async t => {
+  const { demo, browser, page, release, cdnOrigin } = await startBrowser(t)
+  const manifestPath = `/v1/dist/apps/${release.app_id}/manifest`
+  const allowed = new Set([demo.origin, cdnOrigin])
+  await page.route('**/*', route =>
+    allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort())
+  assert.ok(Number.isSafeInteger(release.version_code))
+  const storedEvents = () => fixtureSql(`SELECT
+    (SELECT count(*) FROM mp_dist.sdk_event_inbox),
+    (SELECT count(*) FROM mp_analytics.analytics_outbox
+      WHERE event = 'MiniAppLaunch' AND payload ->> 'version_code' = '${release.version_code}');`)
+    .split('|').map(Number)
+  const before = storedEvents()
+  await page.goto(demo.origin)
+  const responseAt = path => page.waitForResponse(response => new URL(response.url()).pathname === path)
+  const registration = responseAt(registerPath)
+  const launch = responseAt(launchPath)
+  const manifest = responseAt(manifestPath)
+  await page.getByRole('button', { name: '启动小程序' }).click()
+  assert.equal((await registration).status(), 200)
+  const check = await launch
+  assert.equal(check.status(), 200)
+  const { data: decision } = await check.json()
+  assert.equal(decision.allowed, true)
+  assert.equal(decision.app_id, release.app_id)
+  assert.ok(decision.launch_ticket.startsWith('mplt_'), 'launch check returned a ticket')
+  const published = await manifest
+  await checkManifest(published, release, cdnOrigin)
+  const { data } = await published.json()
+  assert.equal(new URL(data.packageUrl).origin, cdnOrigin)
+  const download = await apiRequest.newContext()
+  t.after(() => download.dispose())
+  const packageReply = await download.get(data.packageUrl, { maxRedirects: 0 })
+  assert.equal(packageReply.status(), 200)
+  assert.equal(createHash('sha256').update(await packageReply.body()).digest('hex'), release.sha256)
+  await page.frameLocator('iframe').getByText('已收到宿主启动参数', { exact: true }).waitFor()
+  const worker = page.workers().find(item => new URL(item.url()).pathname === '/dimina/service.js')
+  assert.ok(worker, 'the released app rendered with the real Dimina worker')
+
+  const batch = responseAt('/v1/dist/events')
+  const result = await worker.evaluate(async () => {
+    const { query } = globalThis.wx.getLaunchOptionsSync()
+    const envelope = { v: 1, appId: query.__mpa, ticket: query.__mpt }
+    const timestamp = Date.now().toString(16).padStart(12, '0')
+    let request = 0
+    const invoke = (module, event, fields = {}) => new Promise((resolve, reject) => {
+      const rid = `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-7000-8000-${String(++request).padStart(12, '0')}`
+      globalThis.wx.extBridge({
+        module, event: `${module}.${event}`,
+        data: { ...fields, __mp: { ...envelope, rid } },
+        success: resolve, fail: error => reject(new Error(`bridge failed with code ${error.code}`)),
+      })
+    })
+    const hello = await invoke('MPAuth', '__hello')
+    const release = await invoke('MPUpdate', 'getLaunchInfo')
+    const tracked = await invoke('MPUpdate', 'track', { events: [{ type: 'launch', ts: Date.now() }] })
+    const acknowledged = await invoke('MPUpdate', 'flush')
+    return { hello: hello.bridge_version, platform: hello.platform, code: release.version_code,
+      fromCache: release.from_cache, queued: tracked.queued, sent: acknowledged.sent }
+  })
+  assert.deepEqual(result, {
+    hello: 1, platform: 'web', code: release.version_code, fromCache: false, queued: 1, sent: 1,
+  })
+  const report = await batch
+  assert.equal(report.status(), 200)
+  assert.deepEqual((await report.json()).data, { accepted: 1, dropped: 0 })
+  assert.deepEqual(storedEvents(), before.map(count => count + 1))
+  t.diagnostic(JSON.stringify({
+    chrome: browser.version(), register: 200, launch: 200, manifest: 200, package: 200, events: 200,
+    hello: 1, launchInfoVersion: release.version_code, archiveDigestVerified: true,
+    sdkInboxRowsAdded: 1, analyticsOutboxRowsAdded: 1,
+  }))
+})
+
 test('E-HOST-02 Chrome caches a real distribution delisting decision offline', { timeout: 50_000 }, async t => {
   const { demo, browser, page, release, cdnOrigin } = await startBrowser(t)
   const manifestPath = `/v1/dist/apps/${release.app_id}/manifest`

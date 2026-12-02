@@ -28,6 +28,8 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 
 测试服务用本地分发和 Auth 夹具处理设备登记、启动检查和 Ed25519 设备会话证明。Chrome 运行真实编译后的小程序并执行 81 个桥事件的路由样本。已注册的模块通过 dimina worker 测试，其余模块的入口错误由浏览器中的 WASM 宿主验证。就绪流通过 worker 验证 `watch`、`onEvent`、`unwatch` 和票据结束事件。
 
+worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认条数。夹具核对真实 WASM 请求的宿主签名、票据绑定版本和平台字段。
+
 `MPAuth` 在绑定前和绑定后都通过 worker 验证初始 `auth_changed` 和重复取消。原生签名合约还覆盖 OAuth 兑换后的 scope 签发、过期、跨票据隔离和 3414 撤销。
 
 测试使用 `openssl` 为临时回环 HTTPS 服务签发测试证书。通过 worker 发起的 `MPRequest.request` 兑换 `openid` 授权，服务端核对 Bearer 并返回响应。另一个未列入许可清单的端口返回 3416。测试还核对授权快照后的 scope 更新。
