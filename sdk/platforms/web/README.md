@@ -34,6 +34,8 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 
 原生账号合同随 `test:browser` 运行。已有 Web 宿主构建与 `MP_TEST_WASM_HOST_PKG` 时，可以从仓库根目录执行 `node --test sdk/platforms/web/browser/native-account-contract.mjs`。单独运行此合同只需 WASM 产物和已构建的 `@mp/host-web`。
 
+真实原生账号合同使用上述 Web host 和 WASM 制品，并通过 Docker PostgreSQL 17、Redis 与本地 `mp-server` 验证发码、注册、登录及应用绑定。运行 `scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache --test manifest_token_repository_postgres_contract_test should_complete_live_native_account_in_the_web_host -- --ignored --nocapture`。可以用 `MP_TEST_BROWSER=webkit` 和本机 `MP_TEST_WEBKIT_EXECUTABLE` 切换引擎。该合同由 Rust 测试进程启动浏览器服务与回环邮件接收端。 [联调记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-live.md)
+
 worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认条数。夹具核对真实 WASM 请求的宿主签名、票据绑定版本和平台字段。
 
 `MPAuth` 在绑定前和绑定后都通过 worker 验证初始 `auth_changed` 和重复取消。原生签名合约还覆盖 OAuth 兑换后的 scope 签发、过期、跨票据隔离和 3414 撤销。

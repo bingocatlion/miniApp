@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium, webkit } from 'playwright-core'
 import { nativeAccountSample, startNativeAccountFixture } from '../../../tests/native-account-fixture.mjs'
 
-test('the Web host registers, signs in and signs out with a native account', { timeout: 30_000 }, async t => {
+/** Serves only the built Web host and WASM files required by the account tests. */
+function nativeAssets() {
   const sdkPath = process.env.MP_TEST_WASM_HOST_PKG
   assert.ok(sdkPath, 'set MP_TEST_WASM_HOST_PKG to a Web host build')
   const assets = new Map([
@@ -14,23 +17,24 @@ test('the Web host registers, signs in and signs out with a native account', { t
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])
-  const fixture = await startNativeAccountFixture({
-    async servePage(request, response) {
-      if (request.url === '/') {
-        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><meta charset="utf-8"><body></body>')
-        return
-      }
-      const file = assets.get(request.url)
-      if (!file) {
-        response.writeHead(404).end()
-        return
-      }
-      const contentType = request.url.endsWith('.wasm') ? 'application/wasm' : 'application/javascript'
-      const bytes = await readFile(file)
-      response.writeHead(200, { 'content-type': contentType }).end(bytes)
-    },
-  })
-  t.after(fixture.close)
+  return async (request, response) => {
+    if (request.url === '/') {
+      response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><meta charset="utf-8"><body></body>')
+      return
+    }
+    const file = assets.get(request.url)
+    if (!file) {
+      response.writeHead(404).end()
+      return
+    }
+    const contentType = request.url.endsWith('.wasm') ? 'application/wasm' : 'application/javascript'
+    const bytes = await readFile(file)
+    response.writeHead(200, { 'content-type': contentType }).end(bytes)
+  }
+}
+
+/** Boots the generated SDK and a genuine browser WebCrypto signing port. */
+async function openNativeBrowser(t, origin, { host, secret }) {
   const browserName = process.env.MP_TEST_BROWSER ?? 'chrome'
   assert.ok(['chrome', 'chromium', 'webkit'].includes(browserName))
   const browser = browserName === 'webkit'
@@ -38,8 +42,8 @@ test('the Web host registers, signs in and signs out with a native account', { t
     : await chromium.launch(browserName === 'chrome' ? { channel: 'chrome' } : {})
   t.after(() => browser.close())
   const page = await browser.newPage()
-  await page.goto(fixture.origin)
-  const result = await page.evaluate(async ({ app, login, password, host, secret }) => {
+  await page.goto(origin)
+  await page.evaluate(async ({ host, secret }) => {
     const { createHostWeb } = await import('/web/index.js')
     const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
     const { sdk } = await createHostWeb({
@@ -52,6 +56,17 @@ test('the Web host registers, signs in and signs out with a native account', { t
       },
       containerOptions: {}, createContainer: () => ({}), launchFor: () => undefined,
     })
+    window.nativeAccountSdk = sdk
+  }, { host, secret })
+  return { browserName, browser, page }
+}
+
+if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs in and signs out with a native account', { timeout: 30_000 }, async t => {
+  const fixture = await startNativeAccountFixture({ servePage: nativeAssets() })
+  t.after(fixture.close)
+  const { browserName, browser, page } = await openNativeBrowser(t, fixture.origin, nativeAccountSample)
+  const result = await page.evaluate(async ({ app, login, password }) => {
+    const sdk = window.nativeAccountSdk
     try {
       for (const operation of ['requestNativeOtp', 'registerNativeAccount', 'loginNativeAccount']) {
         if (typeof sdk[operation] !== 'function') throw new Error(`WASM host is missing ${operation}`)
@@ -89,4 +104,137 @@ test('the Web host registers, signs in and signs out with a native account', { t
     bound: 'authenticated', stale: 9010, mfa: 1104, loginTtl: 600, authenticated: nativeAccountSample.user, after: 'unbound',
   })
   t.diagnostic(`${browserName} ${browser.version()} completed ${fixture.assertComplete()} native account requests`)
+})
+
+/** Keeps the local browser and all platform requests on a single loopback origin. */
+async function startLiveBrowserOrigin() {
+  const loopback = value => {
+    const url = new URL(value)
+    assert.equal(url.origin, value)
+    assert.equal(url.protocol, 'http:')
+    assert.equal(url.hostname, '127.0.0.1')
+    assert.ok(url.port)
+    return url
+  }
+  const dist = loopback(process.env.MP_TEST_NATIVE_DIST_ORIGIN)
+  const auth = loopback(process.env.MP_TEST_NATIVE_AUTH_ORIGIN)
+  const routes = new Map([
+    ['/v1/dist/device:register', dist], ['/v1/dist/launch:check', dist],
+    ...['device:challenge', 'device:session', 'native:otp', 'native:register', 'native:login', 'session:logout']
+      .map(path => [`/oauth2/${path}`, auth]),
+  ])
+  const relayHeaders = ['authorization', 'content-type', 'x-host-key', 'x-host-ts', 'x-host-sign', 'x-request-id', 'x-sdk-version']
+  const serve = nativeAssets()
+  const server = createServer(async (request, response) => {
+    try {
+      if (request.method === 'GET') return await serve(request, response)
+      const upstream = routes.get(request.url)
+      if (request.method !== 'POST' || !upstream) return response.writeHead(404).end()
+      const headers = new Headers()
+      for (const name of relayHeaders) {
+        const value = request.headers[name]
+        if (typeof value === 'string') headers.set(name, value)
+      }
+      const buffers = []
+      for await (const buffer of request) buffers.push(buffer)
+      const result = await fetch(new URL(request.url, upstream), {
+        method: 'POST', headers, body: Buffer.concat(buffers), redirect: 'error', signal: AbortSignal.timeout(8_000),
+      })
+      const responseHeaders = {}
+      for (const name of ['content-type', 'cache-control', 'retry-after']) {
+        const value = result.headers.get(name)
+        if (value) responseHeaders[name] = value
+      }
+      const body = Buffer.from(await result.arrayBuffer())
+      response.writeHead(result.status, responseHeaders).end(body)
+    } catch {
+      response.writeHead(502).end()
+    }
+  })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise(resolve => server.close(resolve)),
+  }
+}
+
+if (process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host uses real Auth, delivery and distribution', { timeout: 35_000 }, async t => {
+  const live = await startLiveBrowserOrigin()
+  t.after(live.close)
+  const { page, browser, browserName } = await openNativeBrowser(t, live.origin, {
+    host: process.env.MP_TEST_NATIVE_HOST_KEY,
+    secret: process.env.MP_TEST_NATIVE_HOST_SECRET,
+  })
+  const input = createInterface({ input: process.stdin, terminal: false })
+  t.after(() => input.close())
+  const messages = input[Symbol.asyncIterator]()
+  const fromFixture = async operation => {
+    process.stdout.write(`native-account-control:${operation}\n`)
+    const { value, done } = await messages.next()
+    assert.ok(!done, 'isolated serving fixture returned a response')
+    return value
+  }
+  const login = process.env.MP_TEST_NATIVE_CONTACT
+  const password = process.env.MP_TEST_NATIVE_PASSWORD
+  const app = process.env.MP_TEST_NATIVE_APP
+  try {
+    const ttl = await page.evaluate(login => window.nativeAccountSdk.requestNativeOtp(login, 'register'), login)
+    assert.equal(ttl, 600)
+    const code = await fromFixture('code')
+    assert.match(code, /^[0-9]{6}$/)
+    const first = await page.evaluate(async ({ app, login, password, code }) => {
+      const sdk = window.nativeAccountSdk
+      const registered = await sdk.registerNativeAccount(login, 'email', password, code)
+      const launch = await sdk.prepareLaunch(app)
+      if (!launch.allowed || !launch.ticket) throw new Error('real distribution denied the Web launch')
+      const session = await sdk.bindApp(app, launch.ticket)
+      const bound = session.readiness().account
+      await sdk.onHostLogout()
+      let stale
+      try { session.readiness() } catch (error) { stale = error?.code }
+      session.free()
+      let invalidTicket
+      try { sdk.verifyLaunchTicket(launch.ticket, app) } catch (error) { invalidTicket = error?.code }
+      const passwordUser = await sdk.loginNativeAccount(login, { password })
+      await sdk.onHostLogout()
+      const rejectedPasswords = []
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try { await sdk.loginNativeAccount(login, { password: 'invalid-fixture-password' }) }
+        catch (error) { rejectedPasswords.push(error?.code) }
+      }
+      let mfa
+      try { await sdk.loginNativeAccount(login, { password }) } catch (error) { mfa = error?.code }
+      let rateLimit
+      try { await sdk.requestNativeOtp(login, 'login') } catch (error) { rateLimit = error?.code }
+      return { registered, bound, stale, invalidTicket, passwordUser, rejectedPasswords, mfa, rateLimit }
+    }, { app, login, password, code })
+    assert.match(first.registered, /^mp_usr_[A-Z0-9]{26}$/)
+    assert.deepEqual(first, {
+      registered: first.registered, bound: 'authenticated', stale: 9010,
+      invalidTicket: 1302, passwordUser: first.registered,
+      rejectedPasswords: [1100, 1100, 1100, 1100, 1104], mfa: 1104, rateLimit: 1005,
+    })
+    assert.equal(await fromFixture('age-registration'), 'ready')
+    const loginTtl = await page.evaluate(login => window.nativeAccountSdk.requestNativeOtp(login, 'login'), login)
+    assert.equal(loginTtl, 600)
+    const loginCode = await fromFixture('code')
+    assert.match(loginCode, /^[0-9]{6}$/)
+    const last = await page.evaluate(async ({ login, loginCode }) => {
+      const sdk = window.nativeAccountSdk
+      const user = await sdk.loginNativeAccount(login, { otp: loginCode })
+      await sdk.onHostLogout()
+      return { user, account: sdk.readiness().account }
+    }, { login, loginCode })
+    assert.deepEqual(last, { user: first.registered, account: 'unbound' })
+    process.stdout.write(`native-account-control:user:${last.user}\n`)
+    t.diagnostic(`${browserName} ${browser.version()} verified both delivered OTPs, password login, and a real launch`)
+  } finally {
+    await page.evaluate(async () => {
+      await window.nativeAccountSdk.shutdown()
+      window.nativeAccountSdk.free()
+    })
+  }
 })
