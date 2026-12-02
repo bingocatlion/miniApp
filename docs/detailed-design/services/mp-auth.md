@@ -317,6 +317,8 @@ Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成�
 - `oauth.native.login{login_id, password | otp}`：`sign_in_throttle(subject="native:{tenant}:{login_id}")`，5 次失败要求 OTP，10 次锁 15 分钟 [搬: 控制台登录限流语义]；成功绑定设备。
 - `oauth.session.logout`：解绑 `device_key.user_id` → R4 的子集（只吊销该设备族，不吊销设备公钥）。
 
+注册和登录接收宿主设备挑战换取的匿名 `Authorization: Device` 凭据。验证码或口令校验成功后，绑定事务锁定活跃租户、原生宿主、目标用户和设备，复验本次匿名凭据仍有效，并按租户套餐核对用户设备额度。事务写入 `device_key.user_id`、退役同设备的匿名凭据，并沿用原设备会话的宿主密钥环境签发新的 `mpdv_`。其他设备的会话独立保留。设备更换账号需先退出，再重新取得匿名设备会话；两个并发绑定请求只能有一个提交。
+
 `POST /oauth2/session:logout` 接收已绑定原生用户的设备凭据与空 JSON 对象。Auth 将设备解绑、该设备的 `mpdv_` 及 OAuth 刷新族和所属访问令牌的撤销放在同一租户事务，写入已完成的 `device_logout` 记录。设备公钥和清单令牌保留，可用于后续设备登记或重新登录。映射宿主的设备凭据返回 1103，已经失效的设备凭据返回 3414。
 
 ```sh

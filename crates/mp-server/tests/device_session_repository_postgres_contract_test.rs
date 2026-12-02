@@ -13,6 +13,7 @@ use diesel::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use mp_server::repository::{
     diesel_impl::{
+        device_binding::{DeviceBindingError, DeviceBindingRepository},
         device_key::DeviceScope,
         device_session::{DeviceSessionProof, DeviceSessionRepository},
     },
@@ -24,6 +25,156 @@ use uuid::Uuid;
 struct Check {
     #[diesel(sql_type = Bool)]
     ok: bool,
+}
+
+/// A verified native login upgrades only the exact anonymous device and invalidates its old tokens.
+#[test]
+fn should_bind_authenticated_native_account_and_retire_anonymous_sessions() {
+    let url = pg_test_db::fresh_database_url("native_account_device_binding");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant_id = Uuid::now_v7();
+    let host_app_id = Uuid::now_v7();
+    let mapped_host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let sibling = Uuid::now_v7();
+    let mapped_device = Uuid::now_v7();
+    let user = Uuid::now_v7();
+    let rival = Uuid::now_v7();
+    let banned_user = Uuid::now_v7();
+    let now = Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    owner.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain)
+             VALUES ('{tenant_id}','Native','native-binding.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms,user_source) VALUES
+             ('{host_app_id}','{tenant_id}','native-binding-host','Native',ARRAY['web'],'native'),
+             ('{mapped_host}','{tenant_id}','mapped-binding-host','Mapped',ARRAY['web'],'host');
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,state) VALUES
+             ('{user}','{tenant_id}','native-binding-user','native','active'),
+             ('{rival}','{tenant_id}','native-binding-rival','native','active'),
+             ('{banned_user}','{tenant_id}','native-binding-banned','native','banned');
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key) VALUES
+             ('{device}','{tenant_id}','{host_app_id}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex')),
+             ('{sibling}','{tenant_id}','{host_app_id}',decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex')),
+             ('{mapped_device}','{tenant_id}','{mapped_host}',decode(repeat('04',32),'hex'),decode(repeat('02',32),'hex'));"
+    )).unwrap();
+
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute("SET ROLE mp_auth_app").unwrap();
+    let mut issue = |host_app_id, device_key_id| {
+        DeviceSessionRepository::issue(
+            &mut conn,
+            DeviceScope {
+                tenant_id,
+                host_app_id,
+            },
+            DeviceSessionProof {
+                device_key_id,
+                public_key: &[2; 32],
+                host_session_id: None,
+                host_key_environment: "sandbox",
+            },
+            now,
+        )
+        .unwrap()
+        .token
+    };
+    let anonymous = issue(host_app_id, device);
+    let second = issue(host_app_id, device);
+    let sibling_token = issue(host_app_id, sibling);
+    let mapped_token = issue(mapped_host, mapped_device);
+    let binding_of = |conn: &mut PgConnection, token: &OpaqueToken| {
+        DeviceSessionRepository::lookup(conn, token.expose(), now)
+            .unwrap()
+            .unwrap()
+    };
+    let binding = binding_of(&mut conn, &anonymous);
+    let second_binding = binding_of(&mut conn, &second);
+    let mapped_binding = binding_of(&mut conn, &mapped_token);
+    for (binding, digest, target) in [
+        (binding, sibling_token.hash(), user),
+        (mapped_binding, mapped_token.hash(), user),
+        (binding, anonymous.hash(), banned_user),
+    ] {
+        assert!(matches!(
+            DeviceBindingRepository::bind_authenticated_native(
+                &mut conn, binding, &digest, target, now
+            ),
+            Err(DeviceBindingError::InvalidBinding)
+        ));
+    }
+    assert_eq!(binding_of(&mut conn, &anonymous).user_id, None);
+
+    let barrier = std::sync::Barrier::new(2);
+    let competing = [
+        (binding, anonymous.hash(), user),
+        (second_binding, second.hash(), rival),
+    ];
+    let results = std::thread::scope(|threads| {
+        competing
+            .map(|(binding, digest, target)| {
+                let url = &url;
+                let barrier = &barrier;
+                threads.spawn(move || {
+                    let mut connection = PgConnection::establish(url).unwrap();
+                    connection.batch_execute("SET ROLE mp_auth_app").unwrap();
+                    barrier.wait();
+                    let result = DeviceBindingRepository::bind_authenticated_native(
+                        &mut connection,
+                        binding,
+                        &digest,
+                        target,
+                        now,
+                    );
+                    (target, result)
+                })
+            })
+            .map(|thread| thread.join().unwrap())
+    });
+    let [(target_a, first), (target_b, second_result)] = results;
+    let (winner, next) = match (first, second_result) {
+        (Ok(issued), Err(DeviceBindingError::InvalidBinding)) => (target_a, issued),
+        (Err(DeviceBindingError::InvalidBinding), Ok(issued)) => (target_b, issued),
+        other => panic!("one native account must win the device binding: {other:?}"),
+    };
+    assert_eq!(next.user_id, Some(winner));
+    assert_eq!(binding_of(&mut conn, &next.token).user_id, Some(winner));
+    let renewed = DeviceBindingRepository::issue(
+        &mut conn,
+        DeviceScope {
+            tenant_id,
+            host_app_id,
+        },
+        device,
+        &[2; 32],
+        None,
+        "sandbox",
+        now,
+    )
+    .unwrap();
+    assert_eq!(binding_of(&mut conn, &renewed.token).user_id, Some(winner));
+    for token in [&anonymous, &second] {
+        assert!(
+            DeviceSessionRepository::lookup(&mut conn, token.expose(), now)
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert_eq!(binding_of(&mut conn, &sibling_token).user_id, None);
+    assert!(matches!(
+        DeviceBindingRepository::bind_authenticated_native(
+            &mut conn,
+            binding,
+            &anonymous.hash(),
+            user,
+            now
+        ),
+        Err(DeviceBindingError::InvalidBinding)
+    ));
+    assert!(diesel::sql_query(
+        "SELECT host_key_environment = 'sandbox' AS ok FROM mp_auth.device_session WHERE token_hash = $1"
+    )
+    .bind::<Binary, _>(next.token.hash().as_slice())
+    .get_result::<Check>(&mut owner).unwrap().ok);
 }
 
 /// Rejects a previously accepted Device credential one second past its lifetime.

@@ -1,15 +1,17 @@
-//! Atomic host user binding and device session issuance.
+//! Atomic account binding and device session issuance.
 
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{BigInt, Binary, Integer, Nullable, Timestamptz, Uuid as SqlUuid},
+    sql_types::{BigInt, Binary, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use uuid::Uuid;
 
 use super::{
     device_key::{lock_active_host, DeviceScope},
-    device_session::{DeviceSessionProof, DeviceSessionRepository, IssuedDeviceSession},
+    device_session::{
+        DeviceSessionBinding, DeviceSessionProof, DeviceSessionRepository, IssuedDeviceSession,
+    },
     host_app::RedactedBind,
     TenantTx,
 };
@@ -33,7 +35,7 @@ impl From<diesel::result::Error> for DeviceBindingError {
     }
 }
 
-/// PostgreSQL authority for binding a host user to a device.
+/// PostgreSQL authority for binding an authenticated account to a device.
 pub struct DeviceBindingRepository;
 
 #[derive(QueryableByName, Eq, PartialEq)]
@@ -64,7 +66,79 @@ struct DeviceCount {
     occupied: i64,
 }
 
+#[derive(QueryableByName)]
+struct NativeDeviceProof {
+    #[diesel(sql_type = Binary)]
+    public_key: Vec<u8>,
+    #[diesel(sql_type = Text)]
+    host_key_environment: String,
+}
+
 impl DeviceBindingRepository {
+    /// Binds an already authenticated native user to the device that presented an anonymous session.
+    /// The caller must verify the user's login credentials before supplying the account ID.
+    pub fn bind_authenticated_native(
+        conn: &mut PgConnection,
+        session: DeviceSessionBinding,
+        digest: &[u8; 32],
+        authenticated_user: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<IssuedDeviceSession, DeviceBindingError> {
+        if session.user_id.is_some() || session.host_session_id.is_some() {
+            return Err(DeviceBindingError::InvalidBinding);
+        }
+        let scope = DeviceScope {
+            tenant_id: session.tenant_id,
+            host_app_id: session.host_app_id,
+        };
+        let result = TenantTx::run_with(conn, scope.tenant_id, |conn| {
+            if !lock_active_host(conn, scope)? {
+                return Err(DeviceBindingError::InvalidBinding);
+            }
+            let quota = lock_user_quota(conn, scope, authenticated_user, "native")?;
+            let proof = lock_native_device(conn, session, digest)?;
+            if DeviceSessionRepository::lookup_digest(conn, digest, now)? != Some(session) {
+                return Err(DeviceBindingError::InvalidBinding);
+            }
+            let key: [u8; 32] = proof.public_key.try_into().map_err(|_| {
+                RepositoryError::Configuration("invalid enrolled device key".into())
+            })?;
+            bind_user(
+                conn,
+                scope,
+                session.device_key_id,
+                authenticated_user,
+                None,
+                quota,
+            )?;
+            diesel::sql_query(
+                "UPDATE mp_auth.device_session SET revoked_at = $3
+                 WHERE tenant_id = $1 AND device_key_id = $2 AND user_id IS NULL
+                   AND revoked_at IS NULL AND created_at > $3 - interval '24 hours'
+                   AND expires_at > $3",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(session.device_key_id)
+            .bind::<Timestamptz, _>(now)
+            .execute(conn)?;
+            Ok(DeviceSessionRepository::issue(
+                conn,
+                scope,
+                DeviceSessionProof {
+                    device_key_id: session.device_key_id,
+                    public_key: &key,
+                    host_session_id: None,
+                    host_key_environment: &proof.host_key_environment,
+                },
+                now,
+            )?)
+        });
+        tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
+            device_key_id = %session.device_key_id, issued = result.is_ok(),
+            "native account device binding resolved");
+        result
+    }
+
     /// Binds or renews a verified device, and issues the session in the same transaction.
     pub fn issue(
         conn: &mut PgConnection,
@@ -92,7 +166,7 @@ impl DeviceBindingRepository {
                     now,
                     false,
                 )?;
-                let quota = lock_user_quota(conn, scope, hint.user_id)?;
+                let quota = lock_user_quota(conn, scope, hint.user_id, "host")?;
                 let session =
                     resolve_host_session(conn, scope, host_token_hash, host_session_id, now, true)?;
                 if session != hint {
@@ -108,7 +182,14 @@ impl DeviceBindingRepository {
             }
             if let Some((session, quota)) = &session {
                 if host_token_hash.is_some() {
-                    bind_user(conn, scope, device_key_id, session, *quota)?;
+                    bind_user(
+                        conn,
+                        scope,
+                        device_key_id,
+                        session.user_id,
+                        Some(session.id),
+                        *quota,
+                    )?;
                 } else if current.user_id != Some(session.user_id) {
                     return Err(DeviceBindingError::InvalidBinding);
                 }
@@ -134,6 +215,32 @@ impl DeviceBindingRepository {
             "device session binding resolved");
         result
     }
+}
+
+/// Locks only the anonymous device presented to an active native host and reads its key provenance.
+fn lock_native_device(
+    conn: &mut PgConnection,
+    session: DeviceSessionBinding,
+    digest: &[u8; 32],
+) -> Result<NativeDeviceProof, DeviceBindingError> {
+    diesel::sql_query(
+        "SELECT d.public_key, s.host_key_environment::text AS host_key_environment
+         FROM mp_auth.device_key d
+         JOIN mp_identity.host_app h ON h.tenant_id = d.tenant_id AND h.id = d.host_app_id
+         JOIN mp_auth.device_session s ON s.tenant_id = d.tenant_id AND s.device_key_id = d.id
+         WHERE d.tenant_id = $1 AND d.host_app_id = $2 AND d.id = $3
+           AND d.state = 'active' AND d.user_id IS NULL AND d.bound_host_session_id IS NULL
+           AND h.user_source = 'native' AND s.token_hash = $4 AND s.created_at = $5
+         FOR NO KEY UPDATE OF d",
+    )
+    .bind::<SqlUuid, _>(session.tenant_id)
+    .bind::<SqlUuid, _>(session.host_app_id)
+    .bind::<SqlUuid, _>(session.device_key_id)
+    .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+    .bind::<Timestamptz, _>(session.created_at)
+    .get_result(conn)
+    .optional()?
+    .ok_or(DeviceBindingError::InvalidBinding)
 }
 
 /// Reads the device proof and optionally obtains its write lock after user authority is locked.
@@ -189,6 +296,7 @@ fn lock_user_quota(
     conn: &mut PgConnection,
     scope: DeviceScope,
     user_id: Uuid,
+    source: &str,
 ) -> Result<i32, DeviceBindingError> {
     let quota = diesel::sql_query(
         "SELECT CASE WHEN t.plan_id IS NULL THEN coalesce(plan.max_devices_per_user, 10)
@@ -200,13 +308,14 @@ fn lock_user_quota(
              WHERE p.id = t.plan_id OR (t.plan_id IS NULL AND p.is_default)
              ORDER BY p.id LIMIT 1
          ) AS plan ON true
-         WHERE u.tenant_id = $1 AND u.host_app_id = $2 AND u.id = $3 AND u.state = 'active'
-           AND u.source = 'host'
+         WHERE u.tenant_id = $1 AND u.id = $3 AND u.state = 'active'
+           AND u.source = $4 AND ($4 = 'native' OR u.host_app_id = $2)
          FOR UPDATE OF u",
     )
     .bind::<SqlUuid, _>(scope.tenant_id)
     .bind::<SqlUuid, _>(scope.host_app_id)
     .bind::<SqlUuid, _>(user_id)
+    .bind::<Text, _>(source)
     .get_result::<UserQuota>(conn)
     .optional()?
     .ok_or(DeviceBindingError::InvalidBinding)?;
@@ -221,7 +330,8 @@ fn bind_user(
     conn: &mut PgConnection,
     scope: DeviceScope,
     device_key_id: Uuid,
-    session: &HostSession,
+    user_id: Uuid,
+    host_session_id: Option<Uuid>,
     quota: i32,
 ) -> Result<(), DeviceBindingError> {
     let count = diesel::sql_query(
@@ -229,7 +339,7 @@ fn bind_user(
          WHERE tenant_id = $1 AND user_id = $2 AND id <> $3 AND state = 'active'",
     )
     .bind::<SqlUuid, _>(scope.tenant_id)
-    .bind::<SqlUuid, _>(session.user_id)
+    .bind::<SqlUuid, _>(user_id)
     .bind::<SqlUuid, _>(device_key_id)
     .get_result::<DeviceCount>(conn)?;
     if count.occupied >= i64::from(quota) {
@@ -242,8 +352,8 @@ fn bind_user(
     .bind::<SqlUuid, _>(scope.tenant_id)
     .bind::<SqlUuid, _>(scope.host_app_id)
     .bind::<SqlUuid, _>(device_key_id)
-    .bind::<SqlUuid, _>(session.user_id)
-    .bind::<SqlUuid, _>(session.id)
+    .bind::<SqlUuid, _>(user_id)
+    .bind::<Nullable<SqlUuid>, _>(host_session_id)
     .execute(conn)?;
     Ok(())
 }
