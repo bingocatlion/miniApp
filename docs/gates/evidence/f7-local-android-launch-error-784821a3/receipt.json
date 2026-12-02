@@ -25,5 +25,5 @@
     "legacyPrepareLaunch": "SdkError.ApiError",
     "androidCallbackReason": "launch_offline_no_cache"
   },
-  "pending": ["Android device rerun with an Android native library and bindings built from this revision"]
+  "androidDeviceFollowUp": "../f7-local-android-offline-device-89a5e1be/receipt.json"
 }

@@ -17,7 +17,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "examples/host-demo/android"
 APP_A = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
 APP_B = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY"
-ANDROID_TESTS = {"bd03": "co.mp.demo.android.HostBridgeAppIdTest", "launch": "co.mp.demo.android.HostLaunchTest"}
+LAUNCH_TEST = "co.mp.demo.android.HostLaunchTest"
+ANDROID_TESTS = {
+    "bd03": "co.mp.demo.android.HostBridgeAppIdTest",
+    "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
+    "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
+}
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
 
 
@@ -67,7 +72,7 @@ def write_probe_package(original, code, output):
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
-    launch_app = new_fixture_app_id() if args.scenario == "launch" else None
+    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline"} else None
     native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
     subprocess.run([
         str(DEMO / "gradlew"), "--max-workers=2", f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",

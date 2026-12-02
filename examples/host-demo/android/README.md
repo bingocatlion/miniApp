@@ -86,3 +86,5 @@ scripts/test/android-bridge-probe.py --scenario launch --serial "$ANDROID_SERIAL
   --sdk-aar "$MP_ANDROID_SDK_AAR" \
   --adapter-aar "$MP_ANDROID_DIMINA_AAR"
 ```
+
+把 `--scenario launch` 改为 `--scenario offline` 可单独验收无缓存离线启动。运行器会分配新的 appId 与 SDK 缓存目录，切断本机分发连接，再检查宿主回调的 9001 和 `launch_offline_no_cache`。仪器同时检查 Dimina 未打开 Activity，且设备上没有安装该应用包。 [设备回执](../../../docs/gates/evidence/f7-local-android-offline-device-89a5e1be/receipt.json)

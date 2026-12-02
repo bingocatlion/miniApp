@@ -33,12 +33,59 @@ import java.net.URI
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Runs BR-08 and BD-02 against the published native container and its downloaded worker. */
+/** Checks admission against the published Dimina container and its downloaded worker. */
 @RunWith(AndroidJUnit4::class)
 class HostLaunchTest {
     /** The ticket reaches the worker, keep retains the download, and uninstall removes it. */
     @Test
     fun shouldLaunchWithWorkerTicketAndHonorBothRefusals() = runBlocking {
+        withLaunchFixture {
+            val container = dimina
+            assertFalse("Fixture has no preinstalled canonical package", container.isExistsApp(appId))
+            val firstTicket = verifyAdmitted(instrumentation, platform, container, host, appId)
+            val ticket = verifyAdmitted(instrumentation, platform, container, host, appId)
+            assertTrue("Relaunch gives the replacement worker a fresh ticket", firstTicket != ticket)
+            verifyTicketRetired(platform, appId, firstTicket)
+
+            instrumentation.runOnMainSync { assertTrue(container.closeMiniProgram(appId)) }
+            verifyTicketRetired(platform, appId, ticket)
+
+            setMode(origin, "refused")
+            verifyRefused(instrumentation, platform, container, host, "keep", null)
+            assertTrue("Keep retains the installed Dimina package", container.isExistsApp(appId))
+
+            setMode(origin, "uninstall")
+            verifyRefused(instrumentation, platform, container, host, "uninstall", true)
+            assertFalse("Uninstall removes the installed Dimina package", container.isExistsApp(appId))
+        }
+    }
+
+    /** A cold offline attempt reports 9001 through the real Android native SDK and opens no view. */
+    @Test
+    fun shouldRejectOfflineLaunchWithoutCachedDecision() = runBlocking {
+        withLaunchFixture {
+            assertFalse("Offline fixture starts without a local package", dimina.isExistsApp(appId))
+            setMode(origin, "offline")
+            val monitor = instrumentation.addMonitor(DiminaActivity::class.java.name, null, false)
+            try {
+                val (plan, failure) = launch(platform, dimina, host, appId)
+                assertNull("No launch plan exists without a usable offline decision", plan)
+                val result = checkNotNull(failure)
+                assertEquals(9001, result.code)
+                assertEquals("launch_offline_no_cache", result.reason)
+                assertNull(result.action)
+                assertNull(result.packageRemoved)
+                assertNull("An offline denial cannot open Dimina", monitor.waitForActivityWithTimeout(700))
+                assertEquals(0, monitor.hits)
+                assertFalse("An offline denial cannot install the package", dimina.isExistsApp(appId))
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+        }
+    }
+
+    /** Creates a fresh SDK storage root and opens a native Activity for one probe. */
+    private suspend fun withLaunchFixture(verify: suspend LaunchFixture.() -> Unit) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val args = InstrumentationRegistry.getArguments()
@@ -57,23 +104,7 @@ class HostLaunchTest {
             instrumentation.runOnMainSync {
                 dimina = Dimina.init(context, Dimina.DiminaConfig.Builder().build()).also(platform::registerExtModules)
             }
-            val container = checkNotNull(dimina)
-            assertFalse("Fixture has no preinstalled canonical package", container.isExistsApp(appId))
-            val firstTicket = verifyAdmitted(instrumentation, platform, container, host, appId)
-            val ticket = verifyAdmitted(instrumentation, platform, container, host, appId)
-            assertTrue("Relaunch gives the replacement worker a fresh ticket", firstTicket != ticket)
-            verifyTicketRetired(platform, appId, firstTicket)
-
-            instrumentation.runOnMainSync { assertTrue(container.closeMiniProgram(appId)) }
-            verifyTicketRetired(platform, appId, ticket)
-
-            setMode(origin, "refused")
-            verifyRefused(instrumentation, platform, container, host, "keep", null)
-            assertTrue("Keep retains the installed Dimina package", container.isExistsApp(appId))
-
-            setMode(origin, "uninstall")
-            verifyRefused(instrumentation, platform, container, host, "uninstall", true)
-            assertFalse("Uninstall removes the installed Dimina package", container.isExistsApp(appId))
+            LaunchFixture(instrumentation, platform, checkNotNull(dimina), host, origin, appId).verify()
         } finally {
             instrumentation.runOnMainSync {
                 dimina?.closeMiniProgram(appId)
@@ -82,6 +113,16 @@ class HostLaunchTest {
             platform.close()
         }
     }
+
+    /** Holds one test's independent native runtime and loopback endpoint. */
+    private data class LaunchFixture(
+        val instrumentation: Instrumentation,
+        val platform: MpPlatform,
+        val dimina: Dimina,
+        val host: Activity,
+        val origin: URI,
+        val appId: String,
+    )
 
     /** Checks the runtime path, manifest query and actual JavaScript bridge receipt. */
     private suspend fun verifyAdmitted(

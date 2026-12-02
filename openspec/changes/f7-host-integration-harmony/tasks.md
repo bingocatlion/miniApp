@@ -115,7 +115,7 @@
   - 2026-12-02 API 34 ARM64 模拟器复验通过。两个 Dimina v1.8.0 容器的实际 appId 各不相同，两个 QuickJS worker 经公开 `wx.extBridge` 发出相同票据、声明 appId 与请求号。合法容器成功，外部容器经 `BaseApiHandler` 收到规范 1302，原始票据仍有效。 [设备回执](../../../docs/gates/evidence/f7-local-android-bd03-c6246677/receipt.json)
 - [x] 7.3 实现 `startMiniProgram`：`MiniProgram.path="<entry>?__mpt=<T>"`、`updateManifestUrl`、`action=uninstall` 调 `Dimina.uninstallMiniProgram(appId, clearUserData, completion)`；验证：instrumented 测试 BR-08、BD-02 Android 部分通过
   - 2026-12-02 本机 API 34 ARM64 上，Dimina v1.8.0 通过清单下载新应用，QuickJS 从 `getLaunchOptionsSync().query.__mpt` 取得票据并完成 `MPAuth.__hello`。同 appId 重开取得新票据，旧容器销毁时撤销票据。两种下架都返回 9018 且无新容器，`keep` 保留安装包，`uninstall` 移除安装包。 [设备回执](../../../docs/gates/evidence/f7-local-android-launch-b9817d44/receipt.json)
-  - 2026-12-02 新增原生启动错误结构。Rust 与实际 Swift UniFFI 验证无离线缓存返回 9001，Android JVM 验证生成绑定到宿主回调的代码保留。匹配新版 ARM64 库的设备复验继续跟踪。 [本机回执](../../../docs/gates/evidence/f7-local-android-launch-error-784821a3/receipt.json)
+  - 2026-12-02 新增原生启动错误结构。Rust 与实际 Swift UniFFI 验证无离线缓存返回 9001，Android JVM 验证回调代码保留。同版 ARM64 库与 Kotlin 绑定在 API 34 模拟器返回 9001，且未打开 Dimina 或安装包。 [原生回执](../../../docs/gates/evidence/f7-local-android-launch-error-784821a3/receipt.json) · [设备回执](../../../docs/gates/evidence/f7-local-android-offline-device-89a5e1be/receipt.json)
 - [x] 7.4 dimina 版本区间 `[1.8.0, 1.9.0)` 检查与 warn 上报；验证：单测以伪造版本 1.9.2 断言 warn 一次且不阻断
   - 2026-12-02 从实际 AAR 读取版本，越界时写 warn 并在主 Looper 向宿主发一次诊断回调。验证 1.9.2 告警后返回、版本边界及正式 AAR 1.8.0。Debug 与 Release 各 13 项通过，Release AAR 包含反射保留规则。 [验收回执](../../../docs/gates/evidence/f7-local-android-version-compatibility/receipt.json)
 - [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
