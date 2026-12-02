@@ -22,6 +22,12 @@ use mp_server::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+#[cfg(feature = "redis-cache")]
+use mp_server::{
+    security::kms::LocalKmsEnvelope, services::tenant_key::TenantKeyService,
+    surfaces::device_challenge::DeviceChallengeRuntime,
+};
+
 #[derive(QueryableByName)]
 struct Check {
     #[diesel(sql_type = Bool)]
@@ -150,11 +156,11 @@ fn fixture() -> Fixture {
 
 /// Exercises the same catalog route assembly as the Auth serving process.
 macro_rules! oauth_app {
-    ($verifier:expr $(, $runtime:expr)?) => {{
+    ($verifier:expr $(, $runtime:expr)*) => {{
         test::init_service(
             App::new()
                 .app_data(web::Data::new($verifier))
-                $(.app_data(web::Data::new($runtime)))?
+                $(.app_data(web::Data::new($runtime)))*
                 .configure(|cfg| {
                     surfaces::configure(
                         cfg,
@@ -467,6 +473,152 @@ async fn should_issue_developer_code_with_partial_consent() {
               WHERE tenant_id = '{tenant}' AND event = 'ConsentGranted'
                 AND payload = jsonb_build_object('app_id', '{miniapp}'::uuid, 'scopes_count', 4)) = 1 AS ok"
     )).get_result::<Check>(&mut owner).unwrap().ok);
+}
+
+/// Opens the test cache and local KMS provider without reaching any network service outside the fixture.
+#[cfg(feature = "redis-cache")]
+fn developer_webhook_dependencies(
+    pool: &mp_server::db::DbPool,
+) -> (DeviceChallengeRuntime, Arc<LocalKmsEnvelope>) {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+    let address = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let prefix = format!("mp:developer-webhook:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&address, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let runtime = DeviceChallengeRuntime::new(pool.clone(), cache, None, Arc::new(SystemClock));
+    let secret_dir = tempfile::tempdir().unwrap();
+    let key_path = secret_dir.path().join("kms.bin");
+    std::fs::write(&key_path, [0x54; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
+    (runtime, kms)
+}
+
+/// Enqueues one first-authorization event for each subscribed client using the durable pairwise subject.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_enqueue_the_first_developer_authorization_with_pairwise_openid() {
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    owner.batch_execute(&format!(
+        "DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.oauth_client
+             (tenant_id,miniapp_id,environment,client_id,webhook_url,webhook_events)
+           VALUES ('{tenant}','{miniapp}','production','{developer}','https://fixture.invalid/notify',ARRAY['user.authorized']),
+                  ('{tenant}','{miniapp}','sandbox','{developer}.sandbox','https://fixture.invalid/sandbox',ARRAY['user.authorized']);
+         INSERT INTO mp_auth.scope_catalog
+             (scope,title_i18n,description_i18n,consent_required,tenant_disableable,reconfirm_each_time)
+           VALUES ('fixture.reconfirm','{{}}','{{}}',true,true,true);
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','fixture.reconfirm']
+           WHERE id = '{miniapp}';"
+    )).unwrap();
+    let (runtime, kms) = developer_webhook_dependencies(&pool);
+    let tenant_keys =
+        TenantKeyService::new(pool.clone(), kms.clone(), "local:test-consent-webhook");
+    let app = oauth_app!(verifier, runtime, tenant_keys);
+    let request = json!({"client_id": developer, "scope": "im.session fixture.reconfirm",
+                         "code_challenge": CHALLENGE, "code_challenge_method": "S256"});
+
+    for approved_scopes in [
+        json!(["im.session", "fixture.reconfirm"]),
+        json!(["fixture.reconfirm"]),
+    ] {
+        let (status, response) = authorize!(&app, session, request);
+        assert_eq!(status, 200, "{response}");
+        let reference = response["data"]["consent_ref"].as_str().unwrap();
+        let approved = decide_consent!(&app, session, reference, "approve", approved_scopes);
+        let body: Value = test::read_body_json(approved).await;
+        assert_eq!(body["data"]["status"], "code", "{body}");
+    }
+
+    let key = TenantKeyService::new(pool, kms, "local:test-consent-webhook")
+        .get_or_init(tenant)
+        .await
+        .unwrap();
+    let expected =
+        mp_kernel::identity_derivation::openid(key.expose(), user.as_bytes(), miniapp.as_bytes());
+    let check = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.openid_mapping
+           WHERE user_id = '{user}' AND miniapp_id = '{miniapp}' AND openid = '{expected}')
+         AND (SELECT array_agg(client_id ORDER BY client_id) FROM mp_notify.webhook_delivery
+             WHERE tenant_id = '{tenant}' AND event = 'user.authorized' AND state = 'pending'
+               AND payload = jsonb_build_object('openid', '{expected}', 'scopes',
+                          ARRAY['fixture.reconfirm','im.session']))
+              = ARRAY['{developer}','{developer}.sandbox']
+         AND (SELECT count(*) FROM mp_notify.webhook_delivery WHERE tenant_id = '{tenant}') = 2 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(
+        check.ok,
+        "each subscribed client receives one event with the durable OpenID and effective scopes"
+    );
+}
+
+/// A failed webhook insert rolls back consent, the subject mapping, code and analytics.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_roll_back_developer_consent_when_webhook_insert_fails() {
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    owner.batch_execute(&format!(
+        "DELETE FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id,webhook_url,webhook_events)
+         VALUES ('{tenant}','{miniapp}','production','{developer}','https://fixture.invalid/notify',ARRAY['user.authorized']);
+         REVOKE INSERT ON mp_notify.webhook_delivery FROM mp_auth_app;"
+    )).unwrap();
+    let (runtime, kms) = developer_webhook_dependencies(&pool);
+    let tenant_keys = TenantKeyService::new(pool, kms, "local:test-consent-webhook");
+    let app = oauth_app!(verifier, runtime, tenant_keys);
+    let request = json!({"client_id": developer, "scope": "im.session", "code_challenge": CHALLENGE,
+                         "code_challenge_method": "S256"});
+    let (status, response) = authorize!(&app, session, request);
+    assert_eq!(status, 200, "{response}");
+    let reference = response["data"]["consent_ref"].as_str().unwrap();
+    let failed = decide_consent!(&app, session, reference, "approve", json!(["im.session"]));
+    assert_eq!(failed.status(), 503);
+    let check = diesel::sql_query(format!(
+        "SELECT NOT EXISTS (SELECT 1 FROM mp_auth.consent WHERE tenant_id = '{tenant}')
+           AND NOT EXISTS (SELECT 1 FROM mp_auth.authorization_code WHERE tenant_id = '{tenant}')
+           AND NOT EXISTS (SELECT 1 FROM mp_auth.openid_mapping WHERE user_id = '{user}' AND miniapp_id = '{miniapp}')
+           AND NOT EXISTS (SELECT 1 FROM mp_notify.webhook_delivery WHERE tenant_id = '{tenant}')
+           AND NOT EXISTS (SELECT 1 FROM mp_analytics.analytics_outbox WHERE tenant_id = '{tenant}') AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(check.ok);
+
+    owner
+        .batch_execute("GRANT INSERT ON mp_notify.webhook_delivery TO mp_auth_app")
+        .unwrap();
+    let (status, response) = authorize!(&app, session, request);
+    assert_eq!(status, 200, "{response}");
+    let fresh_reference = response["data"]["consent_ref"].as_str().unwrap();
+    assert_ne!(fresh_reference, reference);
+    let approved = decide_consent!(
+        &app,
+        session,
+        fresh_reference,
+        "approve",
+        json!(["im.session"])
+    );
+    assert_eq!(approved.status(), 200);
 }
 
 /// Rechecks the callback registration at approval time and leaves no durable side effects on rejection.

@@ -15,7 +15,10 @@ use super::{
     PendingConsent, RepositoryError, SdkCodeRequest,
 };
 use crate::{
-    repository::diesel_impl::sdk_authorize::{approve_developer_consent, DeveloperConsentRequest},
+    repository::diesel_impl::sdk_authorize::{
+        approve_developer_consent, ApproveConsentError, DeveloperConsentRequest,
+    },
+    services::tenant_key::{TenantDerivationKey, TenantKeyService},
     surfaces::{
         device_challenge::DeviceChallengeRuntime,
         sdk_authorize::{authorization_device, DeviceSessionVerifier},
@@ -121,7 +124,8 @@ impl Handle<OauthAuthorizeConsent> for Decide {
         .await
         .map_err(|_| unavailable())??;
         if approve {
-            return issue_approved_code(verifier, session, pending, body.granted_scopes).await;
+            return issue_approved_code(&request, verifier, session, pending, body.granted_scopes)
+                .await;
         }
         tracing::debug!("device-bound developer authorization denied");
         Ok(OauthAuthorizeConsentResponse {
@@ -135,6 +139,7 @@ impl Handle<OauthAuthorizeConsent> for Decide {
 
 /// Issues a code after rechecking the device, redirect and scope policy in the tenant transaction.
 async fn issue_approved_code(
+    request: &HttpRequest,
     verifier: &DeviceSessionVerifier,
     session: [u8; 32],
     pending: PendingConsent,
@@ -143,37 +148,59 @@ async fn issue_approved_code(
     let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).map_err(|_| unavailable())?;
     let code_digest = code.hash();
     let (pool, clock) = verifier.authority();
-    let result = web::block(move || {
-        let mut conn = pool.get().map_err(RepositoryError::from)?;
-        approve_developer_consent(
-            &mut conn,
-            DeveloperConsentRequest {
-                authorization: SdkCodeRequest {
-                    tenant_id: pending.tenant_id,
-                    session: &session,
-                    code: &code_digest,
-                    app_id: developer_app_id(&pending.client_id),
-                    scopes: &pending.requested,
-                    challenge: &pending.code_challenge,
-                    nonce: pending.nonce.as_deref(),
-                    now: clock.now(),
+    let commit = |subject_key: Option<TenantDerivationKey>| {
+        let pool = pool.clone();
+        let clock = clock.clone();
+        let pending = pending.clone();
+        let approved = approved.clone();
+        web::block(move || {
+            let mut conn = pool.get().map_err(RepositoryError::from)?;
+            approve_developer_consent(
+                &mut conn,
+                DeveloperConsentRequest {
+                    authorization: SdkCodeRequest {
+                        tenant_id: pending.tenant_id,
+                        session: &session,
+                        code: &code_digest,
+                        app_id: developer_app_id(&pending.client_id),
+                        scopes: &pending.requested,
+                        challenge: &pending.code_challenge,
+                        nonce: pending.nonce.as_deref(),
+                        now: clock.now(),
+                    },
+                    client_id: &pending.client_id,
+                    redirect_uri: pending.redirect_uri.as_deref(),
+                    user_id: pending.user_id,
+                    device_key_id: pending.device_key_id,
+                    displayed: &pending.need,
+                    approved: &approved,
                 },
-                client_id: &pending.client_id,
-                redirect_uri: pending.redirect_uri.as_deref(),
-                user_id: pending.user_id,
-                device_key_id: pending.device_key_id,
-                displayed: &pending.need,
-                approved: &approved,
-            },
-        )
-    })
-    .await
-    .map_err(|_| unavailable())?
-    .map_err(|_| {
-        tracing::warn!("developer consent database failed");
-        unavailable()
-    })?
-    .ok_or_else(consent_expired)?;
+                subject_key
+                    .as_ref()
+                    .map(|key| -> &[u8; 32] { key.expose() }),
+            )
+        })
+    };
+    let committed = match commit(None).await.map_err(|_| unavailable())? {
+        Err(ApproveConsentError::SubjectKeyRequired) => {
+            // The first attempt has already rolled back, so KMS is never called holding SQL locks.
+            let tenant_keys = request
+                .app_data::<web::Data<TenantKeyService>>()
+                .ok_or_else(unavailable)?;
+            let key = tenant_keys
+                .get_or_init(pending.tenant_id)
+                .await
+                .map_err(|_| unavailable())?;
+            commit(Some(key)).await.map_err(|_| unavailable())?
+        }
+        result => result,
+    };
+    let result = committed
+        .map_err(|_| {
+            tracing::warn!("developer consent database failed");
+            unavailable()
+        })?
+        .ok_or_else(consent_expired)?;
     tracing::debug!(
         scopes_count = result.scopes.len(),
         "device-bound developer consent approved"

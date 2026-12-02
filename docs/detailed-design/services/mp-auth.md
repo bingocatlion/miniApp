@@ -176,7 +176,9 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 4. `consent` upsert（`UNIQUE(user_id, miniapp_id)`）：`scopes = granted ∪ (granted_scopes − reconfirm)`，`revoked_at = NULL`，`granted_at = now`（新增 scope 时）；首次授权 → webhook `user.authorized{openid, scopes}`；analytics `ConsentGranted`。
 5. 签发 code（§5.8），`scopes = (requested ∩ (consent.scopes ∪ silent)) ∪ (granted_scopes ∩ reconfirm)`。返回 `{status:"code", code, expires_in:60, granted_scopes:scopes}`。SDK 用响应中的实际 scope 构造桥接结果。
 
-批准时以当前会话、客户端、宿主、小程序与租户策略重新计算 scope。若出现先前界面未展示的待同意项，或此前核验的授权条件失效，当前请求返回 3411，宿主需重新发起 authorize。提交界面未展示的 scope 时返回 3412，并保留同意引用供宿主提交有效选择。同意记录、授权码与 `ConsentGranted` outbox 写入同一个租户事务。并发批准从数据库当前行合并持久授权范围。
+批准时以当前会话、客户端、宿主、小程序与租户策略重新计算 scope。若出现先前界面未展示的待同意项，或此前核验的授权条件失效，当前请求返回 3411，宿主需重新发起 authorize。提交界面未展示的 scope 时返回 3412，并保留同意引用供宿主提交有效选择。并发批准从数据库当前行合并持久授权范围。
+
+首次插入同意记录时，为该小程序已订阅且启用的生产与 sandbox 客户端分别写入 `user.authorized`。事件的数据取持久配对 OpenID 和本次授权码的实际 scope。租户派生密钥沿用 Auth 的 `tenant_key_wrap_ref`，在 SQL 事务外加载。密钥加载后再次核对授权，在同一个租户事务提交同意记录、OpenID 映射、授权码、`ConsentGranted` 和 webhook 待投递记录。事务失败后由宿主重新发起授权。
 
 ## 7. Token 端点（`POST /oauth2/token`，form）
 

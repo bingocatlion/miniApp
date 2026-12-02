@@ -15,3 +15,5 @@ Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。A
 开发者授权入口已接入签发环境、登记客户端、回调与 scope 判定，以及 Redis 同意记录。`mp-miniapp` 和 Auth 类型检查、九组 PG17 查询以及 13 项本机 HTTP 和仓库合同通过。补齐了此前的设备挑战及签发 HTTP 回归。待接入同意决策、真实兑换及宿主 Worker 回归。 [授权入口回归](../bugfix/BugFix-20261202-developer-oauth-authorize.md)
 
 `POST /oauth2/authorize:consent` 已接通绑定设备的拒绝与部分批准。拒绝无数据库写入。批准复查实时授权条件，将持久同意、授权码和 `ConsentGranted` 分析事件写入一个租户事务。首次授权 webhook、机密客户端兑换及宿主 Worker 验收继续跟踪。 [同意回归](../bugfix/BugFix-20261202-developer-oauth-consent.md)
+
+首次授权已按订阅在同一租户事务写入 `user.authorized`，持久配对 OpenID 和实际授权范围随事件入队。重复批准无重复事件，outbox 失败会回滚业务写入。机密客户端兑换及宿主 Worker 验收继续跟踪。 [首次授权回归](../bugfix/BugFix-20261202-developer-authorization-webhook.md)

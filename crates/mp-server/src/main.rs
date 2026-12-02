@@ -1136,6 +1136,17 @@ async fn main() -> std::io::Result<()> {
                 Arc::new(worker::SystemClock),
             ))
         });
+    #[cfg(all(feature = "miniapp-sdk-oauth", feature = "redis-cache"))]
+    let oauth_tenant_keys = db_pool
+        .clone()
+        .filter(|_| device_challenge_runtime.is_some())
+        .zip(_kms_envelope.clone())
+        .zip(app_config.kms.tenant_key_wrap_ref.as_deref())
+        .map(|((pool, kms), key_ref)| {
+            web::Data::new(services::tenant_key::TenantKeyService::new(
+                pool, kms, key_ref,
+            ))
+        });
     #[cfg(feature = "miniapp-distribution")]
     let dist_snapshots = db_pool
         .clone()
@@ -1261,6 +1272,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
         if let Some(challenge) = &device_challenge_runtime {
             app = app.app_data(challenge.clone());
+        }
+        #[cfg(all(feature = "miniapp-sdk-oauth", feature = "redis-cache"))]
+        if let Some(keys) = &oauth_tenant_keys {
+            app = app.app_data(keys.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {

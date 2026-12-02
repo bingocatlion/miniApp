@@ -171,6 +171,8 @@ pub struct DeveloperConsentCode {
     pub miniapp_id: Uuid,
     #[diesel(sql_type = Array<Text>)]
     pub scopes: Vec<String>,
+    #[diesel(sql_type = Bool)]
+    pub first_grant: bool,
 }
 
 /// Rechecks current policy, merges persistent consent and issues the code atomically.
@@ -329,7 +331,7 @@ SELECT EXISTS (SELECT 1 FROM device) AS session_active,
 
 /// Merges concurrent grants using the conflict row and never persists reconfirmed scopes.
 const DEVELOPER_CONSENT: &str = r", eligible AS (
-    SELECT d.* FROM developer d
+    SELECT d.*, mp_platform.uuid_v7() AS new_consent_id FROM developer d
     WHERE d.redirect_allowed AND d.user_id = $11 AND d.device_key_id = $12
       AND $14::text[] <@ $13::text[]
       AND NOT EXISTS (SELECT 1 FROM decisions
@@ -339,8 +341,9 @@ const DEVELOPER_CONSENT: &str = r", eligible AS (
                  WHERE consent_required AND NOT reconfirm AND scope = ANY($14)
                  ORDER BY scope) AS scopes
 ), consent AS (
-    INSERT INTO mp_auth.consent AS existing (tenant_id, user_id, miniapp_id, scopes, granted_at)
-    SELECT $1, e.user_id, e.miniapp_id, grant_scopes.scopes, $4 FROM eligible e CROSS JOIN grant_scopes
+    INSERT INTO mp_auth.consent AS existing (id, tenant_id, user_id, miniapp_id, scopes, granted_at)
+    SELECT e.new_consent_id, $1, e.user_id, e.miniapp_id, grant_scopes.scopes, $4
+    FROM eligible e CROSS JOIN grant_scopes
     ON CONFLICT (user_id, miniapp_id) DO UPDATE SET
       scopes = ARRAY(SELECT DISTINCT scope FROM unnest(EXCLUDED.scopes ||
                  CASE WHEN existing.revoked_at IS NULL THEN existing.scopes ELSE ARRAY[]::text[] END
@@ -349,7 +352,7 @@ const DEVELOPER_CONSENT: &str = r", eligible AS (
                         THEN EXCLUDED.granted_at ELSE existing.granted_at END,
       revoked_at = NULL, revoked_by = NULL
     WHERE existing.tenant_id = EXCLUDED.tenant_id
-    RETURNING miniapp_id, user_id, scopes
+    RETURNING id, miniapp_id, user_id, scopes
 ), issued AS (
     INSERT INTO mp_auth.authorization_code
         (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
@@ -363,4 +366,5 @@ const DEVELOPER_CONSENT: &str = r", eligible AS (
     FROM eligible e JOIN consent c USING (miniapp_id, user_id)
     RETURNING scopes
 )
-SELECT e.miniapp_id, issued.scopes FROM eligible e CROSS JOIN issued";
+SELECT e.miniapp_id, issued.scopes, c.id = e.new_consent_id AS first_grant
+FROM eligible e JOIN consent c USING (miniapp_id, user_id) CROSS JOIN issued";

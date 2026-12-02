@@ -169,7 +169,7 @@ fn developer_app_id(client_id: &str) -> &str {
 
 /// Bound server-side state required to finish a consent decision.
 #[derive(Serialize)]
-#[cfg_attr(feature = "redis-cache", derive(serde::Deserialize))]
+#[cfg_attr(feature = "redis-cache", derive(serde::Deserialize, Clone))]
 struct PendingConsent {
     tenant_id: Uuid,
     user_id: Uuid,
