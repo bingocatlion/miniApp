@@ -2943,3 +2943,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 新共享合同首先在 `not yet implemented: assemble compatibility dialog filter routes` 处失败，迁移后通过。`mp-im/server` 共 831 项通过，原有 1 项文档示例标为忽略。合同逐条核对注册次序、鉴权和写操作元数据，也核对错误优先级、讨论成员回调及原 501 文案。 [共享合同](../../crates/mp-im/src/protocol/dialog_methods/tests.rs)
 - 启用 PostgreSQL、ScyllaDB、Redis、NATS 的宿主回归共 395 项通过，原有 1 项标为忽略。覆盖同号异应用讨论拒绝、映射检查先于解码、筛选及收藏接口固定拒绝。第一次宿主编译磁盘写满，核对进程和占用后清理 9 个旧产物并重试通过。生产依赖隔离、格式检查与 13 项 OpenSpec 严格校验通过。
 - F5 为 54/59。1.1 继续以最新源码包验证兼容宿主和独立网关。Docker 守护进程探测超时，本机设备清单暂无可用的物理双机。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 基座拆分验收
+
+- 从 `6185a3a8` 导出源码并先搬移，构建独立网关、PostgreSQL 兼容宿主、ScyllaDB 兼容宿主及迁移工具。校验四个包内产物的 SHA-256。共享库 `server` 编译检查和迁移嵌入搬移合同通过，生产依赖图排除小程序业务和 SDK。独立网关无需链接兼容宿主。 [源码包回执](../gates/evidence/f5-local-source-6185a3a8/receipt.json)
+- 同提交的 SDK 测试程序构建通过，八项本机进程合同无失败。独立网关与 ScyllaDB 兼容宿主均验证在线位置 1–2、断线后位置 3–7、PTS 增量 5。PostgreSQL 兼容宿主通过 95 条迁移、零条待执行、就绪及 TLS WebSocket 101。ScyllaDB 虚拟机移除默认路由，在隔离环境应用包内 12 条 CQL 迁移，测试后关闭。 [本机 G4 验收记录](../gates/G4-f2.md)
+- 关闭 1.1，F5 进度为 55/59。余下为三通道真机推送、物理双设备 P2P、性能基线 PR 评审和 G4 总验收。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

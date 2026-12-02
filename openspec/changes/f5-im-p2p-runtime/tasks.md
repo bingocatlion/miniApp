@@ -4,7 +4,7 @@
 
 ## 1. crate 拆分、feature 门控与 ADR（第 1–2 周，BE3）
 
-- [ ] 1.1 新建 `crates/mp-im`，把 f2 复制并加了 `cfg(feature="im")` 的 `messaging/**`、`updates/**`、`cluster/**`、`p2p/**` 与 `tenant_tx.rs::run_for_app` 按 design D1 / D2 移入 `src/{protocol,routing,handlers,push,tenancy.rs,mapping.rs,p2p}`；验证 `cargo check -p mp-im --features server` 通过。依赖：f2 任务 2.1、2.3、2.4（backend 整体复制与 `im` 门控）
+- [x] 1.1 新建 `crates/mp-im`，把 f2 复制并加了 `cfg(feature="im")` 的 `messaging/**`、`updates/**`、`cluster/**`、`p2p/**` 与 `tenant_tx.rs::run_for_app` 按 design D1 / D2 移入 `src/{protocol,routing,handlers,push,tenancy.rs,mapping.rs,p2p}`；验证 `cargo check -p mp-im --features server` 通过。依赖：f2 任务 2.1、2.3、2.4（backend 整体复制与 `im` 门控）
   - 2026-11-29 建立 `mp-im/server` 并迁入全部集群模块。独立内存配置通过 37 项，实际 Redis 配置通过 38 项。服务端六进程合同通过，覆盖宿主配置、显式物理前缀、命名空间隔离和内存后端。协议、Updates、P2P 与租户事务继续迁移。
   - 2026-11-29 应用租户解析和事务已迁入 `mp-im/postgres`。P2P 邮箱领域和内存仓储已迁入 `mp-im/server`。独立测试 43 项、服务端 PG17 租户和邮箱合同 23 项通过。网关、Updates、P2P 平台适配和统一启停继续跟踪。
   - 2026-11-29 对等端发现、通话状态机、内存仓储和证书授权接口已迁入 `mp-im`。独立测试 47 项、服务端 P2P 合同 38 项与实际 Wire2 在线信令通过。平台数据库、证书实现和 worker 仍由服务端适配。
@@ -203,6 +203,7 @@
   - 2026-12-02 从 `d8798f8b` 导出并搬移源码后，重新构建独立网关、迁移工具及 PostgreSQL、ScyllaDB 兼容宿主。包内共享库编译检查、迁移嵌入、生产依赖隔离和八项本机进程合同通过。 [源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
   - 2026-12-02 消息 146 项及杂项 56 项固定回包候选目录进入 `mp-im`。宿主继续提供生成的描述符、三条信封处理器和注册回调。 [共享目录合同](../../../crates/mp-im/src/protocol/fallback/tests.rs) [宿主接线](../../../crates/mp-server/src/messaging/messages_stub_handlers.rs)
   - 2026-12-02 会话筛选和收藏置顶的八条兼容入口进入共享库。讨论已读由共享库按原顺序校验请求，兼容宿主提供租户映射与成员查询。 [会话合同](../../../crates/mp-im/src/protocol/dialog_methods/tests.rs) [讨论接线](../../../crates/mp-server/src/messaging/message_ops_handlers/read_state.rs)
+  - 2026-12-02 完成拆分验收。兼容宿主调用共享启停、协议处理和租户事务，接入平台仓储、指标和注册表。独立网关依赖图排除兼容宿主，两种生产入口均排除小程序业务及 SDK。提交 `6185a3a8` 的源码先搬移，再通过 `mp-im/server` 编译检查和四个包内二进制构建。八项本机进程合同通过，覆盖双宿主认证、收发、补齐和停机。 [架构与接入](../../../docs/detailed-design/services/mp-im.md) [验收回执](../../../docs/gates/evidence/f5-local-source-6185a3a8/receipt.json)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)
