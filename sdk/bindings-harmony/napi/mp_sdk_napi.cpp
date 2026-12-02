@@ -43,6 +43,11 @@ bool GetString(napi_env env, napi_value v, std::string* out) {
   return true;
 }
 
+/// Reads a string that can cross the NUL-terminated C ABI without losing bytes.
+bool GetHostString(napi_env env, napi_value v, std::string* out) {
+  return GetString(env, v, out) && out->find('\0') == std::string::npos;
+}
+
 /// undefined / null -> nullopt; string -> value; anything else -> false.
 bool GetOptString(napi_env env, napi_value v, std::optional<std::string>* out) {
   napi_valuetype t;
@@ -83,6 +88,12 @@ napi_value MakeSdkError(napi_env env, int32_t code, const std::string& fail_json
 
 napi_value ThrowInvalid(napi_env env, const char* what) {
   napi_throw_type_error(env, "1001", what);
+  return nullptr;
+}
+
+/// Raises a structured synchronous host error with the same shape as Promise rejections.
+napi_value ThrowHostError(napi_env env, int32_t code, const std::string& body) {
+  napi_throw(env, MakeSdkError(env, code, body));
   return nullptr;
 }
 
@@ -334,6 +345,58 @@ napi_value PrepareLaunch(napi_env env, napi_callback_info info) {
   return promise;
 }
 
+/// Submits trusted host account admission as an asynchronous SDK request.
+napi_value BindApp(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string app_id, options;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &app_id) ||
+      !GetHostString(env, ci.argv[1], &options)) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->BindApp(deferred, app_id, options);
+  return promise;
+}
+
+/// Reads a locally held account-bound session without performing network work.
+napi_value AppSessionJson(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string id;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &id)) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  auto [code, json] = ci.session->AppSessionJson(id);
+  return code == mp_napi::kOk ? MakeString(env, json) : ThrowHostError(env, code, json);
+}
+
+/// Removes all of the indicated application's bindings and applies its data retention policy.
+napi_value UnbindApp(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string app_id;
+  bool keep_data = false;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &app_id) ||
+      napi_get_value_bool(env, ci.argv[1], &keep_data) != napi_ok) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->UnbindApp(deferred, app_id, keep_data);
+  return promise;
+}
+
+/// Retires the current host account's launches and application handles asynchronously.
+napi_value OnHostLogout(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  if (!Unpack(env, info, &ci)) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->OnHostLogout(deferred);
+  return promise;
+}
+
 napi_value Shutdown(napi_env env, napi_callback_info info) {
   CallInfo ci;
   if (!Unpack(env, info, &ci)) return ThrowInvalid(env, "shutdown()");
@@ -380,6 +443,19 @@ napi_value VerifyLaunchTicket(napi_env env, napi_callback_info info) {
   }
   napi_value out = nullptr;
   napi_create_int32(env, ci.session->VerifyLaunchTicket(ticket, app_id), &out);
+  return out;
+}
+
+/// Revokes an exact launch ticket and returns the numeric SDK result.
+napi_value CloseLaunchTicket(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string ticket, app_id;
+  if (!Unpack(env, info, &ci) || !GetHostString(env, ci.argv[0], &ticket) ||
+      !GetHostString(env, ci.argv[1], &app_id)) {
+    return ThrowHostError(env, mp_napi::kInvalidParams, R"({"code":1001})");
+  }
+  napi_value out = nullptr;
+  napi_create_int32(env, ci.session->CloseLaunchTicket(ticket, app_id), &out);
   return out;
 }
 
@@ -449,10 +525,16 @@ napi_value Create(napi_env env, napi_callback_info info) {
   napi_property_descriptor methods[] = {
       {"bridgeInvoke", nullptr, BridgeInvoke, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"prepareLaunch", nullptr, PrepareLaunch, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"bindApp", nullptr, BindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"appSessionJson", nullptr, AppSessionJson, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"unbindApp", nullptr, UnbindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"onHostLogout", nullptr, OnHostLogout, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"shutdown", nullptr, Shutdown, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"bridgeSubscribe", nullptr, BridgeSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unsubscribe", nullptr, Unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"verifyLaunchTicket", nullptr, VerifyLaunchTicket, nullptr, nullptr, nullptr, napi_default,
+       nullptr},
+      {"closeLaunchTicket", nullptr, CloseLaunchTicket, nullptr, nullptr, nullptr, napi_default,
        nullptr},
       {"ticketOf", nullptr, TicketOf, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"readinessJson", nullptr, ReadinessJson, nullptr, nullptr, nullptr, napi_default, nullptr},

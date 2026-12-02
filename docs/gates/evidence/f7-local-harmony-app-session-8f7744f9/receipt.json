@@ -1,0 +1,41 @@
+{
+  "checkoutBaseRevision": "8f7744f9",
+  "checkedDate": "2026-12-02",
+  "scope": "Harmony host account binding through actual ArkTS wrapper source compiled as TypeScript, macOS Node N-API, real Rust C ABI and a proof-verifying loopback Auth and distribution fixture",
+  "features": ["real-kernel"],
+  "toolchain": {
+    "node": "26.7.0",
+    "typescript": "5.9.3",
+    "fixtureDimina": "1.8.0",
+    "rustStaticSha256": "b32eb35a618f31845b6ce2e7515152ac8eb634afe3afae0750b04ce572fbbfd1"
+  },
+  "baselineRed": "After successful launch and ticket validation, the loading real Node addon and wrapper had no bindApp method (undefined instead of function).",
+  "localTests": {
+    "appSessionNodeNapi": 8,
+    "priorAsyncPortNodeAndWrapper": 4,
+    "priorDiminaDispatcher": 4,
+    "rustMockCAbi": 51,
+    "rustRealHarmony": 3,
+    "cppDispatcher": 16,
+    "cppMockIntegration": 5,
+    "generatedHeaderAndC11Syntax": "pass",
+    "scopedClippyNoDeps": "pass",
+    "sdkStaticAndOpenSpecStrict": "pass",
+    "mpImProtocolLinked": false
+  },
+  "verified": [
+    "Enrolled Ed25519 key signs exact OAuth device challenge and authority; account snapshot matches Auth receipt",
+    "Cross-app binding is denied with 1302 before device proof",
+    "Closing one launch invalidates its handle while a second launch of the same canonical app remains valid",
+    "Unbind and host logout revoke the applicable tickets and handles",
+    "Signer refusal preserves 9020 without issuing an account session",
+    "A ticket closed during signing cannot publish a bound app handle",
+    "SDK shutdown fences a pending signer, rejects bind with 9010 and sends no device session request"
+  ],
+  "knownBuildGate": "Full-graph Clippy with -D warnings stops on existing warnings in sdk/core. Strict --no-deps Clippy passed for both changed Rust crates.",
+  "pendingValidations": [
+    "OHOS cross-link of this revision and ArkTS/Hvigor packaging",
+    "Harmony NEXT device keystore and runtime",
+    "Optional Wire2 AppSession.im binding and two-account IM send, history and catch-up"
+  ]
+}

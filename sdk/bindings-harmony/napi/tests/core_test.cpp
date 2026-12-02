@@ -118,7 +118,8 @@ void MockFreeString(char* s) { std::free(s); }
 CAbi MockCAbi() {
   return CAbi{&MockCreate,   &MockFree,     &MockInvoke,    &MockSubscribe,
               &MockUnsubscribe, &MockPrepare, &MockVerify, &MockTicketOf,
-              &MockReadiness, &MockShutdown, &MockFreeString};
+              &MockReadiness, &MockShutdown, &MockFreeString,
+              nullptr, nullptr, nullptr, nullptr, nullptr};
 }
 
 /// Per-test fixture: dispatcher on this (JS) thread + session over the mock.

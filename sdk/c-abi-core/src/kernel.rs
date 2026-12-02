@@ -43,6 +43,26 @@ pub trait SdkKernel: Send + Sync {
     fn prepare_launch(&self, app_id: &str, done: Completion);
     /// Checks that `ticket` is live and bound to `app_id` (1302 otherwise).
     fn verify_launch_ticket(&self, ticket: &str, app_id: &str) -> Result<(), FfiError>;
+    /// Revokes the exact container ticket and its application work.
+    fn close_launch_ticket(&self, _ticket: &str, _app_id: &str) -> Result<(), FfiError> {
+        Err(FfiError::surface_disabled("host_app_sessions_unavailable"))
+    }
+    /// Binds a host account to an admitted launch and returns an opaque session ID.
+    fn bind_app(&self, _app_id: String, _options_json: String, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));
+    }
+    /// Reads a bound launch's current public account and readiness.
+    fn app_session_json(&self, _session_id: &str) -> Result<String, FfiError> {
+        Err(FfiError::surface_disabled("host_app_sessions_unavailable"))
+    }
+    /// Ends all bindings for this canonical application.
+    fn unbind_app(&self, _app_id: String, _keep_data: bool, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));
+    }
+    /// Ends the trusted host account's application bindings.
+    fn on_host_logout(&self, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("host_app_sessions_unavailable"));
+    }
     /// Current launch ticket of `app_id`, if any (used by the Harmony `onEvent` registration).
     fn ticket_of(&self, app_id: &str) -> Option<String>;
     /// Readiness vector JSON (`mp-sdk-core.md` §6).

@@ -42,8 +42,8 @@ export interface LaunchPlan {
   entry_path: string;
 }
 
-/** Readiness vector (mp-sdk-core.md §6) plus the compiled module list. */
-export interface ReadinessVector {
+/** Readiness vector (mp-sdk-core.md §6) scoped to the current app when applied to AppSession. */
+export interface AppReadinessVector {
   foundation: string;
   account: string;
   connection: string;
@@ -52,7 +52,17 @@ export interface ReadinessVector {
   store: string;
   capabilities: string[];
   contract_release_id: string | null;
+}
+
+/** Host readiness and the compiled module list. */
+export interface ReadinessVector extends AppReadinessVector {
   modules: string[];
+}
+
+/** Authority provided by the trusted application host. */
+export interface BindOptions {
+  launchTicket: string;
+  hostUserToken?: string;
 }
 
 /** Optional VirtualPathResolver Port (path.resolve / path.to_virtual). */
@@ -91,6 +101,59 @@ class DeviceSignature {
 
   constructor(signatureB64: string) {
     this.signature_b64 = signatureB64;
+  }
+}
+
+class AppBindAuthority {
+  launch_ticket: string;
+  host_user_token?: string;
+
+  /** Encodes the host's authority using the C ABI field names. */
+  constructor(options: BindOptions) {
+    this.launch_ticket = options.launchTicket;
+    this.host_user_token = options.hostUserToken;
+  }
+}
+
+interface BoundAppId {
+  session_id: string;
+}
+
+interface AppSessionSnapshot {
+  user_ref: string;
+  readiness: AppReadinessVector;
+}
+
+/** Host-only account binding for one admitted launch. Native state enforces its lifetime. */
+export class AppSession {
+  readonly appId: string;
+  private readonly sdk: native.NativeSdk;
+  private readonly id: string;
+
+  /** Retains only the local session identifier, never the host token or launch ticket. */
+  constructor(sdk: native.NativeSdk, id: string, appId: string) {
+    this.sdk = sdk;
+    this.id = id;
+    this.appId = appId;
+  }
+
+  /** Returns the public account reference if this launch is still bound. */
+  userRef(): string {
+    return this.snapshot().user_ref;
+  }
+
+  /** Returns current readiness and capabilities for this bound launch. */
+  readiness(): AppReadinessVector {
+    return this.snapshot().readiness;
+  }
+
+  /** Reads live native state, allowing the exact ticket and account epoch to be rechecked. */
+  private snapshot(): AppSessionSnapshot {
+    try {
+      return JSON.parse(this.sdk.appSessionJson(this.id)) as AppSessionSnapshot;
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
   }
 }
 
@@ -173,9 +236,54 @@ export class MpSdk {
     }
   }
 
+  /** Proves the enrolled device and binds its authorized account to this exact launch. */
+  async bindApp(appId: string, options: BindOptions): Promise<AppSession> {
+    try {
+      const result: BoundAppId = JSON.parse(await this.inner.bindApp(
+        appId, JSON.stringify(new AppBindAuthority(options)))) as BoundAppId;
+      return new AppSession(this.inner, result.session_id, appId);
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Ends all bindings for the canonical app. */
+  async unbindApp(appId: string, keepData: boolean): Promise<void> {
+    try {
+      await this.inner.unbindApp(appId, keepData);
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Ends the current host account and revokes its application tickets. */
+  async onHostLogout(): Promise<void> {
+    try {
+      await this.inner.onHostLogout();
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+  }
+
   /** 0 or 1302. */
   verifyLaunchTicket(ticket: string, appId: string): number {
     return this.inner.verifyLaunchTicket(ticket, appId);
+  }
+
+  /** Synchronously revokes the exact launch ticket and leaves other containers intact. */
+  closeLaunchTicket(ticket: string, appId: string): void {
+    let code: number;
+    try {
+      code = this.inner.closeLaunchTicket(ticket, appId);
+    } catch (e) {
+      throw toBridgeError(e as Object);
+    }
+    if (code !== 0) {
+      const body: string = code === 1302
+        ? '{"code":1302,"details":{"reason":"ticket_mismatch"}}'
+        : `{"code":${code}}`;
+      throw new MpBridgeError(code, body);
+    }
   }
 
   /** Launch ticket of the container running appId ('' when none). */

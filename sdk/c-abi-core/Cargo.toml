@@ -24,6 +24,7 @@ real-kernel = [
     "dep:async-trait",
     "dep:base64",
     "dep:mp-sdk-core",
+    "dep:sha2",
     "dep:tokio",
     "dep:tokio-util",
     "dep:zeroize",
@@ -35,6 +36,7 @@ base64 = { version = "0.22", optional = true }
 mp-sdk-core = { path = "../core", default-features = false, features = ["updates", "request", "rustls-tls"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tokio-util = { workspace = true, features = ["rt"], optional = true }
 tracing = { workspace = true }

@@ -9,6 +9,8 @@ CAbi RealCAbi() {
       &mp_sdk_ffi_bridge_subscribe, &mp_sdk_ffi_unsubscribe, &mp_sdk_ffi_prepare_launch,
       &mp_sdk_ffi_verify_launch_ticket, &mp_sdk_ffi_ticket_of, &mp_sdk_ffi_readiness_json,
       &mp_sdk_ffi_shutdown,     &mp_sdk_ffi_free_string,
+      &mp_sdk_ffi_close_launch_ticket, &mp_sdk_ffi_bind_app, &mp_sdk_ffi_app_session_json,
+      &mp_sdk_ffi_unbind_app, &mp_sdk_ffi_on_host_logout,
   };
 }
 

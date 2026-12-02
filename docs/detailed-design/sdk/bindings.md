@@ -561,6 +561,22 @@ TSC="$PWD/sdk/platforms/web/node_modules/.bin/tsc" \
 
 为同一条命令同时设置 `DIMINA_HARMONY_ROOT` 和 `TSC` 可运行扩展注册联测。`DIMINA_HARMONY_ROOT` 指向 Dimina 1.8.0 源码中的 `harmony/dimina` 目录。联测用该版本的公开 `DMPMap`、应用模块生命周期和扩展派发，连接真实 NAPI 及 Rust SDK，验证嵌套值与两份独立 App 配置。真实 `DMPApp` 及设备 BD-03 由 Harmony 工具链验收。 [扩展注册回执](../../gates/evidence/f7-local-harmony-ext-registration-a5883176/receipt.json)
 
+### 宿主账号绑定
+
+取得允许启动的 `plan` 后，宿主可绑定当前已登录的账号。Rust 校验本次启动票据，由已登记的 Ed25519 密钥签发设备证明。返回的 `AppSession` 通过本机句柄读取账号和就绪状态。调用 `closeLaunchTicket` 只终止给定容器，`unbindApp` 解除应用的所有绑定，`onHostLogout` 撤销当前宿主账号的绑定和票据。
+
+```ts
+const session = await sdk.bindApp(plan.app_id, {
+  launchTicket: plan.ticket,
+  hostUserToken: currentHostUserToken,
+});
+const account = session.userRef();
+const status = session.readiness();
+sdk.closeLaunchTicket(plan.ticket, plan.app_id);
+```
+
+设置 `MP_TEST_HARMONY_APPS=1` 和 `TSC` 后，`test-napi-async-port.sh` 会用实际包装代码跑本机账号绑定合同。当前产物仍是默认关闭 IM 的宿主切片。 [验收回执](../../gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
+
 ### 安全存储 Port
 
 Harmony 宿主可通过 `MpSdk.createPlatform(config, signer, new HarmonySecureStorage())` 接入 Asset Store Kit。存储条目以 `(ns, key)` 定位，缺键返回 `null`，删除缺键成功。创建时使用 `addSync`，收到同名资产的错误后使用 `updateSync` 写入新值，保留原有访问条件与标签。写入失败返回 9020。

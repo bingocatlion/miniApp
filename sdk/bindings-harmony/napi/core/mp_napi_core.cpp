@@ -364,6 +364,28 @@ void SdkSession::PrepareLaunch(void* deferred, const std::string& app_id) {
   abi_.prepare_launch(handle_, req_id, app_id.c_str(), &Dispatcher::OnResult, dispatcher_);
 }
 
+void SdkSession::BindApp(void* deferred, const std::string& app_id, const std::string& options_json) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.bind_app(handle_, req_id, app_id.c_str(), options_json.c_str(), &Dispatcher::OnResult,
+                dispatcher_);
+}
+
+std::pair<int32_t, std::string> SdkSession::AppSessionJson(const std::string& session_id) {
+  char* json = nullptr;
+  int32_t code = abi_.app_session_json(handle_, session_id.c_str(), &json);
+  return {code, TakeString(json).value_or("{}")};
+}
+
+void SdkSession::UnbindApp(void* deferred, const std::string& app_id, bool keep_data) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.unbind_app(handle_, req_id, app_id.c_str(), keep_data, &Dispatcher::OnResult, dispatcher_);
+}
+
+void SdkSession::OnHostLogout(void* deferred) {
+  uint64_t req_id = dispatcher_->BeginRequest(deferred);
+  abi_.on_host_logout(handle_, req_id, &Dispatcher::OnResult, dispatcher_);
+}
+
 void SdkSession::Shutdown(void* deferred) {
   if (port_ctx_ != nullptr) {
     dispatcher_->ClosePortContext(port_ctx_);
@@ -395,6 +417,10 @@ void SdkSession::Unsubscribe(uint64_t sub_id) {
 
 int32_t SdkSession::VerifyLaunchTicket(const std::string& ticket, const std::string& app_id) {
   return abi_.verify_launch_ticket(handle_, ticket.c_str(), app_id.c_str());
+}
+
+int32_t SdkSession::CloseLaunchTicket(const std::string& ticket, const std::string& app_id) {
+  return abi_.close_launch_ticket(handle_, ticket.c_str(), app_id.c_str());
 }
 
 std::optional<std::string> SdkSession::TicketOf(const std::string& app_id) {

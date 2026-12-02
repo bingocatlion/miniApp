@@ -12,6 +12,7 @@ use std::{
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use mp_sdk_core::{
+    app_session::{AppSession, BindOptions},
     bridge::{compiled_bridge_modules, qualified_bridge_event},
     device_session::DeviceSigner,
     mini_updates::launch::LaunchOptions,
@@ -20,6 +21,7 @@ use mp_sdk_core::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
@@ -42,6 +44,13 @@ struct Config {
     device_public_key_b64: String,
     virtual_file_prefix: Option<String>,
     locale: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindAuthority {
+    launch_ticket: String,
+    host_user_token: Option<String>,
 }
 
 /// Initializes the real platform SDK without executing any host callbacks on the caller thread.
@@ -81,6 +90,7 @@ pub(crate) fn create(
         state: Arc::new(State {
             sdk: builder.build_foundation().map_err(sdk_error)?,
             tickets: Mutex::new(HashMap::new()),
+            app_sessions: Mutex::new(HashMap::new()),
             subscriptions: Mutex::new(HashMap::new()),
             locale: config.locale.unwrap_or_else(|| "zh-CN".into()),
             stopped,
@@ -143,20 +153,65 @@ struct RealKernel {
 struct State {
     sdk: Arc<MpSdk>,
     tickets: Mutex<HashMap<String, Zeroizing<String>>>,
+    app_sessions: Mutex<HashMap<String, BoundApp>>,
     subscriptions: Mutex<HashMap<u64, Arc<Subscription>>>,
     locale: String,
     stopped: CancellationToken,
+}
+
+struct BoundApp {
+    app: AppSession,
+    ticket_digest: [u8; 32],
 }
 
 impl State {
     /// Fences new subscriptions and synchronous port operations while closing the host.
     fn stop(&self) {
         self.stopped.cancel();
+        self.app_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
         let entries =
             std::mem::take(&mut *self.subscriptions.lock().unwrap_or_else(|e| e.into_inner()));
         for (id, subscription) in entries {
             subscription.stop(id);
         }
+    }
+
+    /// Removes invalid app handles even if an unbind or logout reports a cleanup failure.
+    fn prune_app_sessions(&self) {
+        self.app_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .retain(|_, bound| bound.app.user_ref().is_ok());
+    }
+
+    /// Reuses the same local ID for an already-bound launch and account epoch.
+    fn retain_app_session(
+        &self,
+        app: AppSession,
+        ticket_digest: [u8; 32],
+    ) -> Result<String, FfiError> {
+        let mut sessions = self
+            .app_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if self.stopped.is_cancelled() {
+            return Err(FfiError::not_initialized());
+        }
+        app.user_ref().map_err(sdk_error)?;
+        sessions.retain(|_, bound| bound.app.user_ref().is_ok());
+        if let Some((id, _)) = sessions.iter().find(|(_, bound)| {
+            bound.ticket_digest == ticket_digest
+                && bound.app.namespace() == app.namespace()
+                && bound.app.epoch() == app.epoch()
+        }) {
+            return Ok(id.clone());
+        }
+        let id = NEXT_APP_SESSION.fetch_add(1, Ordering::Relaxed).to_string();
+        sessions.insert(id.clone(), BoundApp { app, ticket_digest });
+        Ok(id)
     }
 }
 
@@ -168,6 +223,7 @@ impl Drop for RealKernel {
 }
 
 static NEXT_SUBSCRIPTION: AtomicU64 = AtomicU64::new(1);
+static NEXT_APP_SESSION: AtomicU64 = AtomicU64::new(1);
 
 thread_local! {
     static DELIVERING: Cell<u64> = const { Cell::new(0) };
@@ -339,6 +395,129 @@ impl SdkKernel for RealKernel {
             .sdk
             .verify_launch_ticket(ticket, app_id)
             .map_err(sdk_error)
+    }
+
+    /// Retires only the indicated launch, even when another launch uses the same app ID.
+    fn close_launch_ticket(&self, ticket: &str, app_id: &str) -> Result<(), FfiError> {
+        let state = &self.state;
+        if state.stopped.is_cancelled() {
+            return Err(FfiError::not_initialized());
+        }
+        state
+            .sdk
+            .close_launch_ticket(ticket, app_id)
+            .map_err(sdk_error)?;
+        let digest: [u8; 32] = Sha256::digest(ticket.as_bytes()).into();
+        state
+            .app_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .retain(|_, bound| {
+                bound.ticket_digest != digest || bound.app.namespace().app_id() != app_id
+            });
+        let mut tickets = state
+            .tickets
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if tickets
+            .get(app_id)
+            .is_some_and(|current| current.as_str() == ticket)
+        {
+            tickets.remove(app_id);
+        }
+        Ok(())
+    }
+
+    /// Delegates the account challenge and binding to the SDK runtime.
+    fn bind_app(&self, app_id: String, options_json: String, done: Completion) {
+        let state = self.state.clone();
+        let options_json = Zeroizing::new(options_json);
+        self.runtime.handle().spawn(async move {
+            let authority: BindAuthority = match serde_json::from_str(&options_json) {
+                Ok(authority) => authority,
+                Err(_) => return done.reject_err(&FfiError::invalid_with_reason("invalid_bind_options")),
+            };
+            drop(options_json);
+            let ticket = Zeroizing::new(authority.launch_ticket);
+            let host_user = authority.host_user_token.map(Zeroizing::new);
+            let binding = state.sdk.bind_app(
+                &app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: host_user.as_ref().map(|token| token.as_str()),
+                },
+            );
+            let app = tokio::select! {
+                biased;
+                () = state.stopped.cancelled() => return done.reject_err(&FfiError::not_initialized()),
+                result = binding => result,
+            };
+            let result = app.map_err(sdk_error).and_then(|app| {
+                state.retain_app_session(app, Sha256::digest(ticket.as_bytes()).into())
+            });
+            match result {
+                Ok(session_id) => done.resolve(&json!({ "session_id": session_id }).to_string()),
+                Err(error) => done.reject_err(&error),
+            }
+        });
+    }
+
+    /// Observes the account and readiness after rechecking the bound ticket and epoch.
+    fn app_session_json(&self, session_id: &str) -> Result<String, FfiError> {
+        let app = self
+            .state
+            .app_sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(session_id)
+            .map(|bound| bound.app.clone())
+            .ok_or_else(FfiError::not_initialized)?;
+        let readiness = app.readiness().map_err(sdk_error)?;
+        let user_ref = app.user_ref().map_err(sdk_error)?;
+        Ok(json!({
+            "app_id": app.namespace().app_id(),
+            "user_ref": user_ref,
+            "readiness": readiness,
+        })
+        .to_string())
+    }
+
+    /// Revokes all launch handles of the canonical app while respecting the storage policy.
+    fn unbind_app(&self, app_id: String, keep_data: bool, done: Completion) {
+        let state = self.state.clone();
+        self.runtime.handle().spawn(async move {
+            if state.stopped.is_cancelled() {
+                return done.reject_err(&FfiError::not_initialized());
+            }
+            let result = state.sdk.unbind_app(&app_id, keep_data).await;
+            state.prune_app_sessions();
+            match result {
+                Ok(()) => done.resolve("{}"),
+                Err(error) => done.reject_err(&sdk_error(error)),
+            }
+        });
+    }
+
+    /// Revokes account work and its launch tickets through the existing logout path.
+    fn on_host_logout(&self, done: Completion) {
+        let state = self.state.clone();
+        self.runtime.handle().spawn(async move {
+            if state.stopped.is_cancelled() {
+                return done.reject_err(&FfiError::not_initialized());
+            }
+            let result = state.sdk.on_host_logout().await;
+            state.prune_app_sessions();
+            let mut tickets = state
+                .tickets
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            tickets.retain(|app_id, ticket| state.sdk.verify_launch_ticket(ticket, app_id).is_ok());
+            drop(tickets);
+            match result {
+                Ok(()) => done.resolve("{}"),
+                Err(error) => done.reject_err(&sdk_error(error)),
+            }
+        });
     }
 
     /// Returns only a live ticket for the exact app currently requested by the host.

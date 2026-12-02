@@ -57,6 +57,11 @@ struct CAbi {
   char* (*readiness_json)(MpSdkHandle*);
   void (*shutdown)(MpSdkHandle*, mp_result_cb, void*);
   void (*free_string)(char*);
+  int32_t (*close_launch_ticket)(MpSdkHandle*, const char*, const char*);
+  void (*bind_app)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
+  int32_t (*app_session_json)(MpSdkHandle*, const char*, char**);
+  void (*unbind_app)(MpSdkHandle*, uint64_t, const char*, bool, mp_result_cb, void*);
+  void (*on_host_logout)(MpSdkHandle*, uint64_t, mp_result_cb, void*);
 };
 
 /// The real C ABI (defined in c_abi_real.cpp; link the Rust staticlib to use it).
@@ -205,6 +210,14 @@ class SdkSession {
   void BridgeInvoke(void* deferred, const std::string& module, const std::string& event,
                     const std::string& data_json, const std::optional<std::string>& platform_app_id);
   void PrepareLaunch(void* deferred, const std::string& app_id);
+  /// Schedules a signed device-account binding for the trusted host.
+  void BindApp(void* deferred, const std::string& app_id, const std::string& options_json);
+  /// Observes one bound launch, returning either its snapshot JSON or error body.
+  std::pair<int32_t, std::string> AppSessionJson(const std::string& session_id);
+  /// Ends every binding for the indicated application and applies its storage policy.
+  void UnbindApp(void* deferred, const std::string& app_id, bool keep_data);
+  /// Clears active application bindings for the host account.
+  void OnHostLogout(void* deferred);
   void Shutdown(void* deferred);
 
   /// Returns sub_id (0 on failure; the caller then still owns callback_ref).
@@ -213,6 +226,8 @@ class SdkSession {
   void Unsubscribe(uint64_t sub_id);
 
   int32_t VerifyLaunchTicket(const std::string& ticket, const std::string& app_id);
+  /// Revokes the identified launch without affecting other instances of this app.
+  int32_t CloseLaunchTicket(const std::string& ticket, const std::string& app_id);
   std::optional<std::string> TicketOf(const std::string& app_id);
   std::optional<std::string> ReadinessJson();
   /// Frees the C handle (idempotent). Subscriptions of this session are removed first.

@@ -26,6 +26,14 @@ export interface NativeSdk {
   bridgeInvoke(module: string, event: string, dataJson: string, platformAppId?: string): Promise<string>;
   /** Launch preparation; resolves with LaunchPlan JSON. */
   prepareLaunch(appId: string): Promise<string>;
+  /** Binds a host account; resolves with the opaque app-session ID in JSON. */
+  bindApp(appId: string, optionsJson: string): Promise<string>;
+  /** Reads a live app-session snapshot; throws when the handle is no longer valid. */
+  appSessionJson(sessionId: string): string;
+  /** Ends all bindings for this canonical app and optionally preserves local data. */
+  unbindApp(appId: string, keepData: boolean): Promise<string>;
+  /** Revokes the current host account's application bindings. */
+  onHostLogout(): Promise<string>;
   /** Stops the instance (idempotent); resolves with "{}". */
   shutdown(): Promise<string>;
   /** Subscribes to module events for a ticket; returns sub id, 0 when refused. */
@@ -34,6 +42,8 @@ export interface NativeSdk {
   unsubscribe(subId: number): void;
   /** 0, 1302 (mismatch), 1001 (bad args) or 9010 (stopped). */
   verifyLaunchTicket(ticket: string, appId: string): number;
+  /** Revokes exactly this ticket; returns 0 or a numeric SDK error. */
+  closeLaunchTicket(ticket: string, appId: string): number;
   /** Current launch ticket of appId, or undefined. */
   ticketOf(appId: string): string | undefined;
   /** Readiness vector JSON. */

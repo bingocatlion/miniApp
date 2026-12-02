@@ -277,6 +277,150 @@ pub unsafe extern "C" fn mp_sdk_ffi_verify_launch_ticket(
     })
 }
 
+/// Revokes one exact, canonical launch ticket and its application session. Returns the SDK code.
+/// # Safety
+/// `handle` must be null or live and strings null or NUL-terminated.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_close_launch_ticket(
+    handle: *mut MpSdkHandle,
+    ticket: *const c_char,
+    app_id: *const c_char,
+) -> i32 {
+    guard("close_launch_ticket", codes::GENERAL, || {
+        let Some(kernel) = kernel(handle) else {
+            return codes::NOT_INITIALIZED;
+        };
+        let (Ok(ticket), Ok(app_id)) = (read_str(ticket, "ticket"), read_str(app_id, "app_id"))
+        else {
+            return codes::INVALID_PARAMS;
+        };
+        let code = kernel
+            .close_launch_ticket(&ticket, &app_id)
+            .map_or_else(|error| error.code, |()| codes::OK);
+        tracing::debug!(target: LOG, code, "close_launch_ticket");
+        code
+    })
+}
+
+/// Binds the admitted app using options JSON with `launch_ticket` and `host_user_token`.
+/// Completes with `{"session_id":"…"}`. The native SDK instance owns the returned handle.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_bind_app(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    app_id: *const c_char,
+    options_json: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request("bind_app", handle, req_id, cb, user, |kernel, done| match (
+        read_str(app_id, "app_id"),
+        read_str(options_json, "options_json"),
+    ) {
+        (Ok(app_id), Ok(options)) => kernel.bind_app(app_id, options, done),
+        (Err(error), _) | (_, Err(error)) => done.reject_err(&error),
+    });
+}
+
+/// Reads the bound session without network work. Returns the SDK code and writes the
+/// `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
+/// Frees the output with `mp_sdk_ffi_free_string`.
+/// # Safety
+/// `handle` must be null or live, `session_id` null or NUL-terminated, and `out_json` null or writable.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_app_session_json(
+    handle: *mut MpSdkHandle,
+    session_id: *const c_char,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    let result = guard("app_session_json", Err(FfiError::general("panic")), || {
+        let kernel = kernel(handle).ok_or_else(FfiError::not_initialized)?;
+        kernel.app_session_json(&read_str(session_id, "session_id")?)
+    });
+    match result {
+        Ok(body) => {
+            write_out(out_json, Some(body));
+            codes::OK
+        }
+        Err(error) => {
+            write_out(out_json, Some(error.to_json()));
+            error.code
+        }
+    }
+}
+
+/// Ends all bindings for the canonical app. Completes with an empty JSON object on success.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_unbind_app(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    app_id: *const c_char,
+    keep_data: bool,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "unbind_app",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(app_id, "app_id") {
+            Ok(app_id) => kernel.unbind_app(app_id, keep_data, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
+/// Clears the host account and revokes its application handles and tickets.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_on_host_logout(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "on_host_logout",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| {
+            kernel.on_host_logout(done);
+        },
+    );
+}
+
+/// Validates the common callback and handle before dispatching trusted host work.
+unsafe fn host_request(
+    name: &str,
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    cb: mp_result_cb,
+    user: *mut c_void,
+    action: impl FnOnce(&dyn SdkKernel, Completion),
+) {
+    let Some(cb) = cb else {
+        tracing::warn!(target: LOG, req_id, operation = name, "host request without callback ignored");
+        return;
+    };
+    guard(name, (), || {
+        let done = Completion::new(req_id, cb, UserData(user));
+        let Some(kernel) = kernel(handle) else {
+            return done.reject_err(&FfiError::not_initialized());
+        };
+        tracing::debug!(target: LOG, req_id, operation = name, "host request");
+        action(kernel.as_ref(), done);
+    });
+}
+
 /// Current launch ticket of `app_id` (caller frees), or null when none / bad arguments.
 ///
 /// Addition to the `bindings.md` §6 header: the ArkTS `registerMpExtModules` sample calls

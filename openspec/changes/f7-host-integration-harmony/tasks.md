@@ -41,7 +41,7 @@
 - [x] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
   - 2026-12-02 iOS 27.2 模拟器使用 DiminaKit v1.8.0 安装并打开应用内置示例 ZIP。XCUITest 实际点击启动并断言「示例小程序首页」，1 项通过。 [验收回执](../../../docs/gates/evidence/f7-local-ios-dimina/receipt.json)
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
-  - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器。Harmony 12.1 还需将 C ABI 的 mock 内核切换到真实 SDK，接通 ArkTS 的应用账号绑定及会话 IM。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
+  - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。真实 C ABI 内核和应用账号绑定已通过本机合同。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器，会话 IM 继续由 12.1 验收。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
   - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
 - [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
@@ -182,6 +182,7 @@
   - 2026-12-02 iOS 私聊屏完成 Swift 模拟器目标类型检查。演示适配器通过本机 PG17、Auth 和 Wire2 WSS 的两宿主合同，在线互发两条、重连补齐五条，并核对历史及退出后句柄失效。随后用同批 `host,im` 切片在 iOS 27.2 模拟器安装启动演示，并在两个模拟器进程中复验该合同。界面双账号操作和物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
   - 2026-12-02 Android 宿主双账号在本机 Auth、PG17 和 WSS 上在线互发两条，断开后补收五条，历史页序号一致。退出后清空界面。物理双设备和其余原生验收继续跟踪。 [Android 回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
   - 2026-12-02 iOS 27.2 XCUITest 用真实私聊界面和独立模拟器 Swift 对端双向在线收发。界面另发五条，断线对端重连后补齐并核对历史。XCUITest 1 项通过，关闭后回到配置导入。双可视界面及物理双设备待验。 [iOS 界面合同](../../../docs/gates/evidence/f7-local-ios-host-im-ui/receipt.json)
+  - 2026-12-02 Harmony 宿主已接通异步 `bindApp`。本机经实际 NAPI 和 Rust 核对设备签名、账号身份、跨 App 拒绝、同 App 两份票据的独立关闭及退出。Harmony 会话 IM、ArkTS/Hvigor 及设备双账号收发待验收。 [账号绑定回执](../../../docs/gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
