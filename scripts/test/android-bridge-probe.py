@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import select
 import subprocess
 import tempfile
@@ -24,6 +25,8 @@ ANDROID_TESTS = {
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
 }
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
+LOG_ENTRY = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+([VDIWEFA])\s+([^:]+): (.*)$")
+LAUNCH_CREDENTIAL = re.compile(r"mp(?:lt|mt)_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
 
 
 def new_fixture_app_id():
@@ -69,6 +72,41 @@ def write_probe_package(original, code, output):
             probe.writestr(name, code if name == "main/logic.js" else original.read(name))
 
 
+def check_launch_logs(logcat, marker):
+    """Checks the current BR-08 process while keeping log payloads out of the receipt."""
+    method = ANDROID_TESTS["launch"].split("#")[1]
+    records = [match.groups() for line in logcat.splitlines() if (match := LOG_ENTRY.match(line))]
+    boundary = next((index for index in reversed(range(len(records)))
+                     if records[index][2].strip() == "MpLaunchProbe" and records[index][3] == marker), None)
+    if boundary is None:
+        raise RuntimeError("Could not identify the marker for the current Android launch run")
+    start = next((index for index in reversed(range(len(records)))
+                  if index > boundary and records[index][2].strip() == "TestRunner"
+                  and records[index][3].startswith(f"started: {method}(")), None)
+    if start is None:
+        raise RuntimeError("Could not identify the current Android launch log window")
+    pid = records[start][0]
+    session = []
+    for process, level, tag, message in records[start + 1:]:
+        if process != pid:
+            continue
+        if tag.strip() == "TestRunner" and message.startswith(f"finished: {method}("):
+            break
+        session.append((level, tag.strip(), message))
+    else:
+        raise RuntimeError("Could not find the end of the current Android launch log window")
+
+    launches = sum(level == "D" and tag == "MpDiminaLaunch" and message == "Dimina resumed admitted app"
+                   for level, tag, message in session)
+    engine_debug = sum(level == "D" and tag == "QuickJSEngine" for level, tag, _ in session)
+    exposed = sum(bool(LAUNCH_CREDENTIAL.search(message)) for _, _, message in session)
+    print(f"ANDROID_LAUNCH_LOG_SCAN launches={launches} quickjs_debug_lines={engine_debug} credential_lines={exposed}")
+    if launches != 2 or engine_debug == 0:
+        raise RuntimeError("Android launch log scan did not observe both admitted launches and QuickJS debug logs")
+    if exposed != 0:
+        raise RuntimeError("Android Dimina launch logged a plaintext credential")
+
+
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
@@ -106,11 +144,16 @@ def run_probe(args, stage):
         adb("reverse", "--no-rebind", port, port)
         forwarded = port
         launch_args = ["-e", "mp_launch_app_id", launch_app] if launch_app else []
+        if args.scenario == "launch":
+            adb("shell", "log", "-t", "MpLaunchProbe", launch_app)
         result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TESTS[args.scenario],
                      "-e", "mp_bd03_origin", origin.geturl(), *launch_args, RUNNER, capture_output=True, text=True)
         print(result.stdout, end="")
         if "OK (1 test)" not in result.stdout:
             raise RuntimeError(f"Android worker scenario {args.scenario} failed")
+        if args.scenario == "launch":
+            audit = adb("logcat", "-d", "-v", "threadtime", capture_output=True, encoding="utf-8", errors="replace")
+            check_launch_logs(audit.stdout, launch_app)
     finally:
         try:
             if forwarded:

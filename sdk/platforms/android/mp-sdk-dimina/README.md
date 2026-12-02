@@ -38,6 +38,8 @@ SDK 先完成设备登记、启动检查和票据校验。Dimina 收到规范 ap
 
 无可用离线启动授权时回调提供 `9001` 和 `launch_offline_no_cache`。这一数字来自 `prepareLaunchWithDetails` 的结构化错误，应用可直接按 `code` 处理。适配器需要与该 Kotlin 绑定同批构建的原生 SDK。
 
+使用 Dimina v1.8.0 时，在 Android 应用打包阶段启用启动日志脱敏插件，避免 QuickJS 将完整启动查询写入 DEBUG 日志。 [宿主 Gradle 配置](../dimina-launch-log-redaction/README.md)
+
 ### Dimina 版本告警
 
 适配器支持稳定版 `[1.8.0, 1.9.0)`。初始化读取宿主实际加载的 Dimina AAR 版本。越界或缺失版本元数据时，适配器在 `MpPlatform` 写一条 warn，并在 `complete` 前调用一次 `InitCallback.onDiminaVersionWarning`。可覆盖该回调，把版本和支持区间送入宿主自己的诊断系统。应用和票据尚未绑定时，该事件属于宿主诊断。调用方仍可通过 `complete` 获得初始化成功的宿主。

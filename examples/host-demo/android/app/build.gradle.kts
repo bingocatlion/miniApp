@@ -7,6 +7,7 @@ buildscript {
 
 plugins {
     id("com.android.application") version "9.4.0"
+    id("co.mp.sdk.dimina-launch-log-redaction")
 }
 
 val sampleId = "wx92269e3b2f304afc"

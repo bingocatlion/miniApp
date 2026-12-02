@@ -52,3 +52,10 @@
 - 同版 ARM64 原生库和 Kotlin 绑定在 API 34 模拟器复验通过。无缓存启动返回 9001，Dimina 未创建 Activity，安装包未落盘。旧版 AAR 在相同用例返回 1000。Dimina 日志脱敏另行跟踪。
 
 [本机回执](../gates/evidence/f7-local-android-launch-error-784821a3/receipt.json) · [设备回执](../gates/evidence/f7-local-android-offline-device-89a5e1be/receipt.json)
+
+## 2026-12-02 · Android 启动日志脱敏
+
+- 宿主应用 Gradle 插件仅转换 Dimina v1.8.0 的 `QuickJSEngine.publishFromJS` 中输出完整原始 JSON 的 DEBUG 调用及其拼接。该方法继续由 JNI 查找，原始消息继续经 `Handler.post` 派发。
+- 本机 API 34 ARM64 上，BR-08 和 BD-02 通过。两次启动完成真实桥握手，完整凭据命中从 2 行降到 0，其他 QuickJS DEBUG 可见。普通 Android `connectedCheck` 通过 2 项。
+
+[设备与打包回执](../gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json) · [宿主接入](../../sdk/platforms/android/dimina-launch-log-redaction/README.md)

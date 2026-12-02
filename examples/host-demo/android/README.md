@@ -80,6 +80,8 @@ scripts/test/android-bridge-probe.py --serial "$ANDROID_SERIAL" \
 
 在仓库根目录运行以下命令。运行器生成带独立 appId 的测试 ZIP，通过本机 mock-dist 提供清单与下载。真实 Dimina worker 从 `wx.getLaunchOptionsSync().query.__mpt` 读取票据，再执行 `MPAuth.__hello`。仪器测试还会重新启动现有容器并切换至两种下架响应。
 
+启动用例会审计本轮进程的日志，仅输出统计值。通过时 `credential_lines=0`，同时可以看到两次宿主准入和 QuickJS DEBUG 日志。宿主演示会在 Debug 与 Release 打包时应用这项转换。 [插件接入](../../../sdk/platforms/android/dimina-launch-log-redaction/README.md)
+
 ```sh
 scripts/test/android-bridge-probe.py --scenario launch --serial "$ANDROID_SERIAL" \
   --sample-dir "$DIMINA_SAMPLE_DIR" \
