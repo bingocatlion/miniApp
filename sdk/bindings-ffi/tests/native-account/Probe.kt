@@ -13,48 +13,91 @@ private class DeviceSigner : PlatformDeviceSigner {
     }
 }
 
+/** Writes a control marker without printing any code received from the fixture. */
+private fun control(operation: String) {
+    println("native-account-control:$operation")
+    System.out.flush()
+}
+
+/** Reads the next fixture response through the private standard input pipe. */
+private fun fixtureReply(operation: String): String {
+    control(operation)
+    return readln()
+}
+
+/** Checks the service's numeric result through the actual UniFFI exception. */
+private suspend fun expectPlatformCode(wanted: Int, operation: suspend () -> Any) {
+    try {
+        operation()
+        error("expected a native account platform rejection")
+    } catch (error: NativeAccountException.Platform) {
+        check(error.code == wanted)
+    }
+}
+
 fun main(arguments: Array<String>) = runBlocking {
-    val (base, storage) = arguments.toList()
-    val appId = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
-    val userRef = "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
-    val loginId = "fixture@example.org"
-    val password = "fixture-password"
+    val liveOrigin = System.getenv("MP_TEST_NATIVE_DIST_ORIGIN")
+    val live = liveOrigin != null
+    val base = liveOrigin ?: arguments[0]
+    val storage = System.getenv("MP_TEST_NATIVE_STORAGE") ?: arguments[1]
+    val appId = System.getenv("MP_TEST_NATIVE_APP") ?: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
+    val loginId = System.getenv("MP_TEST_NATIVE_CONTACT") ?: "fixture@example.org"
+    val password = System.getenv("MP_TEST_NATIVE_PASSWORD") ?: "fixture-password"
     val signer = DeviceSigner()
     val config = MpConfig(
-        hostKey = "hk_" + "A".repeat(24), hostSecret = "A".repeat(43), baseUrl = base, authIssuer = null,
+        hostKey = System.getenv("MP_TEST_NATIVE_HOST_KEY") ?: "hk_" + "A".repeat(24),
+        hostSecret = System.getenv("MP_TEST_NATIVE_HOST_SECRET") ?: "A".repeat(43),
+        baseUrl = base, authIssuer = System.getenv("MP_TEST_NATIVE_AUTH_ORIGIN"),
         storageRoot = storage, deviceId = "native-account-probe", platform = "android",
         devicePublicKey = signer.key.public.encoded.takeLast(32).toByteArray(), virtualFilePrefix = null,
     )
     MpSdkBuilder.forNativeAccount(config, signer).use { builder ->
         builder.build().use { sdk ->
-            try {
-                sdk.requestNativeOtp(loginId, NativeOtpPurpose.REGISTER)
-                error("expected rate limit")
-            } catch (error: NativeAccountException.Platform) {
-                check(error.code == 1005)
+            if (!live) {
+                expectPlatformCode(1005) { sdk.requestNativeOtp(loginId, NativeOtpPurpose.REGISTER) }
             }
             check(sdk.requestNativeOtp(loginId, NativeOtpPurpose.REGISTER) == 600UL)
-            check(sdk.registerNativeAccount(loginId, NativeLoginIdKind.EMAIL, password, "012345") == userRef)
+            val registrationCode = if (live) fixtureReply("code") else "012345"
+            val registered = sdk.registerNativeAccount(loginId, NativeLoginIdKind.EMAIL, password, registrationCode)
+            if (!live) check(registered == "mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ")
             val launch = sdk.prepareLaunch(appId)
-            sdk.bindApp(appId, BindOptions(checkNotNull(launch.ticket), null)).use { bound ->
-                check(bound.userRef() == userRef)
+            check(launch.allowed)
+            val ticket = checkNotNull(launch.ticket)
+            sdk.bindApp(appId, BindOptions(ticket, null)).use { bound ->
+                check(bound.userRef() == registered)
                 sdk.onHostLogout()
                 try {
                     bound.userRef()
                     error("logged-out application remains bound")
                 } catch (_: SdkException) {}
             }
-
             try {
-                sdk.loginNativeAccount(loginId, NativeLoginProof.Password(password))
-                error("expected OTP requirement")
-            } catch (error: NativeAccountException.Platform) {
-                check(error.code == 1104)
+                sdk.verifyLaunchTicket(ticket, appId)
+                error("logged-out launch ticket remains active")
+            } catch (_: SdkException) {}
+
+            if (live) {
+                check(sdk.loginNativeAccount(loginId, NativeLoginProof.Password(password)) == registered)
+                sdk.onHostLogout()
+                for (code in listOf(1100, 1100, 1100, 1100, 1104)) {
+                    expectPlatformCode(code) {
+                        sdk.loginNativeAccount(loginId, NativeLoginProof.Password("invalid-fixture-password"))
+                    }
+                }
+            }
+            expectPlatformCode(1104) { sdk.loginNativeAccount(loginId, NativeLoginProof.Password(password)) }
+            if (live) {
+                expectPlatformCode(1005) { sdk.requestNativeOtp(loginId, NativeOtpPurpose.LOGIN) }
+                check(fixtureReply("age-registration") == "ready")
             }
             check(sdk.requestNativeOtp(loginId, NativeOtpPurpose.LOGIN) == 600UL)
-            check(sdk.loginNativeAccount(loginId, NativeLoginProof.Otp("032145")) == userRef)
+            val loginCode = if (live) fixtureReply("code") else "032145"
+            val authenticated = sdk.loginNativeAccount(loginId, NativeLoginProof.Otp(loginCode))
+            check(authenticated == registered)
             sdk.onHostLogout()
+            check("\"account\":\"unbound\"" in sdk.readinessJson())
             sdk.shutdown()
+            if (live) control("user:$authenticated")
         }
     }
 }

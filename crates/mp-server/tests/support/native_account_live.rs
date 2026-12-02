@@ -90,7 +90,7 @@ impl NativeAccountStack {
              GRANT mp_auth_worker, mp_dist_worker, mp_notify_worker, mp_analytics_worker,
                    mp_audit_worker, mp_platform_worker, mp_identity_worker TO {role} WITH INHERIT FALSE, SET TRUE;
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
-             UPDATE mp_identity.host_app SET platforms=ARRAY['ios','web'], user_source='native' WHERE id='{host}';
+             UPDATE mp_identity.host_app SET platforms=ARRAY['ios','android','web'], user_source='native' WHERE id='{host}';
              UPDATE mp_miniapp.miniapp SET app_id='{app_ref}' WHERE id='{app}';
              INSERT INTO mp_saas.tenant_domain (tenant_id,kind,domain,state,verify_token)
                   VALUES ('{tenant}','auth_issuer','127.0.0.1','active','fixture');"
@@ -391,13 +391,55 @@ async fn should_register_bind_and_sign_in_through_the_live_native_account_stack(
 #[actix_web::test]
 #[ignore = "requires an installed Playwright browser and the built Web host/WASM artifacts"]
 async fn should_complete_live_native_account_in_the_web_host() {
+    let mut command = tokio::process::Command::new("node");
+    command.arg("sdk/platforms/web/browser/native-account-contract.mjs");
+    run_live_host(command, "Web").await;
+}
+
+/// Drives the generated Swift host against the same authority and delivery worker.
+#[actix_web::test]
+#[ignore = "requires the compiled Swift native account probe"]
+async fn should_complete_live_native_account_through_swift() {
+    let executable = absolute_fixture_path("MP_TEST_NATIVE_SWIFT_PROBE");
+    run_live_host(tokio::process::Command::new(executable), "Swift").await;
+}
+
+/// Drives the generated Kotlin bindings on the JVM with the actual native library.
+#[actix_web::test]
+#[ignore = "requires the compiled Kotlin native account probe and JVM libraries"]
+async fn should_complete_live_native_account_through_kotlin() {
+    let executable = absolute_fixture_path("MP_TEST_NATIVE_KOTLIN_JAVA");
+    let native_library = absolute_fixture_path("MP_TEST_NATIVE_FFI_LIB_DIR");
+    let classpath = std::env::var_os("MP_TEST_NATIVE_KOTLIN_CLASSPATH")
+        .expect("compiled probe and JVM dependencies");
+    let mut command = tokio::process::Command::new(executable);
+    command
+        .arg(format!("-Djna.library.path={}", native_library.display()))
+        .arg("-cp")
+        .arg(classpath)
+        .arg("ProbeKt");
+    run_live_host(command, "Kotlin/JVM").await;
+}
+
+/// Resolves a prebuilt probe or its local runtime without searching or downloading tools.
+fn absolute_fixture_path(name: &str) -> std::path::PathBuf {
+    let path =
+        std::path::PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")));
+    assert!(
+        path.is_absolute() && path.exists(),
+        "{name} must name an installed absolute path"
+    );
+    path
+}
+
+/// Supplies isolated fixture data through pipes and verifies its durable outcome.
+async fn run_live_host(mut command: tokio::process::Command, platform: &str) {
     use std::{path::Path, process::Stdio};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     let mut stack = NativeAccountStack::start().await;
-    let mut child = tokio::process::Command::new("node")
+    let mut child = command
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .arg("sdk/platforms/web/browser/native-account-contract.mjs")
         .env("MP_TEST_NATIVE_DIST_ORIGIN", &stack.origin)
         .env("MP_TEST_NATIVE_AUTH_ORIGIN", &stack.auth_origin)
         .env("MP_TEST_NATIVE_HOST_KEY", &stack.credential.host_key)
@@ -408,12 +450,16 @@ async fn should_complete_live_native_account_in_the_web_host() {
         .env("MP_TEST_NATIVE_APP", &stack.app_ref)
         .env("MP_TEST_NATIVE_CONTACT", CONTACT)
         .env("MP_TEST_NATIVE_PASSWORD", PASSWORD)
+        .env(
+            "MP_TEST_NATIVE_STORAGE",
+            stack.directory.path().join("client-storage"),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()
-        .expect("start the installed Node browser runner");
+        .unwrap_or_else(|error| panic!("start the {platform} fixture: {error}"));
     let mut input = Some(child.stdin.take().unwrap());
     let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut diagnostics = Vec::new();
@@ -439,10 +485,14 @@ async fn should_complete_live_native_account_in_the_web_host() {
         child.wait().await.unwrap()
     })
     .await
-    .expect("live Web contract completed in 45 seconds");
-    assert!(status.success(), "{}", diagnostics.join("\n"));
+    .unwrap_or_else(|_| panic!("live {platform} contract timed out"));
+    assert!(
+        status.success(),
+        "{platform} exited with {status}: {}",
+        diagnostics.join("\n")
+    );
     println!("{}", diagnostics.join("\n"));
     stack
-        .complete(&user.expect("browser returned the persisted user reference"))
+        .complete(&user.expect("host returned the persisted user reference"))
         .await;
 }

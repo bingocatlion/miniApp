@@ -6,4 +6,4 @@
 
 Chrome 的分发凭据合同含真实 Web 和 Rust 账号用例，共 18 项通过。WebKit 27.2 单独复跑真实 Web 用例通过。Chrome 的 7 项 Web 回归合同也通过，含映射账号刷新、原生账号回环及 Dimina IM 桥。真实浏览器用例默认需要显式 `--ignored` 来使用本机已构建的 SDK 和已安装的浏览器。 [复验命令](../../sdk/platforms/web/README.md)
 
-F6 4.7 继续跟踪 Swift/Kotlin 的真实 Auth、宿主登录界面、其余平台适配及移动端设备验收。 [OpenSpec 任务](../../openspec/changes/f6-sdk-core-and-bindings/tasks.md)
+Swift/Kotlin 此后完成本地真实 Auth 联调。F6 4.7 继续跟踪宿主登录界面、其余平台适配及移动端设备验收。 [Swift/Kotlin 联调快照](TASK-SNAPSHOT-2026-12-03-f6-ffi-native-live.md) [OpenSpec 任务](../../openspec/changes/f6-sdk-core-and-bindings/tasks.md)
