@@ -80,7 +80,6 @@ struct Fixture {
     miniapp: Uuid,
     client_id: String,
     session: OpaqueToken,
-    #[cfg(feature = "redis-cache")]
     pool: mp_server::db::DbPool,
     verifier: DeviceSessionVerifier,
 }
@@ -148,7 +147,6 @@ fn fixture() -> Fixture {
         miniapp,
         client_id,
         session,
-        #[cfg(feature = "redis-cache")]
         pool: pool.clone(),
         verifier: DeviceSessionVerifier::new(pool, Arc::new(SystemClock)),
     }
@@ -176,6 +174,240 @@ macro_rules! oauth_app {
 
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+const DEVELOPER_SECRET: &str = "local-fixture-client-credential";
+const DEVELOPER_ISSUER: &str = "developer-auth.fixture.invalid";
+const DEVELOPER_REDIRECT: &str = "https://local-client.fixture.invalid/callback";
+
+/// Registers a confidential client and issuer visible to the restricted Auth connection.
+fn register_developer_client(
+    owner: &mut PgConnection,
+    tenant: Uuid,
+    miniapp: Uuid,
+    developer: &str,
+    method: &str,
+) {
+    use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
+
+    let hash = Argon2::default()
+        .hash_password(
+            DEVELOPER_SECRET.as_bytes(),
+            &SaltString::encode_b64(&[23; 16]).unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_saas.tenant_domain (tenant_id, domain, kind, state, verify_token)
+           VALUES ('{tenant}', '{DEVELOPER_ISSUER}', 'auth_issuer', 'active', 'local-issuer-fixture');
+         INSERT INTO mp_auth.oauth_client
+             (tenant_id,miniapp_id,environment,client_id,secret_hash,redirect_uris,token_endpoint_auth_method)
+           VALUES ('{tenant}','{miniapp}','production','{developer}','{hash}',ARRAY['{DEVELOPER_REDIRECT}'],'{method}');"
+    )).unwrap();
+}
+
+/// Redeems a developer's bound code through the confidential client route using its registered issuer.
+#[actix_web::test]
+async fn should_redeem_registered_developer_code_with_basic_and_pkce() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    let issuer = DEVELOPER_ISSUER;
+    let redirect = DEVELOPER_REDIRECT;
+    enable_offline_access(&mut owner, tenant, miniapp);
+    register_developer_client(
+        &mut owner,
+        tenant,
+        miniapp,
+        developer,
+        "client_secret_basic",
+    );
+    let runtime = JwksRuntime::new(pool, Arc::new(SystemClock), None);
+    let app = oauth_app!(verifier, runtime);
+    let (status, response) = authorize!(
+        &app,
+        session,
+        json!({"client_id": developer, "scope": "im.session offline_access",
+        "code_challenge": CHALLENGE, "code_challenge_method": "S256", "redirect_uri": redirect})
+    );
+    assert_eq!(status, 200, "{response}");
+    let code = response["data"]["code"].as_str().unwrap();
+    let auth = format!(
+        "Basic {}",
+        STANDARD.encode(format!("{developer}:{DEVELOPER_SECRET}"))
+    );
+    let exchange = |host: &str, authorization: Option<&str>, callback: &str| {
+        let mut request = test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", host));
+        if let Some(authorization) = authorization {
+            request = request.insert_header(("authorization", authorization));
+        }
+        request
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("code_verifier", VERIFIER),
+                ("redirect_uri", callback),
+            ])
+            .to_request()
+    };
+
+    let missing = test::call_service(&app, exchange(issuer, None, redirect)).await;
+    assert_eq!(missing.status(), 401);
+    assert_eq!(missing.headers().get("www-authenticate").unwrap(), "Basic");
+    let missing: Value = test::read_body_json(missing).await;
+    assert_eq!(missing["code"], 3418, "{missing}");
+    let wrong_auth = format!(
+        "Basic {}",
+        STANDARD.encode(format!("{developer}:wrong-local-secret"))
+    );
+    for (host, authorization, callback, expected) in [
+        (
+            "unknown-issuer.fixture.invalid",
+            auth.as_str(),
+            redirect,
+            3410,
+        ),
+        (issuer, wrong_auth.as_str(), redirect, 3410),
+        (
+            issuer,
+            auth.as_str(),
+            "https://local-client.fixture.invalid/other",
+            3417,
+        ),
+    ] {
+        let rejected =
+            test::call_service(&app, exchange(host, Some(authorization), callback)).await;
+        let body: Value = test::read_body_json(rejected).await;
+        assert_eq!(body["code"], expected, "{body}");
+    }
+    let exchanged = test::call_service(&app, exchange(issuer, Some(auth.as_str()), redirect)).await;
+    let status = exchanged.status();
+    let headers = exchanged.headers().clone();
+    let body: Value = test::read_body_json(exchanged).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(headers.get("cache-control").unwrap(), "no-store");
+    assert_eq!(body["expires_in"], 900);
+    assert_eq!(body["scope"], "im.session offline_access");
+    let refresh_hash = hex::encode(
+        OpaqueToken::presented_hash(
+            TokenPrefix::RefreshToken,
+            body["refresh_token"].as_str().unwrap(),
+        )
+        .unwrap(),
+    );
+    let access_hash = hex::encode(
+        OpaqueToken::presented_hash(
+            TokenPrefix::AccessToken,
+            body["access_token"].as_str().unwrap(),
+        )
+        .unwrap(),
+    );
+    let replay = test::call_service(&app, exchange(issuer, Some(auth.as_str()), redirect)).await;
+    let replay: Value = test::read_body_json(replay).await;
+    assert_eq!(replay["code"], 3411, "{replay}");
+    assert_eq!(replay["details"]["reason"], "code_reused");
+    assert!(diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.access_token a
+                         JOIN mp_auth.authorization_code c ON c.id = a.origin_code_id AND c.tenant_id = a.tenant_id
+                         WHERE a.tenant_id = '{tenant}' AND a.user_id = '{user}' AND a.client_id = '{developer}'
+                           AND a.token_hash = decode('{access_hash}','hex') AND a.revoked_at IS NOT NULL
+                           AND c.state = 'consumed' AND c.redirect_uri = '{redirect}'
+                           AND EXISTS (SELECT 1 FROM mp_auth.refresh_family f JOIN mp_auth.refresh_token r ON r.family_id = f.id
+                                       WHERE f.id = a.refresh_family_id AND f.origin_code_id = c.id
+                                         AND f.state = 'revoked' AND f.sdk_scopes IS NULL
+                                         AND r.token_hash = decode('{refresh_hash}', 'hex')))
+           AND EXISTS (SELECT 1 FROM mp_auth.consent WHERE user_id = '{user}' AND miniapp_id = '{miniapp}'
+                        AND last_used_at IS NOT NULL) AS ok"
+    )).get_result::<Check>(&mut owner).unwrap().ok);
+}
+
+/// A registered POST credential can redeem fresh codes while a bad PKCE proof burns only its code.
+#[actix_web::test]
+async fn should_consume_failed_pkce_only_after_authenticating_the_post_client() {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let Fixture {
+        mut owner,
+        tenant,
+        miniapp,
+        client_id,
+        session,
+        pool,
+        verifier,
+        ..
+    } = fixture();
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    register_developer_client(&mut owner, tenant, miniapp, developer, "client_secret_post");
+    let runtime = JwksRuntime::new(pool, Arc::new(SystemClock), None);
+    let app = oauth_app!(verifier, runtime);
+    let authorization = json!({"client_id": developer, "scope": "im.session", "code_challenge": CHALLENGE,
+                              "code_challenge_method": "S256", "redirect_uri": DEVELOPER_REDIRECT});
+    let (status, response) = authorize!(&app, session, authorization);
+    assert_eq!(status, 200, "{response}");
+    let code = response["data"]["code"].as_str().unwrap();
+    let basic = format!(
+        "Basic {}",
+        STANDARD.encode(format!("{developer}:{DEVELOPER_SECRET}"))
+    );
+    let wrong_method = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .insert_header(("authorization", basic))
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("code_verifier", "invalid"),
+                ("redirect_uri", DEVELOPER_REDIRECT),
+            ])
+            .to_request(),
+    )
+    .await;
+    let body: Value = test::read_body_json(wrong_method).await;
+    assert_eq!(body["code"], 3410, "{body}");
+
+    let exchange = |code: &str, proof: &str| {
+        test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header(("host", DEVELOPER_ISSUER))
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("code_verifier", proof),
+                ("redirect_uri", DEVELOPER_REDIRECT),
+                ("client_id", developer),
+                ("client_secret", DEVELOPER_SECRET),
+            ])
+            .to_request()
+    };
+    for (proof, reason) in [("invalid", "pkce_mismatch"), (VERIFIER, "code_reused")] {
+        let rejected = test::call_service(&app, exchange(code, proof)).await;
+        let body: Value = test::read_body_json(rejected).await;
+        assert_eq!(body["code"], 3411, "{body}");
+        assert_eq!(body["details"]["reason"], reason);
+    }
+    let (status, response) = authorize!(&app, session, authorization);
+    assert_eq!(status, 200, "{response}");
+    let fresh = response["data"]["code"].as_str().unwrap();
+    let exchanged = test::call_service(&app, exchange(fresh, VERIFIER)).await;
+    assert_eq!(exchanged.status(), 200);
+    let body: Value = test::read_body_json(exchanged).await;
+    assert!(body.get("refresh_token").is_none());
+}
 
 /// Checks developer authorization without allowing it to use the derived SDK client.
 #[actix_web::test]

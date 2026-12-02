@@ -241,7 +241,7 @@ async fn route_catalog_applies_the_miniapp_features() {
     ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
     }
-    for id in ["oauth.authorize", "oauth.token.device"] {
+    for id in ["oauth.authorize", "oauth.token", "oauth.token.device"] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-sdk-oauth"), "{id}");
     }
     assert_eq!(

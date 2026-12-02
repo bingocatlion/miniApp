@@ -17,3 +17,5 @@ Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。A
 `POST /oauth2/authorize:consent` 已接通绑定设备的拒绝与部分批准。拒绝无数据库写入。批准复查实时授权条件，将持久同意、授权码和 `ConsentGranted` 分析事件写入一个租户事务。首次授权 webhook、机密客户端兑换及宿主 Worker 验收继续跟踪。 [同意回归](../bugfix/BugFix-20261202-developer-oauth-consent.md)
 
 首次授权已按订阅在同一租户事务写入 `user.authorized`，持久配对 OpenID 和实际授权范围随事件入队。重复批准无重复事件，outbox 失败会回滚业务写入。机密客户端兑换及宿主 Worker 验收继续跟踪。 [首次授权回归](../bugfix/BugFix-20261202-developer-authorization-webhook.md)
+
+机密客户端授权码已通过现有 `/oauth2/token` 支持 Basic 和表单密钥认证。当前覆盖不含 `openid` 的授权码及其可选首代刷新族。还需接入 RS256 `id_token`、机密客户端刷新和真实 Worker 的 9003、3412 验收。 [兑换回归](../bugfix/BugFix-20261202-developer-oauth-code-exchange.md)

@@ -1229,7 +1229,10 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "diesel-backend")]
     let jwks_runtime = db_pool
         .clone()
-        .filter(|_| served_surfaces.contains(&roles::Surface::WellKnown))
+        .filter(|_| {
+            served_surfaces.contains(&roles::Surface::WellKnown)
+                || (serves_oauth && cfg!(feature = "miniapp-sdk-oauth"))
+        })
         .map(|pool| {
             web::Data::new(surfaces::oauth_jwks::JwksRuntime::new(
                 pool,

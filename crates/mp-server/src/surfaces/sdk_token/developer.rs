@@ -1,0 +1,258 @@
+//! Form and credential handling for registered OAuth clients.
+
+use actix_web::{http::header, middleware::DefaultHeaders, web, HttpRequest};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use mp_contract::{
+    server::{mount_scoped_form, Handle},
+    HttpMethod, MethodSpec, OauthToken, OauthTokenResponse, Surface,
+};
+use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use percent_encoding::percent_decode_str;
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+use super::{grant_error, pkce_challenge, unavailable, TokenEndpointError, TokenForm};
+use crate::{
+    errors::{ErrorCode, JsonApiError},
+    repository::{
+        diesel_impl::sdk_token::{
+            exchange_developer_code, ClientCodeProof, DeveloperCodeOutcome, DeveloperExchange,
+            DeveloperExchangeRequest,
+        },
+        RepositoryError,
+    },
+    surfaces::{issuer_host::request_host, oauth_jwks::JwksRuntime},
+};
+
+#[derive(Deserialize, Serialize)]
+struct DeveloperForm {
+    grant_type: Option<String>,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+    client_assertion: Option<String>,
+    client_assertion_type: Option<String>,
+    code: Option<String>,
+    code_verifier: Option<String>,
+    redirect_uri: Option<String>,
+    scope: Option<String>,
+    refresh_token: Option<String>,
+}
+
+/// Reuses the catalog identity with a typed form to reject duplicate credential fields.
+struct DeveloperFormMethod;
+
+impl MethodSpec for DeveloperFormMethod {
+    const ID: &'static str = OauthToken::ID;
+    const METHOD: HttpMethod = OauthToken::METHOD;
+    const PATH: &'static str = OauthToken::PATH;
+    const SURFACE: Surface = OauthToken::SURFACE;
+    const IDEMPOTENT: bool = OauthToken::IDEMPOTENT;
+    const PATH_PARAMS: &'static [&'static str] = OauthToken::PATH_PARAMS;
+    type Req = DeveloperForm;
+    type Resp = OauthTokenResponse;
+}
+
+/// Mounts the confidential form after the Device-specific route at the same catalog path.
+pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
+    mount_scoped_form::<DeveloperFormMethod, _, _, _>(
+        cfg,
+        prefix,
+        DeveloperGrant,
+        TokenForm,
+        8192,
+        |resource| {
+            resource.wrap(
+                DefaultHeaders::new()
+                    .add((header::CACHE_CONTROL, "no-store"))
+                    .add((header::PRAGMA, "no-cache")),
+            )
+        },
+    );
+}
+
+#[derive(Clone, Copy)]
+struct DeveloperGrant;
+
+impl Handle<DeveloperFormMethod> for DeveloperGrant {
+    type Error = TokenEndpointError;
+
+    /// Authenticates the registered client before processing its PKCE authorization code.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        mut form: DeveloperForm,
+    ) -> Result<OauthTokenResponse, Self::Error> {
+        let credential = credentials(&request, &mut form)?;
+        let host = request_host(&request).ok_or_else(invalid_client)?;
+        let runtime = request
+            .app_data::<web::Data<JwksRuntime>>()
+            .cloned()
+            .ok_or_else(unavailable)?;
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).map_err(|_| unavailable())?;
+        let refresh =
+            OpaqueToken::generate(TokenPrefix::RefreshToken).map_err(|_| unavailable())?;
+        let access_hash = access.hash();
+        let refresh_hash = refresh.hash();
+        let result = web::block(move || {
+            let (pool, clock, base_domain) = runtime.authority();
+            let mut conn = pool.get().map_err(RepositoryError::from)?;
+            exchange_developer_code(
+                &mut conn,
+                DeveloperExchangeRequest {
+                    host: &host,
+                    base_domain,
+                    client: &credential.id,
+                    secret: &credential.secret,
+                    method: credential.method,
+                    proof: form.code_proof(),
+                    access: &access_hash,
+                    refresh: &refresh_hash,
+                },
+                clock,
+            )
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| {
+            tracing::warn!("developer authorization-code exchange database failed");
+            unavailable()
+        })?;
+        match result {
+            DeveloperExchange::InvalidClient => Err(invalid_client().into()),
+            DeveloperExchange::Quota(quota) => Err(quota.into()),
+            DeveloperExchange::Code(outcome) => match outcome {
+                DeveloperCodeOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+                DeveloperCodeOutcome::RedirectMismatch => {
+                    Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch).into())
+                }
+                DeveloperCodeOutcome::Revoked => {
+                    Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into())
+                }
+                DeveloperCodeOutcome::IdentityTokenRequired => Err(unavailable().into()),
+                DeveloperCodeOutcome::Issued {
+                    scopes,
+                    offline,
+                    expires_in,
+                } => {
+                    tracing::debug!(
+                        scopes_count = scopes.len(),
+                        offline,
+                        "developer OAuth code redeemed"
+                    );
+                    Ok(OauthTokenResponse {
+                        access_token: access.expose().to_owned(),
+                        expires_in,
+                        id_token: None,
+                        refresh_token: offline.then(|| refresh.expose().to_owned()),
+                        scope: scopes.join(" "),
+                        token_type: "Bearer".into(),
+                    })
+                }
+            },
+        }
+    }
+}
+
+impl DeveloperForm {
+    /// Converts bearer code and verifier to digests, retaining the exact redirect address for comparison.
+    fn code_proof(&mut self) -> Result<ClientCodeProof<'_>, &'static str> {
+        let code = self.code.take().map(Zeroizing::new);
+        let verifier = self.code_verifier.take().map(Zeroizing::new);
+        if self.grant_type.as_deref() != Some("authorization_code") {
+            return Err("unsupported_grant_type");
+        }
+        if self.scope.is_some() || self.refresh_token.take().map(Zeroizing::new).is_some() {
+            return Err("unexpected_grant_fields");
+        }
+        let digest = code
+            .as_ref()
+            .and_then(|code| OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code))
+            .ok_or("invalid_code")?;
+        Ok(ClientCodeProof {
+            digest,
+            challenge: verifier.as_ref().and_then(|value| pkce_challenge(value)),
+            redirect: self.redirect_uri.as_deref(),
+        })
+    }
+}
+
+struct ClientCredential {
+    id: String,
+    secret: Zeroizing<String>,
+    method: &'static str,
+}
+
+/// Selects exactly one client authentication method and retains no duplicate raw secret.
+fn credentials(
+    request: &HttpRequest,
+    form: &mut DeveloperForm,
+) -> Result<ClientCredential, JsonApiError> {
+    let id = form.client_id.take();
+    let secret = form.client_secret.take().map(Zeroizing::new);
+    let assertion = form.client_assertion.take().map(Zeroizing::new);
+    let mut headers = request.headers().get_all(header::AUTHORIZATION);
+    let presented = headers.next();
+    if headers.next().is_some() || assertion.is_some() || form.client_assertion_type.is_some() {
+        return Err(invalid_client());
+    }
+    let credential = if let Some(header) = presented {
+        if secret.is_some() {
+            return Err(invalid_client());
+        }
+        let header = header.to_str().map_err(|_| invalid_client())?;
+        let (scheme, encoded) = header.split_once(' ').ok_or_else(invalid_client)?;
+        if !scheme.eq_ignore_ascii_case("Basic") || encoded.len() > 4096 {
+            return Err(invalid_client());
+        }
+        let raw = Zeroizing::new(STANDARD.decode(encoded).map_err(|_| invalid_client())?);
+        let (client, supplied) = std::str::from_utf8(&raw)
+            .ok()
+            .and_then(|parts| parts.split_once(':'))
+            .ok_or_else(invalid_client)?;
+        let client = form_component(client)?;
+        if id.as_ref().is_some_and(|id| id != &client) {
+            return Err(invalid_client());
+        }
+        ClientCredential {
+            id: client,
+            secret: Zeroizing::new(form_component(supplied)?),
+            method: "client_secret_basic",
+        }
+    } else if let (Some(id), Some(secret)) = (id.as_ref(), secret) {
+        ClientCredential {
+            id: id.clone(),
+            secret,
+            method: "client_secret_post",
+        }
+    } else {
+        let code = if id.as_ref().is_some_and(|id| id.ends_with(".sdk")) {
+            ErrorCode::TokenInvalid
+        } else {
+            ErrorCode::OAuthClientAuthRequired
+        };
+        return Err(JsonApiError::new(code));
+    };
+    if credential.id.is_empty()
+        || credential.id.len() > 128
+        || credential.secret.is_empty()
+        || credential.secret.len() > 1024
+    {
+        return Err(invalid_client());
+    }
+    Ok(credential)
+}
+
+/// Decodes each Basic credential as an OAuth form component.
+fn form_component(value: &str) -> Result<String, JsonApiError> {
+    let decoded = Zeroizing::new(value.replace('+', " "));
+    percent_decode_str(decoded.as_str())
+        .decode_utf8()
+        .map(|value| value.into_owned())
+        .map_err(|_| invalid_client())
+}
+
+/// Gives bad methods, unknown clients, and invalid secrets a single authentication error.
+fn invalid_client() -> JsonApiError {
+    JsonApiError::new(ErrorCode::OAuthInvalidClient)
+}

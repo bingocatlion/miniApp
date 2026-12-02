@@ -573,6 +573,7 @@
 | 2026-12-02 | BF-20261202-OAUTH-04 | OAuth 授权入口拒绝已登记的开发者客户端 | Auth / OAuth | 授权处理只认派生 SDK 子客户端 | PG17 客户端、环境、redirect、scope、同意需求和签发记录验证 | [详情](docs/bugfix/BugFix-20261202-developer-oauth-authorize.md) |
 | 2026-12-02 | BF-20261202-OAUTH-05 | 开发者同意记录无法提交拒绝或批准 | Auth / OAuth | 已生成绑定记录，同意决策路由及签发事务缺失 | 验证设备匹配、一次性消费、部分批准、当前回调和分析事件 | [详情](docs/bugfix/BugFix-20261202-developer-oauth-consent.md) |
 | 2026-12-02 | BF-20261202-OAUTH-06 | 首次开发者授权没有进入 webhook 队列 | Auth / Notify | 同意 upsert 缺少首次插入结果和订阅投递 | 验证按环境入队、OpenID 配对、重复批准和事务回滚 | [详情](docs/bugfix/BugFix-20261202-developer-authorization-webhook.md) |
+| 2026-12-02 | BF-20261202-OAUTH-07 | 开发者 PKCE 兑换被当成设备表单 | Auth / OAuth | 同一路径仅注册设备凭据处理器 | 验证 Basic、POST、issuer 隔离、精确回调、PKCE 与重放撤销 | [详情](docs/bugfix/BugFix-20261202-developer-oauth-code-exchange.md) |
 | 2026-12-02 | BF-20261202-WEB-03 | WebKit 计时刻度使 BR-06 无法区分亚毫秒耗时 | F7 / Web 桥测试 | 普通页面的时钟按 1 ms 量化 | 跨源隔离实测约 0.02 ms，双引擎各四项 1,000 次性能采样 | [回执](docs/gates/evidence/f7-local-web-bridge-1000/receipt.json) |
 | 2026-12-02 | BF-20261202-IOS-03 | Swift P2P 切片链接时选错 SDK | F6 / xcframework 打包 | Cargo 继承调用环境的 SDKROOT 或采用命令行工具默认值 | 四目标 SDKROOT 回归和实际 iOS Simulator Framework 链接 | [详情](docs/bugfix/BugFix-20261202-xcframework-sysroot.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-05 | Android 宿主 P2P 监听返回网络错误 | F7 / Android Iroh | 宿主未初始化 Android JVM 和应用 Context，Iroh 查 DNS 时触发原生 panic | API 34 实际宿主 RED/GREEN，真实证书直连、失效事件及邮箱重放 | [详情](docs/bugfix/BugFix-20261202-f7-android-p2p-runtime-context.md) |

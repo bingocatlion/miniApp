@@ -193,6 +193,10 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 6. 签发：access token（`kind=user`, scopes, 15min）；若 scopes 含 `offline_access`：`refresh_family(user, client, device_key_id, generation=0, absolute_expires_at=now+90d, origin_code_id)` + `refresh_token(generation=0, expires_at=now+30d)`；含 `openid` → id_token（§9）。
 7. 更新 `consent.last_used_at`；analytics `TokenIssued{grant}`。
 
+Auth 对开发者授权码支持 `client_secret_basic` 和 `client_secret_post`。请求的 Host 按现有 OAuth issuer 规则解析到租户，客户端按登记的认证方式校验 Argon2 密钥。客户端认证和限流先于授权码处理。SDK 的 `Authorization: Device` 使用同一路径上的设备凭据路由。
+
+兑换以认证客户端和租户为键锁定授权码，用常量时间比较 S256 challenge，并核对原回调地址。成功后在同一事务写入哈希访问令牌、可选首代刷新族、同意使用时间和 `TokenIssued`。失败的 PKCE 令授权码失效。同客户端重放会撤销原授权码关联的令牌。当前开发者兑换遇到需要 `id_token` 的 `openid` 授权码返回暂不可用，保留授权码原状态。RS256 签发和机密客户端刷新继续跟踪。
+
 **refresh_token**：`refresh_token, scope?`
 1. `refresh_token WHERE token_hash` → family；family `revoked` → `OAuthTokenRevoked`（3414）；family 的 `client_id` 与认证客户端不符 → `OAuthInvalidGrant`。
 2. **重用检测**：`refresh_token.used_at IS NOT NULL` 或 `generation < family.generation` → 整族 `revoked(reason='reuse')`、该族全部 access_token `revoked_at=now`；webhook `authorization.revoked{reason:"refresh_reuse"}`；返回 `OAuthRefreshReuse`（3415）。不设并发宽限期（安全优先）：SDK 与 `@mp/server-sdk` 必须单飞刷新，文档明确要求。

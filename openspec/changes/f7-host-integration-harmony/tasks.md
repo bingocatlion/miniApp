@@ -152,6 +152,7 @@
   - 2026-12-02 开发者授权入口已使用会话签发环境与客户端登记，并接入精确 redirect、scope 校验和 Redis 待同意记录。九组 PG17 查询及 13 项本机 HTTP 和仓库合同通过。设备挑战及签发 HTTP 回归已补验，同意决策、兑换及 Worker 验收仍待接入。 [授权入口回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-authorize.md)
   - 2026-12-02 同意端点已接通拒绝、部分批准与原子消费。批准按实时策略签发实际范围，并在同一租户事务写入可持久同意和分析事件。首次授权 webhook、机密客户端兑换、真实 Worker 回传 9003 与 3412 继续跟踪。 [同意回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-consent.md)
   - 2026-12-02 本机 PG17、Redis 及开发 KMS 验证首次授权 webhook 入队、配对 OpenID、重复批准去重和写入失败回滚。机密客户端兑换、真实 Worker 回传 9003 与 3412 继续跟踪。 [首次授权回归](../../../docs/bugfix/BugFix-20261202-developer-authorization-webhook.md)
+  - 2026-12-02 开发者授权码兑换已支持 Basic 与 POST 密钥，并验证 PKCE、精确回调、重放和首代刷新族。`openid` 的 RS256 签发、机密客户端刷新和真实 Worker 的 9003、3412 验收仍需完成。 [兑换回归](../../../docs/bugfix/BugFix-20261202-developer-oauth-code-exchange.md)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

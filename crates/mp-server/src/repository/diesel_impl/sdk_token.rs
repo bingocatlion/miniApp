@@ -1,5 +1,11 @@
 //! Platform tenant, session and outbox adapter for SDK token grants.
 
+mod developer;
+pub(crate) use developer::{
+    exchange_developer_code, ClientCodeProof, DeveloperExchange, DeveloperExchangeRequest,
+};
+pub(crate) use mp_miniapp::sdk_oauth::token::DeveloperCodeOutcome;
+
 use chrono::{DateTime, Utc};
 use diesel::PgConnection;
 use mp_miniapp::sdk_oauth::token::{
@@ -131,37 +137,46 @@ impl SdkTokenEffects for SdkEffects {
         tenant: Uuid,
         event: SdkTokenEvent,
     ) -> Result<(), Self::Error> {
-        let mut tx = TenantTxConn::new(conn, tenant);
-        match event {
-            SdkTokenEvent::Issued {
-                app,
-                grant,
-                scopes_count,
-                at,
-            } => PostgresOutboxWriter.write_analytics(
-                &mut tx,
-                NewAnalyticsOutbox {
-                    event: "TokenIssued".into(),
-                    ts: at,
-                    payload: json!({"app_id": app, "grant": grant, "scopes_count": scopes_count}),
-                    dedup_key: None,
-                },
-            ),
-            SdkTokenEvent::RefreshReused { client_id, openid } => {
-                let mut payload = json!({"reason": "refresh_reuse"});
-                if let Some(openid) = openid {
-                    payload["openid"] = openid.into();
-                }
-                PostgresOutboxWriter.write_webhook(
-                    &mut tx,
-                    NewWebhookOutbox {
-                        client_id,
-                        event: "authorization.revoked".into(),
-                        event_id: Uuid::now_v7(),
-                        payload,
-                    },
-                )
+        write_token_event(conn, tenant, event)
+    }
+}
+
+/// Records a token event on the grant's existing transaction connection.
+fn write_token_event(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    event: SdkTokenEvent,
+) -> Result<(), RepositoryError> {
+    let mut tx = TenantTxConn::new(conn, tenant);
+    match event {
+        SdkTokenEvent::Issued {
+            app,
+            grant,
+            scopes_count,
+            at,
+        } => PostgresOutboxWriter.write_analytics(
+            &mut tx,
+            NewAnalyticsOutbox {
+                event: "TokenIssued".into(),
+                ts: at,
+                payload: json!({"app_id": app, "grant": grant, "scopes_count": scopes_count}),
+                dedup_key: None,
+            },
+        ),
+        SdkTokenEvent::RefreshReused { client_id, openid } => {
+            let mut payload = json!({"reason": "refresh_reuse"});
+            if let Some(openid) = openid {
+                payload["openid"] = openid.into();
             }
+            PostgresOutboxWriter.write_webhook(
+                &mut tx,
+                NewWebhookOutbox {
+                    client_id,
+                    event: "authorization.revoked".into(),
+                    event_id: Uuid::now_v7(),
+                    payload,
+                },
+            )
         }
     }
 }

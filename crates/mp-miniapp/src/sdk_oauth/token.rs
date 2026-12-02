@@ -12,6 +12,9 @@ use uuid::Uuid;
 
 use super::postgres::{current_sdk_application, RedactedDigest, SdkApplicationPolicy};
 
+mod developer;
+pub use developer::{redeem_developer_code, DeveloperCodeGrant, DeveloperCodeOutcome};
+
 const ACCESS_TTL: TimeDelta = TimeDelta::minutes(15);
 const REFRESH_TTL: TimeDelta = TimeDelta::days(30);
 const FAMILY_TTL: TimeDelta = TimeDelta::days(90);
@@ -30,6 +33,17 @@ pub struct SdkGrant<'a> {
 }
 
 impl SdkGrant<'_> {
+    /// Projects the validated device and token digests into shared credential storage.
+    fn storage(&self) -> UserTokenStorage<'_> {
+        UserTokenStorage {
+            tenant_id: self.tenant_id,
+            client: self.client,
+            device_key_id: self.device_key_id,
+            new_access: self.new_access,
+            new_refresh: self.new_refresh,
+        }
+    }
+
     /// Rechecks live application admission and the requested scopes in the Auth tenant transaction.
     pub fn authorized_app(
         &self,
@@ -50,6 +64,15 @@ impl SdkGrant<'_> {
             },
         )
     }
+}
+
+/// Storage inputs shared by both client types after grant authorization.
+struct UserTokenStorage<'a> {
+    tenant_id: Uuid,
+    client: &'a str,
+    device_key_id: Uuid,
+    new_access: &'a [u8; 32],
+    new_refresh: &'a [u8; 32],
 }
 
 /// Denials are returned as values so invalidations and reuse events can commit.
@@ -184,9 +207,7 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
         }
     }
 
-    if !challenge.is_some_and(|candidate| {
-        bool::from(candidate.as_bytes().ct_eq(code.code_challenge.as_bytes()))
-    }) {
+    if !check_pkce(challenge, &code.code_challenge) {
         set_code_state(conn, tenant, code.id, "consumed", now)?;
         return Ok(SdkTokenOutcome::InvalidGrant("pkce_mismatch"));
     }
@@ -195,8 +216,9 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
     };
 
     let offline = code.scopes.iter().any(|scope| scope == OFFLINE_SCOPE);
+    let storage = grant.storage();
     let family = if offline {
-        let id = create_family(conn, grant, user, &code, now)?;
+        let id = create_family(conn, &storage, user, code.id, &code.scopes, now)?;
         Some((id, 0))
     } else {
         None
@@ -209,16 +231,16 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
         now,
         expires_at: now + ACCESS_TTL,
     };
-    write_access(conn, grant, access)?;
+    write_access(conn, &storage, access)?;
     set_code_state(conn, tenant, code.id, "consumed", now)?;
     record_issuance(
         conn,
-        effects,
         tenant,
         user,
         app,
         access,
         "authorization_code",
+        |conn, tenant, event| effects.write_event(conn, tenant, event),
     )?;
     Ok(SdkTokenOutcome::Issued {
         scopes: code.scopes,
@@ -309,9 +331,10 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
     .bind::<Int4, _>(generation)
     .bind::<Array<Text>, _>(&scopes)
     .execute(conn)?;
+    let storage = grant.storage();
     write_refresh(
         conn,
-        grant,
+        &storage,
         current.id,
         generation,
         now,
@@ -325,13 +348,26 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
         now,
         expires_at: expiry,
     };
-    write_access(conn, grant, access)?;
-    record_issuance(conn, effects, tenant, user, app, access, "refresh_token")?;
+    write_access(conn, &storage, access)?;
+    record_issuance(
+        conn,
+        tenant,
+        user,
+        app,
+        access,
+        "refresh_token",
+        |conn, tenant, event| effects.write_event(conn, tenant, event),
+    )?;
     Ok(SdkTokenOutcome::Issued {
         scopes,
         refresh: true,
         expires_in,
     })
+}
+
+/// Compares the calculated S256 challenge without leaking matching bytes.
+fn check_pkce(candidate: Option<&str>, expected: &str) -> bool {
+    candidate.is_some_and(|candidate| bool::from(candidate.as_bytes().ct_eq(expected.as_bytes())))
 }
 
 /// Moves a previously locked code to a terminal state.
@@ -358,9 +394,10 @@ fn set_code_state(
 /// Links the initial refresh receipt to its device, scope and origin code.
 fn create_family(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     user: Uuid,
-    code: &CodeRow,
+    code_id: Uuid,
+    scopes: &[String],
     now: DateTime<Utc>,
 ) -> QueryResult<Uuid> {
     let family = Uuid::now_v7();
@@ -376,10 +413,10 @@ fn create_family(
     .bind::<SqlUuid, _>(user)
     .bind::<Text, _>(grant.client)
     .bind::<SqlUuid, _>(grant.device_key_id)
-    .bind::<SqlUuid, _>(code.id)
+    .bind::<SqlUuid, _>(code_id)
     .bind::<Timestamptz, _>(now)
     .bind::<Timestamptz, _>(expires_at)
-    .bind::<Array<Text>, _>(&code.scopes)
+    .bind::<Nullable<Array<Text>>, _>(grant.client.ends_with(".sdk").then_some(scopes))
     .execute(conn)?;
     write_refresh(conn, grant, family, 0, now, expires_at)?;
     Ok(family)
@@ -388,7 +425,7 @@ fn create_family(
 /// Stores a refresh hash up to the earlier of the sliding expiry and family deadline.
 fn write_refresh(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     family: Uuid,
     generation: i32,
     now: DateTime<Utc>,
@@ -421,7 +458,7 @@ struct AccessReceipt<'a> {
 /// Stores the access hash with the exact family generation and original code.
 fn write_access(
     conn: &mut PgConnection,
-    grant: &SdkGrant<'_>,
+    grant: &UserTokenStorage<'_>,
     access: AccessReceipt<'_>,
 ) -> QueryResult<()> {
     diesel::sql_query(
@@ -445,15 +482,15 @@ fn write_access(
 }
 
 /// Updates consent use and queues a count-only event in the token transaction.
-fn record_issuance<E: SdkTokenEffects>(
+fn record_issuance<E: From<diesel::result::Error>>(
     conn: &mut PgConnection,
-    effects: &E,
     tenant: Uuid,
     user: Uuid,
     app: Uuid,
     access: AccessReceipt<'_>,
     grant_type: &'static str,
-) -> Result<(), E::Error> {
+    write_event: impl FnOnce(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
+) -> Result<(), E> {
     diesel::sql_query(
         "UPDATE mp_auth.consent SET last_used_at = $4
          WHERE tenant_id = $1 AND miniapp_id = $2 AND user_id = $3 AND revoked_at IS NULL",
@@ -463,7 +500,7 @@ fn record_issuance<E: SdkTokenEffects>(
     .bind::<SqlUuid, _>(user)
     .bind::<Timestamptz, _>(access.now)
     .execute(conn)?;
-    effects.write_event(
+    write_event(
         conn,
         tenant,
         SdkTokenEvent::Issued {

@@ -1,7 +1,9 @@
 //! OAuth form grants for authenticated mini-app SDK clients.
 
+mod developer;
+
 use actix_web::{
-    http::header, middleware::DefaultHeaders, web, HttpRequest, HttpResponse, ResponseError,
+    guard, http::header, middleware::DefaultHeaders, web, HttpRequest, HttpResponse, ResponseError,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use mp_contract::{
@@ -42,13 +44,23 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
         TokenForm,
         8192,
         |resource| {
-            resource.wrap(
-                DefaultHeaders::new()
-                    .add((header::CACHE_CONTROL, "no-store"))
-                    .add((header::PRAGMA, "no-cache")),
-            )
+            resource
+                .guard(guard::fn_guard(|context| {
+                    context
+                        .head()
+                        .headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|header| header.to_str().ok())
+                        .is_some_and(|header| header.starts_with("Device "))
+                }))
+                .wrap(
+                    DefaultHeaders::new()
+                        .add((header::CACHE_CONTROL, "no-store"))
+                        .add((header::PRAGMA, "no-cache")),
+                )
         },
     );
+    developer::mount(cfg, prefix);
 }
 
 #[derive(Clone, Copy)]
@@ -70,14 +82,14 @@ impl Wrap for TokenForm {
 struct DeviceGrant;
 
 #[derive(Debug, thiserror::Error)]
-enum DeviceGrantError {
+enum TokenEndpointError {
     #[error("{0}")]
     Api(#[from] JsonApiError),
-    #[error("SDK OAuth client quota check denied the request")]
+    #[error("OAuth client quota check denied the request")]
     Quota(#[from] OAuthTokenQuotaError),
 }
 
-impl ResponseError for DeviceGrantError {
+impl ResponseError for TokenEndpointError {
     /// Preserves the underlying HTTP error status.
     fn status_code(&self) -> actix_web::http::StatusCode {
         use actix_web::http::StatusCode;
@@ -91,14 +103,23 @@ impl ResponseError for DeviceGrantError {
     /// Retains protocol error fields and any quota metadata.
     fn error_response(&self) -> HttpResponse {
         match self {
-            Self::Api(error) => error.error_response(),
+            Self::Api(error) => {
+                let mut response = error.error_response();
+                if matches!(error.code, ErrorCode::OAuthClientAuthRequired) {
+                    response.headers_mut().insert(
+                        header::WWW_AUTHENTICATE,
+                        header::HeaderValue::from_static("Basic"),
+                    );
+                }
+                response
+            }
             Self::Quota(error) => error.error_response(),
         }
     }
 }
 
 impl Handle<OauthTokenDevice> for DeviceGrant {
-    type Error = DeviceGrantError;
+    type Error = TokenEndpointError;
 
     /// Applies either the one-time code grant or a refresh using the same device authority.
     async fn handle(

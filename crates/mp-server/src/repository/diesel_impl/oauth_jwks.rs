@@ -12,11 +12,11 @@ use super::{device_certificate_keys::DeviceCertificateKeyRepository, host_app::R
 use crate::repository::RepositoryError;
 
 #[derive(QueryableByName)]
-struct IssuerRow {
+pub(super) struct IssuerRow {
     #[diesel(sql_type = SqlUuid)]
-    tenant_id: Uuid,
+    pub(super) tenant_id: Uuid,
     #[diesel(sql_type = Text)]
-    tenant_state: String,
+    pub(super) tenant_state: String,
 }
 
 #[derive(QueryableByName)]
@@ -49,13 +49,7 @@ pub(crate) fn load(
         .read_only()
         .repeatable_read()
         .run(|connection| {
-            let issuer = diesel::sql_query(
-                "SELECT tenant_id, tenant_state FROM mp_auth.resolve_oauth_issuer($1, $2)",
-            )
-            .bind::<Text, _>(RedactedBind(host))
-            .bind::<Nullable<Text>, _>(platform_base_domain.map(RedactedBind))
-            .load::<IssuerRow>(connection)?
-            .pop();
+            let issuer = resolve_issuer(connection, host, platform_base_domain)?;
             let Some(issuer) = issuer else {
                 return Ok(IssuerKeys::Unknown);
             };
@@ -74,6 +68,21 @@ pub(crate) fn load(
             tracing::debug!(keys = keys.len(), "issuer public verification keys loaded");
             Ok(IssuerKeys::Active(keys))
         })
+}
+
+/// Resolves the same request authority for anonymous JWK discovery and client authentication.
+pub(super) fn resolve_issuer(
+    connection: &mut PgConnection,
+    host: &str,
+    platform_base_domain: Option<&str>,
+) -> Result<Option<IssuerRow>, RepositoryError> {
+    Ok(diesel::sql_query(
+        "SELECT tenant_id, tenant_state FROM mp_auth.resolve_oauth_issuer($1, $2)",
+    )
+    .bind::<Text, _>(RedactedBind(host))
+    .bind::<Nullable<Text>, _>(platform_base_domain.map(RedactedBind))
+    .load::<IssuerRow>(connection)?
+    .pop())
 }
 
 /// Projects public RSA coordinates and selects shared keys when the issuer has no eligible RSA key.

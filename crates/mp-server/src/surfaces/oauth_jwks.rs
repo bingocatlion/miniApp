@@ -36,6 +36,16 @@ impl JwksRuntime {
             platform_base_domain,
         }
     }
+
+    /// Exposes the configured issuer authority to the account token route.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) fn authority(&self) -> (&DbPool, &dyn Clock, Option<&str>) {
+        (
+            &self.pool,
+            self.clock.as_ref(),
+            self.platform_base_domain.as_deref(),
+        )
+    }
 }
 
 /// Mounts the catalog's anonymous JWKS endpoint.
