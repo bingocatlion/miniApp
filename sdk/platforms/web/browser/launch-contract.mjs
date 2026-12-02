@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
@@ -42,14 +45,56 @@ const framePage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" h
 <body class="dd-page"><script>globalThis.process = { env: { NODE_ENV: 'production' } }</script>
 <script type="module" src="/dimina/pageFrame.js"></script>`
 
+/** Runs the developer API on a temporary TLS listener bound to loopback. */
+async function developerFixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'mp-bridge-tls-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const keyPath = join(directory, 'localhost.key')
+  const certPath = join(directory, 'localhost.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048',
+    '-nodes', '-keyout', keyPath, '-out', certPath, '-subj', '/CN=localhost',
+    '-addext', 'subjectAltName=DNS:localhost', '-days', '1'],
+  { stdio: 'ignore' })
+  const accessToken = `mpat_${randomBytes(32).toString('base64url')}`
+  let hostOrigin
+  let received = 0
+  const server = createTlsServer({ key: await readFile(keyPath), cert: await readFile(certPath), maxVersion: 'TLSv1.2' }, (request, response) => {
+    if (request.url !== '/status' || request.headers.origin !== hostOrigin) {
+      response.writeHead(404).end()
+      return
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204, { 'access-control-allow-origin': hostOrigin,
+        'access-control-allow-methods': 'GET', 'access-control-allow-headers': 'authorization' }).end()
+      return
+    }
+    if (request.method !== 'GET' || request.headers.authorization !== `Bearer ${accessToken}`) {
+      response.writeHead(403).end()
+      return
+    }
+    received++
+    response.writeHead(200, { 'access-control-allow-origin': hostOrigin, 'content-type': 'application/json' })
+    response.flushHeaders()
+    response.end(JSON.stringify({ isReady: true }))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const authority = `localhost:${server.address().port}`
+  return { authority, url: `https://${authority}/status`, accessToken,
+    setHostOrigin(value) { hostOrigin = value },
+    get received() { return received },
+  }
+}
+
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', imPackage) {
+async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', { imPackage, developer } = {}) {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
   const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
   const deviceSession = `mpdv_${randomBytes(32).toString('base64url')}`
   const authorizationCode = `mpac_${randomBytes(32).toString('base64url')}`
-  const accessToken = `mpat_${randomBytes(32).toString('base64url')}`
+  const accessToken = developer?.accessToken ?? `mpat_${randomBytes(32).toString('base64url')}`
+  const scope = developer ? 'openid' : 'im.session'
   const challenge = randomBytes(32)
   let devicePublicKey
   const now = Date.now()
@@ -86,7 +131,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
     try {
       if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
         response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage(virtualFilePrefix, imPackage) : framePage)
-      } else if (imPackage && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
+      } else if ((imPackage || developer) && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
         const buffers = []
         for await (const buffer of request) buffers.push(buffer)
@@ -94,7 +139,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
         if (url.pathname === '/oauth2/authorize') {
           assert.ok(request.headers.authorization === `Device ${deviceSession}`)
           const grant = JSON.parse(body)
-          assert.equal(grant.scope, 'im.session')
+          assert.equal(grant.scope, scope)
           assert.equal(grant.client_id, `${appId}.sdk`)
           pkceChallenge = grant.code_challenge
           json({ status: 'code', code: authorizationCode, expires_in: 60 })
@@ -104,7 +149,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
           assert.ok(grant.get('code') === authorizationCode)
           assert.equal(createHash('sha256').update(grant.get('code_verifier')).digest('base64url'), pkceChallenge)
           response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-            access_token: accessToken, token_type: 'Bearer', scope: 'im.session', expires_in: 900,
+            access_token: accessToken, token_type: 'Bearer', scope, expires_in: 900,
           }))
         } else {
           assert.ok(request.headers.authorization === `Bearer ${accessToken}`)
@@ -139,8 +184,8 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
           json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
             allowed: true, app_id: appId, path: 'pages/index', launch_ticket: legacyTicket ?? ticket,
             ...(legacyTicket ? {} : { version_code: 7, version_name: '7.0.0' }),
-            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: imPackage ? ['im.session'] : [],
-            allowed_domains: { request: [], upload: [], download: [], socket: [] },
+            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: imPackage || developer ? [scope] : [],
+            allowed_domains: { request: developer ? [developer.authority] : [], upload: [], download: [], socket: [] },
           })
         } else if (url.pathname.endsWith('device:challenge')) {
           assert.equal(body.device_key_ref, deviceKey)
@@ -277,11 +322,15 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
 test('routes the generated bridge catalog through Chrome and the dimina worker', { timeout: 40_000 }, async t => {
   assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
   const virtualFilePrefix = 'fixture+file://'
-  const fixture = await fixtureServer(['file', 'media', 'store', 'request'], virtualFilePrefix)
+  const developer = await developerFixture(t)
+  const fixture = await fixtureServer(['file', 'media', 'store', 'request'], virtualFilePrefix, { developer })
+  developer.setHostOrigin(fixture.origin)
   t.after(fixture.close)
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ ignoreHTTPSErrors: true })
+  const networkFailures = []
+  page.on('requestfailed', request => networkFailures.push(`${new URL(request.url()).pathname} ${request.failure()?.errorText}`))
   await page.goto(fixture.origin)
   await page.waitForFunction(() => window.hostReady !== undefined)
   await page.evaluate(async ({ selector, ticket, appId, hostUser }) => {
@@ -291,15 +340,22 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
   }, { selector, ticket: fixture.ticket, appId, hostUser: fixture.hostUser })
   await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
   await verifyPublicSdk(page)
-  const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix })
+  let matrix
+  try {
+    matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix, developerUrl: developer.url })
+  } catch (error) {
+    t.diagnostic(JSON.stringify({ service: fixture.observed, developer: developer.received, networkFailures }))
+    throw error
+  }
   assert.equal(matrix.total, 81)
+  assert.equal(developer.received, 1)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })
 
 if (imSdkPath) {
   test('BR-10 sends an IM credential denial to the Dimina worker stream', { timeout: 40_000 }, async t => {
     assert.ok(diminaPath && appPath && mittPath, 'set the three MP_TEST dimina artifact paths')
-    const fixture = await fixtureServer(['im'], 'difile://', imSdkPath)
+    const fixture = await fixtureServer(['im'], 'difile://', { imPackage: imSdkPath })
     t.after(fixture.close)
     const browser = await chromium.launch({ channel: 'chrome' })
     t.after(() => browser.close())

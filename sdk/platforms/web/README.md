@@ -30,6 +30,8 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 
 `MPAuth` 在绑定前和绑定后都通过 worker 验证初始 `auth_changed` 和重复取消。原生签名合约还覆盖 OAuth 兑换后的 scope 签发、过期、跨票据隔离和 3414 撤销。
 
+测试使用 `openssl` 为临时回环 HTTPS 服务签发测试证书。通过 worker 发起的 `MPRequest.request` 兑换 `openid` 授权，服务端核对 Bearer 并返回响应。另一个未列入许可清单的端口返回 3416。测试还核对授权快照后的 scope 更新。
+
 用 `--no-default-features --features host,mp-sdk-core/file` 构建第二个 WASM 产物。将 `MP_TEST_WASM_HOST_PKG` 指向该包，并以 `MP_TEST_BRIDGE_FILE=1` 跑同一命令。该构建验证未授权文件操作返回 3004、合法自定义前缀通过路径校验，以及绝对路径、遍历路径和跨应用路径返回 1103。
 
 BR-10 额外使用以 `--no-default-features --features host,im,client-storage-indexeddb` 构建并经 `wasm-bindgen --target web` 打包的 WASM。将 `MP_TEST_WASM_IM_PKG` 指向该目录，使用同一个 `test:browser` 命令。用例通过真实 Auth HTTP 请求校验令牌对和设备签名，再核对 dimina worker 收到 3801 流内通知。

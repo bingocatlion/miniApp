@@ -1,0 +1,20 @@
+{
+  "checkoutBaseRevision": "7942b96e",
+  "checkedDate": "2026-12-02",
+  "chromeVersion": "158.0.8127.38",
+  "nodeVersion": "26.7.0",
+  "wasmBuildFeatures": ["host", "im", "wasm-only", "single-threaded"],
+  "catalogRoutes": 81,
+  "diminaWorkerRoutes": 38,
+  "wasmHostRoutes": 43,
+  "catalogFailureFixtures": 15,
+  "browserContractsPassed": 3,
+  "webHostTestsPassed": 13,
+  "miniappJsTestsPassed": 23,
+  "catalogValidatorAndGeneratorTestsPassed": 6,
+  "localGeneratedDriftExitCode": 1,
+  "authenticatedDeveloperRequestsReceived": 1,
+  "developerDomainDenialCode": 3416,
+  "scopeChangeObserved": "openid",
+  "pendingWorkerFixtures": ["MPIM.onEvent/9015", "MPAuth.authorize/9003", "MPAuth.authorize/3412"]
+}

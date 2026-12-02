@@ -66,14 +66,14 @@ async function workerPackets(worker, count, code) {
   }, { count, code })
 }
 
-/** Verifies the authorization snapshot and duplicate unwatch through the worker. */
+/** Verifies the authorization packets and duplicate unwatch through the worker. */
 async function verifyAuthStream(worker, envelope, sub, expected) {
   await worker.evaluate(() => {
     globalThis.bridgeFixturePackets = []
     globalThis.wx.extOnBridge({ module: 'MPAuth', event: 'onEvent',
       callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
   })
-  assert.deepEqual(await workerPackets(worker, 1), [{ ...expected, sub }])
+  assert.deepEqual(await workerPackets(worker, expected.length), expected.map(packet => ({ ...packet, sub })))
   const unwatch = { module: 'MPAuth', name: 'MPAuth.unwatch', request: { __mp: envelope, sub } }
   assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
 }
@@ -119,7 +119,7 @@ export async function verifyImConnectionStream(page, { appId, ticket, hostUser }
 }
 
 /** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */
-async function verifyReadinessStream(page, worker, envelope, firstSub, stream, capabilities) {
+async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }) {
   const watch = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope } }
   const [created] = await invokeWorker(worker, [watch])
   const secondSub = created.success?.sub
@@ -132,7 +132,8 @@ async function verifyReadinessStream(page, worker, envelope, firstSub, stream, c
   })
   const initial = await workerPackets(worker, 2)
   const payload = { ...stream.success.payload,
-    vector: { ...stream.success.payload.vector, capabilities } }
+    vector: { ...stream.success.payload.vector, capabilities,
+      store: modules.includes('MPStore') && capabilities.includes('store') ? 'ready' : 'disabled' } }
   assert.deepEqual(initial, [firstSub, secondSub].map(sub => ({ ...stream.success, sub, payload })))
   const unwatch = { module: 'MPUpdate', name: 'MPUpdate.unwatch', request: { __mp: envelope, sub: firstSub } }
   assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
@@ -159,7 +160,7 @@ export async function verifyUnboundBridge(page, { appId, ticket }) {
   const [auth] = await invokeWorker(worker, [{ module: 'MPAuth', name: 'MPAuth.watch', request: { __mp: envelope } }])
   assert.match(auth.success?.sub ?? '', /^w_/)
   await verifyAuthStream(worker, envelope, auth.success.sub,
-    { type: 'event', seq: 1, payload: { kind: 'auth_changed', account_state: 'unbound', scopes: [] } })
+    [{ type: 'event', seq: 1, payload: { kind: 'auth_changed', account_state: 'unbound', scopes: [] } }])
   return { file: modules.includes('MPFile') }
 }
 
@@ -183,8 +184,10 @@ export async function verifyLegacyLaunchBridge(page, selector) {
 }
 
 /** Runs the wire fixtures against the public WASM SDK and the dimina service worker. */
-export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePrefix }) {
+export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePrefix, developerUrl }) {
   const catalog = loadCatalog()
+  const capabilities = catalog.modules.find(module => module.module === 'MPAuth')
+    .events.find(event => event.event === '__hello').success.capabilities
   const metadata = await page.evaluate(async () => {
     const host = await window.hostReady
     return { modules: host.sdk.compiledBridgeModules(), appId: window.launchFixture.appId }
@@ -197,15 +200,24 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
     if (request?.path?.startsWith('difile://')) {
       request.path = virtualFilePrefix + request.path.slice('difile://'.length)
     }
+    if (event.module === 'MPRequest' && event.event === 'request') request.url = developerUrl
     return {
       name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
       request, success, implemented: event.implemented, feature: event.feature,
       available: metadata.modules.includes(event.module),
+      missingCapability: event.event === '__hello' ? undefined
+        : [module.capability, event.capability].find(required => required && !capabilities.includes(required)),
     }
   }))
   const workerEntries = entries.filter(entry => entry.available && !entry.stream && !entry.feature)
   const worker = serviceWorker(page)
-  const workerResponses = await invokeWorker(worker, workerEntries)
+  const requestIndex = workerEntries.findIndex(entry => entry.name === 'MPRequest.request')
+  // Start auth watches before the developer request causes the first scope grant.
+  const workerResponses = await invokeWorker(worker, workerEntries.filter((_, index) => index !== requestIndex))
+  if (requestIndex !== -1) {
+    const [response] = await invokeWorker(worker, [workerEntries[requestIndex]])
+    workerResponses.splice(requestIndex, 0, response)
+  }
   const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
   const authStream = entries.find(entry => entry.name === 'MPAuth.onEvent')
   const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream && !workerEntries.includes(entry))
@@ -228,10 +240,17 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }, { entries: hostEntries, appId, ticket })
 
   const failure = (name, entry) => fixtureFailure(catalog, name, entry.name, entry.stream)
+  const capabilityFailure = entry => ({
+    ...failure('capability_missing', entry),
+    errMsg: `${entry.name}:fail capability not declared: ${entry.missingCapability}`,
+    details: { capability: entry.missingCapability },
+  })
 
   for (const [index, entry] of workerEntries.entries()) {
     const response = workerResponses[index]
-    if (!entry.implemented) {
+    if (entry.missingCapability) {
+      assert.deepEqual(response, { failure: capabilityFailure(entry) }, entry.name)
+    } else if (!entry.implemented) {
       assert.deepEqual(response, { failure: failure('not_implemented', entry) }, entry.name)
     } else if (entry.name.endsWith('.__hello')) {
       const { contract_release_id, ...reported } = response.success ?? {}
@@ -248,8 +267,12 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }
   for (const [index, entry] of hostEntries.entries()) {
     const response = hostResponses[index]
-    const name = entry.available && !entry.feature ? 'not_implemented' : 'surface_disabled'
-    assert.deepEqual(response, { failure: failure(name, entry) }, entry.name)
+    // The WASM IM feature includes its group operations.
+    const compiled = entry.available && (!entry.feature || entry.feature === 'im-group')
+    const name = compiled ? 'not_implemented' : 'surface_disabled'
+    const expected = compiled && entry.missingCapability
+      ? capabilityFailure(entry) : failure(name, entry)
+    assert.deepEqual(response, { failure: expected }, entry.name)
   }
 
   const envelope = { ...catalog.envelope, appId, ticket }
@@ -265,6 +288,13 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
     { failure: failure('bridge_too_old', oldShell) },
     { failure: failure('payload_too_large', oversized) },
   ])
+  if (metadata.modules.includes('MPRequest')) {
+    const deniedRequest = { module: 'MPRequest', name: 'MPRequest.request',
+      request: { __mp: envelope, url: 'https://localhost/status', method: 'GET', with_token: true } }
+    assert.deepEqual(await invokeWorker(worker, [deniedRequest]), [
+      { failure: failure('manifest_domain_denied', deniedRequest) },
+    ])
+  }
   if (metadata.modules.includes('MPFile')) {
     const otherApp = 'mp_app_00000000000000000000000001'
     const unsafePaths = [
@@ -283,9 +313,13 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }
   const watch = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPUpdate.watch')]
   const auth = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.watch')]
-  await verifyAuthStream(worker, envelope, auth.success.sub, authStream.success)
+  const authPackets = [authStream.success]
+  if (metadata.modules.includes('MPRequest')) {
+    authPackets.push({ ...authStream.success, seq: 2, payload: { ...authStream.success.payload, scopes: ['openid'] } })
+  }
+  await verifyAuthStream(worker, envelope, auth.success.sub, authPackets)
   const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
-  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success.capabilities)
+  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success)
   return {
     total: workerEntries.length + hostEntries.length + 2,
     worker: workerEntries.length + 2,

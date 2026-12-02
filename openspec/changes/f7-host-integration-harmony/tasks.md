@@ -125,6 +125,7 @@
   - 2026-11-28 最小 host 和启用 file 的构建都遍历 80 个事件。最小构建 17 个、file 构建 27 个通过真实 dimina worker，其余通过浏览器 WASM 宿主核对入口错误。共验证 9 个可用失败样本、就绪初值、重复取消和票据结束。9015 溢出、路径校验及 9003、3412、3416 的事件业务路径继续跟踪。
   - 启用 IM 的 WASM 产物单独验证 `MPIM` 连接初值、重复取消和 Auth 返回 3801 时由 worker 的 `onEvent` 接收固定错误体。
   - 带 file 的构建由真实 worker 验证 28 个事件，其余 53 个经浏览器 WASM 入口验证。新增 `MPAuth` 绑定前后快照和重复取消。
+  - 2026-12-02 本机 Chrome 和含 IM 的 WASM 核对 81 个事件，38 个经 Dimina worker，43 个经 WASM 入口。受信请求经真实回环 HTTPS 验证 Bearer、响应和 3416，授权流验证新增 scope。真实 worker 的 9015 与 `MPAuth.authorize` 的 9003、3412 待验收。 [本机回执](../../../docs/gates/evidence/f7-local-web-bridge-catalog-7942b96e/receipt.json)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 
