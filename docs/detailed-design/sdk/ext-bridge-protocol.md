@@ -123,6 +123,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 - **JS 壳永不调用 `extOffBridge`**（带回调会被 dimina 当成新订阅）；`extOnBridge` 注册在小程序生命周期内常驻，由 dimina 在销毁时清理。
 - 流内错误（`code` 为 3801 等）以 `{type:'error'}` 事件投递；`watch` 本身的错误（票据、能力、参数）走 `onFail`。
 - 背压：原生每个 sub 队列上限 256 条，进度类事件合并（只留最新），关键事实（消息、任务完成、授权撤销）不合并；溢出发 `{type:'error', code:9015, error_key:'sdk.event_overflow'}`，JS 壳先 `unwatch` 再重新 `watch`（对齐 `P-EVT-BP`）。
+- 共用回调已注册时，新 sub 的首批事件可能早于 `watch` 成功响应到达。JS 壳按 sub 暂存，每个 sub 最多 256 条。暂存溢出或收到 9015 时沿用同一恢复流程。收到 `end` 时丢弃该 sub 尚未派发的暂存事件，终止该订阅。
 - Runnable 调用后 SDK 停止该 module 的所有推送并释放全部 sub；可重入、幂等。
 
 `MPUpdate` 的 Rust 订阅从 `watch` 成功时开始收集账号转换，覆盖 `onEvent` 回调接入前的间隔。同一账号状态下，连接和同步进度只保留最新快照。每个逻辑订阅独立维护 256 条待送事件和自己的 `seq`。新增一条不可合并的转换导致超限时，该订阅丢弃积压，发送一次 `9015`，随后等待 JS 用 `unwatch` 和 `watch` 恢复。重建后的订阅在已有物理回调上从 `seq=1` 取得当前快照。票据关闭、过期或解绑时，已排队的快照作废，回调收到 `end`。

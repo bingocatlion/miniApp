@@ -89,6 +89,7 @@
   - `MPUpdate` 在真实签名绑定路径验证 256 条待送转换、按账号状态合并进度、单次 9015、原回调重建及票据终止隔离。BR-03 随机 `watch` / `unwatch` 守恒通过。
   - `MPIM.watch {}` 已接入每票据的 Wire2 连接状态。原生签名合同和真实 Chrome dimina worker 通过 BR-10，区分绑定前的一次性 9011 与凭据兑换后的 3801 流内事件。会话消息监听和其他模块的事件生产者继续跟踪。
   - `MPAuth` 从启动票据开始发账号和授权快照。签名测试验证绑定、本票据获准的 scope、无新请求时的 scope 过期和确认撤销。旧账号待送事件失效，Chrome worker 验证绑定前后及重复取消。
+  - 2026-12-02 JS 壳按 sub 暂存早于 `watch` 回执到达的事件，独立执行 256 条上限。暂存溢出仅重建对应订阅，`end` 保留且终止该订阅。三项新增回归和 Chrome 真 worker 的 BR-10 通过。 [回归记录](../../../docs/bugfix/BugFix-20261202-f7-early-watch-packets.md)
 - [x] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
   - Rust 签名启动合同覆盖默认及自定义方案、原始和 URL 编码的非法路径、票据与能力门控顺序。带 file 的 WASM 通过 Chrome 和 dimina worker 验证本地文件入参返回 1103。尚无文件处理器的合法请求仍返回 `not_implemented`。
 - [x] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准

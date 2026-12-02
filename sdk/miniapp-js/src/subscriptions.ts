@@ -24,7 +24,7 @@ export class ModuleSubscriptions {
   private listening = false
   private readonly watches = new Map<string, Watch>()
   private attaching = 0
-  private early: Fields[] = []
+  private readonly early = new Map<string, Fields[]>()
 
   /** Accepts the bridge operations used to manage this module's watches. */
   constructor(
@@ -61,9 +61,9 @@ export class ModuleSubscriptions {
       watch.sub = sub
       watch.seq = 0
       this.watches.set(sub, watch)
-      const queued = this.early.filter(packet => packet.sub === sub)
-      this.early = this.early.filter(packet => packet.sub !== sub)
-      for (const packet of queued) this.receive(packet, false)
+      const queued = this.early.get(sub)
+      this.early.delete(sub)
+      for (const packet of queued ?? []) this.receive(packet, false)
 
       if (this.listening) return
       this.listening = true
@@ -77,7 +77,7 @@ export class ModuleSubscriptions {
       }
     } finally {
       this.attaching--
-      if (this.attaching === 0) this.early = []
+      if (this.attaching === 0) this.early.clear()
     }
   }
 
@@ -89,6 +89,29 @@ export class ModuleSubscriptions {
     return sub
   }
 
+  /** Bounds each early queue independently and preserves terminal control packets. */
+  private bufferEarly(sub: string, packet: Fields): void {
+    const queue = this.early.get(sub)
+    if (packet.type === 'end') {
+      this.early.set(sub, [packet])
+      return
+    }
+    const first = queue?.[0]
+    if (first?.type === 'end' || first?.code === MpErrorCode.EventOverflow) return
+    if (packet.type === 'error' && packet.code === MpErrorCode.EventOverflow) {
+      this.early.set(sub, [packet])
+    } else if (!queue) {
+      this.early.set(sub, [packet])
+    } else if (queue.length < MAX_EARLY_PACKETS) {
+      queue.push(packet)
+    } else {
+      this.early.set(sub, [{
+        type: 'error', sub, code: MpErrorCode.EventOverflow,
+        error_key: 'sdk.event_overflow', errMsg: `${this.module}.onEvent:fail event queue overflow`,
+      }])
+    }
+  }
+
   /** Routes ordered packets and retires overflowed watch IDs before recovery. */
   private receive(value: unknown, mayArriveEarly = true): void {
     const packet = record(value)
@@ -97,7 +120,7 @@ export class ModuleSubscriptions {
     const watch = this.watches.get(sub)
     if (!watch) {
       // A subsequent watch can receive its first packet in the same callback batch as its ID.
-      if (mayArriveEarly && this.attaching > 0 && this.early.length < MAX_EARLY_PACKETS) this.early.push(packet)
+      if (mayArriveEarly && this.attaching > 0) this.bufferEarly(sub, packet)
       return
     }
     switch (packet.type) {

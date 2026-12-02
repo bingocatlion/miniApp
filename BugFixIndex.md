@@ -581,3 +581,4 @@
 | 2026-12-02 | BF-20261202-IOS-03 | Swift P2P 切片链接时选错 SDK | F6 / xcframework 打包 | Cargo 继承调用环境的 SDKROOT 或采用命令行工具默认值 | 四目标 SDKROOT 回归和实际 iOS Simulator Framework 链接 | [详情](docs/bugfix/BugFix-20261202-xcframework-sysroot.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-05 | Android 宿主 P2P 监听返回网络错误 | F7 / Android Iroh | 宿主未初始化 Android JVM 和应用 Context，Iroh 查 DNS 时触发原生 panic | API 34 实际宿主 RED/GREEN，真实证书直连、失效事件及邮箱重放 | [详情](docs/bugfix/BugFix-20261202-f7-android-p2p-runtime-context.md) |
 | 2026-12-02 | BF-20261202-F7-DEMO-01 | 宿主演示无法统一从文件读取分发地址 | F7 / 四端 demo | Web CLI 要求单独提供地址，Swift 与 Harmony 只识别旧字段 | 三端配置 RED/GREEN、Chrome 宿主用例和 94 个演示文件泄漏扫描 | [详情](docs/bugfix/BugFix-20261202-f7-demo-local-profile.md) |
+| 2026-12-02 | BF-20261202-F7-JS-01 | 并发 watch 丢首帧或结束事件 | F7 / 小程序 JS 桥 | 回执前事件共享一个缓冲区，满载时静默丢包 | 并发容量、结束、单订阅重建红绿回归和 Chrome 真 worker | [详情](docs/bugfix/BugFix-20261202-f7-early-watch-packets.md) |
