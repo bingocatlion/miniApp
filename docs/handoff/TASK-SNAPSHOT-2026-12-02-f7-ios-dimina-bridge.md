@@ -19,3 +19,7 @@ DiminaKit 的按键读取接口经 `data.request` 传递请求。iOS 依据启�
 F7 11.4 的 iOS 和 Chrome 均通过。iOS Release XCUITest 先记录六天后到期的原凭据对应清单，随后把 SDK 签名请求交给真实分发服务完成轮换。Dimina 两次打开，轮换后原样回读新旧 URL 均为 200，版本及包摘要一致。Chrome 用同一服务复跑 BR-11 和 E-HOST-02，两项均通过。
 
 [iOS 轮换与 Chrome 回归回执](../gates/evidence/f7-local-ios-manifest-rotation/receipt.json)
+
+## 下架后离线复验
+
+iOS 27.2 Release XCUITest 通过真实分发服务启动发布包，再读取真实 PostgreSQL 下架状态。服务端返回 `delisted/keep`，断开分发请求后仍显示 9018。两次拒绝期间无小程序视图及清单请求，原始上架状态已恢复。共用转发夹具的 BR-11 再次通过。11.3 尚待 Android 和 Harmony。 [iOS E-HOST-02 回执](../gates/evidence/f7-local-ios-delisted-offline/receipt.json)

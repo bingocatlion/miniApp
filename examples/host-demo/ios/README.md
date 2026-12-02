@@ -140,6 +140,13 @@ python3 examples/host-demo/ios/BridgeUITests/run_rotation.py \
 
 本机转发器只修改当次登记令牌的测试到期时间，并对第一次签名轮换返回临时 503。两次 XCUITest 启动通过同一个 Swift SDK 和 DiminaKit 请求真实清单。随后转发器重新请求实际使用的新旧 URL，核对 `mt`、`lang`、发布版本和包摘要。测试夹具数据库会保留当次生成的两条令牌记录。 [iOS BR-11 回执](../../../docs/gates/evidence/f7-local-ios-manifest-rotation/receipt.json)
 
+
+### 真实下架及离线拒绝 E-HOST-02
+
+使用同一份 Release 构建和一次性分发库。给 `run_rotation.py` 命令加 `--scenario delisted`，并选用新的 `--result` 路径。
+
+XCUITest 先打开线上发布包，再调用本机转发器将该应用改为下架。等待分发快照刷新后，真实服务返回 `delisted/keep`，宿主显示 9018。随后转发器在 TCP 层断开 SDK 的分发请求，XCUITest 再验收同样的拒绝提示和宿主界面。转发器核对两次拒绝期间均无清单请求，并在退出时恢复夹具的上架状态。 [iOS E-HOST-02 回执](../../../docs/gates/evidence/f7-local-ios-delisted-offline/receipt.json)
+
 ## 当前验证
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。

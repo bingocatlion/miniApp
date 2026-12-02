@@ -162,7 +162,8 @@
 - [ ] 11.2 四端以种子示例小程序跑 E-HOST-01（登记 → 检查 → 带 `__mpt` 启动 → dimina 用 `mt` 拉清单下载校验 → 运行 → `__hello` 与 `getLaunchInfo` 往返）；验证：四端 E2E 用例全绿，事件上报在服务端可查
   - 原生 Rust SDK 的签名批次已在本地真实 API 和受限 PG17 验证，分发 inbox 与去重后的分析 outbox 均可查。四端 E2E 继续跟踪。 [SA-07 验收](../../../docs/bugfix/BugFix-20261128-dist-events-ingestion.md)
 - [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿
-  - 2026-12-02 Chrome 用本机正式分发和隔离 PG17 验证先启动、再下架。真实启动检查返回 `delisted/keep`，在线及断开分发请求后均显示 9018。两次拒绝都未挂载 Dimina 页面，也未读取清单。其余三端继续跟踪。 [Chrome E-HOST-02 回执](../../../docs/gates/evidence/f7-local-web-delisted-offline/receipt.json)
+  - 2026-12-02 Chrome 用本机正式分发和隔离 PG17 验证先启动、再下架。真实启动检查返回 `delisted/keep`，在线及断开分发请求后均显示 9018。两次拒绝都未挂载 Dimina 页面，也未读取清单。[Chrome E-HOST-02 回执](../../../docs/gates/evidence/f7-local-web-delisted-offline/receipt.json)
+  - 2026-12-02 iOS 27.2 Release XCUITest 使用真实 Swift SDK、DiminaKit 与本机分发和隔离 PG17。发布包成功打开。下架后的真实检查返回 `delisted/keep`，宿主在线及分发连接被断开后均显示 9018。两次拒绝期间均无小程序视图和清单请求，原上架状态已恢复。Android 与 Harmony 继续跟踪。 [iOS E-HOST-02 回执](../../../docs/gates/evidence/f7-local-ios-delisted-offline/receipt.json)
 - [x] 11.4 清单令牌轮换端到端：把令牌到期时间夹具调到 6 天内，验证轮换后新旧 URL 均能拉清单；验证：BR-11 E2E 通过
   - 2026-12-02 Chrome 用正式分发接口与隔离 PG17，把新登记的令牌调到六天后到期。首次临时失败复用旧 URL，随后 SDK 签名轮换得到新令牌，Dimina 两次打开均成功。轮换后用独立 HTTP 上下文回读新旧 URL 均为 200，清单发布版本和包摘要一致。 [Chrome BR-11 回执](../../../docs/gates/evidence/f7-local-web-manifest-rotation-b9817d44/receipt.json)
   - 2026-12-02 iOS 27.2 Release XCUITest 使用真实 Swift SDK、DiminaKit、本机分发进程和隔离 PG17。六天到期时首次临时失败沿用旧凭据，随后真实服务验证设备签名并轮换。Dimina 两次打开，轮换后原样回读新旧 URL 均为 200，清单的规范 App ID、版本 1000 及包摘要一致。 [iOS BR-11 回执](../../../docs/gates/evidence/f7-local-ios-manifest-rotation/receipt.json)

@@ -6,9 +6,9 @@ final class RotationTests: XCTestCase {
     @MainActor
     func testPublishedLaunchAcrossManifestRotation() async throws {
         continueAfterFailure = false
-        let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["MP_HOST_ROTATION_FIXTURE"])
+        let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["MP_HOST_PUBLISHED_FIXTURE"])
         let app = XCUIApplication()
-        app.launchEnvironment["MP_HOST_ROTATION_FIXTURE"] = endpoint
+        app.launchEnvironment["MP_HOST_PUBLISHED_FIXTURE"] = endpoint
         app.launch()
 
         let publish = app.buttons["host-launch-sample"]

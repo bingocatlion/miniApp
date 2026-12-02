@@ -180,13 +180,13 @@ private struct PublishedLaunchFixture: Decodable {
     /// The release scheme still uses fixture credentials only when XCTest supplies an address.
     static var isConfigured: Bool {
         let env = ProcessInfo.processInfo.environment
-        return env["MP_HOST_ROTATION_FIXTURE"] != nil || env["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] != nil
+        return env["MP_HOST_PUBLISHED_FIXTURE"] != nil || env["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] != nil
     }
 
     /// Reads an isolated real host once, or uses the bundled synthetic bridge credentials.
     static func load() async throws -> PublishedLaunchFixture {
         let env = ProcessInfo.processInfo.environment
-        if let endpoint = env["MP_HOST_ROTATION_FIXTURE"], let url = localURL(endpoint) {
+        if let endpoint = env["MP_HOST_PUBLISHED_FIXTURE"], let url = localURL(endpoint) {
             let (data, response) = try await URLSession.shared.data(for: URLRequest(
                 url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10
             ))
