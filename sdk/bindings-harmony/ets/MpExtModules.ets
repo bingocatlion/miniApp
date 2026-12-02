@@ -4,7 +4,7 @@
  * Call registerMpExtModules(app, sdk) after creating the DMPApp and before launch. Each closure
  * reads its DMPApp's current appConfig.appId on dispatch, so Rust cross-checks it against
  * __mp.appId and the ticket's appId (R28, BD-03). `onEvent` subscriptions bind to the ticket of
- * this container (sdk.ticketOf(appId)); dimina calls the returned function on extOffBridge or on
+ * this container (the supplied launch ticket when present); Dimina calls the returned function on extOffBridge or on
  * mini program destruction.
  *
  * Conversions use only DMPMap get / set and standard JSON. dimina 1.8.0's DMPMap has no keys();
@@ -44,14 +44,16 @@ function failMap(e: Object, module: string, event: string): DMPMap {
 }
 
 /** Registers every compiled MP* module on this DMPApp. */
-export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
+export function registerMpExtModules(app: DMPApp, sdk: MpSdk, launchTicket?: string): void {
   for (const m of sdk.readiness().modules) {
     app.registerExtModule(m, (event: string, data: DMPMap, cb: DMPExtCallback): (() => void) | null => {
       const appId: string = app.appConfig.appId;
       if (event === 'onEvent') {
         let id: number = 0;
         try {
-          id = sdk.bridgeSubscribe(m, sdk.ticketOf(appId), (j: string) => cb.onSuccess(toDMPMap(j)));
+          const ticket = launchTicket ?? sdk.ticketOf(appId);
+          if (launchTicket !== undefined && sdk.verifyLaunchTicket(ticket, appId) !== 0) return null;
+          id = sdk.bridgeSubscribe(m, ticket, (j: string) => cb.onSuccess(toDMPMap(j)));
         } catch (e) {
           // No live ticket for this container: the subscription stays inert (watch already failed).
           return null;

@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 10.4 Harmony launch wrapper",
+  "checkout_base_revision": "277b5b09",
+  "dimina_version": "1.8.0",
+  "host_contract": {
+    "test": "sdk/bindings-harmony/napi/tests/mini-program-launch.mjs",
+    "toolchain": "strict TypeScript and Node on macOS",
+    "upstream_components": ["DMPAppConfig", "DMPLaunchConfig", "DMPMap"],
+    "test_substitutes": ["DMPApp worker and router lifecycle", "DMPAppManager package operations", "signed ticket port"],
+    "baseline_contract_tests_failed": 3,
+    "queued_detachment_red": "ticket was still valid before the native operation finished",
+    "contract_tests_passed": 6,
+    "contract_tests_failed": 0,
+    "checks": [
+      "canonical app and signed launch parameters through pinned config interfaces",
+      "enrollment of extensions before cold startup and route completion",
+      "manager config serialization excludes both credentials",
+      "detachment revokes its ticket before the package queue drains",
+      "owned replacement retires the old ticket and stale handles preserve the new ticket",
+      "9018 refusal with keep or canonical package removal and recovery from rejection",
+      "two removals submitted in the same tick without native mutation overlap"
+    ]
+  },
+  "bridge_regression": {
+    "test": "sdk/bindings-harmony/napi/tests/ext-modules.mjs",
+    "components": "real Rust/NAPI addon with pinned DMPMap and dispatcher sources",
+    "tests_passed": 4,
+    "tests_failed": 0,
+    "owned_watch_checks_current_app_id_and_exact_ticket": true
+  },
+  "device_acceptance_pending": [
+    "ArkTS Hvigor and HAR packaging",
+    "real NEXT worker receiving launch options through BR-08 and BD-02",
+    "native capsule and host route lifecycle wiring",
+    "device log scan for full launch credentials"
+  ]
+}

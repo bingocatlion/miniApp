@@ -157,7 +157,7 @@ async function launchFixture(t) {
   const plan = await sdk.prepareLaunch('demo_harmony')
   assert.ifError(serviceError)
   assert.equal(plan.app_id, appId)
-  return { sdk, input: toDMPMap(JSON.stringify({ __mp: { v: 1, appId, ticket: plan.ticket, rid } })) }
+  return { sdk, ticket: plan.ticket, input: toDMPMap(JSON.stringify({ __mp: { v: 1, appId, ticket: plan.ticket, rid } })) }
 }
 
 /** Captures both the outcome and completion callbacks from the pinned Dimina dispatcher. */
@@ -236,9 +236,9 @@ test('accepts an authorized DMPApp and rejects the same request in a second DMPA
   await sdk.shutdown()
 })
 
-test('delivers a watched event through its DMPApp and allows Dimina to cancel the stream', { timeout: 8_000 }, async t => {
+test('binds a watched event to its exact DMPApp ticket and lets Dimina cancel the stream', { timeout: 8_000 }, async t => {
   // given a watch opened through the owning app's one-shot dispatcher
-  const { sdk, input } = await launchFixture(t)
+  const { sdk, ticket, input } = await launchFixture(t)
   const { DMPApp, DMPMap, DMPBridgeCallbackType } = appPackage
   const app = new DMPApp({ appId })
   const cancellations = []
@@ -247,7 +247,18 @@ test('delivers a watched event through its DMPApp and allows Dimina to cancel th
     cancellations.push(id)
     unsubscribe(id)
   }
-  registerMpExtModules(app, sdk)
+  sdk.ticketOf = () => assert.fail('an owned presentation must not fall back to the latest ticket')
+  const subscribed = []
+  const subscribe = sdk.bridgeSubscribe.bind(sdk)
+  sdk.bridgeSubscribe = (module, observed, callback) => {
+    subscribed.push(observed)
+    return subscribe(module, observed, callback)
+  }
+  registerMpExtModules(app, sdk, ticket)
+  app.appConfig = { appId: otherAppId }
+  app.bridge.handleExtOnBridge('MPAuth_mismatch', new DMPMap(), () => {}, 'MPAuth', 'onEvent')
+  assert.deepEqual(subscribed, [])
+  app.appConfig = { appId }
   const [watch] = await invoke(app, 'MPAuth.watch', input)
   assert.equal(watch.kind, DMPBridgeCallbackType.Success)
   assert.equal(typeof watch.value.sub, 'string')
@@ -261,6 +272,7 @@ test('delivers a watched event through its DMPApp and allows Dimina to cancel th
 
   // then the native initial event belongs to the authorized logical watch
   assert.equal(kind, DMPBridgeCallbackType.Success)
+  assert.deepEqual(subscribed, [ticket])
   const { errMsg, ...packet } = JSON.parse(toJsonString(body))
   assert.equal(errMsg, 'onEvent:ok')
   assert.deepEqual(packet, {

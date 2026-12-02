@@ -516,12 +516,17 @@ void     mp_sdk_ffi_free_string(char*);
 
 ```ts
 // ets/MpExtModules.ets
-export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
+export function registerMpExtModules(app: DMPApp, sdk: MpSdk, launchTicket?: string): void {
   for (const m of sdk.readiness().modules) {
     app.registerExtModule(m, (event: string, data: DMPMap, cb: DMPExtCallback) => {
       const appId = app.appConfig.appId      // 每次用本容器的当前配置交叉校验（R28）
-      if (event === 'onEvent') { const id = sdk.bridgeSubscribe(m, sdk.ticketOf(appId), (j: string) => cb.onSuccess(toDMPMap(j))); return () => sdk.unsubscribe(id) }
-      const json = data.toJsonString()
+      if (event === 'onEvent') {
+        const ticket = launchTicket ?? sdk.ticketOf(appId)
+        if (launchTicket !== undefined && sdk.verifyLaunchTicket(ticket, appId) !== 0) return null
+        const id = sdk.bridgeSubscribe(m, ticket, (j: string) => cb.onSuccess(toDMPMap(j)))
+        return () => sdk.unsubscribe(id)
+      }
+      const json = toJsonString(data)
       sdk.bridgeInvoke(m, event, json, appId)   // Harmony 注册时已知 appId，Rust 侧与 __mp.appId 比对
         .then((j: string) => cb.onSuccess(toDMPMap(j)))
         .catch((e: MpBridgeError) => cb.onFail(toDMPMap(e.failJson)))
@@ -532,6 +537,32 @@ export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
 ```
 
 经 `DMPApp.registerExtModule`（DMPApp.ets:694）注册，由 `DMPContainerBridgesModuleExt.handleExtBridge` 分发。Dimina 1.8.0 的 `DMPMap` 通过 `toMap().keys()` 枚举键。包装使用 `get`、`set` 和标准 JSON，嵌套对象、数组和空值保持原形。宿主创建 `DMPApp` 后、`launch` 前调用 `registerMpExtModules`，票据写入 `DMPLaunchConfig.query['__mpt']`。目标 ABI 为 `arm64-v8a` 和 `x86_64`，对应 Rust target `aarch64-unknown-linux-ohos` 和 `x86_64-unknown-linux-ohos`。
+
+
+### 发布小程序启动
+
+宿主按 Dimina 示例初始化 `DMPApp` 的窗口上下文，然后将同一 `MpSdk` 的 `prepareLaunch`、`verifyLaunchTicket` 和 `closeLaunchTicket` 接到 `MpLaunchSdk` 接口。接入回调负责初始化路由并注册当前 `DMPApp` 的扩展。 [ArkTS 启动包装](../../../sdk/bindings-harmony/ets/MpMiniProgramHost.ets)
+
+```ts
+const host = new MpMiniProgramHost(launchSdk, (app: DMPApp, ticket: string): void => {
+  app.router.init(pageInfos)
+  registerMpExtModules(app, sdk, ticket)
+})
+const launch = await host.startMiniProgram(context, appSelector, appName)
+// 主动退出当前页面时调用 await launch.close()
+// 胶囊关闭或宿主导航脱离后调用 await launch.containerDidClose()
+```
+
+包装用 SDK 返回的规范 App ID 创建应用。`appWithConfig` 的诊断会序列化创建参数，清单 URL 在应用创建及扩展注册后写入其仍由包加载器读取的 `appConfig`。入口与 `DMPMap` 票据随 `startDimina` 到达底层 `launch`，等待 `DMPLaunchConfig.completion` 确认展示。宿主使用 Release 配置运行，Dimina 1.8.0 的调试通道还可能序列化桥消息，完整脱敏由设备日志验收。
+
+`LaunchRefused` 携带 `9018`、`sdk.launch_refused` 和 `details.reason`、`details.action`。`uninstall` 按规范 App ID 删除包并保留本地用户数据，`uninstallFailed` 反映卸载失败或缺少规范 ID。经包装调用的安装、卸载和退出使用同一条 Promise 队列。Dimina 胶囊可隐藏界面并保留运行时，宿主在路由返回后通过原启动句柄撤销确切票据并销毁该运行时。更换启动句柄后，迟到的旧关闭不会撤销新票据。
+
+```sh
+DIMINA_HARMONY_ROOT="$dimina_1_8_0/harmony/dimina" TSC="$tsc" \
+  node --test sdk/bindings-harmony/napi/tests/mini-program-launch.mjs
+```
+
+本机合同用 Dimina 1.8.0 的实际配置类和 `DMPMap`，用设备边界夹具核对启动完成、关闭与包操作并发。真实 Harmony NEXT 启动与包装仍需验收。 [启动包装回执](../../gates/evidence/f7-local-harmony-launch-wrapper/receipt.json)
 
 ### 真实平台内核的原生构建
 
