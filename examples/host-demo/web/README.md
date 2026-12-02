@@ -21,11 +21,10 @@ pnpm --filter @mp/host-web test:demo
 
 ## 接入真实分发
 
-使用已开通 Web 平台的演示宿主和已发布的小程序。把演示宿主首次签发的 `host_key`、`host_key_secret` 保存在本地凭据文件中。以下命令连接本机运行的分发服务。
+使用已开通 Web 平台的演示宿主和已发布的小程序。在本地 JSON 文件中填写分发服务源地址 `base_url`，以及演示宿主首次签发的 `host_key` 和 `host_key_secret`。命令行的 `--dist-origin` 可覆盖文件中的源地址，也兼容只包含凭据的种子回执。
 
 ```sh
 node examples/host-demo/web/server.mjs \
-  --dist-origin http://127.0.0.1:8080 \
   --host-credentials "$demo_host_credentials" --app-id "$published_app_alias" \
   --dimina-dist "$dimina_dist" --mitt-path "$dimina_mitt" --wasm-pkg "$wasm_pkg"
 ```

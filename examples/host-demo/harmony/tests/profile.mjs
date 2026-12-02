@@ -44,6 +44,13 @@ test('parses the local JSON schema and refuses unsafe, partial or malformed inpu
   }
 })
 
+test('uses the shared base_url field for the native distribution origin', () => {
+  const { origin, ...rest } = sample
+  assert.equal(profile.parseDemoProfile(JSON.stringify({ ...rest, base_url: origin })).origin, origin)
+  const override = 'http://127.0.0.1:8081'
+  assert.equal(profile.parseDemoProfile(JSON.stringify({ ...sample, base_url: override })).origin, override)
+})
+
 test('the profile PKCS#8 encoding produces interoperable Ed25519 device signatures', () => {
   const key = createPrivateKey({ key: Buffer.from(profile.ed25519PrivateDer(seed)), format: 'der', type: 'pkcs8' })
   const expected = '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'

@@ -1,5 +1,6 @@
 /** The private local fixture shared by the native host demos. */
 export interface DemoProfile {
+  base_url?: string | null;
   origin: string;
   app_id: string;
   auth_issuer?: string | null;
@@ -33,8 +34,9 @@ export function parseDemoProfile(source: string): DemoProfile {
   } catch (_error) {
     throw new Error('Invalid demo profile JSON');
   }
-  if (profile === null || typeof profile !== 'object' ||
-    typeof profile.origin !== 'string' || !profile.origin.trim() ||
+  if (profile === null || typeof profile !== 'object') throw new Error('Incomplete demo profile');
+  const origin = profile.base_url ?? profile.origin;
+  if (typeof origin !== 'string' || !origin.trim() ||
     typeof profile.app_id !== 'string' || !profile.app_id.trim() ||
     typeof profile.host_key !== 'string' || !profile.host_key.trim() ||
     typeof profile.host_secret !== 'string' || !profile.host_secret.trim() ||
@@ -45,6 +47,7 @@ export function parseDemoProfile(source: string): DemoProfile {
     !isKeyBytes(profile.signer_seed) || !isKeyBytes(profile.signer_public_key) || !isKeyBytes(profile.noise_key)) {
     throw new Error('Incomplete demo profile');
   }
+  profile.origin = origin;
   return profile;
 }
 

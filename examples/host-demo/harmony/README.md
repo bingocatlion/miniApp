@@ -31,7 +31,7 @@ python3 examples/host-demo/harmony/scripts/stage-demo.py \
 
 | 字段 | 用途 |
 | --- | --- |
-| `app_id`、`origin` | 小程序发布引用和本机分发地址 |
+| `app_id`、`base_url` | 小程序发布引用和本机分发地址，旧配置可继续使用 `origin` |
 | `host_key`、`host_secret` | 已登记的本机宿主凭据 |
 | `host_user_token` | 当前测试账号的短期 `mphu_` 令牌 |
 | `wire_app_ref` | Wire2 应用引用 |

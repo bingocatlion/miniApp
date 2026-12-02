@@ -37,7 +37,7 @@ xcodebuild test -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
 | --- | --- |
 | `app_id` | 演示小程序的发布引用 |
 | `wire_app_ref` | Wire2 应用引用 |
-| `origin` | 本机分发和 Auth 来源 |
+| `base_url` | 本机分发和 Auth 来源，旧配置可继续使用 `origin` |
 | `host_key`、`host_secret` | 本机宿主凭据 |
 | `host_user_token` | 此设备绑定账号的短期宿主用户令牌 |
 | `device_id` | 本机演示设备号 |

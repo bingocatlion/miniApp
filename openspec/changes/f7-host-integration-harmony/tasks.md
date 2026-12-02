@@ -45,7 +45,8 @@
   - 2026-12-02 Harmony 演示入口已接上发版启动、Dimina 路由和当前票据扩展。用 Dimina 1.8.0 与已核验的两份 SDK ELF 完成四模块工程装配。DevEco HAR/HAP 构建、x86_64 容器和自动化 UI 启动仍待验收。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
   - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
-- [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
+- [x] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
+  - 2026-12-02 四端入口和本地配置接线完成。Web CLI、Swift 和 Harmony 回归验证统一地址字段，Chrome 实际打开 Dimina 示例并核对页面未显示 P2P 入口。已扫描 94 个受版本控制的演示文件，零命中。 [验收记录](../../../docs/bugfix/BugFix-20261202-f7-demo-local-profile.md)
 
 ## 4. Harmony C ABI 与 NAPI 骨架（第 3–6 周，C2）
 

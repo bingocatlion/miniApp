@@ -38,10 +38,21 @@ struct HostDemoConfiguration: Decodable {
 
     /// Applies the same validation to configuration obtained through either host input.
     static func parse(_ data: Data) throws -> HostDemoConfiguration {
+        guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw HostDemoConfigurationError.invalidConfiguration
+        }
+        let profileData: Data
+        if let baseUrl = fields.removeValue(forKey: "base_url"), !(baseUrl is NSNull) {
+            fields["origin"] = baseUrl
+            profileData = try JSONSerialization.data(withJSONObject: fields)
+        } else {
+            profileData = data
+        }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let config = try decoder.decode(Self.self, from: data)
-        guard config.signerSeed.count == 32, config.noiseKey.count == 32,
+        let config = try decoder.decode(Self.self, from: profileData)
+        guard !config.origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              config.signerSeed.count == 32, config.noiseKey.count == 32,
               let id = Int64(config.imUserId), id > 0, String(id) == config.imUserId else {
             throw HostDemoConfigurationError.invalidConfiguration
         }

@@ -18,6 +18,7 @@ test('opens the distribution package in the real Dimina Web host and reflects la
     if (response.status() === 200) loaded.push(new URL(response.url()).pathname)
   })
   await page.goto(demo.origin)
+  assert.equal(await page.getByRole('button', { name: /P2P/ }).count(), 0)
   const { hostKey } = await (await page.request.get(`${demo.origin}/demo-config.json`)).json()
   assert.match(hostKey, /^hk_[A-Z2-7]{24}$/)
   await page.getByRole('button', { name: '启动小程序' }).click()

@@ -65,15 +65,29 @@ async function main() {
   const real = messaging || ['dist-origin', 'host-credentials', 'app-id'].some(name => values[name] !== undefined)
   const required = [
     'dimina-dist', 'mitt-path', 'wasm-pkg',
-    ...(real ? ['dist-origin', 'host-credentials', 'app-id'] : ['native-package', 'web-assets']),
+    ...(real ? ['host-credentials', 'app-id'] : ['native-package', 'web-assets']),
     ...(messaging ? ['wire-app-ref'] : []),
   ]
   const missing = required.filter(name => !values[name])
   if (missing.length) throw new Error(`Provide ${missing.map(name => `--${name}`).join(', ')}`)
   let dist
   if (real) {
-    const { host_key: hostKey, host_key_secret: hostSecret } = JSON.parse(await readFile(values['host-credentials'], 'utf8'))
-    dist = { origin: values['dist-origin'], hostKey, hostSecret, appId: values['app-id'] }
+    const contents = await readFile(values['host-credentials'], 'utf8')
+    let profile
+    try {
+      profile = JSON.parse(contents)
+    } catch {
+      throw new Error('The local host profile must contain valid JSON')
+    }
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
+      throw new Error('The local host profile must be a JSON object')
+    }
+    const { base_url: baseUrl, host_key: hostKey, host_key_secret: hostSecret } = profile
+    const origin = values['dist-origin'] ?? baseUrl
+    if (typeof origin !== 'string' || !origin.trim()) {
+      throw new Error('Provide base_url in the local host profile or pass --dist-origin')
+    }
+    dist = { origin, hostKey, hostSecret, appId: values['app-id'] }
   }
   const demo = await startWebDemo({
     nativePackage: values['native-package'], webAssets: values['web-assets'], diminaDist: values['dimina-dist'],
