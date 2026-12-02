@@ -16,6 +16,8 @@ val sampleDir = providers.gradleProperty("mp.demo.sampleDir")
 val sdkArtifact = providers.gradleProperty("mp.demo.sdkAar")
     .map { rootProject.file(it) }
     .orElse(rootProject.layout.projectDirectory.file("../../../sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar").asFile)
+val bridgeProbeAssets = providers.gradleProperty("mp.demo.bridgeProbeAssets").map { rootProject.file(it) }
+val bridgeAdapter = providers.gradleProperty("mp.demo.bridgeAdapterAar").map { rootProject.file(it) }
 val sampleAssets = layout.buildDirectory.dir("generated/sample-assets")
 val prepareSample = tasks.register<Sync>("prepareSample") {
     from(sampleDir) { include("config.json", "$sampleId.zip") }
@@ -49,6 +51,10 @@ android {
     if (providers.gradleProperty("mp.demo.imProbe").orNull == "true") {
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestIm/kotlin")
     }
+    if (bridgeProbeAssets.isPresent) {
+        sourceSets.getByName("debug").assets.directories.add(bridgeProbeAssets.get().path)
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestBridge/kotlin")
+    }
     androidResources.noCompress += listOf("json", "zip")
 }
 
@@ -66,6 +72,12 @@ tasks.named("preBuild").configure {
 dependencies {
     implementation("com.github.didi.dimina:dimina:v1.8.0")
     implementation(files(sdkArtifact))
+    if (bridgeProbeAssets.isPresent) {
+        val adapter = bridgeAdapter.orNull
+        require(adapter?.isFile == true) { "Pass a built -Pmp.demo.bridgeAdapterAar for the bridge worker probe" }
+        debugImplementation(files(adapter))
+        androidTestImplementation("androidx.activity:activity:1.10.1")
+    }
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")

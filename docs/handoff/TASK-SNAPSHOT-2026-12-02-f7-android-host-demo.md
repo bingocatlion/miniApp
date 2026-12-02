@@ -28,3 +28,11 @@
 [接入与复验命令](../../sdk/platforms/android/mp-sdk-dimina/README.md)
 
 原生就绪 JSON 发布 `modules`，由 Rust 编译产物决定。`host` 和 `host,im` 两种本机 native feature 的合同各通过 2 项，原有 UniFFI 生成签名与错误枚举保持兼容。根 Android SDK 的 `:assembleRelease` 任务预演只运行根组件。7.1 的 Gradle 任务通过并已勾选。 [完整回执](../gates/evidence/f7-local-android-dimina-adapter-68b81cd3/receipt.json)
+
+## 2026-12-02 · Android BD-03
+
+- 新鲜 ARM64 SDK AAR 修复 JNI 导出名与 `co.mp.sdk` 包名不符。Dimina 适配器显式调度 Kotlin suspend 的恢复回调，设备初始化可完成。
+- 本机 mock-dist 发票据。两个真实 Dimina v1.8.0 容器通过 `getMiniProgram().appId` 独立确认身份，两个 QuickJS worker 用同一票据和声明 appId 调用 `MPAuth.__hello`。A 收到合法握手，B 的失败回调收到 1302、请求号与 `ticket_mismatch`。A 的原票据仍有效。
+- API 34 ARM64 仪器测试通过 1 项，适配器 Debug 与 Release 各通过 9 项。F7 7.2 已勾选。后续继续 Android 启动前置、流式桥与 BR-06。
+
+[设备回执](../gates/evidence/f7-local-android-bd03-c6246677/receipt.json)

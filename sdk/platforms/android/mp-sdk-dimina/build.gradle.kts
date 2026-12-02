@@ -20,6 +20,7 @@ dependencies {
     api(project(":"))
     compileOnly("com.github.didi.dimina:dimina:v1.8.0") { isTransitive = false }
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.22")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("com.github.didi.dimina:dimina:v1.8.0") { isTransitive = false }

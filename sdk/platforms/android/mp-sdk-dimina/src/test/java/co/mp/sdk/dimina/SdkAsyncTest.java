@@ -2,6 +2,7 @@ package co.mp.sdk.dimina;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import kotlin.ResultKt;
 import kotlin.coroutines.Continuation;
+import kotlin.coroutines.ContinuationInterceptor;
 import kotlin.coroutines.intrinsics.IntrinsicsKt;
 import org.junit.Test;
 
@@ -18,7 +20,7 @@ public class SdkAsyncTest {
     @Test
     public void shouldReceiveImmediateCompletion() {
         List<String> results = new ArrayList<>();
-        SdkAsync.<String>start(continuation -> "ready", (value, failure) -> {
+        SdkAsync.<String>start(Runnable::run, continuation -> "ready", (value, failure) -> {
             assertNull(failure);
             results.add(value);
         });
@@ -30,7 +32,8 @@ public class SdkAsyncTest {
     public void shouldReturnBeforeSuspendedCompletion() {
         AtomicReference<Continuation<? super String>> resume = new AtomicReference<>();
         List<String> results = new ArrayList<>();
-        SdkAsync.<String>start(continuation -> {
+        SdkAsync.<String>start(Runnable::run, continuation -> {
+            assertNotNull(continuation.getContext().get(ContinuationInterceptor.Key));
             resume.set(continuation);
             return IntrinsicsKt.getCOROUTINE_SUSPENDED();
         }, (value, failure) -> {
@@ -48,7 +51,7 @@ public class SdkAsyncTest {
         Exception expected = new Exception("fixture failure");
         AtomicReference<Continuation<? super String>> resume = new AtomicReference<>();
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        SdkAsync.<String>start(continuation -> {
+        SdkAsync.<String>start(Runnable::run, continuation -> {
             resume.set(continuation);
             return IntrinsicsKt.getCOROUTINE_SUSPENDED();
         }, (value, cause) -> {

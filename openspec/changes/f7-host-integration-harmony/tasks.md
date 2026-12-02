@@ -110,8 +110,9 @@
 - [x] 7.1 在 `sdk/platforms/android/mp-sdk-dimina` 实现 `MpPlatform.init`、`registerExtModules`（只注册已编译模块）、`MpExtModule`（主线程 ≤ 1 ms，结果 `Handler(mainLooper).post` 回调）；依赖：f6 任务 7.3（Kotlin 绑定生成）；验证：`./gradlew :mp-sdk-dimina:test` 通过
   - 2026-12-02 独立 Android 适配模块已编译公开 Dimina v1.8.0 接口。Debug 与 Release 单测各通过 8 项，Release AAR 可构建。已验证编译模块目录过滤与回调交接。 [接入与复验](../../../sdk/platforms/android/mp-sdk-dimina/README.md)
   - 原生 `readinessJson.modules` 来源于 Rust 编译目录。`host` 与 `host,im` 两种 native feature 的合同测试各通过 2 项。Android SDK 独立打包任务保持只构建根组件。实体容器 BD-03、流式生命周期和 BR-06 时延继续由后续任务验证。 [接入验收回执](../../../docs/gates/evidence/f7-local-android-dimina-adapter-68b81cd3/receipt.json)
-- [ ] 7.2 实现 `registerAppIdProbes`：限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，`handleAction` 的 appId 传入交叉校验；验证：instrumented 测试 BD-03 Android 部分通过
+- [x] 7.2 实现 `registerAppIdProbes`：限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，`handleAction` 的 appId 传入交叉校验；验证：instrumented 测试 BD-03 Android 部分通过
   - 2026-12-02 原生桥的结构化调用和订阅错误通过实际 Swift FFI 验证。Android Dimina 适配器的 Debug 与 Release 测试核对 1302、请求 ID 和拒绝原因进入失败回调。真实 Dimina 容器的 BD-03 仍待复验。 [本机回执](../../../docs/gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
+  - 2026-12-02 API 34 ARM64 模拟器复验通过。两个 Dimina v1.8.0 容器的实际 appId 各不相同，两个 QuickJS worker 经公开 `wx.extBridge` 发出相同票据、声明 appId 与请求号。合法容器成功，外部容器经 `BaseApiHandler` 收到规范 1302，原始票据仍有效。 [设备回执](../../../docs/gates/evidence/f7-local-android-bd03-c6246677/receipt.json)
 - [ ] 7.3 实现 `startMiniProgram`：`MiniProgram.path="<entry>?__mpt=<T>"`、`updateManifestUrl`、`action=uninstall` 调 `Dimina.uninstallMiniProgram(appId, clearUserData, completion)`；验证：instrumented 测试 BR-08、BD-02 Android 部分通过
 - [ ] 7.4 dimina 版本区间 `[1.8.0, 1.9.0)` 检查与 warn 上报；验证：单测以伪造版本 1.9.2 断言 warn 一次且不阻断
 - [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms

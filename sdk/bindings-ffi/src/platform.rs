@@ -90,7 +90,7 @@ pub unsafe extern "C" fn mp_sdk_android_runtime_initialize(
 /// JNI entry point used by `MpAndroidRuntime`.
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub unsafe extern "system" fn Java_com_mp_sdk_MpAndroidRuntime_initializeNative(
+pub unsafe extern "system" fn Java_co_mp_sdk_MpAndroidRuntime_initializeNative(
     env: jni::JNIEnv,
     _class: jni::objects::JClass,
     context: jni::objects::JObject,

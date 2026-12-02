@@ -62,3 +62,16 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
 ```
 
 回执 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5` 表示两个 Android 宿主界面已在本机联调通过，包含退出后的界面清理。物理双设备和四端合并验收由 F7 12.1 继续跟踪。
+
+## Android 桥身份回归（BD-03）
+
+从同一仓库版本构建 Android ARM64 平台 SDK 与 Dimina 适配 AAR。运行器使用内置 WeUI 样例临时生成两个测试包，使用本机 mock-dist 提供单个有效启动票据，并通过 ADB 回环映射运行设备测试。测试读取两个 Dimina 容器的真实 appId。两端的 worker 调用同一条 `MPAuth.__hello` 请求，核对同票据的成功和 1302 回包。
+
+```sh
+scripts/test/android-bridge-probe.py --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_SDK_AAR" \
+  --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```
+
+该命令由两个 AAR 组装 Debug 测试 APK，选择测试账号隔离的设备。测试完成后移除本轮的 ADB 映射。 [Android BD-03 回执](../../../docs/gates/evidence/f7-local-android-bd03-c6246677/receipt.json)

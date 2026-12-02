@@ -1,10 +1,11 @@
 package co.mp.sdk.dimina;
 
+import java.util.concurrent.Executor;
 import kotlin.ResultKt;
 import kotlin.coroutines.Continuation;
 import kotlin.coroutines.CoroutineContext;
-import kotlin.coroutines.EmptyCoroutineContext;
 import kotlin.coroutines.intrinsics.IntrinsicsKt;
+import kotlinx.coroutines.ExecutorsKt;
 
 /** Calls the SDK's Kotlin suspend ABI without waiting for its native future. */
 final class SdkAsync {
@@ -19,10 +20,12 @@ final class SdkAsync {
     private SdkAsync() {}
 
     /** Delivers exactly the immediate result or the resumed result of the suspend call. */
-    static <T> void start(Call<T> call, Completion<T> result) {
+    static <T> void start(Executor worker, Call<T> call, Completion<T> result) {
+        // Dispatch resumed polls off the Rust/JNA callback stack, where the future may still be locked.
+        CoroutineContext context = ExecutorsKt.from(worker);
         Continuation<T> continuation = new Continuation<T>() {
             @Override public CoroutineContext getContext() {
-                return EmptyCoroutineContext.INSTANCE;
+                return context;
             }
 
             @Override public void resumeWith(Object raw) {

@@ -54,7 +54,7 @@ public final class MpPlatform implements AutoCloseable {
         });
         for (String module : compiled) {
             modules.put(module, new MpExtModule(module, worker, main, (name, event, json, appId, result) ->
-                SdkAsync.start(continuation ->
+                SdkAsync.start(worker, continuation ->
                     sdk.bridgeInvokeWithDetails(name, event, json, appId, continuation), result)));
         }
     }
@@ -71,7 +71,7 @@ public final class MpPlatform implements AutoCloseable {
                     return;
                 }
                 MpSdkBuilder builder = new MpSdkBuilder(config, signer);
-                SdkAsync.<MpSdk>start(builder::build, (sdk, failure) -> {
+                SdkAsync.<MpSdk>start(worker, builder::build, (sdk, failure) -> {
                     builder.close();
                     if (failure != null) {
                         failInit(worker, main, callback);
@@ -103,7 +103,7 @@ public final class MpPlatform implements AutoCloseable {
     @Override
     public void close() {
         if (!stopped.compareAndSet(false, true)) return;
-        worker.execute(() -> SdkAsync.<Unit>start(sdk::shutdown, (ignored, failure) -> {
+        worker.execute(() -> SdkAsync.<Unit>start(worker, sdk::shutdown, (ignored, failure) -> {
             try {
                 sdk.close();
                 if (failure != null) Log.d(TAG, "Android SDK shutdown failed");
@@ -151,7 +151,7 @@ public final class MpPlatform implements AutoCloseable {
             MpPlatform platform = new MpPlatform(sdk, compiled, worker, main);
             main.post(() -> callback.complete(platform, null));
         } catch (Exception failure) {
-            SdkAsync.<Unit>start(sdk::shutdown, (ignored, shutdownFailure) -> {
+            SdkAsync.<Unit>start(worker, sdk::shutdown, (ignored, shutdownFailure) -> {
                 sdk.close();
                 failInit(worker, main, callback);
             });

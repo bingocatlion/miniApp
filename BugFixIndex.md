@@ -551,3 +551,4 @@
 | 2026-12-02 | BF-20261202-F7-01 | Android 宿主仪器测试启动或安装未就绪 | F7 / Android demo | Runner 未打包，冷启动未等 Activity，旧 AVD 分区不足 | Gradle 设备 XML 2 项通过和真实双宿主 IM | [详情](docs/bugfix/BugFix-20261202-f7-android-demo-test-start.md) |
 | 2026-12-02 | BF-20261202-F7-02 | Android 壳无法编译 Dimina 2.4 元数据 | F7 / Android SDK | Dimina AAR 由 Kotlin 2.4 编译，Android SDK 仍用 1.9 | 独立 Java 适配模块、Debug 与 Release 测试、Release AAR | [详情](docs/bugfix/BugFix-20261202-f7-android-dimina-metadata.md) |
 | 2026-12-02 | BF-20261202-F7-03 | 原生桥拒绝丢失错误详情 | F7 / UniFFI | 旧的平面错误只保留通用文本 | Rust、实际 Swift FFI 与 Android 回调验证规范错误 | [详情](docs/bugfix/BugFix-20261202-f7-native-bridge-error-details.md) |
+| 2026-12-02 | BF-20261202-F7-04 | Android 原生宿主桥初始化失败或超时 | F7 / JNI 与 Kotlin 协程 | JNI 包名不符，Java 恢复路径缺少调度器 | API 34 ARM64 双 Dimina 容器实际执行 BD-03 | [详情](docs/bugfix/BugFix-20261202-f7-android-native-bridge-start.md) |
