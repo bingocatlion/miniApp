@@ -21,11 +21,11 @@
     "filter": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
     "raw_sdk": {
       "passed": 1,
-      "elapsed_seconds": 7.23
+      "elapsed_seconds": 6.23
     },
     "demo_adapter": {
       "passed": 1,
-      "elapsed_seconds": 7.93
+      "elapsed_seconds": 4.67
     },
     "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
     "checks": [
@@ -42,18 +42,39 @@
     ],
     "native_dylib_sha256": "c57922bbb328c135afa710990d6ade757478fe9d9df7acfe0f95f802c568100f",
     "generated_swift_sha256": "17a8d1c08fd526aa32b065890e499b19909cd03584ea56f3d62b3c5a102e483b",
-    "demo_probe_sha256": "9800fe81fdc5ff40000a860eaf5778c2729fe06ba1675c1f0afe2b4033969b26"
+    "demo_probe_sha256": "048f5e7fefd0d9136d231f351cc25778f580e08b433a48affa1227ca0352895c",
+    "demo_adapter_in_process_sandbox": {
+      "passed": 1,
+      "elapsed_seconds": 4.65
+    },
+    "dylib_load_path": "@rpath/libmp_sdk_ffi.dylib"
   },
   "ios": {
     "target": "aarch64-apple-ios-sim",
     "xcode": "27.2 (27B48)",
     "swiftui_and_typed_ffi_typecheck": "pass",
     "release_default_im_dimina_app_build": "pass",
-    "iroh_sdk_archive": "blocked by netdev 0.42.0 referring to libc::in6_ifreq on iOS",
-    "p2p_app_with_old_host_im_package": "missing P2P declarations and requires a new matching SDK package"
+    "p2p_app_with_old_host_im_package": "missing P2P declarations and requires a new matching SDK package",
+    "pre_fix_archive_failure": "netdev 0.42.0 referred to libc::in6_ifreq on iOS",
+    "iroh_sdk_archive": {
+      "result": "pass",
+      "source_commit": "32160e72",
+      "sha256": "104048542c3cab6669b4657e063f48ef787039843d3855ff7f21f1c3b4af7fad"
+    },
+    "p2p_links": {
+      "architecture": "arm64",
+      "platform": "IOSSIMULATOR",
+      "sdk_and_min_os": "27.2",
+      "additional_framework": "Network",
+      "headless_executable_sha256": "15501ae1e327576df1c0c026588657a5110163501cdd761254396534a7f90852",
+      "xcode_release_app": "BUILD SUCCEEDED",
+      "app_executable_sha256": "f99c7cd2d9d5b7660b0023e43511b39817d95b99e4a43e9768cb897c0164cf5e",
+      "app_signature_verification": "pass",
+      "executed": false
+    }
   },
   "pending": [
-    "Iroh-enabled iOS SDK artifact and simulator runtime",
+    "P2P runtime on iOS Simulator and the iOS 16 runtime matrix",
     "native iOS UI-driven two-account P2P contract",
     "two physical devices and the cross-platform F7 12.2 gate"
   ]

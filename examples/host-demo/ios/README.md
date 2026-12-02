@@ -82,7 +82,7 @@ exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
 
 ## P2P 发现、直连与离线邮箱
 
-使用同批生成的 Swift 绑定和带 `host,im,p2p-iroh,bundled-sqlite,client-storage-sqlite,rustls-tls` 的 iOS 切片。构建同一 scheme 时传入 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`，应用会显示「P2P」页。宿主配置字段沿用上表。选择已开启 P2P 且具备 `p2p` 和 `im.session` 授权的发布应用，然后在两个独立会话中分别导入对应宿主、账号和设备的配置。
+使用同批生成的 Swift 绑定和带 `host,im,p2p-iroh,bundled-sqlite,client-storage-sqlite,rustls-tls` 的 iOS 切片。构建同一 scheme 时传入 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`，应用会显示「P2P」页。SwiftPM 会同时链接 iOS 网络枚举所需的 `Network.framework`。本机已有构建使用 iOS Simulator 27.2 的同批产物。按目标最低系统版本准备对应的原生库。宿主配置字段沿用上表。选择已开启 P2P 且具备 `p2p` 和 `im.session` 授权的发布应用，然后在两个独立会话中分别导入对应宿主、账号和设备的配置。
 
 1. 两端选择「监听或续期」。登记后在发送端点击「发现在线设备」，选中对端设备连接。
 2. 输入预先准备好的标准 Base64 密文并发送。接收端点击「接收直连数据」，核对双方的追踪 ID 与完整字节。展开消息可以复制密文的标准 Base64。
@@ -107,6 +107,17 @@ swiftc -D MP_HOST_P2P -I "$generated_swift" -L "$generated_native" \
   "$generated_swift/MpSdk.swift" \
   examples/host-demo/ios/Sources/{HostDemoConfiguration,HostP2pPayload,HostP2pSession}.swift \
   examples/host-demo/ios/Tests/HostP2pDemoProbe.swift -o "$demo_build/p2p-demo-probe"
+```
+
+从 Cargo 目录复制 dylib 后，先检查临时探针加载的库路径。Cargo 的 dylib 可能内嵌原构建目录绝对路径。把探针重定位到本次保留的原生库副本，以免后续构建覆盖验收依赖。
+
+```sh
+sdk_install_name=$(otool -D "$generated_native/libmp_sdk_ffi.dylib" | sed -n '2p')
+if [ "$sdk_install_name" != '@rpath/libmp_sdk_ffi.dylib' ]; then
+  install_name_tool -change "$sdk_install_name" '@rpath/libmp_sdk_ffi.dylib' "$demo_build/p2p-demo-probe"
+  codesign --force --sign - "$demo_build/p2p-demo-probe"
+fi
+otool -L "$demo_build/p2p-demo-probe"
 ```
 
 运行 `im_platform_device_id_postgres_test` 的 `should_register_a_certified_p2p_endpoint_from_the_bound_sdk`，通过 `MP_TEST_F6_P2P_LISTENER` 传入上面的探针路径，服务依赖使用一次性本机 PostgreSQL 17、Redis 和 NATS。合同经真实 Auth、分发和 Wire2 WSS 启动两个独立 Swift 进程，核对 1 KiB 直连数据、设备离线时 PostgreSQL 邮箱入库、重启收件后的同步重放与显式确认。构建探针使用的 UniFFI 生成目录需含 `module.modulemap`，由同批生成的 `MpSdkFFI.modulemap` 复制得到。执行要求仅走回环时，将带网络隔离的脚本路径提供给 `MP_TEST_F6_P2P_LISTENER`，由它启动探针。
