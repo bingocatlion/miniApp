@@ -30,6 +30,10 @@ local value = redis.call('GET', key)
 redis.call('PEXPIREAT', key, deadline)
 return value
 "#;
+const DELETE_IF_VALUE: &str = r#"
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call('DEL', KEYS[1])
+"#;
 
 /// Connects to a Redis endpoint and gives callers only scoped cache connections.
 #[derive(Clone)]
@@ -227,6 +231,22 @@ impl<C: ConnectionLike> CacheConnection<C> {
             .await?)
     }
 
+    /// Removes an entry atomically when its current bytes match the verified value.
+    pub async fn delete_if_value(
+        &mut self,
+        logical: &str,
+        expected: &[u8],
+    ) -> Result<bool, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        Ok(redis::cmd("EVAL")
+            .arg(DELETE_IF_VALUE)
+            .arg(1)
+            .arg(key.as_str())
+            .arg(expected)
+            .query_async(&mut self.transport)
+            .await?)
+    }
+
     /// Remove an entry using its logical name.
     pub async fn delete(&mut self, logical: &str) -> Result<(), CacheOperationError> {
         let key = self.keys.key(logical)?;
@@ -371,13 +391,15 @@ mod tests {
     #[derive(Default)]
     struct CapturedRedis {
         sent: Vec<Vec<u8>>,
+        response: Option<Value>,
     }
 
     impl ConnectionLike for CapturedRedis {
-        /// Captures the request and acknowledges SET.
+        /// Captures the request and returns the configured Redis reply.
         fn req_packed_command<'a>(&'a mut self, command: &'a Cmd) -> RedisFuture<'a, Value> {
             self.sent.push(command.get_packed_command());
-            Box::pin(async { Ok(Value::Okay) })
+            let response = self.response.take().unwrap_or(Value::Okay);
+            Box::pin(async { Ok(response) })
         }
 
         /// The operations in this test should never send a pipeline.
@@ -423,6 +445,10 @@ mod tests {
             cache.get::<Option<String>>("other:hostkey:a").await,
             Err(CacheOperationError::Policy(CachePolicyError::InvalidKey))
         ));
+        assert!(matches!(
+            cache.delete_if_value("other:hostkey:a", b"value").await,
+            Err(CacheOperationError::Policy(CachePolicyError::InvalidKey))
+        ));
         assert!(cache.transport.sent.is_empty());
     }
 
@@ -433,5 +459,30 @@ mod tests {
         let mut cache = CacheConnection::new(CapturedRedis::default(), keys);
         cache.set("mp:hostkey:a", b"value", Some(10)).await.unwrap();
         assert_eq!(cache.transport.sent, [b"*5\r\n$3\r\nSET\r\n$20\r\nmp:staging:hostkey:a\r\n$5\r\nvalue\r\n$2\r\nEX\r\n$2\r\n10\r\n".to_vec()]);
+    }
+
+    /// Consumes a previously verified value with a single scoped Redis command.
+    #[tokio::test]
+    async fn should_compare_and_consume_in_one_scoped_command() {
+        let keys = CacheKeyspace::new("staging", None).unwrap();
+        let mut cache = CacheConnection::new(CapturedRedis::default(), keys);
+        let expected = b"verified\0binary\xffvalue";
+        for (reply, consumed) in [(0, false), (1, true)] {
+            cache.transport.response = Some(Value::Int(reply));
+            assert_eq!(
+                cache
+                    .delete_if_value("mp:consent:fixture", expected)
+                    .await
+                    .unwrap(),
+                consumed
+            );
+        }
+        let command = redis::cmd("EVAL")
+            .arg(DELETE_IF_VALUE)
+            .arg(1)
+            .arg("mp:staging:consent:fixture")
+            .arg(expected.as_slice())
+            .get_packed_command();
+        assert_eq!(cache.transport.sent, [command.clone(), command]);
     }
 }

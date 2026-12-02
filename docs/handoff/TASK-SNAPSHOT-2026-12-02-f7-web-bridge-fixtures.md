@@ -7,3 +7,5 @@
 下一阶段需先接入开发者 `<app_id>` 的 PKCE 发码和同意决策。Web 宿主使用同一份启动票据和设备绑定调用实际授权流程，浏览器再验证拒绝和非法 scope 的完整错误体，并检查拒绝后未发码。
 
 同意端点的契约已同步到 Rust、TypeScript 与 OpenAPI。批准带实际授权范围，拒绝仅带状态。同意引用已归为日志 D 类。290 项 Rust 与 53 项 Node 契约测试通过。运行路由、开发者授权码兑换和宿主同意界面仍待接入。 [契约 ADR](../adr/0010-oauth-consent-response.md) · [回归记录](../bugfix/BugFix-20261202-oauth-consent-contract.md)
+
+Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。Auth 完整类型检查触发磁盘保护线，设备挑战 HTTP 回归待验。开发者授权还需要保存 Host Key 的签发环境。当前设备会话查询只返回租户、宿主、设备、用户、宿主会话和时间字段，缺少 sandbox 策略要求的环境来源。 [缓存回归](../bugfix/BugFix-20261202-oauth-bound-cache-consumption.md) · [会话仓库](../../crates/mp-server/src/repository/diesel_impl/device_session.rs)

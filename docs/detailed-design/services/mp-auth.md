@@ -45,7 +45,7 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 会话签名输入是 challenge 解码后的 32 字节与 HTTPS issuer UTF-8 字节的直接拼接。例如，平台域为 `example.test` 且租户引用为 `mp_tnt_example` 时，请求 Host 为 auth.mp_tnt_example.example.test，设备私钥签名的后缀为 `https://auth.mp_tnt_example.example.test`。平台域可通过 `PLATFORM_AUTH_BASE_DOMAIN` 或 `APP__OAUTH__PLATFORM_AUTH_BASE_DOMAIN` 配置。激活自定义授权域的租户使用其匹配的域名。
 
-签名验证成功后用 Redis GETDEL 消费原挑战，并在设备锁下签发。已消费和过期挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。
+签名验证成功后在 Redis 原子比较挑战的设备绑定并删除匹配的记录，再在设备锁下签发。已消费、过期或绑定已变更的挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。
 
 携带 `mphu_` 时，在同一租户事务内校验已签名的当前宿主、宿主会话的到期时间和对应用户，验证设备数限制后提交新绑定和会话。无效宿主令牌返回 3414，第 11 台设备触及默认上限时返回 1206。已绑定设备可以用有效的当前关联不带宿主令牌续期。
 
@@ -164,7 +164,7 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 
 `{consent_ref, granted_scopes[], decision}`：
 
-1. 取并删除 Redis `mp:consent:{ref}`（GETDEL，一次性）；不存在 → `OAuthInvalidGrant{reason:"consent_expired"}`；设备会话的 `device_key_id/user_id` 必须与记录一致。
+1. 读取 Redis `mp:consent:{ref}`，核对当前设备会话的租户、`device_key_id` 和 `user_id`。绑定匹配后，原子比较已核验的记录并删除。记录不存在、已变更或已被消费时返回 `OAuthInvalidGrant{reason:"consent_expired"}`。绑定不匹配时保留记录。
 2. `decision=deny` → 返回 `{status:"denied"}`，不写库（SDK 向小程序 JS 返回 `access_denied`）。
 3. `granted_scopes ⊆ need`（用户可部分同意；`openid` 总是隐含）。`reconfirm` 类 scope 只对本次 code 有效，**不**写入持久 consent。
 4. `consent` upsert（`UNIQUE(user_id, miniapp_id)`）：`scopes = granted ∪ (granted_scopes − reconfirm)`，`revoked_at = NULL`，`granted_at = now`（新增 scope 时）；首次授权 → webhook `user.authorized{openid, scopes}`；analytics `ConsentGranted`。

@@ -227,9 +227,12 @@ impl Handle<OauthDeviceSession> for IssueSession {
             .verify_strict(&message, &Signature::from_bytes(&signature))
             .map_err(|_| invalid_proof("signature_invalid"))?;
 
-        let consumed: Option<String> =
-            cache_timeout("challenge consume", cache.get_delete(&address)).await?;
-        if consumed.as_deref() != Some(expected.as_str()) {
+        let consumed = cache_timeout(
+            "challenge consume",
+            cache.delete_if_value(&address, expected.as_bytes()),
+        )
+        .await?;
+        if !consumed {
             return Err(invalid_proof("challenge_invalid"));
         }
         let now = runtime.clock.now();

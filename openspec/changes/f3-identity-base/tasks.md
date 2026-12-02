@@ -78,7 +78,7 @@
   - 实际注册、清单及会话 HTTP 链路确认换钥原地更新，同一设备获得新清单令牌，旧设备会话返回 3414，两枚旧清单令牌均返回 3404 `revoked`。
 - [x] 7.5 实现 `oauth.device.challenge`（Redis `mp:devch:{challenge}` 60s、`device_unknown` 3400）；验证：L2 跨宿主设备用例返回 3400
   - 2026-11-25 独立认证进程使用受限 PG17 登录签发，既有设备的宿主获得 32 字节挑战，同租户另一宿主返回 3400 `device_unknown`。真实 Redis 验证环境命名空间、设备绑定与 60 秒 TTL。
-- [x] 7.6 实现 `oauth.device.session`（Ed25519 校验 `challenge ‖ issuer`、GETDEL 一次性、3411 reason、`mpdv_` 24h）；验证：L2 挑战重用、61 秒超时、签名错误三个用例通过
+- [x] 7.6 实现 `oauth.device.session`（Ed25519 校验 `challenge ‖ issuer`、原子比较并消费挑战、3411 reason、`mpdv_` 24h）；验证：L2 挑战重用、61 秒超时、签名错误三个用例通过
   - 2026-11-25 实际认证进程验证错误签名、并发消费只成功一次、重用和 Redis 到期后的 3411，以及 24 小时签发。宿主令牌换用户绑定在 8.2 跟踪。
 - [x] 7.7 实现 `DeviceSession` 中间件（3414：吊销 / 过期 / 设备吊销 / 宿主会话失效）与 `oauth.session.me`；验证：L2 `should_return_3414_when_session_expired_by_1s` 通过
   - 认证面以请求摘要查询 PostgreSQL 当前状态并注入已验证上下文。定时钟 HTTP 用例验证到期前一秒成功、到期后一秒返回 3414。换钥、设备和已关联宿主会话吊销通过实际接口及 PG17 契约。
