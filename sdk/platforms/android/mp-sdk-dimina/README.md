@@ -18,9 +18,23 @@ MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
 }
 ```
 
-启动票据等原生操作使用 `platform.sdk()`。关闭宿主时调用 `platform.close()`。SDK 初始化和桥执行离开主线程，结果经 Android 主 Looper 交还。注册目录由 SDK 就绪 JSON 中的 `modules` 和共享 `BridgeEvents.ALL` 的交集得出。旧版 SDK 仅登记 `MPAuth` 与 `MPUpdate`。
+关闭宿主时调用 `platform.close()`。SDK 初始化和桥执行离开主线程，结果经 Android 主 Looper 交还。注册目录由 SDK 就绪 JSON 中的 `modules` 和共享 `BridgeEvents.ALL` 的交集得出。旧版 SDK 仅登记 `MPAuth` 与 `MPUpdate`。
 
-一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。适配器使用与其绑定同批构建的平台 SDK，通过 `bridgeInvokeWithDetails` 将规范桥错误送回失败回调。缺少可信调用者的全局扩展入口会拒绝。流式 `onEvent` 生命周期、实体容器的 BD-03 交叉校验和 BR-06 取样仍由 F7 后续任务跟踪。
+一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。适配器使用与其绑定同批构建的平台 SDK，通过 `bridgeInvokeWithDetails` 将规范桥错误送回失败回调。缺少可信调用者的全局扩展入口会拒绝。流式 `onEvent` 生命周期和 BR-06 取样仍由 F7 后续任务跟踪。
+
+## 启动小程序
+
+在宿主 Activity 中使用 `startMiniProgram`。第三个参数接受平台发布的 appId 或别名。入口传 `null` 时沿用启动检查返回的路径，传入具体路径时从该页面进入。
+
+```kotlin
+platform.startMiniProgram(dimina, this, appId, displayName, 1001, null, false) { _, refusal ->
+    if (refusal != null) showLaunchError(refusal.code, refusal.reason)
+}
+```
+
+SDK 先完成设备登记、启动检查和票据校验。Dimina 收到规范 appId、只包含 `__mpt` 的入口 query 及 SDK 原样提供的清单 URL。允许启动时，回调在容器 Activity 恢复后由 Android 主 Looper 交还。容器销毁后旧票据失效。记录启动日志时应将票据和清单 URL 中的令牌视作凭据处理。
+
+平台拒绝时回调提供 `9018`、`reason` 和 `action`。`keep` 保留本地安装包。`uninstall` 触发 Dimina 卸载，使用宿主传入的 `clearUserData`，并在 `packageRemoved` 中报告本地包的删除结果。
 
 ### Dimina 版本告警
 

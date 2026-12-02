@@ -3,24 +3,17 @@ package co.mp.demo.android
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
-import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import co.mp.sdk.MpConfig
-import co.mp.sdk.PlatformDeviceSigner
-import co.mp.sdk.dimina.MpPlatform
 import com.didi.dimina.Dimina
 import com.didi.dimina.bean.MiniProgram
 import com.didi.dimina.core.MiniApp
 import com.didi.dimina.ui.container.DiminaActivity
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
-import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
-import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -29,9 +22,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.net.URI
-import java.security.SecureRandom
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Exercises the app ID supplied by the real Dimina worker at the Android registry boundary. */
 @RunWith(AndroidJUnit4::class)
@@ -49,7 +39,7 @@ class HostBridgeAppIdTest {
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        val platform = withTimeout(15_000) { initPlatform(origin, storage) }
+        val platform = withTimeout(15_000) { initProbePlatform(context, origin, storage) }
         var dimina: Dimina? = null
         try {
             instrumentation.runOnMainSync {
@@ -90,40 +80,6 @@ class HostBridgeAppIdTest {
                 host.finish()
             }
             platform.close()
-        }
-    }
-
-    /** Builds the real native platform and verifies the platform callback runs on Android's main Looper. */
-    private suspend fun initPlatform(origin: URI, storage: File): MpPlatform = suspendCancellableCoroutine { pending ->
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val key = Ed25519PrivateKeyParameters(SecureRandom())
-        val config = MpConfig(
-            hostKey = "hk_${"A".repeat(24)}",
-            hostSecret = "A".repeat(43),
-            baseUrl = origin.toASCIIString(),
-            authIssuer = null,
-            storageRoot = storage.absolutePath,
-            deviceId = "android-bd03-fixture",
-            platform = "android",
-            devicePublicKey = key.generatePublicKey().encoded,
-            virtualFilePrefix = null,
-            im = null,
-        )
-        val signer = object : PlatformDeviceSigner {
-            override fun signDevice(input: ByteArray): ByteArray = Ed25519Signer().run {
-                init(true, key)
-                update(input, 0, input.size)
-                generateSignature()
-            }
-        }
-        MpPlatform.init(context, config, signer) { platform, error ->
-            when {
-                Looper.myLooper() != Looper.getMainLooper() ->
-                    pending.resumeWithException(AssertionError("Platform callback missed the main Looper"))
-                platform == null -> pending.resumeWithException(AssertionError(error))
-                pending.isActive -> pending.resume(platform)
-                else -> platform.close()
-            }
         }
     }
 

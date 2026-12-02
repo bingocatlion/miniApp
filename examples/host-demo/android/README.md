@@ -75,3 +75,14 @@ scripts/test/android-bridge-probe.py --serial "$ANDROID_SERIAL" \
 ```
 
 该命令由两个 AAR 组装 Debug 测试 APK，选择测试账号隔离的设备。测试完成后移除本轮的 ADB 映射。 [Android BD-03 回执](../../../docs/gates/evidence/f7-local-android-bd03-c6246677/receipt.json)
+
+## Android 启动准入（BR-08、BD-02）
+
+在仓库根目录运行以下命令。运行器生成带独立 appId 的测试 ZIP，通过本机 mock-dist 提供清单与下载。真实 Dimina worker 从 `wx.getLaunchOptionsSync().query.__mpt` 读取票据，再执行 `MPAuth.__hello`。仪器测试还会重新启动现有容器并切换至两种下架响应。
+
+```sh
+scripts/test/android-bridge-probe.py --scenario launch --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_SDK_AAR" \
+  --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```

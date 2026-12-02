@@ -1,5 +1,6 @@
 package co.mp.sdk.dimina;
 
+import android.app.Activity;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,7 @@ import com.didi.dimina.common.ApiUtils;
 import com.didi.dimina.core.MiniApp;
 import com.didi.dimina.ui.container.DiminaActivity;
 import co.mp.sdk.BridgeEvents;
+import co.mp.sdk.LaunchPlan;
 import co.mp.sdk.MpAndroidRuntime;
 import co.mp.sdk.MpConfig;
 import co.mp.sdk.MpSdk;
@@ -38,6 +40,7 @@ public final class MpPlatform implements AutoCloseable {
     private static final String TAG = "MpPlatform";
     private final MpSdk sdk;
     private final ExecutorService worker;
+    private final MiniProgramLauncher launcher;
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final Map<String, MpExtModule> modules = new LinkedHashMap<>();
 
@@ -50,9 +53,30 @@ public final class MpPlatform implements AutoCloseable {
         void complete(MpPlatform platform, String error);
     }
 
+    /** Receives the plan or its refusal on the Android main Looper. */
+    public interface LaunchCallback {
+        void complete(LaunchPlan plan, LaunchFailure failure);
+    }
+
+    /** Public host-side launch failure. An uninstall completion is present only when attempted. */
+    public static final class LaunchFailure {
+        public final int code;
+        public final String reason;
+        public final String action;
+        public final Boolean packageRemoved;
+
+        LaunchFailure(int code, String reason, String action, Boolean packageRemoved) {
+            this.code = code;
+            this.reason = reason;
+            this.action = action;
+            this.packageRemoved = packageRemoved;
+        }
+    }
+
     private MpPlatform(MpSdk sdk, Set<String> compiled, ExecutorService worker, Handler mainHandler) {
         this.sdk = sdk;
         this.worker = worker;
+        this.launcher = new MiniProgramLauncher(sdk, worker, mainHandler, stopped);
         Executor main = task -> mainHandler.post(() -> {
             if (!stopped.get()) task.run();
         });
@@ -98,6 +122,12 @@ public final class MpPlatform implements AutoCloseable {
         registerAppIdProbes();
     }
 
+    /** Starts a single Dimina app after the SDK has authorized and registered its launch. */
+    public void startMiniProgram(Dimina dimina, Activity host, String appId, String name, int scene,
+        String entry, boolean clearUserData, LaunchCallback callback) {
+        launcher.start(dimina, host, appId, name, scene, entry, clearUserData, callback);
+    }
+
     /** Provides the native facade for beginning and ending application launch tickets. */
     public MpSdk sdk() {
         return sdk;
@@ -107,6 +137,7 @@ public final class MpPlatform implements AutoCloseable {
     @Override
     public void close() {
         if (!stopped.compareAndSet(false, true)) return;
+        launcher.close();
         worker.execute(() -> SdkAsync.<Unit>start(worker, sdk::shutdown, (ignored, failure) -> {
             try {
                 sdk.close();

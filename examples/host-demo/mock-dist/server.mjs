@@ -74,11 +74,13 @@ async function webFile(root, relative) {
 }
 
 /** Starts the local fixture service with a real zip and compiled Web package. */
-export async function startMockDist({ nativePackage, webAssets, port = 0, mode = 'online', site = new Map() }) {
+export async function startMockDist({ nativePackage, webAssets, port = 0, mode = 'online', site = new Map(), appId: selectedApp, entryPath }) {
   if (!MODES.has(mode)) throw new Error('Unknown mock distribution mode')
   const [launch, manifest, archive] = await Promise.all([fixture('launch'), fixture('manifest'), readFile(nativePackage)])
   if (archive.length < 4 || archive.readUInt32LE(0) !== 0x04034b50) throw new Error('Provide a non-empty Dimina zip package')
-  const appId = manifest.request.app_id
+  const appId = selectedApp ?? manifest.request.app_id
+  if (!/^mp_app_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(appId)) throw new Error('Invalid fixture app id')
+  if (entryPath !== undefined && !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(entryPath)) throw new Error('Invalid fixture path')
   const alias = launch.launch_request.app_id
   const deviceKey = launch.launch_request.device_key_ref
   const appRoot = await realpath(join(webAssets, appId))
@@ -143,7 +145,8 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
         }
         const allowed = launch.allowed_response
         return json(response, 200, { ...allowed, data: {
-          ...allowed.data, launch_ticket: token('mplt'), ticket_expires_at: new Date(now + DAY).toISOString(),
+          ...allowed.data, app_id: appId, path: entryPath ?? allowed.data.path,
+          launch_ticket: token('mplt'), ticket_expires_at: new Date(now + DAY).toISOString(),
         } })
       }
     }
@@ -153,7 +156,8 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
           return json(response, 401, manifest.expired_response)
         }
         return json(response, 200, { ...manifest.response, data: {
-          ...manifest.response.data, packageUrl: origin + ZIP, webBaseUrl: origin + WEB,
+          ...manifest.response.data, appId, path: entryPath ?? manifest.response.data.path,
+          packageUrl: origin + ZIP, webBaseUrl: origin + WEB,
           size: archive.length, sha256: archiveHash,
         } })
       }
@@ -198,10 +202,12 @@ async function main() {
   const { values } = parseArgs({ options: {
     'native-package': { type: 'string' }, 'web-assets': { type: 'string' },
     port: { type: 'string', default: '5129' }, mode: { type: 'string', default: 'online' },
+    'app-id': { type: 'string' }, 'entry-path': { type: 'string' },
   } })
   if (!values['native-package'] || !values['web-assets']) throw new Error('Provide --native-package and --web-assets')
   const server = await startMockDist({
     nativePackage: values['native-package'], webAssets: values['web-assets'], port: Number(values.port), mode: values.mode,
+    appId: values['app-id'], entryPath: values['entry-path'],
   })
   console.log(server.origin)
 }

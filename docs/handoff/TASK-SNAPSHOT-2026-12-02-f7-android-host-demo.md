@@ -36,3 +36,11 @@
 - API 34 ARM64 仪器测试通过 1 项，适配器 Debug 与 Release 各通过 9 项。F7 7.2 已勾选。后续继续 Android 启动前置、流式桥与 BR-06。
 
 [设备回执](../gates/evidence/f7-local-android-bd03-c6246677/receipt.json)
+
+## 2026-12-02 · Android 启动准入
+
+- `MpPlatform.startMiniProgram` 串行完成授权、Dimina 启动和下架操作，结果经 Android 主 Looper 交还。准入使用规范 appId 和 `MiniProgram.path` 注入的单次票据，清单 URL 由核心提供。
+- API 34 ARM64 上的 BR-08、BD-02 仪器测试通过。实际下载的 QuickJS worker 读取票据并完成握手，同 appId 重开使用新票据。两种拒绝均返回 9018，分别保留和移除已安装包。
+- Android Debug、Release 单测各 11 项通过。BD-03 复验通过 1 项，原 Android demo `connectedCheck` 通过 2 项。Dimina v1.8.0 的 DEBUG 日志脱敏及无缓存离线启动的 9001 透传仍需后续验收。
+
+[设备回执](../gates/evidence/f7-local-android-launch-b9817d44/receipt.json) · [接入指南](../../sdk/platforms/android/mp-sdk-dimina/README.md#启动小程序)

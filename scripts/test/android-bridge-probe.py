@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Android BD-03 through two real Dimina workers and a loopback distribution fixture."""
+"""Run Android bridge or launch checks through real Dimina workers and a loopback fixture."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ import select
 import subprocess
 import tempfile
 import time
+from uuid import uuid4
 from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -16,37 +17,58 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "examples/host-demo/android"
 APP_A = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
 APP_B = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY"
-ANDROID_TEST = "co.mp.demo.android.HostBridgeAppIdTest"
+ANDROID_TESTS = {"bd03": "co.mp.demo.android.HostBridgeAppIdTest", "launch": "co.mp.demo.android.HostLaunchTest"}
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
 
 
-def make_probe_assets(sample_dir, output):
-    """Repackage the archived sample with a test-only launch callback and two independent IDs."""
+def new_fixture_app_id():
+    """Allocates an independent canonical ULID so every launch run starts without a local package."""
+    alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    value = uuid4().int
+    return "mp_app_" + "".join(alphabet[(value >> (5 * index)) & 31] for index in reversed(range(26)))
+
+
+def make_probe_assets(sample_dir, output, launch_app):
+    """Repackage the archived sample with the selected test-only launch callback."""
     config = json.loads((sample_dir / "config.json").read_text())
     native_package = sample_dir / f"{config['appId']}.zip"
-    hook = (DEMO / "bridge-probe/on-launch.js").read_bytes().strip()
+    script = "on-launch-check.js" if launch_app else "on-launch.js"
+    hook = (DEMO / "bridge-probe" / script).read_bytes().strip()
+    if launch_app:
+        hook = hook.replace(b"__LAUNCH_FIXTURE_APP__", launch_app.encode("ascii"))
     with ZipFile(native_package) as original:
         code = original.read("main/logic.js")
         launch, newline, remaining = code.partition(b"\n")
         if not newline or launch.count(b"onLaunch(){}") != 1:
             raise ValueError("The expected Dimina sample launch entry changed")
         code = launch.replace(b"onLaunch(){}", b"onLaunch:" + hook, 1) + newline + remaining
+        if launch_app:
+            output.mkdir(parents=True)
+            package = output.parent / "launch.zip"
+            write_probe_package(original, code, package)
+            return package, config["path"]
         version = int(time.time())
         for app_id in (APP_A, APP_B):
             directory = output / "jsapp" / app_id
             directory.mkdir(parents=True)
             metadata = dict(config, appId=app_id, name="BD-03", versionCode=version, versionName="bd03")
             (directory / "config.json").write_text(json.dumps(metadata))
-            with ZipFile(directory / f"{app_id}.zip", "w", compression=ZIP_DEFLATED) as probe:
-                for name in original.namelist():
-                    probe.writestr(name, code if name == "main/logic.js" else original.read(name))
-    return native_package
+            write_probe_package(original, code, directory / f"{app_id}.zip")
+    return native_package, config["path"]
+
+
+def write_probe_package(original, code, output):
+    """Copies the sample assets while replacing only the test worker callback."""
+    with ZipFile(output, "w", compression=ZIP_DEFLATED) as probe:
+        for name in original.namelist():
+            probe.writestr(name, code if name == "main/logic.js" else original.read(name))
 
 
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
-    native_package = make_probe_assets(args.sample_dir.resolve(), assets)
+    launch_app = new_fixture_app_id() if args.scenario == "launch" else None
+    native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app)
     subprocess.run([
         str(DEMO / "gradlew"), "--max-workers=2", f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",
         f"-Pmp.demo.sdkAar={args.sdk_aar.resolve()}",
@@ -62,10 +84,11 @@ def run_probe(args, stage):
     adb("install", "-r", str(apk / "debug/app-debug.apk"))
     adb("install", "-r", str(apk / "androidTest/debug/app-debug-androidTest.apk"))
     web = stage / "web"
-    (web / APP_A).mkdir(parents=True)
+    (web / (launch_app or APP_A)).mkdir(parents=True)
+    server_args = ["--app-id", launch_app, "--entry-path", entry_path] if launch_app else []
     server = subprocess.Popen([
         "node", str(ROOT / "examples/host-demo/mock-dist/server.mjs"),
-        "--native-package", str(native_package), "--web-assets", str(web), "--port", "0",
+        "--native-package", str(native_package), "--web-assets", str(web), "--port", "0", *server_args,
     ], cwd=ROOT, stdout=subprocess.PIPE, text=True)
     forwarded = None
     try:
@@ -77,11 +100,12 @@ def run_probe(args, stage):
         port = f"tcp:{origin.port}"
         adb("reverse", "--no-rebind", port, port)
         forwarded = port
-        result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TEST,
-                     "-e", "mp_bd03_origin", origin.geturl(), RUNNER, capture_output=True, text=True)
+        launch_args = ["-e", "mp_launch_app_id", launch_app] if launch_app else []
+        result = adb("shell", "am", "instrument", "-w", "-e", "class", ANDROID_TESTS[args.scenario],
+                     "-e", "mp_bd03_origin", origin.geturl(), *launch_args, RUNNER, capture_output=True, text=True)
         print(result.stdout, end="")
         if "OK (1 test)" not in result.stdout:
-            raise RuntimeError("Android BD-03 instrumentation failed")
+            raise RuntimeError(f"Android worker scenario {args.scenario} failed")
     finally:
         try:
             if forwarded:
@@ -98,13 +122,14 @@ def run_probe(args, stage):
 def main():
     """Receives only local paths and an explicit Android device serial."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scenario", choices=ANDROID_TESTS, default="bd03")
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", required=True)
     parser.add_argument("--sample-dir", type=Path, required=True)
     parser.add_argument("--sdk-aar", type=Path, required=True)
     parser.add_argument("--adapter-aar", type=Path, required=True)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="mp-android-bd03-") as stage:
+    with tempfile.TemporaryDirectory(prefix=f"mp-android-{args.scenario}-") as stage:
         run_probe(args, Path(stage))
 
 
