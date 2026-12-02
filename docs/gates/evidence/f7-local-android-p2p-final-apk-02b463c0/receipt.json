@@ -1,0 +1,31 @@
+{
+  "sourceRevision": "02b463c0",
+  "checkedDate": "2026-12-02",
+  "scope": "Android P2P demo reverified with the rebuilt SDK and exact main-branch app APK",
+  "androidApi": 34,
+  "androidAbi": "arm64-v8a",
+  "postgresVersion": "17.12",
+  "nonLoopbackIpv4AndIpv6Rejected": true,
+  "appApkSha256": "244898284c47166c7ac174e92c726bc645f7a7246e5d3203fdb438b8a41cc969",
+  "installedAppSha256Matches": true,
+  "sdkAarSha256": "d918dfd0a9fec0c642510edfee4c309fd390d32ce829f3d94a0ad44ad857c6f3",
+  "singleMatchingNativeSdkEntrySha256": "c23283fae902c76e5705be550a1dc1fed413cdd5210815356dc16f48b04fdfad",
+  "reusedInstrumentationApkSha256": "b1487f69b656f9f72902f25e0a5ce63831a975fb7d0ec2d36905989f564c65cc",
+  "matchingApkSignerCertificateSha256": "7f8718d9bc473a8199cfe51f7238370af9b78e026a8bb123cd38b9e4bf7a5d71",
+  "managementPathCountsInAarAndApk": {
+    "/api/v1/admin": 0,
+    "/api/v1/tenant": 0,
+    "/api/v1/dev": 0
+  },
+  "nativeRuntimeInitializationEvents": 1,
+  "instrumentationTestsPassed": 1,
+  "postgresWire2ContractTestsPassed": 1,
+  "authenticatedAndroidSessions": 2,
+  "directPayloadBytes": 1024,
+  "offlinePayloadBytes": 1024,
+  "mailboxConfirmedAfterRestart": true,
+  "contractReceipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+  "emulatorStopped": true,
+  "postgresStopped": true,
+  "remaining": ["Verify the physical device pair in F7 12.2."]
+}

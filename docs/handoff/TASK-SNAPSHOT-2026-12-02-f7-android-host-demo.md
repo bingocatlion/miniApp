@@ -86,3 +86,5 @@
 - 同一失败 APK 的实际应用进程捕获两次缺少 Android Context 的原生 panic。演示绑定前调用已有 `MpAndroidRuntime.initialize` 后，复用同一 ARM64 AAR，在 API 34 和本机 PG17、Auth 与 Wire2 上完成证书监听、1 KiB 直连收发、两次设备事件及离线邮箱重放和确认。Android 仪器测试和服务端合同各通过 1 项。隔离模拟器与数据库已停止，物理双设备仍待验。
 
 [操作和复验方式](../../examples/host-demo/android/README.md#宿主-p2p) · [本机回执](../gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
+
+主分支 `02b463c0` 重建 AAR 和 APK 后再次通过同一 API 34 本机合同。已安装 APK 摘要与测试前核对的产物一致，ARM64 SDK 条目与 AAR 一致，两个包通过管理路径扫描。Android 仪器与 PG17／Wire2 合同各通过 1 项，物理双设备待验。 [主分支产物回执](../gates/evidence/f7-local-android-p2p-final-apk-02b463c0/receipt.json)
