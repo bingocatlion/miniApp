@@ -2869,3 +2869,11 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立合同先触发 `not yet implemented: authorize and route only committed legacy message deletions`。接线后验证超出 120 秒、群成员缺失、删除失败、部分删除、请求 ID 去重、按会话分发和设备归属。`mp-im/server` 通过 825 项，原有 1 项文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [独立合同](../../crates/mp-im/src/routing/message_deletion/rpc/tests.rs)
 - 启用 PostgreSQL、ScyllaDB、Redis 与 NATS 的兼容宿主构建通过。消息 RPC 321 项、协议服务 34 项通过。Docker 探测超时，使用本机 PostgreSQL 17.12 执行租户范围 20 项、原子发送及 Wire2 20 项，合计 40 项通过。同一租户下另一应用的同号群成员无法撤回，删除回执只包含本应用实际删除的记录。构建前核对文件占用和 Git 忽略后清理了上一阶段的宿主编译产物。 [同号群实库合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs) [租户合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 - F5 为 54/59。1.1 接着处理兼容消息变更注册和反应写入的共享边界，并复验搬移后的源码包。 [兼容变更注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)
+
+### 2026-12-02 · 兼容消息变更、表情和反应注册
+
+- 共享目录按原次序提供删除、编辑、消息置顶和反应写入四条入口。兼容宿主注入原删除处理器和置顶审计。置顶校验、审计字段和空 Updates 由共享库生成。编辑和反应写入保留解码前 501。 [消息变更调用示例](../../crates/mp-im/src/protocol/message_mutations/tests.rs)
+- 表情、反应目录、对端设置及草稿的十一条入口和校验从兼容宿主迁入 `mp-im`。宿主沿原注册次序调用共享目录，并从原公开路径导出处理器。 [表情和反应调用示例](../../crates/mp-im/src/protocol/emoji_reactions/tests.rs)
+- 两条目录合同先触发 `not yet implemented: assemble the compatibility message mutation catalog` 和 `not yet implemented: assemble the compatibility emoji and peer settings catalog`，接线后均通过。`mp-im/server` 通过 827 项，原有 1 项文档示例标为忽略。生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验通过。
+- 本机以 PostgreSQL、ScyllaDB、Redis 和 NATS feature 构建兼容宿主测试库。兼容消息 RPC 321 项、协议服务 34 项通过，包括注册顺序、表情校验、草稿拒绝、编辑与反应写入 501。构建前核对文件占用和 Git 忽略后清理上一阶段的宿主编译产物。
+- F5 为 54/59。1.1 接着核对联系人 RPC 的请求、协议投影和原仓储接口，再复验移动后的源码包。 [联系人宿主入口](../../crates/mp-server/src/messaging/message_ops_handlers/contacts.rs)

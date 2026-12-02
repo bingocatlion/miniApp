@@ -24,6 +24,7 @@ pub mod delivery_ack;
 #[cfg(feature = "postgres")]
 pub mod device_profile_postgres;
 pub mod dh_config;
+pub mod emoji_reactions;
 pub mod encrypted_file;
 pub mod file_access;
 pub mod file_gateway;
@@ -36,6 +37,7 @@ pub mod init_connection;
 pub mod legacy_auth;
 pub mod legacy_chat;
 pub mod legacy_upload;
+pub mod message_mutations;
 pub mod message_queries;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;
@@ -50,6 +52,22 @@ pub mod user_profile;
 pub use postgres_resume::PostgresResumeStore;
 #[cfg(feature = "websocket")]
 pub mod websocket;
+
+/// Encodes a compatibility rejection for a mutation with no scoped state implementation.
+pub fn user_state_mutation_pending(method: &'static str) -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 501,
+        message: format!("{method} user state mutation is not implemented"),
+    }
+}
+
+/// Encodes a compatibility rejection for a query with no scoped state implementation.
+pub fn user_state_query_pending(method: &'static str) -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 501,
+        message: format!("{method} user state query is not implemented"),
+    }
+}
 
 /// Maps an opaque legacy identifier into the existing nonnegative 63-bit wire range.
 pub fn legacy_numeric_id(input: &str) -> i64 {

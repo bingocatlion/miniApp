@@ -108,7 +108,10 @@ use im_protocol::protocol::{
 };
 use im_protocol::protocol::{
     message_replies, message_views, messages_message_views, messages_messages,
-    MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse, MessagesMessages,
+    MessagesGetDefaultTagReactionsRequest, MessagesGetEmojiProfilePhotoGroupsRequest,
+    MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
+    MessagesGetPeerSettingsRequest, MessagesGetRecentReactionsRequest,
+    MessagesGetTopReactionsRequest, MessagesMessages, MessagesSearchCustomEmojiRequest,
 };
 use im_protocol::RpcContext;
 use std::collections::{BTreeSet, HashMap, HashSet};

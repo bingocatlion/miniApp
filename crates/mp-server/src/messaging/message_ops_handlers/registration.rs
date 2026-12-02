@@ -4,6 +4,8 @@
 //! order, so the produced `(MethodMeta, handler)` list is identical to the former single function.
 
 use super::*;
+use mp_im::protocol::emoji_reactions::{emoji_peer_settings_entries, reaction_draft_entries};
+use mp_im::protocol::message_mutations::message_mutation_entries;
 use mp_im::protocol::message_queries::MessageQueryHandlers;
 use mp_im::protocol::read_state::MessageReadStateHandlers;
 
@@ -45,14 +47,7 @@ pub(super) fn register_message_mutation_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
 ) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesDeletemessages as i32,
-            name: "messages.deleteMessages".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: Some(REVOKE_TIME_LIMIT_SECS),
-        },
+    entries.extend(message_mutation_entries(
         Box::new(
             DeleteMessagesHandler::new_with_manager_and_chat_participants(
                 Arc::clone(&deps.admin_log),
@@ -62,39 +57,7 @@ pub(super) fn register_message_mutation_handlers(
                 Arc::clone(&deps.chat_participant_repo),
             ),
         ),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesEditmessage as i32,
-            name: "messages.editMessage".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesEditMessageNotImplementedHandler),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesUpdatepinnedmessage as i32,
-            name: "messages.updatePinnedMessage".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
         Box::new(UpdatePinnedMessageHandler::new(Arc::clone(&deps.admin_log))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesSendreaction as i32,
-            name: "messages.sendReaction".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesSendReactionNotImplementedHandler),
     ));
 }
 
@@ -170,71 +133,7 @@ pub(super) fn register_message_query_handlers(
 
 /// Registers emoji lookup and peer settings.
 pub(super) fn register_emoji_peer_settings_handlers(entries: &mut Vec<MessageOpHandlerEntry>) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetcustomemojidocuments as i32,
-            name: "messages.getCustomEmojiDocuments".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetCustomEmojiDocumentsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetemojigroups as i32,
-            name: "messages.getEmojiGroups".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetEmojiGroupsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetemojistatusgroups as i32,
-            name: "messages.getEmojiStatusGroups".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetEmojiStatusGroupsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetemojiprofilephotogroups as i32,
-            name: "messages.getEmojiProfilePhotoGroups".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetEmojiProfilePhotoGroupsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesSearchcustomemoji as i32,
-            name: "messages.searchCustomEmoji".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesSearchCustomEmojiHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetpeersettings as i32,
-            name: "messages.getPeerSettings".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetPeerSettingsHandler::new()),
-    ));
+    entries.extend(emoji_peer_settings_entries());
 }
 
 /// Registers the dialog (peer dialogs, pins, filters, folders, unread marks, saved dialogs) handlers.
@@ -506,60 +405,7 @@ pub(super) fn register_dialog_handlers(
 
 /// Registers reaction lookups and draft and reaction cleanup.
 pub(super) fn register_reaction_draft_handlers(entries: &mut Vec<MessageOpHandlerEntry>) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGettopreactions as i32,
-            name: "messages.getTopReactions".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetTopReactionsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetrecentreactions as i32,
-            name: "messages.getRecentReactions".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetRecentReactionsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetdefaulttagreactions as i32,
-            name: "messages.getDefaultTagReactions".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetDefaultTagReactionsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesClearalldrafts as i32,
-            name: "messages.clearAllDrafts".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesClearAllDraftsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesClearrecentreactions as i32,
-            name: "messages.clearRecentReactions".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesClearRecentReactionsHandler::new()),
-    ));
+    entries.extend(reaction_draft_entries());
 }
 
 /// Registers the discussion, full-chat and read-state (readHistory/readMessageContents/setTyping) handlers.

@@ -45,7 +45,7 @@ use im_protocol::protocol::{
     input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
     message_peer_reaction, message_reactions, messages_affected_messages, peer,
     peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule, uk_message, uk_update,
-    uk_updates, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
     AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
     AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
@@ -71,38 +71,32 @@ use im_protocol::protocol::{
     ContactsImportedContactsCtor, ContactsUnblockRequest, ContactsUnblockResponse, Dialog,
     DialogCtor, ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPhoto,
     InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
-    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesClearAllDraftsRequest,
-    MessagesClearRecentReactionsRequest, MessagesGetCustomEmojiDocumentsRequest,
-    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
-    MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
-    MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
-    MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
-    MessagesGetPinnedSavedDialogsRequest, MessagesGetRecentReactionsRequest,
-    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
-    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
-    MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
+    MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest,
+    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest,
+    MessagesGetPeerDialogsResponse, MessagesGetPinnedDialogsRequest,
+    MessagesGetPinnedSavedDialogsRequest, MessagesGetSavedDialogsByIdRequest,
+    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
+    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
     MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
-    MessagesSearchCustomEmojiRequest, MessagesToggleDialogFilterTagsRequest,
-    MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
-    MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
-    MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
-    MessagesUpdatePinnedMessageResponse, Peer, PeerBlocked, PeerBlockedCtor, PeerChannelCtor,
-    PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo, PhotoEmptyCtor,
-    PhotosDeletePhotosRequest, PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest,
-    PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor, PhotosPhotos, PhotosPhotosCtor,
-    PhotosUpdateProfilePhotoRequest, PhotosUpdateProfilePhotoResponse,
-    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
-    PhotosUploadProfilePhotoRequest, PhotosUploadProfilePhotoResponse, PrivacyRule,
-    PrivacyValueAllowAllCtor, PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
+    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
+    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest, Peer, PeerBlocked,
+    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
+    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
+    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
+    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
+    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
+    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
+    PhotosUploadProfilePhotoResponse, PrivacyRule, PrivacyValueAllowAllCtor,
+    PrivacyValueAllowBotsCtor, PrivacyValueAllowChatParticipantsCtor,
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
     PrivacyValueDisallowUsersCtor, UkMessage, UkUpdate, UkUpdates,
     UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
-    UpdateDeleteMessagesCtor, UpdateDialogStateCtor, UpdatesCtor, User, UserEmptyCtor, UserStatus,
+    UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User, UserEmptyCtor, UserStatus,
     UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
 #[cfg(test)]
@@ -136,27 +130,15 @@ use crate::updates::manager::UpdatesManager;
 pub use mp_im::routing::message_deletion::rpc::REVOKE_TIME_LIMIT_SECS;
 
 #[cfg(test)]
-use im_protocol::protocol::{MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse};
+use im_protocol::protocol::{
+    uk_updates, MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse,
+};
 #[cfg(test)]
 use mp_im::routing::message_deletion::rpc::affected_messages_response;
 
+/// Creates the legacy empty Updates result at the current host timestamp.
 fn empty_uk_updates() -> UkUpdates {
-    UkUpdates {
-        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-            updates: vec![],
-            users: vec![],
-            chats: vec![],
-            date: chrono::Utc::now().timestamp() as i32,
-            seq: 0,
-        })),
-    }
-}
-
-fn pin_updates_response() -> Vec<u8> {
-    let resp = MessagesUpdatePinnedMessageResponse {
-        result: Some(empty_uk_updates()),
-    };
-    resp.encode_to_vec()
+    mp_im::protocol::message_mutations::empty_updates_at(chrono::Utc::now().timestamp())
 }
 
 fn default_peer_notify_settings() -> PeerNotifySettings {
@@ -1186,27 +1168,6 @@ fn saved_dialogs_content_hash(items: &[SavedDialogItem]) -> i64 {
         }
     }
     (hasher.finish() & 0x7fff_ffff_ffff_ffff) as i64
-}
-
-fn media_catalog_pending(method: &'static str) -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 501,
-        message: format!("{method} media catalog is not implemented"),
-    }
-}
-
-fn user_state_mutation_pending(method: &'static str) -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 501,
-        message: format!("{method} user state mutation is not implemented"),
-    }
-}
-
-fn user_state_query_pending(method: &'static str) -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 501,
-        message: format!("{method} user state query is not implemented"),
-    }
 }
 
 /// Projects the authorized page using the shared wire builders.
@@ -2308,7 +2269,6 @@ fn write_admin_log(
 mod account;
 mod contacts;
 mod dialogs;
-mod emoji_reactions;
 mod history;
 mod message_mutations;
 mod queries;
@@ -2320,10 +2280,18 @@ mod send_store;
 pub use account::*;
 pub use contacts::*;
 pub use dialogs::*;
-pub use emoji_reactions::*;
 pub use history::*;
 pub use message_mutations::*;
+pub use mp_im::protocol::emoji_reactions::{
+    MessagesClearAllDraftsHandler, MessagesClearRecentReactionsHandler,
+    MessagesGetCustomEmojiDocumentsHandler, MessagesGetDefaultTagReactionsHandler,
+    MessagesGetEmojiGroupsHandler, MessagesGetEmojiProfilePhotoGroupsHandler,
+    MessagesGetEmojiStatusGroupsHandler, MessagesGetPeerSettingsHandler,
+    MessagesGetRecentReactionsHandler, MessagesGetTopReactionsHandler,
+    MessagesSearchCustomEmojiHandler,
+};
 pub use mp_im::protocol::encrypted_file::MessagesUploadEncryptedFileHandler;
+use mp_im::protocol::{user_state_mutation_pending, user_state_query_pending};
 pub use queries::*;
 pub use read_state::*;
 use registration::*;

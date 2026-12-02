@@ -1,6 +1,9 @@
 //! `message_ops_handlers` tests: message mutations.
 
 use super::*;
+use mp_im::protocol::message_mutations::{
+    MessagesEditMessageNotImplementedHandler, MessagesSendReactionNotImplementedHandler,
+};
 
 #[test]
 fn messages_delete_messages_requires_an_explicit_application_scope() {

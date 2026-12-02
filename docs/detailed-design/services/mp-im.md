@@ -100,6 +100,8 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容 `messages.deleteMessages` 由 `mp_im::routing::message_deletion::rpc::delete_messages(&host, context, params, now)` 执行。嵌入方通过 `DeleteMessagesHost` 提供应用内记录、当前群成员、会话快照、删除回执和 Updates。共享处理器先授权全部选中记录，再删除存储 UUID，按实际删除的记录选择账号和会话更新。例如两条私聊分别撤回给两个对端，各对端的补差只包含自己会话的一条。调用者的回执以本账号实际收到的消息 ID 数为 PTS 步长，跨账号事件不携带调用设备。 [独立调用示例](../../../crates/mp-im/src/routing/message_deletion/rpc/tests.rs) [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
+`mp_im::protocol::message_mutations::message_mutation_entries` 通过注入删除与置顶处理器组装四个兼容消息变更入口。置顶入口校验请求后调用宿主审计回调，并编码空 Updates 回执。当前置顶仅记录审计，旧版编辑和反应写入继续在解码前返回 501。 `mp_im::protocol::emoji_reactions` 提供表情、反应目录、对端设置和草稿的十一条注册记录，沿用对应参数校验及状态未实现时的响应。 [消息变更合同](../../../crates/mp-im/src/protocol/message_mutations/tests.rs) [表情和反应合同](../../../crates/mp-im/src/protocol/emoji_reactions/tests.rs)
+
 兼容文本和截图通知使用 `mp-im::routing::send::single` 编排消息计划、提交后投递、会话更新和回执。`SingleSendHost` 提供群成员授权、原生存储、投递、快照与审计。文本保留认证、路由和持久化追踪。截图服务消息包含原回复引用、截图动作和客户端幂等键。首次提交后处理待发布的更新，然后推进快照。重试使用原消息 ID 和时间，回包 SEQ 为零。 [独立用例](../../../crates/mp-im/tests/legacy_single_send_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 
 兼容媒体、相册和转发共用 `mp-im::routing::send::batch::execute_batch_send`。宿主实现 `BatchSendHost`，提供群成员授权、批次提交、提交后投递、会话和审计接口。共享入口按请求顺序生成消息与幂等键，依据提交结果调用投递和会话接口并生成回包。频道回执的 SEQ 为零，重试取批次末条的原 PTS。账号媒体回执使用 `UpdatePtsChanged`。 [调用示例](../../../crates/mp-im/tests/legacy_batch_send_contract.rs) [实库合同](../../../crates/mp-server/tests/im_send_media_channel_postgres_test.rs)

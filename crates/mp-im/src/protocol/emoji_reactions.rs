@@ -1,8 +1,111 @@
-//! Emoji, reaction, draft and peer-settings handlers.
-//!
-//! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
+//! Compatibility routes for emoji, reactions, drafts and peer settings.
 
-use super::*;
+use std::time::Duration;
+
+use im_protocol::protocol::{
+    ApiMethodId, MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
+    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
+    MessagesGetEmojiGroupsRequest, MessagesGetEmojiProfilePhotoGroupsRequest,
+    MessagesGetEmojiStatusGroupsRequest, MessagesGetPeerSettingsRequest,
+    MessagesGetRecentReactionsRequest, MessagesGetTopReactionsRequest,
+    MessagesSearchCustomEmojiRequest,
+};
+use im_protocol::{server::rpc::RpcHandler, ProtocolError, ProtocolResult, RpcContext};
+use prost::Message;
+
+use super::{user_state_mutation_pending, user_state_query_pending};
+use crate::routing::MethodMeta;
+
+/// Returns the established emoji and peer settings query routes.
+pub fn emoji_peer_settings_entries() -> [(MethodMeta, Box<dyn RpcHandler>); 6] {
+    [
+        registered(
+            "messages.getCustomEmojiDocuments",
+            false,
+            MessagesGetCustomEmojiDocumentsHandler::new(),
+        ),
+        registered(
+            "messages.getEmojiGroups",
+            false,
+            MessagesGetEmojiGroupsHandler::new(),
+        ),
+        registered(
+            "messages.getEmojiStatusGroups",
+            false,
+            MessagesGetEmojiStatusGroupsHandler::new(),
+        ),
+        registered(
+            "messages.getEmojiProfilePhotoGroups",
+            false,
+            MessagesGetEmojiProfilePhotoGroupsHandler::new(),
+        ),
+        registered(
+            "messages.searchCustomEmoji",
+            false,
+            MessagesSearchCustomEmojiHandler::new(),
+        ),
+        registered(
+            "messages.getPeerSettings",
+            false,
+            MessagesGetPeerSettingsHandler::new(),
+        ),
+    ]
+}
+
+/// Returns the established reaction and draft routes.
+pub fn reaction_draft_entries() -> [(MethodMeta, Box<dyn RpcHandler>); 5] {
+    [
+        registered(
+            "messages.getTopReactions",
+            false,
+            MessagesGetTopReactionsHandler::new(),
+        ),
+        registered(
+            "messages.getRecentReactions",
+            false,
+            MessagesGetRecentReactionsHandler::new(),
+        ),
+        registered(
+            "messages.getDefaultTagReactions",
+            false,
+            MessagesGetDefaultTagReactionsHandler::new(),
+        ),
+        registered(
+            "messages.clearAllDrafts",
+            true,
+            MessagesClearAllDraftsHandler::new(),
+        ),
+        registered(
+            "messages.clearRecentReactions",
+            true,
+            MessagesClearRecentReactionsHandler::new(),
+        ),
+    ]
+}
+
+/// Binds a compatibility handler to its authenticated route.
+fn registered(
+    name: &str,
+    mutating: bool,
+    handler: impl RpcHandler + 'static,
+) -> (MethodMeta, Box<dyn RpcHandler>) {
+    let metadata = MethodMeta {
+        method_id: handler.method_id(),
+        name: name.into(),
+        mutating,
+        requires_auth: true,
+        revoke_time_limit: None,
+    };
+    (metadata, Box::new(handler))
+}
+
+/// Encodes the result when the corresponding media catalog is unavailable.
+fn media_catalog_pending(method: &'static str) -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 501,
+        message: format!("{method} media catalog is not implemented"),
+    }
+}
 
 #[derive(Default)]
 pub struct MessagesGetCustomEmojiDocumentsHandler;
@@ -15,6 +118,7 @@ impl MessagesGetCustomEmojiDocumentsHandler {
 }
 
 impl RpcHandler for MessagesGetCustomEmojiDocumentsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesGetCustomEmojiDocumentsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
@@ -27,10 +131,12 @@ impl RpcHandler for MessagesGetCustomEmojiDocumentsHandler {
         Err(media_catalog_pending("messages.getCustomEmojiDocuments"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetcustomemojidocuments as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -47,16 +153,19 @@ impl MessagesGetEmojiGroupsHandler {
 }
 
 impl RpcHandler for MessagesGetEmojiGroupsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesGetEmojiGroupsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(media_catalog_pending("messages.getEmojiGroups"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetemojigroups as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -73,16 +182,19 @@ impl MessagesGetEmojiStatusGroupsHandler {
 }
 
 impl RpcHandler for MessagesGetEmojiStatusGroupsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesGetEmojiStatusGroupsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(media_catalog_pending("messages.getEmojiStatusGroups"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetemojistatusgroups as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -99,16 +211,19 @@ impl MessagesGetEmojiProfilePhotoGroupsHandler {
 }
 
 impl RpcHandler for MessagesGetEmojiProfilePhotoGroupsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesGetEmojiProfilePhotoGroupsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(media_catalog_pending("messages.getEmojiProfilePhotoGroups"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetemojiprofilephotogroups as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -125,6 +240,7 @@ impl MessagesSearchCustomEmojiHandler {
 }
 
 impl RpcHandler for MessagesSearchCustomEmojiHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesSearchCustomEmojiRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
@@ -137,10 +253,12 @@ impl RpcHandler for MessagesSearchCustomEmojiHandler {
         Err(media_catalog_pending("messages.searchCustomEmoji"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesSearchcustomemoji as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -157,17 +275,22 @@ impl MessagesGetPeerSettingsHandler {
 pub struct MessagesGetPeerSettingsHandler;
 
 impl RpcHandler for MessagesGetPeerSettingsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        require_user_id(context)?;
+        context
+            .user_id()
+            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
         let _req = MessagesGetPeerSettingsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(user_state_query_pending("messages.getPeerSettings"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetpeersettings as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -184,6 +307,7 @@ impl MessagesGetTopReactionsHandler {
 }
 
 impl RpcHandler for MessagesGetTopReactionsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesGetTopReactionsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
@@ -196,10 +320,12 @@ impl RpcHandler for MessagesGetTopReactionsHandler {
         Err(media_catalog_pending("messages.getTopReactions"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGettopreactions as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -216,6 +342,7 @@ impl MessagesGetRecentReactionsHandler {
 }
 
 impl RpcHandler for MessagesGetRecentReactionsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesGetRecentReactionsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
@@ -228,10 +355,12 @@ impl RpcHandler for MessagesGetRecentReactionsHandler {
         Err(media_catalog_pending("messages.getRecentReactions"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetrecentreactions as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -248,16 +377,19 @@ impl MessagesGetDefaultTagReactionsHandler {
 }
 
 impl RpcHandler for MessagesGetDefaultTagReactionsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesGetDefaultTagReactionsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(media_catalog_pending("messages.getDefaultTagReactions"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesGetdefaulttagreactions as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -274,16 +406,19 @@ impl MessagesClearAllDraftsHandler {
 }
 
 impl RpcHandler for MessagesClearAllDraftsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesClearAllDraftsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(user_state_mutation_pending("messages.clearAllDrafts"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesClearalldrafts as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
@@ -300,17 +435,23 @@ impl MessagesClearRecentReactionsHandler {
 }
 
 impl RpcHandler for MessagesClearRecentReactionsHandler {
+    /// Validates the request before returning the existing unavailable response.
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _req = MessagesClearRecentReactionsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
         Err(user_state_mutation_pending("messages.clearRecentReactions"))
     }
 
+    /// Returns the original wire method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesClearrecentreactions as i32
     }
 
+    /// Preserves the compatibility route deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
 }
+
+#[cfg(test)]
+mod tests;

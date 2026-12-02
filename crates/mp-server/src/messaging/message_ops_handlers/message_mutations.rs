@@ -3,6 +3,7 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
+use mp_im::protocol::message_mutations::update_pinned_message;
 use mp_im::routing::message_deletion::rpc::{
     delete_messages, DeleteMessagesHost, DeletionCandidate, DeletionScope,
 };
@@ -224,26 +225,6 @@ impl RpcHandler for DeleteMessagesHandler {
     }
 }
 
-/// Rejects edits until scoped message state and reliable synchronization exist.
-pub(super) struct MessagesEditMessageNotImplementedHandler;
-
-impl RpcHandler for MessagesEditMessageNotImplementedHandler {
-    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::RpcError {
-            code: 501,
-            message: "messages.editMessage not implemented".to_string(),
-        })
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesEditmessage as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
-}
-
 pub struct UpdatePinnedMessageHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
 }
@@ -256,55 +237,32 @@ impl UpdatePinnedMessageHandler {
 }
 
 impl RpcHandler for UpdatePinnedMessageHandler {
+    /// Supplies host audit persistence for the shared pin acknowledgment.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-
-        let req = MessagesUpdatePinnedMessageRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let unpin = req.unpin.unwrap_or(false);
-        let silent = req.silent.unwrap_or(false);
-
-        if req.id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "message id must be positive".to_string(),
-            });
-        }
-        if req.peer.is_none() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "peer is required".to_string(),
-            });
-        }
-
-        debug!(
-            caller_id,
-            msg_id = req.id,
-            unpin,
-            silent,
-            "handling messages.updatePinnedMessage"
-        );
-
-        let payload = serde_json::json!({
-            "id": req.id,
-            "unpin": unpin,
-            "silent": silent,
-        });
-        write_admin_log(
-            &self.admin_log,
-            0,
-            "messages",
-            caller_id,
-            "messages.update_pin",
-            Some(payload),
-        );
-
-        Ok(pin_updates_response())
+        update_pinned_message(
+            context,
+            params,
+            |event| {
+                let payload = serde_json::json!({
+                    "id": event.message_id,
+                    "unpin": event.unpin,
+                    "silent": event.silent,
+                });
+                write_admin_log(
+                    &self.admin_log,
+                    0,
+                    "messages",
+                    event.caller_id,
+                    "messages.update_pin",
+                    Some(payload),
+                );
+            },
+            || chrono::Utc::now().timestamp(),
+        )
     }
 
     fn method_id(&self) -> i32 {
-        -760547348
+        ApiMethodId::ApiMessagesUpdatepinnedmessage as i32
     }
 
     fn timeout(&self) -> Duration {
@@ -344,26 +302,6 @@ pub(super) fn channel_participant_required_error() -> ProtocolError {
     ProtocolError::RpcError {
         code: 403,
         message: "caller is not channel participant".to_string(),
-    }
-}
-
-/// Rejects reaction writes until the full aggregate and synchronization transaction exists.
-pub(super) struct MessagesSendReactionNotImplementedHandler;
-
-impl RpcHandler for MessagesSendReactionNotImplementedHandler {
-    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::RpcError {
-            code: 501,
-            message: "messages.sendReaction not implemented".to_string(),
-        })
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesSendreaction as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
     }
 }
 
