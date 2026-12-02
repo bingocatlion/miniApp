@@ -204,6 +204,7 @@
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
   - 进展（2026-11-29）：Android ARM64 AAR 从同次目标构建的过滤 UDL 生成 Kotlin，包含平台 IM。Gradle 53 项通过，1 项因缺少演示视频跳过。已验证 `build`、`bindApp`、`im` 的 suspend 签名、1,097 个 UniFFI 导出和 `co.mp:mp-sdk:0.1.0` 的 POM。Keystore 骨架与另外两个 ABI 的发布验收仍待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-android-platform-im-aar.md)
   - 进展（2026-11-29）：`KeystoreSecureStorage` 已打入 ARM64 发布 AAR。API 34 模拟器验证命名空间隔离、密文认证、中断写入恢复和从存储加载 Wire2 密钥后原生 SDK 启停。Gradle 的 Debug 和 Release 单测各通过 53 项。其他 ABI 的发布验收仍待完成。 [Keystore 验收](../../../docs/bugfix/BugFix-20261129-android-keystore.md)
+  - 进展（2026-12-02）：从同一次 ARM64 Rust 构建输出的 UDL 生成 Kotlin，发布 AAR 确认 1,181 个 UniFFI 导出及 `co.mp:mp-sdk:0.1.0` POM。Gradle Release 单测 53 项通过，1 项缺少视频夹具跳过。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
 - [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
@@ -217,6 +218,7 @@
   - 进展（2026-12-02）：产物扫描在最近的 Android APK、AAR 和 iOS 模拟器 xcframework 中复现三个管理面前缀。宿主签名与清单路径现于编译期选定分发和 OAuth 路由。Android 发布 AAR、Swift xcframework 和 Dart Linux 库已接入扫描步骤，目标 CI 结果继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261202-native-sdk-management-paths.md)
   - 进展（2026-12-02）：新编译的 macOS ARM64 Dart 动态库扫描三个管理面路径均为零，真实 Dart 加载后通过原生生命周期和 KV 等五项测试。
   - 进展（2026-12-02）：启用 IM 和 Iroh 的 Swift ARM64 模拟器 xcframework 三个管理面路径均为零，配套 Swift 绑定通过类型检查。设备、macOS 与通用模拟器组合的发布包继续验收。 [Swift 产物回执](../../../docs/gates/evidence/f6-local-swift-native-surface/receipt.json)
+  - 进展（2026-12-02）：重新打包的 ARM64 Android 发布 AAR、签名演示 APK 和原生库三个管理面路径均为零。AAR 与 APK 的 SDK 库字节一致。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接

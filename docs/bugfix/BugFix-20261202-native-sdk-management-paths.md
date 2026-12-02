@@ -15,4 +15,6 @@ python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_
 
 同一 Dart 动态库也通过两项本机原生认证测试。新构建的 ARM64 Swift 模拟器静态库用 Xcode 打成单切片 xcframework，三个前缀均为零。同一构建输出的 UDL 生成的 Swift 绑定通过模拟器目标类型检查。 [Swift 产物回执](../gates/evidence/f6-local-swift-native-surface/receipt.json)
 
-SDK 工作流仍需实际验收。F6 7.8 继续跟踪重新打包的 Android APK、完整 Swift 发布矩阵、Dart Linux 库及 CI 回执。
+重新构建的 Android ARM64 发布 AAR 和签名演示 APK 均零命中。两份包中的 SDK 库摘要相同。AAR 的 1,181 个 UniFFI 导出与同次生成的 Kotlin 一致。53 项 Gradle Release 单测通过，1 项缺少本地演示视频夹具跳过。 [Android 产物回执](../gates/evidence/f6-local-android-native-surface/receipt.json)
+
+远端 SDK 工作流本次仍显示手动停用。F6 7.8 继续跟踪完整 Swift 发布矩阵、Dart Linux 库及 CI 回执。
