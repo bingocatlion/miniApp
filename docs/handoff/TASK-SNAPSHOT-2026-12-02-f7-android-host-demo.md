@@ -18,3 +18,11 @@
 - F7 3.2 已通过。F7 12.1 的 Android 本机部分通过，物理双设备和四端验收待继续。
 
 [双账号回归与人工运行方式](../../examples/host-demo/android/README.md#宿主私聊) · [验收回执](../gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
+
+## 2026-12-02 · Android 平台壳
+
+- 新增 `:mp-sdk-dimina` 独立适配模块，通过 Dimina v1.8.0 的公开 JVM 注册接口接入共享 SDK。Kotlin 核心和原生宿主应用保持原有构建方式。
+- 一次性桥调用从 `BaseApiHandler` 取得真实 appId，工作进入单独执行器，结果交回 `Handler(mainLooper).post`。全局扩展回调缺少真实身份时拒绝调用。已验证可用模块过滤、旧版 AAR 安全回退、异步与失败回调。
+- `:mp-sdk-dimina:test` 在 Debug 和 Release 各通过 8 项；`assembleRelease` 生成适配层 AAR。实体容器 BD-03、流式生命周期、全量错误码和 BR-06 实机取样继续跟踪。
+
+[接入与复验命令](../../sdk/platforms/android/mp-sdk-dimina/README.md)

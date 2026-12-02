@@ -1,0 +1,186 @@
+package co.mp.sdk.dimina;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import com.didi.dimina.Dimina;
+import com.didi.dimina.api.APIResult;
+import com.didi.dimina.api.BaseApiHandler;
+import com.didi.dimina.api.NoneResult;
+import com.didi.dimina.api.ext.ExtCallback;
+import com.didi.dimina.common.ApiUtils;
+import com.didi.dimina.core.MiniApp;
+import com.didi.dimina.ui.container.DiminaActivity;
+import co.mp.sdk.BridgeEvents;
+import co.mp.sdk.MpAndroidRuntime;
+import co.mp.sdk.MpConfig;
+import co.mp.sdk.MpSdk;
+import co.mp.sdk.MpSdkBuilder;
+import co.mp.sdk.PlatformDeviceSigner;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Owns one Android SDK host and exposes it to Dimina's published registry API. */
+public final class MpPlatform implements AutoCloseable {
+    private static final String TAG = "MpPlatform";
+    private final MpSdk sdk;
+    private final ExecutorService worker;
+    private final AtomicBoolean stopped = new AtomicBoolean();
+    private final Map<String, MpExtModule> modules = new LinkedHashMap<>();
+
+    /** Called on Android's main Looper after the SDK has started or reported a setup error. */
+    public interface InitCallback {
+        void complete(MpPlatform platform, String error);
+    }
+
+    private MpPlatform(MpSdk sdk, Set<String> compiled, ExecutorService worker, Handler mainHandler) {
+        this.sdk = sdk;
+        this.worker = worker;
+        Executor main = task -> mainHandler.post(() -> {
+            if (!stopped.get()) task.run();
+        });
+        for (String module : compiled) {
+            modules.put(module, new MpExtModule(module, worker, main, (name, event, json, appId, result) ->
+                SdkAsync.start(continuation -> sdk.bridgeInvoke(name, event, json, appId, continuation), result)));
+        }
+    }
+
+    /** Initializes the Rust runtime and builds a host away from Android's main Looper. */
+    public static void init(Context context, MpConfig config, PlatformDeviceSigner signer, InitCallback callback) {
+        Context application = context.getApplicationContext();
+        Handler main = new Handler(Looper.getMainLooper());
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        worker.execute(() -> {
+            try {
+                if (!MpAndroidRuntime.initialize(application == null ? context : application).getInitialized()) {
+                    failInit(worker, main, callback);
+                    return;
+                }
+                MpSdkBuilder builder = new MpSdkBuilder(config, signer);
+                SdkAsync.<MpSdk>start(builder::build, (sdk, failure) -> {
+                    builder.close();
+                    if (failure != null) {
+                        failInit(worker, main, callback);
+                    } else {
+                        completeInit(sdk, worker, main, callback);
+                    }
+                });
+            } catch (Exception | LinkageError failure) {
+                failInit(worker, main, callback);
+            }
+        });
+    }
+
+    /** Registers compiled modules and trusted one-shot routes before any MiniProgram starts. */
+    public void registerExtModules(Dimina dimina) {
+        if (stopped.get()) throw new IllegalStateException("Android SDK host is closed");
+        for (Map.Entry<String, MpExtModule> module : modules.entrySet()) {
+            dimina.registerExtModule(module.getKey(), module.getValue());
+        }
+        registerAppIdProbes();
+    }
+
+    /** Provides the native facade for beginning and ending application launch tickets. */
+    public MpSdk sdk() {
+        return sdk;
+    }
+
+    /** Stops dispatch for this host and releases the SDK on its background executor. */
+    @Override
+    public void close() {
+        if (!stopped.compareAndSet(false, true)) return;
+        worker.execute(() -> SdkAsync.<Unit>start(sdk::shutdown, (ignored, failure) -> {
+            try {
+                sdk.close();
+                if (failure != null) Log.d(TAG, "Android SDK shutdown failed");
+            } finally {
+                worker.shutdown();
+            }
+        }));
+    }
+
+    /** Installs only the catalog's qualified one-shot routes with Dimina's trusted appId. */
+    private void registerAppIdProbes() {
+        for (String event : BridgeEvents.INSTANCE.getALL()) {
+            if (event.endsWith(".onEvent")) continue;
+            MpExtModule module = modules.get(event.substring(0, event.indexOf('.')));
+            if (module == null) continue;
+            MiniApp.Companion.getInstance().registerApi(new BaseApiHandler() {
+                @Override protected Set<String> getApiNames() {
+                    return Collections.singleton(event);
+                }
+
+                @Override public APIResult handleAction(DiminaActivity activity, String appId, String apiName,
+                    JSONObject params, Function1<? super String, Unit> response) {
+                    JSONObject data = params.optJSONObject("data");
+                    module.invoke(appId, event, data == null ? new JSONObject() : data, new ExtCallback() {
+                        @Override public void onSuccess(JSONObject result) {
+                            ApiUtils.INSTANCE.invokeSuccess(params, result, response);
+                            ApiUtils.INSTANCE.invokeComplete(params, response);
+                        }
+
+                        @Override public void onFail(JSONObject failure) {
+                            ApiUtils.INSTANCE.invokeFail(params, failure, response);
+                            ApiUtils.INSTANCE.invokeComplete(params, response);
+                        }
+                    });
+                    return new NoneResult();
+                }
+            });
+        }
+    }
+
+    /** Finishes initialization with the SDK's compiled catalog, without exposing configuration. */
+    private static void completeInit(MpSdk sdk, ExecutorService worker, Handler main, InitCallback callback) {
+        try {
+            Set<String> compiled = extensionModules(new JSONObject(sdk.readinessJson()));
+            MpPlatform platform = new MpPlatform(sdk, compiled, worker, main);
+            main.post(() -> callback.complete(platform, null));
+        } catch (Exception failure) {
+            SdkAsync.<Unit>start(sdk::shutdown, (ignored, shutdownFailure) -> {
+                sdk.close();
+                failInit(worker, main, callback);
+            });
+        }
+    }
+
+    /** Returns setup failure through the same main Looper without credential details. */
+    private static void failInit(ExecutorService worker, Handler main, InitCallback callback) {
+        worker.shutdown();
+        main.post(() -> callback.complete(null, "Android SDK host initialization failed"));
+    }
+
+    /** Filters extension surfaces by the native build, independently of app grants. */
+    static Set<String> extensionModules(JSONObject readiness) {
+        Set<String> compiled = new LinkedHashSet<>();
+        JSONArray advertised = readiness.optJSONArray("modules");
+        if (advertised == null) {
+            // Older host artifacts advertise no optional modules.
+            compiled.add("MPAuth");
+            compiled.add("MPUpdate");
+        } else {
+            for (int index = 0; index < advertised.length(); index++) {
+                compiled.add(advertised.optString(index));
+            }
+        }
+        Set<String> supported = new LinkedHashSet<>();
+        for (String event : BridgeEvents.INSTANCE.getALL()) {
+            String module = event.substring(0, event.indexOf('.'));
+            if (compiled.contains(module)) supported.add(module);
+        }
+        return supported;
+    }
+}

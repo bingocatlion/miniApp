@@ -1,0 +1,32 @@
+# Android Dimina 宿主适配
+
+`mp-sdk-dimina` 使用 Dimina v1.8.0 的公开 JVM 接口。容器由宿主应用提供，平台 SDK 仍可独立使用。适配模块使用 Java 接入现有 Kotlin SDK 的 suspend ABI，兼容现有 Android SDK 的 Kotlin 1.9 工具链与 Dimina 的 Kotlin 2.4 元数据。
+
+## 接入
+
+加入 Android 项目中的 `:mp-sdk-dimina`，并在应用中声明 Dimina v1.8.0。以已登记的 `MpConfig` 和 `PlatformDeviceSigner` 初始化宿主。以下代码在创建任何小程序容器前调用。
+
+```kotlin
+val dimina = Dimina.init(applicationContext, Dimina.DiminaConfig.Builder().build())
+MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
+    if (platform == null) {
+        showHostInitializationError(requireNotNull(error))
+    } else {
+        platform.registerExtModules(dimina)
+        keepHost(platform)
+    }
+}
+```
+
+启动票据等原生操作使用 `platform.sdk()`。关闭宿主时调用 `platform.close()`。SDK 初始化和桥执行离开主线程，结果经 Android 主 Looper 交还。注册目录由 SDK 就绪 JSON 中的 `modules` 和共享 `BridgeEvents.ALL` 的交集得出。旧版 SDK 仅登记 `MPAuth` 与 `MPUpdate`。
+
+一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。缺少可信调用者的全局扩展入口会拒绝。流式 `onEvent` 生命周期、实体容器的 BD-03 交叉校验、原生结构化错误一致性与 BR-06 取样仍由 F7 后续任务跟踪。
+
+## 本机验证
+
+```sh
+cd sdk/platforms/android
+./gradlew :mp-sdk-dimina:test :mp-sdk-dimina:assembleRelease
+```
+
+单元测试覆盖注册目录、旧版 SDK 回退、异步交接、失败回调、未绑定调用拒绝和 suspend 完成语义。生成的 `mp-sdk-dimina-release.aar` 仍由宿主分别提供平台 SDK 与 Dimina 容器依赖。
