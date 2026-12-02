@@ -2877,3 +2877,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 两条目录合同先触发 `not yet implemented: assemble the compatibility message mutation catalog` 和 `not yet implemented: assemble the compatibility emoji and peer settings catalog`，接线后均通过。`mp-im/server` 通过 827 项，原有 1 项文档示例标为忽略。生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验通过。
 - 本机以 PostgreSQL、ScyllaDB、Redis 和 NATS feature 构建兼容宿主测试库。兼容消息 RPC 321 项、协议服务 34 项通过，包括注册顺序、表情校验、草稿拒绝、编辑与反应写入 501。构建前核对文件占用和 Git 忽略后清理上一阶段的宿主编译产物。
 - F5 为 54/59。1.1 接着核对联系人 RPC 的请求、协议投影和原仓储接口，再复验移动后的源码包。 [联系人宿主入口](../../crates/mp-server/src/messaging/message_ops_handlers/contacts.rs)
+
+### 2026-12-02 · 兼容联系人 RPC
+
+- 七条入口的目录、请求校验、仓储调用和回包进入 `mp-im`。兼容宿主继续注入原生联系人仓储。导入按 ID 去重并返回失败项，删除过滤自身与无效 ID，拉黑和解除拉黑共用目标校验，黑名单保留分页结构与账号目录的原注册位置。 `contacts.getStatuses` 在鉴权和解码后返回原有 501。 [调用示例](../../crates/mp-im/src/protocol/contacts/tests.rs) [宿主接线](../../crates/mp-server/src/messaging/message_ops_handlers/contacts.rs)
+- 独立合同的首次有效失败为 `not yet implemented: assemble the compatibility contacts catalog`。接线后验证目录、登录账号作用域、列表互相关系、导入去重与重试、删除、拉黑和黑名单分页。 [独立合同](../../crates/mp-im/src/protocol/contacts/tests.rs)
+- `mp-im/server` 本机通过 828 项，原有 1 项文档用例标为忽略。宿主测试库按 PostgreSQL、ScyllaDB、Redis、NATS feature 构建，兼容消息 RPC 321 项、协议服务 34 项通过，包括联系人导入、拉黑、解除拉黑和黑名单分页。生产依赖隔离、格式检查与 13 项 OpenSpec 严格校验通过。构建前确认无人占用后清理约 680 MiB 的上一轮宿主编译产物。
+- F5 为 54/59。1.1 接着从最新代码刷新源码包搬移证据，并核对剩余账号 RPC 的共享边界。 [源码包验收脚本](../../scripts/test/im-host-source-bundle-test.sh)

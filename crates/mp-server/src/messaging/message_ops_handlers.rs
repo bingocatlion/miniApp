@@ -40,36 +40,28 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_privacy_rules, account_tmp_password, chat, contact, contacts_blocked,
-    contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
-    input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
-    message_peer_reaction, message_reactions, messages_affected_messages, peer,
-    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule, uk_message, uk_update,
-    user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
-    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
-    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
-    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
-    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
-    AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
-    AccountPrivacyRules, AccountPrivacyRulesCtor, AccountResendPasswordEmailRequest,
-    AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
-    AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
-    AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
-    AccountSetGlobalPrivacySettingsRequest, AccountSetPrivacyRequest, AccountSetPrivacyResponse,
-    AccountTmpPassword, AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
+    account_privacy_rules, account_tmp_password, chat, dialog, input_dialog_peer, input_file,
+    input_photo, input_privacy_key, input_privacy_rule, message_peer_reaction, message_reactions,
+    messages_affected_messages, peer, peer_notify_settings, photo, photos_photo, photos_photos,
+    privacy_rule, uk_message, uk_update, user, user_status, AccountChangePhoneRequest,
+    AccountCheckUsernameRequest, AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest,
+    AccountConfirmPhoneRequest, AccountDeleteAccountRequest, AccountDeleteAccountResponse,
+    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
+    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
+    AccountGetPrivacyRequest, AccountGetPrivacyResponse, AccountGetTmpPasswordRequest,
+    AccountGetTmpPasswordResponse, AccountPrivacyRules, AccountPrivacyRulesCtor,
+    AccountResendPasswordEmailRequest, AccountResetAuthorizationRequest,
+    AccountResetNotifySettingsRequest, AccountSendChangePhoneCodeRequest,
+    AccountSendConfirmPhoneCodeRequest, AccountSendVerifyEmailCodeRequest,
+    AccountSendVerifyPhoneCodeRequest, AccountSetGlobalPrivacySettingsRequest,
+    AccountSetPrivacyRequest, AccountSetPrivacyResponse, AccountTmpPassword,
+    AccountTmpPasswordCtor, AccountUpdateNotifySettingsRequest,
     AccountUpdatePasswordSettingsRequest, AccountUpdateProfileRequest,
     AccountUpdateProfileResponse, AccountUpdateStatusRequest, AccountUpdateUsernameRequest,
     AccountUpdateUsernameResponse, AccountVerifyEmailRequest, AccountVerifyPhoneRequest,
     ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
-    ChannelsReadMessageContentsResponse, Chat, Contact, ContactCtor, ContactsBlockRequest,
-    ContactsBlockResponse, ContactsBlocked, ContactsBlockedCtor, ContactsBlockedSliceCtor,
-    ContactsContacts, ContactsContactsCtor, ContactsDeleteContactsRequest,
-    ContactsDeleteContactsResponse, ContactsGetBlockedRequest, ContactsGetBlockedResponse,
-    ContactsGetContactsRequest, ContactsGetContactsResponse, ContactsGetStatusesRequest,
-    ContactsImportContactsRequest, ContactsImportContactsResponse, ContactsImportedContacts,
-    ContactsImportedContactsCtor, ContactsUnblockRequest, ContactsUnblockResponse, Dialog,
-    DialogCtor, ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPhoto,
+    ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, InputFile, InputPhoto,
     InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
     MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest,
     MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest,
@@ -82,9 +74,9 @@ use im_protocol::protocol::{
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
     MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest, Peer, PeerBlocked,
-    PeerBlockedCtor, PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-    PeerUserCtor, Photo, PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
+    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest, Peer,
+    PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo,
+    PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
     PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
     PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
     PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
@@ -94,10 +86,10 @@ use im_protocol::protocol::{
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
-    PrivacyValueDisallowUsersCtor, UkMessage, UkUpdate, UkUpdates,
-    UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
-    UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User, UserEmptyCtor, UserStatus,
-    UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
+    PrivacyValueDisallowUsersCtor, UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor,
+    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User,
+    UserEmptyCtor, UserStatus, UserStatusOfflineCtor, UserStatusOnlineCtor,
+    UsersGetFullUserResponse, UsersUserFull,
 };
 #[cfg(test)]
 use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs, saved_dialog};
@@ -135,11 +127,6 @@ use im_protocol::protocol::{
 };
 #[cfg(test)]
 use mp_im::routing::message_deletion::rpc::affected_messages_response;
-
-/// Creates the legacy empty Updates result at the current host timestamp.
-fn empty_uk_updates() -> UkUpdates {
-    mp_im::protocol::message_mutations::empty_updates_at(chrono::Utc::now().timestamp())
-}
 
 fn default_peer_notify_settings() -> PeerNotifySettings {
     PeerNotifySettings {
@@ -1983,11 +1970,6 @@ fn is_protocol_user_online(connection_manager: &ConnectionManager, protocol_user
         .any(|candidate| candidate == user_id)
 }
 
-fn extract_input_contact_client_id(input: &InputContact) -> Option<i64> {
-    let input_contact::Kind::InputPhoneContact(contact) = input.kind.as_ref()?;
-    Some(contact.client_id)
-}
-
 fn extract_input_photo_id(input: &InputPhoto) -> Option<i64> {
     match input.kind.as_ref()? {
         input_photo::Kind::InputPhoto(photo) => Some(photo.id),
@@ -2282,6 +2264,7 @@ pub use contacts::*;
 pub use dialogs::*;
 pub use history::*;
 pub use message_mutations::*;
+pub use mp_im::protocol::contacts::ContactsGetStatusesHandler;
 pub use mp_im::protocol::emoji_reactions::{
     MessagesClearAllDraftsHandler, MessagesClearRecentReactionsHandler,
     MessagesGetCustomEmojiDocumentsHandler, MessagesGetDefaultTagReactionsHandler,

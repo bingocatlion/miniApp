@@ -20,6 +20,7 @@ use uuid::Uuid;
 pub mod account_session;
 pub mod auth_scope;
 pub mod connection;
+pub mod contacts;
 pub mod delivery_ack;
 #[cfg(feature = "postgres")]
 pub mod device_profile_postgres;

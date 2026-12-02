@@ -4,6 +4,7 @@
 //! order, so the produced `(MethodMeta, handler)` list is identical to the former single function.
 
 use super::*;
+use mp_im::protocol::contacts::{blocked_entry, ContactHandlers};
 use mp_im::protocol::emoji_reactions::{emoji_peer_settings_entries, reaction_draft_entries};
 use mp_im::protocol::message_mutations::message_mutation_entries;
 use mp_im::protocol::message_queries::MessageQueryHandlers;
@@ -468,77 +469,22 @@ pub(super) fn register_contact_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
 ) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsGetstatuses as i32,
-            name: "contacts.getStatuses".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsGetStatusesHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsGetcontacts as i32,
-            name: "contacts.getContacts".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsGetContactsHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsImportcontacts as i32,
-            name: "contacts.importContacts".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsImportContactsHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsDeletecontacts as i32,
-            name: "contacts.deleteContacts".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsDeleteContactsHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsBlock as i32,
-            name: "contacts.block".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsBlockHandler::new(Arc::clone(&deps.contact_repo))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsUnblock as i32,
-            name: "contacts.unblock".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsUnblockHandler::new(Arc::clone(&deps.contact_repo))),
-    ));
+    entries.extend(
+        ContactHandlers {
+            list: Box::new(ContactsGetContactsHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            import: Box::new(ContactsImportContactsHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            delete: Box::new(ContactsDeleteContactsHandler::new(Arc::clone(
+                &deps.contact_repo,
+            ))),
+            block: Box::new(ContactsBlockHandler::new(Arc::clone(&deps.contact_repo))),
+            unblock: Box::new(ContactsUnblockHandler::new(Arc::clone(&deps.contact_repo))),
+        }
+        .entries(),
+    );
 }
 
 /// Registers the account, photos, privacy, notify, password, phone/email verification and users.getFullUser handlers.
@@ -711,18 +657,9 @@ pub(super) fn register_account_handlers(
         ))),
     ));
 
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiContactsGetblocked as i32,
-            name: "contacts.getBlocked".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(ContactsGetBlockedHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
+    entries.push(blocked_entry(Box::new(ContactsGetBlockedHandler::new(
+        Arc::clone(&deps.contact_repo),
+    ))));
 
     entries.push((
         MethodMeta {
