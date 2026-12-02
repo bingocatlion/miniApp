@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-02",
+  "rustSourceRevision": "ead5442e",
+  "scope": "F6 7.8 ARM64 Swift simulator package",
+  "sdk": "iPhoneSimulator27.2",
+  "rustTarget": "aarch64-apple-ios-sim",
+  "profile": "dev",
+  "features": ["host", "im", "p2p-iroh", "rustls-tls", "bundled-sqlite", "client-storage-sqlite"],
+  "staticArchive": {
+    "bytes": 1649121120,
+    "sha256": "baeab18c6fde2045bd1c3c479d19d7771860c6ba26d050295465a14b3e46e211"
+  },
+  "package": {
+    "xcframeworkLibrary": "ios-arm64-simulator",
+    "supportedPlatform": "ios",
+    "supportedPlatformVariant": "simulator",
+    "architectures": ["arm64"]
+  },
+  "swiftTypecheck": "pass using the UDL from the same Rust build",
+  "managementPathHits": {"admin": 0, "tenant": 0, "dev": 0},
+  "pending": ["complete Swift release xcframework matrix", "Dart Linux artifact", "CI gate"]
+}
