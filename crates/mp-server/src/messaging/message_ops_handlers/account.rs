@@ -5,6 +5,7 @@
 use super::*;
 use crate::repository::UserEntity;
 use mp_im::protocol::legacy_account::{self, LegacyAccountHost};
+use mp_im::protocol::legacy_photo::{self, LegacyPhotoHost};
 use mp_im::protocol::privacy::{get_privacy, set_privacy, PrivacyStore, StoredPrivacyRule};
 use mp_im::protocol::user_profile::{
     get_compatible_full_user, profile_not_found, FullUserHost, LegacyImUserProfile,
@@ -154,6 +155,36 @@ impl LegacyAccountHost for LegacyAccountAccess<'_> {
     /// Uses the original local presence projection for legacy accounts.
     fn is_online(&self, protocol_user_id: i64) -> bool {
         is_protocol_user_online(self.connections, protocol_user_id)
+    }
+}
+
+impl LegacyPhotoHost for LegacyAccountAccess<'_> {
+    /// Reuses the host's mapping for the legacy photo directory.
+    fn photo_account_id(&self, protocol_user_id: i64) -> Option<i64> {
+        self.account_id(protocol_user_id)
+    }
+
+    /// Reads the current avatar from an existing native account.
+    fn read_avatar(&self, account_id: i64) -> ProtocolResult<Option<String>> {
+        let user =
+            block_on_repo(self.repository.find_by_id(account_id))?.ok_or_else(profile_not_found)?;
+        Ok(user.avatar)
+    }
+
+    /// Writes only the avatar column through the native account repository.
+    fn replace_avatar(&self, account_id: i64, avatar: String) -> ProtocolResult<()> {
+        block_on_repo(self.repository.update(
+            account_id,
+            UpdateUserEntity {
+                email: None,
+                real_name: None,
+                avatar: Some(avatar),
+                phone: None,
+                is_active: None,
+                password_hash: None,
+            },
+        ))
+        .map(|_| ())
     }
 }
 
@@ -563,52 +594,10 @@ impl PhotosUpdateProfilePhotoHandler {
 }
 
 impl RpcHandler for PhotosUpdateProfilePhotoHandler {
+    /// Delegates the legacy photo request to the shared protocol handler.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = PhotosUpdateProfilePhotoRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let input_photo = req.id.ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "missing input photo".to_string(),
-        })?;
-        let photo_id =
-            extract_input_photo_id(&input_photo).ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "invalid input photo".to_string(),
-            })?;
-        if photo_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "invalid photo id".to_string(),
-            });
-        }
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        let avatar = format!("photo:{}", photo_id);
-        block_on_repo(self.user_repo.update(
-            business_user_id,
-            UpdateUserEntity {
-                email: None,
-                real_name: None,
-                avatar: Some(avatar),
-                phone: None,
-                is_active: None,
-                password_hash: None,
-            },
-        ))?;
-
-        let resp = PhotosUpdateProfilePhotoResponse {
-            result: Some(PhotosPhoto {
-                kind: Some(photos_photo::Kind::PhotosPhoto(PhotosPhotoCtor {
-                    photo: Some(Photo {
-                        kind: Some(photo::Kind::PhotoEmpty(PhotoEmptyCtor { id: photo_id })),
-                    }),
-                    users: vec![],
-                })),
-            }),
-        };
-        Ok(resp.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_photo::update_profile_photo(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -639,47 +628,10 @@ impl PhotosUploadProfilePhotoHandler {
 }
 
 impl RpcHandler for PhotosUploadProfilePhotoHandler {
+    /// Delegates the legacy photo request to the shared protocol handler.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = PhotosUploadProfilePhotoRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let photo_file_id = req
-            .file
-            .as_ref()
-            .and_then(extract_input_file_id)
-            .or_else(|| req.video.as_ref().and_then(extract_input_file_id))
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "missing upload file".to_string(),
-            })?;
-        let photo_id = derive_photo_id_from_file_id(&photo_file_id);
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        let avatar = format!("photo:{}", photo_file_id);
-        block_on_repo(self.user_repo.update(
-            business_user_id,
-            UpdateUserEntity {
-                email: None,
-                real_name: None,
-                avatar: Some(avatar),
-                phone: None,
-                is_active: None,
-                password_hash: None,
-            },
-        ))?;
-
-        let resp = PhotosUploadProfilePhotoResponse {
-            result: Some(PhotosPhoto {
-                kind: Some(photos_photo::Kind::PhotosPhoto(PhotosPhotoCtor {
-                    photo: Some(Photo {
-                        kind: Some(photo::Kind::PhotoEmpty(PhotoEmptyCtor { id: photo_id })),
-                    }),
-                    users: vec![],
-                })),
-            }),
-        };
-        Ok(resp.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_photo::upload_profile_photo(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -710,57 +662,10 @@ impl PhotosUploadContactProfilePhotoHandler {
 }
 
 impl RpcHandler for PhotosUploadContactProfilePhotoHandler {
+    /// Delegates the legacy photo request to the shared protocol handler.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        require_user_id(context)?;
-        let req = PhotosUploadContactProfilePhotoRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let target_protocol_user_id = req
-            .user_id
-            .as_ref()
-            .and_then(extract_input_user_id)
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "invalid user_id".to_string(),
-            })?;
-
-        let photo_file_id = req
-            .file
-            .as_ref()
-            .and_then(extract_input_file_id)
-            .or_else(|| req.video.as_ref().and_then(extract_input_file_id))
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "missing upload file".to_string(),
-            })?;
-        let photo_id = derive_photo_id_from_file_id(&photo_file_id);
-
-        let business_user_id =
-            resolve_business_user_id(&self.connection_manager, target_protocol_user_id)?;
-        let avatar = format!("photo:{}", photo_file_id);
-        block_on_repo(self.user_repo.update(
-            business_user_id,
-            UpdateUserEntity {
-                email: None,
-                real_name: None,
-                avatar: Some(avatar),
-                phone: None,
-                is_active: None,
-                password_hash: None,
-            },
-        ))?;
-
-        let resp = PhotosUploadContactProfilePhotoResponse {
-            result: Some(PhotosPhoto {
-                kind: Some(photos_photo::Kind::PhotosPhoto(PhotosPhotoCtor {
-                    photo: Some(Photo {
-                        kind: Some(photo::Kind::PhotoEmpty(PhotoEmptyCtor { id: photo_id })),
-                    }),
-                    users: vec![],
-                })),
-            }),
-        };
-        Ok(resp.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_photo::upload_contact_profile_photo(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -791,44 +696,10 @@ impl PhotosDeletePhotosHandler {
 }
 
 impl RpcHandler for PhotosDeletePhotosHandler {
+    /// Delegates the legacy photo request to the shared protocol handler.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = PhotosDeletePhotosRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let mut photo_ids = req
-            .id
-            .iter()
-            .filter_map(extract_input_photo_id)
-            .filter(|id| *id > 0)
-            .collect::<Vec<_>>();
-        photo_ids.sort_unstable();
-        photo_ids.dedup();
-
-        let business_user_id = resolve_business_user_id(&self.connection_manager, caller_id)?;
-        if !photo_ids.is_empty() {
-            let current_user = block_on_repo(self.user_repo.find_by_id(business_user_id))?
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 404,
-                    message: "user not found".to_string(),
-                })?;
-            let current_avatar_photo_id = parse_avatar_photo_id(current_user.avatar.as_deref());
-            if current_avatar_photo_id.is_some_and(|current| photo_ids.contains(&current)) {
-                block_on_repo(self.user_repo.update(
-                    business_user_id,
-                    UpdateUserEntity {
-                        email: None,
-                        real_name: None,
-                        avatar: Some(String::new()),
-                        phone: None,
-                        is_active: None,
-                        password_hash: None,
-                    },
-                ))?;
-            }
-        }
-
-        Ok(PhotosDeletePhotosResponse { result: photo_ids }.encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_photo::delete_photos(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {
@@ -859,62 +730,10 @@ impl PhotosGetUserPhotosHandler {
 }
 
 impl RpcHandler for PhotosGetUserPhotosHandler {
+    /// Delegates the legacy photo request to the shared protocol handler.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = PhotosGetUserPhotosRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let target_protocol_user_id = req
-            .user_id
-            .as_ref()
-            .and_then(extract_input_user_id)
-            .unwrap_or(caller_id);
-        let business_user_id =
-            resolve_business_user_id(&self.connection_manager, target_protocol_user_id)?;
-        let target_user =
-            block_on_repo(self.user_repo.find_by_id(business_user_id))?.ok_or_else(|| {
-                ProtocolError::RpcError {
-                    code: 404,
-                    message: "user not found".to_string(),
-                }
-            })?;
-
-        let limit = req.limit.max(0) as usize;
-        let offset = req.offset.max(0) as usize;
-        let max_id = req.max_id;
-        let mut photo_ids = parse_avatar_photo_id(target_user.avatar.as_deref())
-            .into_iter()
-            .filter(|id| max_id <= 0 || *id <= max_id)
-            .collect::<Vec<_>>();
-        if offset > 0 {
-            photo_ids.clear();
-        }
-        if photo_ids.len() > limit {
-            photo_ids.truncate(limit);
-        }
-
-        let photos = photo_ids
-            .into_iter()
-            .map(|id| Photo {
-                kind: Some(photo::Kind::PhotoEmpty(PhotoEmptyCtor { id })),
-            })
-            .collect::<Vec<_>>();
-
-        let result = PhotosPhotos {
-            kind: Some(photos_photos::Kind::PhotosPhotos(PhotosPhotosCtor {
-                photos,
-                users: vec![User {
-                    kind: Some(user::Kind::UserEmpty(UserEmptyCtor {
-                        id: target_protocol_user_id,
-                    })),
-                }],
-            })),
-        };
-
-        Ok(PhotosGetUserPhotosResponse {
-            result: Some(result),
-        }
-        .encode_to_vec())
+        let host = LegacyAccountAccess::new(&*self.user_repo, &self.connection_manager);
+        legacy_photo::get_user_photos(&host, context, params)
     }
 
     fn method_id(&self) -> i32 {

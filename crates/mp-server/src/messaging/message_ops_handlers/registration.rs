@@ -6,6 +6,7 @@
 use super::*;
 use mp_im::protocol::contacts::{blocked_entry, ContactHandlers};
 use mp_im::protocol::emoji_reactions::{emoji_peer_settings_entries, reaction_draft_entries};
+use mp_im::protocol::legacy_photo::LegacyPhotoHandlers;
 use mp_im::protocol::message_mutations::message_mutation_entries;
 use mp_im::protocol::message_queries::MessageQueryHandlers;
 use mp_im::protocol::read_state::MessageReadStateHandlers;
@@ -561,75 +562,31 @@ pub(super) fn register_account_handlers(
         )),
     ));
 
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiPhotosUpdateprofilephoto as i32,
-            name: "photos.updateProfilePhoto".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(PhotosUpdateProfilePhotoHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiPhotosUploadprofilephoto as i32,
-            name: "photos.uploadProfilePhoto".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(PhotosUploadProfilePhotoHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiPhotosUploadcontactprofilephoto as i32,
-            name: "photos.uploadContactProfilePhoto".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(PhotosUploadContactProfilePhotoHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiPhotosDeletephotos as i32,
-            name: "photos.deletePhotos".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(PhotosDeletePhotosHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiPhotosGetuserphotos as i32,
-            name: "photos.getUserPhotos".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(PhotosGetUserPhotosHandler::new(
-            Arc::clone(&deps.user_repo),
-            Arc::clone(&deps.connection_manager),
-        )),
-    ));
+    entries.extend(
+        LegacyPhotoHandlers {
+            update_profile: Box::new(PhotosUpdateProfilePhotoHandler::new(
+                Arc::clone(&deps.user_repo),
+                Arc::clone(&deps.connection_manager),
+            )),
+            upload_profile: Box::new(PhotosUploadProfilePhotoHandler::new(
+                Arc::clone(&deps.user_repo),
+                Arc::clone(&deps.connection_manager),
+            )),
+            upload_contact: Box::new(PhotosUploadContactProfilePhotoHandler::new(
+                Arc::clone(&deps.user_repo),
+                Arc::clone(&deps.connection_manager),
+            )),
+            delete: Box::new(PhotosDeletePhotosHandler::new(
+                Arc::clone(&deps.user_repo),
+                Arc::clone(&deps.connection_manager),
+            )),
+            get_user_photos: Box::new(PhotosGetUserPhotosHandler::new(
+                Arc::clone(&deps.user_repo),
+                Arc::clone(&deps.connection_manager),
+            )),
+        }
+        .entries(),
+    );
 
     entries.push((
         MethodMeta {

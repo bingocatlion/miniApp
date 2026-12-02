@@ -2905,3 +2905,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 协议分发回归在旧实现的 `account.updateProfile` 平台会话拒绝断言处失败。首次两轮构建因磁盘写满未执行测试。确认无占用后清理了上一轮可重建的验证产物，Go 构建结束后清理约 5 GiB 闲置缓存，第三轮得到有效的失败证据。 [回归记录](../bugfix/BugFix-20261202-im-legacy-account-boundary.md)
 - `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。兼容宿主以 PostgreSQL、ScyllaDB、Redis、NATS feature 构建，消息 RPC 323 项与协议服务 34 项均通过。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。
 - F5 仍为 54/59。1.1 接着核对兼容相片入口及剩余账号目录，随后按新提交复验搬移源码包。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 兼容相片 RPC
+
+- 五条相片方法的注册目录、参数校验、图片或视频引用解析、数字相片号、删除选择和回包进入 `mp-im`。兼容宿主继续使用原账号映射和公开头像字段。 [共享方法](../../crates/mp-im/src/protocol/legacy_photo.rs) [宿主接线](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs)
+- 旧实现的协议分发回归在平台会话调用 `photos.updateProfilePhoto` 时未返回预期的 501。共享层由分发器确认身份后拒绝平台会话进入旧目录。联系人相片上传只允许修改当前旧账号的公开头像。 [回归记录](../bugfix/BugFix-20261202-im-legacy-avatar-boundary.md)
+- `mp-im/server` 829 项通过，原有 1 项文档示例标为忽略。兼容宿主在 PostgreSQL、ScyllaDB、Redis、NATS feature 下通过消息 RPC 324 项和协议服务 34 项。核对五条方法的编号、注册顺序和鉴权元数据，生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验均通过。
+- F5 仍为 54/59。1.1 接着核对账号目录里的固定状态、验证和安全占位方法，随后用最新提交复验搬移源码包。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

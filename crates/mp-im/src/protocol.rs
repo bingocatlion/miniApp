@@ -38,6 +38,7 @@ pub mod init_connection;
 pub mod legacy_account;
 pub mod legacy_auth;
 pub mod legacy_chat;
+pub mod legacy_photo;
 pub mod legacy_upload;
 pub mod message_mutations;
 pub mod message_queries;

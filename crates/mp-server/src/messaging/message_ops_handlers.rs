@@ -40,13 +40,13 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    account_tmp_password, chat, dialog, input_dialog_peer, input_file, input_photo,
-    message_peer_reaction, message_reactions, messages_affected_messages, peer,
-    peer_notify_settings, photo, photos_photo, photos_photos, uk_message, uk_update, user,
-    AccountChangePhoneRequest, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
-    AccountGetAuthorizationsRequest, AccountGetGlobalPrivacySettingsRequest,
-    AccountGetNotifySettingsRequest, AccountGetPasswordRequest, AccountGetPasswordSettingsRequest,
-    AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
+    account_tmp_password, chat, dialog, input_dialog_peer, message_peer_reaction,
+    message_reactions, messages_affected_messages, peer, peer_notify_settings, uk_message,
+    uk_update, user, AccountChangePhoneRequest, AccountConfirmPasswordEmailRequest,
+    AccountConfirmPhoneRequest, AccountGetAuthorizationsRequest,
+    AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
+    AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetTmpPasswordRequest,
+    AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
     AccountResetAuthorizationRequest, AccountResetNotifySettingsRequest,
     AccountSendChangePhoneCodeRequest, AccountSendConfirmPhoneCodeRequest,
     AccountSendVerifyEmailCodeRequest, AccountSendVerifyPhoneCodeRequest,
@@ -55,36 +55,29 @@ use im_protocol::protocol::{
     AccountUpdateStatusRequest, AccountVerifyEmailRequest, AccountVerifyPhoneRequest, ApiMethodId,
     ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
     ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
-    ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, InputFile, InputPhoto,
-    MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
-    MessagesAffectedMessagesCtor, MessagesGetDialogFiltersRequest, MessagesGetDialogsRequest,
-    MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
-    MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
-    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
-    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
-    MessagesGetSuggestedDialogFiltersRequest, MessagesReadDiscussionRequest,
-    MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
+    ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, MessageEmptyCtor,
+    MessageReactions, MessageZymixCtor, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
+    MessagesGetDialogFiltersRequest, MessagesGetDialogsRequest, MessagesGetHistoryRequest,
+    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPinnedDialogsRequest,
+    MessagesGetPinnedSavedDialogsRequest, MessagesGetSavedDialogsByIdRequest,
+    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
+    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
+    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
     MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
     MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
     MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest, Peer,
-    PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor, Photo,
-    PhotoEmptyCtor, PhotosDeletePhotosRequest, PhotosDeletePhotosResponse,
-    PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse, PhotosPhoto, PhotosPhotoCtor,
-    PhotosPhotos, PhotosPhotosCtor, PhotosUpdateProfilePhotoRequest,
-    PhotosUpdateProfilePhotoResponse, PhotosUploadContactProfilePhotoRequest,
-    PhotosUploadContactProfilePhotoResponse, PhotosUploadProfilePhotoRequest,
-    PhotosUploadProfilePhotoResponse, UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor,
-    UpdateDeleteChannelMessagesCtor, UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User,
-    UserEmptyCtor,
+    PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor,
+    UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
+    UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User, UserEmptyCtor,
 };
 #[cfg(test)]
 use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs, saved_dialog};
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
-use mp_im::protocol::user_profile::{display_user_with_presence, extract_input_user_id};
+use mp_im::protocol::user_profile::display_user_with_presence;
 use mp_im::routing::{ensure_positive_ids, extract_channel_id};
 
 use crate::messaging::connection_manager::ConnectionManager;
@@ -1903,47 +1896,6 @@ fn is_protocol_user_online(connection_manager: &ConnectionManager, protocol_user
         .get_connected_user_ids()
         .into_iter()
         .any(|candidate| candidate == user_id)
-}
-
-fn extract_input_photo_id(input: &InputPhoto) -> Option<i64> {
-    match input.kind.as_ref()? {
-        input_photo::Kind::InputPhoto(photo) => Some(photo.id),
-        _ => None,
-    }
-}
-
-fn extract_input_file_id(input: &InputFile) -> Option<String> {
-    match input.kind.as_ref()? {
-        input_file::Kind::InputFile(file) => Some(file.id.clone()),
-        input_file::Kind::InputFileBig(file) => Some(file.id.clone()),
-        _ => None,
-    }
-}
-
-fn parse_avatar_photo_id(avatar: Option<&str>) -> Option<i64> {
-    let value = avatar?;
-    let suffix = value.strip_prefix("photo:")?;
-    if let Ok(parsed) = suffix.parse::<i64>() {
-        return (parsed > 0).then_some(parsed);
-    }
-    Some(derive_photo_id_from_file_id(suffix))
-}
-
-fn derive_photo_id_from_file_id(file_id: &str) -> i64 {
-    if let Ok(parsed) = file_id.parse::<i64>() {
-        if parsed > 0 {
-            return parsed;
-        }
-    }
-
-    let mut hasher = DefaultHasher::new();
-    file_id.hash(&mut hasher);
-    let hashed = hasher.finish() & i64::MAX as u64;
-    if hashed == 0 {
-        1
-    } else {
-        hashed as i64
-    }
 }
 
 fn normalize_optional_app_id(app_id: Option<i64>) -> Option<i64> {

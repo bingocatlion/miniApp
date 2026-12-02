@@ -70,7 +70,7 @@ pub fn update_profile(
         ));
     }
 
-    let account = resolve_account(host, caller)?;
+    let account = resolve_account(host.account_id(caller))?;
     let existing = host.read_profile(account)?.ok_or_else(profile_not_found)?;
     let change_name = request.first_name.is_some() || request.last_name.is_some();
     let updated = if change_name {
@@ -131,7 +131,7 @@ pub fn update_username(
     let request = AccountUpdateUsernameRequest::decode(params)
         .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
     let username = validate_username(&request.username)?;
-    let account = resolve_account(host, caller)?;
+    let account = resolve_account(host.account_id(caller))?;
     if host
         .username_owner(username)?
         .is_some_and(|owner| owner != account)
@@ -160,7 +160,7 @@ pub fn delete_account(
     })?;
     AccountDeleteAccountRequest::decode(params)
         .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
-    let account = resolve_account(host, caller)?;
+    let account = resolve_account(host.account_id(caller))?;
     host.soft_delete_account(account)?;
     host.clear_deleted_account(account);
     tracing::debug!("removed deleted legacy account connection state");
@@ -168,7 +168,7 @@ pub fn delete_account(
 }
 
 /// Keeps dispatcher-verified platform participants outside the legacy account directory.
-fn require_legacy_caller(
+pub(super) fn require_legacy_caller(
     context: &RpcContext,
     unavailable: impl FnOnce() -> ProtocolError,
 ) -> ProtocolResult<i64> {
@@ -182,12 +182,11 @@ fn require_legacy_caller(
 }
 
 /// Resolves the original business account or returns the legacy mapping error.
-fn resolve_account(host: &impl LegacyAccountHost, protocol_user_id: i64) -> ProtocolResult<i64> {
-    host.account_id(protocol_user_id)
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 404,
-            message: "protocol user mapping not found".into(),
-        })
+pub(super) fn resolve_account(account_id: Option<i64>) -> ProtocolResult<i64> {
+    account_id.ok_or_else(|| ProtocolError::RpcError {
+        code: 404,
+        message: "protocol user mapping not found".into(),
+    })
 }
 
 /// Trims an ASCII username and checks its existing length and character rules.

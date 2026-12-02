@@ -1,6 +1,9 @@
 //! `message_ops_handlers` tests: account.
 
 use super::*;
+use im_protocol::protocol::{
+    PhotosUploadContactProfilePhotoRequest, PhotosUploadContactProfilePhotoResponse,
+};
 
 #[test]
 fn users_get_full_user_method_id() {
@@ -1017,6 +1020,154 @@ fn photos_update_profile_photo_updates_avatar() {
         .unwrap()
         .expect("updated user not found");
     assert_eq!(updated_user.avatar.as_deref(), Some("photo:9001"));
+}
+
+/// Ensures photo routes choose an authorized account before accessing the native avatar.
+#[tokio::test]
+async fn should_authorize_legacy_avatar_routes_before_using_the_directory() {
+    use im_protocol::protocol::{api_response, ApiRequest};
+    use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
+    use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig};
+
+    let connections = Arc::new(ConnectionManager::new());
+    let repository = make_user_repo_with_mapping(&connections, 42, "legacy_photo", None);
+    let mut server = MessageServer::new(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+    );
+    let contact_upload = PhotosUploadContactProfilePhotoRequest {
+        user_id: Some(make_input_user(42)),
+        file: Some(make_input_file(8)),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let cases: [(&str, Box<dyn RpcHandler>, Vec<u8>); 5] = [
+        (
+            "photos.updateProfilePhoto",
+            Box::new(PhotosUpdateProfilePhotoHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            PhotosUpdateProfilePhotoRequest {
+                id: Some(make_input_photo(8)),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "photos.uploadProfilePhoto",
+            Box::new(PhotosUploadProfilePhotoHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            PhotosUploadProfilePhotoRequest {
+                file: Some(make_input_file(8)),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "photos.uploadContactProfilePhoto",
+            Box::new(PhotosUploadContactProfilePhotoHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            contact_upload.clone(),
+        ),
+        (
+            "photos.deletePhotos",
+            Box::new(PhotosDeletePhotosHandler::new(
+                repository.clone(),
+                connections.clone(),
+            )),
+            PhotosDeletePhotosRequest {
+                id: vec![make_input_photo(8)],
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "photos.getUserPhotos",
+            Box::new(PhotosGetUserPhotosHandler::new(
+                repository.clone(),
+                connections,
+            )),
+            PhotosGetUserPhotosRequest {
+                user_id: Some(make_input_user(42)),
+                limit: 1,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ),
+    ];
+    let platform = AuthenticatedIdentity {
+        user_id: 42,
+        device_id: 1,
+        session_id: 1,
+        app_id: 701,
+        auth_session_id: Uuid::new_v4().to_string(),
+        tenant_id: Uuid::new_v4().to_string(),
+        session_expires_at_us: i64::MAX,
+        platform_binding: Some(PlatformChannelBinding {
+            noise_key_hash: [7; 32],
+            device_auth_session_id: None,
+        }),
+        ..Default::default()
+    };
+    for (index, (method, handler, params)) in cases.into_iter().enumerate() {
+        let method_id = handler.method_id();
+        server.rpc_server_mut().register_handler(handler);
+        let response = server
+            .dispatch_identified_request(
+                "platform-photo",
+                1,
+                1,
+                Some(&platform),
+                ApiRequest {
+                    request_id: index as i64 + 1,
+                    method_id,
+                    method: method.into(),
+                    app_id: 701,
+                    request_time: now_ts(),
+                    params,
+                    ..Default::default()
+                },
+            )
+            .await;
+        assert!(
+            matches!(response.result, Some(api_response::Result::Error(error)) if error.code == 501),
+            "expected the platform session to be rejected by {method}"
+        );
+    }
+
+    let unrelated = AuthenticatedIdentity {
+        user_id: 43,
+        platform_binding: None,
+        ..platform
+    };
+    let response = server
+        .dispatch_identified_request(
+            "legacy-photo",
+            1,
+            1,
+            Some(&unrelated),
+            ApiRequest {
+                request_id: 6,
+                method_id: ApiMethodId::ApiPhotosUploadcontactprofilephoto as i32,
+                method: "photos.uploadContactProfilePhoto".into(),
+                app_id: 701,
+                request_time: now_ts(),
+                params: contact_upload,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(
+        matches!(response.result, Some(api_response::Result::Error(error)) if error.code == 403)
+    );
+    assert_eq!(
+        repository.find_by_id(42).await.unwrap().unwrap().avatar,
+        None
+    );
 }
 
 #[test]
