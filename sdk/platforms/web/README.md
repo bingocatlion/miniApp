@@ -37,3 +37,5 @@ worker 还验证 `MPUpdate.track` 持久入队和 `MPUpdate.flush` 的已确认�
 用 `--no-default-features --features host,mp-sdk-core/file` 构建第二个 WASM 产物。将 `MP_TEST_WASM_HOST_PKG` 指向该包，并以 `MP_TEST_BRIDGE_FILE=1` 跑同一命令。该构建验证未授权文件操作返回 3004、合法自定义前缀通过路径校验，以及绝对路径、遍历路径和跨应用路径返回 1103。
 
 BR-10 额外使用以 `--no-default-features --features host,im,client-storage-indexeddb` 构建并经 `wasm-bindgen --target web` 打包的 WASM。将 `MP_TEST_WASM_IM_PKG` 指向该目录，使用同一个 `test:browser` 命令。用例通过真实 Auth HTTP 请求校验令牌对和设备签名，再核对 dimina worker 收到 3801 流内通知。溢出用例把 256 次拒绝积压到逻辑订阅，验证 worker 对该订阅仅发送一次 9015、同模块的另一订阅仍可收包，取消后可重新订阅。
+
+设置 `MP_TEST_BRIDGE_PERF=1` 后，测试服务将测量页设为跨源隔离。每个桥事件预热 32 次后采集 1,000 个处理器主线程样本。测试默认使用本机 Chrome。设置 `MP_TEST_BROWSER=webkit` 可使用已安装的 Playwright WebKit，必要时用 `MP_TEST_WEBKIT_EXECUTABLE` 指向现有可执行文件。 [性能回执](../../../perf/baseline/sdk-bridge-br06.md)

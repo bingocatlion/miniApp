@@ -22,6 +22,19 @@ node scripts/ci/sdk-static.mjs
 
 Chrome 同批两项测试通过，事件目录 81 项，21 项经 Dimina worker，60 项直接经 WASM 宿主。静态扫描 `sdk/bindings-*/src` 中的 `block_on` 核实为零命中。
 
+## Web 双引擎复验
+
+同一套 WASM 和 Dimina 制品改为每项预热 32 次、取样 1,000 次。测量页通过本机回环服务开启跨源隔离。WebKit 27.2 的计时刻度由 1 ms 缩小至约 0.02 ms。复验使用 Chrome 158.0.8127.38。
+
+| 小程序触发的操作 | Chrome p99（ms） | WebKit p99（ms） |
+|---|---:|---:|
+| `MPAuth.__hello` 成功 | 0.040 | 0.040 |
+| `MPUpdate.getLaunchInfo` 成功 | 0.015 | 0.020 |
+| `MPUpdate.getLaunchInfo` 返回 1302 | 0.020 | 0.020 |
+| `MPAuth.onEvent` 建立订阅 | 0.160 | 0.100 |
+
+两个引擎各通过四项浏览器用例，覆盖真实 Dimina 加载与票据销毁、81 项事件、IM 凭据拒绝及订阅溢出恢复。WebKit 使用本机 Playwright 构建。Safari 应用的 WebDriver 会话因远程自动化设置未启用而未启动，Safari 验收继续跟踪。 [双引擎回执](../../docs/gates/evidence/f7-local-web-bridge-1000/receipt.json)
+
 ## iOS Simulator
 
 2026-12-02 在 Apple M4 Pro、macOS 27.2.1、Xcode 27.2 与 iOS 27.2 iPhone 17e 模拟器运行 Release XCTest。宿主使用 DiminaKit v1.8.0 和 `32160e72` 构建的原生 Swift SDK。小程序通过本机分发夹具安装，真实 Dimina JavaScriptCore 运行时发起 `wx.extBridge`，1,032 次均收到成功握手。预热 32 次后使用单调时钟记录两处同步耗时。

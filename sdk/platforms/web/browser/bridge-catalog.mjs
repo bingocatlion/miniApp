@@ -87,24 +87,29 @@ async function roundTripAuthStreams(worker, envelope, count) {
   }, { envelope, count })
 }
 
-/** Warms one handler and summarizes exactly 256 real invocations timed on the main thread. */
+/** Warms one handler and summarizes 1,000 real invocations timed on the main thread. */
 async function collectHandlerLatency(page, module, event, batch) {
-  await batch(32)
+  const batchSize = 32
+  const sampleCount = 1_000
+  await batch(batchSize)
   await page.evaluate(({ module, event }) => { window.bridgeHandlerSamples = { module, event, times: [] } }, { module, event })
-  for (let i = 0; i < 8; i++) await batch(32)
+  for (let completed = 0; completed < sampleCount; completed += batchSize) {
+    await batch(Math.min(batchSize, sampleCount - completed))
+  }
   const samples = await page.evaluate(() => {
     const samples = window.bridgeHandlerSamples.times
     delete window.bridgeHandlerSamples
     return samples
   })
-  assert.equal(samples.length, 256, `${module} ${event} should produce one duration per invocation`)
+  assert.equal(samples.length, sampleCount, `${module} ${event} should produce one duration per invocation`)
   samples.sort((a, b) => a - b)
   const percentile = fraction => Number(samples[Math.ceil(samples.length * fraction) - 1].toFixed(4))
   return { samples: samples.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
 }
 
-/** Checks BR-06 at the installed Dimina extension handler boundary on Chrome's main thread. */
+/** Checks BR-06 at the installed Dimina extension handler boundary on the browser main thread. */
 export async function verifyBridgeHandlerLatency(page, { appId, ticket }) {
+  assert.ok(await page.evaluate(() => crossOriginIsolated), 'BR-06 requires a cross-origin isolated timing page')
   const catalog = loadCatalog()
   const worker = serviceWorker(page)
   const selection = [

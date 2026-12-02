@@ -205,4 +205,5 @@
   - 2026-12-02 静态扫描零命中。Chrome 的真实 Dimina 主线程处理器对握手、发布元数据和票据拒绝各采集 256 次，p99 均为 0.1 ms。原生与 Safari 待验。 [基线与复验命令](../../../perf/baseline/sdk-bridge-br06.md)
   - 2026-12-02 补测 Chrome 真实 worker 的 `MPAuth.onEvent`。256 次建立订阅均核对首帧和取消，主线程同步注册 p99 为 0.2 ms。 [流式订阅基线](../../../perf/baseline/sdk-bridge-br06.md)
   - 2026-12-02 iOS 27.2 Release XCTest 经真实 Dimina 小程序采集 1,000 次握手，JavaScriptCore 线程处理器 p99 为 0.015792 ms，iOS 主线程回调 p99 为 0.023958 ms。物理 iOS 和其余平台门禁继续跟踪。 [iOS 回执](../../../docs/gates/evidence/f7-local-ios-br06/receipt.json)
+  - 2026-12-02 Chrome 和 Playwright WebKit 各用真实 worker 对四个操作采集 1,000 次，四项 p99 均小于 1 ms。两端均通过 81 项目录及 IM 订阅拒绝和溢出恢复。实际 Safari 应用验收仍待开启 WebDriver。 [双引擎回执](../../../docs/gates/evidence/f7-local-web-bridge-1000/receipt.json)
 - [ ] 13.3 **G4 检查（第 14 周）**：示例小程序在四端经 `launch:check` 启动并完成桥往返；两宿主用户 IM 收发、推送送达、P2P 直连演示通过；验证：G4 评审记录附 E-HOST-01 / E-HOST-02 报告与演示录屏

@@ -7,7 +7,7 @@ import { createServer as createTlsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
-import { chromium } from 'playwright-core'
+import { chromium, webkit } from 'playwright-core'
 import { verifyBridgeCatalog, verifyBridgeHandlerLatency, verifyImConnectionStream, verifyImWatchOverflow, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
@@ -21,6 +21,19 @@ const fixtureHostKey = 'hk_' + 'A'.repeat(24)
 const fixtureHostSecret = 'A'.repeat(43)
 const fixtureSigningKey = Buffer.from(hkdfSync('sha256', fixtureHostSecret, fixtureHostKey, 'mp-host-sign-v1', 32))
 const measureBridge = process.env.MP_TEST_BRIDGE_PERF === '1'
+const browserName = process.env.MP_TEST_BROWSER ?? 'chrome'
+assert.ok(['chrome', 'webkit'].includes(browserName), 'MP_TEST_BROWSER must be chrome or webkit')
+const browserTitle = browserName === 'webkit' ? 'WebKit' : 'Chrome'
+
+/** Starts the selected installed engine without downloading any binaries. */
+async function openBrowser(t) {
+  const browser = browserName === 'webkit'
+    ? await webkit.launch({ executablePath: process.env.MP_TEST_WEBKIT_EXECUTABLE })
+    : await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  t.diagnostic(`${browserTitle} ${browser.version()}`)
+  return browser
+}
 
 const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
 <div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
@@ -146,6 +159,11 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
   let origin
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, origin)
+    if (measureBridge) {
+      // WebKit rounds the standard clock to 1 ms. Isolate the timing fixture for sub-ms samples.
+      response.setHeader('cross-origin-opener-policy', 'same-origin')
+      response.setHeader('cross-origin-embedder-policy', 'require-corp')
+    }
     const json = data => response.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ code: 0, data }))
     try {
@@ -269,13 +287,12 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://',
   }
 }
 
-test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_000 }, async t => {
+test(`BR-08 and BD-02 Web launch with WASM, dimina, and ${browserTitle}`, { timeout: 45_000 }, async t => {
   assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
   const fixture = await fixtureServer()
   t.after(fixture.close)
-  const browser = await chromium.launch({ channel: 'chrome' })
+  const browser = await openBrowser(t)
   const page = await browser.newPage()
-  t.after(() => browser.close())
   const errors = []
   const redact = value => value.replace(/(?:mplt|mpmt)_[a-zA-Z0-9_-]+/g, '[redacted]')
   page.on('pageerror', error => errors.push(redact(error.message)))
@@ -357,15 +374,14 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
   assert.equal(fixture.observed.at(-1), 'launch')
 })
 
-test('routes the generated bridge catalog through Chrome and the dimina worker', { timeout: 40_000 }, async t => {
+test(`routes the generated bridge catalog through ${browserTitle} and the dimina worker`, { timeout: 40_000 }, async t => {
   assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
   const virtualFilePrefix = 'fixture+file://'
   const developer = await developerFixture(t)
   const fixture = await fixtureServer(['file', 'media', 'store', 'request'], virtualFilePrefix, { developer })
   developer.setHostOrigin(fixture.origin)
   t.after(fixture.close)
-  const browser = await chromium.launch({ channel: 'chrome' })
-  t.after(() => browser.close())
+  const browser = await openBrowser(t)
   const page = await browser.newPage({ ignoreHTTPSErrors: true })
   const networkFailures = []
   page.on('requestfailed', request => networkFailures.push(`${new URL(request.url()).pathname} ${request.failure()?.errorText}`))
@@ -401,8 +417,7 @@ if (imSdkPath) {
     assert.ok(diminaPath && appPath && mittPath, 'set the three MP_TEST dimina artifact paths')
     const fixture = await fixtureServer(['im'], 'difile://', { imPackage: imSdkPath })
     t.after(fixture.close)
-    const browser = await chromium.launch({ channel: 'chrome' })
-    t.after(() => browser.close())
+    const browser = await openBrowser(t)
     const page = await browser.newPage()
     await page.goto(fixture.origin)
     await page.waitForFunction(() => window.hostReady !== undefined)
