@@ -165,6 +165,7 @@
   - Rust 宿主 `MpSdk::native_account()` 已接入发码、注册、口令和验证码登录。回环 HTTP 合同核对匿名设备签名、登录 1104 后复用设备、换发凭据与启动绑定。Swift、Kotlin、Web 等宿主绑定、原生账号 UI 和本地真实 Auth 的 SDK 链路继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-sdk-native-account.md)
   - Swift 和 Kotlin 已导出三个异步原生账号操作，Android 生成源已更新并编译。两种绑定实际加载相同原生库，各完成 14 个回环请求，覆盖设备签名、1005、1104、注册后的应用绑定和退出。移动端设备制品、Web 等其他宿主导出及本地真实 Auth 联调继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ffi-native-account.md)
   - Web/WASM 已导出三个原生账号操作，Chrome 和 WebKit 核对发码、注册、1104 后凭验证码登录、应用绑定及退出。五类非法输入在发起网络请求前拒绝。真实本地 Auth、宿主登录界面及其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-web-native-account.md)
+  - Rust SDK 已通过真实本地 `mp-server`、Docker PostgreSQL 17 和 Redis 完成原生账号联调。真实通知 worker 通过回环邮件网关实投验证码，SDK 完成注册、口令与验证码登录、应用票据绑定及退出。PG 回读核对一条原生账号、两条已消费验证码、六条已撤销设备会话。其他 SDK 运行时的真实 Auth、宿主登录界面和其余平台适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-live.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
