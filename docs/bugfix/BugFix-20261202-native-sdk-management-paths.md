@@ -19,4 +19,6 @@ python3 scripts/ci/verify_native_sdk_surface.py app.apk MpSdk.xcframework libmp_
 
 macOS ARM64 与 iOS 设备 ARM64 Release 静态库也均零命中，macOS 程序经本次 UDL 生成的 Swift 绑定读取版本和 Git 版本号。macOS Cargo Release 动态库通过路径扫描，实际加载报 `mis-aligned LINKEDIT string pool`。从本次静态库用 Xcode clang 和原导出清单重链后，1,248 个导出与原库完全一致，零路径命中。Dart 通过实际加载和两项本机认证测试。标准动态库构建流程仍待处理。 [Apple Release 回执](../gates/evidence/f6-local-swift-release-d163615f/receipt.json)
 
-远端 SDK 工作流本次仍显示手动停用。F6 7.8 继续跟踪完整 Swift 发布矩阵、Dart Linux 库及 CI 回执。
+标准脚本构建了 macOS ARM64、iOS 设备 ARM64 及双架构模拟器的完整 Swift Release xcframework。四个 Rust 目标的 UDL 摘要一致，包内切片的 lipo 检查和路径扫描通过。SwiftPM 本机测试 35 项通过，两个 iOS/tvOS 媒体用例和两个真实后端用例按现有条件跳过。
+
+F6 7.8 继续跟踪标准 macOS 动态库打包、Dart Linux 库及 CI 回执。远端 SDK 工作流本次仍显示手动停用。

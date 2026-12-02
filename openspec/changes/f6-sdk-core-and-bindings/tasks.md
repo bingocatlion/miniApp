@@ -219,7 +219,7 @@
   - 进展（2026-12-02）：新编译的 macOS ARM64 Dart 动态库扫描三个管理面路径均为零，真实 Dart 加载后通过原生生命周期和 KV 等五项测试。
   - 进展（2026-12-02）：启用 IM 和 Iroh 的 Swift ARM64 模拟器 xcframework 三个管理面路径均为零，配套 Swift 绑定通过类型检查。设备、macOS 与通用模拟器组合的发布包继续验收。 [Swift 产物回执](../../../docs/gates/evidence/f6-local-swift-native-surface/receipt.json)
   - 进展（2026-12-02）：重新打包的 ARM64 Android 发布 AAR、签名演示 APK 和原生库三个管理面路径均为零。AAR 与 APK 的 SDK 库字节一致。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
-  - 进展（2026-12-02）：macOS ARM64 与 iOS 设备 ARM64 Release 静态库零命中，macOS Swift 程序链接并读取 SDK 元数据成功。macOS Cargo Release 动态库复现 LINKEDIT 加载失败，本机从同一静态归档重链后通过三项 Dart 测试。通用模拟器、完整 xcframework 和标准动态库打包仍在验收。 [Apple Release 回执](../../../docs/gates/evidence/f6-local-swift-release-d163615f/receipt.json)
+  - 进展（2026-12-02）：标准脚本构建完整 Swift Release xcframework。macOS ARM64、iOS 设备 ARM64 与双架构模拟器均经 lipo 核对和路径扫描，SwiftPM 本机 35 项通过、4 项跳过。macOS Cargo Release 动态库复现 LINKEDIT 加载失败，本机从同一静态归档重链后通过三项 Dart 测试。标准动态库打包、Dart Linux 与 CI 回执仍待验收。 [Apple Release 回执](../../../docs/gates/evidence/f6-local-swift-release-d163615f/receipt.json)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接

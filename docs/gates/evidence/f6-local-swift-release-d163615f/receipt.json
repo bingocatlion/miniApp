@@ -1,7 +1,7 @@
 {
   "date": "2026-12-02",
   "sourceRevision": "d163615f",
-  "scope": "F6 7.8 Apple release slice verification",
+  "scope": "F6 7.4 and 7.8 Swift release xcframework",
   "xcode": "27.2 (27B48)",
   "rust": "1.96.0",
   "profile": "release",
@@ -17,7 +17,30 @@
       "bytes": 166041592,
       "sha256": "0fbac7187b00edb60d4318efb2aa5c4ca1f2ff916c9c81f348922ec19c2db714",
       "managementPathHits": 0
+    },
+    "aarch64-apple-ios-sim": {
+      "bytes": 165611800,
+      "sha256": "72888675ec2039076fb845d58380f0a86744a57d3e6b9f4562eaa8fa1ecd12ff",
+      "managementPathHits": 0
+    },
+    "x86_64-apple-ios": {
+      "bytes": 159053400,
+      "sha256": "46055235f80c4b2440a10111b60114a0e341363643d6834ea32a2b71519399df",
+      "managementPathHits": 0
     }
+  },
+  "xcframework": {
+    "packageScript": "sdk/scripts/build-xcframework.sh --sync-swift",
+    "udlSha256AcrossFourTargets": "c5d33589f80ceb641bec4386752ae36c8a19fce71a970d7479266abae567bc17",
+    "slicesVerifiedWithLipo": {
+      "macos-arm64": ["arm64"],
+      "ios-arm64": ["arm64"],
+      "ios-arm64_x86_64-simulator": ["arm64", "x86_64"]
+    },
+    "universalSimulatorSha256": "045bbee69874a85da6a4cc4c8cb42d5deb5f41a914c7a4fe5ee03d1541d42acc",
+    "managementPathHits": {"admin": 0, "tenant": 0, "dev": 0},
+    "swiftPackageTests": {"passed": 35, "failed": 0, "skipped": 4},
+    "skipped": ["two iOS/tvOS-only media tests", "two real backend harness tests"]
   },
   "darwinDynamicLibraryProbe": {
     "cargoArtifactSha256": "95540ef712df76ea29df070becbc10878bc86571f7fef5dc33dc022b45ec451e",
@@ -28,5 +51,5 @@
     "localRelinkManagementPathHits": 0,
     "nativeDartTestsPassed": 3
   },
-  "pending": ["universal simulator and complete xcframework", "normal macOS dynamic release packaging", "Dart Linux artifact", "CI gate"]
+  "pending": ["normal macOS dynamic release packaging", "Dart Linux artifact", "CI gate"]
 }
