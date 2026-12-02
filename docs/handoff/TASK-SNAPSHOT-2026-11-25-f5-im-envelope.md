@@ -2927,3 +2927,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 八项本机运行合同通过，覆盖跨节点投递、断线补差、离线推送任务排空、数据库权限恢复和停机握手拒绝。独立与 ScyllaDB 兼容网关均验证在线位置 1–2、重连补齐 3–7、PTS 增量 5。PostgreSQL 兼容宿主在受限角色下通过 95 条迁移、待执行为零、就绪和 TLS WebSocket 101。本次种子命令由同提交的 checkout 产物提供。
 - Docker 守护进程探测超时。测试使用回环 PostgreSQL、Redis、NATS 和隔离 ScyllaDB 虚拟机。虚拟机移除默认路由后应用包内 12 条 CQL 迁移，测试退出后关闭端口转发。
 - F5 仍为 54/59。1.1 余下的宿主代码包括消息及杂项固定回包目录。共享目录需要沿用宿主生成的描述符，实际注册仍要记录原宿主 owner。 [消息目录](../../crates/mp-server/src/messaging/messages_stub_handlers.rs) [杂项目录](../../crates/mp-server/src/messaging/misc_stub_handlers.rs) [宿主注册](../../crates/mp-server/src/messaging/gateway/method_registry.rs)
+
+### 2026-12-02 · 消息和杂项固定回包目录
+
+- `mp-im` 提供消息 146 项及杂项 56 项候选目录。逐项比较同原目录的编号、次序与历史 501 标签。宿主注入生成描述符及注册回调。消息信封可注入发送、收件箱读取和确认处理器，杂项公开路由由描述符确定，并按需跳过宿主专属入口。 [共享目录](../../crates/mp-im/src/protocol/fallback.rs) [宿主注册](../../crates/mp-server/src/messaging/messages_stub_handlers.rs)
+- 共享合同的初始运行在 `not yet implemented: assemble the shared message fallback catalog` 处失败。覆盖描述符元数据、信封处理器注入、杂项筛选、固定错误回包和期限。 [共享合同](../../crates/mp-im/src/protocol/fallback/tests.rs)
+- 兼容宿主的清单测试曾把已退役的 `messages.reorderPinnedForumTopics` 算入预期注册集合。测试改用共享退役表筛选，原 wire ID 和退役策略保留。 [回归记录](../bugfix/BugFix-20261202-im-retired-fallback-inventory.md)
+- `mp-im/server` 830 项通过。兼容宿主的回退目录、注册表、协议服务与消息 RPC 共 395 项通过，原有 2 项忽略分属两套测试。目录测试验证 200 条预期注册逐条返回 501。生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验通过。
+- Docker 守护进程探测超时，使用本机 PostgreSQL 17.12 运行实际 Wire2 合同。租户受限连接池中的首次同步、收件箱读取和确认全部通过。 [实库合同](../../crates/mp-server/tests/message_envelope_sync_postgres_test.rs)
+- F5 仍为 54/59。1.1 下一批检查讨论已读、会话筛选及收藏会话的固定回包，再用最新源码复验独立和兼容网关。 [讨论已读](../../crates/mp-server/src/messaging/message_ops_handlers/read_state.rs) [会话处理](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs) [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

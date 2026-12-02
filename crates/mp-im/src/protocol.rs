@@ -28,6 +28,7 @@ pub mod device_profile_postgres;
 pub mod dh_config;
 pub mod emoji_reactions;
 pub mod encrypted_file;
+pub mod fallback;
 pub mod file_access;
 pub mod file_gateway;
 pub mod file_metadata;

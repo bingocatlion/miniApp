@@ -201,6 +201,7 @@
   - 2026-12-02 35 条兼容账号及资料方法的注册目录迁入 `mp-im`。21 条固定状态方法沿用认证、解码和 501 顺序，`account.getTmpPassword` 对已验证的平台会话返回 501。平台仓储由宿主继续注入。 [临时密码范围回归](../../../docs/bugfix/BugFix-20261202-im-legacy-tmp-password-scope.md) [目录合同](../../../crates/mp-server/src/messaging/message_ops_handlers/tests/registration.rs)
   - 2026-12-02 从 `bf268c74` 导出并搬移源码，包内 `cargo check --locked -p mp-im --features server` 与兼容宿主生产依赖隔离通过。 [阶段记录](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-02--兼容账号注册目录)
   - 2026-12-02 从 `d8798f8b` 导出并搬移源码后，重新构建独立网关、迁移工具及 PostgreSQL、ScyllaDB 兼容宿主。包内共享库编译检查、迁移嵌入、生产依赖隔离和八项本机进程合同通过。 [源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
+  - 2026-12-02 消息 146 项及杂项 56 项固定回包候选目录进入 `mp-im`。宿主继续提供生成的描述符、三条信封处理器和注册回调。 [共享目录合同](../../../crates/mp-im/src/protocol/fallback/tests.rs) [宿主接线](../../../crates/mp-server/src/messaging/messages_stub_handlers.rs)
   - 2026-12-01 旧加密附件引用的参数校验、数值 ID 和回执迁入 `mp-im`，宿主保留鉴权注册。三种文件选择器复用原访问哈希和指纹字段规则。 [附件回执回归](../../../docs/bugfix/BugFix-20261201-im-legacy-encrypted-file-boundary.md)
   - 2026-12-01 `file.upload` 的文件 ID 元数据生成迁入 `mp-im`，V1 和二进制 V3–V5 回执兼容。宿主继续注入授权、文件仓储及对象存储。 [文件回执回归](../../../docs/bugfix/BugFix-20261201-im-file-id-wire-metadata.md)
   - 2026-12-01 兼容 `file.upload`、`file.download` 的解码、部分下载和回执迁入 `mp-im`。兼容宿主通过适配器提供认证账号、持久化媒体字段和实际字节范围。 [共享处理器回归](../../../docs/bugfix/BugFix-20261201-im-file-transfer-boundary.md)

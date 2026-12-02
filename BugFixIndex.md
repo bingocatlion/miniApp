@@ -543,3 +543,4 @@
 | 2026-12-02 | BF-20261202-17 | 平台会话可进入旧账号操作 | Wire2 / 资料修改、用户名、软删除 | 兼容处理器只区分登录与未登录 | 在旧账号目录访问前核对分发身份，保持旧账号回执 | [详情](docs/bugfix/BugFix-20261202-im-legacy-account-boundary.md) |
 | 2026-12-02 | BF-20261202-18 | 兼容相片入口缺少身份与记录所有权校验 | Wire2 / `photos.*` | 平台会话沿用旧目录，联系人相片写入直接选择目标账号 | 平台调用返回 501，非本人的公开头像修改返回 403 | [详情](docs/bugfix/BugFix-20261202-im-legacy-avatar-boundary.md) |
 | 2026-12-02 | BF-20261202-19 | 平台会话收到旧临时密码兼容回包 | Wire2 / `account.getTmpPassword` | 旧处理器仅判断请求已经认证 | 在生成兼容回包前根据会话绑定返回 501 | [详情](docs/bugfix/BugFix-20261202-im-legacy-tmp-password-scope.md) |
+| 2026-12-02 | BF-20261202-20 | 回退目录测试要求重新注册已退役论坛方法 | IM / 兼容 RPC 回退清单 | 测试按 unsupported 状态计数，遗漏 Wire2 退役表 | 回退目录完整性测试按共享退役表确定应注册方法 | [详情](docs/bugfix/BugFix-20261202-im-retired-fallback-inventory.md) |

@@ -1,42 +1,9 @@
-use std::time::Duration;
+//! Native registration for miscellaneous compatibility fallbacks.
 
-use super::gateway::method_descriptor::find_method_descriptor;
-use super::gateway::method_registry::{MethodMeta, MethodRegistry};
-use im_protocol::error::{ProtocolError, ProtocolResult};
+use super::gateway::{method_descriptor::find_method_descriptor, method_registry::MethodRegistry};
+
+#[cfg(test)]
 use im_protocol::protocol::ApiMethodId;
-use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::RpcHandler;
-
-pub(crate) struct MiscNotImplementedHandler {
-    method_id: i32,
-    method_name: &'static str,
-}
-
-impl MiscNotImplementedHandler {
-    pub(crate) fn new(method_id: i32, method_name: &'static str) -> Self {
-        Self {
-            method_id,
-            method_name,
-        }
-    }
-}
-
-impl RpcHandler for MiscNotImplementedHandler {
-    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::RpcError {
-            code: 501,
-            message: format!("{} not implemented", self.method_name),
-        })
-    }
-
-    fn method_id(&self) -> i32 {
-        self.method_id
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
-}
 
 #[cfg(test)]
 fn is_help_mutating(method_id: i32) -> bool {
@@ -76,249 +43,29 @@ fn is_misc_mutating(method_id: i32) -> bool {
         )
 }
 
+/// Registers miscellaneous fallbacks with the platform metadata.
 pub fn register_misc_unsupported_handlers(registry: &mut MethodRegistry) {
     register_misc_unsupported_handlers_except(registry, &[]);
 }
 
-/// Register misc fallback handlers while leaving selected routes for a real owner.
+/// Leaves selected routes for their native owner and preserves registration ownership.
 pub fn register_misc_unsupported_handlers_except(
     registry: &mut MethodRegistry,
     skipped_method_ids: &[i32],
 ) {
-    let methods: Vec<(i32, &'static str)> = vec![
-        (
-            ApiMethodId::ApiAccountCancelpasswordemail as i32,
-            "ApiAccountCancelpasswordemail",
-        ),
-        (
-            ApiMethodId::ApiAccountChangeauthorizationsettings as i32,
-            "ApiAccountChangeauthorizationsettings",
-        ),
-        (
-            ApiMethodId::ApiAccountDeclinepasswordreset as i32,
-            "ApiAccountDeclinepasswordreset",
-        ),
-        (
-            ApiMethodId::ApiAccountGetnotifyexceptions as i32,
-            "ApiAccountGetnotifyexceptions",
-        ),
-        (
-            ApiMethodId::ApiAccountInvalidatesignincodes as i32,
-            "ApiAccountInvalidatesignincodes",
-        ),
-        (
-            ApiMethodId::ApiAccountRegisterdevice as i32,
-            "ApiAccountRegisterdevice",
-        ),
-        (
-            ApiMethodId::ApiAccountResetpassword as i32,
-            "ApiAccountResetpassword",
-        ),
-        (
-            ApiMethodId::ApiAccountUnregisterdevice as i32,
-            "ApiAccountUnregisterdevice",
-        ),
-        (ApiMethodId::ApiChatCreate as i32, "ApiChatCreate"),
-        (ApiMethodId::ApiChatDelete as i32, "ApiChatDelete"),
-        (
-            ApiMethodId::ApiChatUpdateSettings as i32,
-            "ApiChatUpdateSettings",
-        ),
-        (
-            ApiMethodId::ApiChatlistsCheckchatlistinvite as i32,
-            "ApiChatlistsCheckchatlistinvite",
-        ),
-        (
-            ApiMethodId::ApiChatlistsDeleteexportedinvite as i32,
-            "ApiChatlistsDeleteexportedinvite",
-        ),
-        (
-            ApiMethodId::ApiChatlistsEditexportedinvite as i32,
-            "ApiChatlistsEditexportedinvite",
-        ),
-        (
-            ApiMethodId::ApiChatlistsExportchatlistinvite as i32,
-            "ApiChatlistsExportchatlistinvite",
-        ),
-        (
-            ApiMethodId::ApiChatlistsGetchatlistupdates as i32,
-            "ApiChatlistsGetchatlistupdates",
-        ),
-        (
-            ApiMethodId::ApiChatlistsGetexportedinvites as i32,
-            "ApiChatlistsGetexportedinvites",
-        ),
-        (
-            ApiMethodId::ApiChatlistsGetleavechatlistsuggestions as i32,
-            "ApiChatlistsGetleavechatlistsuggestions",
-        ),
-        (
-            ApiMethodId::ApiChatlistsHidechatlistupdates as i32,
-            "ApiChatlistsHidechatlistupdates",
-        ),
-        (
-            ApiMethodId::ApiChatlistsJoinchatlistinvite as i32,
-            "ApiChatlistsJoinchatlistinvite",
-        ),
-        (
-            ApiMethodId::ApiChatlistsJoinchatlistupdates as i32,
-            "ApiChatlistsJoinchatlistupdates",
-        ),
-        (
-            ApiMethodId::ApiChatlistsLeavechatlist as i32,
-            "ApiChatlistsLeavechatlist",
-        ),
-        (
-            ApiMethodId::ApiHelpAccepttermsofservice as i32,
-            "ApiHelpAccepttermsofservice",
-        ),
-        (
-            ApiMethodId::ApiHelpDismisssuggestion as i32,
-            "ApiHelpDismisssuggestion",
-        ),
-        (
-            ApiMethodId::ApiHelpEdituserinfo as i32,
-            "ApiHelpEdituserinfo",
-        ),
-        (ApiMethodId::ApiHelpGetconfig as i32, "ApiHelpGetconfig"),
-        (
-            ApiMethodId::ApiHelpGetappconfig as i32,
-            "ApiHelpGetappconfig",
-        ),
-        (
-            ApiMethodId::ApiHelpGetappupdate as i32,
-            "ApiHelpGetappupdate",
-        ),
-        (
-            ApiMethodId::ApiHelpGetdeeplinkinfo as i32,
-            "ApiHelpGetdeeplinkinfo",
-        ),
-        (
-            ApiMethodId::ApiHelpGetcountrieslist as i32,
-            "ApiHelpGetcountrieslist",
-        ),
-        (
-            ApiMethodId::ApiHelpGetcdnconfig as i32,
-            "ApiHelpGetcdnconfig",
-        ),
-        (
-            ApiMethodId::ApiHelpGetinvitetext as i32,
-            "ApiHelpGetinvitetext",
-        ),
-        (
-            ApiMethodId::ApiHelpGetnearestdc as i32,
-            "ApiHelpGetnearestdc",
-        ),
-        (
-            ApiMethodId::ApiHelpGetpassportconfig as i32,
-            "ApiHelpGetpassportconfig",
-        ),
-        (
-            ApiMethodId::ApiHelpGetpeercolors as i32,
-            "ApiHelpGetpeercolors",
-        ),
-        (
-            ApiMethodId::ApiHelpGetpeerprofilecolors as i32,
-            "ApiHelpGetpeerprofilecolors",
-        ),
-        (
-            ApiMethodId::ApiHelpGetpremiumpromo as i32,
-            "ApiHelpGetpremiumpromo",
-        ),
-        (
-            ApiMethodId::ApiHelpGetpromodata as i32,
-            "ApiHelpGetpromodata",
-        ),
-        (
-            ApiMethodId::ApiHelpGetrecentmeurls as i32,
-            "ApiHelpGetrecentmeurls",
-        ),
-        (ApiMethodId::ApiHelpGetsupport as i32, "ApiHelpGetsupport"),
-        (
-            ApiMethodId::ApiHelpGetsupportname as i32,
-            "ApiHelpGetsupportname",
-        ),
-        (
-            ApiMethodId::ApiHelpGettermsofserviceupdate as i32,
-            "ApiHelpGettermsofserviceupdate",
-        ),
-        (
-            ApiMethodId::ApiHelpGettimezoneslist as i32,
-            "ApiHelpGettimezoneslist",
-        ),
-        (
-            ApiMethodId::ApiHelpGetdcoptions as i32,
-            "ApiHelpGetdcoptions",
-        ),
-        (
-            ApiMethodId::ApiHelpHidepromodata as i32,
-            "ApiHelpHidepromodata",
-        ),
-        (ApiMethodId::ApiHelpSaveapplog as i32, "ApiHelpSaveapplog"),
-        (
-            ApiMethodId::ApiHelpSetbotupdatesstatus as i32,
-            "ApiHelpSetbotupdatesstatus",
-        ),
-        (
-            ApiMethodId::ApiLangpackGetlangpack as i32,
-            "ApiLangpackGetlangpack",
-        ),
-        (
-            ApiMethodId::ApiLangpackGetstrings as i32,
-            "ApiLangpackGetstrings",
-        ),
-        (
-            ApiMethodId::ApiLangpackGetdifference as i32,
-            "ApiLangpackGetdifference",
-        ),
-        (
-            ApiMethodId::ApiLangpackGetlanguages as i32,
-            "ApiLangpackGetlanguages",
-        ),
-        (
-            ApiMethodId::ApiLangpackGetlanguage as i32,
-            "ApiLangpackGetlanguage",
-        ),
-        (ApiMethodId::ApiChatGetList as i32, "ApiChatGetList"),
-        (
-            ApiMethodId::ApiAccountReportpeer as i32,
-            "ApiAccountReportpeer",
-        ),
-        (
-            ApiMethodId::ApiAccountReportprofilephoto as i32,
-            "ApiAccountReportprofilephoto",
-        ),
-        (ApiMethodId::ApiHelpGetuserinfo as i32, "ApiHelpGetuserinfo"),
-    ];
-
-    for (method_id, method_name) in methods {
-        if skipped_method_ids.contains(&method_id) {
-            continue;
-        }
-        let descriptor = find_method_descriptor(method_id)
-            .unwrap_or_else(|| panic!("missing manifest descriptor for misc method {method_id}"));
-        if descriptor.status != super::gateway::method_descriptor::ImplementationStatus::Unsupported
-        {
-            continue;
-        }
-        let handler: Box<dyn RpcHandler> =
-            Box::new(MiscNotImplementedHandler::new(method_id, method_name));
-        registry.register(
-            MethodMeta {
-                method_id,
-                name: descriptor.wire_name.to_string(),
-                mutating: descriptor.mutating,
-                requires_auth: descriptor.requires_auth(),
-                revoke_time_limit: None,
-            },
-            handler,
-        );
-    }
+    mp_im::protocol::fallback::register_misc(
+        |id| find_method_descriptor(id).copied(),
+        |meta, handler| registry.register(meta, handler),
+        skipped_method_ids,
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use im_protocol::server::rpc::RpcHandler;
+    use im_protocol::{ProtocolError, RpcContext};
+    use mp_im::protocol::fallback::UnavailableRpcHandler as MiscNotImplementedHandler;
 
     fn build_test_context(method_id: i32) -> RpcContext {
         RpcContext::builder()
@@ -543,6 +290,9 @@ mod tests {
             .iter()
             .filter(|descriptor| descriptor.status == ImplementationStatus::Unsupported)
             .filter(|descriptor| descriptor.method_id != ApiMethodId::ApiInitconnection as i32)
+            .filter(|descriptor| {
+                !mp_im::protocol::RETIRED_UPSTREAM_METHODS.contains(&(descriptor.method_id as u32))
+            })
             .map(|descriptor| descriptor.method_id)
             .collect::<Vec<_>>();
         expected.sort_unstable();
