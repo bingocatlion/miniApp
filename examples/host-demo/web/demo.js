@@ -11,11 +11,11 @@ let app
 async function createHost() {
   const response = await fetch('/demo-config.json')
   if (!response.ok) throw new Error('Demo configuration unavailable')
-  const config = await response.json()
+  const { appId, ...config } = await response.json()
   const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
-  return createMiniProgramWebHost({
+  const runtime = await createMiniProgramWebHost({
     loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
-    config: { ...config, baseUrl: location.origin },
+    config: { ...config, baseUrl: location.origin, deviceId: crypto.randomUUID() },
     ports: {
       devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
       async signDevice(message) { return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, message)) },
@@ -25,15 +25,16 @@ async function createHost() {
       mount: document.getElementById('mount'), pageFrameUrl: new URL('/page-frame.html', location.href).href,
     },
   })
+  return { appId, runtime }
 }
 
-/** Opens the app selected by the distribution fixture. */
+/** Opens the app selected by the configured distribution environment. */
 async function launch() {
   start.disabled = true
   status.textContent = '正在启动'
   try {
     host ??= await createHost()
-    app = await host.startMiniProgram('demo_app')
+    app = await host.runtime.startMiniProgram(host.appId)
     status.textContent = '小程序已启动'
     close.disabled = false
   } catch (error) {
@@ -46,7 +47,7 @@ async function launch() {
 async function stop() {
   close.disabled = true
   try {
-    await host.container.application.destroyRootView(app)
+    await host.runtime.container.application.destroyRootView(app)
     app = undefined
     status.textContent = '小程序已关闭'
     start.disabled = false

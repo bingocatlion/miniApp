@@ -1,15 +1,17 @@
 import { randomBytes } from 'node:crypto'
 import { realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { startMockDist } from '../mock-dist/server.mjs'
+import { startDistProxy } from './dist-proxy.mjs'
 
 const hostDist = new URL('../../../sdk/platforms/web/dist/', import.meta.url)
 const HOST_KEY_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
 /** Runs the Web host demo alongside a local distribution service. */
-export async function startWebDemo({ nativePackage, webAssets, diminaDist, mittPath, wasmPkg, port = 0 }) {
+export async function startWebDemo({ nativePackage, webAssets, diminaDist, mittPath, wasmPkg, dist, port = 0 }) {
   const site = new Map()
   /** Publishes one known file on the same origin as the demo package and WebAssembly. */
   function mount(path, file, type = 'text/javascript') {
@@ -26,15 +28,22 @@ export async function startWebDemo({ nativePackage, webAssets, diminaDist, mittP
   for (const name of ['index.js', 'launch.js', 'bridgeEvents.js']) mount(`/host-sdk/${name}`, new URL(name, hostDist))
   mount('/wasm/mp_sdk_wasm.js', join(wasmPkg, 'mp_sdk_wasm.js'))
   mount('/wasm/mp_sdk_wasm_bg.wasm', join(wasmPkg, 'mp_sdk_wasm_bg.wasm'), 'application/wasm')
+  const config = dist ?? {
+    appId: 'demo_app',
+    hostKey: `hk_${Array.from(randomBytes(24), byte => HOST_KEY_ALPHABET[byte & 31]).join('')}`,
+    hostSecret: randomBytes(32).toString('base64url'),
+  }
+  if (![config.appId, config.hostKey, config.hostSecret].every(value => typeof value === 'string' && value.trim())) {
+    throw new Error('Provide an app selector and both Host Key fields')
+  }
   site.set('/demo-config.json', {
     type: 'application/json',
     body: JSON.stringify({
-      hostKey: `hk_${Array.from(randomBytes(24), byte => HOST_KEY_ALPHABET[byte & 31]).join('')}`,
-      hostSecret: randomBytes(32).toString('base64url'),
+      appId: config.appId, hostKey: config.hostKey, hostSecret: config.hostSecret,
       storageRoot: `mp-host-demo-${randomBytes(6).toString('hex')}`,
-      deviceId: 'web-host-demo',
     }),
   })
+  if (dist) return startDistProxy({ origin: dist.origin, port, site })
   return startMockDist({ nativePackage, webAssets, port, site })
 }
 
@@ -43,14 +52,24 @@ async function main() {
   const { values } = parseArgs({ options: {
     'native-package': { type: 'string' }, 'web-assets': { type: 'string' },
     'dimina-dist': { type: 'string' }, 'mitt-path': { type: 'string' }, 'wasm-pkg': { type: 'string' },
+    'dist-origin': { type: 'string' }, 'host-credentials': { type: 'string' }, 'app-id': { type: 'string' },
     port: { type: 'string', default: '5130' },
   } })
-  const required = ['native-package', 'web-assets', 'dimina-dist', 'mitt-path', 'wasm-pkg']
+  const real = ['dist-origin', 'host-credentials', 'app-id'].some(name => values[name] !== undefined)
+  const required = [
+    'dimina-dist', 'mitt-path', 'wasm-pkg',
+    ...(real ? ['dist-origin', 'host-credentials', 'app-id'] : ['native-package', 'web-assets']),
+  ]
   const missing = required.filter(name => !values[name])
   if (missing.length) throw new Error(`Provide ${missing.map(name => `--${name}`).join(', ')}`)
+  let dist
+  if (real) {
+    const { host_key: hostKey, host_key_secret: hostSecret } = JSON.parse(await readFile(values['host-credentials'], 'utf8'))
+    dist = { origin: values['dist-origin'], hostKey, hostSecret, appId: values['app-id'] }
+  }
   const demo = await startWebDemo({
     nativePackage: values['native-package'], webAssets: values['web-assets'], diminaDist: values['dimina-dist'],
-    mittPath: values['mitt-path'], wasmPkg: values['wasm-pkg'], port: Number(values.port),
+    mittPath: values['mitt-path'], wasmPkg: values['wasm-pkg'], dist, port: Number(values.port),
   })
   console.log(demo.origin)
 }

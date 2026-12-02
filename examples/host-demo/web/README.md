@@ -18,3 +18,20 @@ MP_DEMO_NATIVE_PACKAGE="$demo_build/demo.zip" MP_DEMO_WEB_ASSETS="$demo_build/we
 MP_TEST_WASM_HOST_PKG="$wasm_pkg" MP_TEST_DIMINA_DIST="$dimina_dist" MP_TEST_DIMINA_MITT="$dimina_mitt" \
 pnpm --filter @mp/host-web test:demo
 ```
+
+## 接入真实分发
+
+使用已开通 Web 平台的演示宿主和已发布的小程序。把演示宿主首次签发的 `host_key`、`host_key_secret` 保存在本地凭据文件中。以下命令连接本机运行的分发服务。
+
+```sh
+node examples/host-demo/web/server.mjs \
+  --dist-origin http://127.0.0.1:8080 \
+  --host-credentials "$demo_host_credentials" --app-id "$published_app_alias" \
+  --dimina-dist "$dimina_dist" --mitt-path "$dimina_mitt" --wasm-pkg "$wasm_pkg"
+```
+
+演示页、WASM 和分发入口共用回环来源。浏览器在当前页面生成设备签名密钥，用文件中的演示 Host Key 签名。demo 服务把登记、启动检查、清单轮换与清单读取原样交给配置的分发服务。Dimina 根据真实清单提供的 Web 资源地址加载已发布的包。
+
+分发端需要提供已批准的宿主绑定和可用发布。清单中的 Web 资源地址需要允许 demo 来源读取。凭据文件由演示服务读取，浏览器在本机 demo 页面中获取。
+
+同源转发及 mock 回归可运行 `node --test examples/host-demo/{web,mock-dist}/server.test.mjs`。

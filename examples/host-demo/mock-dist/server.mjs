@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { serveSiteAsset } from '../site-assets.mjs'
 
 const DAY = 86_400_000
 const DIST = '/v1/dist'
@@ -109,13 +110,7 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
       mode = body.mode
       return json(response, 200, success({ mode }))
     }
-    const asset = request.method === 'GET' && site.get(path)
-    if (asset) {
-      const bytes = asset.file ? await readFile(asset.file) : Buffer.from(asset.body)
-      response.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-store', 'content-length': bytes.length })
-      response.end(bytes)
-      return
-    }
+    if (await serveSiteAsset(request, response, site, path)) return
     if (mode === 'offline') {
       request.socket.destroy()
       return

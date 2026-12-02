@@ -137,6 +137,7 @@
 ## 11. 接入 staging 与示例小程序（第 11–12 周，C2）
 
 - [ ] 11.1 四端 demo 宿主从 mock-dist 切换到 staging `/v1/dist`（Host Key 签名）；依赖：f3 任务 13.3、13.4、14.1（种子示例小程序、接入文档、G3）；验证：四端 `dist.device.register` 与 `launch.check` 返回 200 且得到 `mplt_`
+  - 2026-12-02 Web demo 可配置真实分发来源、演示凭据和应用选择器。Chrome 经本机正式分发 API 与隔离 PostgreSQL 验证设备登记、启动检查和清单均返回 200，使用 `mplt_` 在 Dimina 渲染首页。发布由隔离测试库夹具准备。正式种子发布、三个原生 demo 和 staging 仍待验收。 [Web 本机回执](../../../docs/gates/evidence/f7-local-web-dist-cb72ccc3/receipt.json)
 - [ ] 11.2 四端以种子示例小程序跑 E-HOST-01（登记 → 检查 → 带 `__mpt` 启动 → dimina 用 `mt` 拉清单下载校验 → 运行 → `__hello` 与 `getLaunchInfo` 往返）；验证：四端 E2E 用例全绿，事件上报在服务端可查
   - 原生 Rust SDK 的签名批次已在本地真实 API 和受限 PG17 验证，分发 inbox 与去重后的分析 outbox 均可查。四端 E2E 继续跟踪。 [SA-07 验收](../../../docs/bugfix/BugFix-20261128-dist-events-ingestion.md)
 - [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿

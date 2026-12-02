@@ -65,6 +65,8 @@ NAPI 层用一个全局 `napi_threadsafe_function` 加 `req_id → napi_deferred
 ### D8. demo 宿主独立于 dimina 示例工程
 新建 `examples/host-demo/{android,ios,harmony,web}`，以二进制 / 包依赖方式引用 dimina v1.8.0（Android JitPack、iOS SwiftPM、Harmony har、Web `@dimina/fe-container-sdk`），不在 dimina 仓库内改动 demo。每个 demo 有三屏：示例小程序启动（含下架演示）、IM 收发（`AppSession.im()`，f6）、P2P 直连（原生三端，`AppSession.p2p()`）。IM / P2P 演示走强类型 API，不经桥，避免依赖 MVP3 的 `MPIM` 业务事件。
 
+Web demo 可以接入指定的分发来源和演示 Host Key。分发面按设计未开启跨域访问，回环 demo 服务在同一来源提供网页和四个启动相关的分发入口。浏览器仍由 WASM SDK 签名，转发保持请求路径、参数和 body 的原始字节，资源地址取真实清单。 [配置方式](../../../examples/host-demo/web/README.md)
+
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
 

@@ -1,0 +1,39 @@
+{
+  "checkedAt": "2026-12-02T05:35:56.617256+00:00",
+  "backendSourceRevision": "cb72ccc3fae67b29565f3d561891affc99a2f50b",
+  "backend": {
+    "features": [
+      "database",
+      "diesel",
+      "diesel-backend",
+      "miniapp-distribution"
+    ],
+    "sha256": "951ec374443f4a6ec6911407b9cbb0a8c9285cf4c9fe6fe4eda2d88616289636",
+    "environment": "loopback",
+    "postgres": "17.12",
+    "appliedCoreMigrations": 57,
+    "databaseLogin": "mp_service_local"
+  },
+  "webSourcesSha256": {
+    "examples/host-demo/site-assets.mjs": "bae1943dc98213b6329d8422394e298fdcf90e59efe3951ab6e987ea9644f17d",
+    "examples/host-demo/web/dist-proxy.mjs": "4bc8b80812e547a854bb616a28c0d12264c01fd33c9d251ae62b7296837943c6",
+    "examples/host-demo/web/demo.js": "9131eae2fce1a5347e9ddb79f5b3f91866936f1fa194fb0f9aa21cc5940658d4",
+    "examples/host-demo/web/server.mjs": "c998d8dfc350b1f95a71ab1a42c37e48c9d87db4e021c6d66a7da164e2ca5501"
+  },
+  "browser": "Chrome",
+  "wasmSha256": "367c39dd8f8745c8e37bc5bbd80ab98d7ac531b210fcc9493fb3d8d9a4d5b125",
+  "fixture": {
+    "identity": "mp-server seed sample-app",
+    "release": "disposable PostgreSQL release fixture",
+    "resources": "loopback CDN fixture using the compiled Dimina demo package"
+  },
+  "requests": {
+    "deviceRegister": 200,
+    "launchCheck": 200,
+    "manifestGet": 200
+  },
+  "launchTicketPrefix": "mplt_",
+  "renderedDiminaSample": true,
+  "receivedLaunchArguments": true,
+  "cliConfigurationPassed": true
+}

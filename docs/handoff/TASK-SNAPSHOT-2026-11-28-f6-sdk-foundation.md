@@ -1137,3 +1137,9 @@
 
 - 用 `6185a3a8` 的测试程序复验真实 WSS 与受限 PostgreSQL 平台授权。PostgreSQL 17.12 和隔离 ScyllaDB 5.4.9 的端点合同各通过一项。两条路径均验证两名宿主登记、一次换绑、版本幂等、断线退出及另一宿主隔离。
 - Swift 类型检查和 Android API 36 下的 Kotlin 绑定编译通过。Dart 通过原生 FFI 及本机 WSS 验证签名、登记、续期、退出清理和旧句柄拒绝。F6 9.7 关闭，F6 为 41/73。供应商推送送达继续按 F5 8.2 与 F6 12.2 验收。 [验收回执](../gates/evidence/f6-local-push-6185a3a8/receipt.json)
+
+## 2026-12-02 · F7 11.1 Web demo 本机分发
+
+- Web demo 可用本机同源入口接入已配置的分发服务。WASM 签名的路径、查询参数、头和 body 保持原样。服务端回归初次运行因强制进入 `startMockDist` 而读取了未传入的样本路径，接入后通过。
+- Chrome 使用真实 `mp-server/miniapp-distribution`、隔离 PostgreSQL 17.12 及回环 CDN 夹具。设备登记、启动检查、清单读取均返回 200，取得 `mplt_` 后渲染示例首页并读到启动参数。mock 浏览器回归、两项服务端合同与 13 项 Web 宿主单测通过。 [本机回执](../gates/evidence/f7-local-web-dist-cb72ccc3/receipt.json)
+- F7 仍为 31/67。11.1 还需由正式种子命令发布样本，并完成三个原生 demo 和预发验收。 [任务清单](../../openspec/changes/f7-host-integration-harmony/tasks.md)
