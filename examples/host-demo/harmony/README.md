@@ -1,0 +1,55 @@
+# Harmony 宿主演示
+
+演示从本机分发启动 Dimina 小程序，也可用同一宿主配置打开 AppSession 私聊。打开小程序时，宿主为当前启动票据注册扩展。返回时释放这份票据。私聊显示 Wire2 账号、连接状态、发送状态和历史。
+
+## 准备 DevEco 工程
+
+准备 Dimina `v1.8.0` 的完整源码和启用 IM 的 Harmony 原生 SDK。可复用已经交叉链接的原生库。需要重新生成时，从仓库根目录运行：
+
+```sh
+MP_HARMONY_KERNEL=real-im sdk/bindings-harmony/scripts/build-ohos.sh "$napi_out"
+python3 examples/host-demo/harmony/scripts/stage-demo.py \
+  --dimina-source "$dimina_source" --napi-out "$napi_out" --out "$demo_out"
+```
+
+`napi_out` 下需要 `arm64-v8a/libmp_sdk_napi.so` 和 `x86_64/libmp_sdk_napi.so`。脚本同时校验 ABI，且要求 `demo_out` 为不存在的路径。打开生成的 `demo_out/harmony`。此处包含四个模块。
+
+| 模块 | 用途 |
+| --- | --- |
+| `mp_sdk` | 可独立构建的原生 SDK HAR，含 ArkTS API、Asset Store 适配和原生库 |
+| `mp_sdk_dimina` | Dimina 容器接入 HAR，含签名发布启动、关闭和桥注册 |
+| `dimina` | Dimina 1.8.0 容器源码及同版本 JSSDK |
+| `entry` | ArkUI 启动、配置导入和私聊界面 |
+
+在支持 HarmonyOS SDK 6.0.0（API 20，兼容版本 API 12）的 DevEco Studio 打开工程。同步 OHPM 依赖，为 `entry` 配置本地调试签名，构建并运行。构建两份 SDK HAR 时，在对应模块使用 DevEco 的 `assembleHar` 任务。Dimina 的 CMake 构建使用上游声明的 C/C++ 依赖。
+
+当前工程保留 Dimina 的默认 arm64-v8a 容器构建。上游 1.8.0 的 Harmony CMake 将 `-march=armv8-a` 用于所有架构，x86_64 模拟器还需解决容器构建。两种 ABI 已分别核验 SDK ELF，容器和应用打包需在 DevEco 复验。 [Hvigor 原生构建配置](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/ide-hvigor-cpp/)
+
+## 导入本机账号
+
+在本机服务准备已发布的演示小程序、宿主授权、设备注册和 `im.session` 能力。用两个测试账号分别生成 JSON，放在仓库外，选择「导入配置」。将地址设为 Harmony 测试环境可以访问的本地 Auth、分发和 Wire2 服务。
+
+| 字段 | 用途 |
+| --- | --- |
+| `app_id`、`origin` | 小程序发布引用和本机分发地址 |
+| `host_key`、`host_secret` | 已登记的本机宿主凭据 |
+| `host_user_token` | 当前测试账号的短期 `mphu_` 令牌 |
+| `wire_app_ref` | Wire2 应用引用 |
+| `signer_seed`、`signer_public_key` | 已登记的 Ed25519 私钥种子及对应公钥，各为 32 字节 JSON 数组 |
+| `noise_key` | 独立的 32 字节 X25519 私钥 JSON 数组 |
+| `auth_issuer`、`wire_endpoint`、`device_id` | 可选的独立 Auth 地址、期望网关地址和本机设备 ID |
+
+1. 点击「打开小程序」，检查示例首页和桥入口，再返回宿主。
+2. 两端点「连接私聊」，各自输入对方的 Wire2 用户 ID，打开会话并互发文字。
+3. 一端断开，另一端继续发。恢复连接后比较历史及收发顺序，再点击「刷新历史」检查去重。
+4. 点击「退出」，检查宿主回到配置导入状态。
+
+## 本机合同
+
+```sh
+TSC=/path/to/tsc node --test examples/host-demo/harmony/tests/{controller,profile}.mjs
+```
+
+本机 Wire2 合同复用现有 `should_reconnect_bound_harmony_im_over_wss` 夹具。按 SDK 私聊合同设置本机探针参数，再加 `MP_TEST_HARMONY_DEMO=1`，即可让两个真实 NAPI 进程分别运行本演示的私聊控制器。 [Harmony 私聊实库合同](../../../docs/detailed-design/sdk/bindings.md#宿主私聊)
+
+当前已复验配置和控制器、两种 ABI 的工程装配，以及双宿主本机 Auth 和 Wire2 收发。ArkTS/Hvigor 构建、文件选择器和 Crypto Framework 真机调用、Harmony UI 小程序启动与双账号交互仍是设备验收项。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)

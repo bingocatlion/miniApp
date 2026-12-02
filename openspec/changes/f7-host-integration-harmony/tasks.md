@@ -42,6 +42,7 @@
   - 2026-12-02 iOS 27.2 模拟器使用 DiminaKit v1.8.0 安装并打开应用内置示例 ZIP。XCUITest 实际点击启动并断言「示例小程序首页」，1 项通过。 [验收回执](../../../docs/gates/evidence/f7-local-ios-dimina/receipt.json)
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
   - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。真实 C ABI 内核和应用账号绑定已通过本机合同。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器，会话 IM 继续由 12.1 验收。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
+  - 2026-12-02 Harmony 演示入口已接上发版启动、Dimina 路由和当前票据扩展。用 Dimina 1.8.0 与已核验的两份 SDK ELF 完成四模块工程装配。DevEco HAR/HAP 构建、x86_64 容器和自动化 UI 启动仍待验收。 [工程装配回执](../../../docs/gates/evidence/f7-local-harmony-demo-source-b27a7a7b/receipt.json)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
   - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
 - [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
@@ -188,6 +189,7 @@
   - 2026-12-02 Harmony 宿主已接通异步 `bindApp`。本机经实际 NAPI 和 Rust 核对设备签名、账号身份、跨 App 拒绝、同 App 两份票据的独立关闭及退出。Harmony 会话 IM、ArkTS/Hvigor 及设备双账号收发待验收。 [账号绑定回执](../../../docs/gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
   - 2026-12-02 Harmony 宿主的可选 IM 切片已接通 `AppSession.im()`。两个本机 Node 宿主通过实际 Harmony NAPI、Auth、隔离 PG17 和 Wire2 WSS 在线互发两条，网络中断后补齐五条，历史序号一致，宿主退出后旧句柄失效。OHOS API 13 下 `arm64-v8a` 与 `x86_64` 均通过交叉链接。Harmony HAR、真机界面与物理双设备收发待验收。 [双宿主和双架构回执](../../../docs/gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
   - 2026-12-02 Harmony demo 的实际私聊控制器通过严格 TypeScript 和四项生命周期用例。真 Auth、PG17 与 Wire2 复验双控制器私聊、断线补齐、历史和退出清理。 [控制器回执](../../../docs/gates/evidence/f7-local-harmony-demo-controller-b4819ed0/receipt.json)
+  - 2026-12-02 Harmony ArkUI 增加配置导入、私聊界面、收发状态、断开恢复与退出。配置和控制器共七项本机用例通过，Harmony 系统签名调用和设备界面收发待验。 [演示文档](../../../examples/host-demo/harmony/README.md)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
   - 2026-12-02 修复锁定的 Darwin 依赖在 iOS 的编译失败。`aarch64-apple-ios-sim` 含 `p2p-iroh` 的原生静态库成功构建，应用会话、发现、监听和邮箱符号已核对。独立 IM 源码包的宿主与网关锁定依赖图通过。 [构建回执](../../../docs/gates/evidence/f7-local-ios-iroh-dependencies/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录

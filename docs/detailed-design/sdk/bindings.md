@@ -628,6 +628,8 @@ subscription.cancel();
 
 通过 `MP_TEST_HARMONY_WSS_TEST` 指向编译好的 `im_platform_device_id_postgres_test` 可在 Node 跑真实 Auth 与 Wire2 双宿主合同。测试需要本机隔离 `TEST_DATABASE_URL`，同时设置 `TSC` 和 `MP_TEST_HARMONY_APPS=1`。 [Wire2 回执](../../gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
 
+Harmony 演示可通过 `stage-demo.py` 组装独立 `@mp/sdk` HAR、`@mp/sdk-dimina` HAR 和 ArkUI 宿主。设置 `MP_TEST_HARMONY_DEMO=1` 可让上述本机 Wire2 合同使用演示控制器。 [Harmony 宿主演示](../../../examples/host-demo/harmony/README.md)
+
 ### 安全存储 Port
 
 Harmony 宿主可通过 `MpSdk.createPlatform(config, signer, new HarmonySecureStorage())` 接入 Asset Store Kit。存储条目以 `(ns, key)` 定位，缺键返回 `null`，删除缺键成功。创建时使用 `addSync`，收到同名资产的错误后使用 `updateSync` 写入新值，保留原有访问条件与标签。写入失败返回 9020。
