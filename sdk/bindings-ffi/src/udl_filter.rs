@@ -19,21 +19,34 @@
 use std::collections::BTreeSet;
 
 /// Features whose sections `build.rs` filters (each maps to `CARGO_FEATURE_<NAME>`).
-pub const FILTERED_FEATURES: [&str; 4] = ["im", "host", "p2p", "animation"];
+pub const FILTERED_FEATURES: [&str; 6] = ["im", "im-group", "host", "p2p", "animation", "e2ee"];
+
+/// Converts the UDL feature name to Cargo's build-script environment key.
+pub fn cargo_feature_key(name: &str) -> String {
+    format!(
+        "CARGO_FEATURE_{}",
+        name.to_ascii_uppercase().replace('-', "_")
+    )
+}
 
 /// Returns the feature name when `trimmed` is `// @feature(<name>) <kind>`.
 fn parse_marker<'a>(trimmed: &'a str, kind: &str) -> Option<&'a str> {
     let rest = trimmed.strip_prefix("// @feature(")?;
     let (name, tail) = rest.split_once(')')?;
-    (tail.trim() == kind && !name.is_empty()).then_some(name)
+    (tail.trim() == kind
+        && !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)))
+    .then_some(name)
 }
 
 /// Returns `udl` with every `@feature(<name>)` section kept when `<name>` (and every enclosing
 /// section's feature) is in `enabled`, otherwise removed; marker lines are always dropped.
 ///
 /// # Errors
-/// Returns a description when markers are unbalanced, mismatched, unterminated or a feature
-/// is nested inside itself.
+/// Returns a description when markers are malformed, unbalanced, mismatched, unterminated or a
+/// feature is nested inside itself.
 pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String> {
     let mut out = String::with_capacity(udl.len());
     // Open sections: (feature, 0-based line of the begin marker).
@@ -68,6 +81,11 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
                     ))
                 }
             }
+        }
+        if trimmed.strip_prefix("// @feature").is_some_and(|suffix| {
+            suffix.is_empty() || suffix.starts_with('(') || suffix.starts_with(char::is_whitespace)
+        }) {
+            return Err(format!("api.udl:{}: invalid feature marker", index + 1));
         }
         if open.iter().all(|(name, _)| enabled.contains(name)) {
             out.push_str(line);
@@ -159,6 +177,70 @@ mod tests {
             &none
         )
         .is_err());
+    }
+
+    /// A malformed gate must fail generation before its declarations can escape filtering.
+    #[test]
+    fn rejects_malformed_feature_markers() {
+        for marker in [
+            "// @feature(im-group begin",
+            "// @feature(e2ee) start",
+            "// @feature() begin",
+            "// @feature(im group) begin",
+            "// @feature (p2p) begin",
+        ] {
+            let source = format!("namespace sdk {{}};\n{marker}\ninterface OptionalApi {{}};\n");
+            let error =
+                filter_udl(&source, &set(&[])).expect_err("a malformed gate must fail closed");
+            assert_eq!(error, "api.udl:2: invalid feature marker");
+        }
+        let comment = "// @featured documentation\n";
+        assert_eq!(filter_udl(comment, &set(&[])).unwrap(), comment);
+    }
+
+    /// The feature names accepted by the parser map to the keys emitted by Cargo.
+    #[test]
+    fn maps_optional_features_to_cargo_environment_keys() {
+        assert!(FILTERED_FEATURES.contains(&"im-group"));
+        assert!(FILTERED_FEATURES.contains(&"e2ee"));
+        assert_eq!(cargo_feature_key("im-group"), "CARGO_FEATURE_IM_GROUP");
+        assert_eq!(cargo_feature_key("e2ee"), "CARGO_FEATURE_E2EE");
+    }
+
+    /// The reserved feature names can gate declarations independently of their parent sections.
+    #[test]
+    fn filters_group_and_e2ee_markers_independently() {
+        let source = "// @feature(im) begin\n// @feature(im-group) begin\nGroup\n// @feature(im-group) end\n// @feature(e2ee) begin\nE2ee\n// @feature(e2ee) end\n// @feature(im) end\n";
+        assert_eq!(filter_udl(source, &set(&["im"])).unwrap(), "");
+        assert_eq!(
+            filter_udl(source, &set(&["im", "im-group"])).unwrap(),
+            "Group\n"
+        );
+        assert_eq!(filter_udl(source, &set(&["im", "e2ee"])).unwrap(), "E2ee\n");
+        assert_eq!(filter_udl(source, &set(&["im-group", "e2ee"])).unwrap(), "");
+    }
+
+    /// No feature combination may expose a management identifier in the production interface.
+    #[test]
+    fn real_udl_has_no_management_api_in_all_feature_combinations() {
+        let combinations = 1 << FILTERED_FEATURES.len();
+        for mask in 0..combinations {
+            let enabled = FILTERED_FEATURES
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, name)| (mask & (1 << index) != 0).then_some(name))
+                .collect();
+            let output = filter_udl(include_str!("api.udl"), &enabled).unwrap();
+            let has_management_identifier = output
+                .lines()
+                .map(|line| line.split("//").next().unwrap())
+                .flat_map(|line| line.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_'))
+                .any(|identifier| identifier.to_ascii_lowercase().starts_with("management"));
+            assert!(
+                !has_management_identifier,
+                "management exposed for {enabled:?}"
+            );
+        }
     }
 
     #[test]

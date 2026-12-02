@@ -21,9 +21,7 @@ fn main() {
     // (`im`, `p2p`, `animation` sections; see src/udl_filter.rs).
     let enabled: std::collections::BTreeSet<&str> = udl_filter::FILTERED_FEATURES
         .into_iter()
-        .filter(|name| {
-            env::var_os(format!("CARGO_FEATURE_{}", name.to_ascii_uppercase())).is_some()
-        })
+        .filter(|name| env::var_os(udl_filter::cargo_feature_key(name)).is_some())
         .collect();
     let udl_source = std::fs::read_to_string("./src/api.udl").expect("read src/api.udl");
     let filtered_udl = udl_filter::filter_udl(&udl_source, &enabled).expect("api.udl markers");

@@ -196,6 +196,7 @@
 ## 7. 平台绑定（第 6–10 周，C1）
 
 - [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
+  - 进展（2026-12-02）：格式错误的标记现在带行号拒绝生成，已验证 Cargo 连字符键、组和加密标记的独立过滤，以及当前 UDL 的 64 种组合。宿主精简版和 IM/P2P 版均可生成 Swift、Kotlin。组与加密的生产声明拆分继续由本项跟踪。 [验收记录](../../../docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
 - [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
   - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`

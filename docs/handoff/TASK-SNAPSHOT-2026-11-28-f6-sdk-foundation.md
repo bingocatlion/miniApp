@@ -1158,3 +1158,8 @@
 - 启用 Wire2 配置后，Web 演示用当前 Dimina 启动票据绑定宿主账号。回环代理按配置转发 Auth 请求，分发转发继续排除账号授权头。
 - 两个 Chrome 页面启动真实 Dimina 视图。界面双向收发两条、重连补齐五条，关闭后清空会话。实库使用本机 PostgreSQL 17.12，OAuth 和 Wire2 经过实际服务，启动与清单由分发夹具提供。
 - F7 仍为 31/67。三个原生 IM demo 和物理双设备验收继续跟踪。 [界面联调回执](../gates/evidence/f7-local-web-im-demo-3aaa9e42/receipt.json)
+
+## 2026-12-02 · F6 7.1 原生绑定特性标记
+
+- 修复格式错误的特性标记导致可选声明泄漏。15 项过滤测试及当前 UDL 的 64 种组合均通过。精简宿主与 IM/P2P 宿主生成了 Swift、Kotlin 绑定。
+- F6 仍为 45/73。组聊与加密声明的独立门控和原生构建继续由 7.1 跟踪。 [回归记录](../bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
