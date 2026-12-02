@@ -582,3 +582,4 @@
 | 2026-12-02 | BF-20261202-F7-ANDROID-05 | Android 宿主 P2P 监听返回网络错误 | F7 / Android Iroh | 宿主未初始化 Android JVM 和应用 Context，Iroh 查 DNS 时触发原生 panic | API 34 实际宿主 RED/GREEN，真实证书直连、失效事件及邮箱重放 | [详情](docs/bugfix/BugFix-20261202-f7-android-p2p-runtime-context.md) |
 | 2026-12-02 | BF-20261202-F7-DEMO-01 | 宿主演示无法统一从文件读取分发地址 | F7 / 四端 demo | Web CLI 要求单独提供地址，Swift 与 Harmony 只识别旧字段 | 三端配置 RED/GREEN、Chrome 宿主用例和 94 个演示文件泄漏扫描 | [详情](docs/bugfix/BugFix-20261202-f7-demo-local-profile.md) |
 | 2026-12-02 | BF-20261202-F7-JS-01 | 并发 watch 丢首帧或结束事件 | F7 / 小程序 JS 桥 | 回执前事件共享一个缓冲区，满载时静默丢包 | 并发容量、结束、单订阅重建红绿回归和 Chrome 真 worker | [详情](docs/bugfix/BugFix-20261202-f7-early-watch-packets.md) |
+| 2026-12-02 | BF-20261202-F3-IM-01 | 单独修改设备证书样本未触发 IM CI | F3 / F5 | 独立门禁的路径过滤缺少样本、验签器与 PostgreSQL 合同 | 路径红绿回归和四种公开证书样本通过回执 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f3-p2p-certificate-fixtures.md) |

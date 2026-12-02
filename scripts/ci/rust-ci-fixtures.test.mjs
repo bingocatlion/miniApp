@@ -100,6 +100,19 @@ test('the dedicated F5 gate covers shared wire and host startup changes with exe
   assert.match(shared, /bash scripts\/test\/im-host-dependency-boundary\.sh/);
 });
 
+test('changing a shared P2P certificate vector or its verifier triggers the independent IM gate', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const component of [
+    'crates/mp-kernel/src/device_certificate.rs',
+    'crates/mp-server/tests/p2p_peer_certificate_postgres_contract_test.rs',
+    'docs/contracts/fixtures/device-certificate-vectors.json',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${component}'`), `IM G2 must run when ${component} changes`);
+  }
+  assert.match(gate, /--label im-p2p-postgres[\s\S]*--test p2p_peer_certificate_postgres_contract_test/);
+});
+
 test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
   const url = new URL('../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs', import.meta.url);
   const contract = readFileSync(url, 'utf8');
