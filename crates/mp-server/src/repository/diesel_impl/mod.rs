@@ -68,6 +68,8 @@ mod message_visibility;
 mod moderation_keyword;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod moderation_report_outbox;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod native_login;
 #[cfg(feature = "diesel-backend")]
 pub mod native_otp;
 #[cfg(feature = "diesel-backend")]

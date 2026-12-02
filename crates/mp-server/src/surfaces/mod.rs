@@ -33,6 +33,8 @@ pub mod manifest;
 pub mod manifest_rotation;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest_token;
+#[cfg(feature = "miniapp-sdk-oauth")]
+mod native_account;
 pub mod oauth;
 #[cfg(feature = "diesel-backend")]
 pub mod oauth_jwks;
@@ -223,6 +225,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         {
             sdk_authorize::mount(_cfg, scope_prefix);
             sdk_token::mount(_cfg, scope_prefix);
+            native_account::mount(_cfg, scope_prefix);
         }
         device_session::mount(_cfg, scope_prefix);
         #[cfg(feature = "redis-cache")]

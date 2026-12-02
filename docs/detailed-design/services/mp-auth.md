@@ -314,12 +314,23 @@ Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成�
 
 宿主 `user_source=native` 时：
 - `oauth.native.register{login_id, login_id_kind, password, otp}`：先 `:otp{login_id, purpose:"register"}` 发码，短信或邮件通过 `mp-notify`。验证码通过后写入 `mp_user(source=native, login_id, password_hash=argon2id)`，唯一索引冲突返回 `UserExists`，随后绑定 `device_key.user_id`。
-- `oauth.native.login{login_id, password | otp}`：`sign_in_throttle(subject="native:{tenant}:{login_id}")`，5 次失败要求 OTP，10 次锁 15 分钟 [搬: 控制台登录限流语义]；成功绑定设备。
+- `oauth.native.login{login_id, password | otp}` 使用 `sign_in_throttle`，限流主体由租户密钥对规范化登录标识做域分离 HMAC 派生。连续 5 次凭据校验失败后要求 OTP。达到 10 次后锁定 15 分钟。成功或锁期结束后重置。成功绑定设备并返回新的 `device_session`、`user_ref` 和 `expires_in`。
 - `oauth.session.logout`：解绑 `device_key.user_id` → R4 的子集（只吊销该设备族，不吊销设备公钥）。
 
 注册和登录接收宿主设备挑战换取的匿名 `Authorization: Device` 凭据。验证码或口令校验成功后，绑定事务锁定活跃租户、原生宿主、目标用户和设备，复验本次匿名凭据仍有效，并按租户套餐核对用户设备额度。事务写入 `device_key.user_id`、退役同设备的匿名凭据，并沿用原设备会话的宿主密钥环境签发新的 `mpdv_`。其他设备的会话独立保留。设备更换账号需先退出，再重新取得匿名设备会话；两个并发绑定请求只能有一个提交。
 
-原生验证码存入带租户 RLS 的 `mp_auth.native_otp_challenge`。Auth 使用部署内共享的密钥分别计算联系地址摘要和验证码摘要。每租户、每规范化联系地址跨设备和用途共享 60 秒一次、滚动 24 小时十次的发码额度。使用同一匿名设备、登录标识及用途下最新签发的验证码，十分钟内允许校验，五次失败后锁定，成功后即消费。发码计数和验证码消费在数据库事务内串行化。注册或登录调用方可在同一外层事务中验证后绑定设备，错误码校验导致的失败计数需要提交。
+原生验证码存入带租户 RLS 的 `mp_auth.native_otp_challenge`。Auth 使用已有租户派生密钥分别计算联系地址摘要和验证码摘要。每租户、每规范化联系地址跨设备和用途共享 60 秒一次、滚动 24 小时十次的发码额度。使用同一匿名设备、登录标识及用途下最新签发的验证码，十分钟内允许校验，五次失败后锁定，成功后即消费。发码计数和验证码消费在数据库事务内串行化。注册或登录调用方可在同一外层事务中验证后绑定设备，错误码校验导致的失败计数需要提交。
+
+原生账号登录标识接受 ASCII 邮箱和 E.164 手机号。邮箱按 ASCII 小写匹配，手机号保留国际区号。口令与 OTP 选择其一，OTP 为六位数字。口令错误、未知账号和停用账号采用相同的失败响应。要求 OTP 时返回 1104。账号锁定返回 HTTP 429 和 1005，并提供 `Retry-After` 和 `details.retry_after`。未锁定时，距离上次失败满五分钟后重新计数。账号限流在多设备及多 Auth 实例间共享。
+
+```sh
+curl --request POST \
+  --header "Authorization: Device ${ANONYMOUS_DEVICE_SESSION}" \
+  --header 'Content-Type: application/json' \
+  --data-binary @native-login.json "${AUTH_ORIGIN}/oauth2/native:login"
+```
+
+请求文件示例为 `{"login_id":"member@example.org","otp":"123456"}`。换发成功后，宿主使用响应中的绑定设备会话访问后续 OAuth 接口。
 
 `native_otp_cleanup` 按到期时间清理已过期满 24 小时的记录，每批最多 1,000 条。发码和校验期间被锁定的行留待后续批次处理。跨租户清理使用 Auth worker 角色，并在同一事务内校验 PostgreSQL 租约。留存期覆盖滚动发码额度所需的记录。
 

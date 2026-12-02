@@ -587,6 +587,7 @@ pub mod mp_auth {
             failures -> Int4,
             locked_until -> Nullable<Timestamptz>,
             updated_at -> Timestamptz,
+            last_failed_at -> Nullable<Timestamptz>,
         }
     }
 

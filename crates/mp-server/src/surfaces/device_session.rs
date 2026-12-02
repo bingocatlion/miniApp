@@ -177,7 +177,9 @@ impl Handle<OauthSessionLogout> for SessionEndpoint {
 }
 
 /// Uses the Auth process's configured device authority or a stable failure envelope.
-fn verifier(request: &HttpRequest) -> Result<web::Data<DeviceSessionVerifier>, JsonApiError> {
+pub(super) fn verifier(
+    request: &HttpRequest,
+) -> Result<web::Data<DeviceSessionVerifier>, JsonApiError> {
     request
         .app_data::<web::Data<DeviceSessionVerifier>>()
         .cloned()

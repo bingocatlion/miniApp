@@ -158,6 +158,7 @@
   - Swift/Kotlin UniFFI 增加 `forMappedAccount` 与 `PlatformHostUserTokenProvider`。两端实际加载同次编译的原生库，经回环 HTTP 验证缓存为空、设备证明、3414 通知和原会话继续授权。Android 已同步生成源代码，设备包实测和其他宿主端口继续跟踪。 [原生用法](../../../docs/detailed-design/sdk/bindings.md#swift-和-kotlin-映射账号)
   - 原生账号验证成功后的设备绑定事务已通过本地 Docker PostgreSQL 合同。两个请求竞绑同一匿名设备时仅一方提交，旧匿名会话失效，换发凭据保留原宿主密钥环境。OTP、注册、登录路由及 SDK 交互待接入。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-device-binding.md)
   - 原生验证码采用带租户 RLS 的专用记录，接入 HMAC 摘要、按联系地址限流、失败次数和一次性消费。Auth worker 批量清理已过期满 24 小时的记录，保留滚动限流数据。迁移 0060、0061 正向、回滚和重新执行均通过。本地 PG17 验证设备会话、验证码、清理及 worker 调度。通知投递、认证路由及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-otp.md)
+  - `oauth.native.login` 已挂载，支持匿名设备的 Argon2id 口令及验证码登录。PG17 路由合同验证跨设备共用限流、OTP 门槛、15 分钟锁定、重置、设备换发及旧凭据失效。六项登录、验证码和设备会话回归通过。注册、发码路由、邮件短信及 SDK 流程继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-login.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

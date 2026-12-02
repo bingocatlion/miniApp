@@ -587,3 +587,4 @@
 | 2026-12-02 | BF-20261202-WASM-CONSOLE-01 | 开发者 WASM 包包含其他控制台路由前缀 | F6 / WASM | 请求管线用通用路由前缀匹配，带入所有分支 | 三产物 strings 扫描与 Chrome 实际请求隔离 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-console-wasm.md) |
 | 2026-12-02 | BF-20261202-IM-CI-02 | PostgreSQL 作业无法启动 Web 授权合同 | F5 / F7 CI | 干净运行器缺少浏览器依赖和实际宿主制品 | 专用准备步骤和完整授权合同 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f7-web-auth-ci.md) |
 | 2026-12-02 | BF-20261202-F6-AUTH-01 | 设备绑定被撤销后宿主收不到令牌刷新通知 | F6 / SDK 凭据 | 映射宿主缓存及刷新回调未接入绑定和续期 | 签名 HTTP 验证单飞通知、同账号换新和原票据有效 | [任务快照](docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-mapped-host-token.md) |
+| 2026-12-03 | BF-20261203-F6-AUTH-01 | 原生账号锁定解除后登录失败计数无法累积 | F6 / Auth | 公共 PostgreSQL 触发器用数据库时钟覆盖 `updated_at` | 锁定结束后再次达到 OTP 阈值 | [详情](docs/bugfix/BugFix-20261203-native-login-failure-time.md) |
