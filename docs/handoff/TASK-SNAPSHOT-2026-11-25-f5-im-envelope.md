@@ -2936,3 +2936,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/server` 830 项通过。兼容宿主的回退目录、注册表、协议服务与消息 RPC 共 395 项通过，原有 2 项忽略分属两套测试。目录测试验证 200 条预期注册逐条返回 501。生产依赖隔离、格式检查及 13 项 OpenSpec 严格校验通过。
 - Docker 守护进程探测超时，使用本机 PostgreSQL 17.12 运行实际 Wire2 合同。租户受限连接池中的首次同步、收件箱读取和确认全部通过。 [实库合同](../../crates/mp-server/tests/message_envelope_sync_postgres_test.rs)
 - F5 仍为 54/59。1.1 下一批检查讨论已读、会话筛选及收藏会话的固定回包，再用最新源码复验独立和兼容网关。 [讨论已读](../../crates/mp-server/src/messaging/message_ops_handlers/read_state.rs) [会话处理](../../crates/mp-server/src/messaging/message_ops_handlers/dialogs.rs) [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)
+
+### 2026-12-02 · 兼容会话筛选、收藏置顶及讨论已读
+
+- 五条会话筛选和三条收藏置顶的注册元数据、请求校验及固定 501 进入 `mp-im`。讨论已读先核对租户映射，再验证请求和成员权限，由兼容宿主提供原生仓储。 [会话目录](../../crates/mp-im/src/protocol/dialog_methods.rs) [讨论接线](../../crates/mp-server/src/messaging/message_ops_handlers/read_state.rs)
+- 新共享合同首先在 `not yet implemented: assemble compatibility dialog filter routes` 处失败，迁移后通过。`mp-im/server` 共 831 项通过，原有 1 项文档示例标为忽略。合同逐条核对注册次序、鉴权和写操作元数据，也核对错误优先级、讨论成员回调及原 501 文案。 [共享合同](../../crates/mp-im/src/protocol/dialog_methods/tests.rs)
+- 启用 PostgreSQL、ScyllaDB、Redis、NATS 的宿主回归共 395 项通过，原有 1 项标为忽略。覆盖同号异应用讨论拒绝、映射检查先于解码、筛选及收藏接口固定拒绝。第一次宿主编译磁盘写满，核对进程和占用后清理 9 个旧产物并重试通过。生产依赖隔离、格式检查与 13 项 OpenSpec 严格校验通过。
+- F5 为 54/59。1.1 继续以最新源码包验证兼容宿主和独立网关。Docker 守护进程探测超时，本机设备清单暂无可用的物理双机。 [任务清单](../../openspec/changes/f5-im-p2p-runtime/tasks.md)

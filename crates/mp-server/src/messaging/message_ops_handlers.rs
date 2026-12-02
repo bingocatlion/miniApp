@@ -31,7 +31,6 @@ use std::{
 use base64::Engine;
 use mp_im::protocol::legacy_numeric_id;
 use mp_im::routing::dialog_state::pinned::{pin_order_update, pin_update, DialogPinKey};
-use mp_im::routing::resolve_input_peer_with_default;
 use prost::Message;
 use tracing::{debug, error, info, warn};
 
@@ -40,29 +39,26 @@ use crate::observability::tracing::{
     MESSAGE_ROUTE_SPAN,
 };
 use im_protocol::protocol::{
-    chat, dialog, input_dialog_peer, message_peer_reaction, message_reactions,
-    messages_affected_messages, peer, peer_notify_settings, uk_message, uk_update, user,
-    ApiMethodId, ChannelCtor, ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse,
-    ChannelsReadHistoryRequest, ChannelsReadMessageContentsRequest,
-    ChannelsReadMessageContentsResponse, Chat, Dialog, DialogCtor, MessageEmptyCtor,
-    MessageReactions, MessageZymixCtor, MessagesAffectedMessages, MessagesAffectedMessagesCtor,
-    MessagesGetDialogFiltersRequest, MessagesGetDialogsRequest, MessagesGetHistoryRequest,
+    chat, dialog, message_peer_reaction, message_reactions, messages_affected_messages, peer,
+    peer_notify_settings, uk_message, uk_update, user, ApiMethodId, ChannelCtor,
+    ChannelsDeleteMessagesRequest, ChannelsDeleteMessagesResponse, ChannelsReadHistoryRequest,
+    ChannelsReadMessageContentsRequest, ChannelsReadMessageContentsResponse, Chat, Dialog,
+    DialogCtor, MessageEmptyCtor, MessageReactions, MessageZymixCtor, MessagesAffectedMessages,
+    MessagesAffectedMessagesCtor, MessagesGetDialogsRequest, MessagesGetHistoryRequest,
     MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPinnedDialogsRequest,
-    MessagesGetPinnedSavedDialogsRequest, MessagesGetSavedDialogsByIdRequest,
-    MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
-    MessagesGetSavedDialogsResponse, MessagesGetSuggestedDialogFiltersRequest,
-    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
-    MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
-    MessagesToggleDialogFilterTagsRequest, MessagesToggleDialogPinRequest,
-    MessagesToggleDialogPinResponse, MessagesToggleSavedDialogPinRequest,
-    MessagesUpdateDialogFilterRequest, MessagesUpdateDialogFiltersOrderRequest, Peer,
-    PeerChannelCtor, PeerChatCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerUserCtor,
-    UkMessage, UkUpdate, UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
+    MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
+    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse, MessagesReadHistoryRequest,
+    MessagesReadMessageContentsRequest, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesSavedDialogs, MessagesToggleDialogPinRequest,
+    MessagesToggleDialogPinResponse, Peer, PeerChannelCtor, PeerChatCtor, PeerNotifySettings,
+    PeerNotifySettingsCtor, PeerUserCtor, UkMessage, UkUpdate,
+    UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
     UpdateDeleteMessagesCtor, UpdateDialogStateCtor, User, UserEmptyCtor,
 };
 #[cfg(test)]
-use im_protocol::protocol::{folder_peer, input_folder_peer, messages_peer_dialogs, saved_dialog};
+use im_protocol::protocol::{
+    folder_peer, input_dialog_peer, input_folder_peer, messages_peer_dialogs, saved_dialog,
+};
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult};
@@ -172,12 +168,6 @@ impl SavedDialogItem {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum SavedDialogPinKey {
-    Chat(i64),
-    Channel(i64),
-}
-
 // ---------------------------------------------------------------------------
 // Dialog pin order (regular dialogs, not saved dialogs)
 // ---------------------------------------------------------------------------
@@ -219,44 +209,6 @@ fn record_pinned_dialogs_update_for_user(
     updates_manager.record_user_update_for_app_device(
         app_id, user_id, device_id, state.pts, state.seq, update,
     );
-}
-
-fn resolve_saved_dialog_pin_key(
-    input_dialog_peer: &im_protocol::protocol::InputDialogPeer,
-    caller_id: i64,
-    default_app_id: Option<i64>,
-) -> ProtocolResult<Option<SavedDialogPinKey>> {
-    match input_dialog_peer.kind.as_ref() {
-        Some(input_dialog_peer::Kind::InputDialogPeer(inner)) => {
-            let input_peer = inner.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "input dialog peer is missing peer".to_string(),
-            })?;
-            let (resolved_peer, _) =
-                resolve_input_peer_with_default(input_peer, caller_id, default_app_id)?;
-            let key = match resolved_peer.kind.as_ref() {
-                Some(peer::Kind::PeerChat(chat)) => Some(SavedDialogPinKey::Chat(chat.chat_id)),
-                Some(peer::Kind::PeerChannel(channel)) => {
-                    Some(SavedDialogPinKey::Channel(channel.channel_id))
-                }
-                _ => None,
-            };
-            Ok(key)
-        }
-        Some(input_dialog_peer::Kind::InputDialogPeerFolder(folder)) => {
-            if folder.folder_id < 0 {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "folder_id must be non-negative".to_string(),
-                });
-            }
-            Ok(None)
-        }
-        None => Err(ProtocolError::RpcError {
-            code: 400,
-            message: "invalid input dialog peer".to_string(),
-        }),
-    }
 }
 
 fn dialog_for_chat(chat: &ChatEntity, top_message: i32, default_app_id: Option<i64>) -> Dialog {
@@ -1993,7 +1945,6 @@ pub use mp_im::protocol::emoji_reactions::{
     MessagesSearchCustomEmojiHandler,
 };
 pub use mp_im::protocol::encrypted_file::MessagesUploadEncryptedFileHandler;
-use mp_im::protocol::{user_state_mutation_pending, user_state_query_pending};
 pub use queries::*;
 pub use read_state::*;
 use registration::*;

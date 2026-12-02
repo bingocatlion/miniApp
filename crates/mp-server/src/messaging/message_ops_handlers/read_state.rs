@@ -4,6 +4,7 @@
 
 use super::*;
 use mp_im::envelope::rpc::read_receipt::read_canonical_private_history;
+use mp_im::protocol::read_state::handle_read_discussion;
 pub use mp_im::protocol::read_state::{
     MessagesReadMentionsHandler, MessagesReceivedMessagesHandler,
 };
@@ -18,6 +19,7 @@ use mp_im::routing::read_history::{
     read_legacy_history, selects_canonical_read_receipt, LegacyReadDialog, LegacyReadHistoryHost,
 };
 
+/// Adapts native room membership and tenant mapping for discussion read validation.
 pub struct MessagesReadDiscussionHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -46,47 +48,35 @@ impl MessagesReadDiscussionHandler {
 }
 
 impl RpcHandler for MessagesReadDiscussionHandler {
+    /// Uses the shared protocol validation with the host's scoped repositories.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let app_id = required_explicit_context_app_id(context)?;
-        let tenant_id = required_context_tenant_id(context)?;
-        ensure_tenant_app_scope(&self.tenant_app_mappings, tenant_id, app_id)?;
-        let req = MessagesReadDiscussionRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        if req.msg_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "msg_id must be positive".to_string(),
-            });
-        }
-        if req.read_max_id <= 0 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "read_max_id must be positive".to_string(),
-            });
-        }
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
-        let _ = resolve_messages_peer_scope_for_app(
-            app_id,
-            caller_id,
-            &peer,
-            &self.chat_repo,
-            &self.chat_participant_repo,
-            &self.channel_repo,
-            &self.channel_participant_repo,
-        )?;
-        Err(user_state_mutation_pending("messages.readDiscussion"))
+        handle_read_discussion(
+            context,
+            params,
+            |scope| {
+                ensure_tenant_app_scope(&self.tenant_app_mappings, scope.tenant_id, scope.app_id)
+            },
+            |scope, peer| {
+                resolve_messages_peer_scope_for_app(
+                    scope.app_id,
+                    scope.caller_id,
+                    peer,
+                    &self.chat_repo,
+                    &self.chat_participant_repo,
+                    &self.channel_repo,
+                    &self.channel_participant_repo,
+                )
+                .map(|_| ())
+            },
+        )
     }
 
+    /// Returns the compatibility method ID.
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesReaddiscussion as i32
     }
 
+    /// Preserves the compatibility request deadline.
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }

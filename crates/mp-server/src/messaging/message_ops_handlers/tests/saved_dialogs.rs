@@ -1082,7 +1082,7 @@ fn messages_get_pinned_saved_dialogs_fails_closed_without_app_scoped_pin_state()
 
 #[test]
 fn messages_toggle_saved_dialog_pin_method_id() {
-    let handler = MessagesToggleSavedDialogPinHandler::new(Arc::new(StubContactRepo::default()));
+    let handler = MessagesToggleSavedDialogPinHandler::new();
     assert_eq!(
         handler.method_id(),
         ApiMethodId::ApiMessagesTogglesaveddialogpin as i32
@@ -1091,7 +1091,7 @@ fn messages_toggle_saved_dialog_pin_method_id() {
 
 #[test]
 fn messages_toggle_saved_dialog_pin_fails_closed_without_app_scoped_state() {
-    let handler = MessagesToggleSavedDialogPinHandler::new(Arc::new(StubContactRepo::default()));
+    let handler = MessagesToggleSavedDialogPinHandler::new();
     let req = MessagesToggleSavedDialogPinRequest {
         pinned: Some(true),
         peer: Some(make_input_dialog_peer(make_input_peer_chat(611))),
@@ -1105,8 +1105,7 @@ fn messages_toggle_saved_dialog_pin_fails_closed_without_app_scoped_state() {
 
 #[test]
 fn messages_reorder_pinned_saved_dialogs_method_id() {
-    let handler =
-        MessagesReorderPinnedSavedDialogsHandler::new(Arc::new(StubContactRepo::default()));
+    let handler = MessagesReorderPinnedSavedDialogsHandler::new();
     assert_eq!(
         handler.method_id(),
         ApiMethodId::ApiMessagesReorderpinnedsaveddialogs as i32
@@ -1115,8 +1114,7 @@ fn messages_reorder_pinned_saved_dialogs_method_id() {
 
 #[test]
 fn messages_reorder_pinned_saved_dialogs_fail_closed_without_app_scoped_state() {
-    let handler =
-        MessagesReorderPinnedSavedDialogsHandler::new(Arc::new(StubContactRepo::default()));
+    let handler = MessagesReorderPinnedSavedDialogsHandler::new();
     let req = MessagesReorderPinnedSavedDialogsRequest {
         force: Some(true),
         order: vec![
@@ -1133,9 +1131,8 @@ fn messages_reorder_pinned_saved_dialogs_fail_closed_without_app_scoped_state() 
 
 #[test]
 fn pinned_saved_dialog_mutations_both_fail_closed_without_app_scoped_state() {
-    let contact_repo: Arc<dyn ContactRepository> = Arc::new(StubContactRepo::default());
-    let toggle_handler = MessagesToggleSavedDialogPinHandler::new(Arc::clone(&contact_repo));
-    let reorder_handler = MessagesReorderPinnedSavedDialogsHandler::new(Arc::clone(&contact_repo));
+    let toggle_handler = MessagesToggleSavedDialogPinHandler::new();
+    let reorder_handler = MessagesReorderPinnedSavedDialogsHandler::new();
     let context = context_for_user(1, ApiMethodId::ApiMessagesTogglesaveddialogpin as i32);
     let toggle_req = MessagesToggleSavedDialogPinRequest {
         pinned: Some(true),

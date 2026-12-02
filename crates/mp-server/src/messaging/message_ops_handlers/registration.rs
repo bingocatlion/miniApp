@@ -6,6 +6,7 @@
 use super::*;
 use mp_im::protocol::account_methods::CompatibilityAccountHandlers;
 use mp_im::protocol::contacts::ContactHandlers;
+use mp_im::protocol::dialog_methods;
 use mp_im::protocol::emoji_reactions::{emoji_peer_settings_entries, reaction_draft_entries};
 use mp_im::protocol::legacy_photo::LegacyPhotoHandlers;
 use mp_im::protocol::message_mutations::message_mutation_entries;
@@ -227,60 +228,7 @@ pub(super) fn register_dialog_handlers(
         )),
     ));
 
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetdialogfilters as i32,
-            name: "messages.getDialogFilters".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetDialogFiltersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetsuggesteddialogfilters as i32,
-            name: "messages.getSuggestedDialogFilters".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetSuggestedDialogFiltersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesUpdatedialogfilter as i32,
-            name: "messages.updateDialogFilter".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesUpdateDialogFilterHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesUpdatedialogfiltersorder as i32,
-            name: "messages.updateDialogFiltersOrder".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesUpdateDialogFiltersOrderHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesToggledialogfiltertags as i32,
-            name: "messages.toggleDialogFilterTags".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesToggleDialogFilterTagsHandler::new()),
-    ));
+    entries.extend(dialog_methods::filter_entries());
 
     entries.push((
         MethodMeta {
@@ -368,42 +316,7 @@ pub(super) fn register_dialog_handlers(
         )),
     ));
 
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetpinnedsaveddialogs as i32,
-            name: "messages.getPinnedSavedDialogs".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetPinnedSavedDialogsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesTogglesaveddialogpin as i32,
-            name: "messages.toggleSavedDialogPin".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesToggleSavedDialogPinHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReorderpinnedsaveddialogs as i32,
-            name: "messages.reorderPinnedSavedDialogs".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesReorderPinnedSavedDialogsHandler::new(Arc::clone(
-            &deps.contact_repo,
-        ))),
-    ));
+    entries.extend(dialog_methods::saved_pin_entries());
 }
 
 /// Registers reaction lookups and draft and reaction cleanup.

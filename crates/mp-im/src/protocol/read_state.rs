@@ -3,16 +3,53 @@
 use std::time::Duration;
 
 use im_protocol::protocol::{
-    peer, received_notify_message, ApiMethodId, MessagesReadMentionsRequest,
-    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse, ReceivedNotifyMessage,
-    ReceivedNotifyMessageCtor,
+    peer, received_notify_message, ApiMethodId, MessagesReadDiscussionRequest,
+    MessagesReadMentionsRequest, MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    Peer, ReceivedNotifyMessage, ReceivedNotifyMessageCtor,
 };
 use im_protocol::{server::rpc::RpcHandler, ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
 
+use super::user_state_mutation_pending;
 use crate::routing::{
-    read_history::ensure_positive_max_id, resolve_input_peer_with_default, MethodMeta,
+    read_history::ensure_positive_max_id, resolve_input_peer_with_default,
+    tenant_scope::AuthenticatedAppScope, MethodMeta,
 };
+
+/// Validates an unavailable discussion write in the authenticated app and dialog.
+pub fn handle_read_discussion(
+    context: &RpcContext,
+    params: &[u8],
+    require_tenant_app: impl FnOnce(AuthenticatedAppScope) -> ProtocolResult<()>,
+    require_peer: impl FnOnce(AuthenticatedAppScope, &Peer) -> ProtocolResult<()>,
+) -> ProtocolResult<Vec<u8>> {
+    let scope = AuthenticatedAppScope::from_context(context)?;
+    require_tenant_app(scope)?;
+    let request = MessagesReadDiscussionRequest::decode(params)
+        .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+    if request.msg_id <= 0 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "msg_id must be positive".into(),
+        });
+    }
+    if request.read_max_id <= 0 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "read_max_id must be positive".into(),
+        });
+    }
+    let input = request
+        .peer
+        .as_ref()
+        .ok_or_else(|| ProtocolError::RpcError {
+            code: 400,
+            message: "peer is required".into(),
+        })?;
+    let (peer, _) = resolve_input_peer_with_default(input, scope.caller_id, Some(scope.app_id))?;
+    require_peer(scope, &peer)?;
+    Err(user_state_mutation_pending("messages.readDiscussion"))
+}
 
 /// Native read-state handlers supplied by the compatibility host.
 pub struct MessageReadStateHandlers {

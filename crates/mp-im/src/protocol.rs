@@ -26,6 +26,7 @@ pub mod delivery_ack;
 #[cfg(feature = "postgres")]
 pub mod device_profile_postgres;
 pub mod dh_config;
+pub mod dialog_methods;
 pub mod emoji_reactions;
 pub mod encrypted_file;
 pub mod fallback;
