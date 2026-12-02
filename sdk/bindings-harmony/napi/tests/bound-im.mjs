@@ -77,6 +77,12 @@ async function drive() {
   let readinessTimer
   let subscription
   try {
+    if (process.env.MP_TEST_HARMONY_DEMO_MODULE) {
+      const { driveDemo } = await import('../../../../examples/host-demo/harmony/tests/drive-wss.mjs')
+      const { HostImController } = require(process.env.MP_TEST_HARMONY_DEMO_MODULE)
+      await driveDemo(HostImController, sdk, fixture, messages, { report, fixtureSeq, waitFor })
+      return
+    }
     const launch = await sdk.prepareLaunch(fixture.app_id)
     assert.ok(launch.allowed && launch.ticket)
     const app = await sdk.bindApp(launch.app_id, {

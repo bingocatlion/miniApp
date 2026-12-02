@@ -39,6 +39,14 @@ if [[ -n "${TSC:-}" ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/app-session.mjs"
   fi
   if [[ -n "${MP_TEST_HARMONY_WSS_TEST:-}" ]]; then
+    if [[ "${MP_TEST_HARMONY_DEMO:-}" == 1 ]]; then
+      mkdir -p "$stage/ts/node_modules/@mp/sdk"
+      printf "export * from '../../../MpSdk'\n" > "$stage/ts/node_modules/@mp/sdk/index.d.ts"
+      cp "$here/../../examples/host-demo/harmony/entry/src/main/ets/host/HostImController.ets" "$stage/ts/HostImController.ts"
+      "$TSC" --strict --target ES2022 --module commonjs --esModuleInterop \
+        --outDir "$stage/ts/build" "$stage/ts/HostImController.ts"
+      export MP_TEST_HARMONY_DEMO_MODULE="$stage/ts/build/HostImController.js"
+    fi
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" \
       MP_TEST_F7_IM_HARMONY="$here/napi/tests/bound-im.mjs" \
       "$MP_TEST_HARMONY_WSS_TEST" --ignored --exact should_reconnect_bound_harmony_im_over_wss --nocapture
