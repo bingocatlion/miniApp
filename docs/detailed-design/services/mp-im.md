@@ -98,7 +98,7 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容群文本、媒体与相册发送以及批量撤回共用应用范围内的成员读取。授权、分页和 Updates 都沿用该次消息操作的生效应用。群发送排除调用方的接收者重复项，撤回使用授权后的名单投递实际删除的消息 ID。 [发送接入](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs) [撤回接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
-兼容 `messages.deleteMessages` 在授权并删除指定存储记录后调用 `mp-im::routing::message_deletion::route_deletions`。嵌入方传入原请求 ID、已删除记录的会话坐标、调用者及群成员。返回值按账号给出可见消息 ID 和相关会话。例如两条私聊分别撤回给两个对端，各对端的补差只包含一条。 [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
+兼容 `messages.deleteMessages` 由 `mp_im::routing::message_deletion::rpc::delete_messages(&host, context, params, now)` 执行。嵌入方通过 `DeleteMessagesHost` 提供应用内记录、当前群成员、会话快照、删除回执和 Updates。共享处理器先授权全部选中记录，再删除存储 UUID，按实际删除的记录选择账号和会话更新。例如两条私聊分别撤回给两个对端，各对端的补差只包含自己会话的一条。调用者的回执以本账号实际收到的消息 ID 数为 PTS 步长，跨账号事件不携带调用设备。 [独立调用示例](../../../crates/mp-im/src/routing/message_deletion/rpc/tests.rs) [宿主接入](../../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
 
 兼容文本和截图通知使用 `mp-im::routing::send::single` 编排消息计划、提交后投递、会话更新和回执。`SingleSendHost` 提供群成员授权、原生存储、投递、快照与审计。文本保留认证、路由和持久化追踪。截图服务消息包含原回复引用、截图动作和客户端幂等键。首次提交后处理待发布的更新，然后推进快照。重试使用原消息 ID 和时间，回包 SEQ 为零。 [独立用例](../../../crates/mp-im/tests/legacy_single_send_contract.rs) [宿主接线](../../../crates/mp-server/src/messaging/message_ops_handlers/send.rs)
 

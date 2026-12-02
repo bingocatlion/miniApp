@@ -72,8 +72,7 @@ use im_protocol::protocol::{
     DialogCtor, ImportedContact, ImportedContactCtor, InputContact, InputFile, InputPhoto,
     InputPrivacyKey, InputPrivacyRule, MessageEmptyCtor, MessageReactions, MessageZymixCtor,
     MessagesAffectedMessages, MessagesAffectedMessagesCtor, MessagesClearAllDraftsRequest,
-    MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesClearRecentReactionsRequest, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
     MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
@@ -134,7 +133,12 @@ use crate::repository::RepositoryError;
 use crate::repository::{MessageEntity, NewMessageEntity, UpdateUserEntity, UserRepository};
 use crate::updates::manager::UpdatesManager;
 
-pub const REVOKE_TIME_LIMIT_SECS: u64 = 120;
+pub use mp_im::routing::message_deletion::rpc::REVOKE_TIME_LIMIT_SECS;
+
+#[cfg(test)]
+use im_protocol::protocol::{MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse};
+#[cfg(test)]
+use mp_im::routing::message_deletion::rpc::affected_messages_response;
 
 fn empty_uk_updates() -> UkUpdates {
     UkUpdates {
@@ -146,20 +150,6 @@ fn empty_uk_updates() -> UkUpdates {
             seq: 0,
         })),
     }
-}
-
-fn affected_messages_response(pts: i32, pts_count: i32) -> Vec<u8> {
-    let resp = MessagesDeleteMessagesResponse {
-        result: Some(MessagesAffectedMessages {
-            kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor {
-                    pts: i64::from(pts),
-                    pts_count,
-                },
-            )),
-        }),
-    };
-    resp.encode_to_vec()
 }
 
 fn pin_updates_response() -> Vec<u8> {
@@ -1696,70 +1686,6 @@ fn deleted_message_affected_dialogs(
     Ok(affected_dialogs)
 }
 
-fn delete_messages_permission_error() -> ProtocolError {
-    ProtocolError::RpcError {
-        code: 403,
-        message: "caller is not allowed to delete messages in this dialog".to_string(),
-    }
-}
-
-fn message_target_chat_id(message: &MessageEntity) -> Option<i64> {
-    if !message.target_type.eq_ignore_ascii_case("chat") {
-        return None;
-    }
-    message
-        .target_id
-        .as_deref()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|value| *value > 0)
-}
-
-fn caller_can_access_private_message(message: &MessageEntity, caller_id: i64) -> bool {
-    if !message.target_type.eq_ignore_ascii_case("user") {
-        return false;
-    }
-    if message_sender_id(message) == Some(caller_id) {
-        return true;
-    }
-    message_target_user_id(message) == Some(caller_id)
-}
-
-/// Returns the native records authorized for deletion in the connection application.
-fn authorized_delete_messages(
-    message_repo: &Arc<dyn MessageRepository>,
-    chat_participant_repo: Option<&Arc<dyn ChatParticipantRepository>>,
-    app_id: i64,
-    caller_id: i64,
-    protocol_message_ids: &[i32],
-) -> ProtocolResult<Vec<MessageEntity>> {
-    let messages =
-        block_on_repo(message_repo.find_by_protocol_message_ids(app_id, protocol_message_ids))?;
-    let requested: HashSet<_> = protocol_message_ids.iter().copied().collect();
-
-    for message in &messages {
-        if message.app_id != app_id
-            || !requested.contains(&protocol_message_id_from_entity(message))
-        {
-            return Err(delete_messages_permission_error());
-        }
-        if caller_can_access_private_message(message, caller_id) {
-            continue;
-        }
-        if let Some(chat_id) = message_target_chat_id(message) {
-            let Some(chat_participant_repo) = chat_participant_repo else {
-                return Err(delete_messages_permission_error());
-            };
-            let is_member =
-                block_on_repo(chat_participant_repo.is_member_for_app(app_id, chat_id, caller_id))?;
-            if is_member {
-                continue;
-            }
-        }
-        return Err(delete_messages_permission_error());
-    }
-    Ok(messages)
-}
-
 fn recalculate_dialog_unread_count(
     messages: &[MessageEntity],
     app_id: i64,
@@ -2094,27 +2020,6 @@ fn is_protocol_user_online(connection_manager: &ConnectionManager, protocol_user
         .get_connected_user_ids()
         .into_iter()
         .any(|candidate| candidate == user_id)
-}
-
-fn enforce_revoke_window(context: &RpcContext, revoke: bool) -> ProtocolResult<()> {
-    if !revoke {
-        return Ok(());
-    }
-
-    let req_ts = context.timestamp();
-    if req_ts <= 0 {
-        return Ok(());
-    }
-
-    let now = chrono::Utc::now().timestamp();
-    if now.saturating_sub(req_ts) > REVOKE_TIME_LIMIT_SECS as i64 {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "MESSAGE_REVOKE_TIME_EXPIRED".to_string(),
-        });
-    }
-
-    Ok(())
 }
 
 fn extract_input_contact_client_id(input: &InputContact) -> Option<i64> {

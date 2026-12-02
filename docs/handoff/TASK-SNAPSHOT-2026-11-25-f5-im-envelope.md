@@ -2862,3 +2862,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容宿主带 PostgreSQL、ScyllaDB、Redis 和 NATS 的构建通过，生成主程序及两组测试程序。兼容消息 RPC 321 项、协议服务 34 项通过。Docker 探测超时，本机 PostgreSQL 17.12 的 20 项租户合同全部通过，覆盖默认应用的旧标记、并发写入、其他应用隔离及受限角色。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 - 首次宿主构建受磁盘空间影响。确认缓存可重建且相应文件无人占用后清理了闲置 Rust 产物及约 4 GiB 的旧 Go 编译缓存，可用空间在重试前恢复到约 6 GiB。此后主程序和测试程序均完成构建。
 - F5 为 54/59。1.1 接着核对兼容消息删除与撤回的共同编排，保留应用范围、当前群成员权限及按实际提交记录发布的契约。 [撤回入口](../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs) [既有撤回合同](../bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md)
+
+### 2026-12-02 · 兼容消息删除与撤回
+
+- 请求解析、撤回时间窗、候选应用校验、私聊与群授权、存储回执过滤、分账号 Updates 和 PTS 回包进入 `mp-im`。兼容宿主注入原生消息、群成员、对话仓储、快照重算、Updates 和管理审计。 [调用示例](../detailed-design/services/mp-im.md) [宿主接入](../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs)
+- 独立合同先触发 `not yet implemented: authorize and route only committed legacy message deletions`。接线后验证超出 120 秒、群成员缺失、删除失败、部分删除、请求 ID 去重、按会话分发和设备归属。`mp-im/server` 通过 825 项，原有 1 项文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。 [独立合同](../../crates/mp-im/src/routing/message_deletion/rpc/tests.rs)
+- 启用 PostgreSQL、ScyllaDB、Redis 与 NATS 的兼容宿主构建通过。消息 RPC 321 项、协议服务 34 项通过。Docker 探测超时，使用本机 PostgreSQL 17.12 执行租户范围 20 项、原子发送及 Wire2 20 项，合计 40 项通过。同一租户下另一应用的同号群成员无法撤回，删除回执只包含本应用实际删除的记录。构建前核对文件占用和 Git 忽略后清理了上一阶段的宿主编译产物。 [同号群实库合同](../../crates/mp-server/tests/im_send_atomic_postgres_test.rs) [租户合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+- F5 为 54/59。1.1 接着处理兼容消息变更注册和反应写入的共享边界，并复验搬移后的源码包。 [兼容变更注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)

@@ -3,7 +3,11 @@
 //! Split out of `message_ops_handlers.rs` (Phase 2 refactor, no behavior change).
 
 use super::*;
-use mp_im::routing::message_deletion::{route_deletions, DeletedMessage, MessageDeletionPeer};
+use mp_im::routing::message_deletion::rpc::{
+    delete_messages, DeleteMessagesHost, DeletionCandidate, DeletionScope,
+};
+use mp_im::routing::message_deletion::MessageDeletionPeer;
+use uuid::Uuid;
 
 pub struct DeleteMessagesHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
@@ -64,159 +68,155 @@ impl DeleteMessagesHandler {
     }
 }
 
-impl RpcHandler for DeleteMessagesHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-
-        let req = MessagesDeleteMessagesRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let revoke = req.revoke.unwrap_or(false);
-        let ids = &req.id;
-
-        ensure_positive_ids(ids)?;
-        enforce_revoke_window(context, revoke)?;
-
-        debug!(
-            caller_id,
-            msg_count = ids.len(),
-            revoke,
-            "handling messages.deleteMessages"
-        );
-
-        let app_id = required_explicit_context_app_id(context)?;
-        let selected = authorized_delete_messages(
-            &self.message_repo,
-            self.chat_participant_repo.as_ref(),
-            app_id,
-            caller_id,
-            ids,
+impl DeleteMessagesHost for DeleteMessagesHandler {
+    /// Projects native records before the shared layer checks their application and actor.
+    fn candidates(
+        &self,
+        scope: DeletionScope,
+        ids: &[i32],
+    ) -> ProtocolResult<Vec<DeletionCandidate>> {
+        let messages = block_on_repo(
+            self.message_repo
+                .find_by_protocol_message_ids(scope.app_id, ids),
         )?;
-        let selected_ids: Vec<_> = selected.iter().map(|message| message.id).collect();
-        let affected_dialogs = if selected_ids.is_empty() {
-            Vec::new()
-        } else {
-            deleted_message_affected_dialogs(
-                &self.dialog_repo,
-                &self.message_repo,
-                app_id,
-                caller_id,
-                ids,
-            )?
-        };
-        let mut members = HashMap::new();
-        if let Some(repo) = self.chat_participant_repo.as_ref().filter(|_| revoke) {
-            let chats: HashSet<_> = selected.iter().filter_map(message_target_chat_id).collect();
-            for chat_id in chats {
-                members.insert(
-                    chat_id,
-                    collect_chat_member_user_ids(repo, app_id, chat_id)?,
-                );
-            }
-        }
-        let deleted: HashSet<_> = if selected_ids.is_empty() {
-            HashSet::new()
-        } else {
-            block_on_repo(
-                self.message_repo
-                    .delete_selected_messages(app_id, &selected_ids),
-            )?
+        Ok(messages
             .into_iter()
-            .collect()
-        };
-        let changed_dialogs = if deleted.is_empty() {
-            Vec::new()
-        } else {
-            recalculate_deleted_message_dialogs(
-                &self.updates_manager,
-                &self.dialog_repo,
-                &self.message_repo,
-                app_id,
-                caller_id,
-                affected_dialogs,
-            )?
-        };
-        let committed = selected
-            .iter()
-            .filter(|message| deleted.contains(&message.id))
             .map(|message| {
-                let peer = match message_target_chat_id(message) {
-                    Some(chat_id) => MessageDeletionPeer::Chat(chat_id),
-                    None => MessageDeletionPeer::Private {
-                        sender: message_sender_id(message),
-                        recipient: message_target_user_id(message),
-                    },
+                let peer = if message.target_type.eq_ignore_ascii_case("user") {
+                    Some(MessageDeletionPeer::Private {
+                        sender: message_sender_id(&message),
+                        recipient: message_target_user_id(&message),
+                    })
+                } else if message.target_type.eq_ignore_ascii_case("chat") {
+                    message
+                        .target_id
+                        .as_deref()
+                        .and_then(|value| value.parse::<i64>().ok())
+                        .filter(|id| *id > 0)
+                        .map(MessageDeletionPeer::Chat)
+                } else {
+                    None
                 };
-                DeletedMessage {
-                    id: protocol_message_id_from_entity(message),
+                DeletionCandidate {
+                    storage_id: message.id,
+                    app_id: message.app_id,
+                    protocol_id: protocol_message_id_from_entity(&message),
                     peer,
                 }
-            });
-        let batch = route_deletions(ids, committed, caller_id, revoke, &members);
-        let mut pts = 0;
-        let mut pts_count = 0;
-        for (user_id, changes) in batch {
-            let (device_id, count) = (
-                if caller_id == user_id {
-                    context.device_id()
-                } else {
-                    0
-                },
-                clamp_i64_to_i32(changes.ids.len() as i64),
-            );
-            let position = record_delete_messages_update_for_user(
-                &self.updates_manager,
-                app_id,
-                user_id,
-                device_id,
-                &changes.ids,
-                count,
-            );
-            if user_id == caller_id {
-                pts = position;
-                pts_count = count;
+            })
+            .collect())
+    }
+
+    /// Loads the actor's membership from the storage application.
+    fn is_chat_member(&self, scope: DeletionScope, chat_id: i64) -> ProtocolResult<bool> {
+        match &self.chat_participant_repo {
+            Some(repo) => {
+                block_on_repo(repo.is_member_for_app(scope.app_id, chat_id, scope.caller_id))
             }
-            for dialog in &changed_dialogs {
-                if dialog.app_id == app_id
-                    && changes.includes_dialog(&dialog.peer_type, dialog.peer_id)
-                    && dialog.owner_user_id.is_none_or(|owner| owner == user_id)
-                {
-                    record_dialog_state_update_for_user(
-                        &self.updates_manager,
-                        app_id,
-                        user_id,
-                        device_id,
-                        dialog,
-                    );
-                }
-            }
+            None => Ok(false),
         }
-        info!(
+    }
+
+    /// Loads current recipients through the native scoped pagination adapter.
+    fn chat_members(&self, scope: DeletionScope, chat_id: i64) -> ProtocolResult<Vec<i64>> {
+        self.chat_participant_repo
+            .as_ref()
+            .map(|repo| collect_chat_member_user_ids(repo, scope.app_id, chat_id))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    /// Captures affected snapshots using the host's native message and dialog repositories.
+    fn affected_dialogs(
+        &self,
+        scope: DeletionScope,
+        ids: &[i32],
+    ) -> ProtocolResult<Vec<DialogData>> {
+        deleted_message_affected_dialogs(
+            &self.dialog_repo,
+            &self.message_repo,
+            scope.app_id,
+            scope.caller_id,
+            ids,
+        )
+    }
+
+    /// Deletes only the native UUIDs authorized by the shared handler.
+    fn delete_selected(&self, scope: DeletionScope, ids: &[Uuid]) -> ProtocolResult<Vec<Uuid>> {
+        block_on_repo(
+            self.message_repo
+                .delete_selected_messages(scope.app_id, ids),
+        )
+    }
+
+    /// Recomputes snapshots and retains the host's existing metrics.
+    fn refresh_dialogs(
+        &self,
+        scope: DeletionScope,
+        dialogs: Vec<DialogData>,
+    ) -> ProtocolResult<Vec<DialogData>> {
+        recalculate_deleted_message_dialogs(
+            &self.updates_manager,
+            &self.dialog_repo,
+            &self.message_repo,
+            scope.app_id,
+            scope.caller_id,
+            dialogs,
+        )
+    }
+
+    /// Allocates the account PTS and publishes the filtered deletion update through the host.
+    fn record_deletion(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        ids: &[i32],
+        count: i32,
+    ) -> i32 {
+        record_delete_messages_update_for_user(
+            &self.updates_manager,
             app_id,
-            caller_id,
-            requested_count = ids.len(),
-            deleted_count = deleted.len(),
-            revoke,
-            "messages.deleteMessages removed selected messages"
+            user_id,
+            device_id,
+            ids,
+            count,
+        )
+    }
+
+    /// Records a recomputed snapshot through the same Updates manager.
+    fn record_dialog(&self, app_id: i64, user_id: i64, device_id: i64, dialog: &DialogData) {
+        record_dialog_state_update_for_user(
+            &self.updates_manager,
+            app_id,
+            user_id,
+            device_id,
+            dialog,
         );
+    }
 
-        if revoke {
-            let payload = serde_json::json!({ "ids": ids, "count": ids.len() });
-            write_admin_log(
-                &self.admin_log,
-                0,
-                "messages",
-                caller_id,
-                "messages.revoke",
-                Some(payload),
-            );
-        }
+    /// Audits the original accepted request using the host's admin event sink.
+    fn audit_revoke(&self, scope: DeletionScope, ids: &[i32]) {
+        let payload = serde_json::json!({ "ids": ids, "count": ids.len() });
+        write_admin_log(
+            &self.admin_log,
+            0,
+            "messages",
+            scope.caller_id,
+            "messages.revoke",
+            Some(payload),
+        );
+    }
+}
 
-        Ok(affected_messages_response(pts, pts_count))
+impl RpcHandler for DeleteMessagesHandler {
+    /// Runs the shared authorization, deletion and Updates workflow.
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        delete_messages(self, context, params, chrono::Utc::now().timestamp())
     }
 
     fn method_id(&self) -> i32 {
-        -443640366
+        ApiMethodId::ApiMessagesDeletemessages as i32
     }
 
     fn timeout(&self) -> Duration {

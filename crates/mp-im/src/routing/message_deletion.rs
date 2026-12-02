@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod rpc;
+
 /// The conversation coordinates carried by a deleted record.
 #[derive(Clone, Copy)]
 pub enum MessageDeletionPeer {
