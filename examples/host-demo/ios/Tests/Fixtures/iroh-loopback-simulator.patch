@@ -1,0 +1,16 @@
+diff --git a/sdk/core/src/p2p/transport/iroh_native.rs b/sdk/core/src/p2p/transport/iroh_native.rs
+index 0917e1dc..e8854596 100644
+--- a/sdk/core/src/p2p/transport/iroh_native.rs
++++ b/sdk/core/src/p2p/transport/iroh_native.rs
+@@ -338,3 +338,10 @@ impl P2pTransport for IrohNativeP2pTransport {
+     async fn start(&self, _identity: &P2pLocalIdentity) -> Result<()> {
+-        self.start_endpoint(Endpoint::builder(presets::N0)).await
++        // This source is patched only in the disposable simulator fixture build.
++        let builder = Endpoint::builder(presets::Minimal)
++            .relay_mode(iroh::RelayMode::Disabled)
++            .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
++            .clear_ip_transports()
++            .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
++            .map_err(|err| SdkError::ConnectionError(format!("failed to bind Iroh loopback: {err}")))?;
++        self.start_endpoint(builder).await
+     }

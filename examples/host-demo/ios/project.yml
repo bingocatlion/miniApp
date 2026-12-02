@@ -39,6 +39,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im.uitests
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_P2P_CONDITION)"
   MiniAppHostImNetworkUITests:
     type: bundle.ui-testing
     platform: iOS

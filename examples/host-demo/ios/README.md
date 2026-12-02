@@ -122,6 +122,23 @@ otool -L "$demo_build/p2p-demo-probe"
 
 运行 `im_platform_device_id_postgres_test` 的 `should_register_a_certified_p2p_endpoint_from_the_bound_sdk`，通过 `MP_TEST_F6_P2P_LISTENER` 传入上面的探针路径，服务依赖使用一次性本机 PostgreSQL 17、Redis 和 NATS。合同经真实 Auth、分发和 Wire2 WSS 启动两个独立 Swift 进程，核对 1 KiB 直连数据、设备离线时 PostgreSQL 邮箱入库、重启收件后的同步重放与显式确认。构建探针使用的 UniFFI 生成目录需含 `module.modulemap`，由同批生成的 `MpSdkFFI.modulemap` 复制得到。执行要求仅走回环时，将带网络隔离的脚本路径提供给 `MP_TEST_F6_P2P_LISTENER`，由它启动探针。
 
+### iOS 模拟器 P2P 本机合同
+
+为本机传输合同准备一次性源码工作树。在该工作树应用 [回环传输补丁](Tests/Fixtures/iroh-loopback-simulator.patch)，再用上面的特性构建 `aarch64-apple-ios-sim` 静态库与匹配的 Swift 绑定。夹具仍使用原生 Iroh、证书握手和现有 `HostP2pSession`。Iroh 仅绑定 `127.0.0.1`，关闭外部地址发现、中继和端口映射。发布包使用原有网络配置。
+
+按上面的 Swift 探针源文件列表，改用 `xcrun --sdk iphonesimulator swiftc`，提供与原生库对应的 `-target arm64-apple-ios27.2-simulator` 和静态归档路径。链接 `CoreFoundation`、`Security`、`SystemConfiguration`、`Network` 以及 `-lz -lbz2 -liconv -lresolv -lc++`。将以下脚本作为 `MP_TEST_F6_P2P_LISTENER` 运行同一个 PostgreSQL 合同。
+
+```sh
+#!/bin/sh
+set -eu
+export SIMCTL_CHILD_SSL_CERT_FILE="${SSL_CERT_FILE:?missing fixture public certificate}"
+exec xcrun simctl spawn "$MP_F7_IOS_P2P_SIMULATOR" "$MP_F7_IOS_P2P_PROBE" "$@"
+```
+
+`MP_F7_IOS_P2P_SIMULATOR` 为专用模拟器 ID，`MP_F7_IOS_P2P_PROBE` 指向上述原生测试可执行文件。两个宿主进程使用同一个模拟器和独立的设备身份，短期授权由合同经标准输入交接。
+
+另用发布版 SDK 切片构建 `MiniAppHostImDemo`，设置 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`。选择 `MiniAppHostImDemoUITests/LocalP2PEntryTests`，验证 P2P 页打开系统文件选择器并在取消后回到宿主。
+
 ## 模拟器界面收发合同
 
 界面合同将签名的 iOS 应用和一个独立 Swift 模拟器进程用作两个宿主账号。先按前述方式准备签名的模拟器探针和小程序资源，再构建界面测试。下面的编译条件仅供这个测试方式使用。

@@ -71,11 +71,58 @@
       "app_executable_sha256": "f99c7cd2d9d5b7660b0023e43511b39817d95b99e4a43e9768cb897c0164cf5e",
       "app_signature_verification": "pass",
       "executed": false
+    },
+    "simulator_runtime": {
+      "hardware_model": "iPhone 17e Simulator",
+      "os": "iOS 27.2 (24B114)",
+      "target": "aarch64-apple-ios-sim",
+      "shared_swift_source_base": "ead5442e",
+      "shared_generated_swift_sha256": "17a8d1c08fd526aa32b065890e499b19909cd03584ea56f3d62b3c5a102e483b",
+      "stock_release_ui": {
+        "configuration": "Release",
+        "native_archive_source": "32160e72",
+        "native_archive_sha256": "104048542c3cab6669b4657e063f48ef787039843d3855ff7f21f1c3b4af7fad",
+        "app_executable_sha256": "8a806e6dc7f917ef0d8ba35705c6888543bcaa80a377f487e7314aaddafb0843",
+        "test": "LocalP2PEntryTests/testP2PTabOpensConfigurationImporter",
+        "passed": 1,
+        "elapsed_seconds": 26.597,
+        "verified": [
+          "selected P2P tab",
+          "opened iOS document picker",
+          "cancelled back to host"
+        ],
+        "screen_sha256": "38cfdcf5fed26d02ed37b63fa3ec686c25a673d1311169da45ca3001f05d2c3f"
+      },
+      "loopback_transport_contract": {
+        "native_archive_source": "ead5442e plus the checked-in fixture patch",
+        "native_archive_sha256": "760922770fb1d320eb38b5cbe80deafb014be0da1c39173251e933a8f141022f",
+        "fixture_patch_sha256": "f84a62f8e5454bd13501ec22ac56f0c2f9555ef404cc603df84c9c0715b6ff93",
+        "probe_executable_sha256": "4c809137bb6db76f506e5174219cdad69aa740aad4ecc55f2b9f8fa03dbde83c",
+        "backend_executable_sha256": "03920ed4b027eaccf03083abb5951fc57672f07ff43c5e425416fedd6c983b28",
+        "backend": "disposable loopback Auth, PostgreSQL 17.12, Redis, NATS and Wire2 WSS",
+        "transport": "native Iroh Minimal preset, 127.0.0.1, relay and port mapping disabled, no external address lookup",
+        "environment": "two independent Swift simulator processes on one scoped simulator, with receiver restart",
+        "passed": 1,
+        "elapsed_seconds": 8.62,
+        "receipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+        "close_and_ack_checks": [
+          "independent host accounts with signed tickets",
+          "renewing a listener keeps its active endpoint",
+          "online discovery and found/lost events",
+          "authenticated Iroh direct delivery with exact bytes and trace",
+          "offline fallback persists exact bytes and trace in PostgreSQL",
+          "the sender cannot read the recipient mailbox",
+          "receiver restart restores the certified device ID",
+          "pending mailbox item replays until explicit acknowledgement",
+          "successful acknowledgement removes the item",
+          "closed exact launch cannot reuse the demo session"
+        ]
+      }
     }
   },
   "pending": [
-    "P2P runtime on iOS Simulator and the iOS 16 runtime matrix",
-    "native iOS UI-driven two-account P2P contract",
+    "iOS 16 runtime matrix and cross-device native networks",
+    "two-account P2P flow driven from the iOS UI",
     "two physical devices and the cross-platform F7 12.2 gate"
   ]
 }
