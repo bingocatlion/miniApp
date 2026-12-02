@@ -172,6 +172,7 @@
   - Swift 和 Kotlin 原生宿主新增 `bindNativeApp`，保留 9011 登录需要与 1302 票据拒绝。两种绑定通过本地真实 Auth 和分发验证注册后重试原票据、退出后票据失效。原生登录界面和移动端设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-bind-codes.md)
   - Android `MpNativeAccountBinder` 接入宿主 IM 演示的可选原生账号模式。API 34 ARM64 模拟器通过本地真实 Auth、分发和通知 worker 验证取消、注册、口令、1104 后的验证码登录与原票据绑定。JVM 回归覆盖 Activity 取消后等待在途认证撤销。iOS 宿主界面、其他语言绑定和物理设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-login.md)
   - iOS 宿主 IM 演示接入原生登录表单，新增从受信 Wire2 会话读取 `ImClient.userId()`。ARM64 模拟器的真实 Auth 界面合同覆盖取消、注册、口令、1104 后的验证码登录与原票据绑定。真实 WSS 独立复验覆盖双宿主账号、两条在线消息、五条断线补齐及退出后拒绝旧句柄。原生账号到 Wire2 的连续链路、物理设备和其他语言绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-ios-native-login.md)
+  - Rust SDK 的两套实例分别使用本地真实 Auth、分发和通知 worker 注册，原生口令登录后沿用同一应用票据绑定。用户同意 `im.session` 后，独立 Wire2 网关完成双向私聊、发送回显及提交回执。PostgreSQL 回读确认消息已提交、退出逐个撤销 Wire2 权限，且另一账号的权限保留至其退出。移动端同链路及其他平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-account-wire2.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

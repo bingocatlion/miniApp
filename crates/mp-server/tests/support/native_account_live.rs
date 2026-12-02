@@ -27,6 +27,10 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "im")]
+#[path = "native_account_wire2.rs"]
+mod wire2;
+
 const CONTACT: &str = "native-sdk@example.org";
 const PASSWORD: &str = "local-native-sdk-password";
 const DELIVERY_KEY: &str = "local-native-sdk-notify";
@@ -55,6 +59,11 @@ struct Durable {
     ok: bool,
 }
 
+struct Delivery {
+    destination: String,
+    code: Zeroizing<String>,
+}
+
 struct NativeAccountStack {
     admin: PgConnection,
     tenant: Uuid,
@@ -66,12 +75,19 @@ struct NativeAccountStack {
     process: tokio::process::Child,
     auth_handle: actix_web::dev::ServerHandle,
     gateway_handle: actix_web::dev::ServerHandle,
-    delivered: mpsc::UnboundedReceiver<Zeroizing<String>>,
+    delivered: mpsc::UnboundedReceiver<Delivery>,
+    #[cfg(feature = "im")]
+    wire2: Option<wire2::Gateway>,
 }
 
 impl NativeAccountStack {
     /// Starts the serving process, canonical issuer proxy, and the loopback delivery sink.
     async fn start() -> Self {
+        Self::start_with(None).await
+    }
+
+    /// Optionally connects the issuer to a separately deployed IM gateway.
+    async fn start_with(tls: Option<&std::path::Path>) -> Self {
         let mut database =
             reqwest::Url::parse(&adapter_startup::serving_database("native_sdk_live")).unwrap();
         let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
@@ -120,7 +136,7 @@ impl NativeAccountStack {
             .bind::<Binary, _>(&wrapped)
             .execute(&mut admin).unwrap();
 
-        let (codes, delivered) = mpsc::unbounded_channel::<Zeroizing<String>>();
+        let (codes, delivered) = mpsc::unbounded_channel::<Delivery>();
         let sink = TcpListener::bind("127.0.0.1:0").unwrap();
         let notification_url = format!("http://{}/email", sink.local_addr().unwrap());
         let gateway = HttpServer::new(move || {
@@ -129,15 +145,25 @@ impl NativeAccountStack {
                 web::post().to(
                     |request: HttpRequest,
                      body: web::Json<Value>,
-                     codes: web::Data<mpsc::UnboundedSender<Zeroizing<String>>>| async move {
+                     codes: web::Data<mpsc::UnboundedSender<Delivery>>| async move {
                         assert_eq!(
-                            request.headers().get("Authorization").unwrap().to_str().unwrap(),
+                            request
+                                .headers()
+                                .get("Authorization")
+                                .unwrap()
+                                .to_str()
+                                .unwrap(),
                             format!("Bearer {DELIVERY_KEY}")
                         );
-                        assert_eq!(body["destination"], CONTACT);
+                        let destination = body["destination"].as_str().unwrap().to_owned();
                         let code = body["code"].as_str().unwrap();
                         assert!(code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()));
-                        codes.send(Zeroizing::new(code.to_owned())).unwrap();
+                        codes
+                            .send(Delivery {
+                                destination,
+                                code: Zeroizing::new(code.to_owned()),
+                            })
+                            .unwrap();
                         HttpResponse::Accepted().finish()
                     },
                 ),
@@ -158,27 +184,55 @@ impl NativeAccountStack {
             .unwrap()
             .port();
         let origin = format!("http://127.0.0.1:{port}");
-        let mut process = adapter_startup::spawn_server(
-            directory.path(),
-            database.as_str(),
-            port,
-            &[
-                ("MP_ROLE", "api,auth,worker"),
-                ("CACHE_BACKEND", "redis"),
-                ("REDIS_URL", &redis),
-                ("REDIS_KEY_PREFIX", &namespace),
-                ("KMS_BACKEND", "local"),
-                ("KMS_LOCAL_KEY_FILE", kms_file.to_str().unwrap()),
-                ("KMS_HOST_KEY_WRAP_REF", HOST_KEY_REF),
-                ("KMS_TENANT_KEY_WRAP_REF", TENANT_KEY_REF),
-                ("MANIFEST_CDN_BASE", "https://cdn.fixture.invalid/dist"),
-                ("CDN_SIGN_KEY_REF", CDN_KEY_REF),
-                ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
-                ("NATIVE_OTP_EMAIL_URL", &notification_url),
-                ("NATIVE_OTP_SMS_URL", &notification_url),
-                ("NATIVE_OTP_DELIVERY_BEARER", DELIVERY_KEY),
-            ],
-        );
+        let settings = vec![
+            ("MP_ROLE", "api,auth,worker"),
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", &redis),
+            ("REDIS_KEY_PREFIX", &namespace),
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_file.to_str().unwrap()),
+            ("KMS_HOST_KEY_WRAP_REF", HOST_KEY_REF),
+            ("KMS_TENANT_KEY_WRAP_REF", TENANT_KEY_REF),
+            ("MANIFEST_CDN_BASE", "https://cdn.fixture.invalid/dist"),
+            ("CDN_SIGN_KEY_REF", CDN_KEY_REF),
+            ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
+            ("NATIVE_OTP_EMAIL_URL", &notification_url),
+            ("NATIVE_OTP_SMS_URL", &notification_url),
+            ("NATIVE_OTP_DELIVERY_BEARER", DELIVERY_KEY),
+        ];
+        #[cfg(feature = "im")]
+        let wire2 = match tls {
+            Some(tls) => Some(
+                wire2::Gateway::start(
+                    &mut admin,
+                    &database,
+                    directory.path(),
+                    tls,
+                    (&redis, &namespace),
+                    &kms,
+                    wire2::Binding {
+                        tenant,
+                        host,
+                        app,
+                        reference: &app_ref,
+                    },
+                )
+                .await,
+            ),
+            None => None,
+        };
+        #[cfg(feature = "im")]
+        let settings = {
+            let mut settings = settings;
+            if let Some(gateway) = &wire2 {
+                settings.extend(gateway.auth_settings());
+            }
+            settings
+        };
+        #[cfg(not(feature = "im"))]
+        assert!(tls.is_none());
+        let mut process =
+            adapter_startup::spawn_server(directory.path(), database.as_str(), port, &settings);
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -224,6 +278,9 @@ impl NativeAccountStack {
                         "x-host-key",
                         "x-host-ts",
                         "x-host-sign",
+                        "x-device-session",
+                        "x-wire2-device-key",
+                        "x-wire2-device-proof",
                         "x-request-id",
                         "x-sdk-version",
                     ] {
@@ -261,15 +318,24 @@ impl NativeAccountStack {
             auth_handle,
             gateway_handle,
             delivered,
+            #[cfg(feature = "im")]
+            wire2,
         }
     }
 
     /// Receives an OTP from the leased notification worker's configured mail gateway.
     async fn next_code(&mut self) -> Zeroizing<String> {
-        tokio::time::timeout(Wait::from_secs(8), self.delivered.recv())
+        self.next_code_for(CONTACT).await
+    }
+
+    /// Matches the notification to the contact whose challenge the SDK requested.
+    async fn next_code_for(&mut self, destination: &str) -> Zeroizing<String> {
+        let delivery = tokio::time::timeout(Wait::from_secs(8), self.delivered.recv())
             .await
             .expect("worker delivered the native code")
-            .unwrap()
+            .unwrap();
+        assert_eq!(delivery.destination, destination);
+        delivery.code
     }
 
     /// Moves the isolated registration challenge past its contact cooldown.
@@ -292,6 +358,15 @@ impl NativeAccountStack {
             durable.ok,
             "account creation, code consumption and session revocation must be durable"
         );
+        self.stop().await;
+    }
+
+    /// Stops the child processes after all contract assertions have passed.
+    async fn stop(mut self) {
+        #[cfg(feature = "im")]
+        if let Some(gateway) = self.wire2.take() {
+            gateway.stop().await;
+        }
         self.process.kill().await.unwrap();
         self.auth_handle.stop(false).await;
         self.gateway_handle.stop(false).await;
