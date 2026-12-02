@@ -46,8 +46,14 @@ PROFILE_DIR=$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE")
 
 # 1. Static libraries per target.
 for t in "${TARGETS[@]}"; do
+  case "$t" in
+    aarch64-apple-darwin) sdk=macosx ;;
+    aarch64-apple-ios) sdk=iphoneos ;;
+    aarch64-apple-ios-sim|x86_64-apple-ios) sdk=iphonesimulator ;;
+  esac
+  sdk_root="$(xcrun --sdk "$sdk" --show-sdk-path)"
   log "cargo build mp-sdk-ffi --target $t --profile $PROFILE --features $FEATURES"
-  (cd "$REPO_ROOT" && CARGO_TARGET_DIR="$TARGET_DIR" cargo build -p mp-sdk-ffi --lib --target "$t" \
+  (cd "$REPO_ROOT" && SDKROOT="$sdk_root" CARGO_TARGET_DIR="$TARGET_DIR" cargo build -p mp-sdk-ffi --lib --target "$t" \
     --profile "$PROFILE" --no-default-features --features "$FEATURES")
 done
 
@@ -57,7 +63,8 @@ UDL_SRC="$(ls -t "$TARGET_DIR"/aarch64-apple-ios/"$PROFILE_DIR"/build/mp-sdk-ffi
 mkdir -p "$FFI_DIR/.bindgen"
 cp "$UDL_SRC" "$FFI_DIR/.bindgen/api.udl"
 GEN="$(mktemp -d)"; trap 'rm -rf "$GEN"' EXIT
-(cd "$REPO_ROOT" && CARGO_TARGET_DIR="$TARGET_DIR" cargo run -q -p mp-sdk-ffi --bin uniffi-bindgen \
+host_sdk_root="$(xcrun --sdk macosx --show-sdk-path)"
+(cd "$REPO_ROOT" && SDKROOT="$host_sdk_root" CARGO_TARGET_DIR="$TARGET_DIR" cargo run -q -p mp-sdk-ffi --bin uniffi-bindgen \
   --no-default-features --features "$FEATURES" -- \
   generate "$FFI_DIR/.bindgen/api.udl" --language swift --out-dir "$GEN")
 [ -f "$GEN/MpSdk.swift" ] || { log "uniffi-bindgen produced no MpSdk.swift"; exit 1; }

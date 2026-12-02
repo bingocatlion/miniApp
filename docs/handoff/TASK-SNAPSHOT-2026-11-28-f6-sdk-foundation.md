@@ -1169,3 +1169,4 @@
 - 最近的 Android APK、AAR 和 iOS 模拟器 xcframework 复现了管理面路径混入。宿主在编译期选择分发和 OAuth 前缀后，新编译的契约对象和含 IM/P2P 的 SDK 核心库均为零命中。
 - SDK 工作流已加入 Android、Swift 和 Dart 产物扫描。跨目标重新打包和 CI 回执待验，F6 仍为 45/73。 [回归记录](../bugfix/BugFix-20261202-native-sdk-management-paths.md)
 - 本机重试链接成功。macOS ARM64 Dart 动态库三个管理路径零命中，实际加载和 SDK 原生生命周期、KV 五项测试均通过。
+- 修复 Swift 打包时的目标 SDK 选择。继承旧 `SDKROOT` 的四目标回归通过，真实链接探针以 iOS Simulator 27.2 SDK 链接 Security Framework。 [工具链回归](../bugfix/BugFix-20261202-xcframework-sysroot.md)
