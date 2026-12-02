@@ -200,5 +200,6 @@
 
 - [ ] 13.1 真机矩阵（Android API 26 / 34、iOS 16 / 18、Harmony NEXT、Chrome / Safari）跑 BR-01–BR-11、JS-01–JS-08、BD-02–BD-04；验证：矩阵报告全绿并归档
 - [ ] 13.2 `grep -R "block_on" sdk/bindings-*/src` 与 BR-06 性能基线记录到性能基线文档；验证：零命中，基线文件已提交
-  - 2026-12-02 静态扫描零命中；Chrome 的真实 Dimina 主线程处理器对握手、发布元数据和票据拒绝各采集 256 次，p99 均为 0.1 ms。原生、Safari 和流式订阅待验。 [基线与复验命令](../../../perf/baseline/sdk-bridge-br06.md)
+  - 2026-12-02 静态扫描零命中。Chrome 的真实 Dimina 主线程处理器对握手、发布元数据和票据拒绝各采集 256 次，p99 均为 0.1 ms。原生与 Safari 待验。 [基线与复验命令](../../../perf/baseline/sdk-bridge-br06.md)
+  - 2026-12-02 补测 Chrome 真实 worker 的 `MPAuth.onEvent`。256 次建立订阅均核对首帧和取消，主线程同步注册 p99 为 0.2 ms。 [流式订阅基线](../../../perf/baseline/sdk-bridge-br06.md)
 - [ ] 13.3 **G4 检查（第 14 周）**：示例小程序在四端经 `launch:check` 启动并完成桥往返；两宿主用户 IM 收发、推送送达、P2P 直连演示通过；验证：G4 评审记录附 E-HOST-01 / E-HOST-02 报告与演示录屏

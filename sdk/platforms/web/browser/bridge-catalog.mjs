@@ -53,6 +53,56 @@ async function invokeWorker(worker, entries) {
   }))), entries)
 }
 
+/** Opens and retires real worker streams without leaving a live callback between samples. */
+async function roundTripAuthStreams(worker, envelope, count) {
+  await worker.evaluate(async ({ envelope, count }) => {
+    const wx = globalThis.wx
+    const module = 'MPAuth'
+    const subscription = { module, event: 'onEvent' }
+    const wait = (event, start) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${event} timed out`)), 5_000)
+      start(value => {
+        clearTimeout(timer)
+        resolve(value)
+      }, () => {
+        clearTimeout(timer)
+        reject(new Error(`${event} failed`))
+      })
+    })
+    const invoke = (event, data) => wait(event, (success, fail) =>
+      wx.extBridge({ module, event: `${module}.${event}`, data: { ...data, __mp: envelope }, success, fail }))
+
+    for (let i = 0; i < count; i++) {
+      const { sub } = await invoke('watch')
+      try {
+        const packet = await wait('onEvent', callBack => wx.extOnBridge({ ...subscription, callBack }))
+        if (packet.sub !== sub || packet.seq !== 1 || packet.type !== 'event' || packet.payload?.kind !== 'auth_changed') {
+          throw new Error('onEvent did not deliver the initial authorized snapshot')
+        }
+        await invoke('unwatch', { sub })
+      } finally {
+        wx.extOffBridge(subscription)
+      }
+    }
+  }, { envelope, count })
+}
+
+/** Warms one handler and summarizes exactly 256 real invocations timed on the main thread. */
+async function collectHandlerLatency(page, module, event, batch) {
+  await batch(32)
+  await page.evaluate(({ module, event }) => { window.bridgeHandlerSamples = { module, event, times: [] } }, { module, event })
+  for (let i = 0; i < 8; i++) await batch(32)
+  const samples = await page.evaluate(() => {
+    const samples = window.bridgeHandlerSamples.times
+    delete window.bridgeHandlerSamples
+    return samples
+  })
+  assert.equal(samples.length, 256, `${module} ${event} should produce one duration per invocation`)
+  samples.sort((a, b) => a - b)
+  const percentile = fraction => Number(samples[Math.ceil(samples.length * fraction) - 1].toFixed(4))
+  return { samples: samples.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
+}
+
 /** Checks BR-06 at the installed Dimina extension handler boundary on Chrome's main thread. */
 export async function verifyBridgeHandlerLatency(page, { appId, ticket }) {
   const catalog = loadCatalog()
@@ -68,22 +118,14 @@ export async function verifyBridgeHandlerLatency(page, { appId, ticket }) {
     const expected = label === 'ticketMismatch'
       ? result => result.failure?.code === 1302
       : result => result.success !== undefined
-    const batch = size => invokeWorker(worker, Array.from({ length: size }, () => entry))
-    assert.ok((await batch(32)).every(expected), `${label} warmup must exercise the expected path`)
-    await page.evaluate(event => { window.bridgeHandlerSamples = { event, times: [] } }, name)
-    for (let i = 0; i < 8; i++) {
-      assert.ok((await batch(32)).every(expected), `${label} must exercise the expected path`)
-    }
-    const samples = await page.evaluate(() => {
-      const samples = window.bridgeHandlerSamples.times
-      delete window.bridgeHandlerSamples
-      return samples
+    measurements[label] = await collectHandlerLatency(page, module, name, async size => {
+      const results = await invokeWorker(worker, Array.from({ length: size }, () => entry))
+      assert.ok(results.every(expected), `${label} must exercise the expected path`)
     })
-    assert.equal(samples.length, 256)
-    samples.sort((a, b) => a - b)
-    const percentile = fraction => Number(samples[Math.ceil(samples.length * fraction) - 1].toFixed(4))
-    measurements[label] = { samples: samples.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
   }
+  const envelope = { ...catalog.envelope, appId, ticket }
+  measurements.authStream = await collectHandlerLatency(page, 'MPAuth', 'onEvent',
+    size => roundTripAuthStreams(worker, envelope, size))
   for (const [label, result] of Object.entries(measurements)) {
     assert.ok(result.p99Ms < 1, `BR-06 ${label} exceeded the 1 ms budget (${result.p99Ms} ms)`)
   }

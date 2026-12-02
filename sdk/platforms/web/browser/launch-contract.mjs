@@ -45,7 +45,7 @@ const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><m
         for (const [module, handler] of Object.entries(options.extModules)) {
           options.extModules[module] = function (call) {
             const samples = window.bridgeHandlerSamples
-            if (!samples || samples.event !== call.event) return handler.call(this, call)
+            if (!samples || samples.module !== module || samples.event !== call.event) return handler.call(this, call)
             const start = performance.now()
             try {
               return handler.call(this, call)
