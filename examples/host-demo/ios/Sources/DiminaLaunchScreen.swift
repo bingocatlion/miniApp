@@ -25,7 +25,7 @@ private final class LocalLaunchController: UIViewController {
     #if MP_HOST_BRIDGE_UI_TEST
     private var bridgeSdk: MpSdk?
     private var publishedLaunch: MpMiniProgramLaunch?
-    private var preparedFixture = false
+    private var fixture: PublishedLaunchFixture?
     #endif
 
     /// Presents the bundled sample action and reports install or launch errors in the host.
@@ -39,7 +39,7 @@ private final class LocalLaunchController: UIViewController {
         launchButton.addTarget(self, action: #selector(launchSample), for: .touchUpInside)
 
         #if MP_HOST_BRIDGE_UI_TEST
-        if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] != nil {
+        if PublishedLaunchFixture.isConfigured {
             launchButton.setTitle("启动发布示例", for: .normal)
         }
         #endif
@@ -82,8 +82,8 @@ private final class LocalLaunchController: UIViewController {
         Task {
             defer { launchButton.isEnabled = true }
             #if MP_HOST_BRIDGE_UI_TEST
-            if let origin = ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] {
-                await launchPublishedSample(origin: origin)
+            if PublishedLaunchFixture.isConfigured {
+                await launchPublishedSample()
                 return
             }
             #endif
@@ -119,42 +119,46 @@ private final class LocalLaunchController: UIViewController {
 
     #if MP_HOST_BRIDGE_UI_TEST
     /// Uses the local publication fixture with the same native path a host integrates.
-    private func launchPublishedSample(origin: String) async {
+    private func launchPublishedSample() async {
         let manager = DMPAppManager.sharedInstance()
         statusLabel.text = "正在检查发布版本"
         do {
-            guard let url = URL(string: origin), url.scheme == "http", url.host == "127.0.0.1",
-                  let navigationController else {
-                throw BridgeFixtureError.invalidOrigin
+            guard let navigationController else { throw BridgeFixtureError.invalidOrigin }
+            let current: PublishedLaunchFixture
+            if let fixture {
+                current = fixture
+            } else {
+                current = try await PublishedLaunchFixture.load()
+                try await manager.uninstallMiniProgram(appId: current.appId)
+                guard !manager.isExistsApp(appId: current.appId) else {
+                    throw BridgeFixtureError.packageStillInstalled
+                }
+                fixture = current
             }
-            if !preparedFixture {
-                try await manager.uninstallMiniProgram(appId: Self.appID)
-                guard !manager.isExistsApp(appId: Self.appID) else { throw BridgeFixtureError.packageStillInstalled }
-                preparedFixture = true
-            }
-            let sdk = try await fixtureSdk(origin: origin)
+            let sdk = try await fixtureSdk(current)
             publishedLaunch = try await MpPlatform.startMiniProgram(
-                sdk: sdk, appId: "demo_app", appName: "宿主演示", navigationController: navigationController
+                sdk: sdk, appId: current.appAlias, appName: "宿主演示", navigationController: navigationController
             )
         } catch let refusal as MpLaunchRefused {
-            let installation = manager.isExistsApp(appId: Self.appID) ? "已保留安装包" : "已卸载安装包"
+            let installed = fixture.map { manager.isExistsApp(appId: $0.appId) } == true
+            let installation = installed ? "已保留安装包" : "已卸载安装包"
             statusLabel.text = "\(refusal.code) \(refusal.reason ?? "-") \(refusal.action ?? "-") \(installation)"
         } catch {
             statusLabel.text = "发布版本启动失败"
         }
     }
 
-    /// Creates one SDK so repeated checks exercise the canonical alias mapping.
-    private func fixtureSdk(origin: String) async throws -> MpSdk {
+    /// Creates one signed SDK session for every launch in the current test.
+    private func fixtureSdk(_ fixture: PublishedLaunchFixture) async throws -> MpSdk {
         if let bridgeSdk { return bridgeSdk }
         let identity = Curve25519.Signing.PrivateKey()
         let signer = try HostImSigner(seed: Array(identity.rawRepresentation))
+        let device = UUID().uuidString.lowercased()
         let root = Foundation.FileManager.default.temporaryDirectory
-            .appendingPathComponent("DiminaBridge-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("DiminaBridge-" + device, isDirectory: true)
         let config = MpConfig(
-            hostKey: "hk_" + String(repeating: "A", count: 24),
-            hostSecret: String(repeating: "A", count: 43), baseUrl: origin,
-            authIssuer: nil, storageRoot: root.path, deviceId: "f7-ios-bridge",
+            hostKey: fixture.hostKey, hostSecret: fixture.hostSecret, baseUrl: fixture.origin,
+            authIssuer: nil, storageRoot: root.path, deviceId: "f7-ios-" + device,
             platform: "ios", devicePublicKey: identity.publicKey.rawRepresentation,
             virtualFilePrefix: nil, im: nil
         )
@@ -166,6 +170,50 @@ private final class LocalLaunchController: UIViewController {
 }
 
 #if MP_HOST_BRIDGE_UI_TEST
+private struct PublishedLaunchFixture: Decodable {
+    let origin: String
+    let hostKey: String
+    let hostSecret: String
+    let appId: String
+    let appAlias: String
+
+    /// The release scheme still uses fixture credentials only when XCTest supplies an address.
+    static var isConfigured: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return env["MP_HOST_ROTATION_FIXTURE"] != nil || env["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] != nil
+    }
+
+    /// Reads an isolated real host once, or uses the bundled synthetic bridge credentials.
+    static func load() async throws -> PublishedLaunchFixture {
+        let env = ProcessInfo.processInfo.environment
+        if let endpoint = env["MP_HOST_ROTATION_FIXTURE"], let url = localURL(endpoint) {
+            let (data, response) = try await URLSession.shared.data(for: URLRequest(
+                url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10
+            ))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw BridgeFixtureError.invalidOrigin }
+            let config = try JSONDecoder().decode(Self.self, from: data)
+            guard let origin = localURL(config.origin), origin.port == url.port, origin.path.isEmpty else {
+                throw BridgeFixtureError.invalidOrigin
+            }
+            return config
+        }
+        guard let origin = env["MP_HOST_BRIDGE_FIXTURE_ORIGIN"], localURL(origin) != nil else {
+            throw BridgeFixtureError.invalidOrigin
+        }
+        return Self(origin: origin, hostKey: "hk_" + String(repeating: "A", count: 24),
+                    hostSecret: String(repeating: "A", count: 43),
+                    appId: "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ", appAlias: "demo_app")
+    }
+
+    /// Fixture configuration and SDK traffic stay inside the simulator's loopback interface.
+    private static func localURL(_ value: String) -> URL? {
+        guard let url = URL(string: value), url.scheme == "http", url.host == "127.0.0.1", url.port != nil else {
+            return nil
+        }
+        return url
+    }
+}
+
 private enum BridgeFixtureError: Error {
     case invalidOrigin
     case packageStillInstalled

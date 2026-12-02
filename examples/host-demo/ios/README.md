@@ -122,6 +122,24 @@ python3 examples/host-demo/ios/BridgeUITests/run_local.py \
 
 运行脚本在回环地址启动分发夹具。XCTest 配置仅交接该地址。应用先清掉示例包，再以发布别名调用 `MpPlatform.startMiniProgram`，由 DiminaKit 获取清单并下载原生包。XCUITest 读取页面确认收到启动票据，经胶囊返回宿主触发票据清理，并在夹具切换 `keep` 和 `uninstall` 后检查 9018 与安装包状态。DiminaKit v1.8.0 要求清单含非空的 `path`，回环夹具根据 iOS 设备登记返回示例发布包的入口。 [iOS 发布启动回执](../../../docs/gates/evidence/f7-local-ios-published-launch/receipt.json)
 
+
+### 真实清单令牌轮换 BR-11
+
+使用本机 `mp-server`、隔离 PostgreSQL `mp_platform` 库和本机包地址。按 [Web 发布夹具](../web/README.md#清单令牌轮换与下架验收) 发布同一份编译后的示例 ZIP。iOS 需要包含发布包入口的非空清单 `path`。
+
+使用上面的 `MiniAppHostBridgeDemo` 构建命令并加 `-configuration Release`，保留 `MP_HOST_BRIDGE_TEST_CONDITION=MP_HOST_BRIDGE_UI_TEST`。Release 配置关闭 DiminaKit 的调试诊断，签名宿主配置通过一次性回环地址在内存交接。
+
+```sh
+MP_TEST_BR11_DIST_ORIGIN="$dist_origin" MP_TEST_BR11_SEED="$demo_host_credentials" \
+MP_TEST_BR11_PSQL="$(command -v psql)" MP_TEST_BR11_PG_SOCKET="$fixture_socket_dir" \
+MP_TEST_BR11_PG_PORT="$fixture_pg_port" \
+python3 examples/host-demo/ios/BridgeUITests/run_rotation.py \
+  --xctestrun "$release_bridge_xctestrun" --simulator "$simulator_id" \
+  --result "$demo_build/ios-manifest-rotation.xcresult"
+```
+
+本机转发器只修改当次登记令牌的测试到期时间，并对第一次签名轮换返回临时 503。两次 XCUITest 启动通过同一个 Swift SDK 和 DiminaKit 请求真实清单。随后转发器重新请求实际使用的新旧 URL，核对 `mt`、`lang`、发布版本和包摘要。测试夹具数据库会保留当次生成的两条令牌记录。 [iOS BR-11 回执](../../../docs/gates/evidence/f7-local-ios-manifest-rotation/receipt.json)
+
 ## 当前验证
 
 - 使用 Xcode 27.2 和配套 `host,im` ARM64 切片构建 SwiftPM 绑定及应用。应用已安装到 iOS 27.2 模拟器，实际显示配置导入入口。

@@ -12,4 +12,10 @@ DiminaKit 的按键读取接口经 `data.request` 传递请求。iOS 依据启�
 
 首次联调发现 DiminaKit v1.8.0 需要非空清单入口。修改分发夹具后 XCUITest 1 项通过。 [发布启动回执](../gates/evidence/f7-local-ios-published-launch/receipt.json)
 
-正式分发已修复入口字段。在本机 PostgreSQL 通过全部 15 项清单合同。真实进程对同一发布包分别返回 iOS 入口和 Android 既有字段，包摘要一致。iOS 真实令牌轮换继续由 11.4 验收。 [服务端回执](../gates/evidence/f7-local-ios-manifest-path-259298bc/receipt.json)
+正式分发已修复入口字段。在本机 PostgreSQL 通过全部 15 项清单合同。真实进程对同一发布包分别返回 iOS 入口和 Android 既有字段，包摘要一致。 [服务端回执](../gates/evidence/f7-local-ios-manifest-path-259298bc/receipt.json)
+
+## 真实分发轮换
+
+F7 11.4 的 iOS 和 Chrome 均通过。iOS Release XCUITest 先记录六天后到期的原凭据对应清单，随后把 SDK 签名请求交给真实分发服务完成轮换。Dimina 两次打开，轮换后原样回读新旧 URL 均为 200，版本及包摘要一致。Chrome 用同一服务复跑 BR-11 和 E-HOST-02，两项均通过。
+
+[iOS 轮换与 Chrome 回归回执](../gates/evidence/f7-local-ios-manifest-rotation/receipt.json)

@@ -9,6 +9,26 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
+def run_xctest(args, environment, test_case):
+    """Run one contract with only its ephemeral loopback addresses in the runner plist."""
+    test_run = plistlib.loads(args.xctestrun.read_bytes())
+    if "TestConfigurations" in test_run:
+        targets = (target for item in test_run["TestConfigurations"] for target in item["TestTargets"])
+    else:
+        targets = (target for name, target in test_run.items() if not name.startswith("__"))
+    for target in targets:
+        target.setdefault("EnvironmentVariables", {}).update(environment)
+    with tempfile.NamedTemporaryFile(dir=args.xctestrun.parent, suffix=".xctestrun") as staged:
+        plistlib.dump(test_run, staged)
+        staged.flush()
+        subprocess.run([
+            "xcodebuild", "test-without-building", "-xctestrun", staged.name,
+            "-destination", f"platform=iOS Simulator,id={args.simulator}",
+            "-parallel-testing-enabled", "NO", "-only-testing:" + test_case,
+            "-resultBundlePath", str(args.result),
+        ], check=True)
+
+
 def run(args):
     """Start mock distribution and pass its loopback origin to the selected XCTest."""
     fixture = Path(__file__).resolve().parents[2] / "mock-dist/server.mjs"
@@ -22,21 +42,7 @@ def run(args):
             endpoint = urlsplit(origin)
             if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
                 raise RuntimeError("loopback distribution fixture did not start")
-            test_run = plistlib.loads(args.xctestrun.read_bytes())
-            if "TestConfigurations" in test_run:
-                targets = (target for item in test_run["TestConfigurations"] for target in item["TestTargets"])
-            else:
-                targets = (target for name, target in test_run.items() if not name.startswith("__"))
-            for target in targets:
-                target.setdefault("EnvironmentVariables", {})["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] = origin
-            with tempfile.NamedTemporaryFile(dir=args.xctestrun.parent, suffix=".xctestrun") as staged:
-                plistlib.dump(test_run, staged)
-                staged.flush()
-                subprocess.run([
-                    "xcodebuild", "test-without-building", "-xctestrun", staged.name,
-                    "-destination", f"platform=iOS Simulator,id={args.simulator}",
-                    "-parallel-testing-enabled", "NO", "-resultBundlePath", str(args.result),
-                ], check=True)
+            run_xctest(args, {"MP_HOST_BRIDGE_FIXTURE_ORIGIN": origin}, "MiniAppHostBridgeUITests/BridgeTests")
         finally:
             if server.poll() is None:
                 server.terminate()
