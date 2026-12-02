@@ -40,6 +40,7 @@
   - 2026-12-02 API 34 ARM64 模拟器经 ADB 点击宿主按钮，Dimina v1.8.0 运行内置 WeUI 示例，正文用例通过 1 项。Gradle connectedCheck 编排待复验。 [复验说明](../../../examples/host-demo/android/README.md)
 - [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
+  - 2026-12-02 本机有 OpenHarmony 5.0.1 native SDK、HDC 及 Dimina 1.8.0 Harmony 源码。构建 HAR 和执行 UI 仍需 ArkTS SDK、DevEco 构建工具与模拟器。Harmony 12.1 还需将 C ABI 的 mock 内核切换到真实 SDK，接通 ArkTS 的应用账号绑定及会话 IM。 [本机环境与构建回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
 - [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
   - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
 - [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
@@ -62,6 +63,7 @@
   - 部分完成：`scripts/test-host.sh --asan` 下 C++ 核心 14 例 + 真实 C ABI 集成 5 例无 ASan 报告（跨边界的 free_string / malloc-free 由 ASan 拦截校验）。macOS 上 Apple clang 17 的 ASan 运行时启动即挂起（dyld 头遍历死循环），改链 Rust 工具链自带的 compiler-rt ASan 运行时；macOS 不支持 LeakSanitizer，泄漏检测待 Linux CI。Rust 侧 ASan 需 nightly（`-Zsanitizer=address`），本机未安装，待补
 - [ ] 4.8 **G2 检查（第 6 周）**：两个 ohos target 编译通过、NAPI 骨架在模拟器加载 `libmp_sdk_napi.so` 并以 mock 内核返回 `__hello`；验证：G2 评审记录附模拟器日志
   - 未做：需要 HarmonyOS 模拟器 / hvigor（本机无）；`.so` 已可产出，ArkTS 包装 `ets/*.ets` 与 `ets/types/libmp_sdk_napi/index.d.ts` 已写但未经 hvigor 编译
+  - 2026-12-02 修复 Android NDK 目录不完整导致 Harmony 构建提前退出。当前源码复建 arm64-v8a 和 x86_64 两份 `.so`，宿主 53 个 Rust 测试和 19 个 C++ 测试通过。模拟器加载与 ArkTS 运行仍待验收。 [跨编译回执](../../../docs/gates/evidence/f7-local-harmony-native-e415aafc/receipt.json)
 
 ## 5. Rust 桥路由（第 5–8 周，C2）
 

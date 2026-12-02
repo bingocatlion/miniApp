@@ -8,7 +8,10 @@
 #   Java:    JAVA_HOME (JDK 17 for Gradle)
 # Works when sourced from bash or zsh (no bash-only indirect expansion).
 
-_mp_first_dir() { for d in "$@"; do [[ -d "$d" ]] && { echo "$d"; return; }; done; }
+_mp_first_dir() {
+    for d in "$@"; do [[ -d "$d" ]] && { echo "$d"; return; }; done
+    return 0
+}
 # Exports $1=$2 unless $1 already has a value (portable replacement for bash's ${!name}).
 _mp_default() { eval "[ -n \"\${$1:-}\" ] || export $1=\"\$2\""; }
 
@@ -22,8 +25,12 @@ if [[ -z "${ANDROID_NDK_HOME:-}" && -d "${ANDROID_HOME:-/nonexistent}/ndk" ]]; t
   ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)"
   export ANDROID_NDK_HOME
 fi
-if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
-  _ndk_bin="$(_mp_first_dir "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)"
+_ndk_bin=""
+_ndk_prebuilt="${ANDROID_NDK_HOME:-}/toolchains/llvm/prebuilt"
+if [[ -n "${ANDROID_NDK_HOME:-}" && -d "$_ndk_prebuilt" ]]; then
+  _ndk_bin="$(find -L "$_ndk_prebuilt" -mindepth 2 -maxdepth 2 -type d -name bin -print -quit)"
+fi
+if [[ -n "$_ndk_bin" ]]; then
   _api="${MP_ANDROID_API:-24}"
   for _pair in aarch64-linux-android:aarch64-linux-android armv7-linux-androideabi:armv7a-linux-androideabi \
                x86_64-linux-android:x86_64-linux-android i686-linux-android:i686-linux-android; do

@@ -1,0 +1,25 @@
+{
+  "checkoutBaseRevision": "e415aafc",
+  "checkedDate": "2026-12-02",
+  "openHarmonyNativeSdk": "5.0.1",
+  "hdcVersion": "3.1.0b",
+  "hdcLocalTargets": 0,
+  "rustVersion": "1.96.0",
+  "kernelFeature": "mock-kernel",
+  "nativeOutputs": {
+    "arm64-v8a": {
+      "format": "ELF 64-bit, ARM aarch64",
+      "sha256": "096d128974863c8987a214cd3857ba38ab4e73901b03094716a9badf9435d26e"
+    },
+    "x86_64": {
+      "format": "ELF 64-bit, x86-64",
+      "sha256": "f8b723705055d951590c7a5ab61bbfb9356e97b395fdffea26e2577b9a74eb37"
+    }
+  },
+  "hostRustTestsPassed": 53,
+  "hostCppCoreTestsPassed": 14,
+  "hostCppCAbiIntegrationTestsPassed": 5,
+  "toolchainRegressionPassed": true,
+  "diminaHarmonySourceVersion": "1.8.0",
+  "uiValidationStatus": "pending_arkts_sdk_hvigor_har_and_local_device"
+}

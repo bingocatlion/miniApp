@@ -547,3 +547,4 @@
 | 2026-12-02 | BF-20261202-21 | 小程序独立宿主缺少反向依赖门禁 | 平台构建 / IM 源码导出 | 原门禁只核对平台包存在，导出保留种子 ZIP 依赖 | 真实双向依赖图、模拟边拒绝、本机分发与锁定导出 | [详情](docs/bugfix/BugFix-20261202-miniapp-im-build-boundary.md) |
 | 2026-12-02 | BF-20261202-22 | Web 应用会话重连漏掉离线 IM 消息 | SDK WASM / 差量同步 | 重连创建内存存储，首次差量重置游标 | Chrome 同票据重连补齐五条，验证回调与历史位置 | [详情](docs/bugfix/BugFix-20261202-wasm-app-im-reconnect.md) |
 | 2026-12-02 | BF-20261202-23 | 浏览器桥目录在启用受信请求后验证失败 | Web 宿主桥 / 验收 | 成功样本指定了未许可的域名，夹具缺少授权和 HTTPS 服务 | Chrome 真 worker 核对 Bearer、3416、授权 scope 及按构建与票据判定的桥行为 | [详情](docs/bugfix/BugFix-20261202-browser-bridge-catalog-request.md) |
+| 2026-12-02 | BF-20261202-25 | Android NDK 不完整导致 Harmony 构建提前退出 | SDK 工具链 | 共享环境脚本在严格模式下把找不到可选编译器当成命令失败 | Bash 与 zsh 验证，OHOS 双 ABI 链接和宿主测试通过 | [详情](docs/bugfix/BugFix-20261202-ohos-optional-android-toolchain.md) |
