@@ -10,4 +10,6 @@ DiminaKit 的按键读取接口经 `data.request` 传递请求。iOS 依据启�
 
 8.2 已在 iOS 27.2 模拟器通过。原生容器从回环分发夹具按别名安装发布包，收到本次启动票据，同时完成一次性桥握手。关闭胶囊后票据失效。下架拒绝均返回 9018，分别验证了本地包保留和卸载。
 
-首次联调发现 DiminaKit v1.8.0 需要非空清单入口。修改分发夹具后 XCUITest 1 项通过。正式分发清单兼容及真实令牌轮换另行验收。 [发布启动回执](../gates/evidence/f7-local-ios-published-launch/receipt.json)
+首次联调发现 DiminaKit v1.8.0 需要非空清单入口。修改分发夹具后 XCUITest 1 项通过。 [发布启动回执](../gates/evidence/f7-local-ios-published-launch/receipt.json)
+
+正式分发已修复入口字段。在本机 PostgreSQL 通过全部 15 项清单合同。真实进程对同一发布包分别返回 iOS 入口和 Android 既有字段，包摘要一致。iOS 真实令牌轮换继续由 11.4 验收。 [服务端回执](../gates/evidence/f7-local-ios-manifest-path-259298bc/receipt.json)

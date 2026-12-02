@@ -555,3 +555,4 @@
 | 2026-12-02 | BF-20261202-F7-ANDROID-01 | Android 重开 Dimina 容器时恢复旧入口 | F7 / Android SDK | Android 最近任务持有已关闭容器的 Intent | API 34 ARM64 同一小程序重开、新票据、拒绝与卸载 | [详情](docs/bugfix/BugFix-20261202-f7-android-launch-task-history.md) |
 | 2026-12-02 | BF-20261202-HARMONY-01 | Harmony NAPI 把异步设备签名响应当成无效参数 | F7 / Harmony 设备签名 | Port 回调只识别同步字符串，Promise 被拒绝为 1001 | 实际 Node NAPI 与 Rust 验签，拒绝、超时、关闭和双 ABI 链接 | [详情](docs/bugfix/BugFix-20261202-harmony-async-device-sign.md) |
 | 2026-12-02 | BF-20261202-F7-ANDROID-02 | Android 无离线启动授权时丢失 9001 | F7 / UniFFI 与 Android SDK | 平面错误丢弃 Rust 核心的数字平台码 | 原生 Rust、Swift UniFFI 与 Android JVM 核对 9001 和非平台错误 | [详情](docs/bugfix/BugFix-20261202-f7-android-launch-offline-code.md) |
+| 2026-12-02 | BF-20261202-F7-IOS-01 | iOS 冷启动拒绝分发清单 | 分发服务 / DiminaKit | 清单的空入口不满足 iOS 解析条件 | PostgreSQL 稳定与候选入口、Android 兼容及真服务端回归 | [详情](docs/bugfix/BugFix-20261202-f7-ios-manifest-path.md) |

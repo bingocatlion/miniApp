@@ -532,8 +532,10 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let other = seed_device(&mut admin, "manifest-foreign");
     let miniapp = Uuid::new_v4();
     let key = seed_manifest_release(&mut admin, &device, miniapp, "stable", 2100, "1.8.0");
-    let cold_key =
-        seed_manifest_release(&mut admin, &device, Uuid::new_v4(), "stable", 2200, "1.8.0");
+    let cold_app = Uuid::new_v4();
+    let cold_key = seed_manifest_release(&mut admin, &device, cold_app, "stable", 2200, "1.8.0");
+    let candidate_key =
+        seed_manifest_release(&mut admin, &device, cold_app, "candidate", 2201, "1.8.0");
     seed_manifest_release(&mut admin, &other, Uuid::new_v4(), "stable", 2300, "1.8.0");
     let suspended = Uuid::new_v4();
     let unbound = Uuid::new_v4();
@@ -555,21 +557,38 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
          UPDATE mp_miniapp.miniapp SET listing = 'unlisted' WHERE id = '{unlisted}';
          UPDATE mp_miniapp.miniapp SET listing = 'platform_offline' WHERE id = '{delisted}';
          DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id IN ('{unbound}', '{unlisted}');
-         UPDATE public.tenants SET default_locale = 'en-US' WHERE id = '{}';",
-        device.tenant
+         UPDATE public.tenants SET default_locale = 'en-US' WHERE id = '{}';
+         UPDATE mp_miniapp.package_artifact
+           SET app_config = jsonb_set(app_config, '{{app,entryPagePath}}', to_jsonb('pages/candidate'::text)),
+               pages = ARRAY['pages/index', 'pages/candidate']
+           WHERE storage_key = '{}';",
+        device.tenant,
+        candidate_key.as_str(),
     )).unwrap();
+    let android = seed_peer(&mut admin, &device);
+    admin
+        .batch_execute(&format!(
+            "UPDATE mp_identity.host_app SET platforms = ARRAY['ios', 'android'] WHERE id = '{}';
+         UPDATE mp_auth.device_key SET platform = 'android' WHERE id = '{android}';",
+            device.host
+        ))
+        .unwrap();
     let pool = DbPool::builder()
         .max_size(4)
         .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
         .unwrap();
-    let issued = ManifestTokenRepository::issue(
-        &mut pool.get().unwrap(),
-        device.tenant,
-        device.host,
-        device.id,
-        Utc::now(),
-    )
-    .unwrap();
+    let issue = |id| {
+        ManifestTokenRepository::issue(
+            &mut pool.get().unwrap(),
+            device.tenant,
+            device.host,
+            id,
+            Utc::now(),
+        )
+        .unwrap()
+    };
+    let issued = issue(device.id);
+    let android_token = issue(android);
     let scratch = tempfile::tempdir().unwrap();
     let settings = AppConfig::load_from(
         scratch.path(),
@@ -593,7 +612,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let storage = FileStorage::new(&filesystem, &settings.storage_transfer).unwrap();
     let backend = storage.backend();
     backend.init().await.unwrap();
-    for key in [key, cold_key] {
+    for key in [key, cold_key, candidate_key] {
         backend
             .upload(
                 &settings.dist.package_bucket,
@@ -639,7 +658,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
         assert_eq!(data["schema_version"], 1);
         assert_eq!(data["appId"], id);
         assert_eq!(data["name"], expected_name);
-        assert_eq!(data["path"], "");
+        assert_eq!(data["path"], "pages/index");
         assert_eq!(data["versionCode"], 2100);
         assert_eq!(data["versionName"], "v2100");
         assert_eq!(data["minDimina"], "1.8.0");
@@ -667,6 +686,17 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     assert!(std::str::from_utf8(&metrics)
         .unwrap()
         .contains("mp_dimina_version_missing_total 2\n"));
+
+    let android_request = test::TestRequest::get()
+        .uri(&format!(
+            "/v1/dist/apps/alias_2100/manifest?mt={}",
+            android_token.token.expose()
+        ))
+        .to_request();
+    let android_response = test::call_service(&app, android_request).await;
+    assert_eq!(android_response.status().as_u16(), 200);
+    let body: serde_json::Value = test::read_body_json(android_response).await;
+    assert_eq!(body["data"]["path"], "");
 
     for (id, code, reason) in [
         ("alias_2300", 3000, None),
@@ -720,7 +750,8 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
     let status = resumed.status().as_u16();
     let body: serde_json::Value = test::read_body_json(resumed).await;
     assert_eq!(status, 200, "resumed manifest response: {body}");
-    assert_eq!(body["data"]["versionCode"], 2200);
+    assert_eq!(body["data"]["versionCode"], 2201);
+    assert_eq!(body["data"]["path"], "pages/candidate");
 }
 
 /// MF-10 through MF-12 exercise Web paths and trusted Redis versions through the served route.

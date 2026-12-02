@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 pub struct ReleaseSlot {
     pub version_code: i64,
     pub version_name: String,
+    /// Entry from the selected artifact, empty only for incomplete legacy metadata.
+    /// A snapshot without this field predates iOS manifest support and must be reloaded.
+    pub entry_path: String,
     pub storage_key: String,
     pub sha256: String,
     pub size: i64,

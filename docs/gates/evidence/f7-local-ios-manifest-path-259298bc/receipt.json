@@ -1,0 +1,22 @@
+{
+  "checkoutBaseRevision": "259298bc",
+  "checkedDate": "2026-12-02",
+  "scope": "production distribution manifest contract and local serving process",
+  "postgres": "17.12",
+  "serverFeatures": ["database", "diesel", "diesel-backend", "miniapp-distribution", "miniapp-sdk-oauth"],
+  "serverSha256": "c96624c12fbb7d429a8172a604e4e90fb7847d36efe49379f1beaef9e3f59b3e",
+  "redOldServerIos": { "status": 200, "entryPath": "", "expected": "pages/index" },
+  "greenNewServer": {
+    "releaseVersion": 1000,
+    "ios": { "status": 200, "entryPath": "pages/index" },
+    "android": { "status": 200, "entryPath": "" },
+    "packageDigestMatchesPublishedRelease": true
+  },
+  "postgresManifestContractsPassed": 15,
+  "manifestStableFallbackEntry": "pages/index",
+  "manifestCandidateExplicitEntry": "pages/candidate",
+  "bucketingContractsPassed": 7,
+  "launchPolicyContractsPassed": 1,
+  "launchDecisionContractsPassed": 14,
+  "preEntryCacheSlotRejected": true
+}

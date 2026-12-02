@@ -180,6 +180,7 @@ LEFT JOIN LATERAL (
     SELECT jsonb_object_agg(release.slot, jsonb_build_object(
         'version_code', release.version_code,
         'version_name', version.version_name,
+        'entry_path', COALESCE(NULLIF(artifact.app_config #>> '{app,entryPagePath}', ''), artifact.pages[1], ''),
         'storage_key', artifact.storage_key,
         'sha256', encode(artifact.sha256, 'hex'),
         'size', artifact.size_bytes,

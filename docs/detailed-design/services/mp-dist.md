@@ -64,7 +64,7 @@ query：`mt`（必填）、`lang`（可选）；`ts`、`sign` 可选，Android /
     "versionName":"1.3.0","packageUrl":"https://cdn…?exp=…&sig=…","sha256":"…","size":812345,"minDimina":"1.8.0",
     "capabilities":["file","store"],"scopes":["openid","profile"]}}
    ```
-   Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。`path` 为空串（dimina 用 `appId` 目录；保留字段，对齐 `RemoteUpdateManager.kt:469-497`）。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
+   Web 宿主另含 `"webBaseUrl":"https://cdn…/_s/{exp}/{sig}/packages/…/{version_id}/web/"`。设备登记的平台为 iOS 时，`path` 返回所选版本包的 `app.entryPagePath`，未显式指定时使用该包的首个页面。DiminaKit v1.8.0 在冷启动下载前要求该字段非空。缺失入口的历史包在 iOS 返回服务不可用。其余平台继续使用空字符串。`capabilities[]` / `scopes[]` = `miniapp.capabilities` 与 `approved_scopes`（catalog §6：SDK 运行期据此对未批准能力返回 `CapabilityNotDeclared` 3004；dimina 忽略未知字段）。`appId` 原样返回请求中使用的标识（别名请求返回别名，避免 dimina 本地目录与请求不一致）。
 9. analytics outbox **不**在清单路径写（高 QPS）；改为进程内计数，`UpdateCheck` 由 SDK 事件上报（§8）。
 
 原生宿主可用设备注册或轮换获得的 `MANIFEST_TOKEN` 请求清单。
@@ -154,13 +154,13 @@ pub struct Snapshot { pub miniapp_id: Uuid, pub state: MiniAppState, pub listing
     pub stable: Option<SlotRef>, pub candidate: Option<SlotRef>, pub host_ids: HashSet<Uuid>,
     pub i18n_names: HashMap<String, String>, pub default_name: String,
     pub capabilities: Vec<String>, pub approved_scopes: Vec<String> }
-pub struct SlotRef { pub version_code: i64, pub version_name: String, pub storage_key: String, pub sha256: String,
+pub struct SlotRef { pub version_code: i64, pub version_name: String, pub entry_path: String, pub storage_key: String, pub sha256: String,
     pub size: i64, pub ratio: i32, pub min_dimina: Option<semver::Version> }
 ```
 
 读取：moka（10s，容量 100k）→ Redis `mp:{tenant}:manifest:{miniapp_id}`（300s）→ PG（`TenantTx::run`，一次 JOIN 查询 miniapp + active releases + versions + package_artifact + approved bindings + i18n）。moka 的同键计算协调冷读和本进程失效。查无记录只在进程内保留 10 秒，数据库错误可由后续请求重试。失效见 `mp-release.md` §11。
 
-PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分发角色执行，返回 `Option<ReleaseSnapshot>`。快照含租户默认语言和两个活动槽位。槽位的 `min_dimina` 来自该槽位的包配置，缺少版本要求时为空。读取不存在或属于其他租户的小程序时返回 `None`。
+PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分发角色执行，返回 `Option<ReleaseSnapshot>`。快照含租户默认语言和两个活动槽位。槽位的 `min_dimina` 和 `entry_path` 来自各自的包配置，缺少版本要求时为空。旧缓存缺少入口字段时会从数据库重读快照。读取不存在或属于其他租户的小程序时返回 `None`。
 
 `SnapshotReader::new(pool)` 接收分发角色的 PostgreSQL 连接池。启用 Redis 时用 `with_redis(cache_client, metrics)` 绑定部署缓存和进程指标注册表。调用 `reader.read(&context, miniapp_id).await?` 从请求租户读取发布快照。Redis 读失败时读取 PostgreSQL，写失败时继续返回已读到的快照。`mp_cache_errors_total{op}` 在服务指标端点暴露计数。
 
