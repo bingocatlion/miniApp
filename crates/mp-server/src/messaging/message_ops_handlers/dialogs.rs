@@ -20,10 +20,7 @@ use mp_im::routing::dialog_state::saved::{
 };
 use mp_im::routing::dialog_state::DialogPeerKey;
 use mp_im::routing::dialog_unread::{
-    dialog_unread_mark_key_to_dialog_peer, dialog_unread_mark_key_to_peer,
-    dialog_unread_mark_rule_variant, get_dialog_unread_marks_response, mark_dialog_unread_response,
-    parse_dialog_unread_mark_rule_variant, resolve_dialog_unread_mark_key, resolve_mark_peer,
-    unread_mark_update,
+    get_dialog_unread_marks, mark_dialog_unread, DialogUnreadMarkHost, DialogUnreadScope,
 };
 
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
@@ -981,12 +978,61 @@ impl RpcHandler for FoldersEditPeerFoldersHandler {
     }
 }
 
+/// Native peer authorization and storage used by both unread mark routes.
+struct DialogUnreadAccess {
+    contact_repo: Arc<dyn ContactRepository>,
+    chat_repo: Arc<dyn ChatRepository>,
+    chat_participant_repo: Arc<dyn ChatParticipantRepository>,
+    channel_repo: Arc<dyn ChannelRepository>,
+    channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+}
+
+impl DialogUnreadMarkHost for DialogUnreadAccess {
+    /// Preserves the configured default used by legacy connections.
+    fn default_app_id(&self) -> i64 {
+        crate::config::get_default_app_id()
+    }
+
+    /// Applies the existing private, group, and channel peer rules in this app.
+    fn authorize_peer(&self, scope: DialogUnreadScope, peer: &Peer) -> ProtocolResult<()> {
+        resolve_messages_peer_scope_for_app(
+            scope.app_id,
+            scope.user_id,
+            peer,
+            &self.chat_repo,
+            &self.chat_participant_repo,
+            &self.channel_repo,
+            &self.channel_participant_repo,
+        )
+        .map(|_| ())
+    }
+
+    /// Loads the native partition, preserving the storage adapter's legacy fallback.
+    fn list_marks(&self, scope: DialogUnreadScope) -> ProtocolResult<Vec<String>> {
+        block_on_repo(
+            self.contact_repo
+                .get_dialog_unread_marks(scope.app_id, scope.user_id),
+        )
+    }
+
+    /// Updates one mark without rewriting the rest of the account partition.
+    fn set_mark(
+        &self,
+        scope: DialogUnreadScope,
+        variant: &str,
+        unread: bool,
+    ) -> ProtocolResult<()> {
+        block_on_repo(self.contact_repo.set_dialog_unread_mark(
+            scope.app_id,
+            scope.user_id,
+            variant,
+            unread,
+        ))
+    }
+}
+
 pub struct MessagesMarkDialogUnreadHandler {
-    pub(super) contact_repo: Arc<dyn ContactRepository>,
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+    access: DialogUnreadAccess,
     pub(super) updates_manager: Arc<UpdatesManager>,
 }
 
@@ -1021,70 +1067,34 @@ impl MessagesMarkDialogUnreadHandler {
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
         Self {
-            contact_repo,
-            chat_repo,
-            chat_participant_repo,
-            channel_repo,
-            channel_participant_repo,
+            access: DialogUnreadAccess {
+                contact_repo,
+                chat_repo,
+                chat_participant_repo,
+                channel_repo,
+                channel_participant_repo,
+            },
             updates_manager,
         }
     }
 }
 
 impl RpcHandler for MessagesMarkDialogUnreadHandler {
+    /// Delegates validation and persistence ordering to the shared RPC.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesMarkDialogUnreadRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let caller_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-        let input_dialog_peer = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let app_id = required_context_app_id(context);
-        let authorize = |peer: &Peer| {
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )
-            .map(|_| ())
-        };
-        if let Some(parent) = req.parent_peer.as_ref() {
-            authorize(&resolve_mark_peer(parent, caller_id, app_id)?)?;
-        }
-        let key = resolve_dialog_unread_mark_key(input_dialog_peer, caller_id, app_id, authorize)?;
-        let unread = req.unread.unwrap_or(true);
-        debug!(
-            app_id,
-            caller_id,
-            ?key,
-            unread,
-            "setting dialog unread mark"
-        );
-        block_on_repo(self.contact_repo.set_dialog_unread_mark(
-            app_id,
-            caller_id,
-            &dialog_unread_mark_rule_variant(key),
-            unread,
-        ))?;
-        let state = self
-            .updates_manager
-            .next_user_state_for_app(app_id, caller_id);
-        self.updates_manager.record_user_update_for_app_device(
-            app_id,
-            caller_id,
-            context.device_id(),
-            state.pts,
-            state.seq,
-            unread_mark_update(key, unread, normalized_context_app_id(context)),
-        );
-        Ok(mark_dialog_unread_response(true))
+        mark_dialog_unread(&self.access, context, params, |scope, update| {
+            let state = self
+                .updates_manager
+                .next_user_state_for_app(scope.app_id, scope.user_id);
+            self.updates_manager.record_user_update_for_app_device(
+                scope.app_id,
+                scope.user_id,
+                context.device_id(),
+                state.pts,
+                state.seq,
+                update,
+            );
+        })
     }
 
     fn method_id(&self) -> i32 {
@@ -1106,85 +1116,25 @@ impl MessagesGetDialogUnreadMarksHandler {
         channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
     ) -> Self {
         Self {
-            contact_repo,
-            chat_repo,
-            chat_participant_repo,
-            channel_repo,
-            channel_participant_repo,
+            access: DialogUnreadAccess {
+                contact_repo,
+                chat_repo,
+                chat_participant_repo,
+                channel_repo,
+                channel_participant_repo,
+            },
         }
     }
 }
 
 pub struct MessagesGetDialogUnreadMarksHandler {
-    pub(super) contact_repo: Arc<dyn ContactRepository>,
-    pub(super) chat_repo: Arc<dyn ChatRepository>,
-    pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    pub(super) channel_repo: Arc<dyn ChannelRepository>,
-    pub(super) channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
+    access: DialogUnreadAccess,
 }
 
 impl RpcHandler for MessagesGetDialogUnreadMarksHandler {
+    /// Projects persisted keys through the shared visibility and wire rules.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = MessagesGetDialogUnreadMarksRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let caller_id = context
-            .user_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".to_string()))?;
-
-        let app_id = required_context_app_id(context);
-        let authorize = |peer: &Peer| {
-            resolve_messages_peer_scope_for_app(
-                app_id,
-                caller_id,
-                peer,
-                &self.chat_repo,
-                &self.chat_participant_repo,
-                &self.channel_repo,
-                &self.channel_participant_repo,
-            )
-            .map(|_| ())
-        };
-        let parent = req
-            .parent_peer
-            .as_ref()
-            .map(|input| {
-                let peer = resolve_mark_peer(input, caller_id, app_id)?;
-                authorize(&peer)?;
-                Ok::<_, ProtocolError>(peer)
-            })
-            .transpose()?;
-        let marks = block_on_repo(self.contact_repo.get_dialog_unread_marks(app_id, caller_id))?;
-        let keys: BTreeSet<_> = marks
-            .iter()
-            .filter_map(|value| parse_dialog_unread_mark_rule_variant(value))
-            .collect();
-        let mut result = Vec::new();
-        for key in keys {
-            let candidate = dialog_unread_mark_key_to_peer(key, Some(app_id));
-            if parent.is_some() && candidate != parent {
-                continue;
-            }
-            if let Some(peer) = candidate {
-                match authorize(&peer) {
-                    Ok(()) => {}
-                    Err(ProtocolError::RpcError {
-                        code: 403 | 404, ..
-                    }) => continue,
-                    Err(error) => return Err(error),
-                }
-            }
-            result.push(dialog_unread_mark_key_to_dialog_peer(
-                key,
-                normalized_context_app_id(context),
-            ));
-        }
-        debug!(
-            app_id,
-            caller_id,
-            marks = result.len(),
-            "loaded dialog unread marks"
-        );
-        Ok(get_dialog_unread_marks_response(result))
+        get_dialog_unread_marks(&self.access, context, params)
     }
 
     fn method_id(&self) -> i32 {

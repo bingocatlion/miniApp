@@ -110,7 +110,9 @@ assert_eq!(monitor.get_metrics().await.successful_deliveries, 1);
 
 兼容转发在构造写入计划前按消息所属应用核对调用方在来源群和目标群的成员资格。同群只核对一次，授权失败返回 403。转发到群继续保存来源引用，并为发送方写入账号更新。 [群转发回归](../../bugfix/BugFix-20261202-im-group-forward-app-scope.md)
 
-`routing::dialog_unread` 提供 `messages.markDialogUnread` 和 `messages.getDialogUnreadMarks` 的对端解析、键格式及回执编码。宿主用连接应用授权群、频道及父对端，再逐条写入标记。例如两台设备分别标记私聊和文件夹，读取时可同时看到两条结果。默认应用继续读取原隐私规则保存的标记，当前值和清除记录优先。 [接入与实库用例](../../bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)
+`mp_im::routing::dialog_unread` 执行 `messages.markDialogUnread` 和 `messages.getDialogUnreadMarks`。宿主用 `DialogUnreadMarkHost` 提供默认应用、对端授权和按应用账号分区的仓储。父对端先于存储读取授权，列表过滤已不可见的会话。调用 `mark_dialog_unread(&host, context, params, publish)` 时，标记写入成功后才交给 `publish` 发布账号 Updates。例如两台设备分别标记私聊和文件夹，读取时可同时看到两条结果。默认应用继续读取原隐私规则保存的标记，当前值和清除记录优先。 [独立调用示例](../../../crates/mp-im/src/routing/dialog_unread/tests.rs) [实库用例](../../bugfix/BugFix-20261202-im-dialog-unread-app-scope.md)
+
+`mp_im::protocol::read_state::MessageReadStateHandlers` 按兼容次序生成讨论、已读、群资料和输入状态的八条注册记录。宿主传入依赖仓储的六个处理器；共享目录自带 `messages.receivedMessages` 的无状态回执，以及 `messages.readMentions` 校验后返回 501 的现有行为。 [接口合同](../../../crates/mp-im/src/protocol/read_state/tests.rs)
 
 `routing::dialog_state::pinned` 提供兼容置顶会话的范围校验和回执。例如私聊快照指向消息 31 时，宿主从双方会话中匹配 31。近期页没有这个位置时，宿主按应用查索引，再核对双方。群与频道的资料读取使用当前应用的成员资格或频道创建者资格。 [置顶实库用例](../../bugfix/BugFix-20261202-im-pinned-dialog-scope.md)
 

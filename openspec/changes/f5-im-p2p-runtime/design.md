@@ -115,6 +115,8 @@ Updates 的实时保留调度由 `mp-im::updates::cleanup::scheduler` 提供。�
 
 兼容 Rust 频道已读处理器的水位、频道 PTS 和两条已读更新由 `mp-im::routing::read_history::channel` 编排。应用与频道共同定位分区。当前 Wire2 注册表按 D10 保留 `channels.readHistory` 和 `channels.readMessageContents` 的退役状态。
 
+兼容消息已读目录由 `mp-im::protocol::read_state` 提供。目录保留原方法次序、认证及变更标记，并直接提供无存储依赖的提及已读校验和接收位置回执。宿主继续为讨论、历史、内容已读、群资料和输入状态注入各自的仓储及 Updates。兼容手动未读的读写共享 `DialogUnreadMarkHost`。共享处理器先用连接账号和应用授权目标与父对端，列表去重并过滤离开后的会话，写入成功后发布账号更新。
+
 `mp-im::routing` 提供兼容协议的用户、群组和频道对端解析。`routing::history` 提供旧版历史的分页坐标和响应编码，兼容入口也用同一选择器识别显式的 V2 坐标。宿主负责应用映射、群组及频道成员权限和源仓储。
 
 ScyllaDB 兼容宿主通过 `mp-im::routing::envelope_read` 选择四个会话和历史 RPC 的读路径。宿主在网关注册时传入 ScyllaDB 原生处理器及 PostgreSQL 信封处理器。共享层使用当前已认证连接的协商结果和请求坐标决定调用，并按原编号和时限注册。

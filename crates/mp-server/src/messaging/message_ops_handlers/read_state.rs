@@ -4,6 +4,9 @@
 
 use super::*;
 use mp_im::envelope::rpc::read_receipt::read_canonical_private_history;
+pub use mp_im::protocol::read_state::{
+    MessagesReadMentionsHandler, MessagesReceivedMessagesHandler,
+};
 use mp_im::protocol::typing::legacy::{handle_set_typing, TypingRecipientPage, TypingRoom};
 use mp_im::routing::read_history::channel::{
     read_channel_history, ChannelReadHistoryHost, ChannelReadScope,
@@ -12,8 +15,7 @@ use mp_im::routing::read_history::contents::{
     read_message_contents, ContentReadHost, ContentReadScope,
 };
 use mp_im::routing::read_history::{
-    ensure_positive_max_id, read_legacy_history, selects_canonical_read_receipt, LegacyReadDialog,
-    LegacyReadHistoryHost,
+    read_legacy_history, selects_canonical_read_receipt, LegacyReadDialog, LegacyReadHistoryHost,
 };
 
 pub struct MessagesReadDiscussionHandler {
@@ -83,56 +85,6 @@ impl RpcHandler for MessagesReadDiscussionHandler {
 
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiMessagesReaddiscussion as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-#[derive(Default)]
-pub struct MessagesReadMentionsHandler;
-
-impl MessagesReadMentionsHandler {
-    /// Creates a new `MessagesReadMentionsHandler`.
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl RpcHandler for MessagesReadMentionsHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-        let req = MessagesReadMentionsRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "peer is required".to_string(),
-        })?;
-        let (peer, _) = resolve_input_peer_with_default(
-            peer_input,
-            caller_id,
-            normalized_context_app_id(context),
-        )?;
-
-        match peer.kind.as_ref() {
-            Some(peer::Kind::PeerChannel(channel)) if channel.channel_id > 0 => {}
-            Some(peer::Kind::PeerChat(chat)) if chat.chat_id > 0 => {}
-            Some(peer::Kind::PeerUser(user)) if user.user_id > 0 => {}
-            _ => {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "invalid peer".to_string(),
-                });
-            }
-        }
-
-        Err(user_state_mutation_pending("messages.readMentions"))
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesReadmentions as i32
     }
 
     fn timeout(&self) -> Duration {
@@ -405,43 +357,6 @@ impl RpcHandler for ChannelsReadHistoryHandler {
 
     fn method_id(&self) -> i32 {
         ApiMethodId::ApiChannelsReadhistory as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-#[derive(Default)]
-pub struct MessagesReceivedMessagesHandler;
-
-impl MessagesReceivedMessagesHandler {
-    /// Creates a new `MessagesReceivedMessagesHandler`.
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl RpcHandler for MessagesReceivedMessagesHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let caller_id = require_user_id(context)?;
-
-        let req = MessagesReceivedMessagesRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        ensure_positive_max_id(req.max_id)?;
-
-        debug!(
-            caller_id,
-            max_id = req.max_id,
-            "handling messages.receivedMessages"
-        );
-
-        Ok(received_messages_response(req.max_id))
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiMessagesReceivedmessages as i32
     }
 
     fn timeout(&self) -> Duration {

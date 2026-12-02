@@ -44,11 +44,10 @@ use im_protocol::protocol::{
     contacts_contacts, contacts_imported_contacts, dialog, imported_contact, input_contact,
     input_dialog_peer, input_file, input_photo, input_privacy_key, input_privacy_rule,
     message_peer_reaction, message_reactions, messages_affected_messages, peer,
-    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule,
-    received_notify_message, uk_message, uk_update, uk_updates, user, user_status,
-    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
-    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
-    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    peer_notify_settings, photo, photos_photo, photos_photos, privacy_rule, uk_message, uk_update,
+    uk_updates, user, user_status, AccountChangePhoneRequest, AccountCheckUsernameRequest,
+    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
+    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetNotifySettingsRequest,
     AccountGetPasswordRequest, AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest,
     AccountGetPrivacyResponse, AccountGetTmpPasswordRequest, AccountGetTmpPasswordResponse,
@@ -76,7 +75,7 @@ use im_protocol::protocol::{
     MessagesClearRecentReactionsRequest, MessagesDeleteMessagesRequest,
     MessagesDeleteMessagesResponse, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
-    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
+    MessagesGetDialogsRequest, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetHistoryRequest, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesGetPeerSettingsRequest, MessagesGetPinnedDialogsRequest,
@@ -84,9 +83,7 @@ use im_protocol::protocol::{
     MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
     MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
     MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
-    MessagesMarkDialogUnreadRequest, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
-    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
-    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
+    MessagesReadDiscussionRequest, MessagesReadHistoryRequest, MessagesReadMessageContentsRequest,
     MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
     MessagesReorderPinnedSavedDialogsRequest, MessagesSavedDialogs,
     MessagesSearchCustomEmojiRequest, MessagesToggleDialogFilterTagsRequest,
@@ -104,8 +101,8 @@ use im_protocol::protocol::{
     PrivacyValueAllowCloseFriendsCtor, PrivacyValueAllowContactsCtor, PrivacyValueAllowPremiumCtor,
     PrivacyValueAllowUsersCtor, PrivacyValueDisallowAllCtor, PrivacyValueDisallowBotsCtor,
     PrivacyValueDisallowChatParticipantsCtor, PrivacyValueDisallowContactsCtor,
-    PrivacyValueDisallowUsersCtor, ReceivedNotifyMessage, ReceivedNotifyMessageCtor, UkMessage,
-    UkUpdate, UkUpdates, UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
+    PrivacyValueDisallowUsersCtor, UkMessage, UkUpdate, UkUpdates,
+    UpdateChannelReadMessagesContentsCtor, UpdateDeleteChannelMessagesCtor,
     UpdateDeleteMessagesCtor, UpdateDialogStateCtor, UpdatesCtor, User, UserEmptyCtor, UserStatus,
     UserStatusOfflineCtor, UserStatusOnlineCtor, UsersGetFullUserResponse, UsersUserFull,
 };
@@ -1348,20 +1345,6 @@ fn list_visible_channels_for_app(
     }
 
     Ok(channels)
-}
-
-fn received_messages_response(max_id: i32) -> Vec<u8> {
-    let resp = MessagesReceivedMessagesResponse {
-        result: vec![ReceivedNotifyMessage {
-            kind: Some(received_notify_message::Kind::ReceivedNotifyMessage(
-                ReceivedNotifyMessageCtor {
-                    id: max_id,
-                    flags: 0,
-                },
-            )),
-        }],
-    };
-    resp.encode_to_vec()
 }
 
 fn require_user_id(context: &RpcContext) -> ProtocolResult<i64> {

@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 
 use im_protocol::protocol::{
     dialog_peer, input_dialog_peer, peer, uk_update, DialogPeer, DialogPeerCtor,
-    DialogPeerFolderCtor, InputDialogPeer, InputPeer, MessagesGetDialogUnreadMarksResponse,
+    DialogPeerFolderCtor, InputDialogPeer, InputPeer, MessagesGetDialogUnreadMarksRequest,
+    MessagesGetDialogUnreadMarksResponse, MessagesMarkDialogUnreadRequest,
     MessagesMarkDialogUnreadResponse, Peer, PeerChannelCtor, PeerChatCtor, PeerUserCtor, UkUpdate,
     UpdateDialogUnreadMarkCtor,
 };
-use im_protocol::{ProtocolError, ProtocolResult};
+use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
 use prost::Message;
 
 use super::resolve_input_peer_with_default;
@@ -26,6 +27,128 @@ pub enum DialogUnreadMarkKey {
     Chat(i64),
     Channel(i64),
     Folder(i32),
+}
+
+/// Effective storage coordinates of one account's manual unread marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialogUnreadScope {
+    pub app_id: i64,
+    pub user_id: i64,
+}
+
+/// Host operations for manual unread marks scoped to the authenticated application.
+pub trait DialogUnreadMarkHost {
+    /// Returns the compatibility application when the connection supplies no positive ID.
+    fn default_app_id(&self) -> i64;
+
+    /// Checks the account's current access to a peer in the storage application.
+    fn authorize_peer(&self, scope: DialogUnreadScope, peer: &Peer) -> ProtocolResult<()>;
+
+    /// Loads persisted keys, including any legacy fallback provided by the store.
+    fn list_marks(&self, scope: DialogUnreadScope) -> ProtocolResult<Vec<String>>;
+
+    /// Sets one persisted key and completes before the account update is published.
+    fn set_mark(&self, scope: DialogUnreadScope, variant: &str, unread: bool)
+        -> ProtocolResult<()>;
+}
+
+/// Applies one manual unread change and publishes it after storage succeeds.
+pub fn mark_dialog_unread(
+    host: &impl DialogUnreadMarkHost,
+    context: &RpcContext,
+    params: &[u8],
+    publish: impl FnOnce(DialogUnreadScope, UkUpdate),
+) -> ProtocolResult<Vec<u8>> {
+    let request = MessagesMarkDialogUnreadRequest::decode(params)
+        .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+    let (scope, wire_app_id) = unread_scope(host, context)?;
+    let input = request
+        .peer
+        .as_ref()
+        .ok_or_else(|| ProtocolError::RpcError {
+            code: 400,
+            message: "peer is required".into(),
+        })?;
+    if let Some(parent) = request.parent_peer.as_ref() {
+        let parent = resolve_mark_peer(parent, scope.user_id, scope.app_id)?;
+        host.authorize_peer(scope, &parent)?;
+    }
+    let key = resolve_dialog_unread_mark_key(input, scope.user_id, scope.app_id, |peer| {
+        host.authorize_peer(scope, peer)
+    })?;
+    let unread = request.unread.unwrap_or(true);
+    tracing::debug!(
+        app_id = scope.app_id,
+        caller_id = scope.user_id,
+        ?key,
+        unread,
+        "setting dialog unread mark"
+    );
+    host.set_mark(scope, &dialog_unread_mark_rule_variant(key), unread)?;
+    publish(scope, unread_mark_update(key, unread, wire_app_id));
+    Ok(mark_dialog_unread_response(true))
+}
+
+/// Returns visible persisted marks, optionally restricted to a parent peer.
+pub fn get_dialog_unread_marks(
+    host: &impl DialogUnreadMarkHost,
+    context: &RpcContext,
+    params: &[u8],
+) -> ProtocolResult<Vec<u8>> {
+    let request = MessagesGetDialogUnreadMarksRequest::decode(params)
+        .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+    let (scope, wire_app_id) = unread_scope(host, context)?;
+    let parent = request
+        .parent_peer
+        .as_ref()
+        .map(|input| {
+            let peer = resolve_mark_peer(input, scope.user_id, scope.app_id)?;
+            host.authorize_peer(scope, &peer)?;
+            Ok::<_, ProtocolError>(peer)
+        })
+        .transpose()?;
+    let keys: BTreeSet<_> = host
+        .list_marks(scope)?
+        .iter()
+        .filter_map(|value| parse_dialog_unread_mark_rule_variant(value))
+        .collect();
+    let mut result = Vec::new();
+    for key in keys {
+        let candidate = dialog_unread_mark_key_to_peer(key, Some(scope.app_id));
+        if parent.is_some() && candidate != parent {
+            continue;
+        }
+        if let Some(peer) = candidate {
+            match host.authorize_peer(scope, &peer) {
+                Ok(()) => {}
+                Err(ProtocolError::RpcError {
+                    code: 403 | 404, ..
+                }) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        result.push(dialog_unread_mark_key_to_dialog_peer(key, wire_app_id));
+    }
+    tracing::debug!(
+        app_id = scope.app_id,
+        caller_id = scope.user_id,
+        marks = result.len(),
+        "loaded dialog unread marks"
+    );
+    Ok(get_dialog_unread_marks_response(result))
+}
+
+/// Resolves storage scope while retaining omission of the optional wire application.
+fn unread_scope(
+    host: &impl DialogUnreadMarkHost,
+    context: &RpcContext,
+) -> ProtocolResult<(DialogUnreadScope, Option<i64>)> {
+    let user_id = context
+        .user_id()
+        .ok_or_else(|| ProtocolError::AuthenticationFailed("missing user_id".into()))?;
+    let wire_app_id = context.app_id().filter(|app_id| *app_id > 0);
+    let app_id = wire_app_id.unwrap_or_else(|| host.default_app_id());
+    Ok((DialogUnreadScope { app_id, user_id }, wire_app_id))
 }
 
 /// Resolves a request peer in the effective application and rejects invalid IDs.
@@ -224,3 +347,6 @@ pub fn get_dialog_unread_marks_response(result: Vec<DialogPeer>) -> Vec<u8> {
 pub fn mark_dialog_unread_response(result: bool) -> Vec<u8> {
     MessagesMarkDialogUnreadResponse { result }.encode_to_vec()
 }
+
+#[cfg(test)]
+mod tests;

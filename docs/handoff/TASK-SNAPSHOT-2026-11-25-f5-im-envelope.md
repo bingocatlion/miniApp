@@ -2853,3 +2853,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容消息与协议服务分别通过 321 和 34 项。Docker 探测超时，本机 PostgreSQL 17.12 通过 20 项合同。通过生产注册后的 RPC 验证按 ID 查询的租户范围、退出群后的可见性，以及当前应用的群资料和成员分页。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
 - Cargo 生成宿主及数据库合同测试程序后，为数据库预留空间而停止附带的宿主主程序编译。直接执行当轮生成的测试程序。实库最后一项首次建库时磁盘写满，清理约 571 MiB 闲置的宿主与 FFI 编译产物后，重新创建本机数据库并补跑通过。
 - F5 为 54/59。1.1 接着核对兼容会话已读和未读状态方法的注册与存储注入，并在合并剩余边界后刷新搬移源码包回执。 [读状态注册](../../crates/mp-server/src/messaging/message_ops_handlers/registration.rs)
+
+### 2026-12-02 · 兼容会话未读标记与消息已读注册
+
+- 手动未读标记的连接应用解析、父对端先验授权、标记读写、结果过滤及写入后发布进入 `mp-im`。兼容宿主提供当前权限、原生逐条仓储和账号 Updates。应用回退和旧标记格式沿用已有契约。 [调用示例](../detailed-design/services/mp-im.md) [逻辑合同](../../crates/mp-im/src/routing/dialog_unread/tests.rs)
+- 八个兼容已读与输入状态方法由共享目录按原顺序注册。目录直接提供 `messages.receivedMessages` 的回执和 `messages.readMentions` 的参数校验及 501 响应。宿主注入另外六个处理器，原方法号、认证和超时继续生效。 [注册合同](../../crates/mp-im/src/protocol/read_state/tests.rs)
+- 两条新合同分别从 `not yet implemented: commit a scoped unread mark before publishing it` 和 `not yet implemented: assemble the compatibility read-state catalog` 转为通过。`mp-im/server` 通过 824 项，原有 1 项文档示例标为忽略。依赖隔离、格式检查和 13 项 OpenSpec 严格校验通过。
+- 兼容宿主带 PostgreSQL、ScyllaDB、Redis 和 NATS 的构建通过，生成主程序及两组测试程序。兼容消息 RPC 321 项、协议服务 34 项通过。Docker 探测超时，本机 PostgreSQL 17.12 的 20 项租户合同全部通过，覆盖默认应用的旧标记、并发写入、其他应用隔离及受限角色。 [实库合同](../../crates/mp-server/tests/im_tenant_scope_postgres_contract_test.rs)
+- 首次宿主构建受磁盘空间影响。确认缓存可重建且相应文件无人占用后清理了闲置 Rust 产物及约 4 GiB 的旧 Go 编译缓存，可用空间在重试前恢复到约 6 GiB。此后主程序和测试程序均完成构建。
+- F5 为 54/59。1.1 接着核对兼容消息删除与撤回的共同编排，保留应用范围、当前群成员权限及按实际提交记录发布的契约。 [撤回入口](../../crates/mp-server/src/messaging/message_ops_handlers/message_mutations.rs) [既有撤回合同](../bugfix/BugFix-20261201-im-legacy-delete-fanout-scope.md)

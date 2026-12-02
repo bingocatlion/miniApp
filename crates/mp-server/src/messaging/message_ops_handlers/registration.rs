@@ -5,6 +5,7 @@
 
 use super::*;
 use mp_im::protocol::message_queries::MessageQueryHandlers;
+use mp_im::protocol::read_state::MessageReadStateHandlers;
 
 /// Repositories and services shared by the per-area handler registration functions.
 pub(super) struct MessageOpHandlerDeps {
@@ -568,126 +569,50 @@ pub(super) fn register_read_state_handlers(
     entries: &mut Vec<MessageOpHandlerEntry>,
     deps: &MessageOpHandlerDeps,
 ) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetdiscussionmessage as i32,
-            name: "messages.getDiscussionMessage".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetDiscussionMessageHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.message_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReaddiscussion as i32,
-            name: "messages.readDiscussion".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesReadDiscussionHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_repo),
-            Arc::clone(&deps.channel_participant_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReadmentions as i32,
-            name: "messages.readMentions".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesReadMentionsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetfullchat as i32,
-            name: "messages.getFullChat".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetFullChatHandler::new(
-            Arc::clone(&deps.chat_repo),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.tenant_app_mappings),
-        )),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReadhistory as i32,
-            name: "messages.readHistory".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(
-            MessagesReadHistoryHandler::new_with_manager_and_chat_participants(
-                Arc::clone(&deps.dialog_repo),
+    entries.extend(
+        MessageReadStateHandlers {
+            discussion_message: Box::new(MessagesGetDiscussionMessageHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
                 Arc::clone(&deps.message_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            read_discussion: Box::new(MessagesReadDiscussionHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.channel_repo),
+                Arc::clone(&deps.channel_participant_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            full_chat: Box::new(MessagesGetFullChatHandler::new(
+                Arc::clone(&deps.chat_repo),
+                Arc::clone(&deps.chat_participant_repo),
+                Arc::clone(&deps.tenant_app_mappings),
+            )),
+            read_history: Box::new(
+                MessagesReadHistoryHandler::new_with_manager_and_chat_participants(
+                    Arc::clone(&deps.dialog_repo),
+                    Arc::clone(&deps.message_repo),
+                    Arc::clone(&deps.updates_manager),
+                    Arc::clone(&deps.chat_participant_repo),
+                ),
+            ),
+            read_contents: Box::new(
+                MessagesReadMessageContentsHandler::new_with_manager_and_messages(
+                    Arc::clone(&deps.updates_manager),
+                    Arc::clone(&deps.message_repo),
+                ),
+            ),
+            typing: Box::new(MessagesSetTypingHandler::new_with_manager(
                 Arc::clone(&deps.updates_manager),
                 Arc::clone(&deps.chat_participant_repo),
-            ),
-        ),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReceivedmessages as i32,
-            name: "messages.receivedMessages".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesReceivedMessagesHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReadmessagecontents as i32,
-            name: "messages.readMessageContents".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(
-            MessagesReadMessageContentsHandler::new_with_manager_and_messages(
-                Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.message_repo),
-            ),
-        ),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesSettyping as i32,
-            name: "messages.setTyping".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesSetTypingHandler::new_with_manager(
-            Arc::clone(&deps.updates_manager),
-            Arc::clone(&deps.chat_participant_repo),
-            Arc::clone(&deps.channel_participant_repo),
-        )),
-    ));
+                Arc::clone(&deps.channel_participant_repo),
+            )),
+        }
+        .entries(),
+    );
 }
 
 /// Registers the contacts handlers (statuses, list, import, delete, block, unblock).
