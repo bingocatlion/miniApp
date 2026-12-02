@@ -1,0 +1,16 @@
+{
+  "checkedDate": "2026-12-02",
+  "task": "F6 10.2",
+  "fixture": "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+  "fixtureExecutableSha256": "645bb441d51adaa642c5b66910072c3a3e80836dec057636625e666e08118c55",
+  "backend": "local Auth, PostgreSQL 17.12 and Wire2 WSS",
+  "testsPassed": 1,
+  "elapsedSeconds": 5.93,
+  "verified": [
+    "The enrolled signer registers the application's certificate and endpoint",
+    "A mismatched issuer public key is rejected",
+    "A tampered endpoint proof fails without replacing the existing record",
+    "Renewal persists a new certificate and only the new endpoint is discovered",
+    "Disabling P2P rejects new registration and keeps ordinary IM connected"
+  ]
+}

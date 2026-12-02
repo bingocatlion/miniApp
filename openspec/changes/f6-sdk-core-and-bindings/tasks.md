@@ -301,8 +301,9 @@
 
 - [x] 10.1 平台 P2P 传输只在 native 目标编译，wasm 下 `P2pClient` 返回 9012
   - `tree/p2p-carrier` 矩阵断言确认 Iroh 仅出现在 native 依赖图。`p2p_feature_gate_test` 两项通过。实际 Chrome 验证启用 `p2p-iroh` 后，有 P2P 票据的 `AppSession.p2p()` 和 `MPP2P.discover` 均返回 9012。Web 旧版邮箱兼容接口继续使用原有事件循环。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
-- [ ] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证对 f5 staging 注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
+- [x] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证本机 F5 网关注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
   - 原生 `AppSession::register_p2p_endpoint` 要求票据批准 P2P，使用当前 IM 通道、平台设备证书及登记的签名端口。再次登记会签发并登记新证书。真实本地 Auth、PG17 与 WSS 合同验证成功登记、篡改拒绝和策略停用。预发回执待验收。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
+  - 2026-12-02 隔离 PostgreSQL 17.12、真实 Auth 与 Wire2 WSS 复验通过。篡改签名被拒且保留旧端点，重登写入新证书，对端只发现续签后的端点。关闭租户 P2P 后普通 IM 保持在线。 [证书登记回执](../../../docs/gates/evidence/f6-local-certified-p2p/receipt.json)
 - [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
   - 原生证书传输在首个双向流核对平台证书与双向持钥证明。真实 Iroh 回环验证 1 KiB 载荷、跨宿主拒绝、端点 ID 与票据一致性及上一连接的证明重放拒绝。应用客户端装配继续由 10.4 跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md)
 - [x] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过

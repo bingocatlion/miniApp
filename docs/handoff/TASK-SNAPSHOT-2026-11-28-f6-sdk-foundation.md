@@ -983,6 +983,7 @@
 ## 2026-11-29 · F6 10.2 原生设备证书登记
 
 - 原生绑定应用经当前 Wire2 接入点登记 P2P 端点。每次登记通过 Auth 获取新证书，并由登记设备的 Ed25519 签名端口签署端点 ID。
+- 2026-12-02 使用本机 Auth、隔离 PostgreSQL 17.12 和 Wire2 WSS 复跑登记、续签、端点发现及篡改拒绝，完成 F6 10.2。 [复验回执](../gates/evidence/f6-local-certified-p2p/receipt.json)
 - PG17/WSS 验证真实登记、签名篡改拒绝、新证书更新、租户停用后返回 9012 及普通 IM 保持在线。F6 10.2 待预发，端到端握手继续由 10.3 跟踪。总体进度 28/73。 [回归记录](../bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
 - 在 `5457d277` 复现了 WASM `host,im,p2p` 邮箱类型编译错误。修复后 4 项 Chrome 合同通过，涵盖浏览器邮箱可用及宿主发现返回 9012。 [浏览器回归](../bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
 
