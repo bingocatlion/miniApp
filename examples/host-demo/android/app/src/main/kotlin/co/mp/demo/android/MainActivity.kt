@@ -1,0 +1,42 @@
+package co.mp.demo.android
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Button
+import android.widget.Toast
+import com.didi.dimina.Dimina
+import com.didi.dimina.bean.MiniProgram
+import org.json.JSONObject
+
+private const val SAMPLE_APP_ID = "wx92269e3b2f304afc"
+
+class MainActivity : Activity() {
+    /** Shows the local sample launch action. */
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(Button(this).apply {
+            text = "启动示例小程序"
+            setOnClickListener { launchBundledSample() }
+        })
+    }
+
+    /** Passes the bundled package metadata to the public Dimina launch API. */
+    private fun launchBundledSample() {
+        try {
+            val metadata = assets.open("jsapp/$SAMPLE_APP_ID/config.json")
+                .bufferedReader().use { JSONObject(it.readText()) }
+            check(metadata.getString("appId") == SAMPLE_APP_ID)
+            val sample = MiniProgram(
+                appId = SAMPLE_APP_ID,
+                name = metadata.getString("name"),
+                path = metadata.getString("path"),
+                versionCode = metadata.getInt("versionCode"),
+                versionName = metadata.getString("versionName"),
+            )
+            Dimina.init(applicationContext, Dimina.DiminaConfig.Builder().build())
+                .startMiniProgram(this, sample)
+        } catch (_: Exception) {
+            Toast.makeText(this, "示例小程序启动失败", Toast.LENGTH_LONG).show()
+        }
+    }
+}
