@@ -174,6 +174,8 @@ struct InboxPositionRecovery {
 struct LiveInboxLink {
     scope: EnvelopeSyncScope,
     link: Arc<futures::lock::Mutex<()>>,
+    /// Readers require the initial dialog baseline as well as the difference cursor.
+    history_ready: bool,
     /// Open device entries with no local payload effect need only their ordered positions.
     buffered_positions: BTreeSet<i64>,
     reading_inbox: bool,
@@ -521,14 +523,19 @@ impl UpdatesSyncManager {
         self.need_get_diff.load(Ordering::Acquire)
     }
 
-    /// Reports whether the current Wire2 link has committed its first account difference.
+    /// Reports whether this Wire2 link has committed the initial difference and dialog baseline.
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) fn envelope_caught_up(&self) -> bool {
         self.rpc
             .envelope_sync_scope()
             .zip(self.rpc.wire2_sync_session())
             .is_some_and(|(scope, link)| {
-                self.is_live_inbox_link(&scope, &link) && !self.wire2_sync_halted()
+                let ready = self
+                    .live_inbox_link
+                    .lock()
+                    .as_ref()
+                    .is_some_and(|live| live.matches(&scope, &link) && live.history_ready);
+                ready && self.is_wire2_session_current(&link) && !self.wire2_sync_halted()
             })
     }
 
@@ -767,10 +774,19 @@ impl UpdatesSyncManager {
             }
             let loaded_scope = self.loaded_envelope_scope.clone();
             let observed_positions = self.observed_dialog_positions.clone();
+            let live_inbox_link = self.live_inbox_link.clone();
+            let reset_scope = scope.clone();
             let worker_commit = commit.clone();
             let on_commit = move || {
                 *loaded_scope.lock() = None;
                 *observed_positions.lock() = None;
+                if let Some(live) = live_inbox_link
+                    .lock()
+                    .as_mut()
+                    .filter(|live| live.scope == reset_scope)
+                {
+                    live.history_ready = false;
+                }
                 drop(worker_commit);
             };
             if commit_owned_batch_then(
@@ -1507,6 +1523,7 @@ impl UpdatesSyncManager {
                                     *live = Some(LiveInboxLink {
                                         scope: scope.clone(),
                                         link: Arc::clone(&session.send_lock),
+                                        history_ready: false,
                                         buffered_positions: BTreeSet::new(),
                                         reading_inbox: false,
                                     });
@@ -1522,11 +1539,17 @@ impl UpdatesSyncManager {
                                     InboxBatchSource::Difference,
                                 ).await;
                             }
-                            if self.bootstrap_dialog_snapshot(scope).await? {
-                                let _commit = self.account_commit.lock().await;
-                                self.check_transport_scope(Some(scope))?;
-                                if self.connection_state() == ConnectionState::Authenticated {
+                            let has_more_dialogs = self.bootstrap_dialog_snapshot(scope).await?;
+                            let _commit = self.account_commit.lock().await;
+                            self.check_transport_scope(Some(scope))?;
+                            if self.connection_state() == ConnectionState::Authenticated {
+                                if has_more_dialogs {
                                     *self.dialog_continuation_scope.lock() = Some(Arc::new(scope.clone()));
+                                }
+                                if let Some(session) = inbox_session.as_ref().filter(|session| self.is_wire2_session_current(session)) {
+                                    if let Some(live) = self.live_inbox_link.lock().as_mut().filter(|live| live.matches(scope, session)) {
+                                        live.history_ready = true;
+                                    }
                                 }
                             }
                         }

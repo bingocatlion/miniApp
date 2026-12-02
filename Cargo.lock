@@ -5443,6 +5443,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-sdk-dart-platform"
+version = "0.1.0"
+dependencies = [
+ "mp-sdk-c-abi-core",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "mp-sdk-ffi"
 version = "0.1.0"
 dependencies = [

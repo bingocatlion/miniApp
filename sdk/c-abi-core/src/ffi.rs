@@ -81,8 +81,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_create(
                     Some(bridge) => Arc::new(bridge),
                     None => Arc::new(NoPorts),
                 };
-            let kernel = kernel_factory()(&config, host_ports)?;
-            Ok(Box::into_raw(Box::new(MpSdkHandle { kernel })))
+            create_with_host_ports(&config, host_ports)
         },
     );
     match result {
@@ -97,6 +96,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_create(
             ptr::null_mut()
         }
     }
+}
+
+/// Creates the shared opaque handle for bindings that marshal ports themselves.
+/// The binding releases the returned handle with [`mp_sdk_ffi_free`].
+pub fn create_with_host_ports(
+    config: &str,
+    ports: Arc<dyn HostPorts>,
+) -> Result<*mut MpSdkHandle, FfiError> {
+    let kernel = kernel_factory()(config, ports)?;
+    Ok(Box::into_raw(Box::new(MpSdkHandle { kernel })))
 }
 
 /// Frees a handle (null is ignored). Pending callbacks may still fire afterwards; the caller keeps

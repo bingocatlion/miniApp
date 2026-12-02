@@ -838,6 +838,14 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 共享 C ABI 的同步宿主 Port 仅在 SDK 阻塞工作线程调用。发起等待的线程不在该工作池时，debug 触发 BD-04 断言，release 提前返回 `9030 sdk.binding_thread`，错误详情包含端口名。两种构建都在判断之后才调用宿主回调。
 
+### Dart 原生账号
+
+Dart 的平台宿主从包入口导入 `MpSdk`，通过 `await MpSdk.create(...)` 开启 Foundation。传入实际登记平台、设备 Ed25519 公钥和宿主的异步签名回调。原生账号宿主启用 `nativeAccount`，并可通过 `consentUi` 呈现授权方提供的应用名称、图标及权限说明。Wire2 使用独立的 X25519 私钥，由 `PlatformWire2Config` 传入。
+
+宿主先取得 `prepareLaunch` 的票据。`bindApp` 返回 9011 时打开登录或注册界面，再用原票据绑定。验证码发放、注册和口令或验证码登录均为 Future。应用级 IM 走 `AppSession.im()`，需要交互式授权时使用 `imWithConsent()`。发送时为每条消息提供固定 UUIDv7，使用 `sendStatus` 获取提交回执。首次会话快照与差量提交后，`AppSession.readiness()` 报告 `im=caught_up`，此时可以读取 `history`。切换账号先等待 `onHostLogout()`，销毁宿主前等待 `shutdown()`。
+
+平台原生库目标为 `mp-sdk-dart-platform`，内含共享 C ABI。Dart 先接收端口编号，再复制请求 JSON，结果 JSON 的所有权由内核移交给 Dart。关闭时先终止端口等待、排空已受理的结果，再释放 SDK 和 isolate 回调。现有 `SdkClient` 和预签发凭据入口继续使用原来的动态库，平台库与移动端 Flutter 制品的整合由 F6 7.5 跟踪。 [本机用法与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

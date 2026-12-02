@@ -5,7 +5,7 @@ use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
 use diesel::sql_types::Bool;
 use diesel::{
     connection::SimpleConnection,
-    sql_types::{Binary, Text, Uuid as SqlUuid},
+    sql_types::{Binary, Nullable, Text, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use ed25519_dalek::{Signer, SigningKey};
@@ -339,10 +339,21 @@ impl NativeAccountStack {
     }
 
     /// Moves the isolated registration challenge past its contact cooldown.
-    fn age_registration(&mut self) {
-        // Age the already-consumed test challenge across the shared contact cooldown without sleeping a minute.
-        let changed = diesel::sql_query("UPDATE mp_auth.native_otp_challenge SET created_at=created_at-interval '2 minutes', expires_at=expires_at-interval '2 minutes', consumed_at=consumed_at-interval '2 minutes' WHERE tenant_id=$1 AND purpose='register' AND consumed_at IS NOT NULL")
-            .bind::<SqlUuid, _>(self.tenant).execute(&mut self.admin).unwrap();
+    fn age_registration(&mut self, public_key: Option<&[u8]>) {
+        let changed = diesel::sql_query(
+            "UPDATE mp_auth.native_otp_challenge c
+             SET created_at=c.created_at-interval '2 minutes',
+                 expires_at=c.expires_at-interval '2 minutes',
+                 consumed_at=c.consumed_at-interval '2 minutes'
+             FROM mp_auth.device_key d
+             WHERE c.tenant_id=$1 AND c.purpose='register' AND c.consumed_at IS NOT NULL
+               AND d.tenant_id=c.tenant_id AND d.id=c.device_key_id
+               AND ($2 IS NULL OR d.public_key=$2)",
+        )
+        .bind::<SqlUuid, _>(self.tenant)
+        .bind::<Nullable<Binary>, _>(public_key)
+        .execute(&mut self.admin)
+        .unwrap();
         assert_eq!(changed, 1);
     }
 
@@ -439,7 +450,7 @@ async fn should_register_bind_and_sign_in_through_the_live_native_account_stack(
         .await
         .unwrap_err();
     assert_eq!(limited.error_code(), 1005);
-    stack.age_registration();
+    stack.age_registration(None);
     assert_eq!(
         account
             .request_code(CONTACT, NativeOtpPurpose::Login)
@@ -586,7 +597,14 @@ async fn drive_host(
                 input.write_all(b"\n").await.unwrap();
                 continue;
             } else if line == "native-account-control:age-registration" {
-                stack.age_registration();
+                stack.age_registration(None);
+                input.as_mut().unwrap().write_all(b"ready\n").await.unwrap();
+                continue;
+            } else if let Some(key) = line.strip_prefix("native-account-control:age-registration:")
+            {
+                let key = hex::decode(key).expect("hex-encoded Ed25519 public key");
+                assert_eq!(key.len(), 32);
+                stack.age_registration(Some(&key));
                 input.as_mut().unwrap().write_all(b"ready\n").await.unwrap();
                 continue;
             } else if let Some(reference) = line.strip_prefix("native-account-control:user:") {

@@ -448,13 +448,13 @@ async fn exercise(tls: &Path) {
     sender.shutdown().await.unwrap();
     peer.shutdown().await.unwrap();
 
-    verify_durable(&mut stack, &conversation);
+    verify_durable(&mut stack, &conversation, 2);
     stack.stop().await;
     println!("NATIVE_ACCOUNT_WIRE2_PASS users=2 online=2 receipts=2 revoked_hosts=2");
 }
 
 /// Verifies both successful account grants and both committed sides of the conversation.
-fn verify_durable(stack: &mut NativeAccountStack, conversation: &str) {
+fn verify_durable(stack: &mut NativeAccountStack, conversation: &str, consumed_codes: i32) {
     let durable = diesel::sql_query(
         "SELECT jsonb_build_object(
              'native_accounts', (SELECT count(*) FROM mp_auth.mp_user WHERE tenant_id=$1 AND source='native'),
@@ -480,8 +480,8 @@ fn verify_durable(stack: &mut NativeAccountStack, conversation: &str) {
         durable.counts,
         json!({
             "native_accounts": 2,
-            "otp_challenges": 2,
-            "consumed_codes": 2,
+            "otp_challenges": consumed_codes,
+            "consumed_codes": consumed_codes,
             "consents": 2,
             "im_credentials": 2,
             "active_device_sessions": 0,
@@ -572,11 +572,21 @@ async fn exercise_mobile(tls: &Path, platform: &str) {
     let peer = bound.im().await.unwrap();
     let peer_id = peer.user_id().unwrap();
     let mut events = bound.subscribe_im_messages().unwrap();
-    let mut command = Command::new("node");
-    command
-        .arg(format!(
+    let mut command = if platform == "dart" {
+        let mut dart = Command::new(std::env::var_os("MP_TEST_DART_BIN").expect("Dart runtime"));
+        dart.args([
+            "--packages=sdk/bindings-dart/.dart_tool/package_config.json",
+            "sdk/bindings-dart/tool/native_account_wire2_smoke.dart",
+        ]);
+        dart
+    } else {
+        let mut node = Command::new("node");
+        node.arg(format!(
             "sdk/bindings-ffi/tests/native-account/{platform}-fixture.mjs"
-        ))
+        ));
+        node
+    };
+    command
         .env(
             "MP_TEST_NATIVE_MOBILE_WIRE",
             &stack.wire2.as_ref().unwrap().endpoint,
@@ -595,7 +605,8 @@ async fn exercise_mobile(tls: &Path, platform: &str) {
     peer_sdk.on_host_logout().await.unwrap();
     peer_sdk.shutdown().await.unwrap();
     assert!(active_im_authorities(&mut stack).is_empty());
-    verify_durable(&mut stack, &conversation);
+    let consumed_codes = if platform == "dart" { 3 } else { 2 };
+    verify_durable(&mut stack, &conversation, consumed_codes);
     stack.stop().await;
     println!(
         "{}_NATIVE_ACCOUNT_WIRE2_PASS consent=approved online=2 receipts=2 revoked_hosts=2",
@@ -654,6 +665,20 @@ async fn should_exchange_wire2_messages_after_harmony_native_account_login() {
     }
     run_with_tls(
         "native_account_live::wire2::should_exchange_wire2_messages_after_harmony_native_account_login",
+    )
+    .await;
+}
+
+/// Drives Dart's isolate, shared C ABI and trusted ports through the local platform stack.
+#[actix_web::test]
+#[ignore = "requires Dart, its built platform library and standalone Wire2 gateway fixtures"]
+async fn should_exchange_wire2_messages_after_dart_native_account_login() {
+    if let Some(tls) = std::env::var_os(TLS_DIR) {
+        exercise_mobile(Path::new(&tls), "dart").await;
+        return;
+    }
+    run_with_tls(
+        "native_account_live::wire2::should_exchange_wire2_messages_after_dart_native_account_login",
     )
     .await;
 }

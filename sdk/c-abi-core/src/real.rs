@@ -1,4 +1,4 @@
-//! Adapts the platform SDK to the existing C ABI for the Harmony host.
+//! Adapts the platform SDK to the shared native host C ABI.
 
 use std::{
     cell::Cell,
@@ -48,6 +48,7 @@ struct Config {
     storage_root: PathBuf,
     device_id: String,
     device_public_key_b64: String,
+    platform: Option<String>,
     virtual_file_prefix: Option<String>,
     locale: Option<String>,
     #[serde(default)]
@@ -90,7 +91,11 @@ pub(crate) fn create(
         base_url: config.base_url,
         storage_root: config.storage_root,
     })
-    .device(&config.device_id, "harmony", signer)
+    .device(
+        &config.device_id,
+        config.platform.as_deref().unwrap_or("harmony"),
+        signer,
+    )
     .runtime(runtime.handle().clone());
     if config.native_account {
         builder = builder.identity(HostIdentity::Native).consent_ui(Arc::new(

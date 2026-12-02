@@ -594,3 +594,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-05 | 原生宿主首次登录后无法申请 IM 授权 | F6 / UniFFI 与 iOS | 原生构建器缺少受信授权回调，首次打开 IM 返回 3413 | iOS XCUITest 完成 9003 拒绝、重试同意、真实 Wire2 双向私聊与退出 | [详情](docs/bugfix/BugFix-20261203-ffi-native-im-consent.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-06 | Android 原生登录后无法继续首次 IM 授权 | F6 / Android | 演示宿主未安装授权回调并调用静默连接 | API 34 ARM64 复现缺少授权框，实库复验拒绝、取消、同意、双向私聊和退出 | [详情](docs/bugfix/BugFix-20261203-android-native-im-consent.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-07 | Harmony 宿主无法使用平台原生账号 | F6 / C ABI 与 N-API | 实际平台内核只暴露映射账号绑定 | Node 加载真实 N-API，实投验证码注册、口令认证、授权及 Wire2 双向私聊 | [详情](docs/bugfix/BugFix-20261203-harmony-native-account.md) |
+| 2026-12-03 | BF-20261203-F6-AUTH-08 | Dart 缺少原生账号入口，Wire2 提前报告历史就绪 | F6 / Dart C ABI 与 IM 同步 | 旧库只接收现成凭据，首轮差量与会话基线提交存在时间差 | Dart 实库、本地 Auth、验证码登录、首轮就绪后历史读取及双向私聊 | [详情](docs/bugfix/BugFix-20261203-dart-native-account.md) |

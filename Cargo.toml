@@ -16,6 +16,7 @@ members = [
     "tools/mp-migrate",
     "sdk/core",
     "sdk/bindings-ffi",
+    "sdk/bindings-dart/native",
     "sdk/bindings-wasm",
     "sdk/c-abi-core",
     "sdk/bindings-harmony",

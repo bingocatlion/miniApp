@@ -537,7 +537,7 @@ impl SdkApi {
         self
     }
 
-    /// Checks the first committed account difference on the currently authenticated link.
+    /// Checks the committed initial difference and dialog baseline on the current link.
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) fn envelope_caught_up(&self) -> bool {
         self.updates_sync_manager
