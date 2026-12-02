@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 12.2 iOS simulator P2P SDK build dependency",
+  "baseRevision": "56a4c752",
+  "baselineFailures": ["netdev in6_ifreq missing on iOS", "netwatch Darwin route constants missing on iOS"],
+  "upstreamPackages": {
+    "netdev-0.42.0": "e30af1a5073b82356d9317c18226826370b4288eba2f71c7e84e18bae51b3847",
+    "netwatch-0.16.0": "6fc0d4b4134425d9834e591b1a6f807ea365c6d941d738942215564af5f28a97"
+  },
+  "target": "aarch64-apple-ios-sim",
+  "iosSdk": "27.2",
+  "rust": "1.96.0",
+  "enabledFeatures": ["host", "im", "p2p-iroh", "bundled-sqlite", "client-storage-sqlite", "rustls-tls"],
+  "elapsedSeconds": 129,
+  "archiveSha256": "104048542c3cab6669b4657e063f48ef787039843d3855ff7f21f1c3b4af7fad",
+  "verifiedNativeSymbols": ["appsession_p2p", "p2pclient_discover", "p2pclient_listen", "p2pclient_mailbox_sync"],
+  "standaloneImExport": "Locked cargo trees resolve for mp-server diesel-backend,im and mp-im gateway-bin without SDK patches"
+}

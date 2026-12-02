@@ -90,9 +90,10 @@ def project_workspace(export):
     manifest = export / "Cargo.toml"
     members = "members = [\n" + "".join(f'    "{member}",\n' for member in MEMBERS) + "]"
     text = replace_definition(manifest.read_text(encoding="utf-8"), r"^members = \[\n(?:[^\n]*\n)*?\]$", members)
-    text = replace_definition(
-        text, r'^ws_stream_wasm = \{ path = "sdk/third_party/ws_stream_wasm" \}\n', ""
-    )
+    for sdk_patch in ("ws_stream_wasm", "netdev", "netwatch"):
+        text = replace_definition(
+            text, rf'^{sdk_patch} = \{{ path = "sdk/third_party/{sdk_patch}" \}}\n', ""
+        )
     manifest.write_text(text, encoding="utf-8")
 
 

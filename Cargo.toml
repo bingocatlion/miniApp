@@ -69,3 +69,5 @@ mockall = "0.13"
 # Panic-free fork of ws_stream_wasm required by mp-sdk-core on wasm32 (carried over from upstream, f6 task 1.1).
 [patch.crates-io]
 ws_stream_wasm = { path = "sdk/third_party/ws_stream_wasm" }
+netdev = { path = "sdk/third_party/netdev" }
+netwatch = { path = "sdk/third_party/netwatch" }
