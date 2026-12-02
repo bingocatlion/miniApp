@@ -5,7 +5,8 @@ use actix_web::{
 };
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
-    OauthNativeLogin, OauthNativeLoginRequest, OauthNativeLoginResponse,
+    OauthNativeLogin, OauthNativeLoginRequest, OauthNativeLoginResponse, OauthNativeRegister,
+    OauthNativeRegisterRequest, OauthNativeRegisterResponse,
 };
 use mp_kernel::ids::PublicIdKind;
 use serde::Deserialize;
@@ -23,28 +24,37 @@ use crate::{
         diesel_impl::{
             device_binding::DeviceBindingError,
             device_session::DeviceSessionBinding,
-            native_login::{login, NativeLogin, NativeLoginCredential, NativeLoginOutcome},
+            native_account::{
+                login, register, NativeAccountOutcome, NativeAccountRequest, NativeLoginCredential,
+            },
         },
         RepositoryError,
     },
     services::tenant_key::TenantKeyService,
 };
 
-/// Mounts the native login exchange without caching its device credential.
+/// Mounts native login and registration without caching its device credential.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<OauthNativeLogin, _, _, _>(
         cfg,
         prefix,
-        NativeLoginEndpoint,
+        NativeAccountEndpoint,
+        Envelope,
+        |route| route.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
+    );
+    mount_scoped_resource::<OauthNativeRegister, _, _, _>(
+        cfg,
+        prefix,
+        NativeAccountEndpoint,
         Envelope,
         |route| route.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
     );
 }
 
 #[derive(Clone, Copy)]
-struct NativeLoginEndpoint;
+struct NativeAccountEndpoint;
 
-impl Handle<OauthNativeLogin> for NativeLoginEndpoint {
+impl Handle<OauthNativeLogin> for NativeAccountEndpoint {
     type Error = JsonApiError;
 
     /// Resolves the device credential before accessing the account repository.
@@ -55,9 +65,13 @@ impl Handle<OauthNativeLogin> for NativeLoginEndpoint {
         body: OauthNativeLoginRequest,
     ) -> Result<OauthNativeLoginResponse, Self::Error> {
         let verifier = verifier(&request)?;
-        WithCredential::new(AuthenticateAccount, verifier.into_inner())
-            .handle(request, path, body)
-            .await
+        Handle::<OauthNativeLogin>::handle(
+            &WithCredential::new(AuthenticateAccount, verifier.into_inner()),
+            request,
+            path,
+            body,
+        )
+        .await
     }
 }
 
@@ -82,13 +96,6 @@ impl Handle<OauthNativeLogin> for AuthenticateAccount {
         _path: Vec<String>,
         body: OauthNativeLoginRequest,
     ) -> Result<OauthNativeLoginResponse, Self::Error> {
-        let binding = request
-            .extensions()
-            .get::<DeviceSessionBinding>()
-            .copied()
-            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
-        let digest = session_digest(&request)
-            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let input: LoginBody = serde_json::from_value(body)
             .map_err(|_| JsonApiError::new(ErrorCode::InvalidParams))?;
         let (login_id, login_id_kind) = normalize_login_id(&input.login_id)
@@ -100,11 +107,7 @@ impl Handle<OauthNativeLogin> for AuthenticateAccount {
             (Some(password), None) if (1..=1024).contains(&password.len()) => {
                 NativeLoginCredential::Password(password)
             }
-            (None, Some(code))
-                if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) =>
-            {
-                NativeLoginCredential::Otp(code)
-            }
+            (None, Some(code)) if valid_otp(&code) => NativeLoginCredential::Otp(code),
             _ => {
                 return Err(JsonApiError::invalid_fields(&[(
                     "credential",
@@ -112,60 +115,167 @@ impl Handle<OauthNativeLogin> for AuthenticateAccount {
                 )]))
             }
         };
-        let keys = request
-            .app_data::<web::Data<TenantKeyService>>()
-            .ok_or_else(unavailable)?;
-        let key = keys
-            .get_or_init(binding.tenant_id)
-            .await
-            .map_err(|_| unavailable())?;
-        let (pool, clock) = verifier(&request)?.authority();
-        let now = clock.now();
-        let outcome = web::block(move || {
-            let mut conn = pool.get().map_err(RepositoryError::from)?;
-            login(
-                &mut conn,
-                NativeLogin {
-                    binding,
-                    digest: &digest,
-                    login_id: &login_id,
-                    login_id_kind,
-                    credential,
-                    key: key.expose(),
-                    now,
-                },
-            )
-        })
+        execute_account_command(
+            &request,
+            login_id,
+            login_id_kind,
+            AccountCommand::Login(credential),
+        )
         .await
-        .map_err(|_| unavailable())?
-        .map_err(|error| match error {
-            DeviceBindingError::InvalidBinding => JsonApiError::new(ErrorCode::OAuthTokenRevoked),
-            DeviceBindingError::DeviceLimit => JsonApiError::new(ErrorCode::DeviceLimitExceeded),
-            DeviceBindingError::Repository(_) => unavailable(),
-        })?;
-        match outcome {
-            NativeLoginOutcome::Bound(issued) => {
-                let user = issued.user_id.ok_or_else(unavailable)?;
-                Ok(json!({
-                    "device_session": issued.token.expose(),
-                    "expires_in": (issued.expires_at - now).num_seconds(),
-                    "user_ref": PublicIdKind::EndUser.encode(user.as_u128())
-                }))
-            }
-            NativeLoginOutcome::InvalidDeviceMode => {
-                Err(JsonApiError::new(ErrorCode::PermissionDenied))
-            }
-            NativeLoginOutcome::StaleDevice => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)),
-            NativeLoginOutcome::InvalidCredentials => Err(JsonApiError::new(ErrorCode::AuthFailed)),
-            NativeLoginOutcome::OtpRequired => Err(JsonApiError::new(ErrorCode::MfaRequired)),
-            NativeLoginOutcome::LockedUntil(until) => {
-                let retry_ms = (until - now).num_milliseconds().max(1);
-                let retry_after = (retry_ms + 999) / 1000;
-                Err(JsonApiError::new(ErrorCode::RateLimited)
-                    .with_details(json!({ "retry_after": retry_after })))
+    }
+}
+
+impl Handle<OauthNativeRegister> for NativeAccountEndpoint {
+    type Error = JsonApiError;
+
+    /// Verifies the anonymous device before accepting registration input.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: OauthNativeRegisterRequest,
+    ) -> Result<OauthNativeRegisterResponse, Self::Error> {
+        let verifier = verifier(&request)?;
+        Handle::<OauthNativeRegister>::handle(
+            &WithCredential::new(AuthenticateAccount, verifier.into_inner()),
+            request,
+            path,
+            body,
+        )
+        .await
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegisterBody {
+    login_id: String,
+    login_id_kind: String,
+    password: String,
+    otp: String,
+}
+
+impl Handle<OauthNativeRegister> for AuthenticateAccount {
+    type Error = JsonApiError;
+
+    /// Validates new account input and dispatches the registration transaction.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        body: OauthNativeRegisterRequest,
+    ) -> Result<OauthNativeRegisterResponse, Self::Error> {
+        let input: RegisterBody = serde_json::from_value(body)
+            .map_err(|_| JsonApiError::new(ErrorCode::InvalidParams))?;
+        let password = Zeroizing::new(input.password);
+        let otp = Zeroizing::new(input.otp);
+        let (login_id, login_id_kind) = normalize_login_id(&input.login_id)
+            .ok_or_else(|| JsonApiError::invalid_fields(&[("login_id", "invalid")]))?;
+        if input.login_id_kind != login_id_kind {
+            return Err(JsonApiError::invalid_fields(&[(
+                "login_id_kind",
+                "mismatch",
+            )]));
+        }
+        if password.len() > 1024 || password.chars().take(8).count() < 8 {
+            return Err(JsonApiError::invalid_fields(&[("password", "length")]));
+        }
+        if !valid_otp(&otp) {
+            return Err(JsonApiError::invalid_fields(&[("otp", "invalid")]));
+        }
+        execute_account_command(
+            &request,
+            login_id,
+            login_id_kind,
+            AccountCommand::Register { password, otp },
+        )
+        .await
+    }
+}
+
+enum AccountCommand {
+    Login(NativeLoginCredential),
+    Register {
+        password: Zeroizing<String>,
+        otp: Zeroizing<String>,
+    },
+}
+
+/// Runs an account command under the authenticated device authority and shapes the receipt.
+async fn execute_account_command(
+    request: &HttpRequest,
+    login_id: String,
+    login_id_kind: &'static str,
+    command: AccountCommand,
+) -> Result<serde_json::Value, JsonApiError> {
+    let binding = request
+        .extensions()
+        .get::<DeviceSessionBinding>()
+        .copied()
+        .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+    let digest =
+        session_digest(request).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+    let keys = request
+        .app_data::<web::Data<TenantKeyService>>()
+        .ok_or_else(unavailable)?;
+    let key = keys
+        .get_or_init(binding.tenant_id)
+        .await
+        .map_err(|_| unavailable())?;
+    let (pool, clock) = verifier(request)?.authority();
+    let now = clock.now();
+    let outcome = web::block(move || {
+        let mut conn = pool.get().map_err(RepositoryError::from)?;
+        let scope = NativeAccountRequest {
+            binding,
+            digest: &digest,
+            login_id: &login_id,
+            login_id_kind,
+            key: key.expose(),
+            now,
+        };
+        match command {
+            AccountCommand::Login(credential) => login(&mut conn, scope, credential),
+            AccountCommand::Register { password, otp } => {
+                register(&mut conn, scope, &password, &otp)
             }
         }
+    })
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|error| match error {
+        DeviceBindingError::InvalidBinding => JsonApiError::new(ErrorCode::OAuthTokenRevoked),
+        DeviceBindingError::DeviceLimit => JsonApiError::new(ErrorCode::DeviceLimitExceeded),
+        DeviceBindingError::Repository(_) => unavailable(),
+    })?;
+    match outcome {
+        NativeAccountOutcome::Bound(issued) => {
+            let user = issued.user_id.ok_or_else(unavailable)?;
+            Ok(json!({
+                "device_session": issued.token.expose(),
+                "expires_in": (issued.expires_at - now).num_seconds(),
+                "user_ref": PublicIdKind::EndUser.encode(user.as_u128())
+            }))
+        }
+        NativeAccountOutcome::InvalidDeviceMode => {
+            Err(JsonApiError::new(ErrorCode::PermissionDenied))
+        }
+        NativeAccountOutcome::StaleDevice => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)),
+        NativeAccountOutcome::InvalidCredentials => Err(JsonApiError::new(ErrorCode::AuthFailed)),
+        NativeAccountOutcome::UserExists => Err(JsonApiError::new(ErrorCode::UserExists)),
+        NativeAccountOutcome::OtpRequired => Err(JsonApiError::new(ErrorCode::MfaRequired)),
+        NativeAccountOutcome::LockedUntil(until) => {
+            let retry_ms = (until - now).num_milliseconds().max(1);
+            let retry_after = (retry_ms + 999) / 1000;
+            Err(JsonApiError::new(ErrorCode::RateLimited)
+                .with_details(json!({ "retry_after": retry_after })))
+        }
     }
+}
+
+/// Checks the canonical six-digit verification code format.
+fn valid_otp(code: &str) -> bool {
+    code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Canonicalizes the phone or email used by native credential lookup and quotas.

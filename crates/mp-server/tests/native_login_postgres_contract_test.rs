@@ -1,4 +1,4 @@
-//! Native account login through the production OAuth scope and restricted PostgreSQL role.
+//! Native account registration and login through the production OAuth scope.
 #![cfg(feature = "miniapp-sdk-oauth")]
 
 #[path = "support/pg_test_db.rs"]
@@ -10,15 +10,15 @@ use std::{
 };
 
 use actix_web::{test, web, App};
-use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
+use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
     sql_types::{Text, Uuid as SqlUuid},
-    Connection, PgConnection, RunQueryDsl,
+    Connection, OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_kernel::ids::PublicIdKind;
+use mp_kernel::ids::{OpaqueToken, PublicIdKind};
 use mp_server::{
     repository::diesel_impl::{
         device_key::DeviceScope,
@@ -43,15 +43,26 @@ impl Clock for LoginClock {
     }
 }
 
-/// Uses the exact anonymous receipt and verifies password failures, OTP recovery and timed lockout.
-#[actix_web::test]
-async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
-    let url = pg_test_db::fresh_database_url("native_login");
+struct NativeFixture {
+    owner: PgConnection,
+    tenant: Uuid,
+    device: Uuid,
+    sibling: Uuid,
+    receipt: OpaqueToken,
+    sibling_receipt: OpaqueToken,
+    mapped_receipt: OpaqueToken,
+    pool: Pool<ConnectionManager<PgConnection>>,
+    clock: Arc<LoginClock>,
+    keys: web::Data<TenantKeyService>,
+}
+
+/// Sets up a scoped Auth login role, two anonymous native devices and a mapped host.
+fn fixture(label: &str) -> NativeFixture {
+    let url = pg_test_db::fresh_database_url(label);
     let mut owner = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
     let mapped = Uuid::now_v7();
-    let user = Uuid::now_v7();
     let device = Uuid::now_v7();
     let sibling = Uuid::now_v7();
     let mapped_device = Uuid::now_v7();
@@ -69,26 +80,6 @@ async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
            ('{sibling}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex')),
            ('{mapped_device}','{tenant}','{mapped}',decode(repeat('04',32),'hex'),decode(repeat('02',32),'hex'));"
     )).unwrap();
-    let contact = "member@example.org";
-    let password = "local-contract-password";
-    let hash = Argon2::default()
-        .hash_password(
-            password.as_bytes(),
-            &SaltString::encode_b64(b"local-native-test").unwrap(),
-        )
-        .unwrap()
-        .to_string();
-    diesel::sql_query(
-        "INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,login_id,login_id_kind,password_hash)
-          VALUES ($1,$2,$3,'native',$4,'email',$5)",
-    )
-    .bind::<SqlUuid, _>(user)
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<Text, _>(PublicIdKind::EndUser.encode(user.as_u128()))
-    .bind::<Text, _>(contact)
-    .bind::<Text, _>(hash)
-    .execute(&mut owner)
-    .unwrap();
     let mut issue = |host_app_id, device_key_id| {
         DeviceSessionRepository::issue(
             &mut owner,
@@ -127,13 +118,35 @@ async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
         kms,
         "local-native-login",
     ));
-    let app = test::init_service(
+    NativeFixture {
+        owner,
+        tenant,
+        device,
+        sibling,
+        receipt,
+        sibling_receipt,
+        mapped_receipt,
+        pool,
+        clock,
+        keys,
+    }
+}
+
+/// Starts the same OAuth scope and credential verifier used by the serving process.
+async fn oauth_app(
+    fixture: &NativeFixture,
+) -> impl actix_web::dev::Service<
+    actix_http::Request,
+    Response = actix_web::dev::ServiceResponse,
+    Error = actix_web::Error,
+> {
+    test::init_service(
         App::new()
             .app_data(web::Data::new(DeviceSessionVerifier::new(
-                pool.clone(),
-                clock.clone(),
+                fixture.pool.clone(),
+                fixture.clock.clone(),
             )))
-            .app_data(keys.clone())
+            .app_data(fixture.keys.clone())
             .configure(|cfg| {
                 surfaces::configure(
                     cfg,
@@ -143,7 +156,48 @@ async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
                 )
             }),
     )
-    .await;
+    .await
+}
+
+/// Uses the exact anonymous receipt and verifies password failures, OTP recovery and timed lockout.
+#[actix_web::test]
+async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
+    let mut fixture = fixture("native_login");
+    let app = oauth_app(&fixture).await;
+    let NativeFixture {
+        ref mut owner,
+        tenant,
+        device,
+        ref receipt,
+        ref sibling_receipt,
+        ref mapped_receipt,
+        ref pool,
+        ref clock,
+        ref keys,
+        ..
+    } = fixture;
+    let now = clock.now();
+    let user = Uuid::now_v7();
+    let contact = "member@example.org";
+    let password = "local-contract-password";
+    let hash = Argon2::default()
+        .hash_password(
+            password.as_bytes(),
+            &SaltString::encode_b64(b"local-native-test").unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    diesel::sql_query(
+        "INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,login_id,login_id_kind,password_hash)
+          VALUES ($1,$2,$3,'native',$4,'email',$5)",
+    )
+    .bind::<SqlUuid, _>(user)
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(PublicIdKind::EndUser.encode(user.as_u128()))
+    .bind::<Text, _>(contact)
+    .bind::<Text, _>(hash)
+    .execute(owner)
+    .unwrap();
     let request = |token: &str, payload: Value| {
         test::TestRequest::post()
             .uri("/oauth2/native:login")
@@ -236,12 +290,12 @@ async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
     );
     assert_eq!(body["data"]["expires_in"], 86400);
     let bound = body["data"]["device_session"].as_str().unwrap();
-    let fresh = DeviceSessionRepository::lookup(&mut owner, bound, resume)
+    let fresh = DeviceSessionRepository::lookup(owner, bound, resume)
         .unwrap()
         .unwrap();
     assert_eq!((fresh.device_key_id, fresh.user_id), (device, Some(user)));
     assert!(
-        DeviceSessionRepository::lookup(&mut owner, receipt.expose(), resume)
+        DeviceSessionRepository::lookup(owner, receipt.expose(), resume)
             .unwrap()
             .is_none()
     );
@@ -254,4 +308,172 @@ async fn should_log_in_native_accounts_and_enforce_shared_attempt_limits() {
     );
     let password_login = send(sibling_receipt.expose(), valid_password).await;
     assert_eq!(password_login.status().as_u16(), 200);
+}
+
+#[derive(QueryableByName)]
+struct RegisteredAccount {
+    #[diesel(sql_type = SqlUuid)]
+    id: Uuid,
+    #[diesel(sql_type = Text)]
+    user_ref: String,
+    #[diesel(sql_type = Text)]
+    password_hash: String,
+}
+
+/// Rolls back account creation and OTP consumption together if device credential issuance fails.
+#[actix_web::test]
+async fn should_register_and_bind_atomically_with_a_registration_code() {
+    let mut fixture = fixture("native_register");
+    let app = oauth_app(&fixture).await;
+    let contact = "new-member@example.org";
+    let password = "local-native-register-fixture";
+    let key = fixture.keys.get_or_init(fixture.tenant).await.unwrap();
+    let issue_code = |device_key_id, purpose, now| {
+        let NativeOtpIssuance::Issued { code, .. } = NativeOtpRepository::issue(
+            &mut fixture.pool.get().unwrap(),
+            NativeOtpContext {
+                tenant_id: fixture.tenant,
+                device_key_id,
+                login_id: contact,
+                purpose,
+            },
+            key.expose(),
+            now,
+        )
+        .unwrap() else {
+            panic!("expected a fresh code");
+        };
+        code
+    };
+    let payload = |value: &str, kind: &str| {
+        json!({
+            "login_id": "NEW-MEMBER@EXAMPLE.ORG", "login_id_kind": kind,
+            "password": password, "otp": value,
+        })
+    };
+    let send = |receipt: &str, body: Value| {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/oauth2/native:register")
+                .insert_header(("Authorization", format!("Device {receipt}")))
+                .set_json(body)
+                .to_request(),
+        )
+    };
+    let inspect = |owner: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT id, user_ref, password_hash FROM mp_auth.mp_user
+             WHERE tenant_id = $1 AND source = 'native' AND login_id = $2",
+        )
+        .bind::<SqlUuid, _>(fixture.tenant)
+        .bind::<Text, _>(contact)
+        .get_result::<RegisteredAccount>(owner)
+        .optional()
+        .unwrap()
+    };
+    let now = fixture.clock.now();
+    let login_code = issue_code(fixture.device, NativeOtpPurpose::Login, now);
+    let denied = send(fixture.receipt.expose(), payload(&login_code, "email")).await;
+    assert_eq!(test::read_body_json::<Value, _>(denied).await["code"], 1100);
+    let now = now + Duration::minutes(1);
+    *fixture.clock.0.lock().unwrap() = now;
+    let code = issue_code(fixture.device, NativeOtpPurpose::Register, now);
+    let wrong_kind = send(fixture.receipt.expose(), payload(&code, "phone")).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(wrong_kind).await["code"],
+        1001
+    );
+    let mut short_password = payload(&code, "email");
+    short_password["password"] = json!("short");
+    let rejected = send(fixture.receipt.expose(), short_password).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(rejected).await["code"],
+        1001
+    );
+    let wrong_device = send(fixture.sibling_receipt.expose(), payload(&code, "email")).await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(wrong_device).await["code"],
+        1100
+    );
+    assert!(inspect(&mut fixture.owner).is_none());
+
+    fixture.owner.batch_execute(
+        "CREATE FUNCTION public.fixture_deny_bound_session() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN RAISE EXCEPTION 'fixture bound session unavailable'; END; $$;
+         CREATE TRIGGER fixture_deny_bound_session BEFORE INSERT ON mp_auth.device_session
+           FOR EACH ROW WHEN (NEW.user_id IS NOT NULL) EXECUTE FUNCTION public.fixture_deny_bound_session();",
+    ).unwrap();
+    let failed = send(fixture.receipt.expose(), payload(&code, "email")).await;
+    assert_eq!(test::read_body_json::<Value, _>(failed).await["code"], 1003);
+    assert!(inspect(&mut fixture.owner).is_none());
+    assert_eq!(
+        DeviceSessionRepository::lookup(&mut fixture.owner, fixture.receipt.expose(), now)
+            .unwrap()
+            .unwrap()
+            .user_id,
+        None
+    );
+    fixture
+        .owner
+        .batch_execute("DROP TRIGGER fixture_deny_bound_session ON mp_auth.device_session")
+        .unwrap();
+    let registered = send(fixture.receipt.expose(), payload(&code, "email")).await;
+    assert_eq!(registered.status().as_u16(), 200);
+    assert_eq!(
+        registered.headers().get("Cache-Control").unwrap(),
+        "no-store"
+    );
+    let body: Value = test::read_body_json(registered).await;
+    let account = inspect(&mut fixture.owner).unwrap();
+    assert_eq!(body["data"]["user_ref"], account.user_ref);
+    assert_eq!(body["data"]["expires_in"], 86400);
+    let hash = PasswordHash::new(&account.password_hash).unwrap();
+    assert_eq!(hash.algorithm.as_str(), "argon2id");
+    Argon2::default()
+        .verify_password(password.as_bytes(), &hash)
+        .unwrap();
+    let device_session = body["data"]["device_session"].as_str().unwrap();
+    let bound = DeviceSessionRepository::lookup(&mut fixture.owner, device_session, now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (bound.device_key_id, bound.user_id),
+        (fixture.device, Some(account.id))
+    );
+    assert!(
+        DeviceSessionRepository::lookup(&mut fixture.owner, fixture.receipt.expose(), now)
+            .unwrap()
+            .is_none()
+    );
+
+    let later = now + Duration::minutes(1);
+    *fixture.clock.0.lock().unwrap() = later;
+    let duplicate_code = issue_code(fixture.sibling, NativeOtpPurpose::Register, later);
+    let duplicate = send(
+        fixture.sibling_receipt.expose(),
+        payload(&duplicate_code, "email"),
+    )
+    .await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(duplicate).await["code"],
+        1201
+    );
+    assert_eq!(inspect(&mut fixture.owner).unwrap().id, account.id);
+    let logged_in = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/oauth2/native:login")
+            .insert_header((
+                "Authorization",
+                format!("Device {}", fixture.sibling_receipt.expose()),
+            ))
+            .set_json(json!({"login_id": contact, "password": password}))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(
+        test::read_body_json::<Value, _>(logged_in).await["data"]["user_ref"],
+        account.user_ref
+    );
 }

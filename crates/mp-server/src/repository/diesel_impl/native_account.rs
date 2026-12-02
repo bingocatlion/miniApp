@@ -1,14 +1,18 @@
-//! Verifies native account credentials and establishes their device binding.
+//! Registers and authenticates native accounts against their anonymous devices.
 
 use std::sync::LazyLock;
 
-use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use argon2::{
+    password_hash::{rand_core::OsRng, SaltString},
+    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+};
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
     sql_types::{Bool, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use hmac::{Hmac, Mac};
+use mp_kernel::ids::PublicIdKind;
 use sha2::Sha256;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -34,24 +38,47 @@ pub(crate) enum NativeLoginCredential {
 }
 
 /// Authenticated anonymous device with validated login input.
-pub(crate) struct NativeLogin<'a> {
+pub(crate) struct NativeAccountRequest<'a> {
     pub binding: DeviceSessionBinding,
     pub digest: &'a [u8; 32],
     pub login_id: &'a str,
     pub login_id_kind: &'static str,
-    pub credential: NativeLoginCredential,
     pub key: &'a [u8; 32],
     pub now: DateTime<Utc>,
 }
 
 /// Input rejections are outcomes so failure counters can commit.
-pub(crate) enum NativeLoginOutcome {
+pub(crate) enum NativeAccountOutcome {
     Bound(IssuedDeviceSession),
     InvalidDeviceMode,
     StaleDevice,
     InvalidCredentials,
     OtpRequired,
     LockedUntil(DateTime<Utc>),
+    UserExists,
+}
+
+impl NativeAccountRequest<'_> {
+    /// Verifies the code for this contact, device and operation inside the caller's transaction.
+    fn consume_otp(
+        &self,
+        conn: &mut PgConnection,
+        purpose: NativeOtpPurpose,
+        code: &str,
+    ) -> Result<bool, RepositoryError> {
+        NativeOtpRepository::consume(
+            conn,
+            NativeOtpContext {
+                tenant_id: self.binding.tenant_id,
+                device_key_id: self.binding.device_key_id,
+                login_id: self.login_id,
+                purpose,
+            },
+            self.key,
+            code,
+            self.now,
+        )
+    }
 }
 
 #[derive(QueryableByName)]
@@ -81,12 +108,13 @@ struct NativeHost {
 /// Commits failures or consumes a correct credential together with the new device session.
 pub(crate) fn login(
     conn: &mut PgConnection,
-    input: NativeLogin<'_>,
-) -> Result<NativeLoginOutcome, DeviceBindingError> {
+    input: NativeAccountRequest<'_>,
+    credential: NativeLoginCredential,
+) -> Result<NativeAccountOutcome, DeviceBindingError> {
     let tenant = input.binding.tenant_id;
     let result = TenantTx::run_with(conn, tenant, |conn| {
         if !native_host(conn, input.binding)? {
-            return Ok(NativeLoginOutcome::InvalidDeviceMode);
+            return Ok(NativeAccountOutcome::InvalidDeviceMode);
         }
         let subject = throttle_subject(input.key, tenant, input.login_id);
         // The advisory lock serializes attempts even before a throttle row exists.
@@ -96,7 +124,7 @@ pub(crate) fn login(
         if DeviceSessionRepository::lookup_digest(conn, input.digest, input.now)?
             != Some(input.binding)
         {
-            return Ok(NativeLoginOutcome::StaleDevice);
+            return Ok(NativeAccountOutcome::StaleDevice);
         }
         let previous = diesel::sql_query(
             "SELECT failures, locked_until, coalesce(last_failed_at, updated_at) AS last_failed_at
@@ -110,16 +138,15 @@ pub(crate) fn login(
             .and_then(|row| row.locked_until)
             .filter(|until| *until > input.now)
         {
-            return Ok(NativeLoginOutcome::LockedUntil(until));
+            return Ok(NativeAccountOutcome::LockedUntil(until));
         }
         let failures = previous
             .filter(|row| {
                 row.locked_until.is_none() && input.now - row.last_failed_at < FAILURE_WINDOW
             })
             .map_or(0, |row| row.failures);
-        if failures >= OTP_AFTER && matches!(&input.credential, NativeLoginCredential::Password(_))
-        {
-            return Ok(NativeLoginOutcome::OtpRequired);
+        if failures >= OTP_AFTER && matches!(&credential, NativeLoginCredential::Password(_)) {
+            return Ok(NativeAccountOutcome::OtpRequired);
         }
         let account = diesel::sql_query(
             "SELECT id, password_hash FROM mp_auth.mp_user
@@ -131,25 +158,16 @@ pub(crate) fn login(
         .bind::<Text, _>(RedactedBind(input.login_id))
         .get_result::<Account>(conn)
         .optional()?;
-        let verified = match &input.credential {
+        let verified = match &credential {
             NativeLoginCredential::Password(password) => verify_password(
                 password,
                 account
                     .as_ref()
                     .and_then(|account| account.password_hash.as_deref()),
             ),
-            NativeLoginCredential::Otp(code) => NativeOtpRepository::consume(
-                conn,
-                NativeOtpContext {
-                    tenant_id: tenant,
-                    device_key_id: input.binding.device_key_id,
-                    login_id: input.login_id,
-                    purpose: NativeOtpPurpose::Login,
-                },
-                input.key,
-                code,
-                input.now,
-            )?,
+            NativeLoginCredential::Otp(code) => {
+                input.consume_otp(conn, NativeOtpPurpose::Login, code)?
+            }
         };
         let Some(account) = account.filter(|_| verified) else {
             return Ok(record_failure(conn, &subject, failures + 1, input.now)?);
@@ -164,10 +182,64 @@ pub(crate) fn login(
         diesel::sql_query("DELETE FROM mp_auth.sign_in_throttle WHERE subject = $1")
             .bind::<Text, _>(&subject)
             .execute(conn)?;
-        Ok(NativeLoginOutcome::Bound(issued))
+        Ok(NativeAccountOutcome::Bound(issued))
     });
-    tracing::debug!(tenant_id = %tenant, bound = matches!(&result, Ok(NativeLoginOutcome::Bound(_))),
+    tracing::debug!(tenant_id = %tenant, bound = matches!(&result, Ok(NativeAccountOutcome::Bound(_))),
         "native account login resolved");
+    result
+}
+
+/// Consumes a registration code, creates the user and binds the device in one transaction.
+pub(crate) fn register(
+    conn: &mut PgConnection,
+    input: NativeAccountRequest<'_>,
+    password: &str,
+    otp: &str,
+) -> Result<NativeAccountOutcome, DeviceBindingError> {
+    let tenant = input.binding.tenant_id;
+    let result = TenantTx::run_with(conn, tenant, |conn| {
+        if !native_host(conn, input.binding)? {
+            return Ok(NativeAccountOutcome::InvalidDeviceMode);
+        }
+        if DeviceSessionRepository::lookup_digest(conn, input.digest, input.now)?
+            != Some(input.binding)
+        {
+            return Ok(NativeAccountOutcome::StaleDevice);
+        }
+        if !input.consume_otp(conn, NativeOtpPurpose::Register, otp)? {
+            return Ok(NativeAccountOutcome::InvalidCredentials);
+        }
+        let password_hash = Argon2::default()
+            .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+            .map_err(|_| RepositoryError::Internal("native password hashing failed".into()))?
+            .to_string();
+        let user = Uuid::now_v7();
+        let inserted = diesel::sql_query(
+            "INSERT INTO mp_auth.mp_user (id, tenant_id, user_ref, source, login_id, login_id_kind, password_hash)
+             VALUES ($1,$2,$3,'native',$4,$5,$6)
+             ON CONFLICT (tenant_id, login_id_kind, login_id) DO NOTHING",
+        )
+        .bind::<SqlUuid, _>(user)
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<Text, _>(PublicIdKind::EndUser.encode(user.as_u128()))
+        .bind::<Text, _>(RedactedBind(input.login_id))
+        .bind::<Text, _>(input.login_id_kind)
+        .bind::<Text, _>(RedactedBind(password_hash.as_str()))
+        .execute(conn)?;
+        if inserted == 0 {
+            return Ok(NativeAccountOutcome::UserExists);
+        }
+        let issued = DeviceBindingRepository::bind_authenticated_native(
+            conn,
+            input.binding,
+            input.digest,
+            user,
+            input.now,
+        )?;
+        Ok(NativeAccountOutcome::Bound(issued))
+    });
+    tracing::debug!(tenant_id = %tenant, registered = matches!(&result, Ok(NativeAccountOutcome::Bound(_))),
+        "native account registration resolved");
     result
 }
 
@@ -197,7 +269,7 @@ fn record_failure(
     subject: &str,
     failures: i32,
     now: DateTime<Utc>,
-) -> Result<NativeLoginOutcome, RepositoryError> {
+) -> Result<NativeAccountOutcome, RepositoryError> {
     let lock = (failures >= LOCK_AFTER).then(|| now + LOCK_PERIOD);
     diesel::sql_query(
         "INSERT INTO mp_auth.sign_in_throttle (subject, failures, locked_until, last_failed_at)
@@ -211,9 +283,9 @@ fn record_failure(
     .bind::<Timestamptz, _>(now)
     .execute(conn)?;
     Ok(match lock {
-        Some(until) => NativeLoginOutcome::LockedUntil(until),
-        None if failures == OTP_AFTER => NativeLoginOutcome::OtpRequired,
-        None => NativeLoginOutcome::InvalidCredentials,
+        Some(until) => NativeAccountOutcome::LockedUntil(until),
+        None if failures == OTP_AFTER => NativeAccountOutcome::OtpRequired,
+        None => NativeAccountOutcome::InvalidCredentials,
     })
 }
 
