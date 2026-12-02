@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** Loads one app-private profile for either typed native demo. */
-internal suspend fun buildLocalHostSdk(profile: JSONObject, storage: File): MpSdk {
+internal suspend fun buildLocalHostSdk(profile: JSONObject, storage: File, nativeAccount: Boolean = false): MpSdk {
     val seed = profile.keyBytes("signer_seed")
     val signer = try {
         Ed25519PrivateKeyParameters(seed, 0)
@@ -32,7 +32,10 @@ internal suspend fun buildLocalHostSdk(profile: JSONObject, storage: File): MpSd
             virtualFilePrefix = null,
             im = MpWire2Config(profile.getString("wire_app_ref"), noise),
         )
-        MpSdkBuilder(config, DeviceSigner(signer)).use { it.build() }
+        val deviceSigner = DeviceSigner(signer)
+        val builder = if (nativeAccount) MpSdkBuilder.forNativeAccount(config, deviceSigner)
+        else MpSdkBuilder(config, deviceSigner)
+        builder.use { it.build() }
     } finally {
         noise.fill(0)
     }

@@ -396,6 +396,15 @@ async fn should_complete_live_native_account_in_the_web_host() {
     run_live_host(command, "Web").await;
 }
 
+/// Drives the installed Android host dialog through the same loopback authority.
+#[actix_web::test]
+#[ignore = "requires the Android native account APKs and an isolated local ADB device"]
+async fn should_complete_live_native_account_in_android_dialog() {
+    let mut command = tokio::process::Command::new("node");
+    command.arg("sdk/bindings-ffi/tests/native-account/android-fixture.mjs");
+    run_live_host(command, "Android dialog").await;
+}
+
 /// Drives the generated Swift host against the same authority and delivery worker.
 #[actix_web::test]
 #[ignore = "requires the compiled Swift native account probe"]

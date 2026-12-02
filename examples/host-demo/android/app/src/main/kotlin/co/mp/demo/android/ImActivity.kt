@@ -16,6 +16,7 @@ import co.mp.sdk.ImHistoryQuery
 import co.mp.sdk.ImMessageEvent
 import co.mp.sdk.ImMessageListener
 import co.mp.sdk.ImSendState
+import co.mp.sdk.NativeAccountException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +144,11 @@ class ImActivity : Activity() {
                 throw failure
             } catch (failure: Exception) {
                 logFailure("connect", failure)
-                status.text = "连接失败，请重试"
+                status.text = if (failure is NativeAccountException.Platform && failure.code == 9003) {
+                    "已取消登录"
+                } else {
+                    "连接失败，请重试"
+                }
             } finally {
                 connectButton.isEnabled = true
             }
@@ -157,7 +162,7 @@ class ImActivity : Activity() {
         val readiness = object : EventListener {
             override fun onEvent(eventJson: String) = onReadiness(instance, eventJson)
         }
-        return BoundHostIm.open(profile, File(profileDir, "im-storage"), incomingMessages(instance), readiness)
+        return BoundHostIm.open(this, profile, File(profileDir, "im-storage"), incomingMessages(instance), readiness)
     }
 
     /** Maps the platform's subscribed connection axis to a user-visible status. */

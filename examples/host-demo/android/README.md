@@ -45,6 +45,19 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w \
 
 3. 打开“宿主内 IM”并点击“连接 / 重连”。界面进入在线后，填写 `dm:<较小账号 ID>:<较大账号 ID>`，发送消息或打开会话历史。界面在服务器确认序号后标记“已发送”。对方消息到达时，空白会话栏会填入实际会话 ID。退出会撤销当前宿主会话并清空界面。
 
+### 原生账号登录
+
+在应用私有的 `im-host.json` 中设置 `"native_account": true`，即可在“宿主内 IM”的“连接 / 重连”操作中使用原生账号。该模式可以省略 `host_user_token`。发布应用和宿主仍需在本地 Auth 启用相关权限，配置的邮件或短信网关负责投递验证码。有效启动票据需要登录时，宿主会显示注册、口令和验证码界面。认证后 SDK 使用原票据继续进入 IM。
+
+使用当前 Android SDK AAR 和 `-Pmp.demo.nativeAccountProbe=true` 构建并安装 `:app:assembleDebug` 与 `:app:assembleDebugAndroidTest`。使用隔离的 API 34 ARM64 模拟器，将模拟器语言设为英文并设置 `MP_TEST_NATIVE_ANDROID_SERIAL` 指向该设备。从仓库根目录运行下列真实本地合同。它自动创建并移除本轮 ADB 回环映射。
+
+```sh
+scripts/migrate/test-env.sh run -- cargo test --offline --locked -p mp-server \
+  --no-default-features --features miniapp-sdk-oauth,miniapp-distribution,redis-cache \
+  --test manifest_token_repository_postgres_contract_test \
+  native_account_live::should_complete_live_native_account_in_android_dialog -- --ignored --exact
+```
+
 ### 本机双账号回归
 
 准备一次性的 PostgreSQL 17 测试库和已经构建的 F6 IM 合同测试二进制。运行器给两个 Activity 提供独立的短期宿主身份、应用私有目录和只供测试进程使用的 TLS 信任。它读取真实的 Android 控件状态并在本机 Auth 与 Wire2 上断开及恢复连接。

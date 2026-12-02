@@ -1,10 +1,12 @@
 package co.mp.demo.android
 
+import android.app.Activity
 import co.mp.sdk.AppSession
 import co.mp.sdk.BindOptions
 import co.mp.sdk.EventListener
 import co.mp.sdk.ImClient
 import co.mp.sdk.ImMessageListener
+import co.mp.sdk.MpNativeAccountBinder
 import co.mp.sdk.MpSdk
 import co.mp.sdk.Subscription
 import kotlinx.coroutines.NonCancellable
@@ -45,19 +47,22 @@ internal class BoundHostIm private constructor(
     companion object {
         /** Binds the approved local fixture profile and subscribes before opening Wire2. */
         suspend fun open(
+            activity: Activity,
             profile: JSONObject,
             storage: File,
             messages: ImMessageListener,
             readiness: EventListener,
         ): BoundHostIm {
             val appId = profile.getString("app_id")
-            val sdk = buildLocalHostSdk(profile, storage)
+            val nativeAccount = profile.optBoolean("native_account")
+            val sdk = buildLocalHostSdk(profile, storage, nativeAccount)
             try {
                 val plan = sdk.prepareLaunch(appId)
                 check(plan.allowed)
                 val ticket = requireNotNull(plan.ticket)
                 sdk.verifyLaunchTicket(ticket, appId)
-                val app = sdk.bindApp(appId, BindOptions(ticket, profile.getString("host_user_token")))
+                val app = if (nativeAccount) MpNativeAccountBinder(sdk).bind(activity, appId, ticket)
+                else sdk.bindApp(appId, BindOptions(ticket, profile.getString("host_user_token")))
                 try {
                     val incoming = app.subscribeImMessages(messages)
                     try {

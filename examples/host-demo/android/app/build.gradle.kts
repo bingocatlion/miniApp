@@ -68,6 +68,9 @@ android {
     if (providers.gradleProperty("mp.demo.imProbe").orNull == "true") {
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestIm/kotlin")
     }
+    if (providers.gradleProperty("mp.demo.nativeAccountProbe").orNull == "true") {
+        sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestNativeAccount/kotlin")
+    }
     if (bridgeProbeAssets.isPresent) {
         sourceSets.getByName("debug").assets.directories.add(bridgeProbeAssets.get().path)
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestBridge/kotlin")
