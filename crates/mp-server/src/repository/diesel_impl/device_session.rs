@@ -21,6 +21,7 @@ pub struct DeviceSessionProof<'a> {
     pub device_key_id: Uuid,
     pub public_key: &'a [u8; 32],
     pub host_session_id: Option<Uuid>,
+    pub host_key_environment: &'a str,
 }
 
 /// New device session sent to an authenticated device after commit.
@@ -172,8 +173,9 @@ impl DeviceSessionRepository {
                              AND hs.user_id = d.user_id AND hs.expires_at > $7)))
                     FOR SHARE OF d
                  ) INSERT INTO mp_auth.device_session
-                     (token_hash, tenant_id, device_key_id, user_id, host_session_id, expires_at, created_at)
-                 SELECT $6, $1, id, user_id, $5, $8, $7 FROM eligible
+                     (token_hash, tenant_id, device_key_id, user_id, host_session_id, expires_at,
+                      created_at, host_key_environment)
+                 SELECT $6, $1, id, user_id, $5, $8, $7, $9::mp_platform.environment FROM eligible
                  RETURNING user_id",
             )
             .bind::<SqlUuid, _>(scope.tenant_id)
@@ -184,6 +186,7 @@ impl DeviceSessionRepository {
             .bind::<Binary, _>(digest.as_slice())
             .bind::<Timestamptz, _>(now)
             .bind::<Timestamptz, _>(expires_at)
+            .bind::<Text, _>(proof.host_key_environment)
             .get_result::<IssuedBinding>(conn)
             .optional()?;
             Ok(inserted)

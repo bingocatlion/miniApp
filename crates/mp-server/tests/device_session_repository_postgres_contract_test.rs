@@ -80,6 +80,7 @@ async fn should_return_3414_when_session_expired_by_1s() {
             device_key_id,
             public_key: &[2; 32],
             host_session_id: None,
+            host_key_environment: "production",
         },
         Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap(),
     )
@@ -208,6 +209,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
                 device_key_id,
                 public_key: &[2; 32],
                 host_session_id,
+                host_key_environment: "production",
             },
             now,
         )
@@ -285,7 +287,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
     assert!(changed.ok);
 }
 
-/// Verifies hash-only storage, host isolation, expiry and live device revocation.
+/// Verifies issuer provenance, hash-only storage, host isolation, expiry and revocation.
 #[test]
 fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
     let url = pg_test_db::fresh_database_url("platform_device_session");
@@ -313,6 +315,7 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
         device_key_id,
         public_key: key,
         host_session_id: None,
+        host_key_environment: "sandbox",
     };
     let issued = DeviceSessionRepository::issue(&mut conn, scope, proof(&[2; 32]), now).unwrap();
     assert!(issued.token.expose().starts_with("mpdv_"));
@@ -335,8 +338,9 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
     );
     assert!(binding.user_id.is_none() && binding.host_session_id.is_none());
     let stored = diesel::sql_query(
-        "SELECT octet_length(token_hash) = 32 AND right(tableoid::regclass::text, 8) =
-                   to_char(created_at AT TIME ZONE 'UTC', 'YYYYMMDD') AS ok
+        "SELECT octet_length(token_hash) = 32 AND host_key_environment = 'sandbox'
+                AND right(tableoid::regclass::text, 8) =
+                    to_char(created_at AT TIME ZONE 'UTC', 'YYYYMMDD') AS ok
            FROM mp_auth.device_session WHERE token_hash = $1",
     )
     .bind::<Binary, _>(issued.token.hash().as_slice())
@@ -376,7 +380,8 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
                 DeviceSessionProof {
                     device_key_id,
                     public_key: &key,
-                    host_session_id: None
+                    host_session_id: None,
+                    host_key_environment: "production",
                 },
                 now,
             ),
@@ -421,6 +426,7 @@ fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {
         device_key_id,
         public_key: &[2; 32],
         host_session_id: Some(host_session),
+        host_key_environment: "production",
     };
     let host_issued = DeviceSessionRepository::issue(&mut conn, scope, host_proof(), now).unwrap();
     let host_binding = DeviceSessionRepository::lookup(&mut conn, host_issued.token.expose(), now)

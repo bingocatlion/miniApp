@@ -289,7 +289,8 @@ CREATE TABLE mp_auth.device_key (   -- [搬: 0017]
 CREATE TABLE mp_auth.device_session (   -- SDK 设备会话：`Authorization: Device mpdv_…` 的权威存储
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, device_key_id uuid NOT NULL REFERENCES mp_auth.device_key(id),
   user_id uuid, host_session_id uuid,      -- source=host 时指向 mp_dist.host_session；source=native 时为空
-  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  host_key_environment mp_platform.environment);  -- ADR-0011：存量 NULL，新会话由已验证的 Host Key 决定
 CREATE INDEX ix_device_session_device ON mp_auth.device_session(device_key_id);
 CREATE TABLE mp_auth.authorization_code (  -- [搬: 0018，account_kind 加 user]
   id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), code_hash mp_platform.sha256 NOT NULL UNIQUE, tenant_id uuid NOT NULL,

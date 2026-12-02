@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use actix_web::{
     http::header::CACHE_CONTROL,
     middleware::{from_fn, DefaultHeaders},
-    web, HttpRequest,
+    web, HttpMessage, HttpRequest,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -21,8 +21,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    device_registration::verified_device_scope, host_signature::verify_configured,
-    issuer_host::request_host, Envelope,
+    device_registration::verified_device_scope,
+    host_signature::{verify_configured, HostContext},
+    issuer_host::request_host,
+    Envelope,
 };
 use crate::{
     db::DbPool,
@@ -169,6 +171,11 @@ impl Handle<OauthDeviceSession> for IssueSession {
         body: OauthDeviceSessionRequest,
     ) -> Result<OauthDeviceSessionResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
+        let host_key_environment = request
+            .extensions()
+            .get::<HostContext>()
+            .map(|host| host.environment.clone())
+            .ok_or_else(|| JsonApiError::new(ErrorCode::HostKeyInvalid))?;
         let device_key_id = PublicIdKind::DeviceKey
             .decode(&body.device_key_ref)
             .map(Uuid::from_u128)
@@ -245,6 +252,7 @@ impl Handle<OauthDeviceSession> for IssueSession {
                 device_key_id,
                 &public_key,
                 host_token_hash.as_ref(),
+                &host_key_environment,
                 now,
             )
         })

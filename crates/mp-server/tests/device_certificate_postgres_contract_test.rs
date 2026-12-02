@@ -167,6 +167,7 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
             device_key_id: device,
             public_key: &device_key,
             host_session_id: None,
+            host_key_environment: "production",
         },
         started,
     )
@@ -196,6 +197,7 @@ async fn should_issue_only_for_a_live_bound_p2p_device() {
         device,
         &device_key,
         Some(&host_token.token.hash()),
+        "production",
         started,
     )
     .unwrap();

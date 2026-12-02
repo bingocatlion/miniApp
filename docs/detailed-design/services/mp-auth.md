@@ -51,7 +51,7 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 `DeviceKeyRepository::register` 接收已认证的 `DeviceScope`、设备摘要、公钥和已校验的元数据。它在租户事务内确认宿主有效，并按 `(host_app_id, device_hash)` 原子登记。同公钥登记复用设备 ID，元数据按观察时间更新。不同公钥进入独立的替换及撤销流程。
 
-`DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。
+`DeviceSessionRepository::issue` 在设备行锁下复核已验签的公钥和宿主范围。24 小时会话按 `created_at` 进入 UTC 日分区，写入 `mpdv_` 的 SHA-256 摘要与验签所得的 Host Key 环境。外层事务提交后才把原令牌交给客户端。`lookup` 由 `mp_auth.resolve_device_session` 按单一摘要查找当前身份，检查设备、用户及绑定宿主会话的有效状态。存量会话的环境为空，需重新签发才能用于 sandbox 授权。 [ADR-0011](../../adr/0011-device-session-host-key-environment.md)
 
 `GET /oauth2/session` 由认证进程提供。设备会话鉴权检查唯一的 `Authorization: Device …` 请求头，并从 PostgreSQL 当前状态注入会话上下文。吊销或过期的会话返回 3414。成功响应包含 `device_key_ref` 和 UTC 的 `expires_at`，已绑定用户时还包含 `mp_usr_` 格式的 `user_ref`。响应设置 `Cache-Control: no-store`。
 

@@ -8,4 +8,6 @@
 
 同意端点的契约已同步到 Rust、TypeScript 与 OpenAPI。批准带实际授权范围，拒绝仅带状态。同意引用已归为日志 D 类。290 项 Rust 与 53 项 Node 契约测试通过。运行路由、开发者授权码兑换和宿主同意界面仍待接入。 [契约 ADR](../adr/0010-oauth-consent-response.md) · [回归记录](../bugfix/BugFix-20261202-oauth-consent-contract.md)
 
-Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。Auth 完整类型检查触发磁盘保护线，设备挑战 HTTP 回归待验。开发者授权还需要保存 Host Key 的签发环境。当前设备会话查询只返回租户、宿主、设备、用户、宿主会话和时间字段，缺少 sandbox 策略要求的环境来源。 [缓存回归](../bugfix/BugFix-20261202-oauth-bound-cache-consumption.md) · [会话仓库](../../crates/mp-server/src/repository/diesel_impl/device_session.rs)
+Redis 原子比较删除已通过本机 Redis 验证，并接入设备挑战。Auth 完整类型检查触发磁盘保护线，设备挑战 HTTP 回归待验。这一阶段还发现设备会话缺少 sandbox 策略所需的 Host Key 签发环境。 [缓存回归](../bugfix/BugFix-20261202-oauth-bound-cache-consumption.md)
+
+0057 已为设备会话添加签发环境，签发入口写入已验签 Host Key 的环境。PG17 验证了生产、sandbox、存量空值、无效值拒绝与迁移往返。Rust 全量 Auth 类型检查触发磁盘保护线，签发与挑战的 HTTP 回归待运行。开发者授权仍需读取该字段并执行 sandbox 策略，之后验收同意、兑换及真实 Worker 回传。 [回归记录](../bugfix/BugFix-20261202-device-session-host-key-environment.md)

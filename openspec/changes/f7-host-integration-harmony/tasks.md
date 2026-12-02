@@ -148,6 +148,7 @@
   - 2026-12-02 Chrome 复验 5 项通过。含 IM 的 WASM 支持对 4 个 `MPIM.group*` 命令执行真实 Dimina Worker 路由检查，有效票据返回 9012、错配返回 1302。开发者授权、同意路由及由此产生的 9003、3412 仍待联调。 [补充回执](../../../docs/gates/evidence/f7-local-web-bridge-groups-3f76a6d9/receipt.json)
   - 2026-12-02 按 ADR-0010 校正同意结果契约。批准返回授权码和实际签发范围，拒绝只返回状态，`consent_ref` 列为日志 D 类。后续验收覆盖开发者客户端的 S256 授权和兑换、设备绑定的一次性同意决策，以及由真实 Worker 回传的 9003、3412。 [契约 ADR](../../../docs/adr/0010-oauth-consent-response.md)
   - 2026-12-02 Redis 已验证按核验值原子消费状态，设备挑战已复用同一接口。同意运行路由仍需接入。开发者 sandbox 授权须从设备会话读出签发时的 Host Key 环境，当前会话仓库尚无该字段。 [缓存回归](../../../docs/bugfix/BugFix-20261202-oauth-bound-cache-consumption.md)
+  - 2026-12-02 已将验签得到的 Host Key 环境写入设备会话。PG17 验证生产、sandbox、存量空值及 RLS 隔离。开发者授权路由仍需在同一租户事务内使用该信息。 [ADR-0011](../../../docs/adr/0011-device-session-host-key-environment.md)
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

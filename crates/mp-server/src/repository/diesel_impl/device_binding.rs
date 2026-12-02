@@ -72,6 +72,7 @@ impl DeviceBindingRepository {
         device_key_id: Uuid,
         public_key: &[u8; 32],
         host_token_hash: Option<&[u8; 32]>,
+        host_key_environment: &str,
         now: DateTime<Utc>,
     ) -> Result<IssuedDeviceSession, DeviceBindingError> {
         let result = TenantTx::run_with(conn, scope.tenant_id, |conn| {
@@ -119,6 +120,7 @@ impl DeviceBindingRepository {
                     device_key_id,
                     public_key,
                     host_session_id: session.map(|(session, _)| session.id),
+                    host_key_environment,
                 },
                 now,
             )

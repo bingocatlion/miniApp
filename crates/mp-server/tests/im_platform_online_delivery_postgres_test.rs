@@ -223,6 +223,7 @@ fn bind_user(
         device,
         &public_key,
         Some(&host_session.token.hash()),
+        "production",
         now,
     )
     .unwrap()

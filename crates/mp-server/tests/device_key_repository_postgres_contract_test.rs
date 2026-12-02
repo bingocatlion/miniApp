@@ -282,6 +282,7 @@ fn should_register_issue_and_replace_a_device_key_atomically() {
             device_key_id: id,
             public_key: &original_key,
             host_session_id: None,
+            host_key_environment: "production",
         },
         now,
     )

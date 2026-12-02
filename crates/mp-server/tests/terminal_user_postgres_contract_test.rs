@@ -97,7 +97,7 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
     };
     let host_token = HostSessionRepository::issue(&mut conn, scope, host_request(), now).unwrap();
     let binding = |conn: &mut PgConnection, device, hash: &[u8; 32]| {
-        DeviceBindingRepository::issue(conn, scope, device, &[2; 32], Some(hash), now)
+        DeviceBindingRepository::issue(conn, scope, device, &[2; 32], Some(hash), "production", now)
     };
     let first = binding(&mut conn, first_device, &host_token.token.hash()).unwrap();
     let second = binding(&mut conn, second_device, &host_token.token.hash()).unwrap();

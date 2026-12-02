@@ -1019,7 +1019,10 @@ async fn should_be_idempotent_when_same_public_key() {
                 SESSION,
                 &credential.host_key,
                 &signing_key,
-                &json!({"device_key_ref": id, "challenge": challenge, "signature": signature}),
+                &json!({
+                    "device_key_ref": id, "challenge": challenge, "signature": signature,
+                    "host_key_environment": "sandbox",
+                }),
                 request_ts + offset,
             )
             .header("Host", ISSUER_HOST)
@@ -1050,10 +1053,18 @@ async fn should_be_idempotent_when_same_public_key() {
         assert_eq!(valid.status().as_u16(), 200);
         let valid: Value = valid.json().await.unwrap();
         assert_eq!(valid["data"]["expires_in"], 86_400);
-        assert!(valid["data"]["device_session"]
-            .as_str()
-            .unwrap()
-            .starts_with("mpdv_"));
+        let token = valid["data"]["device_session"].as_str().unwrap();
+        use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, token).unwrap();
+        let signer_environment = diesel::sql_query(
+            "SELECT host_key_environment = 'production' AS ok
+             FROM mp_auth.device_session WHERE token_hash = $1",
+        )
+        .bind::<Binary, _>(digest.as_slice())
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(signer_environment.ok);
+        assert!(valid["data"].get("host_key_environment").is_none());
         assert!(valid["data"].get("user_ref").is_none());
         assert_eq!(raw.ttl(&format!("{namespace}devch:{value}")).unwrap(), -2);
         let reuse = session(value, &signature, 6).send().await.unwrap();
@@ -1365,6 +1376,7 @@ async fn should_be_idempotent_when_same_public_key() {
             device_key_id: device,
             public_key: public_key.as_slice().try_into().unwrap(),
             host_session_id: None,
+            host_key_environment: "production",
         },
         Utc::now(),
     )

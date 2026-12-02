@@ -246,6 +246,7 @@ impl Account {
             device,
             &public,
             Some(&host.token.hash()),
+            "production",
             now,
         )
         .unwrap();

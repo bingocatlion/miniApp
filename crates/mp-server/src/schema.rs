@@ -427,6 +427,7 @@ pub mod mp_auth {
             expires_at -> Timestamptz,
             revoked_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
+            host_key_environment -> Nullable<Text>,
         }
     }
 

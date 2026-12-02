@@ -1521,9 +1521,16 @@ fn seed_im_load_devices(
             now,
         )
         .unwrap();
-        let device =
-            DeviceBindingRepository::issue(auth, scope, id, &public, Some(&host.token.hash()), now)
-                .unwrap();
+        let device = DeviceBindingRepository::issue(
+            auth,
+            scope,
+            id,
+            &public,
+            Some(&host.token.hash()),
+            "production",
+            now,
+        )
+        .unwrap();
         devices.push(serde_json::json!({
             "deviceSession": device.token.expose(),
             "ed25519SeedHex": hex::encode(signing_key),
@@ -1789,6 +1796,7 @@ async fn exercise_bound_platform_credentials(
             device_key_id: device,
             public_key: &public_key,
             host_session_id: None,
+            host_key_environment: "production",
         },
         started,
     )
@@ -1810,6 +1818,7 @@ async fn exercise_bound_platform_credentials(
         device,
         &public_key,
         Some(&host_token.token.hash()),
+        "production",
         started,
     )
     .unwrap();
@@ -2052,7 +2061,7 @@ async fn exercise_bound_platform_credentials(
             started,
         ).unwrap();
         let peer_session = DeviceBindingRepository::issue(
-            &mut auth, scope, peer_device, &peer_key, Some(&peer_host_token.token.hash()), started,
+            &mut auth, scope, peer_device, &peer_key, Some(&peer_host_token.token.hash()), "production", started,
         ).unwrap();
         let peer_user = peer_session.user_id.unwrap();
         assert_ne!(peer_user, user);
