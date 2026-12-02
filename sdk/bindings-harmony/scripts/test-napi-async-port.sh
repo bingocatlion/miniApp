@@ -38,6 +38,9 @@ if [[ -n "${TSC:-}" ]]; then
   if [[ "${MP_TEST_HARMONY_APPS:-}" == 1 ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/app-session.mjs"
   fi
+  if [[ "${MP_TEST_HARMONY_PUBLISHED:-}" == 1 ]]; then
+    MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/published-launch.mjs"
+  fi
   if [[ -n "${DIMINA_HARMONY_ROOT:-}" ]]; then
     MP_TEST_HARMONY_STAGE="$stage/ts" node --test "$here/napi/tests/ext-modules.mjs"
   fi

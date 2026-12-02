@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-02",
+  "task": "F7 11.1-11.2 Harmony local distribution preflight",
+  "checkoutBaseRevision": "c91d9a33",
+  "runtime": "macOS Node N-API and actual Rust Harmony host SDK, ETS wrapper compiled by TypeScript",
+  "database": "disposable PostgreSQL 17.12",
+  "serverSha256": "0a0a5a2383789691f87f75647fc511c982ef0d9c625c0eaf002f0963e8967b07",
+  "nativeStaticSha256": "b32eb35a618f31845b6ce2e7515152ac8eb634afe3afae0750b04ce572fbbfd1",
+  "packageSha256": "7fcf3fd2467f25ec734a98c31e165147ca5ef6799c2a881b19d4f338451bc0a4",
+  "releaseVersion": 1000,
+  "manifestEntry": "pages/index",
+  "archiveDigestVerified": true,
+  "bridgeVersion": 1,
+  "bridgePlatform": "harmony",
+  "eventQueued": 1,
+  "eventAccepted": 1,
+  "inboxRowsAdded": 1,
+  "analyticsOutboxRowsAdded": 1,
+  "closedTicketCode": 1302,
+  "publishedSmokeTestsPassed": 1,
+  "otherNapiAndDiminaTestsPassed": 16,
+  "pending": "Harmony NEXT HAR, actual Dimina worker, UI launch and offline refusal"
+}

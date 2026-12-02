@@ -608,6 +608,8 @@ sdk.closeLaunchTicket(plan.ticket, plan.app_id);
 
 设置 `MP_TEST_HARMONY_APPS=1` 和 `TSC` 后，`test-napi-async-port.sh` 会用实际包装代码跑本机账号绑定合同。当前产物仍是默认关闭 IM 的宿主切片。 [验收回执](../../gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
 
+设置 `MP_TEST_HARMONY_PUBLISHED=1` 可对同一宿主包装跑真实分发冒烟。用本机种子工具发布示例包，并提供与 [原生发布夹具](../../../examples/host-demo/ios/README.md) 一致的 `MP_TEST_BR11_*` 环境。测试用 Harmony 设备签名请求，直接通过本机 NAPI 核对清单入口、包摘要、桥元数据及上报入库。 [分发回执](../../gates/evidence/f7-local-harmony-published-smoke/receipt.json)
+
 ### 安全存储 Port
 
 Harmony 宿主可通过 `MpSdk.createPlatform(config, signer, new HarmonySecureStorage())` 接入 Asset Store Kit。存储条目以 `(ns, key)` 定位，缺键返回 `null`，删除缺键成功。创建时使用 `addSync`，收到同名资产的错误后使用 `updateSync` 写入新值，保留原有访问条件与标签。写入失败返回 9020。
