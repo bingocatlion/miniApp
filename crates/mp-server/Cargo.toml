@@ -16,7 +16,7 @@ default = ["miniapp-distribution", "miniapp-sdk-oauth", "protocol-storage-postgr
 database = []
 diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Platform manifest and launch serving backed by PostgreSQL release snapshots.
-miniapp-distribution = ["diesel-backend", "dep:mp-miniapp"]
+miniapp-distribution = ["diesel-backend", "dep:mp-miniapp", "dep:zip", "uuid/v5"]
 # Platform SDK authorization, token exchange, and refresh.
 miniapp-sdk-oauth = ["diesel-backend", "mp-miniapp/sdk-oauth-postgres"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
@@ -171,6 +171,7 @@ serde_urlencoded = "0.7"
 url.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"], optional = true }
 subtle = "2"
 # wire2 signed key-set (dev-only signing with MP_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
 ed25519-dalek = { version = "2.2", optional = true }

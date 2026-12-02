@@ -85,6 +85,111 @@ fn seed(url: &str, cwd: &Path, mode: Option<&str>, cli_mode: Option<&str>) -> Ou
     seed_command(url, cwd, mode, cli_mode).output().unwrap()
 }
 
+/// Publishes the package once and rejects a different ZIP for the same seed alias and version.
+#[cfg(feature = "miniapp-distribution")]
+#[tokio::test]
+async fn should_publish_sample_once_and_keep_its_original_zip() {
+    use std::io::Write;
+
+    use mp_server::{
+        config::LocalStorageConfig,
+        storage::{LocalStorageBackend, StorageBackend},
+    };
+    use sha2::{Digest, Sha256};
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    #[derive(QueryableByName)]
+    struct Published {
+        #[diesel(sql_type = Text)]
+        storage_key: String,
+        #[diesel(sql_type = BigInt)]
+        version_code: i64,
+    }
+
+    let url = pg_test_db::fresh_database_url("seed_sample_release");
+    let cwd = tempfile::tempdir().unwrap();
+    let root = cwd.path();
+    std::fs::write(root.join("wrapper.key"), [42_u8; 32]).unwrap();
+    std::fs::write(root.join("config.json"),
+        br#"{"appId":"wxsample1","name":"Dimina sample","path":"pages/index","versionName":"1.0.0"}"#,
+    ).unwrap();
+    let package = root.join("wxsample1.zip");
+    let make_zip = |contents: &[u8]| {
+        let mut zip = ZipWriter::new(std::fs::File::create(&package).unwrap());
+        zip.start_file("main/app-config.json", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"app":{"pages":["pages/index"]}}"#)
+            .unwrap();
+        zip.start_file("main/logic.js", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(contents).unwrap();
+        zip.finish().unwrap();
+    };
+    let storage_root = root.join("objects");
+    let run = || {
+        seed_command(&url, root, Some("development"), None)
+            .env("STORAGE_BACKEND", "local")
+            .env("FS_LOCAL_BASE_PATH", &storage_root)
+            .env("PACKAGE_BUCKET", "private")
+            .arg("--package")
+            .arg(&package)
+            .output()
+            .unwrap()
+    };
+    make_zip(b"console.log('first')");
+    let bytes = std::fs::read(&package).unwrap();
+    let first = receipt(run());
+    let second = receipt(run());
+    assert!(first["host_key_secret"].is_string());
+    assert!(second.get("host_key_secret").is_none());
+    assert_eq!(first["release"], second["release"]);
+    assert_eq!(first["release"]["app_alias"], "wxsample1");
+    assert_eq!(
+        first["release"]["sha256"],
+        hex::encode(Sha256::digest(&bytes))
+    );
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let [release]: [Published; 1] = sql_query(
+        "SELECT artifact.storage_key, release.version_code
+         FROM mp_miniapp.miniapp app
+         JOIN mp_miniapp.miniapp_version version ON version.miniapp_id = app.id
+         JOIN mp_miniapp.package_artifact artifact ON artifact.id = version.package_id
+         JOIN mp_release.release release ON release.version_id = version.id
+         JOIN mp_release.miniapp_host_binding binding ON binding.miniapp_id = app.id
+         WHERE app.app_alias = 'wxsample1' AND app.listing = 'listed'
+           AND version.state = 'online' AND release.state = 'active'
+           AND release.slot = 'stable' AND release.ratio = 100 AND binding.state = 'approved'",
+    )
+    .load::<Published>(&mut conn)
+    .unwrap()
+    .try_into()
+    .ok()
+    .expect("one published app with its validated package and approved host");
+    assert_eq!(first["release"]["version_code"], release.version_code);
+    let storage = LocalStorageBackend::new(LocalStorageConfig {
+        base_path: storage_root.display().to_string(),
+        ..Default::default()
+    });
+    assert_eq!(
+        storage
+            .download("private", &release.storage_key)
+            .await
+            .unwrap(),
+        bytes
+    );
+    make_zip(b"console.log('replacement')");
+    let conflict = run();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("different publication"));
+    assert_eq!(
+        storage
+            .download("private", &release.storage_key)
+            .await
+            .unwrap(),
+        bytes
+    );
+}
+
 /// The IM option reuses the sample host and returns two durable host account references.
 #[cfg(feature = "im")]
 #[test]

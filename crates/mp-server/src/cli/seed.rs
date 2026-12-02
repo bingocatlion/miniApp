@@ -1,4 +1,4 @@
-//! Operator-only bootstrap for the Dimina sample app's demonstration identities.
+//! Operator-only bootstrap for the Dimina sample app and its demonstration identities.
 
 use std::{io::Write, sync::Arc};
 
@@ -11,6 +11,9 @@ use diesel::{
 use mp_kernel::ids::PublicIdKind;
 use serde::Serialize;
 use uuid::Uuid;
+
+#[cfg(feature = "miniapp-distribution")]
+mod publication;
 
 use super::SeedCommands;
 use crate::{
@@ -96,6 +99,9 @@ struct Receipt<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     host_key_secret: Option<&'a str>,
     developer_org_ref: &'a str,
+    #[cfg(feature = "miniapp-distribution")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<publication::ReleaseReceipt>,
     #[cfg(feature = "im")]
     #[serde(skip_serializing_if = "Option::is_none")]
     im: Option<ImReceipt>,
@@ -121,10 +127,24 @@ pub(super) async fn execute(
     cli_mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let SeedCommands::SampleApp {
+        #[cfg(feature = "miniapp-distribution")]
+        package,
         #[cfg(feature = "im")]
         with_im,
     } = command;
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
+    #[cfg(feature = "miniapp-distribution")]
+    let archive = match package {
+        Some(path) => {
+            let path = path.clone();
+            Some(
+                tokio::task::spawn_blocking(move || publication::Archive::read(&path))
+                    .await?
+                    .map_err(|error| -> Box<dyn std::error::Error> { error })?,
+            )
+        }
+        None => None,
+    };
     let config = &get_config().kms;
     let kms = config.open(mode)?.ok_or(SeedError::Setup(
         "KMS_BACKEND is required for seed sample-app",
@@ -177,6 +197,20 @@ pub(super) async fn execute(
     } else {
         (lock, None)
     };
+    #[cfg(feature = "miniapp-distribution")]
+    let release = match archive {
+        Some(archive) => Some(
+            publication::publish(
+                archive,
+                pool.clone(),
+                tenant.id,
+                host.id,
+                org.org_ref.clone(),
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let (host_key, secret) = match key {
         Some(key) => (key.host_key, None),
         None => {
@@ -199,6 +233,8 @@ pub(super) async fn execute(
             host_key: &host_key,
             host_key_secret: secret.as_ref().map(|secret| secret.expose().as_str()),
             developer_org_ref: &org.org_ref,
+            #[cfg(feature = "miniapp-distribution")]
+            release,
             #[cfg(feature = "im")]
             im,
         },

@@ -79,7 +79,16 @@ RUN_MODE=development mp-server seed sample-app --with-im
 
 回执增加 `im.app_id` 和 `im.users`。演示后端使用 `sample-alice`、`sample-bob` 作为宿主账号，按正常流程发起宿主签名会话请求并绑定设备。回执中每名用户包含 `host_user_id` 和 `user_ref`。IM 会话和协议凭据由设备登录时签发。配置 IM OAuth 服务时，选用 `production` 宿主环境。
 
-示例包上传、稳定发布与宿主设备启动验收由 F3 13.3 跟踪。
+启用 `miniapp-distribution` 时，指定已编译的 Dimina ZIP 可发布示例小程序。将 ZIP 与同目录的 `config.json` 一起提供。配置文件的 `appId` 须与 ZIP 文件名一致，`versionName` 决定种子版本，`path` 须位于包内页面清单。
+
+```sh
+RUN_MODE=development PACKAGE_BUCKET=private mp-server seed sample-app \
+  --package dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip
+```
+
+种子命令和分发服务使用同一存储配置及 `PACKAGE_BUCKET`。本地存储可用 `APP__FILESYSTEM__LOCAL__BASE_PATH` 指定同一个绝对路径。使用本地签名下载时，分发服务也配置 `APP__STORAGE_TRANSFER__BASE_URL` 和 `APP__STORAGE_TRANSFER__SIGNING_KEY`。
+
+回执增加 `release.app_id`、`release.app_alias`、`release.version_name`、`release.version_code` 与 `release.sha256`。宿主用 `release.app_alias` 发起 `launch:check`，随后用返回的规范小程序 ID 和设备清单令牌查询清单。相同包可重复执行。别名已对应其他发布或同版本改包时，命令拒绝写入并保留原发布。
 
 ## 4. `MP_ROLE` 与启动项
 

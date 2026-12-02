@@ -108,8 +108,12 @@ pub enum Commands {
 #[cfg(feature = "diesel-backend")]
 #[derive(Subcommand, Clone)]
 pub enum SeedCommands {
-    /// Provision the Dimina sample app's tenant and host.
+    /// Provision the Dimina sample app's tenant, host, and optional sample release.
     SampleApp {
+        /// Publish the compiled sample ZIP with its adjacent config.json.
+        #[cfg(feature = "miniapp-distribution")]
+        #[arg(long)]
+        package: Option<std::path::PathBuf>,
         /// Enroll the production host in IM and provision two demo users.
         #[cfg(feature = "im")]
         #[arg(long)]

@@ -1,0 +1,39 @@
+{
+  "checkoutBaseRevision": "52a72d86",
+  "checkedDate": "2026-12-02",
+  "scope": "local sample package seed and distribution",
+  "serverFeatures": ["miniapp-distribution"],
+  "postgresVersion": "17.12",
+  "coreMigrationsApplied": 57,
+  "databaseRole": "mp_service_local",
+  "storageBackend": "local",
+  "release": {
+    "appAlias": "wx92269e3b2f304afc",
+    "versionName": "1.0.66",
+    "versionCode": 1000,
+    "entryPage": "example/index",
+    "sha256": "2c2d9ad1ec4de8176f5e1db43ea7d5560845f8a5bcf002d262ea38a1291f56b3"
+  },
+  "seedRuns": {
+    "identicalReleaseReceipts": true,
+    "hostSecretReturnedOnlyOnFirstRun": true,
+    "conflictingSameVersionZipRejected": true,
+    "originalDownloadPreserved": true,
+    "missingObjectRestoredOnRetry": true
+  },
+  "cliRegression": {
+    "target": "seed_sample_app_cli_test",
+    "passed": 4,
+    "failed": 0,
+    "ignored": 0
+  },
+  "http": {
+    "deviceRegister": 200,
+    "launchCheck": 200,
+    "manifest": 200,
+    "signedPackageDownload": 200,
+    "launchTicketPrefix": "mplt_",
+    "manifestDigestMatchesZip": true,
+    "downloadDigestMatchesZip": true
+  }
+}

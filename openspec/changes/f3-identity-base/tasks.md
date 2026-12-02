@@ -164,7 +164,8 @@
   - 2026-11-28 实际二进制和隔离 PG17 验证生产配置、冲突的 CLI 环境参数、测试环境和缺失环境均被拒绝。Staging 配上本地 KMS 时在数据库写入前失败。
 - [x] 13.2 幂等创建租户（含 `tenant_key`）、`user_source=host` 宿主 App、production Host Key（仅首次打印 secret）、种子开发者组织；验证：连续执行两次的测试断言行数不变、第二次无 secret 输出
   - 2026-11-28 隔离 PG17 同时运行两次，另复跑一次。只有首个回执带密钥，公开字段相同，每类记录只增加一条。解封库中签名材料并用首次回执的密钥复算，结果一致。
-- [ ] 13.3 从 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip` 创建小程序（`app_alias` = 包 appid）、上传包对象、写 `validated` 版本、批准宿主绑定与 100% stable 发布行并失效快照；验证：种子后注册设备 → `launch.check` 返回 `mplt_` → 清单 `packageUrl` 可下载且 sha256 与包一致的 L2 测试通过
+- [x] 13.3 从 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip` 创建小程序（`app_alias` = 包 appid）、上传包对象、在稳定发布事务中将已校验版本从 `dev` 推进至 `online`、批准宿主绑定与 100% stable 发布行并失效快照；验证：种子后注册设备 → `launch.check` 返回 `mplt_` → 清单 `packageUrl` 可下载且 SHA-256 与包一致
+  - 2026-12-02 在本机隔离 PostgreSQL 17.12 和签名存储上运行真实 CLI 及 API。官方 ZIP 版本 `1.0.66` 的设备注册、启动检查、清单和下载均返回 200。两次播种的发布回执一致，密钥仅首次输出。 [本机回执](../../../docs/gates/evidence/f3-local-sample-package-52a72d86/receipt.json)
 - [ ] 13.4 在 `docs/` 开发者手册写明种子命令、输出字段与 demo 宿主配置方式；验证：f7 任务 11.1 按文档接入 staging 成功
 
 ## 14. G3 闸口：身份底层件与分发访问控制契约测试（第 10 周，BE2）

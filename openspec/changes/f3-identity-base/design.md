@@ -90,7 +90,7 @@ PostgreSQL 查询由 `load_release_snapshot` 在 `TenantTx` 中执行。分发�
 
 ### D-11 种子工具作为 `mp-server` 子命令
 
-proposal 指定 `mp-server seed sample-app`；`testing/strategy.md` §12 另有 `mp-seed --profile demo|load`（全量演示数据，MVP 阶段）。两者不冲突：本 change 只交付 `seed sample-app` 子命令（`cli/seed.rs`），复用将来 `mp-seed` 的同一组 upsert 函数。示例包取 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip`（已编译产物），以其 appid 作为租户内 `app_alias`（满足 `^[a-z][a-z0-9_]{3,31}$`），使 `project.config.json.appid` 校验成立；包对象写入 `packages/{tenant}/{app}/{version}.zip` 并直接写 `version.state=validated`（跳过 `package_validator`，仅 development / staging）。
+本 change 交付 `mp-server seed sample-app`，使用 `--package` 时一并发布示例应用。示例包取 `dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip`，用同目录 `config.json` 的 `appId` 作为租户内 `app_alias`。命令在 development 或 staging 校验包结构和入口，再将对象写入 `packages/{tenant}/{app}/{version}.zip`。稳定发布事务按数据库状态机先写 `dev`，批准宿主绑定并创建 100% stable 发布后推进至 `online`，提交后失效发布快照。MVP 阶段的全量演示数据由 `mp-seed --profile demo|load` 跟踪。
 
 ### D-12 撤销完成通知
 
