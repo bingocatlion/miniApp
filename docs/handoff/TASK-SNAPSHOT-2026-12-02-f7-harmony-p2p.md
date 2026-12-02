@@ -10,4 +10,6 @@ Harmony P2P 主机阶段基于 `edf497f4` 完成。本机原生回归在新增�
 
 普通 IM 切片通过 11 项账号与授权回归，P2P 返回 9012，原有私聊真实回环仍通过两条互发和五条补齐。
 
-OHOS 交叉链接、DevEco 打包和物理双设备界面验证仍待执行。
+在 `ead5442e` 上使用 OpenHarmony 原生 SDK 5.0.1.111 离线构建 `p2p-iroh`。ARM64 与 x86_64 均通过 Rust Release 和 NAPI 链接，每份静态库包含 20 个必需 C ABI 符号和 190 个 Iroh endpoint 相关定义。使用两份 ELF 和 Dimina 1.8.0 通过四模块 DevEco 工程源码装配。 [双架构回执](../gates/evidence/f7-local-harmony-p2p-ohos-ead5442e/receipt.json)
+
+本机只有 OHOS 原生 SDK 与 HDC。ArkTS SDK、DevEco/Hvigor、OHPM 及可用 Harmony 设备仍待提供，HAR、HAP 和双设备界面验收继续跟踪。

@@ -196,8 +196,9 @@
   - 2026-12-02 Android 配置了可选 P2P 界面和真实 PG17／Wire2 探针。ARM64 AAR、APK 和 4 项输入测试通过，API 34 实际界面入口和未绑定门禁通过。首次复验中两个会话的凭据和 JWKS 请求均返回 200，`discover()` 成功，`listen()` 在登记端点前失败。 [Android 本机回执](../../../docs/gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
   - 2026-12-02 Android 监听失败由实际应用进程中缺少 Android Context 导致。初始化后，同一 ARM64 AAR 的 API 34 本机合同通过证书监听、1 KiB 直连收发、设备事件、离线邮箱重放和确认。物理双设备及原生平台合并验收继续跟踪。 [Android RED/GREEN 回执](../../../docs/gates/evidence/f7-local-android-p2p-b4819ed0/receipt.json)
   - 2026-12-02 `02b463c0` 重建后的 Android APK 在 API 34 再次通过双会话直连和离线邮箱合同。设备安装摘要、AAR 原生条目和管理路径扫描已核对。 [主分支产物回执](../../../docs/gates/evidence/f7-local-android-p2p-final-apk-02b463c0/receipt.json)
-  - 2026-12-02 Harmony 的原生 P2P SDK 和演示适配器分别使用两份真实宿主授权在本机回环验证。各轮均通过 1 KiB 直连、设备发现变化、离线邮箱入库、收件重放和显式确认。OHOS 链接、Harmony 界面交互和物理设备对仍待验收。 [Harmony 本机回执](../../../docs/gates/evidence/f7-local-harmony-p2p-edf497f4/receipt.json)
+  - 2026-12-02 Harmony 的原生 P2P SDK 和演示适配器分别使用两份真实宿主授权在本机回环验证。各轮均通过 1 KiB 直连、设备发现变化、离线邮箱入库、收件重放和显式确认。 [Harmony 本机回执](../../../docs/gates/evidence/f7-local-harmony-p2p-edf497f4/receipt.json)
   - 2026-12-02 iOS 27.2 发布配置 XCUITest 验证 P2P 页的导入入口。专用同一模拟器的两个独立 Swift 宿主通过回环 Iroh、真实 Auth、Wire2 WSS 和 PG17 验证 1 KiB 直连、离线入库和重启后确认。双账号界面收发和双物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-p2p-demo/receipt.json)
+  - 2026-12-02 Harmony 的 `p2p-iroh` 完成 `arm64-v8a` 与 `x86_64` 的 OHOS Rust Release 和 NAPI 交叉链接。两份 ELF 均完成符号核对，并用于 Dimina 四模块工程源码装配。DevEco 打包、Harmony 界面与真实设备对待验。 [双架构回执](../../../docs/gates/evidence/f7-local-harmony-p2p-ohos-ead5442e/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
 ## 13. F 退出联调（第 13–14 周，C2）
