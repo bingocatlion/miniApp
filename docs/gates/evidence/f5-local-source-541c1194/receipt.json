@@ -1,0 +1,183 @@
+{
+  "sourceRevision": "541c1194a026f8aca55fc78a2c2a9b7da1b7796d",
+  "harnessRevision": "541c1194a026f8aca55fc78a2c2a9b7da1b7796d",
+  "harnessSourcesMatchExportRevision": true,
+  "relocatedBeforeCompilation": true,
+  "migrationEmbeddingRelocationContract": true,
+  "serverFeatureCheck": {
+    "command": "cargo check --locked -p mp-im --features server",
+    "success": true
+  },
+  "platform": "Darwin/arm64",
+  "binaries": {
+    "mp-server": {
+      "sha256": "79bcb9396afc13f5e451f2334f9a7ab2a2f9332421c76d5924870a302a475ed9",
+      "features": [
+        "database",
+        "diesel",
+        "diesel-backend",
+        "im",
+        "protocol-storage-postgres"
+      ]
+    },
+    "mp-im-gateway": {
+      "sha256": "e4cb5abc498c2648ccf775ed3ba42ed139a12c2619a1ee227528f71fe8eaad1c",
+      "features": [
+        "default",
+        "external-push",
+        "gateway-bin",
+        "postgres",
+        "push-tokens",
+        "redis-cache",
+        "server",
+        "websocket"
+      ]
+    },
+    "mp-migrate": {
+      "sha256": "8c313ebe65e5daff651473b0153482dbf411fea1eecce2d9ea00c5c8e6ed5993",
+      "features": [
+        "im"
+      ]
+    },
+    "mp-server-scylla": {
+      "sha256": "ef5827308e2074a6e5199ad9360aaec3ab70e2dad99f9c74ed96d7f15ca5825c",
+      "features": [
+        "async-nats",
+        "database",
+        "diesel",
+        "diesel-backend",
+        "im",
+        "mq-nats",
+        "protocol-storage-postgres",
+        "redis-cache",
+        "scylla",
+        "scylla-backend"
+      ]
+    }
+  },
+  "runtime": {
+    "entrypoints": [
+      "standalone gateway",
+      "compatibility PostgreSQL IM role",
+      "compatibility ScyllaDB IM role"
+    ],
+    "postgres": "17.12",
+    "redis": "8.12.0",
+    "nats": "2.10.26 (JetStream)",
+    "scylla": {
+      "version": "5.4.9-0.20240703.fdcbbb85adcd",
+      "ociManifest": "sha256:e09024cb8c30d324a760b9a56a50458871b3e247778a31e5e50ca42bfb86b37e",
+      "guestDefaultRoutesRemoved": true,
+      "shippedCqlApplied": 12
+    }
+  },
+  "checkoutHarnessBuild": {
+    "cargoExit": 0,
+    "verifiedCompletedHarnessArtifact": true,
+    "seedFromPackagedBinary": true,
+    "cargoJobs": 1
+  },
+  "sourceDependencyProfiles": {
+    "compatibilityHost": "diesel-backend,im",
+    "standaloneGateway": "gateway-bin",
+    "platformBusinessAndSdkExcluded": true
+  },
+  "packagedPostgresCompatibilityReadiness": {
+    "appliedMigrations": 95,
+    "pendingMigrations": 0,
+    "ready": "ready",
+    "im": "ok",
+    "tlsWebsocketUpgrade": 101
+  },
+  "processContracts": {
+    "passed": 8,
+    "failed": 0,
+    "cases": [
+      "standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes",
+      "standalone_process::standalone_delivery::should_finish_offline_push_when_the_gateway_stops",
+      "standalone_process::standalone_delivery::should_finish_offline_push_with_external_endpoint_broker",
+      "standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost",
+      "standalone_process::standalone_delivery::readiness::should_refuse_new_websockets_while_draining",
+      "should_issue_im_credentials_when_device_session_bound::case_1_device_session",
+      "should_complete_g4_im_gate_for_two_bound_hosts",
+      "should_deliver_and_resume_bound_im_with_scylla_repositories"
+    ],
+    "markers": {
+      "STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0": 3,
+      "STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1": 3,
+      "STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2": 1,
+      "STANDALONE_CONVERSATION_VIEW_PASS dialogs=1 history=2": 1,
+      "STANDALONE_PEER_DIALOG_PASS reference=1 peers=1 isolation=1": 1,
+      "STANDALONE_P2P_PEER_REVOCATION_PASS delivered=1 removed=1 scope_isolated=1 old_proof_denied=2": 1,
+      "STANDALONE_ENDPOINT_OUTBOX_PASS acknowledged=6 revoked_owner=1 tenant_isolated=1": 1,
+      "STANDALONE_TYPING_PASS remote=1 pts_unchanged=1 foreign_host_denied=1": 1,
+      "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5": 1,
+      "STANDALONE_PLATFORM_REVOCATION_PASS redis=1 sweep=1": 1,
+      "STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1": 2,
+      "STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2": 1,
+      "STANDALONE_SHUTDOWN_READINESS_PASS readiness=503 upgrade=503 existing_pong=1": 1,
+      "STANDALONE_PLATFORM_WSS_PROCESS_PASS": 1
+    }
+  },
+  "packagedG4": {
+    "checkedAt": "2026-12-02T02:01:04.280928+00:00",
+    "gate": "g4-im",
+    "gatewayMode": "packaged",
+    "offlineMessages": 5,
+    "offlinePositions": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "onlineMessages": 2,
+    "onlinePositions": [
+      1,
+      2
+    ],
+    "ptsDelta": 5,
+    "runRef": "01a2347b-e375-735f-8584-2d318c47fbd5",
+    "verifiedEndpoint": "wss://127.0.0.1:63917/ws/integrated",
+    "wireAppId": 2
+  },
+  "packagedScyllaG4": {
+    "checkedAt": "2026-12-02T02:01:16.008196+00:00",
+    "gate": "g4-im",
+    "gatewayMode": "packaged-scylla",
+    "offlineMessages": 5,
+    "offlinePositions": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "onlineMessages": 2,
+    "onlinePositions": [
+      1,
+      2
+    ],
+    "ptsDelta": 5,
+    "runRef": "01a2347c-1092-70ce-9512-f5d816416d2e",
+    "verifiedEndpoint": "wss://127.0.0.1:65340/ws/integrated",
+    "wireAppId": 2
+  },
+  "harness": {
+    "sha256": "c739e2fdc21d75d0104f148a694bd12715b508a761499a5934963eeb7b2c5e99",
+    "features": [
+      "async-nats",
+      "database",
+      "diesel",
+      "diesel-backend",
+      "im",
+      "miniapp-sdk-oauth",
+      "mq-nats",
+      "protocol-storage-postgres",
+      "redis-cache",
+      "scylla",
+      "scylla-backend",
+      "tenant-audit"
+    ]
+  }
+}

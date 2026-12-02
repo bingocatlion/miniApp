@@ -2884,3 +2884,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立合同的首次有效失败为 `not yet implemented: assemble the compatibility contacts catalog`。接线后验证目录、登录账号作用域、列表互相关系、导入去重与重试、删除、拉黑和黑名单分页。 [独立合同](../../crates/mp-im/src/protocol/contacts/tests.rs)
 - `mp-im/server` 本机通过 828 项，原有 1 项文档用例标为忽略。宿主测试库按 PostgreSQL、ScyllaDB、Redis、NATS feature 构建，兼容消息 RPC 321 项、协议服务 34 项通过，包括联系人导入、拉黑、解除拉黑和黑名单分页。生产依赖隔离、格式检查与 13 项 OpenSpec 严格校验通过。构建前确认无人占用后清理约 680 MiB 的上一轮宿主编译产物。
 - F5 为 54/59。1.1 接着从最新代码刷新源码包搬移证据，并核对剩余账号 RPC 的共享边界。 [源码包验收脚本](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-02 · `541c1194` 源码包本机复验
+
+- 从 `541c1194` 导出并搬移源码后，构建 PostgreSQL 兼容宿主、独立网关、迁移工具和 ScyllaDB 兼容宿主。四个产物的 SHA-256 一致性校验通过。两种生产依赖检查、包内 `cargo check --locked -p mp-im --features server` 和迁移嵌入字节回归均通过。 [源码包回执](../gates/evidence/f5-local-source-541c1194/receipt.json)
+- 同提交的 SDK 测试程序通过八项本机进程合同。两种网关均验证双 SDK 在线位置 1–2、断线补齐位置 3–7、PTS 增量 5。PostgreSQL 兼容 `MP_ROLE=im` 在受限服务角色下应用 95 条迁移，待执行为零，通过就绪并返回 TLS WebSocket 101。 [本地 G4 记录](../gates/G4-f2.md#本地-docker-验收与-kubernetes-后续)
+- Docker 探测超时，使用回环 PostgreSQL 17.12、Redis 8.12.0、NATS JetStream 2.10.26 和离线 ARM64 虚拟机中的 ScyllaDB 5.4.9。ScyllaDB 启动前移除默认路由并应用包内 12 条 CQL 迁移。测试后回收进程、虚拟机的转发端口和播种链接。构建前回收约 4.5 GiB 闲置 Go 缓存和项目旧 Rust 产物。
+- F5 为 54/59。1.1 的源码搬移、构建和本机运行已有本次回执，接下来核对兼容账号、资料和隐私处理器的共享边界。真实设备、性能评审及 G4 总验收继续按各条目跟踪。 [账号宿主入口](../../crates/mp-server/src/messaging/message_ops_handlers/account.rs)
