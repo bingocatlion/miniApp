@@ -638,6 +638,10 @@ name = "console_mfa_enroll_postgres_contract_test"
 required-features = ["diesel-backend", "redis-cache"]
 
 [[test]]
+name = "console_runtime_postgres_contract_test"
+required-features = ["diesel-backend", "redis-cache"]
+
+[[test]]
 name = "launch_check_decision_test"
 required-features = ["miniapp-distribution"]
 

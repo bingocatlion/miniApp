@@ -5,7 +5,6 @@ use uuid::Uuid;
 pub mod host_signature;
 pub mod isolation;
 pub mod kms;
-#[cfg(feature = "diesel-backend")]
 pub(crate) mod password;
 
 #[allow(unused_imports)]

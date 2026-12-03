@@ -304,7 +304,11 @@ pub fn collect_routes(chains: &SurfaceChains) -> serde_json::Value {
         RoleSurface::Open,
         RoleSurface::Health,
     ]);
-    let _ = actix_web::App::new().configure(|cfg| configure(cfg, &all, chains, mount_all));
+    let _ = actix_web::App::new().configure(|cfg| {
+        #[cfg(feature = "diesel-backend")]
+        console_login::mount_routes(cfg);
+        configure(cfg, &all, chains, mount_all);
+    });
     mounted_routes_json()
 }
 

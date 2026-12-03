@@ -68,7 +68,9 @@ impl Audience {
 
 控制台登录路由由 `mount_login` 在受保护的控制台 scope 前注册。构造 `ConsoleLogin` 时提供 `ConsoleSignInThrottle` 和 `ConsoleLoginPolicy`，策略在口令校验后决定 MFA 状态。返回令牌的响应使用 `Cache-Control: no-store`。
 
-控制台进程使用同一部署密钥对 `aud:规范化用户名` 做 HMAC，数据库保存 `console:mp-<面>:<摘要>`。同一主体的阈值判断、口令校验和失败计数由 PostgreSQL 事务级锁串行。连续 5 次失败后，先通过已注入的 `ConsoleCaptchaVerifier` 验证凭证，再允许校验口令。验证码校验在持锁事务外执行。第 10 次失败后锁定 15 分钟，锁期内所有尝试返回 1100，锁期结束时可从零开始尝试。持久会话签发在同一事务中清零该主体的计数，写入失败时计数随事务一起回滚。独立的生产验证码提供方、MFA 策略和正式进程挂载继续跟踪。
+控制台进程使用同一部署密钥对 `aud:规范化用户名` 做 HMAC，数据库保存 `console:mp-<面>:<摘要>`。同一主体的阈值判断、口令校验和失败计数由 PostgreSQL 事务级锁串行。连续 5 次失败后，先通过已注入的 `ConsoleCaptchaVerifier` 验证凭证，再允许校验口令。验证码校验在持锁事务外执行。第 10 次失败后锁定 15 分钟，锁期内所有尝试返回 1100，锁期结束时可从零开始尝试。持久会话签发在同一事务中清零该主体的计数，写入失败时计数随事务一起回滚。
+
+正式进程在三面 Bearer 鉴权前挂载登录、刷新和登录 MFA 验证。签发与鉴权共享 PostgreSQL 会话目录。MFA 登记使用 Redis 和 KMS，已经登记的 MFA 密钥由 KMS 解封后校验。验证码服务接收带服务 Bearer 的 `POST {"response":"<proof>"}`，以 `{"success":true}` 确认可用证明。服务应校验证明的有效期及一次性使用。拒绝返回 1100，超时和网关异常返回 1003。请求最长两秒，跟随重定向被禁用，HTTP 只允许 development 下的回环地址。
 
 开发者使用不区分大小写的邮箱，命中多个账号时返回 1100。租户面使用当前请求的 Host 和启用的 `console` 域名绑定，运营面从系统租户查找用户名。错误口令、未知账号和错误控制台面共用 1100。凭据校验通过后才按账号和租户状态返回相应错误。签发前在账号锁内重查定位、口令散列和 MFA 启用标记，阻止凭据变更期间签发旧会话。
 
@@ -98,6 +100,8 @@ if let Some(jwt) = ConsoleJwt::from_config(&config.jwt.console, clock)? {
 ```
 
 刷新通过摘要和预期面定位会话。进入租户事务后先锁定 `mp_identity.console_session`，再读取 `mp_identity.console_refresh_token`。旧摘要标记为已消费、新摘要插入、空闲截止时间续期在同一事务完成。绝对截止时间自登录起算。到达任一期限返回 1101。若再次收到已消费的摘要，事务先提交会话吊销，再返回 1102。已签发的 access token 通过持久会话验证即时看到吊销。
+
+`POST /api/v1/{dev|tenant|admin}/auth/refresh` 接收 `{refresh_token}`，成功返回 `access_token`、`refresh_token`、`expires_in` 和 `user`。该入口允许访问令牌已过期的客户端更新凭据。
 
 ```rust
 use mp_server::repository::diesel_impl::console_sessions::PgConsoleSessions;
@@ -287,7 +291,9 @@ web::resource("/launch:check")
 
 ## 12. 配置
 
-`JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。
+控制台启用时需构建 `redis-cache`，使用 PostgreSQL 和 `CACHE_BACKEND=redis`，并配置 `JWT_SECRET_DEV/TENANT/OPS`（各 ≥ 32 字节且互异）、`CONSOLE_THROTTLE_KEY`（≥ 32 字节，跨实例稳定）、`CONSOLE_CAPTCHA_VERIFY_URL`、`CONSOLE_CAPTCHA_VERIFY_BEARER`、`KMS_BACKEND` 与 `KMS_CONSOLE_MFA_WRAP_REF`。三面签名密钥全部省略时，进程以未启用控制台认证的模式运行。
+
+其他身份配置包括 `JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）和 `KMS_HOST_KEY_WRAP_REF`。
 
 ## 13. 测试点
 

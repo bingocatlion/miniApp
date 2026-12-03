@@ -7,6 +7,8 @@ mod async_job;
 mod audit_archive;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod config;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+mod console_runtime;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod errors;
@@ -1066,22 +1068,12 @@ async fn main() -> std::io::Result<()> {
     });
     #[cfg(not(feature = "diesel-backend"))]
     let idempotency_deps = None;
-    // 控制台链协作者：JWT 验证器由 f3 接入，之前一律 1102
-    let surface_chains = surfaces::SurfaceChains {
-        console: surfaces::ConsoleDeps {
-            verifier: Arc::new(surfaces::console::RejectAllTokens),
-            tenants: tenant_directory.clone(),
-            permissions: Arc::new(enforcer.clone()),
-        },
-        features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
-        idempotency: idempotency_deps,
-    };
     #[cfg(feature = "diesel-backend")]
     let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
     #[cfg(feature = "diesel-backend")]
     let serves_oauth = served_surfaces.contains(&roles::Surface::OAuth);
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-    let surface_cache = if (serves_dist || serves_oauth)
+    let surface_cache = if (business_routes_enabled || serves_dist || serves_oauth)
         && db_pool.is_some()
         && app_config
             .adapters
@@ -1101,6 +1093,49 @@ async fn main() -> std::io::Result<()> {
         )
     } else {
         None
+    };
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let console_runtime = if business_routes_enabled {
+        console_runtime::ConsoleRuntime::from_config(
+            &app_config,
+            db_pool.clone(),
+            surface_cache.clone(),
+            _kms_envelope.clone(),
+            kms_run_mode,
+        )?
+    } else {
+        None
+    };
+    #[cfg(not(all(feature = "diesel-backend", feature = "redis-cache")))]
+    if business_routes_enabled
+        && app_config
+            .jwt
+            .console
+            .signing_keys()
+            .map_err(|_| {
+                std::io::Error::new(ErrorKind::InvalidInput, "invalid console signing keys")
+            })?
+            .is_some()
+    {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "console authentication requires the diesel-backend and redis-cache features",
+        ));
+    }
+    let console_verifier: Arc<dyn surfaces::console::ConsoleTokenVerifier> =
+        Arc::new(surfaces::console::RejectAllTokens);
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let console_verifier = console_runtime
+        .as_ref()
+        .map_or(console_verifier, |runtime| runtime.verifier.clone());
+    let surface_chains = surfaces::SurfaceChains {
+        console: surfaces::ConsoleDeps {
+            verifier: console_verifier,
+            tenants: tenant_directory.clone(),
+            permissions: Arc::new(enforcer.clone()),
+        },
+        features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
+        idempotency: idempotency_deps,
     };
     #[cfg(feature = "diesel-backend")]
     let host_signature_verifier = if serves_dist || serves_oauth {
@@ -1422,6 +1457,14 @@ async fn main() -> std::io::Result<()> {
                 system_metrics_data.clone(),
             ))
             .wrap(middleware::RequestIdMiddleware)
+            .configure(|cfg| {
+                #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+                if let Some(runtime) = &console_runtime {
+                    runtime.configure(cfg);
+                }
+                #[cfg(not(all(feature = "diesel-backend", feature = "redis-cache")))]
+                let _ = cfg;
+            })
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
                 if business_routes_enabled {

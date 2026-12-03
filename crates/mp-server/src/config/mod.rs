@@ -68,6 +68,8 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     /// JWT 配置
     pub jwt: JwtConfig,
+    /// Dependencies of the independently signed console authentication runtime.
+    pub console_auth: ConsoleAuthConfig,
     /// Wrapping key provider for platform secrets.
     pub kms: KmsConfig,
     /// CORS 配置
@@ -110,6 +112,15 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("JWT_SECRET_DEV", "jwt.console.secret_dev"),
     ("JWT_SECRET_TENANT", "jwt.console.secret_tenant"),
     ("JWT_SECRET_OPS", "jwt.console.secret_ops"),
+    ("CONSOLE_THROTTLE_KEY", "console_auth.throttle_key"),
+    (
+        "CONSOLE_CAPTCHA_VERIFY_URL",
+        "console_auth.captcha_verify_url",
+    ),
+    (
+        "CONSOLE_CAPTCHA_VERIFY_BEARER",
+        "console_auth.captcha_verify_bearer",
+    ),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("KMS_VAULT_ADDR", "kms.vault_addr"),
@@ -122,6 +133,7 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
         "kms.device_cert_signing_key_ref",
     ),
     ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
+    ("KMS_CONSOLE_MFA_WRAP_REF", "kms.console_mfa_wrap_ref"),
     ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
     (
         "KMS_PUSH_CREDENTIAL_WRAP_REF",
@@ -283,6 +295,8 @@ pub struct KmsConfig {
     pub vault_ca_file: Option<PathBuf>,
     /// KMS reference used to open host HMAC key envelopes.
     pub host_key_wrap_ref: Option<String>,
+    /// KMS reference used to seal and open console TOTP seeds.
+    pub console_mfa_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
     pub tenant_key_wrap_ref: Option<String>,
     /// KMS reference used to protect host push provider credentials.
@@ -311,6 +325,18 @@ pub struct NativeOtpDeliveryConfig {
     pub sms_url: Option<String>,
     /// Bearer credential presented to both trusted gateways.
     pub bearer: Option<Secret<String>>,
+}
+
+/// Deployment settings for password admission and CAPTCHA verification.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConsoleAuthConfig {
+    /// Stable HMAC material shared by every console server, independent of JWT key rotation.
+    pub throttle_key: Option<Secret<String>>,
+    /// Verification endpoint of the configured CAPTCHA gateway.
+    pub captcha_verify_url: Option<String>,
+    /// Service credential used to call the gateway.
+    pub captcha_verify_bearer: Option<Secret<String>>,
 }
 
 impl KmsConfig {

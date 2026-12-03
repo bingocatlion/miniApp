@@ -11,7 +11,8 @@ use actix_web::{
 use mp_contract::{
     server::{mount_scoped_resource, Handle, Wrap},
     AuthLoginAdmin, AuthLoginDev, AuthLoginRequest, AuthLoginResponse, AuthLoginTenant,
-    AuthMfaVerifyAdmin, AuthMfaVerifyDev, AuthMfaVerifyTenant, MethodSpec,
+    AuthMfaVerifyAdmin, AuthMfaVerifyDev, AuthMfaVerifyTenant, AuthRefreshAdmin, AuthRefreshDev,
+    AuthRefreshRequest, AuthRefreshResponse, AuthRefreshTenant, MethodSpec,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,7 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    errors::JsonApiError,
+    errors::{ErrorCode, JsonApiError},
     services::auth::{
         console::Audience,
         console_login::{ConsoleLogin, LoginMfaCode},
@@ -28,25 +29,44 @@ use crate::{
 
 use super::{issuer_host::request_host, Envelope};
 
-/// Registers pre-authentication routes when a login service and its policy are available.
+/// Registers console credential routes that are authenticated by their own request payloads.
 pub fn mount_login(cfg: &mut web::ServiceConfig, service: Arc<ConsoleLogin>) {
-    mount::<AuthLoginDev>(cfg, service.clone());
-    mount::<AuthLoginTenant>(cfg, service.clone());
-    mount::<AuthLoginAdmin>(cfg, service.clone());
-    mount_challenge::<AuthMfaVerifyDev>(cfg, service.clone());
-    mount_challenge::<AuthMfaVerifyTenant>(cfg, service.clone());
-    mount_challenge::<AuthMfaVerifyAdmin>(cfg, service);
+    cfg.app_data(web::Data::from(service));
+    mount_routes(cfg);
+}
+
+/// Registers the credential resources from the catalog, including for offline route inventory.
+pub(super) fn mount_routes(cfg: &mut web::ServiceConfig) {
+    mount::<AuthLoginDev>(cfg);
+    mount::<AuthLoginTenant>(cfg);
+    mount::<AuthLoginAdmin>(cfg);
+    mount_refresh::<AuthRefreshDev>(cfg);
+    mount_refresh::<AuthRefreshTenant>(cfg);
+    mount_refresh::<AuthRefreshAdmin>(cfg);
+    mount_challenge::<AuthMfaVerifyDev>(cfg);
+    mount_challenge::<AuthMfaVerifyTenant>(cfg);
+    mount_challenge::<AuthMfaVerifyAdmin>(cfg);
+}
+
+/// Mounts an exact refresh resource outside bearer-authenticated scopes.
+fn mount_refresh<M>(cfg: &mut web::ServiceConfig)
+where
+    M: MethodSpec<Req = AuthRefreshRequest, Resp = AuthRefreshResponse> + 'static,
+{
+    mount_scoped_resource::<M, _, _, _>(cfg, "", Refresh, CredentialEnvelope, |resource| {
+        resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
+    });
 }
 
 /// Routes bearer-free MFA verification to the login challenge flow.
-fn mount_challenge<M>(cfg: &mut web::ServiceConfig, service: Arc<ConsoleLogin>)
+fn mount_challenge<M>(cfg: &mut web::ServiceConfig)
 where
     M: MethodSpec<Req = Value, Resp = Value> + 'static,
 {
     mount_scoped_resource::<M, _, _, _>(
         cfg,
         "",
-        VerifyLoginChallenge(service),
+        VerifyLoginChallenge,
         CredentialEnvelope,
         |resource| {
             resource
@@ -59,11 +79,11 @@ where
 }
 
 /// Mounts an exact POST path before the protected console scope.
-fn mount<M>(cfg: &mut web::ServiceConfig, service: Arc<ConsoleLogin>)
+fn mount<M>(cfg: &mut web::ServiceConfig)
 where
     M: MethodSpec<Req = AuthLoginRequest, Resp = AuthLoginResponse> + 'static,
 {
-    mount_scoped_resource::<M, _, _, _>(cfg, "", Login(service), CredentialEnvelope, |resource| {
+    mount_scoped_resource::<M, _, _, _>(cfg, "", Login, CredentialEnvelope, |resource| {
         resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
     });
 }
@@ -82,11 +102,14 @@ impl Wrap for CredentialEnvelope {
     }
 }
 
-#[derive(Clone)]
-struct Login(Arc<ConsoleLogin>);
+#[derive(Clone, Copy)]
+struct Login;
 
-#[derive(Clone)]
-struct VerifyLoginChallenge(Arc<ConsoleLogin>);
+#[derive(Clone, Copy)]
+struct Refresh;
+
+#[derive(Clone, Copy)]
+struct VerifyLoginChallenge;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -119,12 +142,10 @@ where
             _ => return Err(JsonApiError::invalid_fields(&[("factor", "expected_one")])),
         };
         let (audience, host) = login_surface::<M>(&request);
-        let grant = self
-            .0
+        let grant = login_service(&request)?
             .verify_challenge(audience, host, input.challenge_id, code)
             .await?;
-        serde_json::to_value(grant)
-            .map_err(|_| JsonApiError::new(crate::errors::ErrorCode::General))
+        serde_json::to_value(grant).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
 }
 
@@ -142,8 +163,38 @@ where
         body: AuthLoginRequest,
     ) -> Result<AuthLoginResponse, Self::Error> {
         let (audience, host) = login_surface::<M>(&request);
-        self.0.sign_in(audience, host, body).await
+        login_service(&request)?.sign_in(audience, host, body).await
     }
+}
+
+impl<M> Handle<M> for Refresh
+where
+    M: MethodSpec<Req = AuthRefreshRequest, Resp = AuthRefreshResponse>,
+{
+    type Error = JsonApiError;
+
+    /// Exchanges the presented refresh credential without requiring a valid access token.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        body: AuthRefreshRequest,
+    ) -> Result<AuthRefreshResponse, Self::Error> {
+        let audience =
+            Audience::from_path_prefix(M::SURFACE.prefix()).expect("console refresh route");
+        let grant = login_service(&request)?
+            .refresh(audience, Zeroizing::new(body.refresh_token))
+            .await?;
+        serde_json::to_value(grant).map_err(|_| JsonApiError::new(ErrorCode::General))
+    }
+}
+
+/// Retrieves the console login runtime installed by the server composition root.
+fn login_service(request: &HttpRequest) -> Result<&ConsoleLogin, JsonApiError> {
+    request
+        .app_data::<web::Data<ConsoleLogin>>()
+        .map(web::Data::get_ref)
+        .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))
 }
 
 /// Resolves the audience and the tenant console host for pre-authentication routes.

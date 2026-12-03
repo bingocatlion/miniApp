@@ -103,14 +103,17 @@ impl ConsoleSessionLookup for crate::repository::diesel_impl::console_sessions::
 
 /// Authenticates console JWTs against an authoritative session directory.
 pub struct JwtConsoleTokens {
-    jwt: ConsoleJwt,
+    jwt: Arc<ConsoleJwt>,
     sessions: Arc<dyn ConsoleSessionLookup>,
 }
 
 impl JwtConsoleTokens {
     /// Pairs the JWT codec with a session authority.
-    pub fn new(jwt: ConsoleJwt, sessions: Arc<dyn ConsoleSessionLookup>) -> Self {
-        Self { jwt, sessions }
+    pub fn new(jwt: impl Into<Arc<ConsoleJwt>>, sessions: Arc<dyn ConsoleSessionLookup>) -> Self {
+        Self {
+            jwt: jwt.into(),
+            sessions,
+        }
     }
 }
 

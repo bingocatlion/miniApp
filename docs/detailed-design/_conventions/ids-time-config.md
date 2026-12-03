@@ -48,7 +48,10 @@
 | `ANALYTICS_BACKEND` | `none` | `none \| duckdb \| clickhouse` [搬: `AnalyticsBackend::from_str`] |
 | `AUDIT_BACKEND` | `db` | `db \| file \| quickwit` |
 | `JWT_SECRET` / `JWT_*` | 必填 | [搬: `JwtConfig`]；按 aud 分密钥 `JWT_SECRET_DEV/TENANT/OPS`；IM 协议 token 用 `JWT_SECRET_IM`（aud `mp-im`，ADR-0001） |
+| `CONSOLE_THROTTLE_KEY` | 启用控制台认证时必填 | 至少 32 字节的独立材料，同一环境的控制台实例共享，用于登录限流主体 HMAC |
+| `CONSOLE_CAPTCHA_VERIFY_URL` / `CONSOLE_CAPTCHA_VERIFY_BEARER` | 启用控制台认证时必填 | HTTPS 验证端点与服务凭据，development 可使用回环 HTTP |
 | `KMS_BACKEND` / `KMS_LOCAL_KEY_FILE` | — | 本地文件提供者选择 `local`，限 `RUN_MODE=development`；密钥文件包含 32 个二进制字节 |
+| `KMS_CONSOLE_MFA_WRAP_REF` | 启用控制台认证时必填 | 控制台 TOTP 密钥所用的 KMS 信封引用 |
 | `KMS_PUSH_CREDENTIAL_WRAP_REF` | 启用宿主推送凭据管理时配置 | APNs、FCM、Harmony 凭据的 KMS 信封引用 |
 | `IM_CREDENTIAL_TTL_SECS` | `900` | IM 协议 token 有效期（ADR-0001） |
 | `DEVICE_CERT_SIGNING_KEY_REF` | 必填（feature `im`） | 设备证书 Ed25519 签名密钥的 KMS 引用（ADR-0003） |

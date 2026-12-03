@@ -168,6 +168,20 @@ impl ConsoleLogin {
         self.login_response(audience, grant)
     }
 
+    /// Rotates an opaque credential using the route's audience and signs the new access token.
+    pub(crate) async fn refresh(
+        &self,
+        audience: Audience,
+        credential: Zeroizing<String>,
+    ) -> Result<AuthLoginResponse, JsonApiError> {
+        let grant = self
+            .sessions
+            .rotate(audience, credential.as_str())
+            .await
+            .map_err(JsonApiError::new)?;
+        self.login_response(audience, grant)
+    }
+
     /// Exchanges a primary challenge and a verified second factor for console credentials.
     pub(crate) async fn verify_challenge(
         &self,
