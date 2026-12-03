@@ -4,13 +4,17 @@
   "type": "module",
   "packageManager": "pnpm@12.10.1",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   },
   "scripts": {
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "check:dependencies": "node scripts/check-dependencies.mjs",
+    "test:dependencies": "node --test scripts/check-dependencies.test.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.4",
+    "@vue/compiler-sfc": "3.5.43",
+    "dependency-cruiser": "18.9.0",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vue": "catalog:"

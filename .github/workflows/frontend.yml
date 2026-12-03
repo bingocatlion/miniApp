@@ -37,8 +37,23 @@ jobs:
       - name: unit tests (vitest; coverage thresholds 70% on composables and stores, set per app)
         run: pnpm -r --if-present test:unit
 
+  dependency-boundaries:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+          standalone: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web check:dependencies
+      - run: pnpm --dir web test:dependencies
+
   build:
-    needs: apps
+    needs: [apps, dependency-boundaries]
     if: needs.apps.outputs.apps != '[]' && needs.apps.outputs.apps != ''
     runs-on: ubuntu-24.04
     strategy:

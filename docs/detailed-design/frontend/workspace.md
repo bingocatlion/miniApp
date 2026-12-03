@@ -1,6 +1,6 @@
 # 控制台工作区
 
-`web/` 使用 pnpm 12.10.1，管理开发者、租户、运营控制台与官网。仓库根目录继续以自己的锁文件管理 SDK、契约生成器和独立 Web IM。控制台工作区通过 `link:` 接入 `sdk/console-sdk`，两边分别安装依赖。
+`web/` 使用 pnpm 12.10.1，Node 版本与 Vite Plus 及依赖检查工具的要求一致。仓库根目录继续以自己的锁文件管理 SDK、契约生成器和独立 Web IM。控制台工作区通过 `link:` 接入 `sdk/console-sdk`，两边分别安装依赖。
 
 七个 `@sa/*` 包来自 Soybean Admin v2.3.0 提交 `d2dfefd757e37d8d6077ea1cea6181fb628d6097` 的同名 `packages/` 目录。Vue 和 UnoCSS 的包依赖在各自的清单中声明。包使用 `web/tsconfig.json` 的 TypeScript 基线，应用可以在自己的配置中扩展。Soybean 的 MIT 授权文本随源码保留。 [Soybean 授权](../../../web/LICENSE.soybean-admin)
 
@@ -23,3 +23,9 @@
 `web/apps/website` 使用 Vue、Vue Router 和 Vite Plus。官网的六个页面在本地静态路由表中注册，共用仅渲染页面内容的 BlankLayout。首页链接到四个业务入口，未知路径显示 404 页面。托管时依照详细设计的历史模式配置，在直接访问页面路径时回退到 `index.html`。 [官网路由与部署设计](consoles.md)
 
 从 `web/` 运行 `pnpm -F website dev` 或 `pnpm -F website build`。官网骨架可匿名启动，生产产物不含 WASM。公开接口和独立的 VitePress 文档由 F8 9.4 接入。
+
+## 共享包与依赖方向
+
+`@mp/console-sdk-adapter` 通过相对 `link:` 引用仓库中的 `sdk/console-sdk`。`@mp/web-shared` 对外提供现有生成权限码，`@mp/web-locales` 为后续共享词条保留入口。SDK 在根工作区构建，控制台依赖在 `web/` 安装。
+
+控制台依赖检查使用各应用自己的 TypeScript 配置，覆盖 Vue 单文件组件、静态和动态导入以及只导入类型的依赖。四个应用之间禁止互相导入，复用包禁止反向引用应用。独立 Web IM 的源码由其工作流处理。CI 运行 `pnpm --dir web check:dependencies`，并用隔离的测试工作区验证规则能拒绝跨应用引用。 [dependency-cruiser 的 Vue 与 TypeScript 说明](https://github.com/sverweij/dependency-cruiser/blob/main/doc/faq.md)
