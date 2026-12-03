@@ -24,13 +24,15 @@ public enum MpMiniProgramLaunchError: Error {
 public final class MpMiniProgramLaunch {
     public let appId: String
     private let sdk: MpSdk
+    private let bridgeRoute: BridgeStreamRoute
     private var app: DMPApp?
     private var ticket: String?
 
     /// Retains the presentation and keeps the ticket private to its lifecycle.
-    fileprivate init(appId: String, sdk: MpSdk, app: DMPApp, ticket: String) {
+    fileprivate init(appId: String, sdk: MpSdk, app: DMPApp, ticket: String, bridgeRoute: BridgeStreamRoute) {
         self.appId = appId
         self.sdk = sdk
+        self.bridgeRoute = bridgeRoute
         self.app = app
         self.ticket = ticket
     }
@@ -47,6 +49,7 @@ public final class MpMiniProgramLaunch {
     public func containerDidClose() throws {
         guard let ticket else { return }
         self.ticket = nil
+        bridgeRoute.close()
         let closedApp = app
         app = nil
         defer { closedApp?.destroy() }
@@ -113,12 +116,14 @@ extension MpPlatform {
             throw error
         }
 
+        let bridgeRoute = BridgeStreamRoute(sdk: sdk, ticket: ticket, appId: canonical)
         var launchQuery = query
         launchQuery["__mpt"] = ticket
         launchQuery["__mpa"] = canonical
         launchQuery["__mpTransport"] = launchTransport
+        launchQuery["__mpStream"] = bridgeRoute.identifier
         navigator.setup(navigationController: navigationController)
-        let session = MpMiniProgramLaunch(appId: canonical, sdk: sdk, app: app, ticket: ticket)
+        let session = MpMiniProgramLaunch(appId: canonical, sdk: sdk, app: app, ticket: ticket, bridgeRoute: bridgeRoute)
         await app.launch(launchConfig: DMPLaunchConfig(
             appEntryPath: entry, query: launchQuery, scene: DMPScene.fromMainEntry.rawValue
         ))

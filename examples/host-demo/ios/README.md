@@ -240,6 +240,19 @@ python3 examples/host-demo/ios/BridgeUITests/run_local.py --performance \
 
 Dimina JavaScriptCore 小程序先预热 32 次，再逐次调用 `MPAuth.__hello` 1,000 次，每次取得成功后才发起后续请求。XCTest 验证已注册处理器的同步派发及主线程回调的样本数和 p99，结果以 `BR06_IOS` 输出。 [基线](../../../perf/baseline/sdk-bridge-br06.md#ios-simulator)
 
+### 启动订阅和旧路由隔离
+
+使用同一个 `MiniAppHostBridgeDemo` 测试产物和本机编译的示例包运行订阅场景。
+
+```sh
+python3 examples/host-demo/ios/BridgeUITests/run_local.py --streams \
+  --xctestrun "$bridge_xctestrun" --simulator "$simulator_id" \
+  --native-package "$demo_build/demo.zip" --web-assets "$demo_build/web" \
+  --result "$demo_build/ios-bridge-streams.xcresult"
+```
+
+真实 Dimina worker 在同一个回调上核对两个 `MPAuth` 订阅的首帧及取消。关闭后重开验证新路由收包，旧路由和未携带启动标识的 `onEvent` 均收不到事件。
+
 ### 真实清单令牌轮换 BR-11
 
 使用本机 `mp-server`、隔离 PostgreSQL `mp_platform` 库和本机包地址。按 [Web 发布夹具](../web/README.md#清单令牌轮换与下架验收) 发布同一份编译后的示例 ZIP。iOS 需要包含发布包入口的非空清单 `path`。

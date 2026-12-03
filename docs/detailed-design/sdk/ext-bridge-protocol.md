@@ -119,7 +119,7 @@ extOnBridge(MPIM, onEvent)  （每个 module 首次 watch 成功后注册一次�
 extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一个 sub 取消后原生停止该 module 推送
 ```
 
-- 每个模块只有一个订阅事件 `onEvent`，载荷 `payload.kind` 区分；`seq` 按 sub 单调，JS 壳丢弃重复。原生按 `onEvent` 回调注册时所在容器（Android 订阅 key 含 appId；iOS / Harmony / Web 按容器）只推送该容器票据名下的 sub。
+- 每个模块只有一个逻辑订阅事件 `onEvent`，载荷 `payload.kind` 区分，`seq` 按 sub 单调，JS 壳丢弃重复。Android、Harmony 和 Web 通过容器归属选择票据。DiminaKit v1.8.0 的 iOS 宿主在启动时签发私有 `__mpStream`，JS 注册 `onEvent_<标识>`，原生查找对应的 SDK 实例、票据和 appId。每条物理回调只推送相应启动票据的 sub。
 - **JS 壳永不调用 `extOffBridge`**（带回调会被 dimina 当成新订阅）；`extOnBridge` 注册在小程序生命周期内常驻，由 dimina 在销毁时清理。
 - 流内错误（`code` 为 3801 等）以 `{type:'error'}` 事件投递；`watch` 本身的错误（票据、能力、参数）走 `onFail`。
 - 背压：原生每个 sub 队列上限 256 条，进度类事件合并（只留最新），关键事实（消息、任务完成、授权撤销）不合并；溢出发 `{type:'error', code:9015, error_key:'sdk.event_overflow'}`，JS 壳先 `unwatch` 再重新 `watch`（对齐 `P-EVT-BP`）。

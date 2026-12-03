@@ -37,6 +37,10 @@ public enum MpPlatform {
     /// Captures a weak SDK so a global registration cannot keep a stopped host alive.
     nonisolated private static func bridgeHandler(module: String, sdk: MpSdk) -> DMPExtModuleHandler {
         { [weak sdk] event, data, callback in
+            if BridgeStreamRoute.isListener(event) {
+                guard let sdk else { return nil }
+                return BridgeStreamRoute.subscribe(module: module, event: event, sdk: sdk, callback: callback)
+            }
             #if MP_HOST_BRIDGE_PERF_TEST
             let startedAt = BridgePerformanceProbe.shared.begin(module: module, event: event)
             defer {
@@ -67,7 +71,6 @@ public enum MpPlatform {
                 await reply.finish(result)
                 #endif
             }
-            // The global listener entry does not send a ticket or container identity.
             return nil
         }
     }

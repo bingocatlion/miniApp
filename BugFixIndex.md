@@ -602,3 +602,4 @@
 | 2026-12-03 | BF-20261203-F7-BRIDGE-01 | 文件、媒体和 P2P 的订阅控制返回 9012 | F7 / 宿主桥 | 事件目录把订阅控制和未交付业务一同禁用 | 签名票据生命周期与 Chrome Dimina worker 的文件、媒体终止包 | [详情](docs/bugfix/BugFix-20261203-f7-extension-watch-lifecycle.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-02 | Android 的 Dimina worker 收不到订阅包 | F7 / Android 宿主桥 | 全局 ext 回调缺少 Activity 和可信 appId | API 34 ARM64 的真实 worker 首帧、重复取消、重开和终止 | [详情](docs/bugfix/BugFix-20261203-f7-android-bridge-subscriptions.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-03 | Android Dimina 宿主无法交付开发者授权取消 | F7 / Android 宿主授权 | 初始化无法传入已有的可信同意端口 | 真实 Dimina worker 与本机 Auth 核对 S256、拒绝提交及 9003 | [详情](docs/bugfix/BugFix-20261203-f7-android-catalog-consent.md) |
+| 2026-12-03 | BF-20261203-F7-BRIDGE-04 | iOS 的 Dimina worker 无法接收订阅事件 | F7 / iOS 宿主桥 | 全局事件回调不含票据及容器身份 | Release XCTest 核对双订阅、重开和旧路由失效 | [详情](docs/bugfix/BugFix-20261203-f7-ios-bridge-stream-route.md) |

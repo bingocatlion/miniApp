@@ -16,8 +16,54 @@ Page({
     const platform = transports[query.__mpTransport]
     if (connected && platform === 'ios' && query.__mpBridgePerf === 'hello') {
       void this.measureHostBridge(query)
+    } else if (connected && platform === 'ios' && query.__mpBridgeStreamFixture === '1') {
+      void this.verifyIOSStreams(query)
     } else if (connected && (platform === 'ios' || platform === 'android')) {
       this.verifyHostBridge(query, platform)
+    }
+  },
+
+  /** Checks callback scope and logical watch IDs in the actual iOS worker. */
+  async verifyIOSStreams(query) {
+    const key = 'f7-ios-previous-stream'
+    let request = 200
+    const invoke = (event, fields = {}) => new Promise((resolve, reject) => {
+      const rid = `019b0a00-0000-7000-8000-${String(request++).padStart(12, '0')}`
+      callHost('ios', 'MPAuth', event, { ...fields, __mp: { v: 1, appId: query.__mpa, ticket: query.__mpt, rid } }, resolve, reject)
+    })
+    const result = streamResult => this.setData({ streamResult })
+    const scope = query.__mpStream
+    if (typeof scope !== 'string') return result('iOS 订阅缺少启动路由')
+
+    try {
+      const previous = wx.getStorageSync(key)
+      if (previous === scope) return result('iOS 订阅重复使用启动路由')
+      wx.setStorageSync(key, scope)
+
+      const first = (await invoke('watch')).sub
+      const second = (await invoke('watch')).sub
+      if (!first || !second || first === second) return result('iOS 订阅 ID 无效')
+      let stray = false
+      const listen = (event, callBack) => wx.extOnBridge({ module: 'MPAuth', event, callBack })
+      listen('onEvent', () => { stray = true })
+      listen(`onEvent_${previous || '00000000-0000-4000-8000-000000000000'}`, () => { stray = true })
+      const packets = new Map()
+      listen(`onEvent_${scope}`, packet => { packets.set(packet.sub, packet) })
+      const deadline = Date.now() + 5000
+      while (packets.size < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      for (const sub of [first, second]) {
+        const packet = packets.get(sub)
+        if (packet?.type !== 'event' || packet.seq !== 1 || typeof packet.payload?.account_state !== 'string') {
+          return result('iOS 订阅初始事件无效')
+        }
+        await invoke('unwatch', { sub })
+      }
+      if (stray || packets.size !== 2) return result('iOS 订阅路由隔离失败')
+      result(previous ? 'iOS 重启订阅和旧路由隔离通过' : 'iOS 启动订阅通过')
+    } catch (error) {
+      result('iOS 订阅调用失败 ' + (error?.errCode ?? 'unknown'))
     }
   },
 

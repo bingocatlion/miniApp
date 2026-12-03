@@ -146,6 +146,9 @@ private final class LocalLaunchController: UIViewController {
             if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_PERF"] == "1" {
                 query["__mpBridgePerf"] = "hello"
             }
+            if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_STREAM"] == "1" {
+                query["__mpBridgeStreamFixture"] = "1"
+            }
             publishedLaunch = try await MpPlatform.startMiniProgram(
                 sdk: sdk, appId: current.appAlias, appName: "宿主演示",
                 navigationController: navigationController, query: query

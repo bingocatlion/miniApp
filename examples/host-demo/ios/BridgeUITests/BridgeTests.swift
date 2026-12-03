@@ -2,6 +2,31 @@ import Foundation
 import XCTest
 
 final class BridgeTests: XCTestCase {
+    /// Exercises the callback from two fresh launches and checks that an old route cannot receive.
+    @MainActor
+    func testDiminaStreamsOnlyToTheCurrentLaunchRoute() throws {
+        let origin = try XCTUnwrap(ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_FIXTURE_ORIGIN"])
+        let app = XCUIApplication()
+        app.launchEnvironment["MP_HOST_BRIDGE_FIXTURE_ORIGIN"] = origin
+        app.launchEnvironment["MP_HOST_BRIDGE_STREAM"] = "1"
+        app.launch()
+        let launch = app.buttons["host-launch-sample"]
+        XCTAssertTrue(launch.waitForExistence(timeout: 5))
+
+        launch.tap()
+        let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "iOS ")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertEqual(result.label, "iOS 启动订阅通过")
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["已撤销票据并保留安装包"].waitForExistence(timeout: 5))
+
+        launch.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertEqual(result.label, "iOS 重启订阅和旧路由隔离通过")
+    }
+
     /// Runs BR-08 and BD-02 with a real Swift SDK and a cold Dimina install.
     @MainActor
     func testPublishedLaunchAndRefusalFromDiminaContainer() async throws {

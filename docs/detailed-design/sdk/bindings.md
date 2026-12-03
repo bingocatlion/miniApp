@@ -488,7 +488,7 @@ try publishedLaunch.containerDidClose()
 
 DiminaKit v1.8.0 的公开 `DMPMap` 支持按键读取。启动参数 `__mpTransport=dimina-ios` 让公开 JS SDK 将完整请求放入 `data.request`，Swift 读取该字典后用 `JSONSerialization` 序列化。原有的扁平请求格式继续适用于未选择该传输方式的调用方。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0)
 
-全局扩展回调提供模块事件和请求数据。一次性调用使用 Rust 校验已登记票据及其 App 绑定。v1.8.0 的 `extOnBridge` 传给回调的是空映射，当前 iOS 全局桥拒绝此类订阅。单次调用仍可覆盖使用有效票据的握手、错误回传及 App 声明和票据不匹配。F7 8.3 跟踪完整 fixture 与性能验收。 [iOS 一次性桥回执](../../gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
+全局扩展回调提供模块事件和请求数据。一次性调用使用 Rust 校验已登记票据及其 App 绑定。v1.8.0 的 `extOnBridge` 传给回调的是空映射，iOS 在 `MpPlatform.startMiniProgram` 生成私有 `__mpStream`，随启动查询传给 JS。JS 在 `watch` 成功后以 `onEvent_<标识>` 注册，Swift 按该标识查找原生 SDK 实例、票据、appId，经原生桥挂载监听。关闭时撤销路由，Dimina 的取消闭包释放监听。F7 8.3 跟踪完整 fixture 与性能验收。 [iOS 一次性桥回执](../../gates/evidence/f7-local-ios-dimina-bridge/receipt.json)
 
 在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [原生错误回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
 

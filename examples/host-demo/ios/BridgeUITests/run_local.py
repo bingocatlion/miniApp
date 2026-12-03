@@ -43,7 +43,9 @@ def run(args):
             if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
                 raise RuntimeError("loopback distribution fixture did not start")
             environment = {"MP_HOST_BRIDGE_FIXTURE_ORIGIN": origin}
-            case = "BridgeTests"
+            case = "BridgeTests/testPublishedLaunchAndRefusalFromDiminaContainer"
+            if args.streams:
+                case = "BridgeTests/testDiminaStreamsOnlyToTheCurrentLaunchRoute"
             if args.performance:
                 environment["MP_HOST_BRIDGE_PERF"] = "1"
                 case = "BR06PerformanceTests"
@@ -61,7 +63,9 @@ def main():
     parser.add_argument("--native-package", type=Path, required=True)
     parser.add_argument("--web-assets", type=Path, required=True)
     parser.add_argument("--result", type=Path, required=True)
-    parser.add_argument("--performance", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--performance", action="store_true")
+    mode.add_argument("--streams", action="store_true")
     run(parser.parse_args())
 
 

@@ -7,4 +7,5 @@
   <view wx:if="{{publishedVersion}}">已读取发布版本 {{publishedVersion}}</view>
   <view wx:if="{{startupReported}}">已上报一条启动事件</view>
   <view wx:if="{{perfCallbacksPassed}}">BR-06 小程序回调通过</view>
+  <view wx:if="{{streamResult}}">{{streamResult}}</view>
 </view>

@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-03",
+  "gate": "F7 8.3 iOS launch-scoped subscription and BR-06",
+  "rustSdkSourceRevision": "ba6d80ea",
+  "runtime": {
+    "device": "iPhone 17 ARM64 Simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "dimina": "1.8.0",
+    "configuration": "Release",
+    "distribution": "loopback MockDist"
+  },
+  "xctest": {
+    "before": {
+      "method": "testDiminaStreamsOnlyToTheCurrentLaunchRoute",
+      "failed": 1,
+      "assertion": "iOS 订阅缺少启动路由"
+    },
+    "subscriptions": {
+      "method": "testDiminaStreamsOnlyToTheCurrentLaunchRoute",
+      "passed": 1,
+      "launches": 2,
+      "logicalWatchesPerLaunch": 2,
+      "module": "MPAuth",
+      "unscopedAndPreviousRouteReceivedNoPackets": true
+    },
+    "performance": {
+      "method": "testPublishedBridgeHelloPerformance",
+      "passed": 1,
+      "workerCallbacks": 1032,
+      "warmup": 32,
+      "handlerSamples": 1000,
+      "handlerMainThreadSamples": 0,
+      "handlerP99Ns": 14583,
+      "replySamples": 1000,
+      "replyMainThreadSamples": 1000,
+      "replyP99Ns": 27584,
+      "budgetNs": 1000000
+    },
+    "publishedLaunchAndRefusalRegression": {
+      "method": "testPublishedLaunchAndRefusalFromDiminaContainer",
+      "passed": 1
+    }
+  },
+  "miniappJsTestsPassed": 28,
+  "artifacts": {
+    "swiftStaticSdkSha256": "e562c70737e74d096226372361cb4ece75a3a063d5522b88035e801134416087",
+    "diminaSourceSha256": "57f5d28f3e10117f821a7efecc0ca432fa31168770ade657671d813685d56ffa",
+    "workerPackageSha256": "e96240fe1d46aab390ac4e2c549edab96afb0d7c37443f356cd4682124d0290a",
+    "releaseHostSha256": "7cbad9ee1dec034f1e5e6c416152364b521a1465223d39fa1add11ac1ee49c6b"
+  },
+  "pending": ["iOS full shared bridge catalog", "physical iOS device matrix"]
+}

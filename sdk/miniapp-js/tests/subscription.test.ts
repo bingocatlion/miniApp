@@ -3,6 +3,33 @@ import catalog from '../../tests/bridge-fixtures/catalog.json'
 import { MiniProgramBridge, type WxBridge } from '../src/bridge.js'
 import { ModuleSubscriptions } from '../src/subscriptions.js'
 
+it('registers a launch-scoped iOS callback after the authenticated watch', async () => {
+  const scope = '356c2eb2-fc3f-4f2b-adff-f419c3cebc1a'
+  const commands: string[] = []
+  const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>(({ event }) => { commands.push(event) })
+  const bridge = new MiniProgramBridge({
+    getLaunchOptionsSync: () => ({ query: {
+      __mpt: 'issued-ticket', __mpa: catalog.envelope.appId, __mpTransport: 'dimina-ios', __mpStream: scope,
+    } }),
+    extBridge: vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, data, success }) => {
+      commands.push(event)
+      expect(data.request).toMatchObject({ __mp: { ticket: 'issued-ticket' } })
+      success(event === 'MPAuth.__hello' ? { bridge_version: 1, min_bridge_version: 1 } : { sub: 'w_ios' })
+    }),
+    extOnBridge,
+  })
+  const listener = vi.fn()
+  const stop = await bridge.watch('MPUpdate', {}, listener)
+  expect(commands).toEqual(['MPAuth.__hello', 'MPUpdate.watch', `onEvent_${scope}`])
+  const { callBack } = extOnBridge.mock.calls[0][0]
+  callBack({ type: 'event', sub: 'w_ios', seq: 1, payload: { kind: 'readiness' } })
+  expect(listener).toHaveBeenCalledExactlyOnceWith({
+    type: 'event', sub: 'w_ios', seq: 1, payload: { kind: 'readiness' },
+  })
+  stop()
+  await vi.waitFor(() => expect(commands.at(-1)).toBe('MPUpdate.unwatch'))
+})
+
 it('routes JS-04 watchers through one module stream, drops duplicate seq and resubscribes on 9015', async () => {
   const im = catalog.modules.find(module => module.module === 'MPIM')!
   const hello = catalog.modules[0].events.find(event => event.event === '__hello')!.success
