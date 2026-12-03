@@ -66,6 +66,8 @@ impl Audience {
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
 7. 当该账号在当前面到达 `max_sessions` 时，吊销最早创建的会话。创建控制台会话和首代刷新摘要后签发 JWT 与 `mpcr_`，并写入 `auth.login` 审计和 `ConsoleLogin` 分析事件。
 
+会话签发对同一账号加数据库行锁，在事务内锁定该面的候选会话，再按空闲和绝对期限筛选。Dev、Tenant、Ops 分别保留 10、5、2 个有效会话。淘汰依据创建时间，同一创建时间按会话 ID 排序。刷新会更新最后使用时间，淘汰顺序仍依据创建时间。写入新会话或刷新摘要失败时，已选会话的吊销随事务回滚。
+
 控制台实现位于 `services/auth/console.rs`。验证先按请求所属控制台选密钥，再校验 HS256 签名、`iss`、`aud`、账号类型、系统租户边界和有效期。验签、标识或面校验失败返回 1102，令牌到期返回 1101。通过后，`JwtConsoleTokens` 将可信的 `sid`、账号、租户和面交给会话目录，确认有效后才注入控制台主体。会话吊销使用 60 秒的 Redis `revoked:sid` 负缓存，由任务 2.5 接入。IM 传输登录使用自身的绑定令牌。
 
 ```rust

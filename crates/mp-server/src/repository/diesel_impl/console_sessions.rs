@@ -51,7 +51,7 @@ impl PgConsoleSessions {
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
-                let account = Account::load(conn, tenant, user_id, audience)?;
+                let account = Account::load(conn, tenant, user_id, audience, true)?;
                 account.check_sign_in(audience)?;
                 let identity = ConsoleIdentity {
                     tenant_id: tenant,
@@ -63,6 +63,7 @@ impl PgConsoleSessions {
                 };
                 identity.validate(audience)?;
                 let now = clock.now();
+                evict_excess_sessions(conn, tenant, user_id, audience, now)?;
                 diesel::sql_query(
                     "INSERT INTO mp_identity.console_session
                          (tenant_id, id, user_id, audience, mfa, created_at, last_seen_at, expires_at)
@@ -115,7 +116,7 @@ impl PgConsoleSessions {
                 if session.expired(audience, now) {
                     return Err(ErrorCode::TokenExpired.into());
                 }
-                let account = Account::load(conn, key.tenant_id, session.user_id, audience)?;
+                let account = Account::load(conn, key.tenant_id, session.user_id, audience, false)?;
                 account.check_sign_in(audience)?;
                 diesel::sql_query(
                     "UPDATE mp_identity.console_refresh_token SET consumed_at = $4
@@ -170,7 +171,7 @@ impl PgConsoleSessions {
                 {
                     return Err(ErrorCode::TokenInvalid.into());
                 }
-                let account = Account::load(conn, key.tenant_id, session.user_id, audience)?;
+                let account = Account::load(conn, key.tenant_id, session.user_id, audience, false)?;
                 if !account.is_active || account.public_id != identity.public_id {
                     return Err(ErrorCode::TokenInvalid.into());
                 }
@@ -316,12 +317,8 @@ struct Session {
 impl Session {
     /// Tests absolute and idle deadlines, including the exact boundary.
     fn expired(&self, audience: Audience, now: DateTime<Utc>) -> bool {
-        let idle = match audience {
-            Audience::Dev => None,
-            Audience::Tenant => Some(Duration::hours(2)),
-            Audience::Ops => Some(Duration::minutes(30)),
-        };
-        now >= self.expires_at || idle.is_some_and(|limit| now - self.last_seen_at >= limit)
+        now >= self.expires_at
+            || idle_ttl(audience).is_some_and(|limit| now - self.last_seen_at >= limit)
     }
 }
 
@@ -339,22 +336,27 @@ struct Account {
 }
 
 impl Account {
-    /// Reads a matching account and tenant under the established tenant scope.
+    /// Reads the account and optionally serializes new sessions across identity service instances.
     fn load(
         conn: &mut PgConnection,
         tenant: Uuid,
         user: i64,
         audience: Audience,
+        lock_for_issue: bool,
     ) -> Result<Self, SessionError> {
-        Ok(diesel::sql_query(
-            "SELECT u.public_id,u.locale,u.is_active,t.state AS tenant_state
+        let query = "SELECT u.public_id,u.locale,u.is_active,t.state AS tenant_state
              FROM public.users u JOIN public.tenants t ON t.id = u.tenant_id
-             WHERE u.tenant_id = $1 AND u.id = $2 AND u.account_kind = $3 AND u.deleted_at IS NULL",
-        )
-        .bind::<SqlUuid, _>(tenant)
-        .bind::<BigInt, _>(user)
-        .bind::<Text, _>(audience.account_kind().as_str())
-        .get_result(conn)?)
+             WHERE u.tenant_id = $1 AND u.id = $2 AND u.account_kind = $3 AND u.deleted_at IS NULL";
+        let query = if lock_for_issue {
+            format!("{query} FOR NO KEY UPDATE OF u")
+        } else {
+            query.into()
+        };
+        Ok(diesel::sql_query(query)
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(user)
+            .bind::<Text, _>(audience.account_kind().as_str())
+            .get_result(conn)?)
     }
 
     /// Checks the current account and tenant state before issuing credentials.
@@ -368,6 +370,62 @@ impl Account {
             ("suspended", _) => Err(ErrorCode::TenantSuspended.into()),
             _ => Err(ErrorCode::TenantNotFound.into()),
         }
+    }
+}
+
+/// Makes room for one new session while holding the matching account row lock.
+fn evict_excess_sessions(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user: i64,
+    audience: Audience,
+    now: DateTime<Utc>,
+) -> Result<(), SessionError> {
+    let limit = match audience {
+        Audience::Dev => 10,
+        Audience::Tenant => 5,
+        Audience::Ops => 2,
+    };
+    let idle_cutoff = idle_ttl(audience).map(|ttl| now - ttl);
+    // Lock candidates before filtering by idle time so an in-flight refresh is visible.
+    let evicted = diesel::sql_query(
+        "WITH candidates AS MATERIALIZED (
+             SELECT id, created_at, last_seen_at FROM mp_identity.console_session
+             WHERE tenant_id = $1 AND user_id = $2 AND audience = $3
+               AND revoked_at IS NULL AND expires_at > $4
+             ORDER BY id
+             FOR NO KEY UPDATE
+         ), excess AS (
+             SELECT id FROM candidates WHERE $5::timestamptz IS NULL OR last_seen_at > $5
+             ORDER BY created_at DESC, id DESC
+             OFFSET $6
+         )
+         UPDATE mp_identity.console_session AS session SET revoked_at = $4
+         FROM excess
+         WHERE session.tenant_id = $1 AND session.user_id = $2 AND session.audience = $3
+           AND session.id = excess.id",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(user)
+    .bind::<Text, _>(audience.as_str())
+    .bind::<Timestamptz, _>(now)
+    .bind::<Nullable<Timestamptz>, _>(idle_cutoff)
+    .bind::<BigInt, _>(limit - 1)
+    .execute(conn)?;
+    tracing::debug!(
+        audience = audience.as_str(),
+        evicted,
+        "checked console session limit"
+    );
+    Ok(())
+}
+
+/// Returns the idle window; developer sessions have only an absolute deadline.
+fn idle_ttl(audience: Audience) -> Option<Duration> {
+    match audience {
+        Audience::Dev => None,
+        Audience::Tenant => Some(Duration::hours(2)),
+        Audience::Ops => Some(Duration::minutes(30)),
     }
 }
 

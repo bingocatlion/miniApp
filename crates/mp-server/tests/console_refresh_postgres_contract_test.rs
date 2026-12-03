@@ -18,6 +18,7 @@ use diesel::{
 };
 use mp_server::{
     config::AppConfig,
+    db::DbPool,
     errors::ErrorCode,
     repository::diesel_impl::console_sessions::PgConsoleSessions,
     services::auth::console::{Audience, ConsoleJwt},
@@ -42,9 +43,19 @@ struct Check {
     ok: bool,
 }
 
-/// Runs issue, refresh and replay across separate transactions as the identity service role.
-#[actix_web::test]
-async fn should_revoke_the_console_session_on_refresh_reuse() {
+const EPOCH: i64 = 1_900_000_000;
+
+/// An isolated set of console accounts and a database pool with the identity app role.
+struct Fixture {
+    owner: PgConnection,
+    tenant: Uuid,
+    foreign: Uuid,
+    pool: DbPool,
+    clock: Arc<TestClock>,
+}
+
+/// Applies migrations and creates tenant, developer, and operator accounts for a contract.
+fn fixture() -> Fixture {
     let url = pg_test_db::fresh_database_url("console_refresh");
     let mut owner = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
@@ -62,7 +73,8 @@ async fn should_revoke_the_console_session_on_refresh_reuse() {
            VALUES (71,'{tenant}','staff','staff@fixture.test','fixture','tenant_staff','en-US'),
                   (72,'{tenant}','dev','dev@fixture.test','fixture','developer',NULL),
                   (73,'00000000-0000-0000-0000-000000000000','ops','ops@fixture.test','fixture','operator',NULL),
-                  (74,'{foreign}','other','other@fixture.test','fixture','tenant_staff',NULL);"
+                  (74,'{foreign}','other','other@fixture.test','fixture','tenant_staff',NULL),
+                  (75,'00000000-0000-0000-0000-000000000000','ops2','ops2@fixture.test','fixture','operator',NULL);"
     )).unwrap();
     let mut restricted = reqwest::Url::parse(&url).unwrap();
     restricted.set_username(&login).unwrap();
@@ -73,8 +85,167 @@ async fn should_revoke_the_console_session_on_refresh_reuse() {
         .max_size(4)
         .build(ConnectionManager::new(restricted.as_str()))
         .unwrap();
-    let epoch = 1_900_000_000;
-    let clock = Arc::new(TestClock(AtomicI64::new(epoch)));
+    Fixture {
+        owner,
+        tenant,
+        foreign,
+        pool,
+        clock: Arc::new(TestClock(AtomicI64::new(EPOCH))),
+    }
+}
+
+/// Evicts by creation order, enforces all three limits under concurrency, and rolls back on failure.
+#[actix_web::test]
+async fn should_evict_oldest_session_when_ops_third_login() {
+    let Fixture {
+        mut owner,
+        tenant,
+        foreign,
+        pool,
+        clock,
+    } = fixture();
+    let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
+    let other_instance = PgConsoleSessions::new(pool, clock.clone());
+    let system = Uuid::nil();
+    let first = sessions
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    clock.0.fetch_add(1, Ordering::Relaxed);
+    let second = sessions
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    let other = sessions
+        .issue(Audience::Ops, system, 75, true)
+        .await
+        .unwrap();
+    clock.0.fetch_add(1, Ordering::Relaxed);
+    let first = sessions
+        .rotate(Audience::Ops, first.refresh.expose())
+        .await
+        .unwrap();
+    clock.0.fetch_add(1, Ordering::Relaxed);
+    let newest = other_instance
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        sessions.active_locale(Audience::Ops, &first.identity).await,
+        Err(ErrorCode::TokenInvalid),
+        "creation time decides eviction even when the oldest session refreshed most recently",
+    );
+    assert!(matches!(
+        other_instance
+            .rotate(Audience::Ops, first.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    for grant in [&second, &newest, &other] {
+        assert!(sessions
+            .active_locale(Audience::Ops, &grant.identity)
+            .await
+            .is_ok());
+    }
+
+    owner.batch_execute(
+        "CREATE FUNCTION mp_identity.fail_sign_in_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'fixture rejects new session credential'; END $$;
+         CREATE TRIGGER fail_sign_in_fixture BEFORE INSERT ON mp_identity.console_refresh_token
+           FOR EACH ROW EXECUTE FUNCTION mp_identity.fail_sign_in_fixture();"
+    ).unwrap();
+    assert!(matches!(
+        other_instance.issue(Audience::Ops, system, 73, true).await,
+        Err(ErrorCode::ServiceUnavailable)
+    ));
+    owner
+        .batch_execute("DROP TRIGGER fail_sign_in_fixture ON mp_identity.console_refresh_token")
+        .unwrap();
+    assert!(sessions
+        .active_locale(Audience::Ops, &second.identity)
+        .await
+        .is_ok());
+    assert!(sessions
+        .active_locale(Audience::Ops, &newest.identity)
+        .await
+        .is_ok());
+
+    // Fill one tenant with simultaneous sign-ins and keep the other tenant's session usable.
+    let foreign_staff = sessions
+        .issue(Audience::Tenant, foreign, 74, false)
+        .await
+        .unwrap();
+    for (audience, tenant, user, limit) in [
+        (Audience::Dev, tenant, 72, 10),
+        (Audience::Tenant, tenant, 71, 5),
+        (Audience::Ops, system, 73, 2),
+    ] {
+        let grants = futures_util::future::try_join_all((0..limit + 3).map(|index| {
+            let service = if index % 2 == 0 {
+                &sessions
+            } else {
+                &other_instance
+            };
+            service.issue(audience, tenant, user, true)
+        }))
+        .await
+        .unwrap();
+        let mut live = 0;
+        for grant in grants {
+            match sessions.active_locale(audience, &grant.identity).await {
+                Ok(_) => live += 1,
+                Err(ErrorCode::TokenInvalid) => {}
+                error => panic!("unexpected validation result for {audience:?}: {error:?}"),
+            }
+        }
+        assert_eq!(live, limit, "{audience:?} concurrent sign-ins");
+    }
+    assert!(sessions
+        .active_locale(Audience::Tenant, &foreign_staff.identity)
+        .await
+        .is_ok());
+
+    // An idle-expired record keeps its expiry semantics when a new session frees no live slot.
+    clock.0.store(EPOCH + 40 * 60, Ordering::Relaxed);
+    let idle = sessions
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    clock.0.fetch_add(1, Ordering::Relaxed);
+    let live = sessions
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    clock.0.fetch_add(30 * 60 - 1, Ordering::Relaxed);
+    let fresh = sessions
+        .issue(Audience::Ops, system, 73, true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        sessions.rotate(Audience::Ops, idle.refresh.expose()).await,
+        Err(ErrorCode::TokenExpired)
+    ));
+    assert!(sessions
+        .active_locale(Audience::Ops, &live.identity)
+        .await
+        .is_ok());
+    assert!(sessions
+        .active_locale(Audience::Ops, &fresh.identity)
+        .await
+        .is_ok());
+}
+
+/// Runs issue, refresh and replay across separate transactions as the identity service role.
+#[actix_web::test]
+async fn should_revoke_the_console_session_on_refresh_reuse() {
+    let Fixture {
+        mut owner,
+        tenant,
+        foreign,
+        pool,
+        clock,
+    } = fixture();
+    let epoch = EPOCH;
     let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
 
     let first = sessions

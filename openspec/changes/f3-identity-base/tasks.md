@@ -20,7 +20,8 @@
   - 2026-12-03 受限 PG17 登录验收同一 `sid` 轮换、跨面拒绝、并发只产生一个新令牌、写入失败回滚及三面空闲或绝对截止时间。真实 JWT 验签接入持久会话目录，重用后立即返回 1102。控制台登录和正式 HTTP 入口随 2.2、2.5、2.7 联调。
 - [ ] 2.5 Auth 中间件校验 `sid` 会话存在性并加 Redis `revoked:sid` 负缓存 60s；`auth.logout`、`auth.password.change`、账号禁用吊销会话；验证：L2 `should_reject_access_token_within_60s_after_logout` 通过
   - JWT 认证适配器可查询持久化会话并验证同面、租户、账号、公开标识和 MFA 状态。正式进程接线、负缓存以及登出、改密和账号操作继续跟踪。
-- [ ] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
+- [x] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
+  - 2026-12-03 受限 PG17 验证运营第三次签发吊销最早会话，即使该会话刚刷新。三面并发签发保留 10、5、2 个有效会话，空闲过期会话和其他账号保持各自的状态，首代摘要写入失败会回滚淘汰。
 - [ ] 2.7 MFA：登录路径 `mfa_challenge`（5 分钟）与 1104、`mfa=false` 受限会话放行白名单；验证：L2 `should_restrict_session_when_mfa_not_enrolled` 断言 `auth.menu` 1103、`auth.mfa.enroll` 200
 - [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
 - [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
