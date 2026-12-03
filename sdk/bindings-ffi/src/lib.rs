@@ -85,8 +85,8 @@ pub use helpers::{
 pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
-    AppSession, AuthClient, AuthPrompt, AuthorizeResult, BindOptions, BridgeCallError,
-    ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, EventListener,
+    AppSession, AuthClient, AuthPrompt, Authorization, AuthorizeResult, BindOptions,
+    BridgeCallError, ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, EventListener,
     HostTokenRefreshReason, LaunchCheckError, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
     NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose, PlatformConsentUi,
     PlatformDeviceSigner, PlatformHostUserTokenProvider, PlatformSecureCredentialStore,

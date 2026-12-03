@@ -608,3 +608,4 @@
 | 2026-12-03 | BF-20261203-F6-FFI-02 | 平台 IM 绑定仍导出上游集成客户端构造入口 | F6 / UniFFI 原生 SDK | 一组 IM 特性同时公开平台会话与旧客户端 | 切分兼容特性，并验证 Swift、Kotlin 和 Android 原生导出 | [详情](docs/bugfix/BugFix-20261203-uniffi-platform-client-entry.md) |
 | 2026-12-03 | BF-20261203-F6-FFI-03 | 仅 IM 的原生绑定仍导出群聊和频道命令 | F6 / UniFFI | 生产声明缺少 `im-group` 边界 | 核对 Swift、Kotlin 的 50 个方法及原发行接口的字节一致性 | [详情](docs/bugfix/BugFix-20261203-uniffi-im-group.md) |
 | 2026-12-03 | BF-20261203-F6-FFI-04 | 普通原生绑定公开了预留的 E2EE 操作 | F6 / UniFFI | 加密运行时、密钥与文件声明缺少 `e2ee` 门控 | BD-01 五类反向检查、保留 9012 和只读诊断 | [详情](docs/bugfix/BugFix-20261203-uniffi-reserved-e2ee.md) |
+| 2026-12-03 | BF-20261203-F6-FFI-05 | 应用授权列表把管理面前缀带入 Android 原生库 | F6 / SDK 成品门禁 | 使用通用 `Surface::prefix()` 时工件包含所有 API 面前缀 | 使用开放面固定前缀和合约路径，重跑 AAR 管理面扫描 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-authorization-list.md#原生成品扫描) |

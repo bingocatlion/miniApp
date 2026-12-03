@@ -272,6 +272,9 @@ interface AuthClient {
 
     [Async, Throws=NativeAccountError]
     UserInfo get_user_info(sequence<string> with_scopes);
+
+    [Async, Throws=NativeAccountError]
+    sequence<Authorization> get_authorizations();
 };
 
 interface UserInfo {
@@ -282,6 +285,13 @@ interface UserInfo {
     string? locale();
     string? phone_number();
     string? email();
+};
+
+dictionary Authorization {
+    string id;
+    sequence<string> scopes;
+    string granted_at;
+    string? last_used_at;
 };
 
 dictionary KvEntry {

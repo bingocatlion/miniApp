@@ -877,6 +877,11 @@ void uniffi_mp_sdk_ffi_fn_free_authclient(void*_Nonnull ptr, RustCallStatus *_No
 uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_authorize(void*_Nonnull ptr, RustBuffer scopes, RustBuffer prompt
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(void*_Nonnull ptr
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
 uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(void*_Nonnull ptr, RustBuffer with_scopes
@@ -3829,6 +3834,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_authorize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_AUTHORIZATIONS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations(void
     
 );
 #endif

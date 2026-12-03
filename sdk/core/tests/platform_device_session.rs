@@ -1694,6 +1694,76 @@ async fn should_read_userinfo_with_a_fresh_bearer_and_drop_unrequested_claims() 
     assert!(profile.email.is_none());
 }
 
+/// Uses an SDK Bearer to read the authorization for the bound application only.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_list_authorizations_for_the_bound_application() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app = fixture.bind_launch(Some(&device), &[]).await;
+    let authorization_id = uuid::Uuid::now_v7();
+    let simulate = async {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let (mut stream, headers, data) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert!(headers["authorization"] == format!("Device {}", device.expose()));
+        let request: Value = serde_json::from_slice(&data).unwrap();
+        assert_eq!(request["client_id"], format!("{}.sdk", fixture.app_id));
+        assert_eq!(request["scope"], "openid");
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{
+                "status":"code","code":code.expose(),"expires_in":60
+            }}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(&mut stream, "200 OK", json!({
+            "access_token":access.expose(),"token_type":"Bearer","scope":"openid","expires_in":900
+        })).await;
+        let foreign_app = PublicIdKind::MiniApp.encode(999);
+        for (app_id, next_cursor) in [
+            (fixture.app_id.as_str(), None),
+            (foreign_app.as_str(), None),
+            (fixture.app_id.as_str(), Some("unexpected-account-cursor")),
+        ] {
+            let (mut stream, headers, body) = signed_host::read_request_with_method(
+                &fixture.server,
+                "GET",
+                "/v1/open/authorizations?view=app",
+            )
+            .await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert!(body.is_empty());
+            reply(&mut stream, "200 OK", json!({"code":0,"data":{
+                "items":[{"id": authorization_id, "app_id": app_id, "name":"Fixture", "scopes":["profile"],
+                           "granted_at":"2026-12-03T11:00:00Z", "last_used_at":null}],
+                "next_cursor": next_cursor,
+            }})).await;
+        }
+    };
+    let read = async {
+        let receipts = app.get_authorizations().await.unwrap();
+        for _ in 0..2 {
+            assert!(matches!(
+                app.get_authorizations().await,
+                Err(mp_sdk_core::SdkError::SerializationError(_))
+            ));
+        }
+        receipts
+    };
+    let ((), items) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(simulate, read)
+    })
+    .await
+    .unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, authorization_id);
+    assert_eq!(items[0].scopes, ["profile"]);
+    assert!(items[0].last_used_at.is_none());
+}
+
 /// A transport failure can admit another container without reviving the closed launch ticket.
 #[cfg(feature = "updates")]
 #[tokio::test]

@@ -162,6 +162,8 @@ mod tests {
             "interface AuthorizeResult",
             "UserInfo get_user_info(sequence<string> with_scopes)",
             "interface UserInfo",
+            "sequence<Authorization> get_authorizations()",
+            "dictionary Authorization {",
         ] {
             assert!(platform.contains(entry), "host UDL lacks {entry}");
             assert!(!compat.contains(entry), "compatibility UDL exposes {entry}");

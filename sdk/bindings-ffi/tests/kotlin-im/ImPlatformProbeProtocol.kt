@@ -82,6 +82,9 @@ private suspend fun verifyDeveloperAuth(auth: AuthClient): String {
         check(it.openid().startsWith("o_"))
         check(it.nickname() == null && it.email() == null && it.phoneNumber() == null)
     }
+    val receipt = auth.getAuthorizations().single()
+    java.util.UUID.fromString(receipt.id)
+    check(receipt.scopes == listOf("im.session") && receipt.grantedAt.isNotEmpty())
     return auth.login().use { login ->
         auth.authorize(listOf("im.session"), AuthPrompt.CONSENT).use { authorization ->
             check(login.grantedScopes() == listOf("openid"))

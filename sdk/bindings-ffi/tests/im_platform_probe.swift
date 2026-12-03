@@ -168,6 +168,11 @@ private func verifyDeveloperAuth(_ auth: AuthClient) async throws {
           profile.email() == nil, profile.phoneNumber() == nil else {
         throw ProbeError.invalidDeveloperGrant
     }
+    let receipts = try await auth.getAuthorizations()
+    guard receipts.count == 1, UUID(uuidString: receipts[0].id) != nil,
+          receipts[0].scopes == ["im.session"], !receipts[0].grantedAt.isEmpty else {
+        throw ProbeError.invalidDeveloperGrant
+    }
     let login = try await auth.login()
     let authorization = try await auth.authorize(scopes: ["im.session"], prompt: .consent)
     guard login.grantedScopes() == ["openid"], authorization.grantedScopes() == ["im.session"],

@@ -68,11 +68,14 @@ if let ticket = plan.ticket {
 
 `getUserInfo(withScopes)` 使用 SDK 自己的应用 Bearer 访问受信 Auth issuer。`withScopes` 为空时只读取应用 OpenID。可请求 `profile`、`unionid`、`phone`、`email`，未获授权的可选字段为空。收到 1101 时 SDK 用新令牌重试一次。原生 `UserInfo` 句柄通过显式访问器返回字段，宿主可按需要释放句柄。
 
+`getAuthorizations()` 复用 SDK 的应用 Bearer 读取当前小程序的有效同意记录，返回授权 ID、作用域、授予时间和可选的最近使用时间。时间为 RFC 3339。应用视图固定为 `view=app`，收到其他应用的记录或额外分页时拒绝该响应。
+
 ```swift
 let auth = try appSession.auth()
 let grant = try await auth.authorize(scopes: ["openid", "profile"], prompt: .consent)
 let scopes = grant.grantedScopes()
 let profile = try await auth.getUserInfo(withScopes: ["profile"])
+let authorizations = try await auth.getAuthorizations()
 let nickname = profile.nickname()
 ```
 
@@ -81,6 +84,7 @@ val auth = appSession.auth()
 val login = auth.login()
 val lifetimeSeconds = login.expiresIn()
 val openid = auth.getUserInfo(emptyList()).use { it.openid() }
+val authorizations = auth.getAuthorizations()
 ```
 
 ### Swift 和 Kotlin 的应用本地 Store

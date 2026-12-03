@@ -1091,6 +1091,8 @@ public protocol AuthClientProtocol : AnyObject {
     
     func authorize(scopes: [String], prompt: AuthPrompt) async throws  -> AuthorizeResult
     
+    func getAuthorizations() async throws  -> [Authorization]
+    
     func getUserInfo(withScopes: [String]) async throws  -> UserInfo
     
     func login() async throws  -> AuthorizeResult
@@ -1160,6 +1162,23 @@ open func authorize(scopes: [String], prompt: AuthPrompt)async throws  -> Author
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
             liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+    
+open func getAuthorizations()async throws  -> [Authorization] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(
+                    self.uniffiClonePointer()
+                    
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeAuthorization.lift,
             errorHandler: FfiConverterTypeNativeAccountError.lift
         )
 }
@@ -12984,6 +13003,88 @@ public func FfiConverterTypeAuthToken_lower(_ value: AuthToken) -> RustBuffer {
 }
 
 
+public struct Authorization {
+    public var id: String
+    public var scopes: [String]
+    public var grantedAt: String
+    public var lastUsedAt: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, scopes: [String], grantedAt: String, lastUsedAt: String?) {
+        self.id = id
+        self.scopes = scopes
+        self.grantedAt = grantedAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+
+
+extension Authorization: Equatable, Hashable {
+    public static func ==(lhs: Authorization, rhs: Authorization) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.scopes != rhs.scopes {
+            return false
+        }
+        if lhs.grantedAt != rhs.grantedAt {
+            return false
+        }
+        if lhs.lastUsedAt != rhs.lastUsedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(scopes)
+        hasher.combine(grantedAt)
+        hasher.combine(lastUsedAt)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthorization: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Authorization {
+        return
+            try Authorization(
+                id: FfiConverterString.read(from: &buf), 
+                scopes: FfiConverterSequenceString.read(from: &buf), 
+                grantedAt: FfiConverterString.read(from: &buf), 
+                lastUsedAt: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Authorization, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterSequenceString.write(value.scopes, into: &buf)
+        FfiConverterString.write(value.grantedAt, into: &buf)
+        FfiConverterOptionString.write(value.lastUsedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorization_lift(_ buf: RustBuffer) throws -> Authorization {
+    return try FfiConverterTypeAuthorization.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorization_lower(_ value: Authorization) -> RustBuffer {
+    return FfiConverterTypeAuthorization.lower(value)
+}
+
+
 public struct BindOptions {
     public var launchTicket: String
     public var hostUserToken: String?
@@ -18990,6 +19091,31 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAuthorization: FfiConverterRustBuffer {
+    typealias SwiftType = [Authorization]
+
+    public static func write(_ value: [Authorization], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAuthorization.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Authorization] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Authorization]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAuthorization.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeConsentScope: FfiConverterRustBuffer {
     typealias SwiftType = [ConsentScope]
 
@@ -19449,6 +19575,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authclient_authorize() != 49646) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations() != 49534) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info() != 36767) {

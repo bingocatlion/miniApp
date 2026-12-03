@@ -2177,6 +2177,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2274,6 +2276,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_free_authclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_authclient_authorize(`ptr`: Pointer,`scopes`: RustBuffer.ByValue,`prompt`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(`ptr`: Pointer,`withScopes`: RustBuffer.ByValue,
     ): Long
@@ -3445,6 +3449,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_authclient_authorize(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_authclient_login(
@@ -4404,6 +4410,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authclient_authorize() != 49646.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authclient_get_authorizations() != 49534.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info() != 36767.toShort()) {
@@ -7040,6 +7049,8 @@ public interface AuthClientInterface {
 
     suspend fun `authorize`(`scopes`: List<kotlin.String>, `prompt`: AuthPrompt): AuthorizeResult
 
+    suspend fun `getAuthorizations`(): List<Authorization>
+
     suspend fun `getUserInfo`(`withScopes`: List<kotlin.String>): UserInfo
 
     suspend fun `login`(): AuthorizeResult
@@ -7144,6 +7155,27 @@ open class AuthClient: Disposable, AutoCloseable, AuthClientInterface {
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
         // lift function
         { FfiConverterTypeAuthorizeResult.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getAuthorizations`() : List<Authorization> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authclient_get_authorizations(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeAuthorization.lift(it) },
         // Error FFI converter
         NativeAccountException.ErrorHandler,
     )
@@ -23148,6 +23180,46 @@ public object FfiConverterTypeAuthToken: FfiConverterRustBuffer<AuthToken> {
 
 
 
+data class Authorization (
+    val `id`: kotlin.String,
+    val `scopes`: List<kotlin.String>,
+    val `grantedAt`: kotlin.String,
+    val `lastUsedAt`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAuthorization: FfiConverterRustBuffer<Authorization> {
+    override fun read(buf: ByteBuffer): Authorization {
+        return Authorization(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Authorization) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterSequenceString.allocationSize(value.`scopes`) +
+            FfiConverterString.allocationSize(value.`grantedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`lastUsedAt`)
+    )
+
+    override fun write(value: Authorization, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterSequenceString.write(value.`scopes`, buf)
+            FfiConverterString.write(value.`grantedAt`, buf)
+            FfiConverterOptionalString.write(value.`lastUsedAt`, buf)
+    }
+}
+
+
+
 data class BindOptions (
     val `launchTicket`: kotlin.String,
     val `hostUserToken`: kotlin.String?
@@ -26969,6 +27041,34 @@ public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterByteArray.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAuthorization: FfiConverterRustBuffer<List<Authorization>> {
+    override fun read(buf: ByteBuffer): List<Authorization> {
+        val len = buf.getInt()
+        return List<Authorization>(len) {
+            FfiConverterTypeAuthorization.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Authorization>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAuthorization.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Authorization>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAuthorization.write(it, buf)
         }
     }
 }

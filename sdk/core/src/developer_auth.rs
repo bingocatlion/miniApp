@@ -1,10 +1,11 @@
-//! PKCE grants for the developer client of an authorized mini-program launch.
+//! Authorization and identity operations for an authorized mini-program launch.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub use mp_contract::OauthAuthorizeResponseConsent as ConsentPrompt;
 use mp_contract::{
     MethodSpec, OauthAuthorize, OauthAuthorizeConsent, OauthAuthorizeConsentRequest,
     OauthAuthorizeConsentResponse, OauthAuthorizeRequest, OauthAuthorizeResponse, OauthUserinfo,
+    OpenAuthorizationsList,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,8 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::{
     app_session::AppSession,
     app_token::{
-        auth_body, auth_json, auth_rejected, decode, invalid_receipt, normalize_scopes, pkce_proof,
-        CODE_TTL_MAX,
+        auth_body, auth_json, auth_rejected, decode, decode_envelope, invalid_receipt,
+        normalize_scopes, pkce_proof, CODE_TTL_MAX,
     },
     device_session::DeviceSession,
     MpSdk, SdkResult,
@@ -68,6 +69,45 @@ pub struct UserInfo {
     pub email: Option<String>,
 }
 
+/// A persisted authorization for the current bound application.
+#[derive(Deserialize)]
+pub struct Authorization {
+    pub id: uuid::Uuid,
+    pub scopes: Vec<String>,
+    pub granted_at: chrono::DateTime<chrono::Utc>,
+    pub last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Deserialize)]
+struct AuthorizationPage {
+    items: Vec<AppAuthorization>,
+    next_cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AppAuthorization {
+    app_id: String,
+    #[serde(flatten)]
+    authorization: Authorization,
+}
+
+impl AuthorizationPage {
+    /// Validates the app view before passing the receipt to the caller.
+    fn into_app(self, app_id: &str) -> SdkResult<Vec<Authorization>> {
+        if self.next_cursor.is_some()
+            || self.items.len() > 1
+            || self.items.iter().any(|item| item.app_id != app_id)
+        {
+            return Err(invalid_receipt());
+        }
+        Ok(self
+            .items
+            .into_iter()
+            .map(|item| item.authorization)
+            .collect())
+    }
+}
+
 impl AuthorizeResult {
     /// Borrows the short-lived developer authorization code.
     pub fn code(&self) -> &str {
@@ -81,6 +121,16 @@ impl AuthorizeResult {
 }
 
 impl AppSession {
+    /// Lists the active authorization receipts for this bound application.
+    pub async fn get_authorizations(&self) -> SdkResult<Vec<Authorization>> {
+        // Use the open prefix directly to keep console routes out of native SDK artifacts.
+        let path = format!("/v1/open{}", OpenAuthorizationsList::PATH);
+        let page: AuthorizationPage = self
+            .get_with_app_access(&["openid"], &path, Some("view=app"), decode_envelope)
+            .await?;
+        page.into_app(self.namespace().app_id())
+    }
+
     /// Reads application-scoped user information via the issuer's UserInfo route.
     pub async fn get_user_info(&self, with_scopes: &[&str]) -> SdkResult<UserInfo> {
         if with_scopes
@@ -96,30 +146,45 @@ impl AppSession {
                 .copied()
                 .filter(|scope| *scope != "openid"),
         );
-        let approved = normalize_scopes(&scopes)?;
+        let mut claims: UserInfo = self
+            .get_with_app_access(&scopes, OauthUserinfo::PATH, None, decode)
+            .await?;
+        claims.retain_requested(with_scopes)?;
+        Ok(claims)
+    }
+
+    /// Reads from the trusted issuer using only the SDK application bearer.
+    async fn get_with_app_access<T>(
+        &self,
+        scopes: &[&str],
+        path: &str,
+        query: Option<&str>,
+        decode_reply: impl Fn(u16, &[u8]) -> SdkResult<T>,
+    ) -> SdkResult<T> {
+        let approved = normalize_scopes(scopes)?;
         let (sdk, _) = self.oauth_context(&approved)?;
         let lifetime = self.lifetime(&sdk)?;
-        let provider = self.token_provider(&scopes)?;
+        let provider = self.token_provider(scopes)?;
         let operation = async {
-            let mut claims = provider
+            let data = provider
                 .with_access(async |receipt| {
                     self.oauth_context(&approved)?;
                     let origin = sdk.auth();
                     let mut url = origin.url().clone();
-                    url.set_path(OauthUserinfo::PATH);
+                    url.set_path(path);
+                    url.set_query(query);
                     let bearer = Zeroizing::new(format!("Bearer {}", receipt.access_token()));
                     let headers = [("authorization", bearer.as_str())];
                     #[cfg(not(target_arch = "wasm32"))]
                     let reply = origin.get(url, &headers, sdk.runtime()).await?;
                     #[cfg(target_arch = "wasm32")]
                     let reply = origin.get(url, &headers).await?;
-                    decode::<UserInfo>(reply.status, &reply.body)
+                    decode_reply(reply.status, &reply.body)
                 })
                 .await?;
             self.oauth_context(&approved)?;
             lifetime.check()?;
-            claims.retain_requested(with_scopes)?;
-            Ok(claims)
+            Ok(data)
         };
         tokio::select! {
             biased;

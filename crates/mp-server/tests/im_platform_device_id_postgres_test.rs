@@ -2030,6 +2030,9 @@ async fn exercise_bound_platform_credentials(
         clock.clone(),
         None,
     ));
+    let cursor_codec = web::Data::new(mp_server::pagination::CursorCodec::from_server_secret(
+        b"native authorization list fixture",
+    ));
     let issuer = ImCredentialService::new(
         pool.clone(),
         TenantKeyService::new(pool.clone(), kms, FIXTURE_TENANT_WRAP_REF),
@@ -2040,7 +2043,7 @@ async fn exercise_bound_platform_credentials(
     );
     let mut chains = SurfaceChains::offline();
     chains.features.im = !packaged_gate;
-    let served = BTreeSet::from([Surface::OAuth]);
+    let mut served = BTreeSet::from([Surface::OAuth]);
     let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock.clone()));
     let issuer = web::Data::new(issuer);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2057,6 +2060,7 @@ async fn exercise_bound_platform_credentials(
         _ => (false, false),
     };
     if developer_auth {
+        served.insert(Surface::Open);
         seed.batch_execute(&format!(
             "INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id)
              VALUES ('{tenant}', '{miniapp}', 'production', '{miniapp_id}');
@@ -2139,10 +2143,11 @@ async fn exercise_bound_platform_credentials(
                 .app_data(issuer.clone())
                 .app_data(userinfo_keys.clone())
                 .app_data(oauth_issuer.clone())
+                .app_data(cursor_codec.clone())
                 .wrap_fn(move |mut request, service| {
                     // The local probe connects to a random loopback port. Simulate the issuer's
-                    // edge routing for UserInfo while keeping the production handler unchanged.
-                    if developer_auth && request.path() == "/oauth2/userinfo" {
+                    // edge routing for issuer-scoped reads without changing their handlers.
+                    if developer_auth && matches!(request.path(), "/oauth2/userinfo" | "/v1/open/authorizations") {
                         request.headers_mut().insert(
                             header::HOST, header::HeaderValue::from_static("userinfo.fixture.invalid"),
                         );

@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use mp_sdk_core::{
     app_session::AppSession,
-    developer_auth::{AuthorizeResult as CoreGrant, UserInfo as CoreUserInfo},
+    developer_auth::{
+        Authorization as CoreAuthorization, AuthorizeResult as CoreGrant, UserInfo as CoreUserInfo,
+    },
 };
 
 use super::NativeAccountError;
@@ -42,6 +44,26 @@ impl AuthorizeResult {
 
 /// Scope-filtered UserInfo. Personal fields are available only through explicit accessors.
 pub struct UserInfo(CoreUserInfo);
+
+/// The consent receipt for the current application, with RFC 3339 timestamps.
+pub struct Authorization {
+    pub id: String,
+    pub scopes: Vec<String>,
+    pub granted_at: String,
+    pub last_used_at: Option<String>,
+}
+
+impl From<CoreAuthorization> for Authorization {
+    /// Converts the validated receipt to the native binding's value representation.
+    fn from(value: CoreAuthorization) -> Self {
+        Self {
+            id: value.id.to_string(),
+            scopes: value.scopes,
+            granted_at: value.granted_at.to_rfc3339(),
+            last_used_at: value.last_used_at.map(|at| at.to_rfc3339()),
+        }
+    }
+}
 
 impl UserInfo {
     /// Returns the subject scoped to this application.
@@ -129,5 +151,15 @@ impl AuthClient {
             })
             .await??;
         Ok(Arc::new(UserInfo(claims)))
+    }
+
+    /// Lists the current application's active consent receipts without exposing its bearer.
+    pub async fn get_authorizations(&self) -> Result<Vec<Authorization>, NativeAccountError> {
+        let app = self.app.clone();
+        let receipts = self
+            .runtime
+            .run_local(move || async move { app.get_authorizations().await })
+            .await??;
+        Ok(receipts.into_iter().map(Authorization::from).collect())
     }
 }

@@ -291,6 +291,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "func getUserInfo(withScopes: [String]) async throws",
             "suspend fun getUserInfo(withScopes: List<kotlin.String>): UserInfo",
         ),
+        (
+            "func getAuthorizations() async throws",
+            "suspend fun getAuthorizations(): List<Authorization>",
+        ),
         ("func store() throws", "fun store(): StoreClient"),
         (
             "func get(key: String) async throws",

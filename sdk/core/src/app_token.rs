@@ -387,7 +387,12 @@ pub(crate) async fn auth_body<T: DeserializeOwned>(
     body: Zeroizing<Vec<u8>>,
 ) -> SdkResult<T> {
     let (status, body) = post(sdk, device, path, "application/json", body).await?;
-    let response: TypedAuthEnvelope<T> = decode(status, &body)?;
+    decode_envelope(status, &body)
+}
+
+/// Unwraps standard Auth success data and preserves the issuer's error code.
+pub(crate) fn decode_envelope<T: DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
+    let response: TypedAuthEnvelope<T> = decode(status, body)?;
     if response.code != 0 {
         return Err(auth_rejected(response.code));
     }
