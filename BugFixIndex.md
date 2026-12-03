@@ -642,3 +642,4 @@
 | 2026-12-04 | BF-20261204-F8-WASM-02 | 传输解析延迟会话请求，逐方法扩展 WASM 绑定超出预算 | F8 / 控制台 SDK | TS 请求多等待一个微任务，逐方法复制浏览器传输 | 已知传输立即分派，首次加载期间校验会话，Rust 通过生成的路由表共享传输。复验会话替换、路由隔离和 gzip | [详情](docs/bugfix/BugFix-20261204-console-wasm-lazy-dispatch.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-03 | 迟到的 1101 会再次轮换刷新令牌 | F8 / 控制台 SDK | 已完成刷新后清空飞行状态，旧请求回包缺少对应轮换记录 | 记录请求发送凭据及已完成刷新，复验每面 20 个请求只刷新一次和换账号隔离 | [详情](docs/bugfix/BugFix-20261204-console-late-refresh.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-04 | 控制台 WASM 超限未阻断 CI | F8 / 控制台发布 | Debug 构建仅扫描路由并打印压缩体积 | 验证发布构建的预算，失败时归档报告并停止复制产物 | [详情](docs/bugfix/BugFix-20261204-console-wasm-ci-budget.md) |
+| 2026-12-04 | BF-20261204-F8-LIVE-01 | 租户浏览器验收遇到未绑定页面或回退到 TS | F8 / 本地真实登录 | 租户品牌要求已登记域名，WASM 对该域名要求 HTTPS | 用同域名的回环 HTTPS 入口验证品牌、中文 MFA 表单与真实 WASM 登录 | [详情](docs/bugfix/BugFix-20261204-console-live-tenant-origin.md) |

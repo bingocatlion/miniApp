@@ -508,4 +508,14 @@ server {
 
 本地运行 `node --test web/e2e/console-permission-journey.mjs`，需要先构建控制台 SDK 的 TS 与 WASM 产物。用例以 `VITE_MP_SDK_WASM=Y` 启动三个控制台并接到回环模拟网关。授权菜单内的占位页在测试浏览器中挂载验收组件，复用应用提供的 SDK、`v-auth`、`GatedButton` 和 `useMutation`。每面覆盖有权和受限账号，验证已授权路由的侧栏导航、受限读请求、危险操作提示及写请求的 WASM 分派。 [本地验收脚本](../../../web/e2e/console-permission-journey.mjs)
 
+真实登录验收复用上述控制台启动器。先构建控制台 SDK 的 TypeScript 与 WASM 产物，准备 Chrome、OpenSSL 及本机 Docker 镜像 `pgvector/pgvector:pg17` 与 `redis:7`，再从仓库根目录运行以下命令。
+
+```sh
+cargo build --locked -p mp-migrate
+cargo build --locked -p mp-server --features diesel-backend,redis-cache
+node --test web/e2e/console-live-login.mjs
+```
+
+用例启动独立的 PostgreSQL 和 Redis 容器，执行核心迁移与 `seed console-demo`，再在本机用受限数据库账号启动 `mp-server`。所有连接走回环。Chromium 将播种回执中的租户域名解析到回环地址，使用仅在该进程中信任的临时证书访问 HTTPS 测试入口。租户页面由此加载实际品牌，Vite 上游由本地反向代理传递相同的域名。脚本通过真实页面提交密码及首次 MFA 验证，检查服务端菜单过滤和已认证 WASM 会话。开发者的组织角色从 `orgs[].my_role` 读取，租户与运营的角色和按钮码取自服务端资料。脚本退出时清理本次创建的服务和容器。 [真实登录验收](../../../web/e2e/console-live-login.mjs)
+
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

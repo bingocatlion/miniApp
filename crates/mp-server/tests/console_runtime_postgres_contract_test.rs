@@ -108,6 +108,19 @@ async fn development_seed_logs_in_all_surfaces_and_serves_the_current_menu_keys(
     let receipt = seed_receipt(first);
     assert_eq!(receipt, seed_receipt(second));
     assert_eq!(receipt["installed_menu_rows"], 58);
+    assert_eq!(
+        receipt["developer_viewer_login"],
+        "console-demo-dev-viewer@console-demo.demo.invalid"
+    );
+    assert_eq!(receipt["tenant_owner_login"], "console-demo-tenant-owner");
+    assert_eq!(
+        receipt["tenant_auditor_login"],
+        "console-demo-tenant-auditor"
+    );
+    assert_eq!(
+        receipt["operations_auditor_login"],
+        "console-demo-ops-auditor"
+    );
 
     let writer = format!("console_seed_{}", Uuid::new_v4().simple());
     owner

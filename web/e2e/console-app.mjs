@@ -70,10 +70,15 @@ export async function startConsole({ app, surface, gateway, env = {} }) {
   }
 }
 
-/** Exercises the visible sign-in form and waits for the authorized home route. */
-export async function signIn(page, username, password) {
+/** Submits the visible password form for either direct login or MFA enrollment. */
+export async function submitCredentials(page, username, password) {
   await page.locator('input[autocomplete=username]').fill(username);
   await page.locator('input[autocomplete=current-password]').fill(password);
   await page.locator('form button[type=submit]').click();
+}
+
+/** Signs in and waits for the authorized home route. */
+export async function signIn(page, username, password) {
+  await submitCredentials(page, username, password);
   await page.waitForURL(url => url.pathname === '/home', { timeout: 10_000 });
 }

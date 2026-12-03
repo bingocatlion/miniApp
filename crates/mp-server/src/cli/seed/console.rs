@@ -41,6 +41,30 @@ const OPERATOR: Account = Account {
     role: "platform_admin",
     public_id: Uuid::from_u128(0x019b12a90e007700a0f080e67d93c103),
 };
+const DEVELOPER_VIEWER: Account = Account {
+    username: "console-demo-dev-viewer",
+    kind: "developer",
+    role: "developer_account",
+    public_id: Uuid::from_u128(0x019b12a90e007700a0f080e67d93c104),
+};
+const TENANT_OWNER: Account = Account {
+    username: "console-demo-tenant-owner",
+    kind: "tenant_staff",
+    role: "tenant_owner",
+    public_id: Uuid::from_u128(0x019b12a90e007700a0f080e67d93c105),
+};
+const TENANT_AUDITOR: Account = Account {
+    username: "console-demo-tenant-auditor",
+    kind: "tenant_staff",
+    role: "tenant_auditor",
+    public_id: Uuid::from_u128(0x019b12a90e007700a0f080e67d93c106),
+};
+const OPERATIONS_AUDITOR: Account = Account {
+    username: "console-demo-ops-auditor",
+    kind: "operator",
+    role: "platform_auditor",
+    public_id: Uuid::from_u128(0x019b12a90e007700a0f080e67d93c107),
+};
 
 const MENU_SEEDS: [&str; 3] = [
     include_str!("../../api/menu/developer_menu_seeds.json"),
@@ -111,6 +135,10 @@ struct Receipt {
     developer_login: String,
     tenant_login: &'static str,
     operations_login: &'static str,
+    developer_viewer_login: String,
+    tenant_owner_login: &'static str,
+    tenant_auditor_login: &'static str,
+    operations_auditor_login: &'static str,
     installed_menu_rows: usize,
 }
 
@@ -145,11 +173,16 @@ fn provision(url: &str) -> Result<Receipt, SeedError> {
         TenantTx::run_with(conn, tenant, |conn| {
             ensure_console_domain(conn, tenant)?;
             let developer = ensure_account(conn, tenant, &DEVELOPER)?;
+            let viewer = ensure_account(conn, tenant, &DEVELOPER_VIEWER)?;
             ensure_account(conn, tenant, &STAFF)?;
-            ensure_organization(conn, tenant, developer)
+            ensure_account(conn, tenant, &TENANT_OWNER)?;
+            ensure_account(conn, tenant, &TENANT_AUDITOR)?;
+            let organization = ensure_organization(conn, tenant, developer)?;
+            ensure_membership(conn, organization, viewer, "viewer")
         })?;
         TenantTx::run_with(conn, Uuid::nil(), |conn| {
-            ensure_account(conn, Uuid::nil(), &OPERATOR)
+            ensure_account(conn, Uuid::nil(), &OPERATOR)?;
+            ensure_account(conn, Uuid::nil(), &OPERATIONS_AUDITOR)
         })?;
 
         let mut installed_menu_rows = 0;
@@ -166,6 +199,10 @@ fn provision(url: &str) -> Result<Receipt, SeedError> {
             developer_login: fixture_email(&DEVELOPER),
             tenant_login: STAFF.username,
             operations_login: OPERATOR.username,
+            developer_viewer_login: fixture_email(&DEVELOPER_VIEWER),
+            tenant_owner_login: TENANT_OWNER.username,
+            tenant_auditor_login: TENANT_AUDITOR.username,
+            operations_auditor_login: OPERATIONS_AUDITOR.username,
             installed_menu_rows,
         })
     })
@@ -296,7 +333,11 @@ fn ensure_account(
 }
 
 /// Creates or verifies the developer's existing demo organization and owner membership.
-fn ensure_organization(conn: &mut PgConnection, tenant: Uuid, owner: i64) -> Result<(), SeedError> {
+fn ensure_organization(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    owner: i64,
+) -> Result<Uuid, SeedError> {
     let id = Uuid::now_v7();
     sql_query(
         "INSERT INTO mp_developer.developer_org (id, tenant_id, org_ref, name, owner_user_id, state)
@@ -319,22 +360,35 @@ fn ensure_organization(conn: &mut PgConnection, tenant: Uuid, owner: i64) -> Res
     if !org.matches_fixture {
         return Err(SeedError::Conflict(ORG_NAME.into()));
     }
+    ensure_membership(conn, org.id, owner, "owner")?;
+    Ok(org.id)
+}
+
+/// Installs a demo developer membership and rejects conflicting role or state changes.
+fn ensure_membership(
+    conn: &mut PgConnection,
+    organization: Uuid,
+    user: i64,
+    role: &str,
+) -> Result<(), SeedError> {
     sql_query(
         "INSERT INTO mp_developer.developer_member (org_id, user_id, role)
-         VALUES ($1, $2, 'owner') ON CONFLICT (org_id, user_id) DO NOTHING",
+         VALUES ($1, $2, $3) ON CONFLICT (org_id, user_id) DO NOTHING",
     )
-    .bind::<SqlUuid, _>(org.id)
-    .bind::<BigInt, _>(owner)
+    .bind::<SqlUuid, _>(organization)
+    .bind::<BigInt, _>(user)
+    .bind::<Text, _>(role)
     .execute(conn)?;
     let membership: ExistingFixture = sql_query(
-        "SELECT org_id AS id, role = 'owner' AND state = 'active' AS matches_fixture
+        "SELECT org_id AS id, role = $3 AND state = 'active' AS matches_fixture
          FROM mp_developer.developer_member WHERE org_id = $1 AND user_id = $2",
     )
-    .bind::<SqlUuid, _>(org.id)
-    .bind::<BigInt, _>(owner)
+    .bind::<SqlUuid, _>(organization)
+    .bind::<BigInt, _>(user)
+    .bind::<Text, _>(role)
     .get_result(conn)?;
     if !membership.matches_fixture {
-        return Err(SeedError::Conflict("developer owner membership".into()));
+        return Err(SeedError::Conflict(format!("developer {role} membership")));
     }
     Ok(())
 }
