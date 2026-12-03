@@ -7,9 +7,10 @@
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   },
   "scripts": {
-    "typecheck": "pnpm -r typecheck",
+    "build:console-sdk": "tsc -p ../sdk/console-sdk/tsconfig.build.json",
+    "typecheck": "pnpm build:console-sdk && pnpm -r typecheck",
     "lint": "pnpm -r --filter './apps/*' lint",
-    "test:unit": "vitest run --coverage",
+    "test:unit": "pnpm build:console-sdk && vitest run --coverage",
     "check:dependencies": "node scripts/check-dependencies.mjs",
     "test:dependencies": "node --test scripts/check-dependencies.test.mjs"
   },

@@ -7,18 +7,18 @@
  * `credentials` (Bearer first, D18), no `success:false` legacy envelope. Error shaping follows
  * `createSdkRequestError` (services.impl.ts:3307-3337) but yields {@link ConsoleSdkError}.
  */
-import type { CredentialProvider } from '../credential';
-import { ConsoleSdkError, localError, LOCAL_ERROR_CODES, type PendingApproval } from '../errors';
-import { EventHub, type SdkEvent, type SdkEventListener } from '../events';
-import type { Call, CallOptions } from '../generated/dev';
-import { newTraceId, traceparent } from '../ids';
-import { noopLogger, redactHeaders, type SdkLogger } from '../logger';
-import { SDK_VERSION } from '../version';
-import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor';
-import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit';
-import { RefreshGate } from './refresh-gate';
-import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, sleep } from './retry';
-import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation';
+import type { CredentialProvider } from '../credential.js';
+import { ConsoleSdkError, localError, LOCAL_ERROR_CODES, type PendingApproval } from '../errors.js';
+import { EventHub, type SdkEvent, type SdkEventListener } from '../events.js';
+import type { Call, CallOptions } from '../generated/dev.js';
+import { newTraceId, traceparent } from '../ids.js';
+import { noopLogger, redactHeaders, type SdkLogger } from '../logger.js';
+import { SDK_VERSION } from '../version.js';
+import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor.js';
+import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit.js';
+import { RefreshGate } from './refresh-gate.js';
+import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, serverRetryDelayMs, sleep } from './retry.js';
+import { assertRevision, isFormData, isPlainObject, prepareBody, type PreparedBody } from './mutation.js';
 
 /** Default request timeout (pipeline step 5). */
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -347,12 +347,15 @@ export class HttpClient {
       env = null; // non-JSON body (gateway page): mapped from the HTTP status below
     }
     const headerRequestId = res.headers.get('X-Request-Id') ?? undefined;
+    const delay = serverRetryDelayMs(res.headers, Date.now());
+    const retryAfterMs = delay !== undefined && Number.isFinite(delay) ? delay : undefined;
     if (!env || typeof env.code !== 'number') {
       if (res.ok) return { ok: true, value: env ?? undefined };
       const error = new ConsoleSdkError({
         code: codeOfBareStatus(res.status),
         message: `HTTP ${res.status}`,
         httpStatus: res.status,
+        retryAfterMs,
         ...(headerRequestId === undefined ? {} : { requestId: headerRequestId }),
       });
       return { ok: false, error, headers: res.headers };
@@ -366,6 +369,7 @@ export class HttpClient {
       code: env.code,
       message: typeof env.message === 'string' ? env.message : '',
       httpStatus: res.status,
+      retryAfterMs,
       ...(typeof env.error_key === 'string' ? { errorKey: env.error_key } : {}),
       ...(requestId === undefined ? {} : { requestId }),
       ...(isPlainObject(env.details) ? { details: env.details } : {}),

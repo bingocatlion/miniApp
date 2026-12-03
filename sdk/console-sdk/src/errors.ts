@@ -7,7 +7,7 @@
  * added; `field` / `reason` dropped (they live in `details`). `toUserMessage` and `PendingApproval` are new
  * (console-sdk.md §5).
  */
-import { ERROR_CODES } from './generated/error-codes';
+import { ERROR_CODES } from './generated/error-codes.js';
 
 /** Retry class of an error code (error-codes.md "重试类别"). */
 export type RetryClass = 'R0' | 'R1' | 'R2' | 'R3' | 'R4';
@@ -64,6 +64,8 @@ export interface ConsoleSdkErrorInit {
   details?: Record<string, unknown>;
   /** HTTP status when the error came from a response */
   httpStatus?: number;
+  /** Server-provided delay before making another attempt. */
+  retryAfterMs?: number;
   /** underlying cause (transport error) */
   cause?: unknown;
 }
@@ -91,6 +93,7 @@ export class ConsoleSdkError extends Error {
   readonly retryClass: RetryClass;
   readonly details?: Record<string, unknown>;
   readonly httpStatus?: number;
+  readonly retryAfterMs?: number;
 
   /**
    * @param init envelope fields; a non-integer code becomes 1000 General
@@ -107,6 +110,7 @@ export class ConsoleSdkError extends Error {
     if (init.requestId !== undefined) this.requestId = init.requestId;
     if (init.details !== undefined) this.details = init.details;
     if (init.httpStatus !== undefined) this.httpStatus = init.httpStatus;
+    if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
   }
 }
 

@@ -36,7 +36,13 @@ function application(name: string) {
 export default defineConfig({
   root: workspace,
   test: {
-    projects: apps.map(application),
+    projects: [
+      ...apps.map(application),
+      {
+        root: join(workspace, 'packages/console-sdk-adapter'),
+        test: { name: 'console-sdk-adapter', environment: 'node', include: ['tests/**/*.test.ts'] }
+      }
+    ],
     coverage: {
       provider: 'v8',
       include: coverageGroups,

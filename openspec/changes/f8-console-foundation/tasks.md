@@ -40,8 +40,10 @@
 
 ## 4. 适配层与请求替换（第 4–6 周，FE）
 
-- [ ] 4.1 实现 `packages/console-sdk-adapter/src/request.ts` `createMpApi()` 与 `flat()`（`{data, error, pendingApproval?}`）；验证：vitest 覆盖成功、失败、PendingApproval 三种形状
-- [ ] 4.2 实现 `mapSdkError`：1102 静默登出、1200 / 1301 / 1303 弹窗后登出（`errMsgStack` 去重）、1100 不登出、其他码映射到 §11 状态分类；验证：vitest `mapSdkError` 覆盖错误码词典全部码（CS-13）
+- [x] 4.1 实现 `packages/console-sdk-adapter/src/request.ts` `createMpApi()` 与 `flat()`（`{data, error, pendingApproval?}`）；验证：vitest 覆盖成功、失败、PendingApproval 三种形状
+  - 2026-12-03 使用实际 SDK 和受控传输验证三面路径、Bearer 凭据、同键实例复用、成功响应及运营待审批响应。新检出可从源码构建 SDK，Node 可直接导入两个现有包入口。 [适配层快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-request-adapter.md)
+- [x] 4.2 实现 `mapSdkError`：1102 静默登出、1200 / 1301 / 1303 弹窗后登出（`errMsgStack` 去重）、1100 不登出、其他码映射到 §11 状态分类；验证：vitest `mapSdkError` 覆盖错误码词典全部码（CS-13）
+  - 2026-12-03 对 75 个非成功契约码验证错误 key 与状态。覆盖并发过期、已注销的内层刷新、弹窗合并、关闭后登出、迟到响应与新会话隔离，保留单次响应的限流等待和请求 ID。实际 UI 接线由 4.3 跟踪。 [适配层快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-request-adapter.md)
 - [ ] 4.3 三个控制台的 `src/service/request/index.ts` 改为 adapter，`src/service/api/auth.ts`、`route.ts` 改为 `flat(() => api.auth.*)`；`createFlatRequest` 只留给 website；验证：AST 检查 `service/api` 只引用生成方法，三应用 typecheck 通过
 - [ ] 4.4 建立 `web/e2e/mock-server`（`auth.*`、`public.tenant_branding.get`、`GET /api/v1/version`，样本按 `api/catalog.md` §2 与 f3 `identity/console-auth` 规格编写，含 1100、1101、1102、1104、MFA 受限会话 1103）；验证：`curl` 各端点返回信封 `code=0`
 

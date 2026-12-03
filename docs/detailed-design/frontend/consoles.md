@@ -71,31 +71,23 @@ web/
 soybean 的 `src/service/request/index.ts` `[搬]` 用 `createFlatRequest` 返回 `{data, error}`；`src/service/api/*.ts` 都以 `request<T>({url, method, data})` 形式调用。本设计保留这个**调用形状**，把实现换成 console-sdk：
 
 ```ts
-// packages/console-sdk-adapter/src/request.ts   [新]
-import { initConsoleSdk, ConsoleSdkError, isPendingApproval, type ConsoleSdk, type Surface } from '@mp/console-sdk';
-export interface FlatResult<T> { data: T | null; error: MpFlatError | null; pendingApproval?: { approval_id: string } }
-export async function createMpApi<S extends Surface>(opts: {
-  surface: S; baseUrl: string;                       // VITE_SERVICE_BASE_URL 去掉 /api/v1/<surface> 后缀
-  getAccessToken: () => string | null; refresh: () => Promise<string | null>; clear: () => void;
-  onLogout: () => void; onModalLogout: (e: ConsoleSdkError) => void;
-}) {
-  const sdk: ConsoleSdk<S> = await initConsoleSdk({
-    surface: opts.surface, baseUrl: opts.baseUrl,
-    credential: { getAccessToken: opts.getAccessToken, refresh: opts.refresh, clear: opts.clear },   // console-sdk §2 CredentialProvider
-    engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
-    onUnauthorized: opts.onLogout,
-  });
-  /** soybean 的 {data, error} 扁平形状；只包装生成方法，不提供任意 URL 调用 */
-  async function flat<T>(call: () => Promise<T>): Promise<FlatResult<T>> {
-    try {
-      const r = await call();
-      if (isPendingApproval(r)) return { data: null, error: null, pendingApproval: { approval_id: r.approval_id } };
-      return { data: r, error: null };
-    } catch (e) { return { data: null, error: mapSdkError(e as ConsoleSdkError, opts) }; }
-  }
-  return { sdk, api: sdk.management, flat };
-}
+import { createMpApi } from '@mp/console-sdk-adapter';
+
+const { sdk, api, flat } = await createMpApi({
+  surface: 'tenant',
+  baseUrl: import.meta.env.VITE_SERVICE_BASE_URL,
+  engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
+  getAccessToken,
+  refresh,
+  clear,
+  onLogout: resetSession,
+  onModalLogout: openLogoutDialog
+});
+
+const menu = await flat(() => api.auth.menu());
 ```
+
+`flat()` 返回 `{ data, error, pendingApproval? }`。适配器接受网关根地址，也能从包含当前 API 面后缀的地址提取网关。应用可把环境中的数字错误码配置传给 `logoutCodes` 和 `modalLogoutCodes`。`onModalLogout` 只展示提示并在关闭后完成，适配器随后对同一会话调用 `onLogout`。SDK 的单飞刷新语义保持原有契约，适配器将最终收到的 1101 转成 1102 并避免重复登出。
 
 规则（与 `sdk/console-sdk.md` 对齐，单源在 SDK）：
 
@@ -103,11 +95,11 @@ export async function createMpApi<S extends Surface>(opts: {
 |---|---|---|
 | 成功判断 | `isBackendSuccess`: `String(code) === VITE_SERVICE_SUCCESS_CODE` | SDK 内按整数 `code === 0`；`3902 SecondApprovalRequired`（HTTP 202）**不算失败**，生成方法 resolve 为 `PendingApproval{kind:'pending_approval', approval_id}`（`sdk/console-sdk.md` §4 R4），`flat()` 转成 `{pendingApproval}`，页面显示"已登记待第二审批" |
 | 刷新 | `handleExpiredRequest` + `refreshTokenPromise` 单飞 `[搬: request/shared.ts]` | SDK 内 single-flight（`[搬: frontend/packages/sdk/src/services.impl.ts` `inflightAuthRefreshPromise`]）；adapter 只提供 `refresher`，内部调 `auth.refresh` |
-| 登出码 | `onBackendFail` 读 `VITE_SERVICE_*_CODES` | SDK 抛 `ConsoleSdkError{code}`；adapter 的 `mapSdkError` 按同一组 env 决定：`VITE_SERVICE_LOGOUT_CODES`（1102）→ `onLogout`（静默 `authStore.resetStore()`）；`VITE_SERVICE_MODAL_LOGOUT_CODES`（1200/1301/1303）→ `onModalLogout`（`window.$dialog.error` 后 `resetStore()`，沿用 soybean `errMsgStack` 去重与 `beforeunload` 处理）；`VITE_SERVICE_EXPIRED_TOKEN_CODES`（1101）不会到达 adapter（SDK R1 已刷新重放，刷新失败按 1102 处理）；1100 永不登出 |
+| 登出码 | `onBackendFail` 读 `VITE_SERVICE_*_CODES` | 适配器支持传入 `VITE_SERVICE_LOGOUT_CODES`（1102）和 `VITE_SERVICE_MODAL_LOGOUT_CODES`（1200/1301/1303）。静默登出直接调 `onLogout`。弹窗按错误码去重，关闭后在会话仍一致时调 `onLogout`。最终的 1101 映射为 1102，1100 永不触发登出 |
 | 错误提示 | `showErrorMsg` 去重栈 `[搬]` | 保留；文案取 `error_key` → `@mp/web-locales` `error.*`（与 `error-codes.md` i18n key 同名），不用后端 `message` |
 | 幂等 | 无 | SDK 对所有 mutation 自动生成 `request_id`（UUID v7）并随重试复用；页面不生成 |
 | 并发修订 | 无 | 页面把 `expected_revision` 放进 body；`3901 RevisionConflict` 映射为 `conflict` 状态（§11） |
-| 限流 | 无 | SDK 读 `Retry-After` 退避（R2），超过 3 次抛 `1005`；页面显示倒计时 |
+| 限流 | 无 | SDK 读 `Retry-After` 退避（R2）。返回 1005 时透传每次响应的 `retryAfterMs`，供页面显示倒计时 |
 | 租户切换 | 无 | ops 的 `X-Tenant-Id` 由 `useOpsTenantStore` 调 `sdk.setTenant(tenantRef \| null)`（console-sdk §2） |
 | 回退 | — | `VITE_MP_SDK_WASM=N` 或 wasm 加载失败 → `HttpClientService`（TS）同形实现；官网不装 wasm |
 

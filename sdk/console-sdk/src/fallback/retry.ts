@@ -3,8 +3,8 @@
  * retries; `Retry-After`, then `RateLimit-Reset`, override the computed delay. Pure functions plus an abortable
  * sleep.
  */
-import type { ConsoleSdkError } from '../errors';
-import type { MethodDescriptor } from './descriptor';
+import type { ConsoleSdkError } from '../errors.js';
+import type { MethodDescriptor } from './descriptor.js';
 
 /**
  * Backoff constants. `maxDelayMs` caps server hints: a longer wait is not taken and the error is thrown.
@@ -39,6 +39,15 @@ function parseRateLimitReset(v: string | null): number | undefined {
 }
 
 /**
+ * Parses the server hint without substituting the local retry policy when headers are absent.
+ * @param headers response headers of the failed attempt
+ * @param nowMs current time (for HTTP-date `Retry-After`)
+ */
+export function serverRetryDelayMs(headers: Headers, nowMs: number): number | undefined {
+  return parseRetryAfter(headers.get('Retry-After'), nowMs) ?? parseRateLimitReset(headers.get('RateLimit-Reset'));
+}
+
+/**
  * Delay before retry number `retryIndex` (0-based).
  * @param retryIndex 0 for the first retry
  * @param headers response headers of the failed attempt
@@ -46,9 +55,7 @@ function parseRateLimitReset(v: string | null): number | undefined {
  * @returns delay in ms
  */
 export function backoffDelayMs(retryIndex: number, headers: Headers, nowMs: number): number {
-  const hinted = parseRetryAfter(headers.get('Retry-After'), nowMs) ?? parseRateLimitReset(headers.get('RateLimit-Reset'));
-  if (hinted !== undefined) return hinted;
-  return RETRY_POLICY.baseDelayMs * RETRY_POLICY.factor ** retryIndex;
+  return serverRetryDelayMs(headers, nowMs) ?? RETRY_POLICY.baseDelayMs * RETRY_POLICY.factor ** retryIndex;
 }
 
 /**

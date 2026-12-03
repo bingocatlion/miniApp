@@ -35,7 +35,10 @@ jobs:
           pnpm exec tsc -p scripts/contract/tsconfig.generated.json
           pnpm -r --if-present typecheck
       - name: Console SDK unit tests
-        run: pnpm -F @mp/console-sdk test
+        run: |
+          pnpm -F @mp/console-sdk build
+          pnpm -F @mp/console-sdk check:exports
+          pnpm -F @mp/console-sdk test
 
   dependency-boundaries:
     needs: apps
@@ -82,4 +85,5 @@ jobs:
         with:
           node-version: 22
       - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web build:console-sdk
       - run: pnpm --dir web -F "@mp/${{ matrix.app }}" build

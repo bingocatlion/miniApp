@@ -10,16 +10,16 @@
  * Engines: only the TS fallback exists until the wasm build lands (f8 tasks 9.x / f6). `engine:'auto'` therefore
  * resolves to `ts` and reports `console.sdk.fallback` once; `engine:'wasm'` fails with 9012.
  */
-import type { CredentialProvider } from './credential';
-import { localError, LOCAL_ERROR_CODES } from './errors';
-import type { SdkEventListener } from './events';
-import type { Surface } from './fallback/descriptor';
-import { HttpClient, type AuthState } from './fallback/http-client';
-import type { RateLimitSnapshot } from './fallback/rate-limit';
-import { createDev } from './generated/dev';
-import { createOps } from './generated/ops';
-import { createTenant } from './generated/tenant';
-import type { SdkLogger } from './logger';
+import type { CredentialProvider } from './credential.js';
+import { localError, LOCAL_ERROR_CODES } from './errors.js';
+import type { SdkEventListener } from './events.js';
+import type { Surface } from './fallback/descriptor.js';
+import { HttpClient, type AuthState } from './fallback/http-client.js';
+import type { RateLimitSnapshot } from './fallback/rate-limit.js';
+import { createDev } from './generated/dev.js';
+import { createOps } from './generated/ops.js';
+import { createTenant } from './generated/tenant.js';
+import type { SdkLogger } from './logger.js';
 
 /** Engine choice. */
 export type EngineChoice = 'wasm' | 'ts' | 'auto';

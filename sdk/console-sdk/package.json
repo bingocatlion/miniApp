@@ -14,6 +14,7 @@
   "files": ["dist"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "check:exports": "node --input-type=module -e \"await import('@mp/console-sdk'); await import('@mp/console-sdk/fallback');\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
