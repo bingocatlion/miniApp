@@ -37,12 +37,14 @@ dictionary FileRuntimeDiagnostic {
     string reason;
 };
 
+// @feature(e2ee) begin
 // Local private E2EE runtime storage backend
 enum E2eePrivateStoreBackendType {
     "Memory",
     "Sqlite",
     "Redb",
 };
+// @feature(e2ee) end
 
 enum PeerType {
     "User",
@@ -436,6 +438,7 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     void trigger_updates_sync_once();
 
+    // @feature(e2ee) begin
     [Throws=SdkError]
     void e2ee_init_private_runtime(
         i64 user_id,
@@ -459,6 +462,7 @@ interface MessagingClient {
         i64 chat_id,
         sequence<i64> peer_user_ids
     );
+    // @feature(e2ee) end
 
     [Async, Throws=SdkError]
     void set_update_listener(SdkUpdateListener? listener);
@@ -717,6 +721,7 @@ interface MessagingClient {
     );
     // @feature(im-group) end
 
+    // @feature(e2ee) begin
     [Async, Throws=SdkError]
     string e2ee_upload_identity_key(
         sequence<u8> ed25519_public_key,
@@ -758,6 +763,7 @@ interface MessagingClient {
     string e2ee_get_devices(
         i64? user_id
     );
+    // @feature(e2ee) end
 
     [Async, Throws=SdkError]
     i32 get_dialog_filters_count();
@@ -1200,6 +1206,7 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     boolean clear_recent_reactions();
 
+    // @feature(e2ee) begin
     [Async, Throws=SdkError]
     string upload_encrypted_file(
         i32 encrypted_chat_id,
@@ -1207,6 +1214,7 @@ interface MessagingClient {
         string backend_file_id,
         i32 key_fingerprint
     );
+    // @feature(e2ee) end
 
     // @feature(im-group) begin
     [Async, Throws=SdkError]
@@ -1422,6 +1430,7 @@ interface SdkClient {
     [Async, Throws=SdkError]
     FileManager get_file_manager();
 
+    // @feature(e2ee) begin
     // Local private E2EE runtime management
     [Throws=SdkError]
     void e2ee_init_private_runtime(
@@ -1460,6 +1469,7 @@ interface SdkClient {
         i64 peer_user_id,
         sequence<u8> ciphertext
     );
+    // @feature(e2ee) end
 
     [Throws=SdkError]
     record<string, string> e2ee_runtime_capabilities();

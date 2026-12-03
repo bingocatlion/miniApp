@@ -31,6 +31,16 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
             e2eeChatId: try optionalInt64(env, "E2EE_CHAT_ID", defaultValue: 7007)
         )
 
+        if config.requireE2eeQtsFailureMetrics {
+            do {
+                _ = try await RealBackendDifferenceHarness.run(config)
+                XCTFail("reserved E2EE mode unexpectedly succeeded")
+            } catch PlatformImOpenError.EncryptionUnavailable(let code) {
+                XCTAssertEqual(code, 9012)
+            }
+            return
+        }
+
         try assertNativeWebSocketAuthSucceeds(endpoint: config.apiEndpoint, authJson: config.receiverAuthJson)
 
         let result: RealBackendDifferenceHarnessResult
@@ -42,21 +52,6 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
         }
 
         XCTAssertEqual(result.peerId, config.senderUserId)
-        if config.requireE2eeQtsFailureMetrics {
-            let before = try XCTUnwrap(result.e2eeMetricsBefore)
-            let after = try XCTUnwrap(result.e2eeMetricsAfter)
-            XCTAssertEqual(after.e2eeSyncBatchTotal, before.e2eeSyncBatchTotal)
-            XCTAssertGreaterThan(after.e2eeSyncRollbackTotal, before.e2eeSyncRollbackTotal)
-            XCTAssertGreaterThan(after.decryptFailureTotal, before.decryptFailureTotal)
-            print(
-                "ios_real_backend_e2ee_qts_decrypt_failure_metrics_harness ok: " +
-                "batch_before=\(before.e2eeSyncBatchTotal) batch_after=\(after.e2eeSyncBatchTotal) " +
-                "sync_returned_error=\(result.syncReturnedError) " +
-                "rollback_before=\(before.e2eeSyncRollbackTotal) rollback_after=\(after.e2eeSyncRollbackTotal) " +
-                "decrypt_failure_before=\(before.decryptFailureTotal) decrypt_failure_after=\(after.decryptFailureTotal)"
-            )
-            return
-        }
         if config.requireModeration501 {
             print(
                 "ios_real_backend_moderation_501_harness ok: " +

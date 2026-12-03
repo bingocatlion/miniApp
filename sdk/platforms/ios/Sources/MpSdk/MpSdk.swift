@@ -6493,28 +6493,6 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func disconnect() async 
     
-    func e2eeAttachPrivateRuntimeToUpdates() throws 
-    
-    func e2eeCheckIdentityKey() async throws  -> String
-    
-    func e2eeGetDevices(userId: Int64?) async throws  -> String
-    
-    func e2eeGetKeyBundle(userId: Int64, deviceId: String?) async throws  -> String
-    
-    func e2eeGetPrekeyCount(deviceId: String) async throws  -> String
-    
-    func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?) throws 
-    
-    func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64]) throws 
-    
-    func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64) throws 
-    
-    func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool) async throws  -> String
-    
-    func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String) async throws  -> String
-    
-    func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64) async throws  -> String
-    
     func editMessage(messageId: String, newContent: String) async throws 
     
     func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String) async throws 
@@ -6816,8 +6794,6 @@ public protocol MessagingClientProtocol : AnyObject {
     func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?) async throws  -> Bool
     
     func updateDialogFiltersOrder(order: [Int32]) async throws  -> Bool
-    
-    func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32) async throws  -> String
     
     func upsertDialogFilterBasic(id: Int32, title: String, emoticon: String?, titleNoanimate: Bool, color: Int32?, contacts: Bool, nonContacts: Bool, groups: Bool, broadcasts: Bool, bots: Bool, excludeMuted: Bool, excludeRead: Bool, excludeArchived: Bool) async throws  -> Bool
     
@@ -7211,158 +7187,6 @@ open func disconnect()async  {
             liftFunc: { $0 },
             errorHandler: nil
             
-        )
-}
-    
-open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func e2eeCheckIdentityKey()async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(
-                    self.uniffiClonePointer()
-                    
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetDevices(userId: Int64?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(
-                    self.uniffiClonePointer(),
-                    FfiConverterOptionInt64.lower(userId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetKeyBundle(userId: Int64, deviceId: String?)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(
-                    self.uniffiClonePointer(),
-                    FfiConverterInt64.lower(userId),FfiConverterOptionString.lower(deviceId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeGetPrekeyCount(deviceId: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeInitPrivateRuntime(userId: Int64, deviceId: String, storeBackend: E2eePrivateStoreBackendType, storePath: String?, storageKeyHex: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(userId),
-        FfiConverterString.lower(deviceId),
-        FfiConverterTypeE2eePrivateStoreBackendType.lower(storeBackend),
-        FfiConverterOptionString.lower(storePath),
-        FfiConverterOptionString.lower(storageKeyHex),$0
-    )
-}
-}
-    
-open func e2eeSetChatPeerCandidates(chatId: Int64, peerUserIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterSequenceInt64.lower(peerUserIds),$0
-    )
-}
-}
-    
-open func e2eeSetChatPeerMapping(chatId: Int64, peerUserId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(chatId),
-        FfiConverterInt64.lower(peerUserId),$0
-    )
-}
-}
-    
-open func e2eeUploadIdentityKey(ed25519PublicKey: [UInt8], x25519PublicKey: [UInt8], registrationId: UInt32, forceReplace: Bool)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(
-                    self.uniffiClonePointer(),
-                    FfiConverterSequenceUInt8.lower(ed25519PublicKey),FfiConverterSequenceUInt8.lower(x25519PublicKey),FfiConverterUInt32.lower(registrationId),FfiConverterBool.lower(forceReplace)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeUploadOneTimePrekeys(deviceId: String, prekeysJson: String)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId),FfiConverterString.lower(prekeysJson)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(
-                    self.uniffiClonePointer(),
-                    FfiConverterString.lower(deviceId),FfiConverterUInt32.lower(keyId),FfiConverterSequenceUInt8.lower(publicKey),FfiConverterSequenceUInt8.lower(signature),FfiConverterInt64.lower(timestamp)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
         )
 }
     
@@ -9925,23 +9749,6 @@ open func updateDialogFiltersOrder(order: [Int32])async throws  -> Bool {
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
             liftFunc: FfiConverterBool.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-open func uploadEncryptedFile(encryptedChatId: Int32, encryptedChatAccessHash: Int64, backendFileId: String, keyFingerprint: Int32)async throws  -> String {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(
-                    self.uniffiClonePointer(),
-                    FfiConverterInt32.lower(encryptedChatId),FfiConverterInt64.lower(encryptedChatAccessHash),FfiConverterString.lower(backendFileId),FfiConverterInt32.lower(keyFingerprint)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterString.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
@@ -16846,77 +16653,6 @@ extension DialogPeerType: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
-public enum E2eePrivateStoreBackendType {
-    
-    case memory
-    case sqlite
-    case redb
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffer {
-    typealias SwiftType = E2eePrivateStoreBackendType
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> E2eePrivateStoreBackendType {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-        
-        case 1: return .memory
-        
-        case 2: return .sqlite
-        
-        case 3: return .redb
-        
-        default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: E2eePrivateStoreBackendType, into buf: inout [UInt8]) {
-        switch value {
-        
-        
-        case .memory:
-            writeInt(&buf, Int32(1))
-        
-        
-        case .sqlite:
-            writeInt(&buf, Int32(2))
-        
-        
-        case .redb:
-            writeInt(&buf, Int32(3))
-        
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeE2eePrivateStoreBackendType_lift(_ buf: RustBuffer) throws -> E2eePrivateStoreBackendType {
-    return try FfiConverterTypeE2eePrivateStoreBackendType.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeE2eePrivateStoreBackendType_lower(_ value: E2eePrivateStoreBackendType) -> RustBuffer {
-    return FfiConverterTypeE2eePrivateStoreBackendType.lower(value)
-}
-
-
-
-extension E2eePrivateStoreBackendType: Equatable, Hashable {}
-
-
-
-// Note that we don't yet support `indirect` for enums.
-// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
-
 public enum FileOperationStatus {
     
     case pending
@@ -20339,39 +20075,6 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 35173) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 61111) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 8453) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 50494) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 7028) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 48071) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 15460) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 9239) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 791) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 23639) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 4792) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 35582) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 38464) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20823,9 +20526,6 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 44837) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 19313) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 27464) {

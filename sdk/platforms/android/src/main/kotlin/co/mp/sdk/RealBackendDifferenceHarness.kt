@@ -43,7 +43,7 @@ object RealBackendDifferenceHarness {
     /** Runs the configured operation after awaiting native client initialization. */
     suspend fun run(config: RealBackendDifferenceHarnessConfig): RealBackendDifferenceHarnessResult {
         if (config.requireE2eeQtsFailureMetrics) {
-            return runE2eeQtsFailureMetrics(config)
+            throw PlatformImOpenException.EncryptionUnavailable(9012)
         }
         if (config.requireModeration501) {
             return runModeration501(config)
@@ -180,85 +180,6 @@ object RealBackendDifferenceHarness {
         } else {
             "AUTH_JSON:${config.receiverAuthJson}"
         }
-
-    private suspend fun runE2eeQtsFailureMetrics(
-        config: RealBackendDifferenceHarnessConfig,
-    ): RealBackendDifferenceHarnessResult {
-        val authManager = AuthManager(config.apiEndpoint)
-        val client =
-            MessagingClient.newWithStorageConfig(
-                config.apiEndpoint,
-                authManager,
-                StorageBackendType.SQLITE,
-                config.storageDir,
-            )
-        try {
-            client.configureProtocolRuntimeWithStorageAndAppId(
-                config.receiverUserId.toString(),
-                "AUTH_JSON:${config.receiverAuthJson}",
-                config.apiEndpoint,
-                StorageBackendType.SQLITE,
-                config.storageDir,
-                config.appId,
-            )
-            client.e2eeInitPrivateRuntime(
-                config.receiverUserId,
-                "android-service-smoke-receiver-device",
-                E2eePrivateStoreBackendType.MEMORY,
-                null,
-                null,
-            )
-            client.e2eeAttachPrivateRuntimeToUpdates()
-            client.e2eeSetChatPeerMapping(config.e2eeChatId, config.senderUserId)
-
-            val before = client.getE2eeMetricsSnapshot()
-            var after = before
-            var syncReturnedError = false
-            for (attempt in 0 until 5) {
-                try {
-                    client.triggerUpdatesSyncOnce()
-                } catch (_: SdkException) {
-                    syncReturnedError = true
-                }
-                after = client.getE2eeMetricsSnapshot()
-                if (after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal &&
-                    after.decryptFailureTotal > before.decryptFailureTotal
-                ) {
-                    break
-                }
-            }
-
-            check(after.e2eeSyncBatchTotal == before.e2eeSyncBatchTotal) {
-                "Android App-facing e2eeSyncBatchTotal changed on failed batch: " +
-                    "before=${before.e2eeSyncBatchTotal} after=${after.e2eeSyncBatchTotal}"
-            }
-            check(after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal) {
-                "Android App-facing e2eeSyncRollbackTotal did not advance: " +
-                    "before=${before.e2eeSyncRollbackTotal} after=${after.e2eeSyncRollbackTotal}"
-            }
-            check(after.decryptFailureTotal > before.decryptFailureTotal) {
-                "Android App-facing decryptFailureTotal did not advance: " +
-                    "before=${before.decryptFailureTotal} after=${after.decryptFailureTotal}"
-            }
-
-            return RealBackendDifferenceHarnessResult(
-                peerId = config.senderUserId,
-                messageId = null,
-                backendName = "sdk-client",
-                holeOpenTotal = 0UL,
-                holeHitTotal = 0UL,
-                holeCloseTotal = 0UL,
-                historyFetchTotal = 0UL,
-                text = config.expectedText,
-                e2eeMetricsBefore = before,
-                e2eeMetricsAfter = after,
-                syncReturnedError = syncReturnedError,
-            )
-        } finally {
-            client.close()
-            authManager.close()
-        }
-    }
 
     private suspend fun runModeration501(
         config: RealBackendDifferenceHarnessConfig,

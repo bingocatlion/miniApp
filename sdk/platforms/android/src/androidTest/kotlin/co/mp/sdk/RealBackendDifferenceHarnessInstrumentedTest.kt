@@ -32,20 +32,16 @@ class RealBackendDifferenceHarnessInstrumentedTest {
                 requireTooLongListener = args.getString("smokeMode") == "offline_difference_too_long_listener",
             )
 
-        val result = runBlocking { RealBackendDifferenceHarness.run(config) }
-
-        assertEquals(config.senderUserId, result.peerId)
-        assertEquals(config.expectedText, result.text)
-        if (config.requireE2eeQtsFailureMetrics) {
-            val before = result.e2eeMetricsBefore
-                ?: error("missing e2ee metrics before snapshot")
-            val after = result.e2eeMetricsAfter
-                ?: error("missing e2ee metrics after snapshot")
-            assertEquals(before.e2eeSyncBatchTotal, after.e2eeSyncBatchTotal)
-            assertTrue(after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal)
-            assertTrue(after.decryptFailureTotal > before.decryptFailureTotal)
+        val result = try {
+            runBlocking { RealBackendDifferenceHarness.run(config) }
+        } catch (error: PlatformImOpenException.EncryptionUnavailable) {
+            if (!config.requireE2eeQtsFailureMetrics) throw error
+            assertEquals(9012, error.code)
             return
         }
+        assertTrue("reserved E2EE mode unexpectedly succeeded", !config.requireE2eeQtsFailureMetrics)
+        assertEquals(config.senderUserId, result.peerId)
+        assertEquals(config.expectedText, result.text)
         if (config.requireModeration501) {
             assertTrue(result.moderation501Verified)
             println("android_real_backend_moderation_501_harness ok: channel_id=7001 message_id=1")

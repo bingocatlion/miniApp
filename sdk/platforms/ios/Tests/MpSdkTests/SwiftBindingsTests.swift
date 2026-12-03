@@ -111,7 +111,7 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertTrue(listener.events[1].payloadJson.contains("from_qts"))
     }
 
-    func testRealBackendDifferenceHarnessApiShapeIsStable() {
+    func testRealBackendDifferenceHarnessApiShapeIsStable() async throws {
         let config = RealBackendDifferenceHarnessConfig(
             apiEndpoint: "ws://127.0.0.1:18082/ws/integrated",
             appId: 9,
@@ -130,6 +130,37 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertTrue(config.requireE2eeQtsFailureMetrics)
         XCTAssertEqual(config.e2eeChatId, 7007)
         XCTAssertNotNil(run)
+        do {
+            _ = try await run(config)
+            XCTFail("reserved E2EE mode unexpectedly succeeded")
+        } catch PlatformImOpenError.EncryptionUnavailable(let code) {
+            XCTAssertEqual(code, 9012)
+        }
+    }
+
+    /// The generated entry must reject E2EE before asking the host to sign.
+    func testPlatformImRejectsReservedModeBeforeSigning() async throws {
+        final class UnexpectedSigner: PlatformImDeviceSigner {
+            func signImDeviceProof(input: Data) throws -> Data {
+                XCTFail("reserved E2EE mode requested a device signature")
+                return Data()
+            }
+        }
+
+        do {
+            _ = try await ImClient.fromPlatformWithEncryption(
+                authOrigin: "https://127.0.0.1:1",
+                wireAppRef: "app_test",
+                deviceSession: "mpdv_test",
+                appAccessToken: nil,
+                noisePrivateKey: Data(),
+                deviceSigner: UnexpectedSigner(),
+                encryption: .e2ee
+            )
+            XCTFail("reserved E2EE mode unexpectedly succeeded")
+        } catch PlatformImOpenError.EncryptionUnavailable(let code) {
+            XCTAssertEqual(code, 9012)
+        }
     }
 
     func testApiError501BindingCarriesStableStatusMessage() {

@@ -1,7 +1,9 @@
 package co.mp.sdk
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class RealBackendDifferenceHarnessTest {
@@ -107,5 +109,9 @@ class RealBackendDifferenceHarnessTest {
         assertEquals(1UL, result.e2eeMetricsAfter?.e2eeSyncRollbackTotal)
         assertEquals(1UL, result.e2eeMetricsAfter?.decryptFailureTotal)
         assertEquals(true, result.syncReturnedError)
+        val rejection = assertThrows(PlatformImOpenException.EncryptionUnavailable::class.java) {
+            runBlocking { RealBackendDifferenceHarness.run(config) }
+        }
+        assertEquals(9012, rejection.code)
     }
 }

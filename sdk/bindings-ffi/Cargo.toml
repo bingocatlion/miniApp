@@ -27,6 +27,8 @@ default = ["native-tls", "host", "animation"]
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "im-protocol/descriptor-set", "dep:prost-reflect"]
 # Exports group and channel commands in generated native bindings.
 im-group = ["im"]
+# Reserved with the core feature. The core rejects enabling it until D15 is implemented.
+e2ee = ["im", "mp-sdk-core/e2ee"]
 # Compatibility artifact for the upstream examples and older Dart bindings.
 legacy-client = ["im-group"]
 # Platform application admission, local Store, and the host device port.
@@ -49,7 +51,7 @@ client-storage-indexeddb = ["im", "mp-sdk-core/client-storage-indexeddb"]
 client-storage-sqlite = ["im", "mp-sdk-core/client-storage-sqlite"]
 ffmpeg-linked = ["mp-sdk-core/ffmpeg-linked"]
 # Removed in migration together with the matching mp-sdk-core features: animation-rlottie (Q15),
-# e2ee / e2ee-store-redb / plugin-package-crypto (uk-sdk-crypto denied, UX-60). Gated code removed by cfg-strip.
+# e2ee-store-redb / plugin-package-crypto (uk-sdk-crypto denied, UX-60). Gated code removed by cfg-strip.
 android = ["bundled-sqlite", "rustls-tls"]
 
 [dependencies]

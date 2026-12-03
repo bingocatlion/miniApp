@@ -2177,30 +2177,6 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2797,28 +2773,6 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(`ptr`: Pointer,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(`ptr`: Pointer,`userId`: RustBuffer.ByValue,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(`ptr`: Pointer,`ed25519PublicKey`: RustBuffer.ByValue,`x25519PublicKey`: RustBuffer.ByValue,`registrationId`: Int,`forceReplace`: Byte,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`prekeysJson`: RustBuffer.ByValue,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`keyId`: Int,`publicKey`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,`timestamp`: Long,
-    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`newContent`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,`newContent`: RustBuffer.ByValue,
@@ -3120,8 +3074,6 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_chat_settings(`ptr`: Pointer,`chatId`: Long,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,`mute`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,`archived`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_update_dialog_filters_order(`ptr`: Pointer,`order`: RustBuffer.ByValue,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(`ptr`: Pointer,`encryptedChatId`: Int,`encryptedChatAccessHash`: Long,`backendFileId`: RustBuffer.ByValue,`keyFingerprint`: Int,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_basic(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,
     ): Long
@@ -3909,28 +3861,6 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey(
-    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message(
@@ -4232,8 +4162,6 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic(
     ): Short
@@ -5102,39 +5030,6 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_disconnect() != 35173.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_attach_private_runtime_to_updates() != 61111.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_check_identity_key() != 8453.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_devices() != 50494.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_key_bundle() != 7028.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_get_prekey_count() != 48071.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_init_private_runtime() != 15460.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_candidates() != 9239.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_set_chat_peer_mapping() != 791.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_identity_key() != 23639.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_one_time_prekeys() != 4792.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 35582.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 38464.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5586,9 +5481,6 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_dialog_filters_order() != 44837.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upload_encrypted_file() != 19313.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_basic() != 27464.toShort()) {
@@ -14524,28 +14416,6 @@ public interface MessagingClientInterface {
 
     suspend fun `disconnect`()
 
-    fun `e2eeAttachPrivateRuntimeToUpdates`()
-
-    suspend fun `e2eeCheckIdentityKey`(): kotlin.String
-
-    suspend fun `e2eeGetDevices`(`userId`: kotlin.Long?): kotlin.String
-
-    suspend fun `e2eeGetKeyBundle`(`userId`: kotlin.Long, `deviceId`: kotlin.String?): kotlin.String
-
-    suspend fun `e2eeGetPrekeyCount`(`deviceId`: kotlin.String): kotlin.String
-
-    fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-
-    fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-
-    fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-
-    suspend fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean): kotlin.String
-
-    suspend fun `e2eeUploadOneTimePrekeys`(`deviceId`: kotlin.String, `prekeysJson`: kotlin.String): kotlin.String
-
-    suspend fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long): kotlin.String
-
     suspend fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
 
     suspend fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
@@ -14847,8 +14717,6 @@ public interface MessagingClientInterface {
     suspend fun `updateChatSettings`(`chatId`: kotlin.Long, `title`: kotlin.String?, `description`: kotlin.String?, `mute`: kotlin.Boolean?, `pinned`: kotlin.Boolean?, `archived`: kotlin.Boolean?): kotlin.Boolean
 
     suspend fun `updateDialogFiltersOrder`(`order`: List<kotlin.Int>): kotlin.Boolean
-
-    suspend fun `uploadEncryptedFile`(`encryptedChatId`: kotlin.Int, `encryptedChatAccessHash`: kotlin.Long, `backendFileId`: kotlin.String, `keyFingerprint`: kotlin.Int): kotlin.String
 
     suspend fun `upsertDialogFilterBasic`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean): kotlin.Boolean
 
@@ -15327,201 +15195,6 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
 
         // Error FFI converter
         UniffiNullRustCallStatusErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(
-        it, _status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeCheckIdentityKey`() : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(
-                thisPtr,
-
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeGetDevices`(`userId`: kotlin.Long?) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_devices(
-                thisPtr,
-                FfiConverterOptionalLong.lower(`userId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeGetKeyBundle`(`userId`: kotlin.Long, `deviceId`: kotlin.String?) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_key_bundle(
-                thisPtr,
-                FfiConverterLong.lower(`userId`),FfiConverterOptionalString.lower(`deviceId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeGetPrekeyCount`(`deviceId`: kotlin.String) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(
-                thisPtr,
-                FfiConverterString.lower(`deviceId`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)override fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(
-        it, FfiConverterLong.lower(`userId`),FfiConverterString.lower(`deviceId`),FfiConverterTypeE2eePrivateStoreBackendType.lower(`storeBackend`),FfiConverterOptionalString.lower(`storePath`),FfiConverterOptionalString.lower(`storageKeyHex`),_status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)override fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(
-        it, FfiConverterLong.lower(`chatId`),FfiConverterSequenceLong.lower(`peerUserIds`),_status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)override fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(
-        it, FfiConverterLong.lower(`chatId`),FfiConverterLong.lower(`peerUserId`),_status)
-}
-    }
-
-
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(
-                thisPtr,
-                FfiConverterSequenceUByte.lower(`ed25519PublicKey`),FfiConverterSequenceUByte.lower(`x25519PublicKey`),FfiConverterUInt.lower(`registrationId`),FfiConverterBoolean.lower(`forceReplace`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeUploadOneTimePrekeys`(`deviceId`: kotlin.String, `prekeysJson`: kotlin.String) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_one_time_prekeys(
-                thisPtr,
-                FfiConverterString.lower(`deviceId`),FfiConverterString.lower(`prekeysJson`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(
-                thisPtr,
-                FfiConverterString.lower(`deviceId`),FfiConverterUInt.lower(`keyId`),FfiConverterSequenceUByte.lower(`publicKey`),FfiConverterSequenceUByte.lower(`signature`),FfiConverterLong.lower(`timestamp`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
     )
     }
 
@@ -18685,27 +18358,6 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_i8(future) },
         // lift function
         { FfiConverterBoolean.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-    override suspend fun `uploadEncryptedFile`(`encryptedChatId`: kotlin.Int, `encryptedChatAccessHash`: kotlin.Long, `backendFileId`: kotlin.String, `keyFingerprint`: kotlin.Int) : kotlin.String {
-        return uniffiRustCallAsync(
-        callWithPointer { thisPtr ->
-            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_upload_encrypted_file(
-                thisPtr,
-                FfiConverterInt.lower(`encryptedChatId`),FfiConverterLong.lower(`encryptedChatAccessHash`),FfiConverterString.lower(`backendFileId`),FfiConverterInt.lower(`keyFingerprint`),
-            )
-        },
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
-        // lift function
-        { FfiConverterString.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
     )
@@ -25337,37 +24989,6 @@ public object FfiConverterTypeDialogPeerType: FfiConverterRustBuffer<DialogPeerT
     override fun allocationSize(value: DialogPeerType) = 4UL
 
     override fun write(value: DialogPeerType, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-
-enum class E2eePrivateStoreBackendType {
-
-    MEMORY,
-    SQLITE,
-    REDB;
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffer<E2eePrivateStoreBackendType> {
-    override fun read(buf: ByteBuffer) = try {
-        E2eePrivateStoreBackendType.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: E2eePrivateStoreBackendType) = 4UL
-
-    override fun write(value: E2eePrivateStoreBackendType, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }

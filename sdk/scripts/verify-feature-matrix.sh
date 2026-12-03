@@ -225,6 +225,7 @@ check "bindings-ffi/host/non-im" host -- -p mp-sdk-ffi --no-default-features --f
 no_im_protocol "tree/bindings-ffi/host/non-im" host mp-sdk-ffi -- --no-default-features --features host,rustls-tls
 check "bindings-ffi/host/im-only" host -- -p mp-sdk-ffi --no-default-features --features native-tls,im
 check "bindings-ffi/host/im-group" host -- -p mp-sdk-ffi --no-default-features --features host,native-tls,im-group
+check_fails "bindings-ffi/host/e2ee-must-fail" "feature \`e2ee\` is reserved until MVP5 (D15)" host -- -p mp-sdk-ffi --features e2ee
 check "bindings-ffi/host/client-storage-redb" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-redb
 check "bindings-ffi/host/client-storage-sqlite" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-sqlite
 check "bindings-ffi/android" aarch64-linux-android -- -p mp-sdk-ffi --no-default-features --features android,host,im-group,animation

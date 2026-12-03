@@ -353,6 +353,47 @@ mod tests {
         assert!(direct_udl.contains("interface ImClient {"));
     }
 
+    /// Encrypted operations are reserved, while selection and diagnostics remain available.
+    #[test]
+    fn real_udl_without_e2ee_has_no_e2ee_api() {
+        let regular = set(&["host", "im", "im-group", "p2p", "legacy-client"]);
+        let mut reserved = regular.clone();
+        reserved.insert("e2ee");
+        let regular_udl = filter_api_udl(&regular).unwrap();
+        let reserved_udl = filter_api_udl(&reserved).unwrap();
+        for name in [
+            "e2ee_init_private_runtime",
+            "e2ee_attach_private_runtime_to_updates",
+            "e2ee_set_chat_peer_mapping",
+            "e2ee_set_chat_peer_candidates",
+            "e2ee_upload_identity_key",
+            "e2ee_check_identity_key",
+            "e2ee_upload_signed_prekey",
+            "e2ee_upload_one_time_prekeys",
+            "e2ee_get_key_bundle",
+            "e2ee_get_prekey_count",
+            "e2ee_get_devices",
+            "upload_encrypted_file",
+            "e2ee_encrypt_private_with_auto_session",
+            "e2ee_decrypt_private",
+        ] {
+            let declaration = format!(" {name}(");
+            assert!(
+                !regular_udl.contains(&declaration),
+                "regular UDL exposes {name}"
+            );
+            assert!(
+                reserved_udl.contains(&declaration),
+                "reserved UDL lacks {name}"
+            );
+        }
+        assert!(!regular_udl.contains("enum E2eePrivateStoreBackendType"));
+        assert!(reserved_udl.contains("enum E2eePrivateStoreBackendType"));
+        assert!(regular_udl.contains("Name=from_platform_with_encryption"));
+        assert!(regular_udl.contains("E2eeMetricsSnapshot get_e2ee_metrics_snapshot()"));
+        assert!(regular_udl.contains("e2ee_runtime_capabilities()"));
+    }
+
     /// No feature combination may expose a management identifier in the production interface.
     #[test]
     fn real_udl_has_no_management_api_in_all_feature_combinations() {
@@ -524,21 +565,33 @@ mod tests {
         assert!(!without_im.contains("create_client("));
     }
 
+    /// Disabling IM removes messaging declarations while retaining other enabled modules.
     #[test]
-    fn real_udl_without_im_or_animation_drops_messaging_and_animation() {
-        let filtered = filter_api_udl(&set(&[])).expect("markers");
+    fn real_udl_without_im_has_no_im_api() {
+        let filtered = filter_api_udl(&set(&["host", "animation"])).expect("markers");
         for name in [
+            "interface ImClient",
             "interface MessagingClient",
             "interface MessageListener",
             "interface ConnectionStateListener",
             "dictionary Message ",
             "dictionary SdkDialogPage",
             "enum ConnectionState",
-            "interface AnimationManager",
         ] {
             assert!(!filtered.contains(name), "non-im UDL still exposes {name}");
         }
         assert!(filtered.contains("interface AuthManager"));
         assert!(filtered.contains("interface FileManager"));
+        assert!(filtered.contains("interface AnimationManager"));
+    }
+
+    /// Turning off animation leaves the shared media processor and IM declarations available.
+    #[test]
+    fn real_udl_without_animation_has_no_animation_api() {
+        let filtered = filter_api_udl(&set(&["host", "im"])).expect("markers");
+        assert!(!filtered.contains("interface AnimationManager"));
+        assert!(!filtered.contains("AnimationState"));
+        assert!(filtered.contains("interface PlatformMediaProcessor"));
+        assert!(filtered.contains("interface ImClient"));
     }
 }

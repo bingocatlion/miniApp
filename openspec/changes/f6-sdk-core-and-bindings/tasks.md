@@ -223,9 +223,10 @@
 
 ## 7. 平台绑定（第 6–10 周，C1）
 
-- [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
+- [x] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
   - 进展（2026-12-02）：格式错误的标记现在带行号拒绝生成，已验证 Cargo 连字符键、组和加密标记的独立过滤，以及当前 UDL 的 64 种组合。宿主精简版和 IM/P2P 版均可生成 Swift、Kotlin。组与加密的生产声明拆分继续由本项跟踪。 [验收记录](../../../docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
   - 2026-12-03 仅启用 `host,im` 时过滤显式群聊和频道命令。默认 Android、Apple 发行包与旧客户端兼容包显式启用 `im-group`，过滤后的发行接口与改动前逐字节一致。生产加密声明继续由本项跟踪。 [群聊绑定验收](../../../docs/bugfix/BugFix-20261203-uniffi-im-group.md)
+  - 2026-12-03 E2EE 操作声明已按预留特性过滤。五个独立反向用例和 128 种组合检查通过，`e2ee` 构建以 D15 预留错误退出。Swift 实际原生绑定核对签名前返回 9012，ARM64 AAR 验证 E2EE 操作与管理面路径缺席。 [BD-01 验收](../../../docs/bugfix/BugFix-20261203-uniffi-reserved-e2ee.md)
 - [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
   - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
   - 2026-12-03 IM 独有声明迁入 `api_im.udl`，两份源文件的特性标记分别校验，保留共享宿主接口引用。四种配置的 Swift、C 头及 Kotlin 生成物逐字节一致，纯宿主及带 IM/P2P 的原生绑定合同通过。Apple 脚本使用同次 Cargo 构建输出的接口。IM 构建中 `SdkClient`、`create_client` 的迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-im-udl-split/receipt.json)
