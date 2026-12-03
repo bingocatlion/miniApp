@@ -5,17 +5,28 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.system.Os
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import co.mp.sdk.BindOptions
+import co.mp.sdk.BridgeCallException
+import co.mp.sdk.EventListener
+import co.mp.sdk.AppSession
+import co.mp.sdk.ConsentCallback
+import co.mp.sdk.ConsentDecision
+import co.mp.sdk.ConsentPrompt
+import co.mp.sdk.MpWire2Config
 import co.mp.sdk.LaunchPlan
+import co.mp.sdk.PlatformConsentUi
 import co.mp.sdk.SdkException
 import co.mp.sdk.dimina.MpPlatform
 import com.didi.dimina.Dimina
 import com.didi.dimina.ui.container.DiminaActivity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -37,6 +48,245 @@ import kotlin.coroutines.resumeWithException
 /** Checks admission against the published Dimina container and its downloaded worker. */
 @RunWith(AndroidJUnit4::class)
 class HostLaunchTest {
+    /** Verifies every shared catalog entry against the bound Android SDK and actual worker. */
+    @Test
+    fun shouldCheckTheCompleteBridgeCatalog() = runBlocking {
+        withCatalogTrust { developer -> checkCompleteBridgeCatalog(developer) }
+    }
+
+    /** Runs the Android worker and native checks with the same locally approved TLS route. */
+    private suspend fun checkCompleteBridgeCatalog(developer: URI) {
+        withLaunchFixture(wire2 = true, consent = object : PlatformConsentUi {
+            override fun showConsent(prompt: ConsentPrompt, completion: ConsentCallback) {
+                check(prompt.appName == "Catalog fixture")
+                check(prompt.scopes.map { it.scope } == listOf("openid"))
+                completion.use { it.complete(ConsentDecision.Deny) }
+            }
+        }) {
+            val catalog = loadBridgeCatalog()
+            val modules = catalog.getJSONArray("modules")
+            var oneShots = 0
+            val streamModules = mutableListOf<String>()
+            for (index in 0 until modules.length()) {
+                val module = modules.getJSONObject(index)
+                val events = module.getJSONArray("events")
+                for (eventIndex in 0 until events.length()) {
+                    if (events.getJSONObject(eventIndex).isNull("request")) streamModules.add(module.getString("module"))
+                    else oneShots++
+                }
+            }
+            val sdk = platform.sdk()
+            val ticket = verifyAdmitted(this, "example/index") {}
+            assertBridgeFailure(catalog, "account_not_bound", "MPUpdate", "watch", ticket)
+            sdk.bindApp(appId, BindOptions(ticket, "mphu_" + "A".repeat(43))).use { session ->
+                assertEquals("mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ", session.userRef())
+                assertInvalidStreamTickets(catalog, streamModules)
+                assertBridgeFailure(catalog, "unknown_event", "MPUpdate", "unknown", ticket)
+                assertAlternateLaunchFailures(catalog)
+                val device = UiDevice.getInstance(instrumentation)
+                val receipt = requireCatalogReceipt(device)
+                assertEquals("MP_CATALOG_READY:$oneShots:${streamModules.size}", receipt.text)
+                val button = checkNotNull(device.wait(Until.findObject(By.text("继续")), 5_000))
+                button.click()
+                assertDeveloperHttps(catalog, ticket, developer)
+                assertImDenied(session)
+                assertEquals("MP_CATALOG_IM_DENIED", requireCatalogReceipt(device).text)
+                checkNotNull(device.wait(Until.findObject(By.text("继续")), 5_000)).click()
+                sdk.closeLaunchTicket(ticket, appId)
+                assertEquals("MP_CATALOG_END:${streamModules.size}", requireCatalogReceipt(device).text)
+                assertImOverflow(catalog)
+                instrumentation.sendStatus(2, android.os.Bundle().apply {
+                    putString("ANDROID_BRIDGE_CATALOG_RECEIPT", JSONObject()
+                        .put("workerOneShots", oneShots).put("workerStreams", streamModules.size)
+                        .put("invalidStreamTickets", streamModules.size)
+                        .put("developerHttps", true).put("imDenied", true).put("overflowRecoverable", true).toString())
+                })
+            }
+        }
+    }
+
+    /** Trusts the disposable test CA only in the current instrumentation process. */
+    private suspend fun withCatalogTrust(check: suspend (URI) -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val developer = URI(requireNotNull(InstrumentationRegistry.getArguments().getString("mp_catalog_tls_origin")))
+        require(developer.scheme == "https" && developer.host == "localhost" && developer.port in 1..65535)
+        val ca = File.createTempFile("catalog-ca-", ".pem", context.cacheDir)
+        val previous = Os.getenv("SSL_CERT_FILE")
+        try {
+            context.assets.open("catalog-ca.pem").use { input -> ca.outputStream().use { input.copyTo(it) } }
+            Os.setenv("SSL_CERT_FILE", ca.absolutePath, true)
+            check(developer)
+        } finally {
+            if (previous == null) Os.unsetenv("SSL_CERT_FILE")
+            else Os.setenv("SSL_CERT_FILE", previous, true)
+            ca.delete()
+        }
+    }
+
+    /** Compares the successful shared HTTP fixture through the actual authorized Android transport. */
+    private suspend fun LaunchFixture.assertDeveloperHttps(catalog: JSONObject, ticket: String, developer: URI) {
+        val envelope = JSONObject(catalog.getJSONObject("envelope").toString())
+            .put("ticket", ticket).put("appId", appId)
+        val request = JSONObject().put("__mp", envelope).put("url", developer.resolve("/status").toASCIIString())
+            .put("method", "GET").put("with_token", true)
+        val actual = JSONObject(platform.sdk().bridgeInvokeWithDetails(
+            "MPRequest", "MPRequest.request", request.toString(), appId,
+        ))
+        val modules = catalog.getJSONArray("modules")
+        val module = (0 until modules.length()).map { modules.getJSONObject(it) }
+            .single { it.getString("module") == "MPRequest" }
+        val events = module.getJSONArray("events")
+        val expected = (0 until events.length()).map { events.getJSONObject(it) }
+            .single { it.getString("event") == "request" }.getJSONObject("success")
+        assertEquals(expected.keys().asSequence().toSet(), actual.keys().asSequence().toSet())
+        assertEquals(expected.getInt("status_code"), actual.getInt("status_code"))
+        assertEquals(expected.getJSONObject("headers").getString("content-type"),
+            actual.getJSONObject("headers").getString("content-type"))
+        assertJsonFields(expected.getJSONObject("data"), actual.getJSONObject("data"))
+    }
+
+    /** Confirms the feature gate from a production-shaped Android artifact built without P2P. */
+    @Test
+    fun shouldRejectCompiledOutCatalogSurface() = runBlocking {
+        withLaunchFixture {
+            val catalog = loadBridgeCatalog()
+            val ticket = verifyAdmitted(this, "example/index", verifyWorker = ::verifyBridgeReceipt)
+            assertBridgeFailure(catalog, "surface_disabled", "MPP2P", "discover", ticket)
+        }
+    }
+
+    /** Reads the shared catalog shipped in the instrumentation APK. */
+    private fun LaunchFixture.loadBridgeCatalog(): JSONObject =
+        instrumentation.context.assets.open("catalog.json").bufferedReader().use { JSONObject(it.readText()) }
+
+    /** Checks the false-grant and legacy metadata fixtures without altering the live launch. */
+    private suspend fun LaunchFixture.assertAlternateLaunchFailures(catalog: JSONObject) {
+        val sdk = platform.sdk()
+        val restricted = checkNotNull(sdk.prepareLaunch("catalog_restricted").ticket)
+        try {
+            assertBridgeFailure(catalog, "capability_missing", "MPFile", "upload", restricted)
+        } finally {
+            sdk.closeLaunchTicket(restricted, appId)
+        }
+        val legacy = checkNotNull(sdk.prepareLaunch("catalog_legacy").ticket)
+        try {
+            assertBridgeFailure(catalog, "launch_info_unavailable", "MPUpdate", "getLaunchInfo", legacy)
+        } finally {
+            sdk.closeLaunchTicket(legacy, appId)
+        }
+    }
+
+    /** Checks the full expected bridge error for a native-only admission call. */
+    private suspend fun LaunchFixture.assertBridgeFailure(
+        catalog: JSONObject, fixture: String, module: String, event: String, ticket: String,
+    ) {
+        val envelope = JSONObject(catalog.getJSONObject("envelope").toString())
+            .put("ticket", ticket).put("appId", appId)
+        val request = JSONObject().put("__mp", envelope).toString()
+        val actual = try {
+            platform.sdk().bridgeInvokeWithDetails(module, "$module.$event", request, appId)
+            error("$module.$event unexpectedly succeeded")
+        } catch (failure: BridgeCallException.Rejected) {
+            JSONObject(failure.failureJson)
+        }
+        val expected = catalogFailure(catalog, fixture)
+        val qualified = if (fixture == "unknown_event") "MPBridge.unknown" else "$module.$event"
+        val message = expected.getString("errMsg")
+        expected.put("errMsg", "$qualified:fail " + message.substringAfter(":fail "))
+        assertJsonFields(expected, actual)
+    }
+
+    /** The local credential endpoint must reject the genuine Wire2 exchange. */
+    private suspend fun assertImDenied(session: AppSession) {
+        try {
+            session.im().close()
+            error("Fixture unexpectedly allowed an IM session")
+        } catch (_: SdkException.ApiException) {
+            // The exact code is asserted on the resulting bridge packet.
+        }
+    }
+
+    /** Fills an unattached watch and checks the recovered callback on Android's native binding. */
+    private suspend fun LaunchFixture.assertImOverflow(catalog: JSONObject) = withTimeout(30_000) {
+        val sdk = platform.sdk()
+        val ticket = checkNotNull(sdk.prepareLaunch(appId).ticket)
+        val envelope = JSONObject(catalog.getJSONObject("envelope").toString())
+            .put("ticket", ticket).put("appId", appId)
+        suspend fun call(event: String, sub: String? = null): JSONObject {
+            val request = JSONObject().put("__mp", envelope)
+            if (sub != null) request.put("sub", sub)
+            return JSONObject(sdk.bridgeInvokeWithDetails("MPIM", "MPIM.$event", request.toString(), appId))
+        }
+        try {
+            sdk.bindApp(appId, BindOptions(ticket, "mphu_" + "A".repeat(43))).use { session ->
+                val stalled = call("watch").getString("sub")
+                repeat(256) { assertImDenied(session) }
+                val packets = Channel<JSONObject>(Channel.UNLIMITED)
+                sdk.bridgeSubscribeWithDetails("MPIM", ticket, object : EventListener {
+                    override fun onEvent(eventJson: String) {
+                        check(packets.trySend(JSONObject(eventJson)).isSuccess)
+                    }
+                }, appId).use {
+                    val expected = catalogFailure(catalog, "event_overflow").put("sub", stalled)
+                    assertJsonFields(expected, packets.receive())
+                    call("unwatch", stalled)
+                    val recovered = call("watch").getString("sub")
+                    val initial = packets.receive()
+                    assertEquals(recovered, initial.getString("sub"))
+                    assertEquals(1, initial.getInt("seq"))
+                    assertEquals("offline", initial.getJSONObject("payload").getString("state"))
+                }
+            }
+        } finally {
+            sdk.closeLaunchTicket(ticket, appId)
+        }
+    }
+
+    /** Looks up the shared expected packet without changing the source fixture. */
+    private fun catalogFailure(catalog: JSONObject, name: String): JSONObject {
+        val failures = catalog.getJSONArray("failures")
+        return (0 until failures.length()).map { failures.getJSONObject(it) }
+            .single { it.getString("name") == name }.getJSONObject("result")
+    }
+
+    /** Compares the complete flat field set without depending on object insertion order. */
+    private fun assertJsonFields(expected: JSONObject, actual: JSONObject) {
+        assertEquals(expected.keys().asSequence().toSet(), actual.keys().asSequence().toSet())
+        for (key in expected.keys()) {
+            val value = expected.get(key)
+            if (value is JSONObject) assertJsonFields(value, actual.getJSONObject(key))
+            else assertEquals(key, value, actual.get(key))
+        }
+    }
+
+    /** Compares the admission failures that cannot be returned via Dimina's event callback. */
+    private fun LaunchFixture.assertInvalidStreamTickets(catalog: JSONObject, modules: List<String>) {
+        val fixture = catalogFailure(catalog, "ticket_mismatch")
+        for (module in modules) {
+            val received = try {
+                platform.sdk().bridgeSubscribeWithDetails(module, "invalid", object : EventListener {
+                    override fun onEvent(eventJson: String) = error("Invalid stream received an event")
+                }, appId).close()
+                error("Invalid stream was admitted for $module")
+            } catch (failure: BridgeCallException.Rejected) {
+                JSONObject(failure.failureJson)
+            }
+            assertEquals(fixture.keys().asSequence().toSet(), received.keys().asSequence().toSet())
+            assertEquals("$module.onEvent:fail ticket mismatch", received.getString("errMsg"))
+            assertTrue(received.isNull("request_id"))
+            for (key in listOf("errCode", "code", "error_key", "retryable")) {
+                assertEquals("$module.onEvent $key", fixture.get(key), received.get(key))
+            }
+            assertEquals(fixture.getJSONObject("details").toString(), received.getJSONObject("details").toString())
+        }
+    }
+
+    /** Returns the worker's compact receipt, including an exact event name on failure. */
+    private fun requireCatalogReceipt(device: UiDevice) = checkNotNull(
+        device.wait(Until.findObject(By.textStartsWith("MP_CATALOG_")), 35_000),
+    ) { "Real Dimina worker did not emit the Android bridge catalog receipt" }
+
     /** The published worker gets only its own logical watch events and one terminal packet. */
     @Test
     fun shouldDeliverBridgeEventsToTheAdmittedDiminaWorker() = runBlocking {
@@ -165,7 +415,11 @@ class HostLaunchTest {
     }
 
     /** Creates a fresh SDK storage root and opens a native Activity for one probe. */
-    private suspend fun withLaunchFixture(verify: suspend LaunchFixture.() -> Unit) {
+    private suspend fun withLaunchFixture(
+        wire2: Boolean = false,
+        consent: PlatformConsentUi? = null,
+        verify: suspend LaunchFixture.() -> Unit,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val args = InstrumentationRegistry.getArguments()
@@ -182,7 +436,8 @@ class HostLaunchTest {
         )
         val platform = withTimeout(15_000) {
             if (published == null) {
-                initProbePlatform(context, origin, storage)
+                val im = if (wire2) MpWire2Config("mp_fixture", ByteArray(32) { 24 }) else null
+                initProbePlatform(context, origin, storage, im = im, consent = consent)
             } else {
                 initProbePlatform(context, origin, storage, published.getString("hostKey"), published.getString("hostSecret"))
             }

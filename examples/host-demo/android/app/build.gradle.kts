@@ -74,6 +74,9 @@ android {
     if (bridgeProbeAssets.isPresent) {
         sourceSets.getByName("debug").assets.directories.add(bridgeProbeAssets.get().path)
         sourceSets.getByName("androidTest").kotlin.directories.add("src/androidTestBridge/kotlin")
+        sourceSets.getByName("androidTest").assets.directories.add(
+            rootProject.file("../../../sdk/tests/bridge-fixtures").path,
+        )
     }
     if (bridgePerf) {
         require(bridgeProbeAssets.isPresent) { "The BR-06 probe requires the bridge fixture assets" }

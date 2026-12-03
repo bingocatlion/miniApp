@@ -601,3 +601,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-12 | Swift 和 Kotlin 宿主无法安装应用刷新库 | F6 / UniFFI 宿主 | 绑定缺少凭据存储端口，iOS 模拟器还需可用的 Keychain 访问组 | 生成接口和退出回调合同，Android Keystore 与 iOS Keychain 模拟器读写和删除 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mobile-credential-storage.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-01 | 文件、媒体和 P2P 的订阅控制返回 9012 | F7 / 宿主桥 | 事件目录把订阅控制和未交付业务一同禁用 | 签名票据生命周期与 Chrome Dimina worker 的文件、媒体终止包 | [详情](docs/bugfix/BugFix-20261203-f7-extension-watch-lifecycle.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-02 | Android 的 Dimina worker 收不到订阅包 | F7 / Android 宿主桥 | 全局 ext 回调缺少 Activity 和可信 appId | API 34 ARM64 的真实 worker 首帧、重复取消、重开和终止 | [详情](docs/bugfix/BugFix-20261203-f7-android-bridge-subscriptions.md) |
+| 2026-12-03 | BF-20261203-F7-BRIDGE-03 | Android Dimina 宿主无法交付开发者授权取消 | F7 / Android 宿主授权 | 初始化无法传入已有的可信同意端口 | 真实 Dimina worker 与本机 Auth 核对 S256、拒绝提交及 9003 | [详情](docs/bugfix/BugFix-20261203-f7-android-catalog-consent.md) |

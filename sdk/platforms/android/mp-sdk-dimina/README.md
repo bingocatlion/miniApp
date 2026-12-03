@@ -24,6 +24,8 @@ MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
 
 `wx.extOnBridge` 也走标准 API 路由。宿主以 Dimina 提供的 Activity 和 appId 找到本次启动票据，SDK 在后台接入订阅，事件由主 Looper 交给同一个 worker 回调。容器销毁或宿主关闭时释放对应订阅。缺少可信调用者的全局扩展入口拒绝接入。
 
+宿主可调用 `MpPlatform.init(context, config, signer, consentUi, callback)`，在 SDK 初始化前安装受信的 `PlatformConsentUi`。小程序只提交授权请求，授权选择由宿主回调交付。拒绝会经过 Auth 确认，并以桥协议的 `9003` 返回给小程序。
+
 ## 启动小程序
 
 在宿主 Activity 中使用 `startMiniProgram`。第三个参数接受平台发布的 appId 或别名。入口传 `null` 时沿用启动检查返回的路径，传入具体路径时从该页面进入。

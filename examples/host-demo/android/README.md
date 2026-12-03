@@ -159,6 +159,21 @@ scripts/test/android-bridge-probe.py --scenario br03 --serial "$ANDROID_SERIAL" 
   --adapter-aar "$MP_ANDROID_DIMINA_AAR"
 ```
 
+## Android 全量桥接目录（F7 7.5）
+
+使用两套匹配的 Android AAR。全能力制品需要 `android,host,im,animation,p2p` 的 SDK 绑定，以及 Rust core 的 `media`、`store`。本机 HTTPS 合同还需要 Reqwest 的 `rustls-tls-native-roots`。缩减制品保留 host 和 IM，关闭 P2P。
+
+```sh
+scripts/test/android-bridge-probe.py --scenario catalog --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_FULL_SDK_AAR" --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+scripts/test/android-bridge-probe.py --scenario catalog-feature --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_REDUCED_SDK_AAR" --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```
+
+两条命令都执行 `:app:connectedCheck`，并校验 Gradle XML 记录中指定设备确实运行且通过目标测试。全能力矩阵覆盖 75 个一次性入口、6 条事件流、开发者授权与签名凭据交换。HTTPS 使用本次探针临时生成的 CA 和 `localhost` 证书。缩减矩阵验证已获批但未编译的模块返回 `9012 not_compiled`。同一全能力 AAR 可运行 `br06` 测量处理器和主线程回调。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f7-android-bridge-catalog.md)
+
 ## Android 启动准入（BR-08、BD-02）
 
 在仓库根目录运行以下命令。运行器生成带独立 appId 的测试 ZIP，通过本机 mock-dist 提供清单与下载。真实 Dimina worker 从 `wx.getLaunchOptionsSync().query.__mpt` 读取票据，再执行 `MPAuth.__hello`。仪器测试还会重新启动现有容器并切换至两种下架响应。

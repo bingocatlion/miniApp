@@ -123,10 +123,11 @@
   - 2026-12-02 新增原生启动错误结构。Rust 与实际 Swift UniFFI 验证无离线缓存返回 9001，Android JVM 验证回调代码保留。同版 ARM64 库与 Kotlin 绑定在 API 34 模拟器返回 9001，且未打开 Dimina 或安装包。 [原生回执](../../../docs/gates/evidence/f7-local-android-launch-error-784821a3/receipt.json) · [设备回执](../../../docs/gates/evidence/f7-local-android-offline-device-89a5e1be/receipt.json)
 - [x] 7.4 dimina 版本区间 `[1.8.0, 1.9.0)` 检查与 warn 上报；验证：单测以伪造版本 1.9.2 断言 warn 一次且不阻断
   - 2026-12-02 从实际 AAR 读取版本，越界时写 warn 并在主 Looper 向宿主发一次诊断回调。验证 1.9.2 告警后返回、版本边界及正式 AAR 1.8.0。Debug 与 Release 各 13 项通过，Release AAR 包含反射保留规则。 [验收回执](../../../docs/gates/evidence/f7-local-android-version-compatibility/receipt.json)
-- [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
+- [x] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
   - 2026-12-02 Android 启动日志脱敏通过本机 BR-08，真实 worker 两次完成票据握手，完整凭据日志由 2 行降到 0，其他 QuickJS DEBUG 保留。Debug 与 Release APK 的 DEX 验证通过。 [设备与打包回执](../../../docs/gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json)
   - 2026-12-02 API 34 ARM64 真正的 Dimina worker 完成 1,032 次握手，预热 32 次后记录各 1,000 项。实际处理器在 `JSThread-1`，p99 为 0.262875 ms，主 Looper 回调 p99 为 0.841667 ms。Android BR-06 本机通过，完整 `connectedCheck` bridge fixture 待验。 [Android 回执](../../../docs/gates/evidence/f7-local-android-br06/receipt.json)
   - 2026-12-03 修复 Android `wx.extOnBridge`。公开 Dimina v1.8.0 worker 通过实际 Activity 接入绑定票据，验证两份首帧、幂等取消、替换 Activity 后旧票据退役和新票据的终止事件。同版 ARM64 SDK 的 BR-06 p99 为处理器 0.11825 ms、主 Looper 0.548583 ms。全量 `connectedCheck` 仍待验收。 [复验快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f7-android-bridge-subscriptions.md)
+  - 2026-12-03 API 34 ARM64 的全能力与关闭 P2P 制品均通过 `connectedCheck`，覆盖 81 个目录入口及 15 类共享失败样本。回环 Auth 验证 9003、HTTPS Bearer、真实 Wire2 凭据拒绝和 9015 恢复。同版 BR-06 的处理器和主 Looper p99 分别为 0.115792 ms 与 0.435834 ms。 [全量回执](../../../docs/gates/evidence/f7-local-android-bridge-catalog/receipt.json)
 
 ## 8. iOS 平台壳（第 8–10 周，C2）
 

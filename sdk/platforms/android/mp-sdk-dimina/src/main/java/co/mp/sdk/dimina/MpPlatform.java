@@ -19,6 +19,7 @@ import co.mp.sdk.MpAndroidRuntime;
 import co.mp.sdk.MpConfig;
 import co.mp.sdk.MpSdk;
 import co.mp.sdk.MpSdkBuilder;
+import co.mp.sdk.PlatformConsentUi;
 import co.mp.sdk.PlatformDeviceSigner;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -89,6 +90,12 @@ public final class MpPlatform implements AutoCloseable {
 
     /** Initializes the Rust runtime and builds a host away from Android's main Looper. */
     public static void init(Context context, MpConfig config, PlatformDeviceSigner signer, InitCallback callback) {
+        init(context, config, signer, null, callback);
+    }
+
+    /** Installs the trusted consent callback before starting the SDK runtime. */
+    public static void init(Context context, MpConfig config, PlatformDeviceSigner signer,
+        PlatformConsentUi consent, InitCallback callback) {
         Context application = context.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
         ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -99,6 +106,12 @@ public final class MpPlatform implements AutoCloseable {
                     return;
                 }
                 MpSdkBuilder builder = new MpSdkBuilder(config, signer);
+                try {
+                    if (consent != null) builder.setConsentUi(consent);
+                } catch (Exception | LinkageError failure) {
+                    builder.close();
+                    throw failure;
+                }
                 SdkAsync.<MpSdk>start(worker, builder::build, (sdk, failure) -> {
                     builder.close();
                     if (failure != null) {

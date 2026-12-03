@@ -55,4 +55,6 @@ Dimina 的 JavaScriptCore 服务线程调用已注册处理器，时间包含 `D
 | `BaseApiHandler.handleAction` | 1,000 | `JSThread-1` | 0.037000 | 0.124542 | 0.262875 | 2.882125 |
 | `ExtCallback.onSuccess` | 1,000 | 主 Looper | 0.203583 | 0.514375 | 0.841667 | 7.629500 |
 
-两个窗口通过 Debug 夹具在实际适配器方法的入口与返回处记录单调时钟。处理器窗口包含读取参数和派发 SDK 工作，回调窗口包含成功响应和完成通知交给 Dimina。回执分别核对了两个窗口的线程和样本数。对照 APK 完成同批 worker 调用，在缺少处理器样本的断言处失败。完整 Android bridge fixture 和物理设备矩阵继续跟踪。 [验收回执](../../docs/gates/evidence/f7-local-android-br06/receipt.json) [复验命令](../../examples/host-demo/android/README.md#android-桥耗时br-06)
+两个窗口通过 Debug 夹具在实际适配器方法的入口与返回处记录单调时钟。处理器窗口包含读取参数和派发 SDK 工作，回调窗口包含成功响应和完成通知交给 Dimina。回执分别核对了两个窗口的线程和样本数。对照 APK 完成同批 worker 调用，在缺少处理器样本的断言处失败。 [验收回执](../../docs/gates/evidence/f7-local-android-br06/receipt.json) [复验命令](../../examples/host-demo/android/README.md#android-桥耗时br-06)
+
+2026-12-03 使用通过全量 Android 桥 `connectedCheck` 的同版 SDK 复测。1,000 个处理器样本的 p99 为 0.115792 ms，1,000 个主 Looper 回调的 p99 为 0.435834 ms。实体设备矩阵继续按 F7 13.1 跟踪。 [全量验收回执](../../docs/gates/evidence/f7-local-android-bridge-catalog/receipt.json)

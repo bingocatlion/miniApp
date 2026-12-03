@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import select
@@ -11,6 +12,7 @@ import tempfile
 import time
 from uuid import uuid4
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from android_dist_fixture import android_delisted_receipt, android_published_fixture, android_telemetry_receipt
@@ -25,12 +27,15 @@ ANDROID_TESTS = {
     "bd03": "co.mp.demo.android.HostBridgeAppIdTest",
     "br03": f"{LAUNCH_TEST}#shouldDeliverBridgeEventsToTheAdmittedDiminaWorker",
     "br06": "co.mp.demo.android.HostBridgePerfTest",
+    "catalog": f"{LAUNCH_TEST}#shouldCheckTheCompleteBridgeCatalog",
+    "catalog-feature": f"{LAUNCH_TEST}#shouldRejectCompiledOutCatalogSurface",
     "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
     "delisted": f"{LAUNCH_TEST}#shouldHonorPublishedDelistingOnlineAndOffline",
     "telemetry": f"{LAUNCH_TEST}#shouldReportPublishedAndroidLaunch",
 }
 PUBLISHED_RECEIPTS = {"delisted": android_delisted_receipt, "telemetry": android_telemetry_receipt}
+CONNECTED_CATALOGS = {"catalog", "catalog-feature"}
 RUNNER = "co.mp.demo.android.test/androidx.test.runner.AndroidJUnitRunner"
 LOG_ENTRY = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+([VDIWEFA])\s+([^:]+): (.*)$")
 LAUNCH_CREDENTIAL = re.compile(r"mp(?:lt|mt)_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
@@ -52,7 +57,12 @@ def make_probe_assets(sample_dir, output, launch_app, scenario):
         script = "on-launch-perf.js"
     if scenario == "br03":
         script = "on-launch-subscription.js"
+    if scenario == "catalog":
+        script = "on-launch-catalog.js"
     hook = (DEMO / "bridge-probe" / script).read_bytes().strip()
+    if scenario == "catalog":
+        catalog = (ROOT / "sdk/tests/bridge-fixtures/catalog.json").read_bytes()
+        hook = hook.replace(b"__BRIDGE_FIXTURE_CATALOG__", catalog)
     if launch_app:
         hook = hook.replace(b"__LAUNCH_FIXTURE_APP__", launch_app.encode("ascii"))
     with ZipFile(native_package) as original:
@@ -122,30 +132,32 @@ def check_launch_logs(logcat, marker, scenario):
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
-    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline", "br03", "br06"} else None
+    launch_app = new_fixture_app_id() if args.scenario in CONNECTED_CATALOGS | {"launch", "offline", "br03", "br06"} else None
     if args.scenario in PUBLISHED_RECEIPTS:
         assets.mkdir(parents=True)
     else:
         native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app, args.scenario)
     gradle_opts = ["--max-workers=2"]
-    if args.scenario == "br03":
+    if args.scenario in CONNECTED_CATALOGS | {"br03"}:
         gradle_opts.append("--offline")
     if args.scenario == "br06":
         gradle_opts = ["--offline", "--max-workers=1", "-Pmp.demo.bridgePerf=true"]
-    subprocess.run([
+    gradle = [
         str(DEMO / "gradlew"), *gradle_opts, f"-Pmp.demo.sampleDir={args.sample_dir.resolve()}",
         f"-Pmp.demo.sdkAar={args.sdk_aar.resolve()}",
         f"-Pmp.demo.bridgeAdapterAar={args.adapter_aar.resolve()}",
-        f"-Pmp.demo.bridgeProbeAssets={assets}", ":app:assembleDebug", ":app:assembleDebugAndroidTest",
-    ], cwd=DEMO, check=True)
+        f"-Pmp.demo.bridgeProbeAssets={assets}",
+    ]
 
     def adb(*command, **options):
         """Keeps every device action on the requested serial."""
         return subprocess.run([args.adb, "-s", args.serial, *command], timeout=120, check=True, **options)
 
-    apk = DEMO / "app/build/outputs/apk"
-    adb("install", "-r", str(apk / "debug/app-debug.apk"))
-    adb("install", "-r", str(apk / "androidTest/debug/app-debug-androidTest.apk"))
+    if args.scenario not in CONNECTED_CATALOGS:
+        subprocess.run([*gradle, ":app:assembleDebug", ":app:assembleDebugAndroidTest"], cwd=DEMO, check=True)
+        apk = DEMO / "app/build/outputs/apk"
+        adb("install", "-r", str(apk / "debug/app-debug.apk"))
+        adb("install", "-r", str(apk / "androidTest/debug/app-debug-androidTest.apk"))
     if args.scenario in PUBLISHED_RECEIPTS:
         with android_published_fixture(args.scenario) as (origin, config_path, cdn_port, app_id, state):
             run_device_probe(adb, args.scenario, urlsplit(origin), app_id, config_path, cdn_port)
@@ -155,6 +167,10 @@ def run_probe(args, stage):
     web = stage / "web"
     (web / (launch_app or APP_A)).mkdir(parents=True)
     server_args = ["--app-id", launch_app, "--entry-path", entry_path] if launch_app else []
+    if args.scenario in CONNECTED_CATALOGS:
+        server_args.append("--bridge-catalog")
+    if args.scenario == "catalog":
+        server_args.extend(local_developer_tls(stage, assets))
     server = subprocess.Popen([
         "node", str(ROOT / "examples/host-demo/mock-dist/server.mjs"),
         "--native-package", str(native_package), "--web-assets", str(web), "--port", "0", *server_args,
@@ -162,10 +178,21 @@ def run_probe(args, stage):
     try:
         if not select.select([server.stdout], [], [], 10)[0]:
             raise TimeoutError("Loopback distribution fixture did not start")
-        origin = urlsplit(server.stdout.readline().strip())
+        announcement = server.stdout.readline().strip()
+        tls = None
+        if args.scenario == "catalog":
+            endpoints = json.loads(announcement)
+            announcement = endpoints["origin"]
+            tls = urlsplit(endpoints["developerOrigin"])
+            if tls.scheme != "https" or tls.hostname != "localhost" or tls.port is None:
+                raise RuntimeError("Invalid loopback developer HTTPS endpoint")
+        origin = urlsplit(announcement)
         if origin.scheme != "http" or origin.hostname != "127.0.0.1" or origin.port is None:
             raise RuntimeError("Invalid loopback distribution fixture address")
-        run_device_probe(adb, args.scenario, origin, launch_app)
+        if args.scenario in CONNECTED_CATALOGS:
+            run_connected_catalog(args, gradle, adb, origin, launch_app, tls)
+        else:
+            run_device_probe(adb, args.scenario, origin, launch_app)
     finally:
         server.terminate()
         try:
@@ -207,6 +234,69 @@ def run_device_probe(adb, scenario, origin, launch_app, config_path=None, cdn_po
                 removal_failure = error
         if removal_failure is not None:
             raise removal_failure
+
+
+def local_developer_tls(stage, assets):
+    """Creates a disposable root and a leaf for the loopback developer test endpoint."""
+    root_key = stage / "catalog-ca.key"
+    root_certificate = assets / "catalog-ca.pem"
+    leaf_key = stage / "catalog-developer.key"
+    leaf_request = stage / "catalog-developer.csr"
+    leaf_certificate = stage / "catalog-developer.pem"
+    extensions = stage / "catalog-developer.ext"
+    extensions.write_text("subjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\n")
+    commands = [
+        ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Bridge catalog temporary CA",
+         "-keyout", root_key, "-out", root_certificate, "-addext", "basicConstraints=critical,CA:TRUE"],
+        ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+         "-keyout", leaf_key, "-out", leaf_request],
+        ["x509", "-req", "-in", leaf_request, "-CA", root_certificate, "-CAkey", root_key, "-set_serial", "1",
+         "-days", "1", "-extfile", extensions, "-out", leaf_certificate],
+    ]
+    for command in commands:
+        subprocess.run(["openssl", *command], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return ["--developer-key", str(leaf_key), "--developer-cert", str(leaf_certificate)]
+
+
+def run_connected_catalog(args, gradle, adb, origin, app_id, tls=None):
+    """Runs the real connected gate on the requested device and scoped reverse mapping."""
+    relays = []
+    try:
+        for endpoint in (origin, tls):
+            if endpoint is not None:
+                relay = f"tcp:{endpoint.port}"
+                adb("reverse", "--no-rebind", relay, relay)
+                relays.append(relay)
+        developer = [f"-Pandroid.testInstrumentationRunnerArguments.mp_catalog_tls_origin={tls.geturl()}"] if tls else []
+        subprocess.run([
+            *gradle,
+            f"-Pandroid.injected.device.serial={args.serial}",
+            f"-Pandroid.testInstrumentationRunnerArguments.class={ANDROID_TESTS[args.scenario]}",
+            f"-Pandroid.testInstrumentationRunnerArguments.mp_bd03_origin={origin.geturl()}",
+            f"-Pandroid.testInstrumentationRunnerArguments.mp_launch_app_id={app_id}",
+            *developer, ":app:connectedCheck",
+        ], cwd=DEMO, env={**os.environ, "ANDROID_SERIAL": args.serial}, check=True)
+        verify_connected_catalog(args)
+    finally:
+        for relay in reversed(relays):
+            adb("reverse", "--remove", relay)
+
+
+def verify_connected_catalog(args):
+    """Rejects successful Gradle exits with no matching executed test on the selected Android device."""
+    reports = DEMO / "app/build/outputs/androidTest-results/connected/debug"
+    expected_class, expected_method = ANDROID_TESTS[args.scenario].split("#")
+    matched = []
+    for report in reports.glob("TEST-*.xml"):
+        for suite in ElementTree.parse(report).findall(".//testsuite"):
+            devices = {prop.get("value") for prop in suite.findall("./properties/property[@name='device']")}
+            if args.serial not in devices:
+                continue
+            matched.extend(test for test in suite.findall("testcase")
+                           if test.get("classname") == expected_class and test.get("name") == expected_method)
+    if len(matched) != 1 or any(matched[0].find(tag) is not None for tag in ("failure", "error", "skipped")):
+        raise RuntimeError(f"Missing successful connectedCheck case {expected_method} for {args.serial}")
+    print(f"Android connectedCheck verified {expected_method} on {args.serial}")
 
 
 def main():
