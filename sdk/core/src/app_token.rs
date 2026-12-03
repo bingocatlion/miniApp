@@ -162,6 +162,12 @@ impl AppTokenProvider {
     ) -> SdkResult<Grant> {
         let device = sdk.device_sessions()?.current_bound(user).await?;
         self.app.oauth_context(&self.scopes)?;
+        let expects_refresh = self.scopes.iter().any(|scope| scope == "offline_access");
+        let vault = sdk.credential_vault.as_ref().filter(|_| expects_refresh);
+        let refresh = match vault {
+            Some(vault) => vault.take(&self.app, &self.scopes).await?,
+            None => refresh,
+        };
         let client_id = format!("{}.sdk", self.app.namespace().app_id());
         let scope = self.scopes.join(" ");
         let (form, previous_refresh) = match refresh {
@@ -194,7 +200,6 @@ impl AppTokenProvider {
         let response: OauthTokenDeviceResponse = decode(status, &bytes)?;
         let bearer = Zeroizing::new(response.access_token);
         let refresh = response.refresh_token.map(Zeroizing::new);
-        let expects_refresh = self.scopes.iter().any(|scope| scope == "offline_access");
         let lifetime = u64::try_from(response.expires_in).unwrap_or(0);
         let mut received: Vec<_> = response.scope.split(' ').collect();
         received.sort_unstable();
@@ -217,8 +222,15 @@ impl AppTokenProvider {
             return Err(invalid_receipt());
         }
         self.app.oauth_context(&self.scopes)?;
+        let refresh = match (vault, refresh) {
+            (Some(vault), Some(token)) => {
+                vault.save_refresh(&self.app, &self.scopes, &token).await?;
+                None
+            }
+            (_, refresh) => refresh,
+        };
         tracing::debug!(
-            has_refresh = refresh.is_some(),
+            has_refresh = expects_refresh,
             "SDK application token receipt accepted"
         );
         Ok(Grant {

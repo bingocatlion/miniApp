@@ -145,6 +145,7 @@ impl NativeAccountProvider<'_> {
         if was_bound || sdk.readiness().account != AccountState::Unbound {
             sdk.tickets.revoke_all()?;
             sdk.set_account_state(AccountState::Unbound);
+            sdk.clear_app_credentials(None).await?;
         }
         Ok(receipt)
     }

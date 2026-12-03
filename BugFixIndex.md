@@ -596,3 +596,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-07 | Harmony 宿主无法使用平台原生账号 | F6 / C ABI 与 N-API | 实际平台内核只暴露映射账号绑定 | Node 加载真实 N-API，实投验证码注册、口令认证、授权及 Wire2 双向私聊 | [详情](docs/bugfix/BugFix-20261203-harmony-native-account.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-08 | Dart 缺少原生账号入口，Wire2 提前报告历史就绪 | F6 / Dart C ABI 与 IM 同步 | 旧库只接收现成凭据，首轮差量与会话基线提交存在时间差 | Dart 实库、本地 Auth、验证码登录、首轮就绪后历史读取及双向私聊 | [详情](docs/bugfix/BugFix-20261203-dart-native-account.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-09 | Harmony 和 Dart 缺少映射账号缓存与续期回调 | F6 / 共享 C ABI | 映射提供者尚未跨到宿主事件循环 | 两端实库验证 9011、3414、同账号保留和换账号吊销 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md) |
+| 2026-12-03 | BF-20261203-F6-AUTH-10 | SDK 重启后无法恢复应用 OAuth 刷新令牌 | F6 / 应用凭据 | 刷新令牌只保存在进程内 | 签名回环合同验证重启恢复、兑换前退役、失败重试和解绑清理 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md) |

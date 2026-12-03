@@ -19,6 +19,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "updates")]
 use crate::app_session::HostUserTokenProvider;
+#[cfg(feature = "updates")]
+use crate::credential_store::{CredentialVault, SecureCredentialStore};
 use crate::{
     device_session::{DeviceSessionProvider, DeviceSigner},
     platform_http::{parse_origin, PlatformOrigin},
@@ -70,6 +72,8 @@ pub struct MpSdk {
     #[cfg(feature = "updates")]
     pub(crate) host_user_token_provider: Option<Arc<dyn HostUserTokenProvider>>,
     #[cfg(feature = "updates")]
+    pub(crate) credential_vault: Option<CredentialVault>,
+    #[cfg(feature = "updates")]
     pub(crate) consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
@@ -94,10 +98,16 @@ impl MpSdk {
     /// Closes this foundation. An injected host runtime stays available to its owner.
     pub async fn shutdown(self: &Arc<Self>) -> SdkResult<()> {
         crate::time::timeout(FOUNDATION_SHUTDOWN_TIMEOUT, async {
-            let mut shutdown = self
-                .shutdown_result
-                .get_or_init(|| self.start_shutdown())
-                .clone();
+            let mut shutdown = {
+                #[cfg(feature = "updates")]
+                let _credential_turn = match &self.credential_vault {
+                    Some(vault) => Some(vault.lock_for_shutdown().await),
+                    None => None,
+                };
+                self.shutdown_result
+                    .get_or_init(|| self.start_shutdown())
+                    .clone()
+            };
             let result = shutdown.wait_for(Option::is_some).await.map_err(|_| {
                 SdkError::Internal("platform foundation shutdown worker stopped".into())
             })?;
@@ -398,6 +408,8 @@ pub struct MpSdkBuilder {
     #[cfg(feature = "updates")]
     host_user_token_provider: Option<Arc<dyn HostUserTokenProvider>>,
     #[cfg(feature = "updates")]
+    credential_store: Option<Arc<dyn SecureCredentialStore>>,
+    #[cfg(feature = "updates")]
     consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(feature = "updates")]
     virtual_file_prefix: String,
@@ -424,6 +436,8 @@ impl MpSdkBuilder {
             identity: HostIdentity::default(),
             #[cfg(feature = "updates")]
             host_user_token_provider: None,
+            #[cfg(feature = "updates")]
+            credential_store: None,
             #[cfg(feature = "updates")]
             consent_ui: None,
             #[cfg(feature = "updates")]
@@ -462,6 +476,13 @@ impl MpSdkBuilder {
     #[cfg(feature = "updates")]
     pub fn host_user_token_provider(mut self, provider: Arc<dyn HostUserTokenProvider>) -> Self {
         self.host_user_token_provider = Some(provider);
+        self
+    }
+
+    /// Uses the host's protected credential store for rotating app refresh grants.
+    #[cfg(feature = "updates")]
+    pub fn secure_credential_store(mut self, store: Arc<dyn SecureCredentialStore>) -> Self {
+        self.credential_store = Some(store);
         self
     }
 
@@ -604,11 +625,20 @@ impl MpSdkBuilder {
                 };
             #[cfg(not(feature = "updates"))]
             let same_identity = true;
+            #[cfg(feature = "updates")]
+            let same_storage = match (&self.credential_store, &instance.credential_vault) {
+                (None, None) => true,
+                (Some(store), Some(vault)) => vault.uses(store),
+                _ => false,
+            };
+            #[cfg(not(feature = "updates"))]
+            let same_storage = true;
             if same_runtime
                 && same_im
                 && same_prefix
                 && same_provider
                 && same_identity
+                && same_storage
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -625,6 +655,17 @@ impl MpSdkBuilder {
             return Err(SdkError::AlreadyInitialized);
         }
         instances.retain(|_, instance| instance.strong_count() != 0);
+        #[cfg(feature = "updates")]
+        let credential_vault = self.credential_store.map(|store| {
+            CredentialVault::new(
+                store,
+                &host_key,
+                &base_url,
+                issuer.as_ref().unwrap_or(&base_url),
+                &storage_root,
+                device.as_ref().map(|(metadata, _)| metadata),
+            )
+        });
         let auth = issuer
             .filter(|issuer| issuer != &base_url)
             .map(PlatformOrigin::new)
@@ -649,6 +690,8 @@ impl MpSdkBuilder {
             identity: self.identity,
             #[cfg(feature = "updates")]
             host_user_token_provider: self.host_user_token_provider,
+            #[cfg(feature = "updates")]
+            credential_vault,
             #[cfg(feature = "updates")]
             consent_ui: self.consent_ui,
             #[cfg(all(feature = "im", feature = "updates"))]

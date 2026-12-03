@@ -69,6 +69,8 @@ pub mod bridge;
 pub mod cache;
 pub mod callbacks;
 pub mod config;
+#[cfg(feature = "updates")]
+pub mod credential_store;
 pub mod crypto;
 pub mod data_models;
 #[cfg(feature = "updates")]

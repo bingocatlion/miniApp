@@ -25,6 +25,10 @@ use tokio::{
 mod signed_host;
 
 #[cfg(feature = "updates")]
+#[path = "support/persisted_app_tokens.rs"]
+mod persisted_app_tokens;
+
+#[cfg(feature = "updates")]
 use mp_sdk_core::app_session::{BindOptions, HostTokenRefreshReason, HostUserTokenProvider};
 #[cfg(feature = "updates")]
 use signed_host::AppBindingFixture;

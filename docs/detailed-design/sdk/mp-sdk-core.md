@@ -456,6 +456,12 @@ Rust 映射宿主通过 `MpSdkBuilder::host_user_token_provider(Arc<dyn HostUser
 
 应用 OAuth 回执由实例内的应用绑定和 scope 集合持有。即使同一进程中 app ID 和 scope 同时相同，另一实例的 SDK 子客户端仍需用自己的设备授权请求凭据。解绑使指定应用代数的凭据门面失效，退出清除当前实例剩余应用的授权缓存。
 
+Rust 宿主可通过 `MpSdkBuilder::secure_credential_store` 注入受保护的存储。只有取得 `offline_access` 的应用刷新令牌会持久化。记录按分发 origin、Auth issuer、宿主密钥标识、SDK 存储根和登记设备分区，内部再按账号、应用和规范化 scope 集合隔离。访问令牌、设备会话、PKCE 验证串和授权码留在内存。
+
+冷启动先重新验证应用票据和设备账号，之后才能从受保护的存储恢复刷新令牌。每次刷新都先持久化移除旧令牌，再调用 OAuth 兑换。兑换结果不确定时，下一次获取走新的授权流程。成功兑换后，SDK 保存通过验证的新刷新令牌。解绑清除本应用的凭据，退出清除整个 SDK 账号的凭据。普通关闭等待正在执行的持久化写入，保留可恢复的刷新令牌。
+
+宿主存储需要在返回前提交替换或删除，同一凭据命名空间由一个活跃 SDK 进程独占。没有注入端口的宿主使用进程内缓存。SDK 不会把刷新记录写入普通 KV 或应用文件。 [持久化合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md)
+
 启用原生 `p2p` 时，`AppSession::register_p2p_endpoint` 要求启动票据批准 `p2p` 和当前 IM 会话。SDK 从平台获取新设备证书，确认回执的应用、账号和设备与已认证 Wire2 通道一致，通过登记时配置的 `DeviceSigner` 签署端点 ID。重新调用会更新端点与证书。租户停用 P2P 时，端点登记返回 9012，已有普通 IM 通道保持可用。
 
 ```rust,ignore

@@ -975,6 +975,10 @@ impl MpSdk {
             code: 9011,
             message: "platform account not bound".into(),
         })?;
+        let _credential_turn = match &self.credential_vault {
+            Some(vault) => Some(vault.lock_account(self, account).await?),
+            None => None,
+        };
         let (closed, expires) = self.tickets.lifetime(&ticket, namespace.app_id())?;
         let epoch = self
             .bindings
@@ -1023,6 +1027,7 @@ impl MpSdk {
             drop(device.take_session().await);
             let _launches = self.launch_gate.lock().await;
             self.tickets.revoke_all()?;
+            self.clear_app_credentials(None).await?;
             return Err(SdkError::Api {
                 code: 3414,
                 message: "host account changed during device session refresh".into(),
@@ -1047,8 +1052,9 @@ impl MpSdk {
         self.set_account_state(AccountState::Unbound);
         self.tickets.revoke_all()?;
         drop(launches);
+        let storage_result = self.clear_app_credentials(None).await;
         let Some(device) = device else {
-            return Ok(());
+            return storage_result;
         };
         #[cfg(feature = "im")]
         let push_result =
@@ -1058,7 +1064,7 @@ impl MpSdk {
         if self.identity == HostIdentity::Native && device.user_ref().is_some() {
             crate::app_token::logout_native(self, &device).await?;
         }
-        push_result
+        storage_result.and(push_result)
     }
 
     /// Close this application's binding and optionally clear its local file directory.
@@ -1069,6 +1075,7 @@ impl MpSdk {
             self.set_account_state(AccountState::Unbound);
         }
         self.tickets.revoke_selector(app_id, None)?;
+        self.clear_app_credentials(Some(namespace.app_id())).await?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if !keep_data {
@@ -1093,6 +1100,14 @@ impl MpSdk {
         #[cfg(all(target_arch = "wasm32", not(any(feature = "im", feature = "store"))))]
         let _ = keep_data;
         drop(turn);
+        Ok(())
+    }
+
+    /// Clears stored grants even when regular application data will be kept.
+    pub(crate) async fn clear_app_credentials(&self, app_id: Option<&str>) -> SdkResult<()> {
+        if let Some(vault) = &self.credential_vault {
+            vault.clear(self, app_id).await?;
+        }
         Ok(())
     }
 }
