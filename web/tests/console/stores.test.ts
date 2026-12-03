@@ -19,6 +19,45 @@ const account = {
 useConsoleHarness();
 
 describe('authentication and routing', () => {
+  it('refreshes the signed-in profile through useAuth and applies the updated grants and language', async () => {
+    const store = useAuthStore();
+    const auth = useAuth();
+    localStg.set('token', 'existing-access');
+    localStg.set('refreshToken', 'existing-refresh');
+    vi.mocked(fetchGetUserInfo).mockResolvedValueOnce({ data: account, error: null }).mockResolvedValueOnce({
+      data: { ...account, username: 'Updated Ada', roles: [], buttons: ['reports.write'], locale: 'en-US' }, error: null
+    });
+    await store.initUserInfo();
+    expect(auth.hasAuth('reports.read')).toBe(true);
+
+    await expect(auth.refreshUser()).resolves.toBe(true);
+
+    expect(store.userInfo.userName).toBe('Updated Ada');
+    expect(auth.hasAuth('reports.read')).toBe(false);
+    expect(auth.hasAuth('reports.write')).toBe(true);
+    expect(useAppStore().locale).toBe('en-US');
+    expect(localStg.get('refreshToken')).toBe('existing-refresh');
+  });
+
+  it('shares concurrent profile refreshes and discards their result when signing out', async () => {
+    const store = useAuthStore();
+    const auth = useAuth();
+    localStg.set('token', 'existing-access');
+    vi.mocked(fetchGetUserInfo).mockResolvedValueOnce({ data: account, error: null });
+    await store.initUserInfo();
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof fetchGetUserInfo>>>();
+    vi.mocked(fetchGetUserInfo).mockReturnValueOnce(reply.promise);
+
+    const refresh = [auth.refreshUser(), auth.refreshUser()];
+    expect(fetchGetUserInfo).toHaveBeenCalledTimes(2);
+    await store.resetStore();
+    reply.resolve({ data: { ...account, username: 'Late profile', buttons: ['reports.write'] }, error: null });
+
+    await expect(Promise.all(refresh)).resolves.toEqual([false, false]);
+    expect(store.userInfo.userName).toBe('');
+    expect(auth.hasAuth('reports.write')).toBe(false);
+  });
+
   it('stores the console grant and switches to the authenticated profile language', async () => {
     const auth = useAuthStore();
     const credentials = { username: 'Ada', password: 'local-test-password', captcha: 'local-proof' };
@@ -35,7 +74,7 @@ describe('authentication and routing', () => {
       error: null
     });
 
-    await auth.login(credentials);
+    await expect(useAuth().login(credentials)).resolves.toBe('ok');
 
     expect(fetchLogin).toHaveBeenCalledWith(credentials);
     expect(auth.token).toBe('new-access');
@@ -53,7 +92,7 @@ describe('authentication and routing', () => {
       error: { code: 1104, errorKey: 'error.auth.mfa_required', state: 'error', details: { challenge_id: 'fixture-challenge' } }
     });
 
-    await expect(auth.login({ username: 'Ada', password: 'some password' })).resolves.toBe('mfa_required');
+    await expect(useAuth().login({ username: 'Ada', password: 'some password' })).resolves.toBe('mfa_required');
 
     expect(auth.loginChallenge).toBe('fixture-challenge');
     expect(auth.isLogin).toBe(false);
@@ -153,6 +192,34 @@ describe('authentication and routing', () => {
     expect(localStg.get('token')).toBeNull();
     expect(localStg.get('refreshToken')).toBeNull();
     expect(auth.isLogin).toBe(false);
+  });
+
+  it('revokes a replacement session while the previous logout is still pending', async () => {
+    const store = useAuthStore();
+    const auth = useAuth();
+    localStg.set('token', 'old-access');
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
+    await store.initUserInfo();
+    const old = Promise.withResolvers<Awaited<ReturnType<typeof fetchLogout>>>();
+    vi.mocked(fetchLogout).mockReturnValueOnce(old.promise).mockResolvedValueOnce(undefined);
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 900, user: 'u1' }, error: null
+    });
+
+    const previousLogout = auth.logout();
+    await Promise.resolve();
+    expect(fetchLogout).toHaveBeenNthCalledWith(1, 'old-access');
+    await store.resetStore();
+    await auth.login({ username: 'Ada', password: 'local-test-password' });
+    const currentLogout = auth.logout();
+    await Promise.resolve();
+    expect(fetchLogout).toHaveBeenNthCalledWith(2, 'new-access');
+
+    await currentLogout;
+    old.resolve(undefined);
+    await previousLogout;
+    expect(store.isLogin).toBe(false);
+    expect(localStg.get('token')).toBeNull();
   });
 
   it('restores an existing session, applies button grants and clears the session on logout', async () => {

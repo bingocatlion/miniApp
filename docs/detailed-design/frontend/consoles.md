@@ -127,6 +127,17 @@ const menu = await flat(() => api.auth.menu());
 
 三端收到 1104 后进入 `/login/totp`，向 `auth.mfa.verify` 提交当前 `challenge_id` 与动态验证码或恢复码，换取完整登录凭据。已获取资料但菜单返回 1103 的受限会话进入 `/login/mfa-enroll`，由 `auth.mfa.enroll` 生成本地渲染的验证器二维码和恢复码。绑定确认只替换访问令牌与有效期，复用原刷新令牌并重新加载菜单。二维码配置和恢复码留在登记组件的内存中，页面退出时清除。MFA 写请求接受 SDK 的公用 `request_id` 元数据，其余载荷按操作验证。
 
+`@mp/console-sdk-adapter/vue` 导出 `useAuth`。三个 Pinia store 传入各自的 API、凭据存储和导航回调，共用登录、MFA、退出及资料刷新的状态流转。应用的 `useAuth()` 保留 `hasAuth` 并公开 `login`、`verifyMfa`、`logout` 和 `refreshUser`。同一会话中并发的资料刷新共用一次请求，权限与语言更新只应用到该会话。主动退出的请求同样按会话合并。
+
+```ts
+import { PERM } from '@mp/web-shared';
+import { useAuth } from '@/hooks/business/auth';
+
+const { refreshUser, hasAuth } = useAuth();
+const refreshed = await refreshUser();
+const canReview = refreshed && hasAuth(PERM.tenant.reviews.decide);
+```
+
 ## 5. 路由：elegant-router + 动态菜单
 
 ### 5.1 静态 / 动态模式与后端菜单

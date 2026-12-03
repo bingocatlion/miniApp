@@ -1,8 +1,10 @@
 import { useAuthStore } from '@/store/modules/auth';
 
+/** Exposes the console session operations and current authorization grants. */
 export function useAuth() {
   const authStore = useAuthStore();
 
+  /** Checks whether the signed-in account has any of the requested grants. */
   function hasAuth(codes: string | string[]) {
     if (!authStore.isLogin) {
       return false;
@@ -16,6 +18,10 @@ export function useAuth() {
   }
 
   return {
-    hasAuth
+    hasAuth,
+    login: authStore.login,
+    verifyMfa: authStore.verifyMfa,
+    logout: authStore.logout,
+    refreshUser: authStore.refreshUser
   };
 }

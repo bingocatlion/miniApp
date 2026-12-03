@@ -6,10 +6,13 @@ import { defineConfig } from 'vitest/config';
 const workspace = fileURLToPath(new URL('.', import.meta.url));
 const consoles = ['developer', 'tenant', 'operations'];
 const apps = [...consoles, 'website'];
-const coverageGroups = apps.flatMap(app => [
-  `apps/${app}/src/store/**/*.{js,jsx,ts,tsx,vue}`,
-  `apps/${app}/src/{composables,hooks}/**/*.{js,jsx,ts,tsx,vue}`
-]);
+const coverageGroups = [
+  ...apps.flatMap(app => [
+    `apps/${app}/src/store/**/*.{js,jsx,ts,tsx,vue}`,
+    `apps/${app}/src/{composables,hooks}/**/*.{js,jsx,ts,tsx,vue}`
+  ]),
+  'packages/console-sdk-adapter/src/vue/**/*.ts'
+];
 
 /** Runs each suite against the actual application and its own environment. */
 function application(name: string) {

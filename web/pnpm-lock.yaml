@@ -727,6 +727,9 @@ importers:
       '@mp/console-sdk':
         specifier: link:../../../sdk/console-sdk
         version: link:../../../sdk/console-sdk
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)
 
   packages/hooks:
     dependencies:

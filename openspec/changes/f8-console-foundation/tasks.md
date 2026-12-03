@@ -58,7 +58,8 @@
   - 2026-12-03 三端本地 Playwright 验证受限会话登记、二维码与恢复码、确认后菜单重载。后端接收 SDK 公用请求 ID 的合约回归通过。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-mfa.md)
 - [x] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
   - 2026-12-03 三端主动退出使用生成的 SDK 方法，服务端请求失败后仍清理本地状态。过期令牌刷新、迟到退出隔离和三个开发代理的转发均已验证。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-logout.md)
-- [ ] 5.5 实现 `useAuth` composable（`login` / `verifyMfa` / `logout` / `refreshUser`）并让 store 调用它；验证：vitest 覆盖 `'ok' | 'mfa_required'` 两种返回
+- [x] 5.5 实现 `useAuth` composable（`login` / `verifyMfa` / `logout` / `refreshUser`）并让 store 调用它；验证：vitest 覆盖 `'ok' | 'mfa_required'` 两种返回
+  - 2026-12-03 三端 store 使用同一认证 composable。用例覆盖密码登录结果、MFA 挑战、资料刷新带来的权限和语言更新以及会话替换后的独立退出。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-use-auth.md)
 
 ## 6. 动态菜单与按钮码（第 6–8 周，FE）
 

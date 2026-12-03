@@ -6,12 +6,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./menu-to-elegant": "./src/menu-to-elegant.ts",
-    "./proxy": "./src/proxy.ts"
+    "./proxy": "./src/proxy.ts",
+    "./vue": "./src/vue/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mp/console-sdk": "link:../../../sdk/console-sdk"
+    "@mp/console-sdk": "link:../../../sdk/console-sdk",
+    "vue": "catalog:"
   }
 }
