@@ -329,6 +329,8 @@ CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text
 
 迁移 0065 为 `mp_auth.authorization_code` 增加 `(tenant_id, user_id, client_id)` 部分索引，覆盖 R1 撤销时仍处于 `issued` 状态的授权码。
 
+迁移 0066 将 `consent_revoked` 加入完成通知触发器。R1 与数据库变更一并提交后才发布撤销任务 ID。
+
 `mp_auth.native_otp_challenge` 由核心迁移 0060 建立。记录包含非空租户 ID、登记设备 ID、注册或登录用途、联系地址与验证码的独立 HMAC 摘要、失败次数、创建时间、到期时间及消费时间。采用标准租户 RLS，按 `(tenant_id, contact_hash, created_at DESC)` 查询发码窗口。迁移 0061 为过期清理增加 `(expires_at, id)` 索引。
 
 迁移 0062 给 `mp_auth.sign_in_throttle` 增加 `last_failed_at`。原生登录用该字段记录 Auth 时钟上的失败时间，`updated_at` 继续由数据库更新触发器维护。

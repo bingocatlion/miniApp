@@ -34,7 +34,7 @@ use im_protocol::wire2::{
     prologue::TransportKind,
     uk, ClientHandshakeConfig, Fields, SessionHandle, WireMessage,
 };
-use mp_kernel::ids::OpaqueToken;
+use mp_kernel::ids::{OpaqueToken, PublicIdKind};
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::p2p::{
     MemoryP2pStorage, P2pCallState, P2pMailboxSyncConfig, P2pMailboxSyncService,
@@ -72,6 +72,7 @@ use uuid::Uuid;
 const HOST_REF: &str = "hosts_online_delivery";
 const APP_ID: i64 = 741;
 const TEXT: &str = "hello from an online platform user";
+const CONSENT_ISSUER: &str = "r1-online.fixture.invalid";
 static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,10 @@ enum Scenario {
     RevocationSweep,
     #[cfg(feature = "redis-cache")]
     RevocationNotification,
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    ConsentRevocation {
+        notify: bool,
+    },
 }
 
 impl Scenario {
@@ -123,6 +128,26 @@ impl Scenario {
                 self,
                 Self::PeerCertificateRevocation | Self::PeerRevocationCommitOrder
             )
+    }
+
+    /// Selects the Bearer-bound IM authority and the R1 user route.
+    fn revokes_consent(self) -> bool {
+        match self {
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            Self::ConsentRevocation { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Installs the production notification bridge only for the fast path.
+    fn notifies_revocation(self) -> bool {
+        match self {
+            #[cfg(feature = "redis-cache")]
+            Self::RevocationNotification => true,
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            Self::ConsentRevocation { notify: true } => true,
+            _ => false,
+        }
     }
 }
 
@@ -228,6 +253,29 @@ fn bind_user(
     )
     .unwrap()
     .token
+}
+
+/// Registers a shared MiniApp and auth issuer for the two application-scoped grants.
+fn seed_consent_application(seed: &mut PgConnection, tenant: Uuid, host: Uuid) -> (Uuid, String) {
+    let app = Uuid::now_v7();
+    let app_ref = PublicIdKind::MiniApp.encode(app.as_u128());
+    let org = Uuid::now_v7();
+    seed.batch_execute(&format!(
+        "INSERT INTO public.users (id,tenant_id,username,email,password_hash)
+           VALUES (541,'{tenant}','fixture-r1','fixture-r1@example.invalid','fixture');
+         INSERT INTO mp_developer.developer_org (id,tenant_id,org_ref,name,owner_user_id,state)
+           VALUES ('{org}','{tenant}','fixture-r1-org','R1 Fixture',541,'active');
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,state,approved_scopes)
+           VALUES ('{app}','{tenant}','{org}','{app_ref}','R1 Fixture','active',ARRAY['im.session']);
+         INSERT INTO mp_release.miniapp_host_binding (tenant_id,miniapp_id,host_app_id,state)
+           VALUES ('{tenant}','{app}','{host}','approved');
+         INSERT INTO mp_saas.tenant_domain (tenant_id,domain,kind,state,verify_token)
+           VALUES ('{tenant}','{CONSENT_ISSUER}','auth_issuer','active','r1-fixture');
+         INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+           VALUES ('openid','{{}}','{{}}',false,false),('im.session','{{}}','{{}}',true,true)
+           ON CONFLICT (scope) DO NOTHING"
+    )).unwrap();
+    (app, format!("{app_ref}.sdk"))
 }
 
 /// Sends a protocol RPC over the authenticated socket and reads the matching response.
@@ -453,23 +501,42 @@ async fn should_close_revoked_connection_before_the_fallback_sweep() {
     exercise_two_host_users(Scenario::RevocationNotification).await;
 }
 
+/// A committed R1 job wakes the gateway and closes only the revoked user's Bearer-bound socket.
+#[cfg(all(feature = "redis-cache", feature = "miniapp-sdk-oauth"))]
+#[actix_web::test]
+async fn should_close_consent_revoked_connection_on_committed_notification() {
+    exercise_two_host_users(Scenario::ConsentRevocation { notify: true }).await;
+}
+
+/// A gateway without a notification bridge still enforces R1 on its PostgreSQL sweep.
+#[cfg(feature = "miniapp-sdk-oauth")]
+#[actix_web::test]
+async fn should_close_consent_revoked_connection_on_postgres_sweep() {
+    exercise_two_host_users(Scenario::ConsentRevocation { notify: false }).await;
+}
+
 /// Exercises the same authenticating fixture for delivery and session termination.
 async fn exercise_two_host_users(scenario: Scenario) {
     let _env = UPDATES_ENV.lock().await;
     let url = pg_test_db::fresh_database_url("im_platform_live_dm");
-    // This test binary owns the process-wide Updates factory settings.
+    // This test binary owns the process-wide Updates factory settings. Open idle
+    // connections on demand so the separate fixture databases fit the default PG limit.
     std::env::set_var("DATABASE_URL", &url);
+    std::env::set_var("UPDATES_POOL_MIN_IDLE", "0");
     let service_pool = Pool::builder()
         .max_size(4)
+        .min_idle(Some(0))
         .build(ConnectionManager::new(url.clone()))
         .unwrap();
     let auth_url = format!("{url}&options=-c%20role%3Dmp_auth_app");
     let auth_pool = Pool::builder()
         .max_size(3)
+        .min_idle(Some(0))
         .build(ConnectionManager::new(auth_url.clone()))
         .unwrap();
     let im_pool = Pool::builder()
         .max_size(4)
+        .min_idle(Some(0))
         .build(ConnectionManager::new(format!(
             "{url}&options=-c%20role%3Dab_im_app"
         )))
@@ -485,6 +552,9 @@ async fn exercise_two_host_users(scenario: Scenario) {
          INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
          VALUES ('{tenant_id}', {APP_ID}, '{host_app_id}', 'sandbox');"
     )).unwrap();
+    let consent_app = scenario
+        .revokes_consent()
+        .then(|| seed_consent_application(&mut seed, tenant_id, host_app_id));
     let secret = [0x29; 32];
     let clock = Arc::new(SystemClock);
     let gateway_config = ProtocolServerConfig {
@@ -542,7 +612,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
         .unwrap()
         .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(message_server)));
     #[cfg(feature = "redis-cache")]
-    let mut bridge = if scenario == Scenario::RevocationNotification {
+    let mut bridge = if scenario.notifies_revocation() {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
         use mp_server::oauth_revocation::IM_REVOCATION_CHANNEL;
         let endpoint = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -664,9 +734,19 @@ async fn exercise_two_host_users(scenario: Scenario) {
     );
     let mut chains = SurfaceChains::offline();
     chains.features.im = true;
-    let served = BTreeSet::from([Surface::OAuth]);
+    let mut served = BTreeSet::from([Surface::OAuth]);
+    if consent_app.is_some() {
+        served.insert(Surface::Open);
+    }
     let oauth = test::init_service(
         App::new()
+            .app_data(web::Data::new(
+                mp_server::surfaces::oauth_jwks::JwksRuntime::new(
+                    auth_pool.clone(),
+                    clock.clone(),
+                    None,
+                ),
+            ))
             .app_data(web::Data::new(DeviceSessionVerifier::new(auth_pool, clock)))
             .app_data(web::Data::new(issuer))
             .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
@@ -676,6 +756,8 @@ async fn exercise_two_host_users(scenario: Scenario) {
     let mut users = Vec::new();
     let mut registrations = Vec::new();
     let mut device_tokens = Vec::new();
+    let mut authorizations = Vec::new();
+    let mut consent_resume = Vec::new();
     for (index, name) in ["sender", "recipient"].into_iter().enumerate() {
         let signer = SigningKey::from_bytes(&[index as u8 + 31; 32]);
         let device = bind_user(
@@ -691,20 +773,73 @@ async fn exercise_two_host_users(scenario: Scenario) {
         let noise_private = [index as u8 + 61; 32];
         let public_key = x25519_public(&noise_private);
         let input = mp_kernel::im_device_proof::signing_input(&device.hash(), &public_key);
-        let response = test::call_service(
-            &oauth,
-            test::TestRequest::post()
-                .uri("/oauth2/im:credentials")
-                .insert_header((header::AUTHORIZATION, format!("Device {}", device.expose())))
-                .insert_header(("X-Wire2-Device-Key", hex::encode(public_key)))
-                .insert_header((
-                    "X-Wire2-Device-Proof",
-                    hex::encode(signer.sign(&input).to_bytes()),
+        let mut request = test::TestRequest::post()
+            .uri("/oauth2/im:credentials")
+            .insert_header(("X-Wire2-Device-Key", hex::encode(public_key)))
+            .insert_header((
+                "X-Wire2-Device-Proof",
+                hex::encode(signer.sign(&input).to_bytes()),
+            ))
+            .set_json(serde_json::json!({}));
+        request = if let Some((app, client)) = &consent_app {
+            let id = Uuid::now_v7();
+            let digest = hex::encode(device.hash());
+            assert_eq!(
+                diesel::sql_query(format!(
+                    "INSERT INTO mp_auth.consent (id,tenant_id,user_id,miniapp_id,scopes)
+                 SELECT '{id}',tenant_id,user_id,'{app}',ARRAY['im.session']
+                 FROM mp_auth.device_session WHERE token_hash = decode('{digest}','hex')"
                 ))
-                .set_json(serde_json::json!({}))
-                .to_request(),
-        )
-        .await;
+                .execute(&mut seed)
+                .unwrap(),
+                1
+            );
+            let device_auth = format!("Device {}", device.expose());
+            let authorized = test::call_service(
+                &oauth,
+                test::TestRequest::post()
+                    .uri("/oauth2/authorize")
+                    .insert_header((header::AUTHORIZATION, device_auth.as_str()))
+                    .set_json(serde_json::json!({
+                        "client_id": client, "scope": "openid im.session", "prompt": "none",
+                        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+                        "code_challenge_method": "S256"
+                    }))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(authorized.status().as_u16(), 200);
+            let response: Value = test::read_body_json(authorized).await;
+            let code = response["data"]["code"].as_str().expect("issued SDK code");
+            let tokens = test::call_service(
+                &oauth,
+                test::TestRequest::post()
+                    .uri("/oauth2/token")
+                    .insert_header((header::AUTHORIZATION, device_auth.as_str()))
+                    .set_form([
+                        ("grant_type", "authorization_code"),
+                        ("client_id", client.as_str()),
+                        ("code", code),
+                        (
+                            "code_verifier",
+                            "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                        ),
+                    ])
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(tokens.status().as_u16(), 200);
+            let tokens: Value = test::read_body_json(tokens).await;
+            let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+            let request = request
+                .insert_header((header::AUTHORIZATION, bearer.as_str()))
+                .insert_header(("X-Device-Session", device.expose()));
+            authorizations.push((id, bearer));
+            request
+        } else {
+            request.insert_header((header::AUTHORIZATION, format!("Device {}", device.expose())))
+        };
+        let response = test::call_service(&oauth, request.to_request()).await;
         assert_eq!(
             response.status().as_u16(),
             200,
@@ -760,6 +895,10 @@ async fn exercise_two_host_users(scenario: Scenario) {
             "{name}: {:?}",
             state.reason
         );
+        if scenario.revokes_consent() && index == 0 {
+            assert!(!state.resume_token.is_empty());
+            consent_resume = state.resume_token;
+        }
         call(
             &mut socket,
             &session,
@@ -1457,50 +1596,72 @@ async fn exercise_two_host_users(scenario: Scenario) {
             )
             .await;
         }
-        assert!(HostSessionRepository::revoke(&mut auth, scope, "sender", Utc::now()).unwrap());
+        let expected_reason = if scenario.revokes_consent() {
+            let (id, bearer) = &authorizations[0];
+            let response = test::call_service(
+                &oauth,
+                test::TestRequest::delete()
+                    .uri(&format!("/v1/open/authorizations/{id}?view=app"))
+                    .insert_header((header::HOST, CONSENT_ISSUER))
+                    .insert_header((header::AUTHORIZATION, bearer.as_str()))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(response.status().as_u16(), 200);
+            "consent_revoked"
+        } else {
+            assert!(HostSessionRepository::revoke(&mut auth, scope, "sender", Utc::now()).unwrap());
+            "host_session_revoked"
+        };
+        let committed_at = tokio::time::Instant::now();
         #[cfg(feature = "redis-cache")]
         if let Some((worker, context, _, receipts)) = &mut bridge {
             use mp_server::worker::Worker;
             assert_eq!(worker.tick(context).await.unwrap(), 0);
             let payload = tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
                 .await
-                .unwrap()
+                .expect("committed revocation should appear on the IM notification channel")
                 .unwrap()
                 .unwrap();
             let receipt: Value = serde_json::from_slice(&payload).unwrap();
             assert!(receipt["job_id"].as_i64().unwrap() > 0);
-            assert_eq!(receipt["reason"], "host_session_revoked");
+            assert_eq!(receipt["reason"], expected_reason);
         }
-        let deadline = match scenario {
-            #[cfg(feature = "redis-cache")]
-            Scenario::RevocationNotification => Duration::from_secs(5),
-            _ => Duration::from_secs(35),
-        };
-        let revoked = tokio::time::timeout(deadline, async {
-            let mut revoked_state = false;
-            while let Some(frame) = sender_socket.next().await {
-                match frame.unwrap() {
-                    Frame::Binary(frame) => {
-                        let opened = sender_session.open(&frame).unwrap();
-                        for message in &opened.messages {
-                            if let Some((session_state::REVOKED, state)) =
-                                im_protocol::wire2::auth::decode_session_state(message)
-                            {
-                                assert_eq!(state.reason.unwrap().safe_message, "SESSION_REVOKED");
-                                revoked_state = true;
+        let deadline = Duration::from_secs(if scenario.notifies_revocation() {
+            5
+        } else {
+            35
+        });
+        let revoked =
+            tokio::time::timeout(deadline.saturating_sub(committed_at.elapsed()), async {
+                let mut revoked_state = false;
+                while let Some(frame) = sender_socket.next().await {
+                    match frame.unwrap() {
+                        Frame::Binary(frame) => {
+                            let opened = sender_session.open(&frame).unwrap();
+                            for message in &opened.messages {
+                                if let Some((session_state::REVOKED, state)) =
+                                    im_protocol::wire2::auth::decode_session_state(message)
+                                {
+                                    assert_eq!(
+                                        state.reason.unwrap().safe_message,
+                                        "SESSION_REVOKED"
+                                    );
+                                    revoked_state = true;
+                                }
                             }
                         }
+                        Frame::Close(reason) => {
+                            assert_eq!(reason.unwrap().code, awc::ws::CloseCode::Policy);
+                            return revoked_state;
+                        }
+                        _ => {}
                     }
-                    Frame::Close(reason) => {
-                        assert_eq!(reason.unwrap().code, awc::ws::CloseCode::Policy);
-                        return revoked_state;
-                    }
-                    _ => {}
                 }
-            }
-            false
-        })
-        .await;
+                false
+            })
+            .await;
+        let close_time = committed_at.elapsed();
         call(
             recipient_socket,
             recipient_session,
@@ -1509,6 +1670,45 @@ async fn exercise_two_host_users(scenario: Scenario) {
             Vec::new(),
         )
         .await;
+        if scenario.revokes_consent() && matches!(revoked, Ok(true)) {
+            let (socket_url, handshake, authentication) = sender_reconnect;
+            let (_, mut retry) = awc::Client::new()
+                .ws(socket_url.as_str())
+                .connect()
+                .await
+                .unwrap();
+            let (status, state, _) = wire2_socket::open_wire_with_state(
+                &mut retry,
+                handshake.clone(),
+                authentication.clone(),
+            )
+            .await;
+            assert_eq!(status, session_state::PENDING_AUTH);
+            assert_eq!(state.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+            close_socket(&mut retry).await;
+
+            let (_, mut retry) = awc::Client::new()
+                .ws(socket_url.as_str())
+                .connect()
+                .await
+                .unwrap();
+            let (status, state, _) = wire2_socket::open_wire_with_state(
+                &mut retry,
+                handshake.clone(),
+                ClientAuth {
+                    resume_token: consent_resume,
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(status, session_state::RESUME_REJECTED);
+            assert_eq!(state.reason.unwrap().safe_message, "RESUME_TOKEN_UNKNOWN");
+            close_socket(&mut retry).await;
+            println!(
+                "WIRE2_CONSENT_REVOCATION reason={expected_reason} close_ms={}",
+                close_time.as_millis()
+            );
+        }
         if !matches!(revoked, Ok(true)) {
             close_socket(sender_socket).await;
         }

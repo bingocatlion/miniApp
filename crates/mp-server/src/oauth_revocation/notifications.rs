@@ -131,7 +131,7 @@ fn read_committed_receipts(conn: &mut PgConnection) -> Result<Vec<Receipt>, Repo
     Ok(diesel::sql_query(
         "SELECT id AS job_id, reason FROM mp_auth.revocation_job
          WHERE id = ANY($1) AND state = 'done'
-           AND reason IN ('user_banned', 'user_deleted', 'device_revoked', 'host_session_revoked',
+           AND reason IN ('consent_revoked', 'user_banned', 'user_deleted', 'device_revoked', 'host_session_revoked',
                           'tenant_suspended', 'host_app_suspended')
          ORDER BY id /* system */",
     )

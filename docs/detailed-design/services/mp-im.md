@@ -1139,6 +1139,8 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 平台 Wire2 网关每 30 秒核对本机连接的 PostgreSQL 授权。启用 Redis 时，OAuth 撤销 worker 还会在确认任务已提交并完成后发布 `mp:im:revoke`。各网关收到通知后立即触发复核，并在 Redis 恢复订阅时补一次检查。频道使用与 `mp:revocation` 相同的部署命名空间。
 
+用户主动撤销应用授权时，R1 的完成记录通过同一通知路径触发复核。受影响的是使用该应用用户 Bearer 建立的连接。关闭后原协议凭据和恢复票据都会被拒绝，同宿主的其他有效授权继续服务。
+
 扫描按租户批量调用平台授权函数。设备会话、宿主会话、租户与宿主状态，以及 Bearer 客户端绑定的用户授权均按首连规则检查。确认当前授权失效后，网关先发加密的 `SESSION(REVOKED)`，再以 WebSocket 1008 关闭。数据库读取失败时记录诊断并等待下一轮复核。
 
 例如，宿主调用 `dist.host_sessions.revoke` 清除用户 A 的会话。用户 A 的在线连接收到 `SESSION_REVOKED`，同宿主用户 B 的连接继续处理 RPC。关闭目标为撤销提交后 60 秒内。

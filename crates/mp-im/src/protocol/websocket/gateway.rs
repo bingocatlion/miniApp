@@ -185,7 +185,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketHost for Wire2WebSocketGateway<S>
         if self.config.platform_credentials_only {
             self.platform_sockets.lock().insert(
                 link.connection_id.clone(),
-                PlatformSocket::new(link, outbound),
+                PlatformSocket::new(link, &self.auth, outbound),
             );
         }
     }
