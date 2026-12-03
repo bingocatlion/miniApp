@@ -406,8 +406,9 @@ const result = await rotation.run(undefined);
 
 ## 9. i18n
 
-- vue-i18n 11 `[搬: src/locales]`；`src/locales/langs/{zh-cn,en-us,ja-jp}.ts` 由 `@mp/web-locales` re-export；NaiveUI `dateZhCN / zhCN` 等 `[搬: src/locales/naive.ts]` 增加 `jaJP`。
+- 三个控制台的 Vue I18n 配置调用 `@mp/web-locales` 的 `createConsoleMessages`。公共词条集中维护，控制台按独立路由集合取词。NaiveUI 使用对应的组件与日期语言包，包括 `jaJP` 和 `dateJaJP`。官网从 `@mp/web-locales/website` 读取当前路由的标题与导航文案，页面导航保留用户选定的语言。
 - 命名空间：`route.<key>`（菜单）、`page.<module>.<field>`（页面）、`common.*` `[搬]`、`labels.<enum>.<value>`（状态枚举，如 `labels.version_state.tenant_review`，枚举值不得直出）、`error.<key>`（与 `error-codes.md` i18n key 同名，CI 校验词典全部码存在于三种语言；SDK 本地 9000–9099 码的 `sdk.*` key 同样纳入）、`perm.<methodId>`（按钮名与门控原因）。
+- `scripts/gen-sdk.mjs` 从错误码目录、SDK 本地错误表和 API catalog 生成必需的词条键。页面通过 `translateError(errorKey)` 渲染公开错误文案，未知错误键回退至当前语言的 `error.general`。可直接使用 `$t('labels.version_state.tenant_review')` 和 `$t('perm.admin.signing_keys.rotate')` 读取状态与权限标签。
 - 租户覆盖：`tenant.i18n_overrides` 随 `auth.user_info` 下发为 `{locale: {key: text}}`，登录后 `mergeLocaleMessage`；只允许覆盖 `page.* / labels.*`，`error.*` 不可覆盖。
 - 语言切换顺序：`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`；切换调用 `routeStore.updateGlobalMenusByLocale()` `[搬]`。
 

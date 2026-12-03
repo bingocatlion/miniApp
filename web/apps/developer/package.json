@@ -18,6 +18,7 @@
     "@better-scroll/core": "2.5.1",
     "@iconify/vue": "5.0.3",
     "@mp/console-sdk-adapter": "workspace:*",
+    "@mp/web-locales": "workspace:*",
     "@mp/web-shared": "workspace:*",
     "@sa/axios": "workspace:*",
     "@sa/color": "workspace:*",

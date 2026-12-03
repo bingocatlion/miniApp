@@ -1,10 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { websiteMessages } from '@mp/web-locales/website';
+import type { WebsitePageKey } from '@mp/web-locales/website';
 import BlankLayout from '../layouts/BlankLayout.vue';
 import HomePage from '../views/HomePage.vue';
 import SitePage from '../views/SitePage.vue';
 import { publicPages } from './pages';
+import { publicLocale } from '../locale';
 
-const notFoundTitle = '页面不存在';
+const defaultTitles = websiteMessages('zh-CN').route;
 
 /** Registers public routes locally for both in-app navigation and direct links. */
 export const router = createRouter({
@@ -16,32 +19,35 @@ export const router = createRouter({
       meta: { constant: true },
       children: [
         { path: '', name: 'home', component: HomePage },
-        ...publicPages.map(({ path, name, title }) => ({
+        ...publicPages.map(({ path, name }) => ({
           path,
           name,
           component: SitePage,
-          meta: { title },
-          props: { title }
+          meta: { title: defaultTitles[name], titleKey: name },
+          props: { titleKey: name }
         })),
         {
           path: '404',
           name: '404',
           component: SitePage,
-          meta: { title: notFoundTitle },
-          props: { title: notFoundTitle }
+          meta: { title: defaultTitles['404'], titleKey: '404' },
+          props: { titleKey: '404' }
         },
         {
           path: ':pathMatch(.*)*',
           component: SitePage,
-          meta: { title: notFoundTitle },
-          props: { title: notFoundTitle }
+          meta: { title: defaultTitles['404'], titleKey: '404' },
+          props: { titleKey: '404' }
         }
       ]
     }
   ]
 });
 
-router.afterEach(({ meta }) => {
+router.afterEach(({ meta, query }) => {
   const siteTitle = import.meta.env.VITE_APP_TITLE;
-  document.title = typeof meta.title === 'string' ? `${meta.title} · ${siteTitle}` : siteTitle;
+  const locale = publicLocale(query.lang);
+  const titleKey = meta.titleKey as WebsitePageKey | undefined;
+  document.documentElement.lang = locale;
+  document.title = titleKey ? `${websiteMessages(locale).route[titleKey]} · ${siteTitle}` : siteTitle;
 });

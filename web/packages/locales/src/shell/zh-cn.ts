@@ -1,6 +1,5 @@
-const local: App.I18n.Schema = {
+const local = {
   system: {
-    title: import.meta.env.VITE_APP_TITLE,
     updateTitle: '系统版本更新通知',
     updateContent: '检测到系统有新版本发布，是否立即刷新页面？',
     updateConfirm: '立即刷新',
@@ -221,39 +220,6 @@ const local: App.I18n.Schema = {
       resetConfig: '重置配置',
       resetSuccessMsg: '重置成功'
     }
-  },
-  route: {
-    login: '登录',
-    403: '无权限',
-    404: '页面不存在',
-    500: '服务器错误',
-    'iframe-page': '外链页面',
-    home: '首页',
-    tenants: '租户',
-    tenants_detail: '租户详情',
-    'tenant-applications': '租户申请',
-    plans: '套餐模板',
-    domains: '自定义域名',
-    reviews: '平台复核',
-    reviews_detail: '复核工作台',
-    apps: '小程序',
-    'developer-orgs': '开发者组织',
-    users: '控制台账号',
-    access: '访问控制',
-    access_roles: '角色管理',
-    access_policies: '访问策略',
-    access_menus: '菜单管理',
-    oauth: 'OAuth',
-    oauth_scopes: '权限范围',
-    oauth_keys: '签名密钥',
-    'search-ops': '搜索运维',
-    'analytics-ops': '分析运维',
-    analytics: '数据分析',
-    i18n: '多语言词条',
-    approvals: '双人审批',
-    audit: '审计',
-    'notify-templates': '通知模板',
-    system: '系统状态'
   },
   page: {
     login: {

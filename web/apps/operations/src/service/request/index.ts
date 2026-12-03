@@ -1,6 +1,6 @@
 import { createConsoleSession } from '@mp/console-sdk-adapter';
 import { useAuthStore } from '@/store/modules/auth';
-import { $t } from '@/locales';
+import { $t, translateError } from '@/locales';
 import { clearAuthStorage, saveConsoleTokens } from '@/store/modules/auth/shared';
 import { getServiceBaseURL } from '@/utils/service';
 import { localStg } from '@/utils/storage';
@@ -32,7 +32,7 @@ export const getConsoleApi = createConsoleSession({
       }
       window.$dialog.error({
         title: $t('common.error'),
-        content: `${$t('common.error')} (${error.code})`,
+        content: translateError(error.errorKey),
         positiveText: $t('common.confirm'),
         maskClosable: false,
         closeOnEsc: false,

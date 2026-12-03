@@ -1,9 +1,10 @@
+import { languageOptions } from '@mp/web-locales';
 import { effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { breakpointsTailwind, useBreakpoints, useEventListener } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { setLocale } from '@/locales';
+import { getLocale, setLocale } from '@/locales';
 import { setDayjsLocale } from '@/locales/dayjs';
 import { router } from '@/router';
 import { updateDocumentTitle } from '@/router/guard/title';
@@ -50,18 +51,9 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     routeStore.resetRouteCache();
   }
 
-  const locale = ref<App.I18n.LangType>(localStg.get('lang') || 'zh-CN');
+  const locale = ref<App.I18n.LangType>(getLocale());
 
-  const localeOptions: App.I18n.LangOption[] = [
-    {
-      label: '中文',
-      key: 'zh-CN'
-    },
-    {
-      label: 'English',
-      key: 'en-US'
-    }
-  ];
+  const localeOptions: App.I18n.LangOption[] = [...languageOptions];
 
   function changeLocale(lang: App.I18n.LangType) {
     locale.value = lang;

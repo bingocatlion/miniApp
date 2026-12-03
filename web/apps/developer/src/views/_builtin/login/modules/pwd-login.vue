@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
-import { $t } from '@/locales';
+import { $t, translateError } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 import { useNaiveForm } from '@/hooks/common/form';
 
@@ -27,7 +27,7 @@ async function handleSubmit() {
 <template>
   <NForm ref="formRef" :model="model" :rules="rules" size="large" :show-label="false" @submit.prevent="handleSubmit">
     <NAlert v-if="authStore.loginError" type="error" class="mb-16px" role="alert">
-      {{ authStore.loginError.code === 1100 ? $t('page.login.pwdLogin.authFailed') : $t('common.error') }}
+      {{ translateError(authStore.loginError.errorKey) }}
     </NAlert>
     <NFormItem path="userName">
       <NInput

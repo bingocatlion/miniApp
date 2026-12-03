@@ -296,7 +296,7 @@ declare namespace App {
   namespace I18n {
     type RouteKey = import('@elegant-router/types').RouteKey;
 
-    type LangType = 'en-US' | 'zh-CN';
+    type LangType = import('@mp/web-locales').WebLocale;
 
     type LangOption = {
       label: string;
@@ -614,7 +614,7 @@ declare namespace App {
         : K
       : never;
 
-    type I18nKey = GetI18nKey<Schema>;
+    type I18nKey = GetI18nKey<Schema> | import('@mp/web-locales').ContractLocaleKey;
 
     type TranslateOptions<Locales extends string> = import('vue-i18n').TranslateOptions<Locales>;
 

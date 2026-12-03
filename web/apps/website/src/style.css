@@ -20,6 +20,18 @@ h1 {
   font-size: clamp(1.75rem, 5vw, 2.5rem);
 }
 
+.site-language {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.site-language select {
+  font: inherit;
+}
+
 a {
   color: #1645a6;
   text-underline-offset: 0.2em;

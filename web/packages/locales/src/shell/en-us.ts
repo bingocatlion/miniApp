@@ -1,6 +1,5 @@
-const local: App.I18n.Schema = {
+const local = {
   system: {
-    title: import.meta.env.VITE_APP_TITLE,
     updateTitle: 'System Version Update Notification',
     updateContent: 'A new version of the system has been detected. Do you want to refresh the page immediately?',
     updateConfirm: 'Refresh immediately',
@@ -225,27 +224,6 @@ const local: App.I18n.Schema = {
       resetConfig: 'Reset Config',
       resetSuccessMsg: 'Reset Success'
     }
-  },
-  route: {
-    login: 'Login',
-    403: 'No Permission',
-    404: 'Page Not Found',
-    500: 'Server Error',
-    'iframe-page': 'Iframe',
-    home: 'Home',
-    'invites-accept': 'Accept invitation',
-    'verify-email': 'Verify email',
-    orgs: 'Developer organizations',
-    orgs_detail: 'Organization details',
-    apps: 'Mini apps',
-    apps_create: 'Register mini app',
-    apps_detail: 'Mini app details',
-    versions: 'Versions',
-    versions_upload: 'Upload version',
-    versions_detail: 'Version details',
-    search: 'Search',
-    account: 'Account',
-    docs: 'Documentation'
   },
   page: {
     login: {

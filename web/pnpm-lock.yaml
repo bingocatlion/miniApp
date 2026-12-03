@@ -227,6 +227,9 @@ importers:
       '@mp/console-sdk-adapter':
         specifier: workspace:*
         version: link:../../packages/console-sdk-adapter
+      '@mp/web-locales':
+        specifier: workspace:*
+        version: link:../../packages/locales
       '@mp/web-shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -378,6 +381,9 @@ importers:
       '@mp/console-sdk-adapter':
         specifier: workspace:*
         version: link:../../packages/console-sdk-adapter
+      '@mp/web-locales':
+        specifier: workspace:*
+        version: link:../../packages/locales
       '@mp/web-shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -529,6 +535,9 @@ importers:
       '@mp/console-sdk-adapter':
         specifier: workspace:*
         version: link:../../packages/console-sdk-adapter
+      '@mp/web-locales':
+        specifier: workspace:*
+        version: link:../../packages/locales
       '@mp/web-shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -671,6 +680,9 @@ importers:
 
   apps/website:
     dependencies:
+      '@mp/web-locales':
+        specifier: workspace:*
+        version: link:../../packages/locales
       vue:
         specifier: 'catalog:'
         version: 3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)

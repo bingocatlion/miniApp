@@ -15,6 +15,7 @@ import { renderOpenApi } from './contract/gen-openapi.mjs';
 import { renderContractTest } from './contract/gen-contract-test.mjs';
 import { renderConsoleWasm, renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
 import { renderTypes, renderNamespace, renderPermissions, renderErrorCodes, renderFallback, renderPermCodes } from './contract/gen-ts.mjs';
+import { renderLocaleKeys } from './contract/gen-locale-keys.mjs';
 import { build as buildLogFields, LOG_FIELDS_JSON } from './dd/gen-log-fields.mjs';
 
 export const RUST_GENERATED = 'crates/mp-contract/src/generated.rs';
@@ -56,6 +57,7 @@ export function renderAll() {
     [`${TS_GEN_DIR}/error-codes.ts`, renderErrorCodes(doc, errors)],
     ['sdk/console-sdk/src/fallback/management.ts', renderFallback(doc)],
     ['web/packages/shared/src/perm-codes.ts', renderPermCodes(doc)],
+    ['web/packages/locales/src/generated-keys.ts', renderLocaleKeys(doc, errors)],
   ];
 }
 
