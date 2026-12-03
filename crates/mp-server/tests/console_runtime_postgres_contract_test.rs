@@ -1510,3 +1510,82 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     server.kill().await.unwrap();
     captcha_handle.stop(true).await;
 }
+
+/// Lists tenant references through the guarded operations surface and resolves them in the same runtime.
+#[actix_web::test]
+async fn should_select_an_active_tenant_using_the_operations_directory() {
+    let (database_url, mut db, tenant) = fixture();
+    let suspended = Uuid::now_v7();
+    let writer = reqwest::Url::parse(&database_url)
+        .unwrap()
+        .username()
+        .to_owned();
+    db.batch_execute(&format!(
+        "GRANT mp_ops_readonly TO {writer};
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:82','platform_admin','*');
+         INSERT INTO public.tenants (id,name,domain,state)
+         VALUES ('{suspended}','Suspended','suspended.invalid','suspended');"
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut process, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let operator = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":"fixture-ops","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let operator = enroll_seeded_console(
+        &client,
+        &origin,
+        "admin",
+        operator["access_token"].as_str().unwrap(),
+    )
+    .await;
+    let token = operator["access_token"].as_str().unwrap();
+    let (status, tenants) = get_console(
+        &client,
+        &origin,
+        "admin/tenants?state=active&page_size=1",
+        token,
+    )
+    .await;
+    assert_eq!(
+        (status, tenants["code"].as_u64()),
+        (StatusCode::OK, Some(0))
+    );
+    let reference = mp_kernel::ids::PublicIdKind::Tenant.encode(tenant.as_u128());
+    assert_eq!(
+        tenants["data"][0],
+        json!({"tenant_ref":reference,"name":"Console","state":"active"})
+    );
+    assert_eq!(tenants["pagination"]["total"], 1);
+
+    let check = |reference: String| {
+        client
+            .get(format!("{origin}/api/v1/admin/tenants"))
+            .bearer_auth(token)
+            .header("X-Tenant-Id", reference)
+            .send()
+    };
+    let response = check(reference).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let unavailable = mp_kernel::ids::PublicIdKind::Tenant.encode(suspended.as_u128());
+    let response = check(unavailable).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.json::<Value>().await.unwrap()["code"], 1301);
+    let missing = mp_kernel::ids::PublicIdKind::Tenant.encode(Uuid::now_v7().as_u128());
+    let response = check(missing).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(response.json::<Value>().await.unwrap()["code"], 1300);
+    let response = check("fixture-invalid-tenant".into()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.json::<Value>().await.unwrap()["code"], 1001);
+    process.kill().await.unwrap();
+    captcha.stop(true).await;
+}

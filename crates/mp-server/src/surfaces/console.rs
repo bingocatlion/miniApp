@@ -30,6 +30,7 @@ use mp_contract::{
     AuthLogoutDev, AuthMfaDisableDev, AuthMfaEnrollDev, AuthMfaVerifyDev, AuthUserInfoDev,
     MethodSpec, Surface,
 };
+use mp_kernel::ids::PublicIdKind;
 use std::future::{ready, Ready};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -428,11 +429,6 @@ where
 
     fn call(&self, req: ServiceRequest) -> Self::Future {
         let user = req.extensions().get::<AuthenticatedUser>().cloned();
-        let target = req
-            .headers()
-            .get("X-Tenant-Id")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| Uuid::parse_str(v.trim()).ok());
         let service = self.service.clone();
         let tenants = self.tenants.clone();
         let admin = self.admin;
@@ -441,8 +437,19 @@ where
                 return reject(req, ErrorCode::TokenInvalid);
             };
             let is_system = user.tenant_id == system_tenant();
-            let tenant_id = match (admin && is_system, target) {
-                (true, Some(t)) => t,
+            let tenant_id = match (admin && is_system, req.headers().get("X-Tenant-Id")) {
+                (true, Some(header)) => {
+                    let target = header.to_str().ok().map(str::trim).and_then(|value| {
+                        PublicIdKind::Tenant
+                            .decode(value)
+                            .map(Uuid::from_u128)
+                            .or_else(|| Uuid::parse_str(value).ok())
+                    });
+                    let Some(target) = target else {
+                        return reject(req, ErrorCode::InvalidParams);
+                    };
+                    target
+                }
                 _ => user.tenant_id,
             };
             let (ctx, rate_limit_rpm) = if is_system && tenant_id == user.tenant_id {

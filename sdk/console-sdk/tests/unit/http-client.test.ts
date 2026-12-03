@@ -121,6 +121,25 @@ describe('headers', () => {
     expect(server.requests.map((r) => r.headers['authorization'])).toEqual(['Bearer tok-1', 'Bearer tok-2']);
   });
 
+  it('should keep an in-progress retry in the tenant where the call started', async () => {
+    vi.useFakeTimers();
+    try {
+      const target = { id: 'admin.apps.list', method: 'GET', path: '/apps', idempotent: false } as const;
+      const { client, server } = setup([{ respond: fail(1005, 429), times: 1 }, { respond: ok([]) }], {
+        surface: 'ops', tenantId: 'mp_tnt_a',
+      });
+      const previous = client.request(target, [], undefined, undefined);
+      client.setTenant('mp_tnt_b');
+      await vi.runAllTimersAsync();
+      await previous;
+      await client.request(target, [], undefined, undefined);
+
+      expect(server.requests.map(request => request.headers['x-tenant-id'])).toEqual(['mp_tnt_a', 'mp_tnt_a', 'mp_tnt_b']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should_send_x_tenant_id_only_on_ops_with_a_tenant', async () => {
     const ops = setup([{ respond: ok() }], { surface: 'ops', tenantId: 'tnt_1' });
     await ops.client.request({ id: 'admin.apps.list', method: 'GET', path: '/api/v1/admin/apps', idempotent: false }, [], undefined, undefined);

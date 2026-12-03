@@ -170,6 +170,7 @@ export class HttpClient {
     assertRevision(d, body);
     const prepared = prepareBody(d, body, opts?.requestId);
     const traceId = newTraceId();
+    const tenant = this.surface === 'ops' ? this.tenant : null;
     this.logger.debug('console_sdk.call', { method_id: d.id, method: d.method, path: url.pathname, request_id: prepared.requestId });
     let refreshed = false;
     let retries = 0;
@@ -180,7 +181,7 @@ export class HttpClient {
       if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) {
         throw localError(1102, { reason: 'logout_session_changed' });
       }
-      r = await this.send(d, url, prepared, opts, traceId);
+      r = await this.send(d, url, prepared, opts, traceId, tenant);
       if (r.ok) break;
       if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) break;
       const err = r.error;
@@ -271,8 +272,9 @@ export class HttpClient {
    * @param traceId trace id of the call
    * @param jsonBody true when a JSON body is sent
    * @param requestId mutation request id (`X-Request-Id`)
+   * @param tenant tenant snapshot for the logical call
    */
-  protected headersFor(d: MethodDescriptor, traceId: string, jsonBody: boolean, requestId: string | undefined): Record<string, string> {
+  protected headersFor(d: MethodDescriptor, traceId: string, jsonBody: boolean, requestId: string | undefined, tenant: string | null): Record<string, string> {
     const h: Record<string, string> = {
       Accept: 'application/json',
       'Accept-Language': this.locale ?? globalThis.navigator?.language ?? DEFAULT_LOCALE,
@@ -281,7 +283,7 @@ export class HttpClient {
     };
     const token = this.credential.getAccessToken();
     if (token) h.Authorization = `Bearer ${token}`;
-    if (this.surface === 'ops' && this.tenant) h['X-Tenant-Id'] = this.tenant;
+    if (tenant) h['X-Tenant-Id'] = tenant;
     if (jsonBody) h['Content-Type'] = 'application/json';
     if (requestId !== undefined && isMutation(d)) h['X-Request-Id'] = requestId;
     return h;
@@ -294,13 +296,14 @@ export class HttpClient {
    * @param prepared prepared body and request id
    * @param opts call options
    * @param traceId trace id
+   * @param tenant tenant snapshot for the logical call
    */
-  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string): Promise<Attempt> {
+  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string, tenant: string | null): Promise<Attempt> {
     const { body, requestId } = prepared;
     const isForm = isFormData(body);
     const sendBody = isMutation(d) && body !== undefined;
     const jsonBody = sendBody && !isForm;
-    const headers = this.headersFor(d, traceId, jsonBody, requestId);
+    const headers = this.headersFor(d, traceId, jsonBody, requestId, tenant);
     const timeout = opts?.timeoutMs ?? (d.upload || isForm ? this.uploadTimeoutMs : this.timeoutMs);
     const timeoutCtl = new AbortController();
     const timer = setTimeout(() => timeoutCtl.abort(new DOMException('timeout', 'TimeoutError')), timeout);

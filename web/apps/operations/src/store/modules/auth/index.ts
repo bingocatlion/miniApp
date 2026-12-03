@@ -2,6 +2,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useAuth } from '@mp/console-sdk-adapter/vue';
+import { PERM } from '@mp/web-shared';
 import { localStg } from '@/utils/storage';
 import { fetchGetUserInfo, fetchLogin, fetchLogout, fetchMfaEnrollment, fetchVerifyMfa } from '@/service/api';
 import { $t } from '@/locales';
@@ -10,6 +11,7 @@ import { SetupStoreId } from '@/enum';
 import { useAppStore } from '../app';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
+import { useOpsTenantStore } from '../ops-tenant';
 import { clearAuthStorage, getToken, saveConsoleTokens } from './shared';
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
@@ -61,6 +63,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       },
       /** Resets navigation after sign-out while leaving a replacement session alone. */
       async resetShell(previousUserId, sessionVersion) {
+        await useOpsTenantStore().reset();
+        if (auth.getSessionVersion() !== sessionVersion) return;
         useAppStore().applyProfileLocale(undefined);
         if (previousUserId) localStg.set('lastLoginUserId', previousUserId);
         if (!route.meta.constant) await toLogin();
@@ -76,5 +80,12 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return VITE_AUTH_ROUTE_MODE === 'static' && auth.userInfo.roles.includes(VITE_STATIC_SUPER_ROLE);
   });
 
-  return { ...auth, isStaticSuper };
+  const canSelectTenant = computed(() => auth.userInfo.buttons.includes(PERM.admin.tenants.list));
+
+  /** Restores the signed-in operator's scope before installing the authorized menu. */
+  function prepareTenantContext() {
+    return useOpsTenantStore().prepare(auth.userInfo.userId, canSelectTenant.value);
+  }
+
+  return { ...auth, isStaticSuper, canSelectTenant, prepareTenantContext };
 });

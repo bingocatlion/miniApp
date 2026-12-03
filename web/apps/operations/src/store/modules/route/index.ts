@@ -169,6 +169,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     if (!authStore.userInfo.userId) {
       await authStore.initUserInfo();
     }
+    await authStore.prepareTenantContext();
 
     if (authRouteMode.value === 'static') {
       initStaticAuthRoute();

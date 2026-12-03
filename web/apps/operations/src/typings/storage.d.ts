@@ -10,6 +10,8 @@ declare namespace StorageType {
   }
 
   interface Local {
+    /** Last selected active tenant, bound to the signed-in operations account. */
+    opsTenant: { account: string; tenantRef: string };
     /** The i18n language */
     lang: App.I18n.LangType;
     /** The token */

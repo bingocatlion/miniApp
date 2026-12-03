@@ -115,6 +115,8 @@
 
 > 命名：方法 ID 与路径用 `admin.*` / `/api/v1/admin`；SDK 与架构文档中的 `ops` namespace 指同一面（`ManagementClient.ops` → `admin.*`）。
 
+运营台切换器使用 `GET /api/v1/admin/tenants?state=active&page=1&page_size=100` 读取活动租户。分页响应中的每条记录包含 `tenant_ref`、`name` 与 `state`。
+
 | 方法 ID | HTTP | 角色 | 幂等 | 说明 |
 |---|---|---|---|---|
 | `admin.tenants.create`、`admin.tenants.list`、`admin.tenants.get`、`admin.tenants.update` | `POST /tenants`、`GET /tenants`、`GET /tenants/{tnt}`、`PATCH /tenants/{tnt}` [搬: `api/tenant.rs`] | PlatformAdmin | ✓ | create `{name, tenant_ref?, plan_id, owner_email, default_locale}` |

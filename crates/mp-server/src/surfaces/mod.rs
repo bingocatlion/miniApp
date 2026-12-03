@@ -46,6 +46,8 @@ mod native_account;
 pub mod oauth;
 #[cfg(feature = "diesel-backend")]
 pub mod oauth_jwks;
+#[cfg(feature = "diesel-backend")]
+mod ops_tenants;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod push_credentials;
 #[cfg(feature = "miniapp-sdk-oauth")]
@@ -170,6 +172,7 @@ pub fn configure(
         tracing::debug!(?surface, prefix, "mounting surface scope");
         let idempotency = idempotent::Idempotency::new(*surface, chains.idempotency.clone());
         let scope = web::scope(prefix)
+            .app_data(web::Data::from(chains.console.permissions.clone()))
             .configure(|c| {
                 disabled::mount(*surface, prefix, c, &chains.features);
                 #[cfg(feature = "diesel-backend")]
@@ -233,6 +236,9 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     }
     #[cfg(feature = "diesel-backend")]
     if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {
+        if surface == Surface::Admin {
+            ops_tenants::mount(_cfg, scope_prefix);
+        }
         console_account::mount(_cfg, surface, scope_prefix);
         console_navigation::mount(_cfg, surface, scope_prefix);
         #[cfg(feature = "redis-cache")]

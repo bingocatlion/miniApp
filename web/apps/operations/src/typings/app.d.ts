@@ -311,6 +311,13 @@ declare namespace App {
     };
 
     type Schema = {
+      opsTenant: {
+        label: string;
+        all: string;
+        directoryUnavailable: string;
+        switchFailed: string;
+        retry: string;
+      };
       system: {
         title: string;
         updateTitle: string;
