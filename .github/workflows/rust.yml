@@ -225,8 +225,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
-      - run: |
-          scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache +            --test cache_contract_test --test console_mfa_enroll_postgres_contract_test
+      - run: >-
+          scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features redis-cache
+          --test cache_contract_test --test console_mfa_enroll_postgres_contract_test
+          --test console_refresh_postgres_contract_test
 
   mq-contract:
     runs-on: ubuntu-24.04

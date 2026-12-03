@@ -45,6 +45,252 @@ struct Check {
 
 const EPOCH: i64 = 1_900_000_000;
 
+/// The real console logout route revokes both credentials for the signed session.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_reject_access_token_within_60s_after_logout() {
+    use actix_web::{test, web, App, HttpResponse};
+    use mp_contract::Surface;
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{roles::Surface as RoleSurface, surfaces};
+    use std::{collections::BTreeSet, time::Duration};
+
+    let Fixture {
+        mut owner,
+        pool,
+        clock,
+        ..
+    } = fixture();
+    let cache = CacheClient::open(
+        &std::env::var("MP_TEST_REDIS_URL").expect("local Redis fixture"),
+        CacheKeyspace::new(
+            "test",
+            Some(&format!("mp:console-logout:{}:", Uuid::new_v4())),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let sessions =
+        PgConsoleSessions::new(pool.clone(), clock.clone()).with_revocation_cache(cache.clone());
+    let config_dir = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        config_dir.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = || {
+        ConsoleJwt::from_config(&config.jwt.console, clock.clone())
+            .unwrap()
+            .unwrap()
+    };
+    let tenant = Uuid::nil();
+    let current = sessions
+        .issue(Audience::Ops, tenant, 73, false)
+        .await
+        .unwrap();
+    let other = sessions
+        .issue(Audience::Ops, tenant, 73, true)
+        .await
+        .unwrap();
+    let token = jwt()
+        .issue_access(Audience::Ops, &current.identity)
+        .unwrap();
+    let other_token = jwt().issue_access(Audience::Ops, &other.identity).unwrap();
+    let mut chains = surfaces::SurfaceChains::offline();
+    chains.console.verifier = Arc::new(JwtConsoleTokens::new(jwt(), Arc::new(sessions.clone())));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(sessions.clone()))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([RoleSurface::Console]),
+                    &chains,
+                    |surface, prefix, cfg| {
+                        surfaces::mount_all(surface, prefix, cfg);
+                        if surface == Surface::Admin {
+                            cfg.route(
+                                "/user/info",
+                                web::get().to(|| async { HttpResponse::Ok().finish() }),
+                            );
+                        }
+                    },
+                )
+            }),
+    )
+    .await;
+    let user_info = |bearer: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/v1/admin/user/info")
+                .insert_header(("Authorization", format!("Bearer {bearer}")))
+                .to_request(),
+        )
+    };
+    assert_eq!(user_info(&token).await.status().as_u16(), 200);
+    let logout = || {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/v1/admin/auth/logout")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+    };
+    let cache_key = format!(
+        "mp:revoked:sid:{tenant}:mp-ops:{}",
+        current.identity.session_id
+    );
+    owner.batch_execute(
+        "CREATE FUNCTION public.reject_logout_revocation() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fixture rejects durable logout'; END;
+         $$;
+         CREATE TRIGGER reject_logout_revocation BEFORE UPDATE OF revoked_at ON mp_identity.console_session
+           FOR EACH ROW WHEN (NEW.user_id=73) EXECUTE FUNCTION public.reject_logout_revocation();",
+    ).unwrap();
+    let rolled_back = logout().await;
+    assert_eq!(rolled_back.status().as_u16(), 503);
+    assert_eq!(user_info(&token).await.status().as_u16(), 200);
+    assert_eq!(
+        cache
+            .connect()
+            .await
+            .unwrap()
+            .get::<Option<String>>(&cache_key)
+            .await
+            .unwrap(),
+        None
+    );
+    owner
+        .batch_execute("DROP TRIGGER reject_logout_revocation ON mp_identity.console_session;")
+        .unwrap();
+
+    let response = logout().await;
+    assert_eq!(response.status().as_u16(), 200);
+    let revoked: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(revoked["code"], 0);
+    let marker: Option<String> = cache
+        .connect()
+        .await
+        .unwrap()
+        .get(&cache_key)
+        .await
+        .unwrap();
+    assert_eq!(marker.as_deref(), Some("1"));
+    let after = user_info(&token).await;
+    assert_eq!(after.status().as_u16(), 401);
+    assert_eq!(
+        test::read_body_json::<serde_json::Value, _>(after).await["code"],
+        1102
+    );
+    assert_eq!(user_info(&other_token).await.status().as_u16(), 200);
+    assert!(matches!(
+        sessions
+            .rotate(Audience::Ops, current.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    let saved = diesel::sql_query(
+        "SELECT revoked_at IS NOT NULL AS ok FROM mp_identity.console_session WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(current.identity.session_id)
+    .get_result::<Check>(&mut owner).unwrap();
+    assert!(saved.ok);
+
+    let offline_database = Pool::builder()
+        .max_size(1)
+        .min_idle(Some(0))
+        .connection_timeout(Duration::from_millis(100))
+        .build_unchecked(ConnectionManager::new("postgresql://127.0.0.1:1/postgres"));
+    let second_process = PgConsoleSessions::new(offline_database, clock.clone())
+        .with_revocation_cache(cache.clone());
+    let cache_only = JwtConsoleTokens::new(jwt(), Arc::new(second_process));
+    assert!(matches!(
+        cache_only.verify(Audience::Ops, &token).await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert!(matches!(
+        cache_only.verify(Audience::Ops, &other_token).await,
+        Err(ErrorCode::ServiceUnavailable)
+    ));
+
+    cache
+        .connect()
+        .await
+        .unwrap()
+        .delete(&cache_key)
+        .await
+        .unwrap();
+    clock.0.store(EPOCH + 60, Ordering::Relaxed);
+    assert_eq!(user_info(&token).await.status().as_u16(), 401);
+    let warmed: Option<String> = cache
+        .connect()
+        .await
+        .unwrap()
+        .get(&cache_key)
+        .await
+        .unwrap();
+    assert_eq!(warmed.as_deref(), Some("1"));
+
+    let offline_cache = CacheClient::open(
+        "redis://127.0.0.1:1/",
+        CacheKeyspace::new("test", None).unwrap(),
+    )
+    .unwrap();
+    let durable_only = JwtConsoleTokens::new(
+        jwt(),
+        Arc::new(PgConsoleSessions::new(pool, clock.clone()).with_revocation_cache(offline_cache)),
+    );
+    assert!(matches!(
+        durable_only.verify(Audience::Ops, &token).await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert!(durable_only
+        .verify(Audience::Ops, &other_token)
+        .await
+        .is_ok());
+
+    diesel::sql_query(
+        "UPDATE mp_identity.console_session SET mfa=false WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(other.identity.session_id)
+    .execute(&mut owner)
+    .unwrap();
+    assert_eq!(user_info(&other_token).await.status().as_u16(), 401);
+    let updated = jwt()
+        .issue_access(
+            Audience::Ops,
+            &mp_server::services::auth::console::ConsoleIdentity {
+                mfa: false,
+                ..other.identity
+            },
+        )
+        .unwrap();
+    assert_eq!(user_info(&updated).await.status().as_u16(), 200);
+    let other_key = format!(
+        "mp:revoked:sid:{tenant}:mp-ops:{}",
+        other.identity.session_id
+    );
+    assert_eq!(
+        cache
+            .connect()
+            .await
+            .unwrap()
+            .get::<Option<String>>(&other_key)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
 /// Live account and role changes restrict signed credentials that lack an MFA proof.
 #[actix_web::test]
 async fn restricts_existing_unverified_sessions_when_mfa_becomes_required() {

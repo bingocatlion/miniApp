@@ -5,6 +5,8 @@ pub mod console;
 pub mod console_login;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod console_mfa_enrollment;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) mod console_revocations;
 #[cfg(feature = "diesel-backend")]
 pub mod console_throttle;
 #[cfg(feature = "diesel-backend")]

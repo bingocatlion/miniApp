@@ -30,6 +30,8 @@ use super::{
 #[cfg(feature = "redis-cache")]
 use crate::services::auth::console::PendingConsoleEnrollment;
 #[cfg(feature = "redis-cache")]
+use crate::services::auth::console_revocations::ConsoleRevocations;
+#[cfg(feature = "redis-cache")]
 use zeroize::Zeroizing;
 
 /// A usable session identity and its new refresh credential.
@@ -89,12 +91,26 @@ pub(crate) struct ConsoleMfaDisableProof {
 pub struct PgConsoleSessions {
     pool: DbPool,
     clock: Arc<dyn Clock>,
+    #[cfg(feature = "redis-cache")]
+    revocations: Option<ConsoleRevocations>,
 }
 
 impl PgConsoleSessions {
     /// Creates the session authority with the serving database pool and clock.
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
-        Self { pool, clock }
+        Self {
+            pool,
+            clock,
+            #[cfg(feature = "redis-cache")]
+            revocations: None,
+        }
+    }
+
+    /// Enables the optional cache for sessions confirmed revoked by PostgreSQL.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_revocation_cache(mut self, cache: mp_infra::cache::CacheClient) -> Self {
+        self.revocations = Some(ConsoleRevocations::new(cache));
+        self
     }
 
     /// Opens a session for an account authenticated by the caller.
@@ -415,21 +431,77 @@ impl PgConsoleSessions {
     ) -> Result<ConsoleSessionAccess, ErrorCode> {
         identity.validate(audience)?;
         let identity = *identity;
-        self.run(move |conn, clock| {
-            let key = SessionKey {
-                tenant_id: identity.tenant_id,
-                session_id: identity.session_id,
-            };
-            TenantTx::run_with(conn, key.tenant_id, |conn| {
-                let account = key.active_account(conn, audience, &identity, clock, false)?;
-                Ok(ConsoleSessionAccess {
-                    locale: account.locale,
-                    mfa_restricted: !identity.mfa
-                        && mfa_required(conn, key.tenant_id, identity.user_id)?,
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.revocations {
+            if cache.contains(audience, identity).await {
+                return Err(ErrorCode::TokenInvalid);
+            }
+        }
+        let access = self
+            .run(move |conn, clock| {
+                let key = SessionKey {
+                    tenant_id: identity.tenant_id,
+                    session_id: identity.session_id,
+                };
+                TenantTx::run_with(conn, key.tenant_id, |conn| {
+                    let account = match key.active_account(conn, audience, &identity, clock, false)
+                    {
+                        Err(SessionError::Revoked) => return Ok(None),
+                        result => result?,
+                    };
+                    Ok(Some(ConsoleSessionAccess {
+                        locale: account.locale,
+                        mfa_restricted: !identity.mfa
+                            && mfa_required(conn, key.tenant_id, identity.user_id)?,
+                    }))
                 })
             })
+            .await?;
+        if let Some(access) = access {
+            return Ok(access);
+        }
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.revocations {
+            cache.remember(audience, identity).await;
+        }
+        Err(ErrorCode::TokenInvalid)
+    }
+
+    /// Commits revocation of the exact session represented by the verified bearer.
+    pub(crate) async fn logout(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<(), ErrorCode> {
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                key.active_account(conn, audience, &identity, clock, true)?;
+                let changed = diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET revoked_at=$4
+                     WHERE tenant_id=$1 AND id=$2 AND user_id=$3 AND revoked_at IS NULL",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<Timestamptz, _>(clock.now())
+                .execute(conn)?;
+                if changed != 1 {
+                    return Err(SessionError::Unavailable);
+                }
+                Ok(())
+            })
         })
-        .await
+        .await?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.revocations {
+            cache.remember(audience, identity).await;
+        }
+        Ok(())
     }
 
     /// Returns the label of the account preparing its first authenticator on an active session.
@@ -863,6 +935,7 @@ pub(super) fn mfa_required(
 /// Internal failure types keep database diagnostics out of public credential responses.
 enum SessionError {
     Refused(ErrorCode),
+    Revoked,
     Unavailable,
 }
 
@@ -894,6 +967,7 @@ impl SessionError {
     fn code(self) -> ErrorCode {
         match self {
             Self::Refused(code) => code,
+            Self::Revoked => ErrorCode::TokenInvalid,
             Self::Unavailable => ErrorCode::ServiceUnavailable,
         }
     }
@@ -950,14 +1024,16 @@ impl SessionKey {
     ) -> Result<Account, SessionError> {
         let account = Account::load(conn, self.tenant_id, identity.user_id, audience, lock)?;
         let session = self.load(conn, audience, lock)?;
-        if session.revoked_at.is_some()
-            || session.expired(audience, clock.now())
-            || session.user_id != identity.user_id
-            || session.mfa != identity.mfa
-        {
+        if session.user_id != identity.user_id || account.public_id != identity.public_id {
             return Err(ErrorCode::TokenInvalid.into());
         }
-        if !account.is_active || account.public_id != identity.public_id {
+        if session.revoked_at.is_some() {
+            return Err(SessionError::Revoked);
+        }
+        if session.expired(audience, clock.now())
+            || session.mfa != identity.mfa
+            || !account.is_active
+        {
             return Err(ErrorCode::TokenInvalid.into());
         }
         Ok(account)
