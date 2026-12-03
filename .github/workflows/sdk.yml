@@ -129,7 +129,7 @@ jobs:
           targets: aarch64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
       - name: Build and verify the Swift xcframework
         env:
-          MP_SDK_FFI_FEATURES: native-tls,host,im,animation
+          MP_SDK_FFI_FEATURES: native-tls,host,im-group,animation
         run: |
           sdk/scripts/build-xcframework.sh
           python3 scripts/ci/verify_native_sdk_surface.py sdk/platforms/ios/MpSdk.xcframework

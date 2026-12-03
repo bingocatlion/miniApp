@@ -133,7 +133,7 @@ print_error() {
 }
 
 build_features() {
-    local features="android,host,im,animation"
+    local features="android,host,im-group,animation"
     if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
         features="$features,legacy-client"
     fi

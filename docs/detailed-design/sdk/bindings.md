@@ -45,7 +45,9 @@ sdk/
 
 `mp-sdk-ffi` 的默认构建提供无 IM 的平台宿主。也可用 `cargo build -p mp-sdk-ffi --no-default-features --features host,rustls-tls` 构建相同宿主入口。启用 `host,im` 时，`MpConfig` 接受 Wire2 配置，宿主经 `AppSession.im()` 访问 IM。生成器读取对应原生库的 `OUT_DIR/api.udl`。
 
-使用 `SdkClient`、`SdkConfig`、`create_client` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im`，标准 Kotlin 和 Swift 平台产物使用 `host,im`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
+需要显式群聊和频道命令时，构建 `mp-sdk-ffi` 时启用 `im-group`，该特性同时启用 `im`。只启用 `host,im` 仍可使用 `AppSession.im()` 的私聊接口。两种配置分别从各自的 `OUT_DIR/api.udl` 生成绑定。
+
+使用 `SdkClient`、`SdkConfig`、`create_client` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im-group`，标准 Kotlin 和 Swift 平台产物也显式启用 `host,im-group`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
 
 ```swift
 let builder = try MpSdkBuilder(config: config, signer: deviceSigner)
@@ -400,7 +402,7 @@ Swift 和 Kotlin 生成命令使用与本次原生库匹配的 `OUT_DIR/api.udl`
 
 从仓库根目录运行 `sdk/scripts/build-android.sh`。需要 Android SDK、NDK、JDK 17 和 `jq`。本机默认构建 `arm64-v8a`。发布流水线可用 `--all-abis` 加入 `armeabi-v7a` 和 `x86_64`。
 
-Android 原生库启用 `android,host,im,animation`。脚本从同次 Cargo 构建读取 `OUT_DIR/api.udl`，据此生成 Kotlin。Gradle 按本次请求的 ABI 打包 AAR。现有宿主可以在协程中使用平台入口。
+Android 原生库启用 `android,host,im-group,animation`。脚本从同次 Cargo 构建读取 `OUT_DIR/api.udl`，据此生成 Kotlin。Gradle 按本次请求的 ABI 打包 AAR。现有宿主可以在协程中使用平台入口。
 
 ```kotlin
 val sdk = MpSdkBuilder(config, signer).build()

@@ -496,6 +496,7 @@ interface MessagingClient {
         string? caption
     );
 
+    // @feature(im-group) begin
     // Feed media operations (channel-oriented)
     // Note: channel access hash is required for real request routing.
     // Compatibility API: prefer `send_feed_media_to_peer` for new integrations.
@@ -564,6 +565,7 @@ interface MessagingClient {
         PeerId peer,
         i64 message_id
     );
+    // @feature(im-group) end
 
     // Raw protobuf account call: `account.setAuthorizationTTL`.
     [Async, Throws=SdkError]
@@ -577,6 +579,7 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     sequence<u8> messages_get_dh_config_raw(sequence<u8> request_bytes);
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     void edit_peer_message(
         PeerId peer,
@@ -712,6 +715,7 @@ interface MessagingClient {
     string get_peer_dialogs_summary(
         PeerId peer
     );
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     string e2ee_upload_identity_key(
@@ -831,10 +835,12 @@ interface MessagingClient {
         sequence<PeerId> include_peers
     );
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     i32 get_peer_dialog_unread_marks_count(
         PeerId peer
     );
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     i32 get_dialog_unread_marks_count();
@@ -842,6 +848,7 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     string get_dialog_unread_marks_summary();
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     string get_peer_dialog_unread_marks_summary(
         PeerId peer
@@ -899,6 +906,7 @@ interface MessagingClient {
         i32 limit,
         i64 hash
     );
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     string get_saved_dialogs_summary(
@@ -918,6 +926,7 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     string get_pinned_saved_dialogs_summary();
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     boolean toggle_peer_saved_dialog_pin(
         PeerId peer,
@@ -929,6 +938,7 @@ interface MessagingClient {
         sequence<PeerId> order,
         boolean force
     );
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     i32 search_sticker_sets_count(
@@ -1198,6 +1208,7 @@ interface MessagingClient {
         i32 key_fingerprint
     );
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     boolean read_peer_discussion(
         PeerId peer,
@@ -1237,6 +1248,7 @@ interface MessagingClient {
     // Feed compatibility API usage governance.
     record<string, string> get_feed_compat_usage_stats();
     void reset_feed_compat_usage_stats();
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     void edit_message(string message_id, string new_content);
@@ -1291,11 +1303,13 @@ interface MessagingClient {
     [Async, Throws=SdkError]
     void create_conversation(sequence<string> participants);
 
+    // @feature(im-group) begin
     [Async, Throws=SdkError]
     void add_participant(string conversation_id, string user_id);
 
     [Async, Throws=SdkError]
     void remove_participant(string conversation_id, string user_id);
+    // @feature(im-group) end
 
     [Async, Throws=SdkError]
     void leave_conversation(string conversation_id);

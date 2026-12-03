@@ -606,3 +606,4 @@
 | 2026-12-03 | BF-20261203-F7-BRIDGE-05 | iOS 已准入小程序缺少组合宿主的账号与授权入口 | F7 / iOS 宿主桥 | 启动会话保留票据但未提供绑定接口，组合初始化未接入受信授权回调 | Release XCTest 以实际小程序核对全量桥目录、签名账号和 9003 | [详情](docs/bugfix/BugFix-20261203-f7-ios-bridge-catalog.md) |
 | 2026-12-03 | BF-20261203-F6-FFI-01 | Apple 绑定生成会使用未过滤或其他构建的接口 | F6 / UniFFI 与 Apple 打包 | Swift 生成读取原始 UDL 或按文件时间选择产物 | 分离 IM 声明、按 Cargo 构建回执取接口，验证切片接口漂移会中止 | [详情](docs/bugfix/BugFix-20261203-uniffi-im-udl-split.md) |
 | 2026-12-03 | BF-20261203-F6-FFI-02 | 平台 IM 绑定仍导出上游集成客户端构造入口 | F6 / UniFFI 原生 SDK | 一组 IM 特性同时公开平台会话与旧客户端 | 切分兼容特性，并验证 Swift、Kotlin 和 Android 原生导出 | [详情](docs/bugfix/BugFix-20261203-uniffi-platform-client-entry.md) |
+| 2026-12-03 | BF-20261203-F6-FFI-03 | 仅 IM 的原生绑定仍导出群聊和频道命令 | F6 / UniFFI | 生产声明缺少 `im-group` 边界 | 核对 Swift、Kotlin 的 50 个方法及原发行接口的字节一致性 | [详情](docs/bugfix/BugFix-20261203-uniffi-im-group.md) |

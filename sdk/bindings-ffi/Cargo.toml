@@ -23,10 +23,12 @@ path = "uniffi-bindgen.rs"
 default = ["native-tls", "host", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
-# Legacy MessagingClient includes group and channel operations.
+# The legacy client still relies on the full core RPC implementation for generic calls.
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "im-protocol/descriptor-set", "dep:prost-reflect"]
+# Exports group and channel commands in generated native bindings.
+im-group = ["im"]
 # Compatibility artifact for the upstream examples and older Dart bindings.
-legacy-client = ["im"]
+legacy-client = ["im-group"]
 # Platform application admission, local Store, and the host device port.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request", "mp-sdk-core/store"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.

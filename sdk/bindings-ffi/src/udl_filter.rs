@@ -283,6 +283,76 @@ mod tests {
         assert_eq!(filter_udl(source, &set(&["im-group", "e2ee"])).unwrap(), "");
     }
 
+    /// Channel-only commands require the group binding, while private peer messaging remains usable.
+    #[test]
+    fn real_udl_without_im_group_has_no_im_group_api() {
+        let direct = set(&["host", "im"]);
+        let group = set(&["host", "im", "im-group"]);
+        let direct_udl = filter_api_udl(&direct).unwrap();
+        let group_udl = filter_api_udl(&group).unwrap();
+        for name in [
+            "send_feed_media",
+            "send_feed_media_to_peer",
+            "forward_messages_from_channel",
+            "forward_messages_between_peers",
+            "send_message_to_peer",
+            "report_channel_spam",
+            "report_channel_antispam_false_positive",
+            "edit_peer_message",
+            "delete_peer_messages",
+            "read_peer_history",
+            "read_peer_message_contents",
+            "received_peer_messages",
+            "set_peer_typing",
+            "get_peer_message_views",
+            "get_peer_message_views_summary",
+            "get_peer_replies_count",
+            "get_peer_replies_summary",
+            "get_peer_discussion_unread_count",
+            "get_peer_discussion_summary",
+            "get_peer_unread_mentions_count",
+            "get_peer_unread_mentions_summary",
+            "read_peer_mentions",
+            "get_peer_recent_locations_count",
+            "get_peer_recent_locations_summary",
+            "get_peer_settings_related_count",
+            "get_peer_settings_summary",
+            "get_peer_dialogs_count",
+            "get_peer_dialogs_summary",
+            "get_peer_dialog_unread_marks_count",
+            "get_peer_dialog_unread_marks_summary",
+            "mark_peer_dialog_unread",
+            "get_chat_list_summary",
+            "delete_chat",
+            "update_chat_settings",
+            "get_peer_saved_dialogs_count",
+            "get_peer_saved_dialogs_by_id_count",
+            "get_peer_saved_dialogs_by_id_summary",
+            "get_peer_saved_dialogs_summary",
+            "toggle_peer_saved_dialog_pin",
+            "reorder_pinned_saved_dialogs",
+            "read_peer_discussion",
+            "join_channel_peer",
+            "leave_channel_peer",
+            "toggle_channel_join_request",
+            "set_channel_slow_mode",
+            "toggle_channel_forum",
+            "get_feed_compat_usage_stats",
+            "reset_feed_compat_usage_stats",
+            "add_participant",
+            "remove_participant",
+        ] {
+            let declaration = format!(" {name}(");
+            assert!(
+                !direct_udl.contains(&declaration),
+                "direct UDL exposes {name}"
+            );
+            assert!(group_udl.contains(&declaration), "group UDL lacks {name}");
+        }
+        assert!(direct_udl.contains(" string send_message("));
+        assert!(direct_udl.contains("interface ImClient {"));
+    }
+
     /// No feature combination may expose a management identifier in the production interface.
     #[test]
     fn real_udl_has_no_management_api_in_all_feature_combinations() {

@@ -62,7 +62,7 @@ print_error() {
 }
 
 build_features() {
-    local features="bundled-sqlite,rustls-tls,host,im"
+    local features="bundled-sqlite,rustls-tls,host,im-group"
     if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
         features="$features,legacy-client"
     fi

@@ -8,7 +8,7 @@
 #   --sync-swift  copy the generated MpSdk.swift / MpSdkFFI.h / MpSdkFFI.modulemap into
 #                 sdk/platforms/ios/Sources/MpSdk (keeps the Swift glue in lock-step with the built slices).
 # Env:
-#   MP_SDK_FFI_FEATURES  ffi features, built with --no-default-features (default: native-tls,host,im,animation).
+#   MP_SDK_FFI_FEATURES  ffi features, built with --no-default-features (default: native-tls,host,im-group,animation).
 #   CARGO_TARGET_DIR     cargo target dir (default: <repo>/target).
 #   IPHONEOS_DEPLOYMENT_TARGET defaults to 12.0, matching the Swift package.
 # Needs full Xcode (DEVELOPER_DIR, set by sdk/scripts/toolchain-env.sh) and the rustup targets
@@ -21,7 +21,7 @@ REPO_ROOT="$(dirname "$SDK_DIR")"
 IOS_DIR="$SDK_DIR/platforms/ios"
 OUT="$IOS_DIR/MpSdk.xcframework"
 TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
-FEATURES="${MP_SDK_FFI_FEATURES:-native-tls,host,im,animation}"
+FEATURES="${MP_SDK_FFI_FEATURES:-native-tls,host,im-group,animation}"
 PROFILE=release
 SYNC_SWIFT=false
 LIB=libmp_sdk_ffi.a
