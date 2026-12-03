@@ -8,11 +8,15 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    db::DbPool, errors::ErrorCode, repository::RepositoryError,
-    security::password::verify_argon2id, services::auth::console::Audience,
+    errors::ErrorCode, repository::RepositoryError, security::password::verify_argon2id,
+    services::auth::console::Audience,
 };
 
-use super::{host_app::RedactedBind, TenantTx};
+use super::{
+    console_throttle::{ConsoleAttempt, ConsoleThrottleSubject},
+    host_app::RedactedBind,
+    TenantTx,
+};
 
 /// Account attributes available to the authentication policy after primary validation.
 #[derive(QueryableByName)]
@@ -39,6 +43,7 @@ struct AccountKey {
 pub(crate) struct VerifiedConsolePassword {
     pub(super) audience: Audience,
     pub(crate) account: ConsoleLoginAccount,
+    pub(super) subject: ConsoleThrottleSubject,
     login: String,
     host: Option<String>,
     password_hash: Zeroizing<String>,
@@ -91,47 +96,43 @@ struct AccountCredential {
     password_hash: String,
 }
 
-/// Verifies the password without occupying a database connection during Argon2id.
-pub(crate) async fn verify_primary(
-    pool: &DbPool,
-    audience: Audience,
-    login: String,
-    host: Option<String>,
-    password: Zeroizing<String>,
-) -> Result<VerifiedConsolePassword, ErrorCode> {
-    let pool = pool.clone();
-    actix_web::web::block(move || {
-        let row = read_credential(&pool, audience, &login, host.as_deref()).map_err(|_| {
-            tracing::warn!("console credential lookup unavailable");
-            ErrorCode::ServiceUnavailable
-        })?;
-        let credential = row.map(|row| {
-            (
-                row.account,
-                row.is_active,
-                row.tenant_state,
-                Zeroizing::new(row.password_hash),
-            )
-        });
-        if !verify_argon2id(
-            &password,
-            credential.as_ref().map(|(_, _, _, hash)| hash.as_str()),
-        ) {
-            return Err(ErrorCode::AuthFailed);
-        }
-        let (account, active, tenant_state, password_hash) =
-            credential.ok_or(ErrorCode::AuthFailed)?;
-        check_sign_in(active, &tenant_state, audience)?;
-        Ok(VerifiedConsolePassword {
-            audience,
+/// Verifies one password while the throttle transaction holds the subject lock.
+pub(super) fn verify_primary(
+    conn: &mut PgConnection,
+    attempt: &ConsoleAttempt,
+) -> Result<Result<VerifiedConsolePassword, ErrorCode>, RepositoryError> {
+    let row = read_credential(
+        conn,
+        attempt.audience,
+        &attempt.login,
+        attempt.host.as_deref(),
+    )?;
+    let credential = row.map(|row| {
+        (
+            row.account,
+            row.is_active,
+            row.tenant_state,
+            Zeroizing::new(row.password_hash),
+        )
+    });
+    let accepted = verify_argon2id(
+        &attempt.password,
+        credential.as_ref().map(|(_, _, _, hash)| hash.as_str()),
+    );
+    let Some((account, active, tenant_state, password_hash)) = credential.filter(|_| accepted)
+    else {
+        return Ok(Err(ErrorCode::AuthFailed));
+    };
+    Ok(
+        check_sign_in(active, &tenant_state, attempt.audience).map(|()| VerifiedConsolePassword {
+            audience: attempt.audience,
             account,
-            login,
-            host,
+            login: attempt.login.clone(),
+            host: attempt.host.clone(),
+            subject: attempt.subject.clone(),
             password_hash,
-        })
-    })
-    .await
-    .map_err(|_| ErrorCode::ServiceUnavailable)?
+        }),
+    )
 }
 
 /// Applies account and tenant state rules after primary verification.
@@ -153,16 +154,15 @@ pub(super) fn check_sign_in(
 
 /// Reads the verifier through normal RLS using only the selected tenant and account.
 fn read_credential(
-    pool: &DbPool,
+    conn: &mut PgConnection,
     audience: Audience,
     login: &str,
     host: Option<&str>,
 ) -> Result<Option<AccountCredential>, RepositoryError> {
-    let mut conn = pool.get()?;
-    let Some(key) = locate(&mut conn, audience, login, host)? else {
+    let Some(key) = locate(conn, audience, login, host)? else {
         return Ok(None);
     };
-    TenantTx::run(&mut conn, key.tenant_id, |conn| {
+    TenantTx::run(conn, key.tenant_id, |conn| {
         Ok(diesel::sql_query(
             "SELECT u.tenant_id, u.id AS user_id, u.public_id, u.mfa_enabled,
                     u.is_active, t.state AS tenant_state, u.password_hash

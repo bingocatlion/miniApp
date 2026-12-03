@@ -8,30 +8,24 @@ use mp_kernel::ids::PublicIdKind;
 use zeroize::Zeroizing;
 
 use crate::{
-    db::DbPool,
-    errors::{ErrorCode, JsonApiError},
-    repository::diesel_impl::{
-        console_accounts::verify_primary, console_sessions::PgConsoleSessions,
-    },
+    db::DbPool, errors::JsonApiError, repository::diesel_impl::console_sessions::PgConsoleSessions,
 };
 
 use super::console::{Audience, ConsoleJwt};
+use super::console_throttle::ConsoleSignInThrottle;
 
 pub use crate::repository::diesel_impl::console_accounts::ConsoleLoginAccount;
 
-/// Supplies request throttling and MFA before a console session can be issued.
+/// Supplies deployment-specific policy before a console session can be issued.
 #[async_trait]
 pub trait ConsoleLoginPolicy: Send + Sync {
-    /// Checks the attempt budget and any required CAPTCHA before password verification.
+    /// Checks any additional policy before the mandatory password throttle.
     async fn before_password(
         &self,
         audience: Audience,
         login: &str,
         captcha: Option<&str>,
     ) -> Result<(), JsonApiError>;
-
-    /// Records an unsuccessful primary credential attempt.
-    async fn password_rejected(&self, audience: Audience, login: &str) -> Result<(), JsonApiError>;
 
     /// Applies MFA requirements and returns the MFA state for a session allowed by the policy.
     async fn password_verified(
@@ -48,6 +42,7 @@ pub struct ConsoleLogin {
     pool: DbPool,
     sessions: PgConsoleSessions,
     jwt: Arc<ConsoleJwt>,
+    throttle: Arc<ConsoleSignInThrottle>,
     policy: Arc<dyn ConsoleLoginPolicy>,
 }
 
@@ -57,12 +52,14 @@ impl ConsoleLogin {
         pool: DbPool,
         sessions: PgConsoleSessions,
         jwt: Arc<ConsoleJwt>,
+        throttle: Arc<ConsoleSignInThrottle>,
         policy: Arc<dyn ConsoleLoginPolicy>,
     ) -> Self {
         Self {
             pool,
             sessions,
             jwt,
+            throttle,
             policy,
         }
     }
@@ -90,16 +87,18 @@ impl ConsoleLogin {
         self.policy
             .before_password(audience, &login, captcha.as_deref())
             .await?;
-        let proof = match verify_primary(&self.pool, audience, login.clone(), host, password).await
-        {
-            Ok(proof) => proof,
-            Err(code) => {
-                if code == ErrorCode::AuthFailed {
-                    self.policy.password_rejected(audience, &login).await?;
-                }
-                return Err(JsonApiError::new(code));
-            }
-        };
+        let proof = self
+            .throttle
+            .check_password(
+                &self.pool,
+                audience,
+                login.clone(),
+                host,
+                password,
+                captcha.as_deref(),
+            )
+            .await
+            .map_err(JsonApiError::new)?;
         let mfa = self
             .policy
             .password_verified(

@@ -9,6 +9,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use actix_web::{http::header::CACHE_CONTROL, test, App};
 use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
     prelude::*,
@@ -24,20 +25,40 @@ use mp_server::{
     services::auth::{
         console::{Audience, ConsoleJwt},
         console_login::{ConsoleLogin, ConsoleLoginAccount, ConsoleLoginPolicy},
+        console_throttle::{ConsoleCaptchaVerifier, ConsoleSignInThrottle},
     },
     surfaces::{
         self,
         console::{ConsoleTokenVerifier, JwtConsoleTokens},
         console_login::mount_login,
     },
-    worker::SystemClock,
+    worker::{Clock, SystemClock},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+/// A clock that can move directly to either side of a throttle deadline.
+struct TestClock(std::sync::atomic::AtomicI64);
+
+impl Clock for TestClock {
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::from_timestamp(self.0.load(std::sync::atomic::Ordering::Relaxed), 0).unwrap()
+    }
+}
+
 /// Supplies deterministic acceptance for the policy boundary in the isolated HTTP harness.
 struct FixturePolicy {
     admin_url: String,
+}
+
+/// Accepts only the fixture CAPTCHA response.
+struct FixtureCaptcha;
+
+#[async_trait]
+impl ConsoleCaptchaVerifier for FixtureCaptcha {
+    async fn verify(&self, response: &str) -> Result<bool, ErrorCode> {
+        Ok(response == "fixture-valid")
+    }
 }
 
 #[derive(QueryableByName)]
@@ -57,10 +78,6 @@ impl ConsoleLoginPolicy for FixturePolicy {
         if captcha == Some("fixture-reject") {
             return Err(JsonApiError::new(ErrorCode::AuthFailed));
         }
-        Ok(())
-    }
-
-    async fn password_rejected(&self, _: Audience, _: &str) -> Result<(), JsonApiError> {
         Ok(())
     }
 
@@ -186,6 +203,11 @@ async fn it_console_login() {
         pool,
         sessions.clone(),
         Arc::new(jwt()),
+        Arc::new(ConsoleSignInThrottle::new(
+            [0x19; 32],
+            Arc::new(SystemClock),
+            Arc::new(FixtureCaptcha),
+        )),
         Arc::new(FixturePolicy { admin_url: url }),
     ));
     let verifier = JwtConsoleTokens::new(jwt(), Arc::new(sessions));
@@ -373,4 +395,212 @@ async fn it_console_login() {
     .bind::<SqlUuid, _>(active_tenant)
     .get_result::<Check>(&mut owner).unwrap();
     assert!(stale_session.ok);
+}
+
+/// Verifies the shared threshold, correct-password denial, expiry, and success reset.
+#[actix_web::test]
+async fn should_lock_15_minutes_after_10_failures() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    let url = pg_test_db::fresh_database_url("console_throttle");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let role = format!("throttle_{}", Uuid::new_v4().simple());
+    let tenant = Uuid::now_v7();
+    let password = "fixture-valid-password";
+    let hash = Argon2::default()
+        .hash_password(
+            password.as_bytes(),
+            &SaltString::encode_b64(b"throttle-fixture").unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_console_fixture';
+         GRANT mp_identity_app TO {role};
+         INSERT INTO public.tenants (id,name,domain) VALUES
+           ('{tenant}','Throttle','throttle.fixture.invalid'),
+           ('00000000-0000-0000-0000-000000000000','System','platform.fixture.invalid')
+           ON CONFLICT (id) DO NOTHING;
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind)
+           VALUES (121,'{tenant}','fixture','rate@fixture.invalid','{hash}','developer'),
+                  (122,'00000000-0000-0000-0000-000000000000','rate@fixture.invalid','ops@fixture.invalid','{hash}','operator');"
+    )).unwrap();
+
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted
+        .set_password(Some("local_console_fixture"))
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(4)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let keys = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        keys.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let now = 1_900_000_000;
+    let clock = Arc::new(TestClock(AtomicI64::new(now)));
+    let jwt = Arc::new(
+        ConsoleJwt::from_config(&config.jwt.console, clock.clone())
+            .unwrap()
+            .unwrap(),
+    );
+    let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
+    let service = || {
+        Arc::new(ConsoleLogin::new(
+            pool.clone(),
+            sessions.clone(),
+            jwt.clone(),
+            Arc::new(ConsoleSignInThrottle::new(
+                [0x19; 32],
+                clock.clone(),
+                Arc::new(FixtureCaptcha),
+            )),
+            Arc::new(FixturePolicy {
+                admin_url: url.clone(),
+            }),
+        ))
+    };
+    let first = test::init_service(App::new().configure(|cfg| mount_login(cfg, service()))).await;
+    let second = test::init_service(App::new().configure(|cfg| mount_login(cfg, service()))).await;
+    let request = |surface: &str, login: &str, pass: &str, captcha: Option<&str>| {
+        test::TestRequest::post()
+            .uri(&format!("/api/v1/{surface}/auth/login"))
+            .set_json(json!({"username":login,"password":pass,"captcha":captcha}))
+            .to_request()
+    };
+    let login = "rate@fixture.invalid";
+    for _ in 0..5 {
+        let rejected: Value =
+            test::call_and_read_body_json(&first, request("dev", login, "wrong", None)).await;
+        assert_eq!(rejected["code"], 1100);
+    }
+    let sixth: Value = test::call_and_read_body_json(
+        &second,
+        request("dev", " RATE@FIXTURE.INVALID ", password, None),
+    )
+    .await;
+    assert_eq!(sixth["code"], 1100, "the sixth attempt requires a CAPTCHA");
+    let invalid: Value =
+        test::call_and_read_body_json(&second, request("dev", login, password, Some("invalid")))
+            .await;
+    assert_eq!(invalid["code"], 1100);
+    for _ in 5..10 {
+        let rejected: Value = test::call_and_read_body_json(
+            &second,
+            request("dev", login, "wrong", Some("fixture-valid")),
+        )
+        .await;
+        assert_eq!(rejected["code"], 1100);
+    }
+    let locked = diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(failures = 10 AND locked_until = to_timestamp(1900000900)) AS ok
+         FROM mp_auth.sign_in_throttle WHERE subject LIKE 'console:mp-dev:%'",
+    ).get_result::<Check>(&mut owner).unwrap();
+    assert!(locked.ok);
+
+    clock.0.store(now + 899, Ordering::Relaxed);
+    let rejected: Value = test::call_and_read_body_json(
+        &first,
+        request("dev", login, password, Some("fixture-valid")),
+    )
+    .await;
+    assert_eq!(
+        rejected["code"], 1100,
+        "the correct password cannot skip the lock"
+    );
+    let ops: Value =
+        test::call_and_read_body_json(&second, request("admin", login, password, None)).await;
+    assert_eq!(
+        ops["code"], 0,
+        "the same username on another audience has an independent budget"
+    );
+    clock.0.store(now + 900, Ordering::Relaxed);
+    let unlocked: Value =
+        test::call_and_read_body_json(&second, request("dev", login, password, None)).await;
+    assert_eq!(unlocked["code"], 0);
+    for _ in 0..4 {
+        let rejected: Value =
+            test::call_and_read_body_json(&first, request("dev", login, "wrong", None)).await;
+        assert_eq!(rejected["code"], 1100);
+    }
+    owner.batch_execute(
+        "CREATE FUNCTION mp_identity.reject_throttle_issue_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'fixture rejects session issuance'; END $$;
+         CREATE TRIGGER reject_throttle_issue_fixture BEFORE INSERT ON mp_identity.console_refresh_token
+             FOR EACH ROW EXECUTE FUNCTION mp_identity.reject_throttle_issue_fixture();"
+    ).unwrap();
+    let failed: Value =
+        test::call_and_read_body_json(&second, request("dev", login, password, None)).await;
+    assert_eq!(failed["code"], ErrorCode::ServiceUnavailable.code());
+    let retained = diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(failures = 4) AS ok
+         FROM mp_auth.sign_in_throttle WHERE subject LIKE 'console:mp-dev:%'",
+    )
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(retained.ok);
+    owner
+        .batch_execute(
+            "DROP TRIGGER reject_throttle_issue_fixture ON mp_identity.console_refresh_token",
+        )
+        .unwrap();
+    let cleared: Value =
+        test::call_and_read_body_json(&second, request("dev", login, password, None)).await;
+    assert_eq!(cleared["code"], 0);
+    let attempts = diesel::sql_query(
+        "SELECT NOT EXISTS(SELECT 1 FROM mp_auth.sign_in_throttle WHERE subject LIKE 'console:mp-dev:%') AS ok",
+    ).get_result::<Check>(&mut owner).unwrap();
+    assert!(attempts.ok);
+
+    let burst = futures_util::future::join_all((0..8).map(|i| {
+        let app = if i % 2 == 0 { &first } else { &second };
+        test::call_and_read_body_json::<_, _, Value>(app, request("dev", login, "wrong", None))
+    }))
+    .await;
+    assert!(burst.iter().all(|response| response["code"] == 1100));
+    let concurrent = diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(failures = 5 AND locked_until IS NULL
+                                      AND subject ~ '^console:mp-dev:[0-9a-f]{64}$') AS ok
+         FROM mp_auth.sign_in_throttle WHERE subject LIKE 'console:mp-dev:%'",
+    )
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(
+        concurrent.ok,
+        "the unchallenged burst verifies exactly five passwords"
+    );
+    let privileges = diesel::sql_query(
+        "SELECT NOT has_schema_privilege('mp_identity_app', 'mp_auth', 'USAGE')
+            AND NOT has_table_privilege('mp_identity_app', 'mp_auth.sign_in_throttle', 'SELECT')
+            AND NOT has_function_privilege('mp_dist_app', 'mp_identity.read_console_sign_in_throttle(text)', 'EXECUTE') AS ok",
+    ).get_result::<Check>(&mut owner).unwrap();
+    assert!(privileges.ok);
+    owner
+        .batch_execute(
+            "INSERT INTO mp_auth.sign_in_throttle (subject,failures) VALUES ('native:fixture',3)",
+        )
+        .unwrap();
+    let error = pool
+        .get()
+        .unwrap()
+        .batch_execute(
+            "SELECT mp_identity.write_console_sign_in_throttle('native:fixture',now(),true)",
+        )
+        .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("invalid console throttle subject"));
+    let untouched = diesel::sql_query(
+        "SELECT EXISTS(SELECT 1 FROM mp_auth.sign_in_throttle WHERE subject='native:fixture' AND failures=3) AS ok",
+    ).get_result::<Check>(&mut owner).unwrap();
+    assert!(untouched.ok);
 }

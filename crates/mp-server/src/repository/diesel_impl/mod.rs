@@ -17,6 +17,8 @@ mod chat_channel;
 pub(crate) mod console_accounts;
 #[cfg(feature = "diesel-backend")]
 pub mod console_sessions;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod console_throttle;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact;
 #[cfg(feature = "diesel-backend")]

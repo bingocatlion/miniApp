@@ -16,11 +16,13 @@ use uuid::Uuid;
 use crate::{
     db::DbPool,
     errors::ErrorCode,
+    repository::RepositoryError,
     services::auth::console::{Audience, ConsoleIdentity},
 };
 
 use super::{
     console_accounts::{check_sign_in, VerifiedConsolePassword},
+    console_throttle::ThrottleState,
     TenantTx,
 };
 
@@ -90,9 +92,15 @@ impl PgConsoleSessions {
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
+                if let Some(proof) = &proof {
+                    proof.subject.lock(conn)?;
+                    if proof.subject.state(conn, clock.now())? == ThrottleState::Locked {
+                        return Err(ErrorCode::AuthFailed.into());
+                    }
+                }
                 let account = Account::load(conn, tenant, user_id, audience, true)?;
-                if let Some(proof) = proof {
-                    if !proof.revalidate(conn, account.public_id).map_err(|_| SessionError::Unavailable)? {
+                if let Some(proof) = &proof {
+                    if !proof.revalidate(conn, account.public_id)? {
                         return Err(ErrorCode::AuthFailed.into());
                     }
                 }
@@ -121,7 +129,11 @@ impl PgConsoleSessions {
                 .bind::<Timestamptz, _>(now)
                 .bind::<Timestamptz, _>(now + absolute_ttl(audience))
                 .execute(conn)?;
-                issue_token(conn, identity)
+                let grant = issue_token(conn, identity)?;
+                if let Some(proof) = proof {
+                    proof.subject.record(conn, now, true)?;
+                }
+                Ok(grant)
             })
         })
         .await
@@ -251,6 +263,13 @@ enum SessionError {
 impl From<ErrorCode> for SessionError {
     fn from(code: ErrorCode) -> Self {
         Self::Refused(code)
+    }
+}
+
+impl From<RepositoryError> for SessionError {
+    fn from(_: RepositoryError) -> Self {
+        tracing::warn!("console session verification unavailable");
+        Self::Unavailable
     }
 }
 

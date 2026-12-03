@@ -66,15 +66,18 @@ impl Audience {
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
 7. 当该账号在当前面到达 `max_sessions` 时，吊销最早创建的会话。创建控制台会话和首代刷新摘要后签发 JWT 与 `mpcr_`，并写入 `auth.login` 审计和 `ConsoleLogin` 分析事件。
 
-控制台登录路由由 `mount_login` 在受保护的控制台 scope 前注册，必须提供 `ConsoleLoginPolicy`。策略在口令校验前检查请求，并在校验通过后决定 MFA 状态。生产路由在限流和 MFA 策略接入后启用。返回令牌的响应使用 `Cache-Control: no-store`。
+控制台登录路由由 `mount_login` 在受保护的控制台 scope 前注册。构造 `ConsoleLogin` 时提供 `ConsoleSignInThrottle` 和 `ConsoleLoginPolicy`，策略在口令校验后决定 MFA 状态。返回令牌的响应使用 `Cache-Control: no-store`。
+
+控制台进程使用同一部署密钥对 `aud:规范化用户名` 做 HMAC，数据库保存 `console:mp-<面>:<摘要>`。同一主体的阈值判断、口令校验和失败计数由 PostgreSQL 事务级锁串行。连续 5 次失败后，先通过已注入的 `ConsoleCaptchaVerifier` 验证凭证，再允许校验口令。验证码校验在持锁事务外执行。第 10 次失败后锁定 15 分钟，锁期内所有尝试返回 1100，锁期结束时可从零开始尝试。持久会话签发在同一事务中清零该主体的计数，写入失败时计数随事务一起回滚。独立的生产验证码提供方、MFA 策略和正式进程挂载继续跟踪。
 
 开发者使用不区分大小写的邮箱，命中多个账号时返回 1100。租户面使用当前请求的 Host 和启用的 `console` 域名绑定，运营面从系统租户查找用户名。错误口令、未知账号和错误控制台面共用 1100。凭据校验通过后才按账号和租户状态返回相应错误。签发前在账号锁内重查定位、口令散列和 MFA 启用标记，阻止凭据变更期间签发旧会话。
 
 ```rust
-use mp_server::services::auth::console_login::ConsoleLogin;
+use mp_server::services::auth::{console_login::ConsoleLogin, console_throttle::ConsoleSignInThrottle};
 use mp_server::surfaces::console_login::mount_login;
 
-let login = Arc::new(ConsoleLogin::new(pool, sessions, jwt, policy));
+let throttle = Arc::new(ConsoleSignInThrottle::new(subject_key, clock, captcha));
+let login = Arc::new(ConsoleLogin::new(pool, sessions, jwt, throttle, policy));
 mount_login(cfg, login);
 ```
 
