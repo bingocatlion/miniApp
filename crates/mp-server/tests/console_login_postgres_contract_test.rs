@@ -32,7 +32,7 @@ use mp_server::{
         console::{ConsoleTokenVerifier, JwtConsoleTokens},
         console_login::mount_login,
     },
-    worker::{Clock, SystemClock},
+    worker::Clock,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -169,7 +169,8 @@ async fn it_console_login() {
         "INSERT INTO public.tenants (id,name,domain) VALUES ('00000000-0000-0000-0000-000000000000','System','system.fixture.invalid')
            ON CONFLICT (id) DO NOTHING;
          INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind,mfa_enabled)
-            VALUES (300,'00000000-0000-0000-0000-000000000000','ops','ops@fixture.invalid','{hash}','operator',true);
+            VALUES (300,'00000000-0000-0000-0000-000000000000','ops','ops@fixture.invalid','{hash}','operator',true),
+                   (302,'00000000-0000-0000-0000-000000000000','ops-setup','setup@fixture.invalid','{hash}','operator',false);
          INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind,is_active)
             VALUES (301,'{active_tenant}','disabled','disabled@fixture.invalid','{hash}','tenant_staff',false);"
     )).unwrap();
@@ -193,19 +194,21 @@ async fn it_console_login() {
         .into(),
     )
     .unwrap();
+    let now = 1_900_000_000;
+    let clock = Arc::new(TestClock(std::sync::atomic::AtomicI64::new(now)));
     let jwt = || {
-        ConsoleJwt::from_config(&config.jwt.console, Arc::new(SystemClock))
+        ConsoleJwt::from_config(&config.jwt.console, clock.clone())
             .unwrap()
             .unwrap()
     };
-    let sessions = PgConsoleSessions::new(pool.clone(), Arc::new(SystemClock));
+    let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
     let service = Arc::new(ConsoleLogin::new(
         pool,
         sessions.clone(),
         Arc::new(jwt()),
         Arc::new(ConsoleSignInThrottle::new(
             [0x19; 32],
-            Arc::new(SystemClock),
+            clock.clone(),
             Arc::new(FixtureCaptcha),
         )),
         Arc::new(FixturePolicy { admin_url: url }),
@@ -356,8 +359,48 @@ async fn it_console_login() {
         (principal.user_id, principal.tenant_id),
         (100, active_tenant)
     );
+    let (status, denied) = login("admin", "api.fixture.invalid", "ops", "wrong", None, None).await;
+    assert_eq!((status, denied["code"].as_i64()), (401, Some(1100)));
+    assert!(denied["details"]["challenge_id"].is_null());
+    let ((status, mfa), (_, concurrent)) = futures_util::future::join(
+        login("admin", "api.fixture.invalid", "ops", password, None, None),
+        login("admin", "api.fixture.invalid", "ops", password, None, None),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(mfa["code"], 1104);
+    let challenge: Uuid = serde_json::from_value(mfa["details"]["challenge_id"].clone()).unwrap();
+    assert_eq!(concurrent["details"]["challenge_id"], challenge.to_string());
+    let pending = diesel::sql_query(
+        "SELECT EXISTS (
+            SELECT 1 FROM mp_auth.mfa_challenge WHERE id = $1 AND subject_kind = 'console'
+             AND subject_id = '300' AND method = 'totp' AND verified_at IS NULL AND attempts = 0
+             AND console_audience = 'mp-ops' AND console_tenant_id = '00000000-0000-0000-0000-000000000000'
+             AND expires_at - created_at = interval '5 minutes'
+         ) AND NOT EXISTS (
+            SELECT 1 FROM mp_identity.console_session WHERE user_id = 300
+         ) AND NOT has_function_privilege(
+            'mp_auth_app', 'mp_identity.start_console_mfa_challenge(uuid,bigint,text,timestamptz)', 'EXECUTE'
+         ) AS ok",
+    )
+    .bind::<SqlUuid, _>(challenge)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(pending.ok);
+
+    clock
+        .0
+        .store(now + 299, std::sync::atomic::Ordering::Relaxed);
+    let (_, mfa) = login("admin", "api.fixture.invalid", "ops", password, None, None).await;
+    assert_eq!(mfa["details"]["challenge_id"], challenge.to_string());
+    clock
+        .0
+        .store(now + 300, std::sync::atomic::Ordering::Relaxed);
     let (_, mfa) = login("admin", "api.fixture.invalid", "ops", password, None, None).await;
     assert_eq!(mfa["code"], 1104);
+    let renewed: Uuid = serde_json::from_value(mfa["details"]["challenge_id"].clone()).unwrap();
+    assert_ne!(renewed, challenge);
+
     let (status, ops) = login(
         "admin",
         "api.fixture.invalid",
@@ -376,6 +419,26 @@ async fn it_console_login() {
             .unwrap()
             .user_id,
         300
+    );
+    let (status, setup) = login(
+        "admin",
+        "api.fixture.invalid",
+        "ops-setup",
+        password,
+        Some("123456"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{setup}");
+    assert!(
+        verifier
+            .verify(
+                Audience::Ops,
+                setup["data"]["access_token"].as_str().unwrap()
+            )
+            .await
+            .unwrap()
+            .mfa_restricted
     );
 
     let (status, stale_password) = login(

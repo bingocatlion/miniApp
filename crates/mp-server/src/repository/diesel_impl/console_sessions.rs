@@ -81,6 +81,44 @@ impl PgConsoleSessions {
         })
     }
 
+    /// Starts an MFA challenge only while the primary proof is valid and the account is enrolled.
+    pub(crate) async fn start_mfa_challenge(
+        &self,
+        proof: VerifiedConsolePassword,
+    ) -> Result<Uuid, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Challenge {
+            #[diesel(sql_type = Nullable<SqlUuid>)]
+            id: Option<Uuid>,
+        }
+
+        let tenant = proof.account.tenant_id;
+        let user_id = proof.account.user_id;
+        self.run(move |conn, clock| {
+            let now = clock.now();
+            TenantTx::run_with(conn, tenant, |conn| {
+                Account::lock_for_password(conn, &proof, now)?;
+                let challenge = diesel::sql_query(
+                    "SELECT mp_identity.start_console_mfa_challenge($1,$2,$3,$4) AS id",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user_id)
+                .bind::<Text, _>(proof.audience.as_str())
+                .bind::<Timestamptz, _>(now)
+                .get_result::<Challenge>(conn)?;
+                challenge.id.ok_or(ErrorCode::AuthFailed.into())
+            })
+        })
+        .await
+        .map_err(|code| {
+            if code == ErrorCode::TokenInvalid {
+                ErrorCode::AuthFailed
+            } else {
+                code
+            }
+        })
+    }
+
     /// Holds the account lock across the credential recheck, any eviction, and new issuance.
     async fn issue_checked(
         &self,
@@ -92,19 +130,13 @@ impl PgConsoleSessions {
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
-                if let Some(proof) = &proof {
-                    proof.subject.lock(conn)?;
-                    if proof.subject.state(conn, clock.now())? == ThrottleState::Locked {
-                        return Err(ErrorCode::AuthFailed.into());
-                    }
-                }
-                let account = Account::load(conn, tenant, user_id, audience, true)?;
-                if let Some(proof) = &proof {
-                    if !proof.revalidate(conn, account.public_id)? {
-                        return Err(ErrorCode::AuthFailed.into());
-                    }
-                }
-                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                let account = if let Some(proof) = &proof {
+                    Account::lock_for_password(conn, proof, clock.now())?
+                } else {
+                    let account = Account::load(conn, tenant, user_id, audience, true)?;
+                    check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                    account
+                };
                 let identity = ConsoleIdentity {
                     tenant_id: tenant,
                     user_id,
@@ -432,6 +464,30 @@ struct Account {
 }
 
 impl Account {
+    /// Locks a verified account and rechecks its password, throttle and sign-in eligibility.
+    fn lock_for_password(
+        conn: &mut PgConnection,
+        proof: &VerifiedConsolePassword,
+        now: DateTime<Utc>,
+    ) -> Result<Self, SessionError> {
+        proof.subject.lock(conn)?;
+        if proof.subject.state(conn, now)? == ThrottleState::Locked {
+            return Err(ErrorCode::AuthFailed.into());
+        }
+        let account = Self::load(
+            conn,
+            proof.account.tenant_id,
+            proof.account.user_id,
+            proof.audience,
+            true,
+        )?;
+        if !proof.revalidate(conn, account.public_id)? {
+            return Err(ErrorCode::AuthFailed.into());
+        }
+        check_sign_in(account.is_active, &account.tenant_state, proof.audience)?;
+        Ok(account)
+    }
+
     /// Reads the account and optionally serializes new sessions across identity service instances.
     fn load(
         conn: &mut PgConnection,

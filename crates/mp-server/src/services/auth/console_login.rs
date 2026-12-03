@@ -8,7 +8,9 @@ use mp_kernel::ids::PublicIdKind;
 use zeroize::Zeroizing;
 
 use crate::{
-    db::DbPool, errors::JsonApiError, repository::diesel_impl::console_sessions::PgConsoleSessions,
+    db::DbPool,
+    errors::{ErrorCode, JsonApiError},
+    repository::diesel_impl::console_sessions::PgConsoleSessions,
 };
 
 use super::console::{Audience, ConsoleJwt};
@@ -27,7 +29,7 @@ pub trait ConsoleLoginPolicy: Send + Sync {
         captcha: Option<&str>,
     ) -> Result<(), JsonApiError>;
 
-    /// Applies MFA requirements and returns the MFA state for a session allowed by the policy.
+    /// Validates any supplied second factor and confirms the MFA state for an approved session.
     async fn password_verified(
         &self,
         audience: Audience,
@@ -99,15 +101,28 @@ impl ConsoleLogin {
             )
             .await
             .map_err(JsonApiError::new)?;
-        let mfa = self
-            .policy
-            .password_verified(
-                audience,
-                &login,
-                &proof.account,
-                totp.as_deref().map(String::as_str),
-            )
-            .await?;
+        let mfa = if proof.account.mfa_enabled && totp.is_none() {
+            false
+        } else {
+            self.policy
+                .password_verified(
+                    audience,
+                    &login,
+                    &proof.account,
+                    totp.as_deref().map(String::as_str),
+                )
+                .await?
+        };
+        if proof.account.mfa_enabled && !mfa {
+            let challenge_id = self
+                .sessions
+                .start_mfa_challenge(proof)
+                .await
+                .map_err(JsonApiError::new)?;
+            return Err(JsonApiError::new(ErrorCode::MfaRequired)
+                .with_details(serde_json::json!({ "challenge_id": challenge_id })));
+        }
+        let mfa = proof.account.mfa_enabled && mfa;
         let grant = self
             .sessions
             .issue_from_password(proof, mfa)

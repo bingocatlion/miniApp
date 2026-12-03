@@ -324,7 +324,8 @@ CREATE INDEX ix_refresh_family_live_code_origin ON mp_auth.refresh_family(tenant
 CREATE TABLE mp_auth.refresh_token (token_hash mp_platform.sha256 PRIMARY KEY, family_id uuid NOT NULL REFERENCES mp_auth.refresh_family(id), generation int NOT NULL,
   expires_at timestamptz NOT NULL, used_at timestamptz, UNIQUE (family_id, generation));
 CREATE TABLE mp_auth.mfa_challenge (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), subject_kind text NOT NULL, subject_id text NOT NULL, method text NOT NULL,
-  code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0);  -- [搬: 0018]
+  code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0,
+  console_tenant_id uuid, console_audience text);  -- 控制台登录挑战由 0071 补充租户和面的绑定
 CREATE TABLE mp_auth.sign_in_throttle (subject text PRIMARY KEY, failures int NOT NULL DEFAULT 0, locked_until timestamptz, updated_at timestamptz NOT NULL DEFAULT now()); -- [搬: 0018]
 CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text NOT NULL DEFAULT 'RS256', public_jwk jsonb NOT NULL, kms_ref text NOT NULL,
   state text NOT NULL CHECK (state IN ('next','current','retired')), activated_at timestamptz, retired_at timestamptz);

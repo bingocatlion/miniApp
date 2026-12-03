@@ -444,6 +444,8 @@ pub mod mp_auth {
             attempts -> Int4,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,
+            console_tenant_id -> Nullable<Uuid>,
+            console_audience -> Nullable<Text>,
         }
     }
 
