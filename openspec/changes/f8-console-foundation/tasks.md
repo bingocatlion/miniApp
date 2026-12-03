@@ -15,6 +15,7 @@
 - [ ] 1.6 接入 f1 的前端 CI（build / typecheck / lint / vitest，覆盖率阈值 composables 与 store ≥ 70%）；依赖：f1 任务 2.8（`frontend.yml`）；验证：PR 上前端作业全绿
   - 2026-12-03 完成工作流接线并通过本地构建、类型检查、Lint 和 46 项 Vitest。三个控制台的 store 行覆盖率均为 82.46%，组合函数均为 73.89%。缺覆盖的样例、类型错误和 Lint 错误均被拒绝。GitHub 将 `frontend.yml` 标为 `disabled_manually`，PR 验收待工作流运行记录。 [前端质量门禁快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-frontend-quality.md)
 - [ ] 1.7 按 `frontend/consoles.md` §6 输出三个控制台的路由 key 清单 `web/apps/<app>/menu-keys.json`（含层级、`i18n_key`、`icon`、`order`、`roles`）交给后端菜单种子；验证：清单 key 与各应用 `src/views` 目录生成的 elegant 路由 key 一致，并在 f3 任务 3.6 的 PR 中被引用
+  - 2026-12-03 已交付开发者 19 条、租户 25 条、运营 31 条清单。设计、生成路由、实际路径与页面元数据的契约用例通过，三端本地 Chrome 验证列表、详情和静态角色检查。F3 3.6 已登记三份源清单，后端种子与 PR 联调记录待完成。 [三端菜单快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-menu-keys.md)
 - [ ] 1.8 **G1 检查（第 3 周）**：四个应用 `pnpm -r --filter './apps/*' build` 成功且各自可启动；验证：G1 评审记录附构建日志与四个页面截图
 
 ## 2. console-sdk TS 回退管线（第 2–5 周，FE）

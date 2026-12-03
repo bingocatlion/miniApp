@@ -166,9 +166,22 @@ const routeMap: RouteMap = {
   "403": "/403",
   "404": "/404",
   "500": "/500",
+  "account": "/account",
+  "apps": "/apps",
+  "apps_create": "/apps/create",
+  "apps_detail": "/apps/detail/:app",
+  "docs": "/docs",
   "home": "/home",
   "iframe-page": "/iframe-page/:url",
-  "login": "/login/:module(pwd-login)?"
+  "invites-accept": "/invites/accept",
+  "login": "/login/:module(pwd-login)?",
+  "orgs": "/orgs",
+  "orgs_detail": "/orgs/detail/:org",
+  "search": "/search",
+  "verify-email": "/verify-email",
+  "versions": "/versions",
+  "versions_detail": "/versions/detail/:ver",
+  "versions_upload": "/versions/upload/:app"
 };
 
 /**

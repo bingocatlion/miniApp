@@ -20,9 +20,34 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
+    "access": "/access";
+    "access_menus": "/access/menus";
+    "access_policies": "/access/policies";
+    "access_roles": "/access/roles";
+    "analytics": "/analytics";
+    "analytics-ops": "/analytics-ops";
+    "approvals": "/approvals";
+    "apps": "/apps";
+    "audit": "/audit";
+    "developer-orgs": "/developer-orgs";
+    "domains": "/domains";
     "home": "/home";
+    "i18n": "/i18n";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login)?";
+    "notify-templates": "/notify-templates";
+    "oauth": "/oauth";
+    "oauth_keys": "/oauth/keys";
+    "oauth_scopes": "/oauth/scopes";
+    "plans": "/plans";
+    "reviews": "/reviews";
+    "reviews_detail": "/reviews/detail/:id";
+    "search-ops": "/search-ops";
+    "system": "/system";
+    "tenant-applications": "/tenant-applications";
+    "tenants": "/tenants";
+    "tenants_detail": "/tenants/detail/:tnt";
+    "users": "/users";
   };
 
   /**
@@ -57,9 +82,27 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
+    | "access"
+    | "analytics"
+    | "analytics-ops"
+    | "approvals"
+    | "apps"
+    | "audit"
+    | "developer-orgs"
+    | "domains"
     | "home"
+    | "i18n"
     | "iframe-page"
     | "login"
+    | "notify-templates"
+    | "oauth"
+    | "plans"
+    | "reviews"
+    | "search-ops"
+    | "system"
+    | "tenant-applications"
+    | "tenants"
+    | "users"
   >;
 
   /**
@@ -81,7 +124,28 @@ declare module "@elegant-router/types" {
     | "500"
     | "iframe-page"
     | "login"
+    | "access_menus"
+    | "access_policies"
+    | "access_roles"
+    | "analytics-ops"
+    | "analytics"
+    | "approvals"
+    | "apps"
+    | "audit"
+    | "developer-orgs"
+    | "domains"
     | "home"
+    | "i18n"
+    | "notify-templates"
+    | "oauth_keys"
+    | "oauth_scopes"
+    | "plans"
+    | "reviews_detail"
+    | "search-ops"
+    | "system"
+    | "tenant-applications"
+    | "tenants_detail"
+    | "users"
   >;
 
   /**

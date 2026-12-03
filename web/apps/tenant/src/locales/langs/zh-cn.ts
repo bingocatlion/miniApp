@@ -225,7 +225,26 @@ const local: App.I18n.Schema = {
     404: '页面不存在',
     500: '服务器错误',
     'iframe-page': '外链页面',
-    home: '首页'
+    home: '首页',
+    'host-apps': '宿主 App',
+    'host-apps_detail': '宿主详情',
+    'host-bindings': '宿主绑定',
+    'developer-orgs': '开发者组织',
+    'developer-orgs_detail': '组织详情',
+    apps: '小程序',
+    apps_detail: '小程序详情',
+    reviews: '租户审核',
+    reviews_detail: '审核工作台',
+    'review-templates': '审核模板',
+    users: '终端用户',
+    users_detail: '用户授权',
+    search: '搜索',
+    analytics: '数据统计',
+    audit: '审计',
+    settings: '租户设置',
+    featured: '推荐位',
+    members: '租户成员',
+    usage: '用量'
   },
   page: {
     login: {

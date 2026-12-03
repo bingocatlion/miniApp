@@ -147,7 +147,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 规则：
 
 1. 三控制台 `VITE_AUTH_ROUTE_MODE=dynamic`；本地开发可切 `static`（`pnpm gen-route` 由 `src/views` 目录生成 `src/router/elegant/routes.ts` `[搬]`），两种模式的 route key 必须一致——CI 任务 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与后端 `api/menu/<app>_menu_seeds.json`（`[参: crates/backend/src/api/menu/admin_feature_menu_seeds.json]`）的 key 集合。
-2. 常量路由（`login`、`403/404/500`、`iframe-page`、`invites-accept`、`verify-email`）由 adapter 的 `getConstantRoutes()` 直接返回本地 `createStaticRoutes().constantRoutes` `[搬: src/router/routes/index.ts]`，不请求后端。`invites-accept` 虽是常量路由，页面 `onMounted` 检查 `authStore.isLogin`，未登录跳 `login?redirect=<当前 URL>`。
+2. 常量路由（`login`、`403/404/500`、`iframe-page`、`invites-accept`、`verify-email`）由 adapter 的 `getConstantRoutes()` 直接返回本地 `createStaticRoutes().constantRoutes` `[搬: src/router/routes/index.ts]`，不请求后端。`invites-accept` 由路由守卫在挂载前检查会话，未登录跳 `login?redirect=<当前 URL>`。
 3. 路由守卫 `[搬: src/router/guard/route.ts]` 的 `meta.roles` 判定保留；角色名用 E 节规范名（`DeveloperAdmin` 等）。
 4. 菜单 `meta.roles` 为空时表示"该面任意登录角色"，按钮级再用 `hasAuth(code)` 收紧。
 
@@ -189,7 +189,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `versions_detail` | `/versions/detail/:ver` | 版本详情：校验报告、页面列表、分包体积、两级审核结果、下载 | 全部 | `dev.versions.submit_review`、`dev.versions.withdraw`、`dev.versions.download` | NDescriptions、NTree（包结构）、NTimeline（审核）、NAlert |
 | `search` | `/search` | 本组织小程序 / 版本检索 | 全部 | — | NInput、NList、高亮 |
 | `account` | `/account` | 账号：资料、改密、MFA、语言 | 全部 | `auth.password.change`、`auth.mfa.enroll/verify/disable` | NForm、NQrCode（TOTP） |
-| `docs` | `/iframe-page/:url` | 文档中心（`VITE_MP_DOCS_URL`） `[搬: views/_builtin/iframe-page]` | 全部 | — | |
+| `docs` | `/docs` | 文档中心（`VITE_MP_DOCS_URL`），复用 `/iframe-page/:url` 的文档视图 | 全部 | — | |
 | `403/404/500` | | `[搬]` | | | |
 
 ### 6.2 tenant（`apps/tenant`）

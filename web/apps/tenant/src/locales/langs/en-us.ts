@@ -229,7 +229,26 @@ const local: App.I18n.Schema = {
     404: 'Page Not Found',
     500: 'Server Error',
     'iframe-page': 'Iframe',
-    home: 'Home'
+    home: 'Home',
+    'host-apps': 'Host apps',
+    'host-apps_detail': 'Host app details',
+    'host-bindings': 'Host bindings',
+    'developer-orgs': 'Developer organizations',
+    'developer-orgs_detail': 'Organization details',
+    apps: 'Mini apps',
+    apps_detail: 'Mini app details',
+    reviews: 'Tenant reviews',
+    reviews_detail: 'Review details',
+    'review-templates': 'Review templates',
+    users: 'End users',
+    users_detail: 'User authorizations',
+    search: 'Search',
+    analytics: 'Analytics',
+    audit: 'Audit',
+    settings: 'Tenant settings',
+    featured: 'Featured placements',
+    members: 'Tenant members',
+    usage: 'Usage'
   },
   page: {
     login: {

@@ -14,7 +14,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '403',
       i18nKey: 'route.403',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:shield-off-outline',
+      order: 1,
+      roles: []
     }
   },
   {
@@ -25,7 +28,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '404',
       i18nKey: 'route.404',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:file-question-outline',
+      order: 2,
+      roles: []
     }
   },
   {
@@ -36,7 +42,166 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '500',
       i18nKey: 'route.500',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:alert-circle-outline',
+      order: 3,
+      roles: []
+    }
+  },
+  {
+    name: 'access',
+    path: '/access',
+    component: 'layout.base',
+    meta: {
+      title: 'access',
+      i18nKey: 'route.access',
+      icon: 'mdi:shield-account-outline',
+      order: 17,
+      roles: ['PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'access_menus',
+        path: '/access/menus',
+        component: 'view.access_menus',
+        meta: {
+          title: 'access_menus',
+          i18nKey: 'route.access_menus',
+          icon: 'mdi:menu',
+          order: 20,
+          roles: ['PlatformAdmin'],
+          constant: false,
+          hideInMenu: false
+        }
+      },
+      {
+        name: 'access_policies',
+        path: '/access/policies',
+        component: 'view.access_policies',
+        meta: {
+          title: 'access_policies',
+          i18nKey: 'route.access_policies',
+          icon: 'mdi:shield-check-outline',
+          order: 19,
+          roles: ['PlatformAdmin'],
+          constant: false,
+          hideInMenu: false
+        }
+      },
+      {
+        name: 'access_roles',
+        path: '/access/roles',
+        component: 'view.access_roles',
+        meta: {
+          title: 'access_roles',
+          i18nKey: 'route.access_roles',
+          icon: 'mdi:account-key-outline',
+          order: 18,
+          roles: ['PlatformAdmin'],
+          constant: false,
+          hideInMenu: false
+        }
+      }
+    ]
+  },
+  {
+    name: 'analytics',
+    path: '/analytics',
+    component: 'layout.base$view.analytics',
+    meta: {
+      title: 'analytics',
+      i18nKey: 'route.analytics',
+      icon: 'mdi:chart-line',
+      order: 26,
+      roles: ['PlatformAdmin', 'PlatformAuditor', 'PlatformFinance'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'analytics-ops',
+    path: '/analytics-ops',
+    component: 'layout.base$view.analytics-ops',
+    meta: {
+      title: 'analytics-ops',
+      i18nKey: 'route.analytics-ops',
+      icon: 'mdi:chart-timeline-variant',
+      order: 25,
+      roles: ['PlatformOps'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'approvals',
+    path: '/approvals',
+    component: 'layout.base$view.approvals',
+    meta: {
+      title: 'approvals',
+      i18nKey: 'route.approvals',
+      icon: 'mdi:account-check-outline',
+      order: 28,
+      roles: ['PlatformAdmin', 'PlatformSecurity', 'PlatformAuditor'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'apps',
+    path: '/apps',
+    component: 'layout.base$view.apps',
+    meta: {
+      title: 'apps',
+      i18nKey: 'route.apps',
+      icon: 'mdi:apps',
+      order: 14,
+      roles: ['PlatformAdmin', 'PlatformSecurity', 'PlatformReviewer', 'PlatformAuditor'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'audit',
+    path: '/audit',
+    component: 'layout.base$view.audit',
+    meta: {
+      title: 'audit',
+      i18nKey: 'route.audit',
+      icon: 'mdi:history',
+      order: 29,
+      roles: ['PlatformAuditor', 'PlatformAdmin', 'PlatformSecurity'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'developer-orgs',
+    path: '/developer-orgs',
+    component: 'layout.base$view.developer-orgs',
+    meta: {
+      title: 'developer-orgs',
+      i18nKey: 'route.developer-orgs',
+      icon: 'mdi:domain',
+      order: 15,
+      roles: ['PlatformAdmin', 'PlatformSecurity'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'domains',
+    path: '/domains',
+    component: 'layout.base$view.domains',
+    meta: {
+      title: 'domains',
+      i18nKey: 'route.domains',
+      icon: 'mdi:web',
+      order: 11,
+      roles: ['PlatformOps'],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -47,7 +212,24 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'home',
       i18nKey: 'route.home',
       icon: 'mdi:monitor-dashboard',
-      order: 1
+      order: 1,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'i18n',
+    path: '/i18n',
+    component: 'layout.base$view.i18n',
+    meta: {
+      title: 'i18n',
+      i18nKey: 'route.i18n',
+      icon: 'mdi:translate',
+      order: 27,
+      roles: ['PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -60,7 +242,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       i18nKey: 'route.iframe-page',
       constant: true,
       hideInMenu: true,
-      keepAlive: true
+      keepAlive: true,
+      icon: 'mdi:web',
+      order: 4,
+      roles: []
     }
   },
   {
@@ -72,7 +257,198 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'login',
       i18nKey: 'route.login',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:login',
+      order: 5,
+      roles: []
+    }
+  },
+  {
+    name: 'notify-templates',
+    path: '/notify-templates',
+    component: 'layout.base$view.notify-templates',
+    meta: {
+      title: 'notify-templates',
+      i18nKey: 'route.notify-templates',
+      icon: 'mdi:bell-outline',
+      order: 30,
+      roles: ['PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'oauth',
+    path: '/oauth',
+    component: 'layout.base',
+    meta: {
+      title: 'oauth',
+      i18nKey: 'route.oauth',
+      icon: 'mdi:key-outline',
+      order: 21,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'oauth_keys',
+        path: '/oauth/keys',
+        component: 'view.oauth_keys',
+        meta: {
+          title: 'oauth_keys',
+          i18nKey: 'route.oauth_keys',
+          icon: 'mdi:key-outline',
+          order: 23,
+          roles: ['PlatformOps'],
+          constant: false,
+          hideInMenu: false
+        }
+      },
+      {
+        name: 'oauth_scopes',
+        path: '/oauth/scopes',
+        component: 'view.oauth_scopes',
+        meta: {
+          title: 'oauth_scopes',
+          i18nKey: 'route.oauth_scopes',
+          icon: 'mdi:format-list-bulleted',
+          order: 22,
+          roles: ['PlatformAdmin'],
+          constant: false,
+          hideInMenu: false
+        }
+      }
+    ]
+  },
+  {
+    name: 'plans',
+    path: '/plans',
+    component: 'layout.base$view.plans',
+    meta: {
+      title: 'plans',
+      i18nKey: 'route.plans',
+      icon: 'mdi:layers-outline',
+      order: 10,
+      roles: ['PlatformAdmin', 'PlatformFinance'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'reviews',
+    path: '/reviews',
+    component: 'layout.base',
+    meta: {
+      title: 'reviews',
+      i18nKey: 'route.reviews',
+      icon: 'mdi:clipboard-check-outline',
+      order: 12,
+      roles: ['PlatformReviewer', 'PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'reviews_detail',
+        path: '/reviews/detail/:id',
+        component: 'view.reviews_detail',
+        meta: {
+          title: 'reviews_detail',
+          i18nKey: 'route.reviews_detail',
+          icon: 'mdi:clipboard-check-outline',
+          order: 13,
+          roles: ['PlatformReviewer', 'PlatformAdmin'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'search-ops',
+    path: '/search-ops',
+    component: 'layout.base$view.search-ops',
+    meta: {
+      title: 'search-ops',
+      i18nKey: 'route.search-ops',
+      icon: 'mdi:magnify',
+      order: 24,
+      roles: ['PlatformOps'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'system',
+    path: '/system',
+    component: 'layout.base$view.system',
+    meta: {
+      title: 'system',
+      i18nKey: 'route.system',
+      icon: 'mdi:heart-pulse',
+      order: 31,
+      roles: ['PlatformOps'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'tenant-applications',
+    path: '/tenant-applications',
+    component: 'layout.base$view.tenant-applications',
+    meta: {
+      title: 'tenant-applications',
+      i18nKey: 'route.tenant-applications',
+      icon: 'mdi:inbox-arrow-down-outline',
+      order: 9,
+      roles: ['PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'tenants',
+    path: '/tenants',
+    component: 'layout.base',
+    meta: {
+      title: 'tenants',
+      i18nKey: 'route.tenants',
+      icon: 'mdi:domain',
+      order: 7,
+      roles: ['PlatformAdmin', 'PlatformFinance', 'PlatformAuditor', 'PlatformSecurity'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'tenants_detail',
+        path: '/tenants/detail/:tnt',
+        component: 'view.tenants_detail',
+        meta: {
+          title: 'tenants_detail',
+          i18nKey: 'route.tenants_detail',
+          icon: 'mdi:domain',
+          order: 8,
+          roles: ['PlatformAdmin', 'PlatformFinance', 'PlatformAuditor', 'PlatformSecurity'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'users',
+    path: '/users',
+    component: 'layout.base$view.users',
+    meta: {
+      title: 'users',
+      i18nKey: 'route.users',
+      icon: 'mdi:account-multiple-outline',
+      order: 16,
+      roles: ['PlatformAdmin'],
+      constant: false,
+      hideInMenu: false
     }
   }
 ];

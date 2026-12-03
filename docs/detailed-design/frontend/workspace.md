@@ -35,3 +35,9 @@
 CI 在 `web/` 安装冻结依赖，运行依赖边界、类型检查、Lint 和 Vitest 后再按应用构建。构建矩阵从 Git 跟踪的应用清单生成，遵循 `pnpm-workspace.yaml` 对独立 Web IM 的排除规则。空应用目录会跳过前端工作区与构建矩阵作业，根工作区的契约类型检查和 Console SDK 测试继续运行。
 
 开发者、租户和运营分别运行同一套回归测试，每次加载该应用的实际路由、组合函数与 store。覆盖率计入未执行的 `src/store`、`src/hooks` 与 `src/composables` 文件，按应用分别约束 store 和组合函数的行覆盖率不低于 70%。官网运行静态路由测试，目前没有这三类目录。CI 保存 JSON 摘要和 LCOV 报告。本地运行 `pnpm --dir web lint` 和 `pnpm --dir web test:unit` 可复现这两项检查。 [Vitest 覆盖率配置](https://vitest.dev/config/coverage)
+
+## 三端菜单清单
+
+三个控制台各自维护 `menu-keys.json`。每条记录包含生成路由的 key、完整路径、父级 key、i18n key、图标、顺序、页面角色、常量和隐藏标记。具有业务页面的父路径使用 `overview.vue` 保留默认视图，详情和创建入口使用子路径并隐藏于侧栏。`versions`、`access`、`oauth` 是目录路由，其中 `versions` 的子入口都需要参数，所以目录路径返回首页。开发者文档入口 `/docs` 复用受配置域名约束的 iframe 视图，`/iframe-page/:url` 保留原有地址规则。菜单图标从锁定版本的本地 MDI 图标集按清单提取并随应用构建。
+
+清单里的 `roles` 记录前端页面访问条件。后端菜单种子仍须以 catalog 方法 ID 和 Casbin 校验为准。例如运营的租户列表设计允许四种页面角色，而当前 `admin.tenants.list` 只授予 `PlatformAdmin`，因此不能用页面角色自动生成方法授权。此次增加路由和页面骨架，业务内容及登录子模块由对应后续任务接入。 [控制台路由与菜单设计](consoles.md#6-路由树)

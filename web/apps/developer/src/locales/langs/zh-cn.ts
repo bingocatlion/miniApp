@@ -225,7 +225,20 @@ const local: App.I18n.Schema = {
     404: '页面不存在',
     500: '服务器错误',
     'iframe-page': '外链页面',
-    home: '首页'
+    home: '首页',
+    'invites-accept': '接受邀请',
+    'verify-email': '验证邮箱',
+    orgs: '开发者组织',
+    orgs_detail: '组织详情',
+    apps: '小程序',
+    apps_create: '登记小程序',
+    apps_detail: '小程序详情',
+    versions: '版本',
+    versions_upload: '上传版本',
+    versions_detail: '版本详情',
+    search: '搜索',
+    account: '账号',
+    docs: '文档中心'
   },
   page: {
     login: {

@@ -14,7 +14,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '403',
       i18nKey: 'route.403',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:shield-off-outline',
+      order: 1,
+      roles: []
     }
   },
   {
@@ -25,7 +28,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '404',
       i18nKey: 'route.404',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:file-question-outline',
+      order: 2,
+      roles: []
     }
   },
   {
@@ -36,7 +42,82 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '500',
       i18nKey: 'route.500',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:alert-circle-outline',
+      order: 3,
+      roles: []
+    }
+  },
+  {
+    name: 'account',
+    path: '/account',
+    component: 'layout.base$view.account',
+    meta: {
+      title: 'account',
+      i18nKey: 'route.account',
+      icon: 'mdi:account-circle-outline',
+      order: 18,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'apps',
+    path: '/apps',
+    component: 'layout.base',
+    meta: {
+      title: 'apps',
+      i18nKey: 'route.apps',
+      icon: 'mdi:apps',
+      order: 11,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'apps_create',
+        path: '/apps/create',
+        component: 'view.apps_create',
+        meta: {
+          title: 'apps_create',
+          i18nKey: 'route.apps_create',
+          icon: 'mdi:plus-circle-outline',
+          order: 12,
+          roles: ['DeveloperOwner', 'DeveloperAdmin', 'DeveloperEditor'],
+          constant: false,
+          hideInMenu: true
+        }
+      },
+      {
+        name: 'apps_detail',
+        path: '/apps/detail/:app',
+        component: 'view.apps_detail',
+        meta: {
+          title: 'apps_detail',
+          i18nKey: 'route.apps_detail',
+          icon: 'mdi:apps',
+          order: 13,
+          roles: [],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'docs',
+    path: '/docs',
+    component: 'layout.base$view.docs',
+    meta: {
+      title: 'docs',
+      i18nKey: 'route.docs',
+      icon: 'mdi:book-open-variant-outline',
+      order: 19,
+      roles: [],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -47,7 +128,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'home',
       i18nKey: 'route.home',
       icon: 'mdi:monitor-dashboard',
-      order: 1
+      order: 1,
+      roles: [],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -60,7 +144,24 @@ export const generatedRoutes: GeneratedRoute[] = [
       i18nKey: 'route.iframe-page',
       constant: true,
       hideInMenu: true,
-      keepAlive: true
+      keepAlive: true,
+      icon: 'mdi:web',
+      order: 4,
+      roles: []
+    }
+  },
+  {
+    name: 'invites-accept',
+    path: '/invites/accept',
+    component: 'layout.base$view.invites-accept',
+    meta: {
+      title: 'invites-accept',
+      i18nKey: 'route.invites-accept',
+      icon: 'mdi:email-check-outline',
+      order: 7,
+      roles: [],
+      constant: true,
+      hideInMenu: true
     }
   },
   {
@@ -72,7 +173,112 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'login',
       i18nKey: 'route.login',
       constant: true,
+      hideInMenu: true,
+      icon: 'mdi:login',
+      order: 5,
+      roles: []
+    }
+  },
+  {
+    name: 'orgs',
+    path: '/orgs',
+    component: 'layout.base',
+    meta: {
+      title: 'orgs',
+      i18nKey: 'route.orgs',
+      icon: 'mdi:domain',
+      order: 9,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'orgs_detail',
+        path: '/orgs/detail/:org',
+        component: 'view.orgs_detail',
+        meta: {
+          title: 'orgs_detail',
+          i18nKey: 'route.orgs_detail',
+          icon: 'mdi:domain',
+          order: 10,
+          roles: [],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'search',
+    path: '/search',
+    component: 'layout.base$view.search',
+    meta: {
+      title: 'search',
+      i18nKey: 'route.search',
+      icon: 'mdi:magnify',
+      order: 17,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'verify-email',
+    path: '/verify-email',
+    component: 'layout.base$view.verify-email',
+    meta: {
+      title: 'verify-email',
+      i18nKey: 'route.verify-email',
+      icon: 'mdi:email-outline',
+      order: 8,
+      roles: [],
+      constant: true,
       hideInMenu: true
     }
+  },
+  {
+    name: 'versions',
+    path: '/versions',
+    component: 'layout.base',
+    meta: {
+      title: 'versions',
+      i18nKey: 'route.versions',
+      icon: 'mdi:source-branch',
+      order: 14,
+      roles: [],
+      constant: false,
+      hideInMenu: true
+    },
+    children: [
+      {
+        name: 'versions_detail',
+        path: '/versions/detail/:ver',
+        component: 'view.versions_detail',
+        meta: {
+          title: 'versions_detail',
+          i18nKey: 'route.versions_detail',
+          icon: 'mdi:source-branch',
+          order: 16,
+          roles: [],
+          constant: false,
+          hideInMenu: true
+        }
+      },
+      {
+        name: 'versions_upload',
+        path: '/versions/upload/:app',
+        component: 'view.versions_upload',
+        meta: {
+          title: 'versions_upload',
+          i18nKey: 'route.versions_upload',
+          icon: 'mdi:upload-outline',
+          order: 15,
+          roles: ['DeveloperOwner', 'DeveloperAdmin', 'DeveloperEditor'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
   }
 ];

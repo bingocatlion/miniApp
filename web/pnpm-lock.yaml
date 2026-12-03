@@ -224,6 +224,9 @@ importers:
       '@iconify/vue':
         specifier: 5.0.3
         version: 5.0.3(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))
+      '@mp/web-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@sa/axios':
         specifier: workspace:*
         version: link:../../packages/axios
@@ -369,6 +372,9 @@ importers:
       '@iconify/vue':
         specifier: 5.0.3
         version: 5.0.3(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))
+      '@mp/web-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@sa/axios':
         specifier: workspace:*
         version: link:../../packages/axios
@@ -514,6 +520,9 @@ importers:
       '@iconify/vue':
         specifier: 5.0.3
         version: 5.0.3(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))
+      '@mp/web-shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@sa/axios':
         specifier: workspace:*
         version: link:../../packages/axios
@@ -785,7 +794,11 @@ importers:
         specifier: 6.1.3
         version: 6.1.3
 
-  packages/shared: {}
+  packages/shared:
+    devDependencies:
+      vue-router:
+        specifier: 5.4.0
+        version: 5.4.0(@voidzero-dev/vite-plus-core@1.1.0(@types/node@26.6.4)(@volar/typescript@2.4.28(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))(@vue/language-core@3.3.12)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.105.1)(tsx@4.23.15)(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)(vue-tsc@3.3.12(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))(yaml@2.9.1))(@vue/compiler-sfc@3.5.43)(esbuild@0.28.2)(pinia@4.0.3(@vue/devtools-api@8.2.1)(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)))(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))
 
   packages/uno-preset:
     dependencies:

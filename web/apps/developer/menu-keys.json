@@ -1,0 +1,222 @@
+{
+  "surface": "dev",
+  "routes": [
+    {
+      "key": "403",
+      "path": "/403",
+      "parent": null,
+      "i18n_key": "route.403",
+      "icon": "mdi:shield-off-outline",
+      "order": 1,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "404",
+      "path": "/404",
+      "parent": null,
+      "i18n_key": "route.404",
+      "icon": "mdi:file-question-outline",
+      "order": 2,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "500",
+      "path": "/500",
+      "parent": null,
+      "i18n_key": "route.500",
+      "icon": "mdi:alert-circle-outline",
+      "order": 3,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "iframe-page",
+      "path": "/iframe-page/:url",
+      "parent": null,
+      "i18n_key": "route.iframe-page",
+      "icon": "mdi:web",
+      "order": 4,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "login",
+      "path": "/login/:module(pwd-login)?",
+      "parent": null,
+      "i18n_key": "route.login",
+      "icon": "mdi:login",
+      "order": 5,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "home",
+      "path": "/home",
+      "parent": null,
+      "i18n_key": "route.home",
+      "icon": "mdi:monitor-dashboard",
+      "order": 6,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    },
+    {
+      "key": "invites-accept",
+      "path": "/invites/accept",
+      "parent": null,
+      "i18n_key": "route.invites-accept",
+      "icon": "mdi:email-check-outline",
+      "order": 7,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "verify-email",
+      "path": "/verify-email",
+      "parent": null,
+      "i18n_key": "route.verify-email",
+      "icon": "mdi:email-outline",
+      "order": 8,
+      "roles": [],
+      "constant": true,
+      "hide_in_menu": true
+    },
+    {
+      "key": "orgs",
+      "path": "/orgs",
+      "parent": null,
+      "i18n_key": "route.orgs",
+      "icon": "mdi:domain",
+      "order": 9,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    },
+    {
+      "key": "orgs_detail",
+      "path": "/orgs/detail/:org",
+      "parent": "orgs",
+      "i18n_key": "route.orgs_detail",
+      "icon": "mdi:domain",
+      "order": 10,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "apps",
+      "path": "/apps",
+      "parent": null,
+      "i18n_key": "route.apps",
+      "icon": "mdi:apps",
+      "order": 11,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    },
+    {
+      "key": "apps_create",
+      "path": "/apps/create",
+      "parent": "apps",
+      "i18n_key": "route.apps_create",
+      "icon": "mdi:plus-circle-outline",
+      "order": 12,
+      "roles": [
+        "DeveloperOwner",
+        "DeveloperAdmin",
+        "DeveloperEditor"
+      ],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "apps_detail",
+      "path": "/apps/detail/:app",
+      "parent": "apps",
+      "i18n_key": "route.apps_detail",
+      "icon": "mdi:apps",
+      "order": 13,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "versions",
+      "path": "/versions",
+      "parent": null,
+      "i18n_key": "route.versions",
+      "icon": "mdi:source-branch",
+      "order": 14,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "versions_upload",
+      "path": "/versions/upload/:app",
+      "parent": "versions",
+      "i18n_key": "route.versions_upload",
+      "icon": "mdi:upload-outline",
+      "order": 15,
+      "roles": [
+        "DeveloperOwner",
+        "DeveloperAdmin",
+        "DeveloperEditor"
+      ],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "versions_detail",
+      "path": "/versions/detail/:ver",
+      "parent": "versions",
+      "i18n_key": "route.versions_detail",
+      "icon": "mdi:source-branch",
+      "order": 16,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": true
+    },
+    {
+      "key": "search",
+      "path": "/search",
+      "parent": null,
+      "i18n_key": "route.search",
+      "icon": "mdi:magnify",
+      "order": 17,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    },
+    {
+      "key": "account",
+      "path": "/account",
+      "parent": null,
+      "i18n_key": "route.account",
+      "icon": "mdi:account-circle-outline",
+      "order": 18,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    },
+    {
+      "key": "docs",
+      "path": "/docs",
+      "parent": null,
+      "i18n_key": "route.docs",
+      "icon": "mdi:book-open-variant-outline",
+      "order": 19,
+      "roles": [],
+      "constant": false,
+      "hide_in_menu": false
+    }
+  ]
+}

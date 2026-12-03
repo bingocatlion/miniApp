@@ -88,7 +88,8 @@ async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw 
 
   if (!isLogin) {
     // if the user is not logged in and the route is a constant route but not the "not-found" route, then it is allowed to access.
-    if (to.meta.constant && !isNotFoundRoute) {
+    // The invitation route is loaded locally but acceptance requires a session.
+    if (to.meta.constant && !isNotFoundRoute && to.name !== 'invites-accept') {
       routeStore.onRouteSwitchWhenNotLoggedIn();
 
       return null;

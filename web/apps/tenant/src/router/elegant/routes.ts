@@ -14,7 +14,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '403',
       i18nKey: 'route.403',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:shield-off-outline',
+      order: 1,
+      roles: []
     }
   },
   {
@@ -25,7 +28,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '404',
       i18nKey: 'route.404',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:file-question-outline',
+      order: 2,
+      roles: []
     }
   },
   {
@@ -36,7 +42,112 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: '500',
       i18nKey: 'route.500',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:alert-circle-outline',
+      order: 3,
+      roles: []
+    }
+  },
+  {
+    name: 'analytics',
+    path: '/analytics',
+    component: 'layout.base$view.analytics',
+    meta: {
+      title: 'analytics',
+      i18nKey: 'route.analytics',
+      icon: 'mdi:chart-line',
+      order: 20,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'apps',
+    path: '/apps',
+    component: 'layout.base',
+    meta: {
+      title: 'apps',
+      i18nKey: 'route.apps',
+      icon: 'mdi:apps',
+      order: 12,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'apps_detail',
+        path: '/apps/detail/:app',
+        component: 'view.apps_detail',
+        meta: {
+          title: 'apps_detail',
+          i18nKey: 'route.apps_detail',
+          icon: 'mdi:apps',
+          order: 13,
+          roles: ['TenantOwner', 'TenantAdmin'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'audit',
+    path: '/audit',
+    component: 'layout.base$view.audit',
+    meta: {
+      title: 'audit',
+      i18nKey: 'route.audit',
+      icon: 'mdi:history',
+      order: 21,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'developer-orgs',
+    path: '/developer-orgs',
+    component: 'layout.base',
+    meta: {
+      title: 'developer-orgs',
+      i18nKey: 'route.developer-orgs',
+      icon: 'mdi:domain',
+      order: 10,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'developer-orgs_detail',
+        path: '/developer-orgs/detail/:org',
+        component: 'view.developer-orgs_detail',
+        meta: {
+          title: 'developer-orgs_detail',
+          i18nKey: 'route.developer-orgs_detail',
+          icon: 'mdi:domain',
+          order: 11,
+          roles: ['TenantOwner', 'TenantAdmin'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'featured',
+    path: '/featured',
+    component: 'layout.base$view.featured',
+    meta: {
+      title: 'featured',
+      i18nKey: 'route.featured',
+      icon: 'mdi:star-outline',
+      order: 23,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -47,7 +158,54 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'home',
       i18nKey: 'route.home',
       icon: 'mdi:monitor-dashboard',
-      order: 1
+      order: 1,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'host-apps',
+    path: '/host-apps',
+    component: 'layout.base',
+    meta: {
+      title: 'host-apps',
+      i18nKey: 'route.host-apps',
+      icon: 'mdi:application-outline',
+      order: 7,
+      roles: ['TenantOwner', 'TenantAdmin', 'TenantHostAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'host-apps_detail',
+        path: '/host-apps/detail/:host',
+        component: 'view.host-apps_detail',
+        meta: {
+          title: 'host-apps_detail',
+          i18nKey: 'route.host-apps_detail',
+          icon: 'mdi:application-outline',
+          order: 8,
+          roles: ['TenantOwner', 'TenantAdmin', 'TenantHostAdmin'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'host-bindings',
+    path: '/host-bindings',
+    component: 'layout.base$view.host-bindings',
+    meta: {
+      title: 'host-bindings',
+      i18nKey: 'route.host-bindings',
+      icon: 'mdi:link-variant',
+      order: 9,
+      roles: ['TenantOwner', 'TenantAdmin', 'TenantHostAdmin'],
+      constant: false,
+      hideInMenu: false
     }
   },
   {
@@ -60,7 +218,10 @@ export const generatedRoutes: GeneratedRoute[] = [
       i18nKey: 'route.iframe-page',
       constant: true,
       hideInMenu: true,
-      keepAlive: true
+      keepAlive: true,
+      icon: 'mdi:web',
+      order: 4,
+      roles: []
     }
   },
   {
@@ -72,7 +233,140 @@ export const generatedRoutes: GeneratedRoute[] = [
       title: 'login',
       i18nKey: 'route.login',
       constant: true,
-      hideInMenu: true
+      hideInMenu: true,
+      icon: 'mdi:login',
+      order: 5,
+      roles: []
     }
+  },
+  {
+    name: 'members',
+    path: '/members',
+    component: 'layout.base$view.members',
+    meta: {
+      title: 'members',
+      i18nKey: 'route.members',
+      icon: 'mdi:account-group-outline',
+      order: 24,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'review-templates',
+    path: '/review-templates',
+    component: 'layout.base$view.review-templates',
+    meta: {
+      title: 'review-templates',
+      i18nKey: 'route.review-templates',
+      icon: 'mdi:clipboard-text-outline',
+      order: 16,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'reviews',
+    path: '/reviews',
+    component: 'layout.base',
+    meta: {
+      title: 'reviews',
+      i18nKey: 'route.reviews',
+      icon: 'mdi:clipboard-check-outline',
+      order: 14,
+      roles: ['TenantOwner', 'TenantAdmin', 'TenantReviewer'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'reviews_detail',
+        path: '/reviews/detail/:id',
+        component: 'view.reviews_detail',
+        meta: {
+          title: 'reviews_detail',
+          i18nKey: 'route.reviews_detail',
+          icon: 'mdi:clipboard-check-outline',
+          order: 15,
+          roles: ['TenantOwner', 'TenantAdmin', 'TenantReviewer'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
+    name: 'search',
+    path: '/search',
+    component: 'layout.base$view.search',
+    meta: {
+      title: 'search',
+      i18nKey: 'route.search',
+      icon: 'mdi:magnify',
+      order: 19,
+      roles: [],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'settings',
+    path: '/settings',
+    component: 'layout.base$view.settings',
+    meta: {
+      title: 'settings',
+      i18nKey: 'route.settings',
+      icon: 'mdi:cog-outline',
+      order: 22,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'usage',
+    path: '/usage',
+    component: 'layout.base$view.usage',
+    meta: {
+      title: 'usage',
+      i18nKey: 'route.usage',
+      icon: 'mdi:chart-donut',
+      order: 25,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    }
+  },
+  {
+    name: 'users',
+    path: '/users',
+    component: 'layout.base',
+    meta: {
+      title: 'users',
+      i18nKey: 'route.users',
+      icon: 'mdi:account-multiple-outline',
+      order: 17,
+      roles: ['TenantOwner', 'TenantAdmin'],
+      constant: false,
+      hideInMenu: false
+    },
+    children: [
+      {
+        name: 'users_detail',
+        path: '/users/detail/:usr',
+        component: 'view.users_detail',
+        meta: {
+          title: 'users_detail',
+          i18nKey: 'route.users_detail',
+          icon: 'mdi:account-key-outline',
+          order: 18,
+          roles: ['TenantOwner', 'TenantAdmin'],
+          constant: false,
+          hideInMenu: true
+        }
+      }
+    ]
   }
 ];

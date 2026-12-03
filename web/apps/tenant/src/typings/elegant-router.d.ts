@@ -20,9 +20,28 @@ declare module "@elegant-router/types" {
     "403": "/403";
     "404": "/404";
     "500": "/500";
+    "analytics": "/analytics";
+    "apps": "/apps";
+    "apps_detail": "/apps/detail/:app";
+    "audit": "/audit";
+    "developer-orgs": "/developer-orgs";
+    "developer-orgs_detail": "/developer-orgs/detail/:org";
+    "featured": "/featured";
     "home": "/home";
+    "host-apps": "/host-apps";
+    "host-apps_detail": "/host-apps/detail/:host";
+    "host-bindings": "/host-bindings";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login)?";
+    "members": "/members";
+    "review-templates": "/review-templates";
+    "reviews": "/reviews";
+    "reviews_detail": "/reviews/detail/:id";
+    "search": "/search";
+    "settings": "/settings";
+    "usage": "/usage";
+    "users": "/users";
+    "users_detail": "/users/detail/:usr";
   };
 
   /**
@@ -57,9 +76,23 @@ declare module "@elegant-router/types" {
     | "403"
     | "404"
     | "500"
+    | "analytics"
+    | "apps"
+    | "audit"
+    | "developer-orgs"
+    | "featured"
     | "home"
+    | "host-apps"
+    | "host-bindings"
     | "iframe-page"
     | "login"
+    | "members"
+    | "review-templates"
+    | "reviews"
+    | "search"
+    | "settings"
+    | "usage"
+    | "users"
   >;
 
   /**
@@ -81,7 +114,21 @@ declare module "@elegant-router/types" {
     | "500"
     | "iframe-page"
     | "login"
+    | "analytics"
+    | "apps_detail"
+    | "audit"
+    | "developer-orgs_detail"
+    | "featured"
     | "home"
+    | "host-apps_detail"
+    | "host-bindings"
+    | "members"
+    | "review-templates"
+    | "reviews_detail"
+    | "search"
+    | "settings"
+    | "usage"
+    | "users_detail"
   >;
 
   /**
