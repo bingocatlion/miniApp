@@ -1,4 +1,4 @@
-// Feature filtering for `api.udl` (f6 design D7).
+// Feature filtering for the platform and IM UDL sources (f6 design D7).
 //
 // UniFFI UDL has no `cfg`, so optional API sections are wrapped in marker lines naming a cargo
 // feature of this crate:
@@ -20,6 +20,19 @@ use std::collections::BTreeSet;
 
 /// Features whose sections `build.rs` filters (each maps to `CARGO_FEATURE_<NAME>`).
 pub const FILTERED_FEATURES: [&str; 6] = ["im", "im-group", "host", "p2p", "animation", "e2ee"];
+
+const PLATFORM_UDL: &str = include_str!("api.udl");
+const IM_UDL: &str = include_str!("api_im.udl");
+
+/// Composes the shared interface and the IM fragment into one UniFFI namespace.
+pub fn filter_api_udl(enabled: &BTreeSet<&str>) -> Result<String, String> {
+    let mut platform = filter_named_udl(PLATFORM_UDL, "api.udl", enabled)?;
+    let im = filter_named_udl(IM_UDL, "api_im.udl", enabled)?;
+    if enabled.contains("im") {
+        platform.push_str(&im);
+    }
+    Ok(platform)
+}
 
 /// Converts the UDL feature name to Cargo's build-script environment key.
 pub fn cargo_feature_key(name: &str) -> String {
@@ -48,6 +61,11 @@ fn parse_marker<'a>(trimmed: &'a str, kind: &str) -> Option<&'a str> {
 /// Returns a description when markers are malformed, unbalanced, mismatched, unterminated or a
 /// feature is nested inside itself.
 pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String> {
+    filter_named_udl(udl, "api.udl", enabled)
+}
+
+/// Attributes invalid feature boundaries to the fragment where they appear.
+fn filter_named_udl(udl: &str, file: &str, enabled: &BTreeSet<&str>) -> Result<String, String> {
     let mut out = String::with_capacity(udl.len());
     // Open sections: (feature, 0-based line of the begin marker).
     let mut open: Vec<(&str, usize)> = Vec::new();
@@ -56,7 +74,7 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
         if let Some(name) = parse_marker(trimmed, "begin") {
             if let Some((_, at)) = open.iter().find(|(n, _)| *n == name) {
                 return Err(format!(
-                    "api.udl:{}: nested {name} section (opened at line {})",
+                    "{file}:{}: nested {name} section (opened at line {})",
                     index + 1,
                     at + 1
                 ));
@@ -69,14 +87,14 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
                 Some((top, _)) if top == name => continue,
                 Some((top, at)) => {
                     return Err(format!(
-                        "api.udl:{}: {name} end marker closes {top} section opened at line {}",
+                        "{file}:{}: {name} end marker closes {top} section opened at line {}",
                         index + 1,
                         at + 1
                     ))
                 }
                 None => {
                     return Err(format!(
-                        "api.udl:{}: {name} end marker without begin",
+                        "{file}:{}: {name} end marker without begin",
                         index + 1
                     ))
                 }
@@ -85,7 +103,7 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
         if trimmed.strip_prefix("// @feature").is_some_and(|suffix| {
             suffix.is_empty() || suffix.starts_with('(') || suffix.starts_with(char::is_whitespace)
         }) {
-            return Err(format!("api.udl:{}: invalid feature marker", index + 1));
+            return Err(format!("{file}:{}: invalid feature marker", index + 1));
         }
         if open.iter().all(|(name, _)| enabled.contains(name)) {
             out.push_str(line);
@@ -93,7 +111,7 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
         }
     }
     if let Some((name, at)) = open.pop() {
-        return Err(format!("api.udl:{}: unterminated {name} section", at + 1));
+        return Err(format!("{file}:{}: unterminated {name} section", at + 1));
     }
     Ok(out)
 }
@@ -102,11 +120,31 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
 mod tests {
     use super::*;
 
+    /// The host source only retains the references needed to bind a launch to IM.
+    #[test]
+    fn real_udl_keeps_im_declarations_in_their_own_source() {
+        for declaration in [
+            "interface ImClient {",
+            "interface MessagingClient {",
+            "interface SdkClient {",
+            "dictionary ImMessageEvent {",
+            "dictionary ImHistoryPage {",
+        ] {
+            assert!(
+                !PLATFORM_UDL.contains(declaration),
+                "IM declaration in host source: {declaration}"
+            );
+            assert!(
+                IM_UDL.contains(declaration),
+                "missing IM declaration: {declaration}"
+            );
+        }
+    }
+
     /// The platform message stream belongs to the app, across replacement IM transports.
     #[test]
     fn real_udl_exposes_message_subscription_on_host_app_session() {
-        let source = include_str!("api.udl");
-        let native_im = filter_udl(source, &set(&["host", "im"])).unwrap();
+        let native_im = filter_api_udl(&set(&["host", "im"])).unwrap();
         let (_, app_session) = native_im.split_once("interface AppSession {").unwrap();
         let (methods, _) = app_session.split_once("\n};").unwrap();
         assert!(
@@ -114,7 +152,7 @@ mod tests {
             "bound native AppSession lacks a message subscription"
         );
         for features in [set(&["host"]), set(&["im"])] {
-            assert!(!filter_udl(source, &features)
+            assert!(!filter_api_udl(&features)
                 .unwrap()
                 .contains("ImMessageListener"));
         }
@@ -123,8 +161,7 @@ mod tests {
     /// History levels and cursors are exported on the bound native IM client.
     #[test]
     fn real_udl_exposes_history_only_in_the_native_host_im_build() {
-        let source = include_str!("api.udl");
-        let with_host_im = filter_udl(source, &set(&["host", "im"])).unwrap();
+        let with_host_im = filter_api_udl(&set(&["host", "im"])).unwrap();
         let (_, im_section) = with_host_im.split_once("interface ImClient {").unwrap();
         let (methods, _) = im_section.split_once("\n};").unwrap();
         assert!(
@@ -132,9 +169,7 @@ mod tests {
             "bound native ImClient lacks history"
         );
         for features in [set(&["host"]), set(&["im"]), set(&[])] {
-            assert!(!filter_udl(source, &features)
-                .unwrap()
-                .contains("ImHistoryPage"));
+            assert!(!filter_api_udl(&features).unwrap().contains("ImHistoryPage"));
         }
     }
 
@@ -230,7 +265,7 @@ mod tests {
                 .enumerate()
                 .filter_map(|(index, name)| (mask & (1 << index) != 0).then_some(name))
                 .collect();
-            let output = filter_udl(include_str!("api.udl"), &enabled).unwrap();
+            let output = filter_api_udl(&enabled).unwrap();
             let has_management_identifier = output
                 .lines()
                 .map(|line| line.split("//").next().unwrap())
@@ -245,8 +280,7 @@ mod tests {
 
     #[test]
     fn real_udl_without_p2p_has_no_p2p_api() {
-        let filtered =
-            filter_udl(include_str!("api.udl"), &set(&["im", "animation"])).expect("markers");
+        let filtered = filter_api_udl(&set(&["im", "animation"])).expect("markers");
         for name in [
             "P2pChatService",
             "P2pDiscoveryService",
@@ -270,11 +304,8 @@ mod tests {
 
     #[test]
     fn real_udl_with_p2p_keeps_p2p_api() {
-        let filtered = filter_udl(
-            include_str!("api.udl"),
-            &set(&["im", "p2p", "host", "animation"]),
-        )
-        .expect("balanced markers");
+        let filtered =
+            filter_api_udl(&set(&["im", "p2p", "host", "animation"])).expect("balanced markers");
         assert!(filtered.contains("interface P2pChatService"));
         assert!(filtered.contains("interface P2pClient"));
         assert!(filtered.contains("P2pClient p2p()"));
@@ -288,8 +319,8 @@ mod tests {
     /// Ensures the platform host is present in the requested binding configurations.
     #[test]
     fn real_udl_filters_the_native_host_facade() {
-        let only_im = filter_udl(include_str!("api.udl"), &set(&["im"])).unwrap();
-        let with_host = filter_udl(include_str!("api.udl"), &set(&["im", "host"])).unwrap();
+        let only_im = filter_api_udl(&set(&["im"])).unwrap();
+        let with_host = filter_api_udl(&set(&["im", "host"])).unwrap();
         for name in [
             "interface MpSdkBuilder",
             "interface MpSdk",
@@ -318,7 +349,7 @@ mod tests {
     /// Checks the native host surface when the integrated IM client is disabled.
     #[test]
     fn real_udl_with_host_without_im_excludes_integrated_client() {
-        let filtered = filter_udl(include_str!("api.udl"), &set(&["host"])).unwrap();
+        let filtered = filter_api_udl(&set(&["host"])).unwrap();
         for api in [
             "interface SdkClient",
             "create_client(",
@@ -339,7 +370,7 @@ mod tests {
 
     #[test]
     fn real_udl_without_im_or_animation_drops_messaging_and_animation() {
-        let filtered = filter_udl(include_str!("api.udl"), &set(&[])).expect("markers");
+        let filtered = filter_api_udl(&set(&[])).expect("markers");
         for name in [
             "interface MessagingClient",
             "interface MessageListener",

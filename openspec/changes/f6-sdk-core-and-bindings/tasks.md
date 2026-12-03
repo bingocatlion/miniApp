@@ -227,6 +227,7 @@
   - 进展（2026-12-02）：格式错误的标记现在带行号拒绝生成，已验证 Cargo 连字符键、组和加密标记的独立过滤，以及当前 UDL 的 64 种组合。宿主精简版和 IM/P2P 版均可生成 Swift、Kotlin。组与加密的生产声明拆分继续由本项跟踪。 [验收记录](../../../docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
 - [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
   - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
+  - 2026-12-03 IM 独有声明迁入 `api_im.udl`，两份源文件的特性标记分别校验，保留共享宿主接口引用。四种配置的 Swift、C 头及 Kotlin 生成物逐字节一致，纯宿主及带 IM/P2P 的原生绑定合同通过。Apple 脚本使用同次 Cargo 构建输出的接口。IM 构建中 `SdkClient`、`create_client` 的迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-im-udl-split/receipt.json)
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

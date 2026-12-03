@@ -345,7 +345,9 @@ interface Subscription { void cancel(); };                  // 幂等，任意�
 
 ### 2.2 udl_filter 推广
 
-[参: acp/sdk/bindings-ffi/src/udl_filter.rs] 现只认 `// @feature(p2p) begin/end`。改为通用 `// @feature(<name>) begin/end`，`filter_udl(udl, enabled: &BTreeSet<&str>)`；`build.rs` 从 `CARGO_FEATURE_*` 环境变量取集合。规则：标记不可嵌套、必须成对（保留现有 `rejects_unbalanced_markers` 测试）；可过滤名：`im`、`im-group`、`p2p`、`animation`、`e2ee`；测试 `real_udl_without_<f>_has_no_<f>_api` 对每个名生成。`management` 永不出现在 UDL 中（native 不导出）。
+共享宿主与基础类型声明位于 `sdk/bindings-ffi/src/api.udl`。IM 独有的类型、监听器、会话与兼容客户端声明位于 `api_im.udl`。共享文件保留 `AppSession` 的绑定方法、配置字段及命名空间入口。`build.rs` 按 `CARGO_FEATURE_*` 校验两份文件各自的标记，编译启用 IM 时将两份接口组合为一个 `OUT_DIR/api.udl`。标记允许不同特性嵌套，须成对闭合，诊断包含对应源文件及行号。`management` 永不出现在原生 UDL。
+
+Swift 和 Kotlin 生成命令使用与本次原生库匹配的 `OUT_DIR/api.udl`。Apple 打包脚本从 Cargo 的构建回执取得各架构接口，核对相同后生成 Swift。各类构建的 ABI 仍以生成文件中的 UniFFI 校验值为准。
 
 ## 3. Android（Kotlin）
 

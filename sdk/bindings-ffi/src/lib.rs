@@ -33,7 +33,7 @@ mod p2p_discovery;
 #[allow(dead_code)]
 mod platform;
 mod runtime;
-/// UDL feature filter shared with build.rs (P2P sections are opt-in).
+/// UDL composition and feature filtering shared with build.rs.
 #[allow(dead_code)]
 mod udl_filter;
 
@@ -182,6 +182,11 @@ pub fn create_client(config: SdkConfig) -> std::sync::Arc<SdkClient> {
 mod tests {
     use super::*;
 
+    /// Loads the comprehensive interface for assertions covering legacy exported names.
+    fn full_binding_definition() -> String {
+        udl_filter::filter_api_udl(&udl_filter::FILTERED_FEATURES.into_iter().collect()).unwrap()
+    }
+
     #[test]
     fn test_version_info() {
         let version = sdk_version();
@@ -210,7 +215,7 @@ mod tests {
     #[test]
     #[cfg(feature = "p2p")]
     fn test_p2p_mailbox_sync_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("dictionary P2pMailboxSyncSummary"));
         assert!(udl.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
@@ -220,7 +225,7 @@ mod tests {
 
     #[test]
     fn test_local_dialog_summary_api_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("dictionary SdkDialogId"));
         assert!(udl.contains("dictionary SdkDialogSummary"));
@@ -232,7 +237,7 @@ mod tests {
 
     #[test]
     fn test_checked_moderation_report_apis_are_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("void report_channel_spam("));
         assert!(udl.contains("void report_channel_antispam_false_positive("));
@@ -241,14 +246,14 @@ mod tests {
 
     #[test]
     fn test_authorization_ttl_raw_api_is_exposed_in_udl() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
 
         assert!(udl.contains("sequence<u8> account_set_authorization_ttl_raw("));
     }
 
     #[test]
     fn test_init_connection_raw_api_is_exposed_across_native_bindings() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
         let c_abi = include_str!("dart_c_abi.rs");
         let dart_header = include_str!("../../bindings-dart/lib/src/mp_sdk_ffi.h");
         let dart_bindings = include_str!("../../bindings-dart/lib/src/bindings.dart");
@@ -266,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_messages_get_dh_config_raw_api_is_exposed_across_native_bindings() {
-        let udl = include_str!("api.udl");
+        let udl = full_binding_definition();
         let c_abi = include_str!("dart_c_abi.rs");
         let dart_header = include_str!("../../bindings-dart/lib/src/mp_sdk_ffi.h");
         let dart_bindings = include_str!("../../bindings-dart/lib/src/bindings.dart");

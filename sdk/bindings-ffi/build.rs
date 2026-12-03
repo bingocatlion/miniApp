@@ -17,14 +17,12 @@ fn main() {
     setup_watchos_simulator_workaround();
     setup_final_ffmpeg_link_deps();
 
-    // Generate UniFFI scaffolding from the comprehensive UDL, filtered by cargo features
-    // (`im`, `p2p`, `animation` sections; see src/udl_filter.rs).
+    // Compose the shared and IM UDL sources and filter by the selected Cargo features.
     let enabled: std::collections::BTreeSet<&str> = udl_filter::FILTERED_FEATURES
         .into_iter()
         .filter(|name| env::var_os(udl_filter::cargo_feature_key(name)).is_some())
         .collect();
-    let udl_source = std::fs::read_to_string("./src/api.udl").expect("read src/api.udl");
-    let filtered_udl = udl_filter::filter_udl(&udl_source, &enabled).expect("api.udl markers");
+    let filtered_udl = udl_filter::filter_api_udl(&enabled).expect("UniFFI feature markers");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let filtered_path = out_dir.join("api.udl");
     std::fs::write(&filtered_path, filtered_udl).expect("write filtered api.udl");
@@ -41,6 +39,7 @@ fn main() {
 
     // Set up rerun conditions
     println!("cargo:rerun-if-changed=src/api.udl");
+    println!("cargo:rerun-if-changed=src/api_im.udl");
     println!("cargo:rerun-if-changed=src/udl_filter.rs");
     println!("cargo:rerun-if-changed=uniffi.toml");
     println!("cargo:rerun-if-changed=build.rs");
