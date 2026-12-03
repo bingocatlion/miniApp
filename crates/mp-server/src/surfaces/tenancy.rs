@@ -72,14 +72,16 @@ impl TenantDirectory for PgTenantDirectory {
                     rate_limit_rpm: i32,
                 }
                 let mut conn = pool.get().map_err(|e| e.to_string())?;
-                diesel::sql_query(
-                    "SELECT state, default_locale, mp_platform.tenant_rate_limit_rpm(id) AS rate_limit_rpm \
-                     FROM public.tenants WHERE id = $1",
-                )
+                crate::repository::diesel_impl::TenantTx::run(&mut conn, tenant_id, |conn| {
+                    Ok(diesel::sql_query(
+                        "SELECT state, default_locale, mp_platform.tenant_rate_limit_rpm(id) AS rate_limit_rpm \
+                         FROM public.tenants WHERE id = $1",
+                    )
                     .bind::<SqlUuid, _>(tenant_id)
-                    .get_result::<TenantRateRow>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())
+                    .get_result::<TenantRateRow>(conn)
+                    .optional()?)
+                })
+                .map_err(|e| e.to_string())
             })
             .await
             .map_err(|e| e.to_string())

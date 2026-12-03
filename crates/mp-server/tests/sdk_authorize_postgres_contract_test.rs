@@ -1,6 +1,8 @@
 //! OAuth authorization codes issued to the device-bound SDK sub-client.
 #![cfg(feature = "diesel-backend")]
 
+#[path = "support/console_doubles.rs"]
+mod console_doubles;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -472,6 +474,274 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
           AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id='{tenant}' AND reason='consent_revoked' AND state='done') = 1
           AND (SELECT count(*) FROM mp_notify.webhook_delivery WHERE tenant_id='{tenant}' AND event='authorization.revoked'
                AND payload->>'reason'='user_revoked' AND payload->>'openid'='o_r1_fixture') = 1 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(state.ok);
+}
+
+/// Exercises a tenant administrator's R1 action and its audit transaction through the console surface.
+#[actix_web::test]
+async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
+    use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi, RbacApi};
+    use mp_contract::{MethodSpec, TenantUsersAuthorizationsList, TenantUsersAuthorizationsRevoke};
+    use mp_server::{
+        middleware::RequestIdMiddleware,
+        surfaces::{
+            console::ConsolePrincipal, oauth_jwks::JwksRuntime, tenancy::PgTenantDirectory,
+        },
+    };
+
+    let (fixture, developer, keys, _kms) = userinfo_fixture();
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        verifier,
+        pool,
+        ..
+    } = fixture;
+    let other_tenant = Uuid::now_v7();
+    let other_user = Uuid::now_v7();
+    let other_app = Uuid::now_v7();
+    let other_app_ref = PublicIdKind::MiniApp.encode(other_app.as_u128());
+    let user_ref = PublicIdKind::EndUser.encode(user.as_u128());
+    let other_user_ref = PublicIdKind::EndUser.encode(other_user.as_u128());
+    let consent = Uuid::now_v7();
+    let other_consent = Uuid::now_v7();
+    let developer_id = client_id.strip_suffix(".sdk").unwrap();
+    let request_id = Uuid::now_v7();
+    owner.batch_execute(&format!(
+        "UPDATE mp_auth.mp_user SET user_ref='{user_ref}' WHERE tenant_id='{tenant}' AND id='{user}';
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{other_tenant}','Another tenant','another.example.invalid');
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source)
+          VALUES ('{other_user}','{tenant}','{other_user_ref}','native');
+         UPDATE mp_auth.consent SET id='{consent}',created_at=now()
+          WHERE tenant_id='{tenant}' AND user_id='{user}' AND miniapp_id='{miniapp}';
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,state)
+          SELECT '{other_app}',tenant_id,org_id,'{other_app_ref}','Other grant','active'
+          FROM mp_miniapp.miniapp WHERE id='{miniapp}';
+         INSERT INTO mp_auth.consent (id,tenant_id,user_id,miniapp_id,scopes,created_at)
+          VALUES ('{other_consent}','{tenant}','{user}','{other_app}',ARRAY['profile'],now()-interval '1 day');
+         INSERT INTO mp_auth.openid_mapping (user_id,miniapp_id,openid)
+          VALUES ('{user}','{miniapp}','o_tenant_r1_fixture');
+         UPDATE mp_auth.oauth_client SET webhook_url='https://webhook.fixture.invalid/consent',
+          webhook_events=ARRAY['authorization.revoked'] WHERE tenant_id='{tenant}' AND client_id='{developer_id}';
+         CREATE FUNCTION mp_audit.fixture_fail_tenant_r1() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'fixture audit rejection'; END $$;
+         CREATE TRIGGER fixture_fail_tenant_r1 BEFORE INSERT ON mp_audit.audit_log
+          FOR EACH ROW WHEN (NEW.action='tenant.users.authorizations.revoke')
+          EXECUTE FUNCTION mp_audit.fixture_fail_tenant_r1();"
+    )).unwrap();
+
+    let model = DefaultModel::from_str(include_str!("../casbin/model.conf"))
+        .await
+        .unwrap();
+    let mut enforcer = Enforcer::new(model, MemoryAdapter::default())
+        .await
+        .unwrap();
+    for (domain, admin) in [(tenant, 541), (other_tenant, 542)] {
+        let domain = domain.to_string();
+        enforcer
+            .add_role_for_user(&format!("u:{admin}"), "tenant_admin", Some(&domain))
+            .await
+            .unwrap();
+        for method in [
+            TenantUsersAuthorizationsList::ID,
+            TenantUsersAuthorizationsRevoke::ID,
+        ] {
+            enforcer
+                .add_policy(vec![
+                    "tenant_admin".into(),
+                    domain.clone(),
+                    method.into(),
+                    "call".into(),
+                ])
+                .await
+                .unwrap();
+        }
+    }
+    let mut chains = surfaces::SurfaceChains::offline();
+    chains.console.verifier = Arc::new(console_doubles::TokenTable(
+        [
+            ("tenant-admin", tenant, 541, "mp-tenant"),
+            ("outsider", other_tenant, 542, "mp-tenant"),
+            ("reviewer", tenant, 543, "mp-tenant"),
+            ("developer", tenant, 541, "mp-dev"),
+        ]
+        .into_iter()
+        .map(|(token, tenant_id, user_id, aud)| {
+            (
+                token,
+                ConsolePrincipal {
+                    tenant_id,
+                    user_id,
+                    aud: aud.into(),
+                    locale: None,
+                },
+            )
+        })
+        .collect(),
+    ));
+    chains.console.tenants = Arc::new(PgTenantDirectory::new(pool.clone()));
+    chains.console.permissions = Arc::new(Arc::new(tokio::sync::RwLock::new(enforcer)));
+    chains.idempotency = Some(Arc::new(mp_server::idempotency::IdempotencyDeps::new(
+        Arc::new(mp_server::idempotency::store::PgIdempotencyStore::new(
+            pool.clone(),
+        )),
+        b"tenant R1 fixture",
+    )));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(pool.clone()))
+            .app_data(web::Data::new(verifier))
+            .app_data(web::Data::new(JwksRuntime::new(
+                pool,
+                Arc::new(SystemClock),
+                None,
+            )))
+            .app_data(web::Data::new(keys))
+            .wrap(RequestIdMiddleware)
+            .configure(mp_server::api::configure)
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([Surface::Console, Surface::OAuth]),
+                    &chains,
+                    surfaces::mount_all,
+                )
+            }),
+    )
+    .await;
+
+    let legacy = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/api/v1/permissions/resources")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(legacy.status().as_u16(), 401);
+
+    let path = |user: &str| format!("/api/v1/tenant/users/{user}/authorizations");
+    let list = |token: &str, user: &str, query: &str| {
+        test::TestRequest::get()
+            .uri(&format!("{}{query}", path(user)))
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .insert_header(("X-Tenant-Id", tenant.to_string()))
+            .to_request()
+    };
+    let revoke = |token: &str, user: &str| {
+        test::TestRequest::delete()
+            .uri(&format!("{}/{consent}", path(user)))
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .insert_header(("X-Tenant-Id", tenant.to_string()))
+            .insert_header(("X-Request-Id", request_id.to_string()))
+            .to_request()
+    };
+    let first = test::call_service(&app, list("tenant-admin", &user_ref, "?page_size=1")).await;
+    assert!(first.response().error().is_none());
+    let status = first.status().as_u16();
+    let headers = first.headers().clone();
+    let body = test::read_body(first).await;
+    assert_eq!(
+        status,
+        200,
+        "{headers:?}: {}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(headers.get("cache-control").unwrap(), "no-store");
+    let first: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(first["pagination"]["total"], 2);
+    assert_eq!(first["data"][0]["id"], consent.to_string());
+    assert_eq!(first["data"][0]["app_id"], developer_id);
+    assert_eq!(
+        first["data"][0]["scopes"],
+        json!(["im.session", "profile", "unionid"])
+    );
+    assert!(!first.to_string().contains(&user.to_string()));
+    let oldest: Value = test::call_and_read_body_json(
+        &app,
+        list(
+            "tenant-admin",
+            &user_ref,
+            "?page_size=1&sort=created_at%3Aasc",
+        ),
+    )
+    .await;
+    assert_eq!(oldest["data"][0]["id"], other_consent.to_string());
+    let past_end: Value =
+        test::call_and_read_body_json(&app, list("tenant-admin", &user_ref, "?page_size=1&page=3"))
+            .await;
+    assert_eq!(past_end["data"], json!([]));
+    assert_eq!(past_end["pagination"]["total"], 2);
+
+    for (token, subject, status) in [
+        ("developer", user_ref.as_str(), 401),
+        ("reviewer", user_ref.as_str(), 403),
+        ("outsider", user_ref.as_str(), 404),
+        ("tenant-admin", other_user_ref.as_str(), 404),
+    ] {
+        assert_eq!(
+            test::call_service(&app, revoke(token, subject))
+                .await
+                .status()
+                .as_u16(),
+            status
+        );
+    }
+    assert_eq!(
+        test::call_service(&app, list("outsider", &user_ref, ""))
+            .await
+            .status()
+            .as_u16(),
+        404
+    );
+    assert_eq!(
+        test::call_service(&app, revoke("tenant-admin", &user_ref))
+            .await
+            .status()
+            .as_u16(),
+        503
+    );
+    let userinfo = || userinfo_request(DEVELOPER_ISSUER, &developer).to_request();
+    assert_eq!(
+        test::call_service(&app, userinfo()).await.status().as_u16(),
+        200
+    );
+    owner
+        .batch_execute("DROP TRIGGER fixture_fail_tenant_r1 ON mp_audit.audit_log")
+        .unwrap();
+
+    let first = test::call_service(&app, revoke("tenant-admin", &user_ref)).await;
+    assert_eq!(first.status().as_u16(), 200);
+    assert!(!first.headers().contains_key("x-idempotent-replay"));
+    let replay = test::call_service(&app, revoke("tenant-admin", &user_ref)).await;
+    assert_eq!(replay.status().as_u16(), 200);
+    assert_eq!(replay.headers().get("x-idempotent-replay").unwrap(), "true");
+    let duplicate = test::TestRequest::delete()
+        .uri(&format!("{}/{consent}", path(&user_ref)))
+        .insert_header(("Authorization", "Bearer tenant-admin"))
+        .to_request();
+    assert_eq!(
+        test::call_service(&app, duplicate).await.status().as_u16(),
+        200
+    );
+    let current: Value =
+        test::call_and_read_body_json(&app, list("tenant-admin", &user_ref, "")).await;
+    assert_eq!(current["pagination"]["total"], 1);
+    assert_eq!(current["data"][0]["id"], other_consent.to_string());
+    let denied: Value = test::call_and_read_body_json(&app, userinfo()).await;
+    assert_eq!(denied["code"], 3414);
+    let state = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT FROM mp_auth.consent WHERE id='{consent}' AND revoked_at IS NOT NULL AND revoked_by='tenant')
+          AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id='{tenant}' AND reason='consent_revoked' AND state='done') = 1
+          AND (SELECT count(*) FROM mp_notify.webhook_delivery WHERE tenant_id='{tenant}' AND event='authorization.revoked'
+               AND payload->>'reason'='tenant_revoked' AND payload->>'openid'='o_tenant_r1_fixture') = 1
+          AND (SELECT count(*) FROM mp_audit.audit_log WHERE tenant_id='{tenant}' AND surface='tenant'
+               AND action='tenant.users.authorizations.revoke' AND actor_id='541' AND resource_ref='{consent}'
+               AND request_id='{request_id}' AND before->>'state'='active' AND after->>'state'='revoked'
+               AND after->>'user_ref'='{user_ref}') = 1 AS ok"
     )).get_result::<Check>(&mut owner).unwrap();
     assert!(state.ok);
 }

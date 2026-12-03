@@ -12,6 +12,33 @@ use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
+/// The authenticated party that withdrew an application consent.
+#[cfg(feature = "miniapp-sdk-oauth")]
+#[derive(Clone, Copy)]
+pub(crate) enum ConsentRevokedBy {
+    User,
+    Tenant,
+}
+
+#[cfg(feature = "miniapp-sdk-oauth")]
+impl ConsentRevokedBy {
+    /// Returns the stored actor class.
+    fn label(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Tenant => "tenant",
+        }
+    }
+
+    /// Returns the public reason supporting both R1 entry points.
+    pub(super) fn webhook_reason(self) -> &'static str {
+        match self {
+            Self::User => "user_revoked",
+            Self::Tenant => "tenant_revoked",
+        }
+    }
+}
+
 /// Reasons supported by the synchronous revocation chain.
 #[derive(Clone, Copy)]
 pub(super) enum RevocationCause {
@@ -19,6 +46,7 @@ pub(super) enum RevocationCause {
     ConsentRevoked {
         user_id: Uuid,
         miniapp_id: Uuid,
+        by: ConsentRevokedBy,
     },
     UserBanned {
         user_id: Uuid,
@@ -47,6 +75,7 @@ impl RevocationCause {
             Self::ConsentRevoked {
                 user_id,
                 miniapp_id,
+                ..
             } => (
                 "consent_revoked",
                 json!({ "user_id": user_id, "miniapp_id": miniapp_id }),
@@ -99,7 +128,8 @@ impl RevocationChain {
             RevocationCause::ConsentRevoked {
                 user_id,
                 miniapp_id,
-            } => revoke_consent(conn, tenant_id, user_id, miniapp_id, now)?,
+                by,
+            } => revoke_consent(conn, tenant_id, user_id, miniapp_id, by, now)?,
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
                 revoke_user(conn, tenant_id, user_id, reason, now)?;
                 true
@@ -150,16 +180,18 @@ fn revoke_consent(
     tenant: Uuid,
     user: Uuid,
     app: Uuid,
+    by: ConsentRevokedBy,
     now: DateTime<Utc>,
 ) -> Result<bool, RepositoryError> {
     let changed = diesel::sql_query(
-        "UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = 'user'
+        "UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = $5
          WHERE tenant_id = $1 AND user_id = $2 AND miniapp_id = $3 AND revoked_at IS NULL",
     )
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(user)
     .bind::<SqlUuid, _>(app)
     .bind::<Timestamptz, _>(now)
+    .bind::<Text, _>(by.label())
     .execute(conn)?;
     if changed == 0 {
         return Ok(false);

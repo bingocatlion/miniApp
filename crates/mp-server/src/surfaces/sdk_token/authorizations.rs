@@ -238,7 +238,7 @@ fn revoke_receipt(
         Ok(grant) => grant,
         Err(error) => return Ok(Err(error)),
     };
-    if !authorizations::lock_account(tx.connection(), tenant, initial.user)? {
+    if authorizations::lock_account(tx.connection(), tenant, initial.user)? != Some(true) {
         return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)));
     }
     let now = clock.now();
@@ -252,7 +252,15 @@ fn revoke_receipt(
         Ok(_) => return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked))),
         Err(error) => return Ok(Err(error)),
     };
-    if !authorizations::revoke(tx, grant.user, grant.app, consent, now)? {
+    if authorizations::revoke(
+        tx,
+        grant.user,
+        consent,
+        authorizations::ConsentScope::UserApp(grant.app),
+        now,
+    )?
+    .is_none()
+    {
         return Ok(Err(JsonApiError::new(ErrorCode::ResourceNotFound)));
     }
     Ok(Ok(()))

@@ -612,3 +612,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-13 | 用户无法撤销应用的 OAuth 授权 | F6 / Auth | 合约已声明 DELETE，Auth 未挂载实现 | 本机 PG 验证真实 SDK 令牌和同事务回滚、凭据撤销、续签拒绝 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-r1-revocation.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-14 | 原生 SDK 缺少主动撤销和本地令牌清理 | F6 / SDK | 应用 Auth 门面未调用 R1，凭据缓存与服务端撤销缺少协调 | 本机验证 Swift/Kotlin 撤销落库、并发刷新清理及安全存储故障恢复 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-r1-revocation.md) |
 | 2026-12-03 | BF-20261203-F5-IM-01 | R1 未及时通知在线网关，关闭后仍保留恢复票据 | F5 / Auth 与 Wire2 | 完成触发器和 worker 漏掉 R1，普通断线清理依赖已清空的连接身份 | 同一双连接合同覆盖通知、定时复查、加密终态、旧握手和恢复拒绝 | [详情](docs/bugfix/BugFix-20261203-im-consent-revocation-notification.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-01 | 受限数据库登录访问租户授权接口得到 404 | F3 / 租户控制台 | 旧 Casbin scope 覆盖租户前缀，目录读取缺少 RLS 租户上下文 | 完整路由和受限 PG17 验证授权列表、撤销、回滚及跨租户拒绝 | [详情](docs/bugfix/BugFix-20261203-tenant-console-route-and-directory.md) |

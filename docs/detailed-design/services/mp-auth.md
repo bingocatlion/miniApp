@@ -382,7 +382,19 @@ pub trait KmsSigner: Send + Sync {
 - `dev.oauth_client.secret.rotate`：生成新 `client_secret`（argon2id 存 `secret_hash`），**无宽限期**（schema 只有一个 `secret_hash`），立即删除 Redis 正缓存；审计 SECRET 类。
 - `dev.authorizations.stats`：`{authorized_users, by_scope[{scope, users}]}`（`consent` 聚合，Redis 缓存 10 分钟）；`dev.authorizations.list?openid=`：按 openid 精确查，返回 `{openid, scopes, granted_at, last_used_at, revoked_at}`，不返回 PII。
 - `tenant.users.list/get/ban/unban`（TenantAdmin）：PII 掩码返回（手机号中间四位、邮箱用户名截断）；`ban` → `mp_user.state=banned` + R2（`user_banned`）；`unban` → `active`，不恢复已吊销 token。
-- `tenant.users.authorizations.list/revoke` → R1（`revoked_by='tenant'`，webhook `reason=tenant_revoked`）。
+- `GET /api/v1/tenant/users/{usr}/authorizations` 依租户控制台身份和 `tenant.users.authorizations.list` 权限读取该用户的有效授权。`usr` 使用公开 `mp_usr_` 引用。列表支持标准控制台分页，按授权记录创建时间和 ID 稳定排序，返回公开应用 ID、名称、作用域、授权及最近使用时间。
+- `DELETE /api/v1/tenant/users/{usr}/authorizations/{id}` 校验 `tenant.users.authorizations.revoke` 权限及所属用户。`id` 取自授权列表，请求体为空。撤销 `revoked_by='tenant'`、作废 OAuth 凭据、记录 R1 完成任务、入队 webhook `reason=tenant_revoked` 和写入带请求 ID 的 ADMIN 审计均在一个事务完成。跨租户或不属于该用户的记录与未知授权均返回 1002。审计失败时整笔操作回滚，成功后重复撤销只返回成功回执。
+
+调用示例使用租户控制台令牌、终端用户公开引用和列表返回的授权 ID。重试同一次撤销时复用该请求的 UUID v7。
+
+```sh
+curl -H "Authorization: Bearer ${TENANT_CONSOLE_TOKEN}" \
+  "${MP_BASE_URL}/api/v1/tenant/users/${USER_REF}/authorizations?page=1&page_size=20"
+
+curl -X DELETE -H "Authorization: Bearer ${TENANT_CONSOLE_TOKEN}" \
+  -H "X-Request-Id: ${REQUEST_ID_V7}" \
+  "${MP_BASE_URL}/api/v1/tenant/users/${USER_REF}/authorizations/${CONSENT_ID}"
+```
 
 ## 15. 威胁与缓解
 

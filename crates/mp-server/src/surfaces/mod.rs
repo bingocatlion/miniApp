@@ -48,6 +48,8 @@ mod sdk_token;
 pub use sdk_token::IdTokenRuntime;
 pub mod state;
 pub mod tenancy;
+#[cfg(feature = "miniapp-sdk-oauth")]
+mod tenant_authorizations;
 #[cfg(feature = "diesel-backend")]
 mod tenant_inbox;
 
@@ -163,6 +165,10 @@ pub fn configure(
                 #[cfg(feature = "diesel-backend")]
                 if *surface == Surface::Tenant {
                     tenant_inbox::mount(c, prefix, chains.console.permissions.clone());
+                }
+                #[cfg(feature = "miniapp-sdk-oauth")]
+                if *surface == Surface::Tenant {
+                    tenant_authorizations::mount(c, prefix, chains.console.permissions.clone());
                 }
                 #[cfg(all(feature = "diesel-backend", feature = "im"))]
                 if *surface == Surface::Tenant && chains.features.im {
