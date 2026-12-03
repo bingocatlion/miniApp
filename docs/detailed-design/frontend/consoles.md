@@ -381,7 +381,28 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `useUploadSessionStore` | `sessions{appRef → {session_ref, parts[], done[]}}` | `localStg` | developer 分片续传 |
 | `useApprovalStore` | `pending[]`（本人发起、待第二审批的 `approval_id`） | 内存 | operations；R4 每 15 s 轮询 `admin.approvals.list`（`page_size=200`），在客户端按 `approval_id` 匹配状态（catalog 未定义过滤参数，不传 `mine`） |
 
-服务端数据不进 Pinia：列表 / 详情用 `useList(query)` / `useMutation(cmd)`（console-sdk composables，`[参: frontend/packages/sdk/src/composables.ts]`），内部用 `shallowRef` + `AbortController`，页面卸载自动取消。
+三个控制台在启动时注册现有的 SDK 加载函数。页面从 `@mp/console-sdk-adapter/vue` 导入 `useSdk`、`useList` 和 `useMutation`，将服务端数据保存在当前 Vue 作用域的 `shallowRef` 中。作用域销毁时取消请求和轮询。刷新失败保留上一次读取结果，限流余量低于 10% 时轮询间隔翻倍，并遵循服务端返回的 `Retry-After`。
+
+租户控制台收件箱按以下方式读取列表。
+
+```ts
+const inbox = useList((api, options) => api.inbox.list(undefined, options), {
+  sdk: useSdk('tenant'),
+  pollMs: 15_000
+});
+```
+
+运营控制台的签名密钥轮换使用当前会话的按钮权限和独立的请求 ID。
+
+```ts
+const rotation = useMutation((api, body: undefined, options) => api.signingKeys.rotate(body, options), {
+  sdk: useSdk('ops'),
+  permission: PERM.admin.signingKeys.rotate
+});
+const result = await rotation.run(undefined);
+```
+
+提交期间重复点击复用同一 Promise 和 `request_id`。网络中断后，由用户手动重试原请求并传入之前的 `request_id`。收到 `3901` 时，页面可读取冲突信息。收到 `3902` 时，若当前运营会话拥有 `admin.approvals.list`，每 15 秒读取审批列表并按 `approval_id` 跨页匹配，直到审批执行、驳回或过期。待审批期间继续复用原提交结果。
 
 ## 9. i18n
 
