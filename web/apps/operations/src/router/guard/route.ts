@@ -43,7 +43,7 @@ export function createRouteGuard(router: Router) {
 
     // the route need login but the user is not logged in, then switch to the login page
     if (!isLogin) {
-      return { name: loginRoute, query: { redirect: to.fullPath } };
+      return { name: loginRoute, query: { redirect: to.fullPath, lang: to.query.lang } };
     }
 
     // if the user is logged in but does not have authorization, then switch to the 403 page
@@ -161,6 +161,8 @@ function getRouteQueryOfLoginRoute(to: RouteLocationNormalized, routeHome: Route
   const isRedirectHome = routeHome === redirectName;
 
   const query: LocationQueryRaw = to.name !== loginRoute && !isRedirectHome ? { redirect } : {};
+
+  if (to.query.lang !== undefined) query.lang = to.query.lang;
 
   if (isRedirectHome && redirectQuery) {
     query.redirect = `/?${redirectQuery}`;

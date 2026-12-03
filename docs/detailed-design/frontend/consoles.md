@@ -410,7 +410,7 @@ const result = await rotation.run(undefined);
 - 命名空间：`route.<key>`（菜单）、`page.<module>.<field>`（页面）、`common.*` `[搬]`、`labels.<enum>.<value>`（状态枚举，如 `labels.version_state.tenant_review`，枚举值不得直出）、`error.<key>`（与 `error-codes.md` i18n key 同名，CI 校验词典全部码存在于三种语言；SDK 本地 9000–9099 码的 `sdk.*` key 同样纳入）、`perm.<methodId>`（按钮名与门控原因）。
 - `scripts/gen-sdk.mjs` 从错误码目录、SDK 本地错误表和 API catalog 生成必需的词条键。页面通过 `translateError(errorKey)` 渲染公开错误文案，未知错误键回退至当前语言的 `error.general`。可直接使用 `$t('labels.version_state.tenant_review')` 和 `$t('perm.admin.signing_keys.rotate')` 读取状态与权限标签。
 - 租户覆盖：`tenant.i18n_overrides` 随 `auth.user_info` 下发为 `{locale: {key: text}}`，登录后 `mergeLocaleMessage`；只允许覆盖 `page.* / labels.*`，`error.*` 不可覆盖。
-- 语言切换顺序：`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`；切换调用 `routeStore.updateGlobalMenusByLocale()` `[搬]`。
+- 语言按 `?lang=`、`userInfo.locale`、浏览器首个受支持语言、租户默认语言和 `zh-CN` 的顺序确定。控制台认证链在返回资料时已将租户默认语言纳入服务端协商。手动切换写入页面的 `lang` 参数，登录跳转和站内导航保留显式语言。切换会同步文档标题、菜单、标签页和日期格式。
 
 ## 10. 租户品牌注入（tenant）
 

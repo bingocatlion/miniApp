@@ -55,6 +55,25 @@ describe('authentication and routing', () => {
     expect(localStg.get('refreshToken')).toBe('existing-refresh');
   });
 
+  it('keeps the URL language ahead of the signed-in profile and relocalizes the loaded menus', async () => {
+    await router.push('/home?lang=ja-JP');
+    const auth = useAuthStore();
+    const routeStore = useRouteStore();
+    const menuUpdate = vi.spyOn(routeStore, 'updateGlobalMenusByLocale');
+    localStg.set('token', 'existing-access');
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: { ...account, locale: 'en-US' }, error: null });
+    try {
+      await auth.initUserInfo();
+      await nextTick();
+      expect(auth.userInfo.locale).toBe('en-US');
+      expect(useAppStore().locale).toBe('ja-JP');
+      expect(document.documentElement.lang).toBe('ja-JP');
+      expect(menuUpdate).toHaveBeenCalledOnce();
+    } finally {
+      menuUpdate.mockRestore();
+    }
+  });
+
   it('shares concurrent profile refreshes and discards their result when signing out', async () => {
     const store = useAuthStore();
     const auth = useAuth();

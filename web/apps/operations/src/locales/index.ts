@@ -1,12 +1,15 @@
 import type { App } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { errorMessage, isWebLocale } from '@mp/web-locales';
-import { localStg } from '@/utils/storage';
+import { browserLanguages, errorMessage, resolveWebLocale } from '@mp/web-locales';
 import messages from './locale';
 
-const storedLocale = localStg.get('lang');
+export const initialLanguageQuery = new URLSearchParams(
+  import.meta.env.VITE_ROUTER_HISTORY_MODE === 'hash'
+    ? globalThis.location?.hash.split('?')[1]?.split('#')[0]
+    : globalThis.location?.search
+).get('lang');
 const i18n = createI18n({
-  locale: isWebLocale(storedLocale) ? storedLocale : 'zh-CN',
+  locale: resolveWebLocale({ query: initialLanguageQuery, browser: browserLanguages() }),
   fallbackLocale: 'en-US',
   messages,
   legacy: false

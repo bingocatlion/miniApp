@@ -1,10 +1,10 @@
-import { languageOptions } from '@mp/web-locales';
+import { browserLanguages, languageOptions, resolveWebLocale } from '@mp/web-locales';
 import { effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { breakpointsTailwind, useBreakpoints, useEventListener } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { getLocale, setLocale } from '@/locales';
+import { getLocale, initialLanguageQuery, setLocale } from '@/locales';
 import { setDayjsLocale } from '@/locales/dayjs';
 import { router } from '@/router';
 import { updateDocumentTitle } from '@/router/guard/title';
@@ -59,6 +59,27 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     locale.value = lang;
     setLocale(lang);
     localStg.set('lang', lang);
+  }
+
+  let profileLocale: string | undefined;
+
+  /** Applies the browser route and current account's negotiated language. */
+  function applyRouteLocale(query: unknown) {
+    const selected = resolveWebLocale({ query, profile: profileLocale, browser: browserLanguages() });
+    if (selected !== locale.value || selected !== getLocale()) changeLocale(selected);
+  }
+
+  /** Sets or clears the authenticated locale and respects an explicit URL preference. */
+  function applyProfileLocale(value: string | undefined) {
+    profileLocale = value;
+    const route = router.currentRoute.value;
+    applyRouteLocale(route.matched.length ? route.query.lang : initialLanguageQuery);
+  }
+
+  /** Saves a manual language choice in the URL without losing current page parameters. */
+  function selectLocale(lang: App.I18n.LangType) {
+    const { path, query, hash } = router.currentRoute.value;
+    return router.replace({ path, query: { ...query, lang }, hash });
   }
 
   /** Update document title by locale */
@@ -139,6 +160,9 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     locale,
     localeOptions,
     changeLocale,
+    applyProfileLocale,
+    applyRouteLocale,
+    selectLocale,
     themeDrawerVisible,
     openThemeDrawer,
     closeThemeDrawer,

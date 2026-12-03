@@ -1,5 +1,5 @@
 import type { WebLocale } from './languages';
-export { isWebLocale, languageOptions } from './languages';
+export { browserLanguages, isWebLocale, languageOptions, resolveWebLocale } from './languages';
 
 const zhCN = {
   route: { pricing: '套餐与定价', apply: '申请开通', announcements: '公告', account_authorizations: '我的授权', '404': '页面不存在' },

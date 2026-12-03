@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { $t, getLocale, setLocale, translateError } from '@/locales';
 import messages from '@/locales/locale';
 import { naiveDateLocales, naiveLocales } from '@/locales/naive';
+import { resolveWebLocale } from '../../packages/locales/src/languages';
 
 /** Recursively records every translated leaf, including copies defined in nested namespaces. */
 function messageKeys(tree: Record<string, unknown>, path = ''): string[] {
@@ -62,4 +63,13 @@ it('uses the active language for the displayed error key and handles unknown key
   } finally {
     setLocale(previous);
   }
+});
+
+it('orders URL, profile, browser preferences and tenant default before the platform fallback', () => {
+  const englishBrowser = ['fr-CA', 'en-GB'];
+  expect(resolveWebLocale({ query: ' JA-jp ', profile: 'zh-CN', browser: englishBrowser })).toBe('ja-JP');
+  expect(resolveWebLocale({ query: 'fr-FR', profile: 'zh-Hant', browser: englishBrowser })).toBe('zh-CN');
+  expect(resolveWebLocale({ browser: englishBrowser, tenantDefault: 'ja-JP' })).toBe('en-US');
+  expect(resolveWebLocale({ browser: ['fr-CA'], tenantDefault: 'ja' })).toBe('ja-JP');
+  expect(resolveWebLocale({ query: ['en-US', 'ja-JP'], profile: 'de-DE', browser: ['*'] })).toBe('zh-CN');
 });

@@ -2,7 +2,7 @@ import type { ERROR_MESSAGE_KEYS, PERMISSION_MESSAGE_IDS } from './generated-key
 import type { StateLabelKey } from './labels';
 
 export { consoleStateMessages } from './console-state';
-export { isWebLocale, languageOptions } from './languages';
+export { browserLanguages, isWebLocale, languageOptions, resolveWebLocale } from './languages';
 export type { WebLocale } from './languages';
 export { createConsoleMessages } from './shell';
 export { errorMessage } from './errors';

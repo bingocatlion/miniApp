@@ -55,14 +55,13 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
           duration: 4500
         });
       },
-      /** Applies the profile language if this console has its locale bundle. */
+      /** Updates language selection with the validated account profile. */
       profileLocale(locale) {
-        const appStore = useAppStore();
-        const language = appStore.localeOptions.find(option => option.key === locale)?.key;
-        if (language && language !== appStore.locale) appStore.changeLocale(language);
+        useAppStore().applyProfileLocale(locale);
       },
       /** Resets navigation after sign-out while leaving a replacement session alone. */
       async resetShell(previousUserId, sessionVersion) {
+        useAppStore().applyProfileLocale(undefined);
         if (previousUserId) localStg.set('lastLoginUserId', previousUserId);
         if (!route.meta.constant) await toLogin();
         if (auth.getSessionVersion() !== sessionVersion) return;

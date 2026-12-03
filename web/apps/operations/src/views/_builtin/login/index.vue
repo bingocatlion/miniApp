@@ -71,7 +71,7 @@ const bgColor = computed(() => {
               :lang="appStore.locale"
               :lang-options="appStore.localeOptions"
               :show-tooltip="false"
-              @change-lang="appStore.changeLocale"
+              @change-lang="appStore.selectLocale"
             />
           </div>
         </header>

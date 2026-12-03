@@ -44,7 +44,7 @@ const { isFullscreen, toggle } = useFullscreen();
         v-if="themeStore.header.multilingual.visible"
         :lang="appStore.locale"
         :lang-options="appStore.localeOptions"
-        @change-lang="appStore.changeLocale"
+        @change-lang="appStore.selectLocale"
       />
       <ThemeSchemaSwitch
         :theme-schema="themeStore.themeScheme"

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./menu-routes": "./src/menu-routes.ts",
+    "./locale-router": "./src/locale-router.ts",
     "./async-state": "./src/async-state/index.ts"
   },
   "scripts": {

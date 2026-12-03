@@ -1,10 +1,10 @@
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { isWebLocale, websiteMessages } from '@mp/web-locales/website';
+import { browserLanguages, resolveWebLocale, websiteMessages } from '@mp/web-locales/website';
 
 /** Validates the public page's explicit language selection. */
 export function publicLocale(query: unknown) {
-  return isWebLocale(query) ? query : 'zh-CN';
+  return resolveWebLocale({ query, browser: browserLanguages() });
 }
 
 /** Keeps the public site's copy in sync with navigation. */
