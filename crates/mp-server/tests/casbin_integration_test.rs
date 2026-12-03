@@ -15,6 +15,194 @@ mod pg_test_db;
 use mp_server::repository::diesel_impl::DieselCasbinRepository;
 use mp_server::repository::{CasbinFilter, CasbinRepository, CasbinRule};
 
+/// Up rewrites all known domain columns, leaves wildcard rules intact and down restores tenant names.
+#[cfg(feature = "diesel-backend")]
+#[test]
+fn should_rewrite_domain_to_uuid_and_leave_no_text_domain() {
+    use diesel::connection::SimpleConnection;
+    use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+
+    #[derive(Debug, PartialEq, QueryableByName)]
+    struct DomainRow {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        domain: String,
+    }
+
+    let database = pg_test_db::fresh_database_url_before_migration(
+        "casbin_domain_upgrade",
+        "2026-12-03-000080_0001b_casbin_domain_uuid",
+    );
+    let mut conn = PgConnection::establish(&database).unwrap();
+    let up = include_str!(
+        "../../../db/migrations/core/2026-12-03-000080_0001b_casbin_domain_uuid/up.sql"
+    );
+    let down = include_str!(
+        "../../../db/migrations/core/2026-12-03-000080_0001b_casbin_domain_uuid/down.sql"
+    );
+    conn.batch_execute(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+            ('019a0000-0000-7000-8000-000000000001', 'Acme', 'acme.example.com'),
+            ('019a0000-0000-7000-8000-000000000002', 'Beta', 'beta.example.com');
+         INSERT INTO public.casbin_rule (ptype, v0, v1, v2, v3) VALUES
+            ('p', 'tenant_admin', 'acme.example.com', 'tenant.settings.update', 'call'),
+            ('g', '42', 'tenant_admin', 'acme.example.com', ''),
+            ('g2', 'tenant_owner', 'tenant_admin', 'acme.example.com', ''),
+            ('meta', 'domain_title', 'acme.example.com', 'Acme Console', ''),
+            ('meta', 'role_title', 'acme.example.com', 'tenant_admin', 'Acme Administrator'),
+            ('p', 'tenant_reviewer', '019a0000-0000-7000-8000-000000000002', 'tenant.reviews.decide', 'call'),
+            ('p', 'platform_admin', '*', 'admin.tenants.list', 'call'),
+            ('g', '99', 'platform_admin', '*', '');",
+    )
+    .unwrap();
+    let read_domains = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT CASE WHEN ptype IN ('g','g2') THEN v2 ELSE v1 END::text AS domain
+             FROM public.casbin_rule ORDER BY id",
+        )
+        .load::<DomainRow>(conn)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.domain)
+        .collect::<Vec<_>>()
+    };
+
+    conn.batch_execute(
+        "INSERT INTO public.tenants (id, name, domain) VALUES
+            ('019a0000-0000-7000-8000-000000000003', 'Collision', '019a0000-0000-7000-8000-000000000001');
+         INSERT INTO public.casbin_rule (id, ptype, v0, v1, v2, v3) VALUES
+            (101, 'p', 'orphan_role', 'default', 'tenant.settings.update', 'call'),
+            (102, 'g', '43', 'tenant_admin', '019a0000-0000-7000-8000-000000000001', '');",
+    )
+    .unwrap();
+    let before = read_domains(&mut conn);
+    let error = conn
+        .transaction(|conn| conn.batch_execute(up))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("101 (p, 'default', unmapped)"), "{error}");
+    assert!(
+        error.contains("102 (g, '019a0000-0000-7000-8000-000000000001', ambiguous)"),
+        "{error}"
+    );
+    assert_eq!(read_domains(&mut conn), before);
+    conn.batch_execute("DELETE FROM public.casbin_rule WHERE id IN (101,102)")
+        .unwrap();
+
+    conn.transaction(|conn| conn.batch_execute(up))
+        .expect("upgrade legacy Casbin domains");
+    let acme_uuid = "019a0000-0000-7000-8000-000000000001";
+    let beta_uuid = "019a0000-0000-7000-8000-000000000002";
+    assert_eq!(
+        read_domains(&mut conn),
+        [acme_uuid, acme_uuid, acme_uuid, acme_uuid, acme_uuid, beta_uuid, "*", "*"],
+    );
+
+    conn.transaction(|conn| conn.batch_execute(down))
+        .expect("restore legacy tenant domain names");
+    let acme = "acme.example.com";
+    assert_eq!(
+        read_domains(&mut conn),
+        [acme, acme, acme, acme, acme, "beta.example.com", "*", "*"],
+    );
+}
+
+/// An existing path-based permission still resolves after its stored domain is rewritten.
+#[cfg(feature = "diesel-backend")]
+#[actix_web::test]
+async fn postgres_legacy_http_permission_uses_the_migrated_tenant_uuid() {
+    use actix_web::{test, web, FromRequest, HttpMessage};
+    use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi, RbacApi};
+    use diesel::{sql_query, RunQueryDsl};
+    use mp_server::errors::ErrorCode;
+    use mp_server::middleware::{AuthenticatedUser, Permission};
+    use mp_server::repository::{diesel_impl::DieselTenantRepository, DatabaseBackend};
+    use mp_server::services::casbin::{AddPolicyRequest, CasbinService};
+    use mp_server::services::TenantService;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+    use uuid::Uuid;
+
+    let pool = pg_test_db::fresh_pool("casbin_legacy_http", 1);
+    let tenant_id = Uuid::parse_str("019a0000-0000-7000-8000-000000000007").unwrap();
+    sql_query("INSERT INTO public.tenants (id,name,domain) VALUES ($1,'Acme','acme.example.com')")
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id)
+        .execute(&mut pool.get().unwrap())
+        .unwrap();
+    let repository = Arc::new(DieselCasbinRepository::new(pool.clone()));
+    let tenants = TenantService::new(Arc::new(DieselTenantRepository::new(pool)));
+    let model = DefaultModel::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/casbin/model.conf"))
+        .await
+        .unwrap();
+    let mut enforcer = Enforcer::new(model, MemoryAdapter::default())
+        .await
+        .unwrap();
+    enforcer
+        .add_policy(vec![
+            "tenant_admin".into(),
+            tenant_id.to_string(),
+            "/api/v1/menu/tree".into(),
+            "read".into(),
+        ])
+        .await
+        .unwrap();
+    enforcer
+        .add_role_for_user("42", "tenant_admin", Some(&tenant_id.to_string()))
+        .await
+        .unwrap();
+    let enforcer = Arc::new(RwLock::new(enforcer));
+    let policies = CasbinService::new(enforcer.clone(), repository.clone())
+        .with_backend(DatabaseBackend::Diesel);
+    let req = test::TestRequest::get()
+        .uri("/api/v1/menu/tree")
+        .app_data(web::Data::new(DatabaseBackend::Diesel))
+        .app_data(web::Data::new(Arc::new(tenants)))
+        .app_data(web::Data::new(enforcer))
+        .to_http_request();
+    req.extensions_mut().insert(AuthenticatedUser {
+        user_id: 42,
+        tenant_id,
+    });
+    let permission = Permission::extract(&req)
+        .await
+        .expect("existing tenant can still use a permission after its domain is migrated");
+    assert_eq!(permission.domain, tenant_id.to_string());
+
+    policies.init_platform_policies().await.unwrap();
+    assert!(policies.list_domains().await.unwrap().is_empty());
+    policies
+        .init_default_policies(&tenant_id.to_string())
+        .await
+        .unwrap();
+    assert_eq!(
+        policies.list_domains().await.unwrap(),
+        [tenant_id.to_string()]
+    );
+    assert!(matches!(
+        policies
+            .add_policy(AddPolicyRequest {
+                subject: "tenant_admin".into(),
+                domain: "acme.example.com".into(),
+                object: "/api/v1/menu/tree".into(),
+                action: "read".into(),
+            })
+            .await,
+        Err(ErrorCode::InvalidParams)
+    ));
+    assert!(repository
+        .load_policies()
+        .await
+        .unwrap()
+        .iter()
+        .all(|rule| {
+            let domain = if rule.ptype == "p" {
+                &rule.v1
+            } else {
+                &rule.v2
+            };
+            domain == "*" || *domain == tenant_id.to_string()
+        }));
+}
+
 // ============================================================================
 // CasbinRule 单元测试
 // ============================================================================

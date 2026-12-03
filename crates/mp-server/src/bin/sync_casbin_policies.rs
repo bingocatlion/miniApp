@@ -5,7 +5,7 @@ use std::sync::Arc;
 use casbin::{CoreApi, DefaultModel, Enforcer};
 use dotenvy::dotenv;
 use mp_server::repository::{
-    DatabaseManager, DelegatingCasbinRepository, Pagination, TenantFilter,
+    DatabaseBackend, DatabaseManager, DelegatingCasbinRepository, Pagination, TenantFilter,
 };
 use mp_server::services::casbin::CasbinService;
 use mp_server::services::casbin_adapter::DatabaseAdapter;
@@ -40,10 +40,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let enforcer = Enforcer::new(model, adapter).await?;
     let enforcer = Arc::new(RwLock::new(enforcer));
 
-    let casbin_service = CasbinService::new(enforcer, casbin_repo);
+    let backend = db_manager.backend();
+    let casbin_service = CasbinService::new(enforcer, casbin_repo).with_backend(backend);
+    let use_uuid = backend == DatabaseBackend::Diesel;
 
     let mut domains = BTreeSet::new();
-    domains.insert("default".to_string());
+    if use_uuid {
+        casbin_service
+            .init_platform_policies()
+            .await
+            .map_err(|err| format!("Failed to sync global Casbin policies: {err:?}"))?;
+    } else {
+        domains.insert("default".to_string());
+    }
 
     match casbin_service.list_domains().await {
         Ok(list) => {
@@ -54,10 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         Err(err) => {
-            log::warn!(
-                "Failed to list domains before policy sync: {:?}, fallback to default domain",
-                err
-            );
+            log::warn!("Failed to list policy domains before sync: {:?}", err);
         }
     }
 
@@ -90,7 +96,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         for item in paged.items {
-            if let Some(domain) = normalize_domain(&item.domain) {
+            if use_uuid {
+                domains.insert(item.id.to_string());
+            } else if let Some(domain) = normalize_domain(&item.domain) {
                 domains.insert(domain);
             }
         }

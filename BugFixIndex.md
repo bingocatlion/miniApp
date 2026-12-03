@@ -622,3 +622,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-08 | 受限身份角色查不到已存在的用户 | F3 / 用户仓储 | 旧读写未设置租户事务上下文 | 受限 PG17 核对精确账号解析、租户隔离、并发改名和全局分页 | [详情](docs/bugfix/BugFix-20261203-user-repository-tenant-scope.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-09 | 受限身份角色查不到旧刷新会话 | F3 / 刷新会话仓储 | SQL 有租户条件，事务缺少 RLS 上下文 | 受限 PG17 验证精确会话、哈希冲突、旧账号归属和分页 | [详情](docs/bugfix/BugFix-20261203-refresh-repository-tenant-scope.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-10 | 受限身份角色撤销会话时没有写入投递意图 | F3 / 会话 outbox | 撤销事务未设置租户上下文 | 受限 PG17 验证事务、两条投递意图、worker 认领和租约回执 | [详情](docs/bugfix/BugFix-20261203-auth-session-outbox-tenant-scope.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-11 | Casbin 迁移后兼容权限入口会拒绝原有权限 | F3 / 权限域 | 权限检查仍按租户域名查询，兼容启动会生成文本域 | 本地 PG17 验证权限域转换、原值回滚和 UUID 权限检查 | [详情](docs/bugfix/BugFix-20261203-casbin-tenant-domain-cutover.md) |

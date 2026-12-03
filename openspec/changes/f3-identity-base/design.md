@@ -42,6 +42,8 @@
 
 `resolve_casbin_domain`（`middleware/casbin.rs:63`）改为直接返回 `tenant_id.to_string()`；旧行由迁移按 `tenants.domain → tenants.id` 改写；存在无法匹配的域值时迁移整体失败并列出这些行（不静默丢弃、不新建备份表），由运维修正后重跑。策略基线由 `docs/product/permissions.json` 生成（f1 生成器产物），`init_default_policies` 在新租户创建时写入。备选"运行期兼容两种域值"会让 Casbin matcher 带歧义，放弃。
 
+核心迁移目录使用顺序号 `0080`，并保留 `0001b_casbin_domain_uuid` 作为设计名称。旧策略和显示名称使用各自的域字段。PostgreSQL 运行期按 UUID 解析和写入域，平台策略使用 `*`。升级和反向迁移在应用切换窗口内执行。 [升级步骤](../../../docs/detailed-design/ops/deployment.md#casbin-域切换核心迁移-0080)
+
 ### D-4 签名中间件：先查元数据缓存，再解密 `sign_key`
 
 `mp:hostkey:{host_key}` 只缓存 `key_id/tenant_id/host_app_id/state/environment`（60s），`sign_key` 由 `sign_key_enc` 经 KMS 解密后只放进程内 moka 缓存（5 分钟，按 `key_id`）。吊销 / 轮换同步删 Redis 键并广播 `mp:hostkey:evict` 让各实例清进程内缓存。重放缓存 Redis 不可用时放行并计数（可用性优先，时间窗仍限重放范围）。规范串与常量时间比较搬自 `hostim-conformance/src/signature.rs`，只改规范串格式。

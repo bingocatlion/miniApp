@@ -668,8 +668,14 @@ async fn main() -> std::io::Result<()> {
         .expect("Failed to initialize Casbin enforcer with database adapter");
     let enforcer = Arc::new(RwLock::new(enforcer));
 
-    let casbin_svc = CasbinService::new(enforcer.clone(), casbin_repo);
-    if let Err(e) = casbin_svc.init_default_policies("default").await {
+    let policy_backend = db_manager.backend();
+    let casbin_svc = CasbinService::new(enforcer.clone(), casbin_repo).with_backend(policy_backend);
+    let baseline = if policy_backend == repository::DatabaseBackend::Diesel {
+        casbin_svc.init_platform_policies().await
+    } else {
+        casbin_svc.init_default_policies("default").await
+    };
+    if let Err(e) = baseline {
         log::warn!("Failed to initialize default policies: {:?}", e);
     }
     match casbin_svc.list_domains().await {
@@ -1339,6 +1345,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(cursor_codec.clone()))
             .app_data(web::Data::new(i18n.clone()))
             .app_data(web::Data::new(enforcer.clone()))
+            .app_data(web::Data::new(policy_backend))
             .app_data(web::Data::new(casbin_service.clone()))
             .app_data(web::Data::new(auth_service_data.clone()))
             .app_data(web::Data::new(app_config.clone()))

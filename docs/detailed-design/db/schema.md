@@ -29,6 +29,7 @@
 | 0077 | `mp_identity` | 旧账号按精确 ID 或唯一用户名解析归属，旧用户名变更查询全局冲突时限定目标账号租户 |
 | 0078 | `mp_identity` | 旧刷新会话按精确哈希、唯一前缀或账号解析租户，后续在目标租户事务中操作 |
 | 0079 | `mp_identity` | 旧授权会话 outbox 精确定位租户，平台 worker 按到期时间和租约有界认领任务 |
+| 0080 | `public` | `0001b_casbin_domain_uuid` 在完成基础表和身份迁移后将旧策略的域名改写为租户 UUID |
 | 0100+ | `ab_im`（feature `im`） | `0100_ab_im_baseline`：上游 `2026-10-27-*_ab_im_*` 全链执行后的 IM 最终状态导出的基线，条件执行；核心表（`users`、`auth_refresh_sessions`、`auth_session_outbox`）留在 public、不迁入 `ab_im`，无租户列的 IM 表登记 `rls-exempt.json`（ADR-0007）；`admin_logs`、`documents`（仅 IM 聊天代码使用，ADR-0002）与审核表 `moderation_*` 随本组建在 `ab_im`；新增 `ab_im_p2p`：在 `ab_im` 下重建 `p2p_peers`、`p2p_mailbox_items`，加 `tenant_id uuid NOT NULL` 与 RLS（ADR-0001）；mp 新增的会话类型与客服路由表放 `mp_im`，DDL 见 `services/mp-im.md` |
 
 `migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。
@@ -52,7 +53,7 @@ CREATE INDEX ix_files_app_owner ON files(tenant_id, app_id, owner_user_id);
 ALTER TABLE routers ADD COLUMN surface text NOT NULL DEFAULT 'admin' CHECK (surface IN ('dev','tenant','admin'));   -- 菜单按面区分
 ```
 
-Casbin domain 改为租户 UUID 字符串（旧代码用 `tenant.domain` 文本）；迁移 `0001b_casbin_domain_uuid` 一次性把 `casbin_rule.v1` 从域名改写为 UUID。
+Casbin 域使用租户 UUID 字符串。迁移 `0001b_casbin_domain_uuid` 改写 `p` 和域名、角色名称元数据使用的 `v1`，以及 `g`、`g2` 使用的 `v2`。平台通配域 `*` 保留。迁移报告无法解析或有歧义的记录并回滚。反向迁移根据租户当前的 `domain` 恢复对应字段。
 
 `users` 承载三类控制台账号；终端用户在 `mp_auth.mp_user`，不混用。
 

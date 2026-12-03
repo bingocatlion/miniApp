@@ -40,6 +40,7 @@ use tokio::sync::RwLock;
 
 use crate::errors::JsonApiError;
 use crate::middleware::AuthenticatedUser;
+use crate::repository::DatabaseBackend;
 use crate::services::TenantService;
 
 /// 操作类型映射
@@ -60,10 +61,21 @@ fn request_to_action(method: &Method, path: &str) -> &'static str {
     }
 }
 
+/// Whether the mounted policy store uses the PostgreSQL domain migration.
+pub(crate) fn uses_tenant_uuid(req: &HttpRequest) -> bool {
+    req.app_data::<web::Data<DatabaseBackend>>()
+        .is_some_and(|backend| *backend.get_ref() == DatabaseBackend::Diesel)
+}
+
+/// Resolves the domain for the configured policy store.
 async fn resolve_casbin_domain(
+    use_uuid: bool,
     tenant_service: Option<&web::Data<Arc<TenantService>>>,
     tenant_id: uuid::Uuid,
 ) -> String {
+    if use_uuid {
+        return tenant_id.to_string();
+    }
     if let Some(service) = tenant_service {
         match service.get_tenant(tenant_id).await {
             Ok(tenant) if !tenant.domain.trim().is_empty() => return tenant.domain,
@@ -117,7 +129,8 @@ impl FromRequest for Permission {
 
             let user_id = user.user_id.to_string();
             let tenant_service = req.app_data::<web::Data<Arc<TenantService>>>();
-            let domain = resolve_casbin_domain(tenant_service, user.tenant_id).await;
+            let domain =
+                resolve_casbin_domain(uses_tenant_uuid(&req), tenant_service, user.tenant_id).await;
             let resource = req.path().to_string();
             let action = request_to_action(req.method(), &resource).to_string();
 
@@ -233,6 +246,7 @@ where
 
         // 获取用户信息
         let user = req.extensions().get::<AuthenticatedUser>().cloned();
+        let use_uuid = uses_tenant_uuid(req.request());
         let tenant_service = req.app_data::<web::Data<Arc<TenantService>>>().cloned();
 
         // 获取资源路径和操作
@@ -257,7 +271,8 @@ where
             };
 
             let user_id = user.user_id.to_string();
-            let domain = resolve_casbin_domain(tenant_service.as_ref(), user.tenant_id).await;
+            let domain =
+                resolve_casbin_domain(use_uuid, tenant_service.as_ref(), user.tenant_id).await;
 
             // 执行权限检查
             let enforcer_guard = enforcer.read().await;

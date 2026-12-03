@@ -233,6 +233,24 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     .await
     .expect("the real API process must bind its local socket");
 
+    #[derive(QueryableByName)]
+    struct PolicyCounts {
+        #[diesel(sql_type = BigInt)]
+        platform: i64,
+        #[diesel(sql_type = BigInt)]
+        synthetic_default: i64,
+    }
+    let policies = diesel::sql_query(
+        "SELECT count(*) FILTER (WHERE ptype='p' AND v1='*') AS platform,
+                count(*) FILTER (WHERE (ptype='p' AND v1='default')
+                     OR (ptype IN ('g','g2') AND v2='default')) AS synthetic_default
+         FROM public.casbin_rule",
+    )
+    .get_result::<PolicyCounts>(&mut audit_db)
+    .unwrap();
+    assert!(policies.platform > 0);
+    assert_eq!(policies.synthetic_default, 0);
+
     for _ in 0..5 {
         post(
             &client,

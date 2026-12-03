@@ -12,12 +12,15 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use crate::errors::ErrorCode;
-use crate::repository::{casbin_domain_matches, CasbinFilter, CasbinRepository, CasbinRule};
+use crate::repository::{
+    casbin_domain_matches, CasbinFilter, CasbinRepository, CasbinRule, DatabaseBackend,
+};
 
 /// Casbin 服务
 pub struct CasbinService<R: CasbinRepository + 'static> {
     enforcer: Arc<RwLock<Enforcer>>,
     repository: Arc<R>,
+    use_uuid_domains: bool,
 }
 
 impl<R: CasbinRepository + 'static> Clone for CasbinService<R> {
@@ -25,6 +28,7 @@ impl<R: CasbinRepository + 'static> Clone for CasbinService<R> {
         Self {
             enforcer: self.enforcer.clone(),
             repository: self.repository.clone(),
+            use_uuid_domains: self.use_uuid_domains,
         }
     }
 }
@@ -279,12 +283,6 @@ fn build_analytics_default_policies(domain: &str) -> Vec<AddPolicyRequest> {
             object: "/api/v1/admin/analytics/export".to_string(),
             action: "read".to_string(),
         },
-        AddPolicyRequest {
-            subject: "super_admin".to_string(),
-            domain: "*".to_string(),
-            object: "/api/v1/admin/analytics/platform/**".to_string(),
-            action: "read".to_string(),
-        },
     ]
 }
 
@@ -302,6 +300,12 @@ fn build_super_admin_default_policies() -> Vec<AddPolicyRequest> {
             domain: "*".to_string(),
             object: "websocket".to_string(),
             action: "connect".to_string(),
+        },
+        AddPolicyRequest {
+            subject: "super_admin".to_string(),
+            domain: "*".to_string(),
+            object: "/api/v1/admin/analytics/platform/**".to_string(),
+            action: "read".to_string(),
         },
     ]
 }
@@ -383,7 +387,25 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         Self {
             enforcer,
             repository,
+            use_uuid_domains: false,
         }
+    }
+
+    /// Applies the domain format of the configured policy store to service writes.
+    pub fn with_backend(mut self, backend: DatabaseBackend) -> Self {
+        self.use_uuid_domains = backend == DatabaseBackend::Diesel;
+        self
+    }
+
+    /// Validates domain values before changing the enforcer or database.
+    fn validate_domain(&self, domain: &str) -> Result<(), ErrorCode> {
+        if self.use_uuid_domains
+            && domain != "*"
+            && !uuid::Uuid::parse_str(domain).is_ok_and(|uuid| uuid.to_string() == domain)
+        {
+            return Err(ErrorCode::InvalidParams);
+        }
+        Ok(())
     }
 
     /// 获取 Enforcer 的只读引用
@@ -649,6 +671,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
 
     /// 添加权限策略
     pub async fn add_policy(&self, req: AddPolicyRequest) -> Result<bool, ErrorCode> {
+        self.validate_domain(&req.domain)?;
         // 先添加到 Enforcer
         let mut enforcer = self.enforcer.write().await;
         let added = enforcer
@@ -678,6 +701,9 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
 
     /// 批量添加策略
     pub async fn add_policies(&self, policies: Vec<AddPolicyRequest>) -> Result<bool, ErrorCode> {
+        for policy in &policies {
+            self.validate_domain(&policy.domain)?;
+        }
         let rules: Vec<Vec<String>> = policies
             .iter()
             .map(|p| {
@@ -786,16 +812,28 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         })?;
 
         let mut domains = BTreeSet::new();
-        domains.insert("default".to_string());
+        if !self.use_uuid_domains {
+            domains.insert("default".to_string());
+        }
 
         for rule in rules {
             let raw_domain = match rule.ptype.as_str() {
                 "p" => rule.v1.as_str(),
                 "g" | "g2" => rule.v2.as_str(),
+                META_PTYPE
+                    if self.use_uuid_domains
+                        && matches!(
+                            rule.v0.as_str(),
+                            META_DOMAIN_TITLE_KIND | META_ROLE_TITLE_KIND
+                        ) =>
+                {
+                    rule.v1.as_str()
+                }
                 _ => "",
             };
             let domain = raw_domain.trim();
             if !domain.is_empty() && domain != "*" {
+                self.validate_domain(domain)?;
                 domains.insert(domain.to_string());
             }
         }
@@ -835,6 +873,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         if normalized.is_empty() || normalized == "*" {
             return Err(ErrorCode::InvalidParams);
         }
+        self.validate_domain(normalized)?;
 
         let existing = self.list_domains().await?;
         if existing.iter().any(|item| item == normalized) {
@@ -861,6 +900,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         if normalized_domain.is_empty() || normalized_domain == "*" {
             return Err(ErrorCode::InvalidParams);
         }
+        self.validate_domain(normalized_domain)?;
 
         let domains = self.list_domains().await?;
         if !domains.iter().any(|item| item == normalized_domain) {
@@ -878,6 +918,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
     /// 为用户分配角色
     pub async fn assign_role(&self, req: RoleAssignmentRequest) -> Result<bool, ErrorCode> {
         let (role, domain) = normalize_role_domain(&req.role, &req.domain)?;
+        self.validate_domain(&domain)?;
         let (_, disabled_roles) = self.role_sets_for_domain(&domain).await?;
         if disabled_roles.contains(&role) {
             return Err(ErrorCode::InvalidParams);
@@ -936,6 +977,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
     /// 创建角色（仅创建角色定义，不自动赋权）
     pub async fn create_role(&self, req: CreateRoleRequest) -> Result<bool, ErrorCode> {
         let (role, domain) = normalize_role_domain(&req.role, &req.domain)?;
+        self.validate_domain(&domain)?;
         let role_title = req
             .title
             .as_deref()
@@ -984,6 +1026,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         title: &str,
     ) -> Result<bool, ErrorCode> {
         let (normalized_role, normalized_domain) = normalize_role_domain(role, domain)?;
+        self.validate_domain(&normalized_domain)?;
         let (role_names, _) = self.role_sets_for_domain(&normalized_domain).await?;
         if !role_names.contains(&normalized_role) {
             return Err(ErrorCode::InvalidParams);
@@ -999,6 +1042,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         req: UpdateRoleStatusRequest,
     ) -> Result<bool, ErrorCode> {
         let (role, domain) = normalize_role_domain(&req.role, &req.domain)?;
+        self.validate_domain(&domain)?;
         let (role_names, disabled_roles) = self.role_sets_for_domain(&domain).await?;
         if !role_names.contains(&role) {
             return Err(ErrorCode::InvalidParams);
@@ -1204,6 +1248,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         &self,
         req: RoleInheritanceRequest,
     ) -> Result<bool, ErrorCode> {
+        self.validate_domain(&req.domain)?;
         // 使用 g2 类型保存角色继承
         let rule = CasbinRule::new_role_inheritance(&req.child_role, &req.parent_role, &req.domain);
 
@@ -1272,8 +1317,33 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
     // 初始化默认策略
     // ========================================================================
 
-    /// 初始化默认策略 (如果数据库为空)
+    /// Initializes the global defaults without creating a synthetic tenant domain.
+    pub async fn init_platform_policies(&self) -> Result<(), ErrorCode> {
+        let cron_role = build_cron_role_assignment();
+        if let Some(role) = &cron_role {
+            self.validate_domain(&role.domain)?;
+        }
+        for policy in build_super_admin_default_policies() {
+            self.add_policy(policy).await?;
+        }
+        for policy in build_cron_default_policies() {
+            self.add_policy(policy).await?;
+        }
+        if let Some(role) = cron_role {
+            self.assign_role(role).await?;
+        }
+        self.assign_role(RoleAssignmentRequest {
+            user_id: DEFAULT_ADMIN_USER_ID,
+            role: "super_admin".to_string(),
+            domain: "*".to_string(),
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Ensures the platform defaults and the legacy baseline for one tenant.
     pub async fn init_default_policies(&self, domain: &str) -> Result<(), ErrorCode> {
+        self.validate_domain(domain)?;
         let existing = self.repository.load_policies().await.map_err(|e| {
             log::error!("Failed to load policies: {:?}", e);
             ErrorCode::General
@@ -1289,8 +1359,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
             );
         }
 
-        // 超级管理员策略
-        let super_admin_policies = build_super_admin_default_policies();
+        self.init_platform_policies().await?;
 
         // 租户管理员策略
         // 这里显式包含 /api/v1/**，用于兼容历史库中仅有旧路径策略的场景。
@@ -1446,18 +1515,12 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         ];
 
         // 添加所有策略
-        let mut all_policies = super_admin_policies;
-        all_policies.extend(admin_policies);
+        let mut all_policies = admin_policies;
         all_policies.extend(user_policies);
         all_policies.extend(build_analytics_default_policies(domain));
-        all_policies.extend(build_cron_default_policies());
 
         for policy in all_policies {
             self.add_policy(policy).await?;
-        }
-
-        if let Some(cron_role_assignment) = build_cron_role_assignment() {
-            self.assign_role(cron_role_assignment).await?;
         }
 
         // 确保默认 admin 用户有 admin 角色（兼容历史数据缺失 g 规则的场景）
@@ -1465,13 +1528,6 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
             user_id: DEFAULT_ADMIN_USER_ID,
             role: "admin".to_string(),
             domain: domain.to_string(),
-        })
-        .await?;
-
-        self.assign_role(RoleAssignmentRequest {
-            user_id: DEFAULT_ADMIN_USER_ID,
-            role: "super_admin".to_string(),
-            domain: "*".to_string(),
         })
         .await?;
 
