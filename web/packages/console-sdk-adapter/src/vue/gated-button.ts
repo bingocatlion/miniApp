@@ -1,6 +1,7 @@
 import { NButton } from 'naive-ui';
 import { defineComponent, h, inject } from 'vue';
 import { consoleAccessKey } from './access-codes';
+import { useConsoleOnline } from './online';
 
 /** Keeps a dangerous action visible and explains why the current account cannot use it. */
 export const GatedButton = defineComponent({
@@ -9,14 +10,16 @@ export const GatedButton = defineComponent({
   props: { code: { type: String, required: true }, disabled: Boolean },
   setup(props, { attrs, slots }) {
     const access = inject(consoleAccessKey, null);
+    const online = useConsoleOnline();
     return () => {
       const permitted = access?.hasAuth(props.code) ?? false;
       const reason = permitted ? undefined : access?.gateReason(props.code);
       const { onClick, ...buttonAttrs } = attrs;
+      const disabled = !permitted || props.disabled || !online.value;
       const button = h(NButton, {
         ...buttonAttrs,
-        disabled: !permitted || props.disabled,
-        onClick: permitted && !props.disabled ? onClick as (() => void) | undefined : undefined,
+        disabled,
+        onClick: disabled ? undefined : onClick as (() => void) | undefined,
         title: reason ?? attrs.title
       }, slots);
 

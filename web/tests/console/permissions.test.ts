@@ -74,4 +74,33 @@ describe('console permission controls', () => {
     expect(access.hasAuth(code)).toBe(true);
     expect(access.gateReason(code)).toBeUndefined();
   });
+
+  it('disables an authorized mutation button offline and restores it on reconnect', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const permission = PERM.dev.apps.secret.rotate;
+    const auth = useAuthStore();
+    auth.token = 'console-access';
+    auth.userInfo.buttons = [permission];
+    const click = vi.fn();
+    const host = document.createElement('div');
+    const app = createApp({ render: () => h(GatedButton, { code: permission, onClick: click }, () => 'Rotate') });
+    app.use(getActivePinia()!);
+    setupPermissions(app);
+    app.mount(host);
+    try {
+      const button = host.querySelector('button');
+      expect(button?.disabled).toBe(true);
+      button?.click();
+      expect(click).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      await nextTick();
+      expect(button?.disabled).toBe(false);
+      button?.click();
+      expect(click).toHaveBeenCalledOnce();
+    } finally {
+      app.unmount();
+      online.mockRestore();
+    }
+  });
 });

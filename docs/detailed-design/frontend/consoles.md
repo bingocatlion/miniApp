@@ -436,6 +436,24 @@ const result = await rotation.run(undefined);
 | offline | `navigator.onLine=false` | 顶部横幅，所有 mutation 按钮禁用 |
 | secret-reveal | 密钥仅一次 | `SecretRevealModal`：`maskClosable=false`，复制后才能关闭 |
 
+列表页从 `@mp/web-shared/async-state` 导入 `AsyncBoundary` 和 `EmptyState`。用 `hasData` 表示已有成功响应，即使响应为零条；把当前筛选条件传入 `filters`，通过 `clear-filters` 清除。空态主动作通过 `action.permission` 和当前会话的 `hasAuth` 门控。
+
+```vue
+<AsyncBoundary
+  :locale="locale"
+  :loading="loading"
+  :has-data="data !== null"
+  :error="error ?? undefined"
+  :translate-error="translateError"
+  @retry="refresh"
+>
+  <EmptyState v-if="data?.items.length === 0" :locale="locale" :filters="activeFilters" @clear-filters="resetFilters" />
+  <ResultsTable v-else :rows="data?.items ?? []" />
+</AsyncBoundary>
+```
+
+表单可直接使用 `ConsoleErrorState`。传入当前语言和 `translateError(errorKey)` 读取错误词条，通过 `details` 插槽把 `1001` 的 `fields[]` 回填表单。`view-latest` 事件由页面读取最新修订并更新 `expected_revision`，保留已输入字段。写操作进入 `awaiting_approval` 时，用 `PendingApprovalState` 显示审批 ID。普通写按钮绑定 `useMutation().disabled`，高风险 `GatedButton` 自动跟随浏览器在线状态。三个控制台在应用顶层显示 `OfflineBanner`。
+
 表单：NForm 规则由 `scripts/gen-sdk.mjs` 从 catalog 载荷生成 `rules.<methodId>`（必填、长度、正则）；提交按钮 `loading` 防重；服务端 `1001` 的 `details.fields[]` 回填 `formRef.validate` 错误。
 
 ## 12. 可访问性与响应式

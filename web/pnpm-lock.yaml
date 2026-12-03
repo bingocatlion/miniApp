@@ -810,6 +810,16 @@ importers:
         version: 6.1.3
 
   packages/shared:
+    dependencies:
+      '@mp/web-locales':
+        specifier: workspace:*
+        version: link:../locales
+      naive-ui:
+        specifier: 2.45.3
+        version: 2.45.3(vue@3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2))
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.43(typescript-native-bridge@6.0.3-bridge.18.tsgo.7.0.2)
     devDependencies:
       vue-router:
         specifier: 5.4.0

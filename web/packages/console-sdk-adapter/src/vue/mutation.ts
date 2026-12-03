@@ -1,5 +1,5 @@
-import { getCurrentScope, hasInjectionContext, inject, onScopeDispose, ref, shallowRef } from 'vue';
-import { PERM, uuidv7 } from '@mp/console-sdk';
+import { computed, getCurrentScope, hasInjectionContext, inject, onScopeDispose, ref, shallowRef } from 'vue';
+import { LOCAL_ERROR_CODES, PERM, localError, uuidv7 } from '@mp/console-sdk';
 import type { Surface } from '@mp/console-sdk';
 import type { FlatResult, MpApi } from '../request';
 import { mapSdkError } from '../sdk-error';
@@ -7,10 +7,11 @@ import type { MpFlatError } from '../sdk-error';
 import { consoleAccessKey } from './access-codes';
 import { findApproval } from './approval';
 import type { MutationApproval } from './approval';
+import { useConsoleOnline } from './online';
 import type { ConsoleSdkSource } from './sdk';
 
 export type MutationState =
-  | 'idle' | 'submitting' | 'forbidden' | 'success' | 'error' | 'conflict' | 'awaiting_approval'
+  | 'idle' | 'submitting' | 'forbidden' | 'success' | 'error' | 'conflict' | 'awaiting_approval' | 'offline'
   | 'executed' | 'rejected' | 'expired';
 
 export interface UseMutationOptions<S extends Surface> {
@@ -42,6 +43,8 @@ export function useMutation<S extends Surface, Input, T>(
   const approval = shallowRef<MutationApproval | null>(null);
   const approvalError = shallowRef<MpFlatError | null>(null);
   const requestId = ref<string>();
+  const online = useConsoleOnline();
+  const disabled = computed(() => !online.value || state.value === 'submitting' || state.value === 'awaiting_approval');
   let job: MutationJob<T> | undefined;
   let approvalTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -116,6 +119,11 @@ export function useMutation<S extends Surface, Input, T>(
       return;
     }
     if (job) return job.promise;
+    if (globalThis.navigator?.onLine === false) {
+      state.value = 'offline';
+      error.value = mapSdkError(localError(LOCAL_ERROR_CODES.NetworkUnreachable), false);
+      return;
+    }
 
     const controller = new AbortController();
     const id = retryRequestId || uuidv7();
@@ -140,5 +148,5 @@ export function useMutation<S extends Surface, Input, T>(
   }
 
   if (getCurrentScope()) onScopeDispose(stop);
-  return { state, data, error, approval, approvalError, requestId, run, stop };
+  return { state, data, error, approval, approvalError, requestId, disabled, run, stop };
 }

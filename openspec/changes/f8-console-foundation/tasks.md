@@ -78,7 +78,7 @@
 
 - [x] 7.1 实现 `useSdk`、`useList`（`shallowRef`、`AbortController`、卸载中止、`pollMs` 与限流加倍降频）；验证：vitest 卸载中止与降频用例通过。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-data-composables.md)
 - [x] 7.2 实现 `useMutation`（permission 拦截、防重入复用 Promise 与 request_id、`conflict` / `awaiting_approval`、15 s 轮询 `admin.approvals.list` 按 `approval_id` 匹配）；验证：vitest CS-08、CS-11、重复点击用例通过。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-data-composables.md)
-- [ ] 7.3 在 `packages/shared` 实现 `AsyncBoundary`、`EmptyState`、错误 / 冲突 / 待审批 / 限流 / 离线状态组件（§11）；验证：组件测试覆盖每种状态与 `request_id` 显示
+- [x] 7.3 在 `packages/shared` 实现 `AsyncBoundary`、`EmptyState`、错误 / 冲突 / 待审批 / 限流 / 离线状态组件（§11）；验证：组件测试覆盖每种状态与 `request_id` 显示。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-async-states.md)
 
 ## 8. i18n 与租户覆盖词条（第 7–9 周，FE）
 

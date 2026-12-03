@@ -11,3 +11,4 @@ export type { UseListOptions } from './list';
 export { useMutation } from './mutation';
 export type { MutationRequestOptions, MutationState, UseMutationOptions } from './mutation';
 export type { ApprovalState, MutationApproval } from './approval';
+export { useConsoleOnline } from './online';

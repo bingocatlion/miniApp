@@ -11,7 +11,8 @@ const coverageGroups = [
     `apps/${app}/src/store/**/*.{js,jsx,ts,tsx,vue}`,
     `apps/${app}/src/{composables,hooks}/**/*.{js,jsx,ts,tsx,vue}`
   ]),
-  'packages/console-sdk-adapter/src/vue/**/*.ts'
+  'packages/console-sdk-adapter/src/vue/**/*.ts',
+  'packages/shared/src/async-state/*.ts'
 ];
 
 /** Runs each suite against the actual application and its own environment. */
@@ -44,6 +45,10 @@ export default defineConfig({
       {
         root: join(workspace, 'packages/console-sdk-adapter'),
         test: { name: 'console-sdk-adapter', environment: 'node', include: ['tests/**/*.test.ts'] }
+      },
+      {
+        root: join(workspace, 'packages/shared'),
+        test: { name: 'web-shared', environment: 'jsdom', include: ['tests/**/*.test.ts'] }
       }
     ],
     coverage: {
