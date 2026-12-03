@@ -4,25 +4,28 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const artifacts = process.env.MP_TEST_CONSOLE_WASM_DIR
-assert.ok(artifacts, 'MP_TEST_CONSOLE_WASM_DIR must contain the three console packages')
+const externalArtifacts = process.env.MP_TEST_CONSOLE_WASM_DIR
+const packageArtifacts = fileURLToPath(new URL('../../../console-sdk/wasm/', import.meta.url))
 const catalog = JSON.parse(await readFile(new URL('../../../../docs/contracts/catalog.json', import.meta.url), 'utf8'))
 
 for (const [name, surface] of [['dev', 'dev'], ['tenant', 'tenant'], ['ops', 'admin']]) {
   test(`${name} console dispatches only its own API and keeps public requests anonymous`, async t => {
     const base = `mp_console_${name}`
-    const assets = new Map(await Promise.all(['.js', '_bg.wasm'].map(async suffix => [
-      `/${base}${suffix}`, await readFile(join(artifacts, name, `${base}${suffix}`)),
+    const directory = externalArtifacts ? join(externalArtifacts, name) : packageArtifacts
+    // Include the declaration files in the artifact check before loading the browser assets.
+    const files = new Map(await Promise.all(['.js', '.d.ts', '_bg.wasm', '_bg.wasm.d.ts'].map(async suffix => [
+      `/${base}${suffix}`, await readFile(join(directory, `${base}${suffix}`)),
     ])))
     const userInfo = { user_ref: 'user_fixture', username: 'fixture', roles: [], buttons: [], home_path: '/', locale: 'zh-CN', orgs: [] }
     const requests = []
     const server = createServer((request, response) => {
       const path = request.url
-      if (assets.has(path)) {
+      if (files.has(path)) {
         response.writeHead(200, { 'Content-Type': path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript' })
-          .end(assets.get(path))
+          .end(files.get(path))
         return
       }
       if (path === '/') {

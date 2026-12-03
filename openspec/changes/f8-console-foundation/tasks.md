@@ -95,7 +95,7 @@
 
 ## 10. 控制台 wasm 构建与双引擎（第 9–12 周，FE，C1 协助）
 
-- [ ] 10.1 在 `sdk/bindings-wasm` 增加 `console-dev`、`console-tenant`、`console-ops` 构建（各只启用一个 `management-*` 子 feature），产出 `mp_console_{dev,tenant,ops}_bg.wasm` 到 `sdk/console-sdk/wasm/`；依赖：f6 任务 2.1、2.7、2.10（wasm 目标编译与 `management-*` 子 feature）、f1 任务 4.3（Rust management 生成）；验证：三个产物构建成功
+- [x] 10.1 在 `sdk/bindings-wasm` 增加 `console-dev`、`console-tenant`、`console-ops` 构建（各只启用一个 `management-*` 子 feature），产出 `mp_console_{dev,tenant,ops}_bg.wasm` 到 `sdk/console-sdk/wasm/`；依赖：f6 任务 2.1、2.7、2.10（wasm 目标编译与 `management-*` 子 feature）、f1 任务 4.3（Rust management 生成）；三份发布产物通过路由扫描与本地 Chrome 合同。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-wasm-build.md)
 - [ ] 10.2 `loader.ts` 按 surface 懒加载 wasm、`WebAssembly.Module` 缓存、`engine:'auto'` 失败回退并上报 `console.sdk.fallback`；登录页不加载 wasm；验证：Playwright 断言登录前无 `.wasm` 请求、404 时回退成功
 - [ ] 10.3 同一管线 fixture 跑 wasm（headless Chrome）与 TS（Node），对 dev / tenant / ops 包执行 CS-01、CS-04–CS-09、CS-13；验证：两引擎结果逐项相等（CS-09）
 - [ ] 10.4 产物字符串扫描（dev / tenant 不含 `/api/v1/admin`，dev 不含 `/api/v1/tenant`，反之亦然）与 wasm gzip 门禁（380 / 380 / 400 KB）接入 CI；验证：CI 报告生成且超限失败

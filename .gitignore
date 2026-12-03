@@ -1,5 +1,6 @@
 # Build output
 /target/
+/sdk/console-sdk/wasm/
 **/node_modules/
 **/dist/
 *.log

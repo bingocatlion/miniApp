@@ -638,3 +638,4 @@
 | 2026-12-04 | BF-20261204-F8-OPS-01 | 租户切换后旧请求在新租户重试 | F8 / 运营控制台 SDK | 每次重试读取可变租户 | 限流后切换租户，验证旧请求保留原租户且新请求使用新租户 | [详情](docs/bugfix/BugFix-20261204-ops-tenant-retry-scope.md) |
 | 2026-12-04 | BF-20261204-F8-VERSION-01 | 非法版本响应触发控制台过旧提示 | F8 / 控制台版本检查 | 任意非空字符串均进入版本比较 | 保留有效版本差异断言，验证畸形响应时可以登录且没有横幅 | [详情](docs/bugfix/BugFix-20261204-console-version-response.md) |
 | 2026-12-04 | BF-20261204-F8-DOCS-01 | 文档构建插件写入被官网构建器忽略 | F8 / 官网文档站 | 工作区 Vite 覆盖改变了 VitePress 的直接依赖 | 独立解析兼容的 Vite，复验构建和浏览器静态资源 | [详情](docs/bugfix/BugFix-20261204-vitepress-docs-bundler.md) |
+| 2026-12-04 | BF-20261204-F8-WASM-01 | 开发者 WASM 发布构建超过 gzip 体积预算 | F8 / 控制台 SDK | wasm-bindgen 输出直接打包 | 运行 Binaryen 优化，复验三面路由隔离、体积及 Chrome 实际加载 | [详情](docs/bugfix/BugFix-20261204-console-wasm-release-size.md) |
