@@ -307,17 +307,19 @@ export async function verifyImWatchOverflow(page, { appId, ticket, hostUser }) {
 }
 
 /** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */
-async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }) {
+async function verifyReadinessStream(page, worker, envelope, firstSub, stream, { capabilities, modules }, taskStreams) {
   const watch = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope } }
   const [created] = await invokeWorker(worker, [watch])
   const secondSub = created.success?.sub
   assert.match(secondSub ?? '', /^w_/)
   assert.notEqual(firstSub, secondSub)
-  await worker.evaluate(() => {
+  await worker.evaluate(taskModules => {
     globalThis.bridgeFixturePackets = []
-    globalThis.wx.extOnBridge({ module: 'MPUpdate', event: 'onEvent',
-      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
-  })
+    for (const module of ['MPUpdate', ...taskModules]) {
+      globalThis.wx.extOnBridge({ module, event: 'onEvent',
+        callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+    }
+  }, taskStreams.map(({ module }) => module))
   const initial = await workerPackets(worker, 2)
   const payload = { ...stream.success.payload,
     vector: { ...stream.success.payload.vector, capabilities,
@@ -328,8 +330,10 @@ async function verifyReadinessStream(page, worker, envelope, firstSub, stream, {
   await page.evaluate(async ({ ticket, appId }) => {
     (await window.hostReady).sdk.closeLaunchTicket(ticket, appId)
   }, envelope)
-  const terminal = await workerPackets(worker, 3)
-  assert.deepEqual(terminal.slice(2), [{ type: 'end', sub: secondSub }])
+  const expected = [secondSub, ...taskStreams.map(({ sub }) => sub)].sort()
+  const terminal = await workerPackets(worker, 2 + expected.length)
+  assert.deepEqual(terminal.slice(2).sort((a, b) => a.sub.localeCompare(b.sub)),
+    expected.map(sub => ({ type: 'end', sub })))
 }
 
 /** Exercises worker-side denials on a valid ticket before the app is bound. */
@@ -410,7 +414,10 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }
   const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
   const authStream = entries.find(entry => entry.name === 'MPAuth.onEvent')
-  const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream && !workerEntries.includes(entry))
+  const taskStreams = entries.filter(entry => entry.stream && ['MPFile', 'MPMedia'].includes(entry.module)
+    && entry.available && !entry.missingCapability)
+  const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream
+    && !taskStreams.includes(entry) && !workerEntries.includes(entry))
   const hostResponses = await page.evaluate(async ({ entries, appId, ticket }) => {
     const { sdk } = await window.hostReady
     return Promise.all(entries.map(async entry => {
@@ -512,10 +519,14 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   }
   await verifyAuthStream(worker, envelope, auth.success.sub, authPackets)
   const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
-  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success)
+  const taskWatches = taskStreams.map(({ module }) => {
+    const index = workerEntries.findIndex(entry => entry.name === `${module}.watch`)
+    return { module, sub: workerResponses[index].success.sub }
+  })
+  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success, taskWatches)
   return {
-    total: workerEntries.length + hostEntries.length + 2,
-    worker: workerEntries.length + 2,
+    total: workerEntries.length + hostEntries.length + 2 + taskStreams.length,
+    worker: workerEntries.length + 2 + taskStreams.length,
     host: hostEntries.length,
   }
 }

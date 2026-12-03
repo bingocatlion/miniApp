@@ -44,9 +44,9 @@
         {"module":"MPFile","event":"delete","request":{"file_id":"mp_file_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPFile","event":"abort","request":{"task_id":"task_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPFile","event":"clearCache","request":{"older_than_secs":3600},"success":{"freed_bytes":32},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPFile","event":"watch","request":{"task_id":"task_fixture"},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPFile","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPFile","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"progress","task_id":"task_fixture","transferred":16,"total":32}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","event_overflow"]}
+        {"module":"MPFile","event":"watch","request":{"task_id":"task_fixture"},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPFile","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPFile","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"progress","task_id":"task_fixture","transferred":16,"total":32}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","event_overflow"]}
       ]
     },
     {"module":"MPMedia","feature":"media","capability":"media","native_only":false,
@@ -66,9 +66,9 @@
         {"module":"MPMedia","event":"seek","request":{"player_id":"player_fixture","frame":5},"success":{"player_id":"player_fixture","state":"paused","frame":5},"capability":"animation","feature":"animation","implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPMedia","event":"release","request":{"player_id":"player_fixture"},"success":{"player_id":"player_fixture","state":"released","frame":0},"capability":"animation","feature":"animation","implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPMedia","event":"stickerPacks","request":{},"success":{"items":[{"pack_id":"pack_fixture","title":"Example","items":[{"id":"sticker_fixture","thumb_url":"https://assets.example/sticker.png","format":"apng"}]}],"next_cursor":null},"capability":"animation","feature":"animation","implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPMedia","event":"watch","request":{"task_id":"task_fixture"},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPMedia","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPMedia","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"task","task_id":"task_fixture","status":"completed","progress":100,"output_path":"difile://tmp/clip.mp4"}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","event_overflow"]}
+        {"module":"MPMedia","event":"watch","request":{"task_id":"task_fixture"},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPMedia","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPMedia","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"task","task_id":"task_fixture","status":"completed","progress":100,"output_path":"difile://tmp/clip.mp4"}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","event_overflow"]}
       ]
     },
     {"module":"MPStore","feature":"store","capability":"store","native_only":false,
@@ -127,9 +127,9 @@
         {"module":"MPP2P","event":"disconnect","request":{"peer_id":"peer_fixture"},"success":{"conn_id":"connection_fixture","encryption":"e2ee"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPP2P","event":"send","request":{"conn_id":"connection_fixture","payload":{"message":"Hello"}},"success":{"delivery":"sent"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPP2P","event":"mailboxSync","request":{"limit":20},"success":{"received":1,"pending":0},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPP2P","event":"watch","request":{},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPP2P","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPP2P","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"message","conn_id":"connection_fixture","payload":{"message":"Hello"}}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","event_overflow"]}
+        {"module":"MPP2P","event":"watch","request":{},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPP2P","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPP2P","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"message","conn_id":"connection_fixture","payload":{"message":"Hello"}}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","event_overflow"]}
       ]
     }
   ]

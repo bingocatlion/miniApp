@@ -22,4 +22,6 @@ cargo test --locked -p mp-sdk-core --test bridge_fixtures --features im-group,p2
 
 The test target opens signed launch sessions against loopback distribution and Auth fixtures. It dispatches the catalog's request parameters through the native Rust bridge, checks ticket rejection for every event, and checks the feature gate or pending-handler response for unimplemented routes. It also exercises launch information, authorization snapshots, trust-domain rejection, cancellation, IM credential denial, and subscription recovery. The IM configuration checks the exact `MPIM.onEvent` overflow packet, continuity of a neighboring watch, and the recovered snapshot.
 
+With file, media and P2P features enabled, the same target checks module and launch isolation, repeat cancellation, and one terminal packet per live subscription. The Web fixture with media enabled checks file and media registration and terminal packets in the real Dimina worker.
+
 The catalog specifies `MPAuth.authorize` cancellation and scope failures. Their runtime coverage requires the authorization handler. Its current native fixture exercises the documented pending-handler response.

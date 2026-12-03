@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     fmt,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
@@ -402,6 +402,9 @@ struct BoundContainer {
     ticket: tokio_util::sync::CancellationToken,
     expires: chrono::DateTime<chrono::Utc>,
     watches: Arc<crate::bridge::BridgeWatches>,
+    file_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
+    media_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
+    p2p_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
     #[cfg(feature = "request")]
     requests: Arc<crate::bridge::request::RequestTasks>,
     #[cfg(feature = "im")]
@@ -606,6 +609,9 @@ impl ApplicationBindings {
                 watches: Arc::new(crate::bridge::BridgeWatches::new(
                     crate::bridge::BridgeStream::Update,
                 )),
+                file_watches: OnceLock::new(),
+                media_watches: OnceLock::new(),
+                p2p_watches: OnceLock::new(),
                 #[cfg(feature = "request")]
                 requests: Default::default(),
                 #[cfg(feature = "im")]
@@ -812,11 +818,20 @@ impl MpSdk {
         self.with_bound_bridge_container(namespace, ticket, |session, container| {
             let watches = match stream {
                 crate::bridge::BridgeStream::Auth => return Err(bridge_account_not_bound()),
-                crate::bridge::BridgeStream::Update => container.watches.clone(),
+                crate::bridge::BridgeStream::Update => {
+                    return Ok((session, container.watches.clone()))
+                }
+                crate::bridge::BridgeStream::File => &container.file_watches,
+                crate::bridge::BridgeStream::Media => &container.media_watches,
+                crate::bridge::BridgeStream::P2p => &container.p2p_watches,
                 #[cfg(feature = "im")]
-                crate::bridge::BridgeStream::Im => container.im_watches.clone(),
+                crate::bridge::BridgeStream::Im => {
+                    return Ok((session, container.im_watches.clone()))
+                }
             };
-            Ok((session, watches))
+            let watches =
+                watches.get_or_init(|| Arc::new(crate::bridge::BridgeWatches::new(stream)));
+            Ok((session, watches.clone()))
         })
     }
 

@@ -1322,6 +1322,116 @@ async fn should_deliver_readiness_overflow_and_resume_on_the_same_host_callback(
     .expect("bridge events should arrive and release the closed ticket");
 }
 
+/// Feature-backed subscriptions share the lifecycle while pending business methods stay gated.
+#[cfg(all(feature = "file", feature = "media", feature = "p2p"))]
+#[tokio::test]
+async fn should_release_extension_watches_only_for_their_own_module_and_launch() {
+    use mp_sdk_core::{app_session::BindOptions, bridge::BridgeEvent};
+
+    let fixture = AppBindingFixture::new().await;
+    let capabilities = ["file", "media", "p2p"];
+    let first = fixture
+        .authorize_with_capabilities(true, &capabilities)
+        .await;
+    let second = fixture
+        .authorize_with_capabilities(false, &capabilities)
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app = Some(fixture.app_id.as_str());
+    let bind = |ticket| {
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        )
+    };
+    let call = |module: &str, event: &str, ticket: &str, mut data: Value| {
+        data["__mp"] =
+            json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
+        fixture
+            .sdk
+            .bridge_invoke(module, &format!("{module}.{event}"), &data.to_string(), app)
+    };
+    let watch = |module, ticket, args| {
+        call(module, "watch", ticket, args).unwrap()["sub"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let attach = |module, ticket| fixture.sdk.bridge_subscribe(module, ticket, app);
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let ((), bound) = tokio::join!(fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+            "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+        }})), bind(&first));
+        bound.unwrap();
+        bind(&second).await.unwrap();
+
+        let file = watch("MPFile", &first, json!({"task_id":"task_file"}));
+        let media = watch("MPMedia", &first, json!({"task_id":"task_media"}));
+        let cancelled_p2p = watch("MPP2P", &first, json!({}));
+        let foreign = watch("MPFile", &second, json!({"task_id":"task_file"}));
+        let mut file_stream = attach("MPFile", &first).unwrap();
+        let mut media_stream = attach("MPMedia", &first).unwrap();
+        let mut p2p_stream = attach("MPP2P", &first).unwrap();
+        let mut foreign_stream = attach("MPFile", &second).unwrap();
+
+        for ticket in [&first, &second] {
+            assert_eq!(
+                call("MPMedia", "unwatch", ticket, json!({"sub":file})).unwrap(),
+                json!({})
+            );
+        }
+        assert_eq!(
+            call("MPFile", "unwatch", &second, json!({"sub":file})).unwrap(),
+            json!({})
+        );
+        let cancel = p2p_stream.cancellation();
+        cancel();
+        assert_eq!(p2p_stream.next().await, None);
+        assert!(attach("MPP2P", &first).is_err());
+        let p2p = watch("MPP2P", &first, json!({}));
+        assert_ne!(p2p, cancelled_p2p);
+        let mut p2p_stream = attach("MPP2P", &first).unwrap();
+        cancel();
+
+        let upload = call(
+            "MPFile",
+            "upload",
+            &first,
+            json!({"path":"difile://usr/test.txt"}),
+        )
+        .unwrap_err()
+        .to_failure_body("MPFile.upload");
+        assert_eq!(upload["details"]["reason"], "not_implemented");
+        fixture
+            .sdk
+            .close_launch_ticket(&first, &fixture.app_id)
+            .unwrap();
+        for (stream, sub) in [
+            (&mut file_stream, file),
+            (&mut media_stream, media),
+            (&mut p2p_stream, p2p),
+        ] {
+            assert_eq!(stream.next().await, Some(BridgeEvent::End { sub }));
+            assert_eq!(stream.next().await, None);
+        }
+        fixture
+            .sdk
+            .close_launch_ticket(&second, &fixture.app_id)
+            .unwrap();
+        assert_eq!(
+            foreign_stream.next().await,
+            Some(BridgeEvent::End { sub: foreign })
+        );
+        assert_eq!(foreign_stream.next().await, None);
+    })
+    .await
+    .expect("extension watches should terminate with their own launch");
+}
+
 /// A real credentials denial is sent to the IM stream for its originating launch only.
 #[cfg(feature = "im")]
 #[tokio::test]

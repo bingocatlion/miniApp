@@ -44,6 +44,7 @@ F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`w
 
 ### D4. 订阅绑定持有票据的容器
 `onEvent` 注册时 data 为空。Android 订阅 key 含 appId，iOS 按容器记录最近成功 watch 的票据，Harmony 用注册闭包的 appId 解析本次票据。
+- 文件、媒体和原生 P2P 的订阅控制复用同一注册、取消与终止逻辑。文件和媒体校验 `task_id`。这些模块的事件由业务处理器产生，尚无事件时订阅等待，票据关闭、到期或解除绑定时发送 `end`。
 - Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。随后复用容器同步扩展派发，由 dimina 负责 `extOffBridge` 和销毁时调用取消函数。
 - 备选：在 `onEvent` 中推送全部 sub 由 JS 过滤。否决：跨小程序泄漏事件。
 

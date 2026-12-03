@@ -9,6 +9,7 @@ use uuid::Uuid;
 #[cfg(feature = "im")]
 use crate::readiness::ConnectionState;
 use crate::{
+    app_session::AppLifetime,
     lock::Mutex,
     readiness::{AccountState, ReadinessEvent, ReadinessSubscription, ReadinessVector},
 };
@@ -67,6 +68,9 @@ pub enum ImConnectionEvent {
 #[derive(Clone, Copy)]
 pub(crate) enum BridgeStream {
     Auth,
+    File,
+    Media,
+    P2p,
     Update,
     #[cfg(feature = "im")]
     Im,
@@ -77,6 +81,9 @@ impl BridgeStream {
     fn overflow_message(self) -> &'static str {
         match self {
             Self::Auth => "MPAuth.onEvent:fail event queue overflow",
+            Self::File => "MPFile.onEvent:fail event queue overflow",
+            Self::Media => "MPMedia.onEvent:fail event queue overflow",
+            Self::P2p => "MPP2P.onEvent:fail event queue overflow",
             Self::Update => "MPUpdate.onEvent:fail event queue overflow",
             #[cfg(feature = "im")]
             Self::Im => "MPIM.onEvent:fail event queue overflow",
@@ -447,11 +454,13 @@ pub struct BridgeSubscription {
 pub(super) enum BridgeSnapshot {
     Readiness(ReadinessVector),
     Auth(AuthSnapshot),
+    Waiting,
 }
 
 pub(super) enum BridgeSource {
     Readiness(Box<ReadinessSubscription>),
     Auth(AuthSource),
+    Lifetime(AppLifetime),
 }
 
 impl BridgeSource {
@@ -460,6 +469,7 @@ impl BridgeSource {
         match self {
             Self::Readiness(source) => source.current().map(BridgeSnapshot::Readiness),
             Self::Auth(source) => source.current().map(BridgeSnapshot::Auth),
+            Self::Lifetime(lifetime) => lifetime.check().map(|()| BridgeSnapshot::Waiting),
         }
     }
 
@@ -468,6 +478,10 @@ impl BridgeSource {
         match self {
             Self::Readiness(source) => source.next().await.map(|_| ()),
             Self::Auth(source) => source.changed().await,
+            Self::Lifetime(lifetime) => {
+                lifetime.ended().await;
+                lifetime.check()
+            }
         }
     }
 }

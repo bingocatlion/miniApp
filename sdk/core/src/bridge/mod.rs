@@ -84,6 +84,9 @@ fn event_spec(module: &str, event: Option<&str>) -> Option<&'static BridgeEventS
 fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
     match module {
         "MPAuth" => Ok(BridgeStream::Auth),
+        "MPFile" => Ok(BridgeStream::File),
+        "MPMedia" => Ok(BridgeStream::Media),
+        "MPP2P" => Ok(BridgeStream::P2p),
         "MPUpdate" => Ok(BridgeStream::Update),
         #[cfg(feature = "im")]
         "MPIM" => Ok(BridgeStream::Im),
@@ -477,7 +480,24 @@ impl MpSdk {
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Readiness(initial))}))
             }
-            "MPAuth.unwatch" | "MPUpdate.unwatch" | "MPIM.unwatch" => {
+            "MPFile.watch" | "MPMedia.watch" | "MPP2P.watch" => {
+                let stream = subscription_stream(entry.module).map_err(error)?;
+                if matches!(stream, BridgeStream::File | BridgeStream::Media)
+                    && call
+                        .parameters
+                        .get("task_id")
+                        .and_then(Value::as_str)
+                        .is_none_or(|task_id| task_id.trim().is_empty())
+                {
+                    return Err(error(Rejection::InvalidField("task_id")));
+                }
+                let (_, watches) = self
+                    .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Waiting)}))
+            }
+            "MPAuth.unwatch" | "MPFile.unwatch" | "MPMedia.unwatch" | "MPP2P.unwatch"
+            | "MPUpdate.unwatch" | "MPIM.unwatch" => {
                 let stream = subscription_stream(entry.module).map_err(error)?;
                 let sub = call
                     .parameters
@@ -535,11 +555,17 @@ impl MpSdk {
             let (session, watches) = self
                 .bound_bridge_container(&policy.namespace, ticket, stream)
                 .map_err(failure)?;
-            let source = session.subscribe_readiness().map_err(failure)?;
-            (
-                watches,
-                subscription::BridgeSource::Readiness(Box::new(source)),
-            )
+            let source = if matches!(
+                stream,
+                BridgeStream::File | BridgeStream::Media | BridgeStream::P2p
+            ) {
+                subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
+            } else {
+                subscription::BridgeSource::Readiness(Box::new(
+                    session.subscribe_readiness().map_err(failure)?,
+                ))
+            };
+            (watches, source)
         };
         let initial = source
             .current()

@@ -83,13 +83,14 @@
   - 三种 Cargo feature 组合各跑 13 项签名 HTTP 合同。77 个待实现的请求和订阅逐字段检查，feature 缺失先返回 `not_compiled`，能力不匹配返回 3004，满足前置条件时返回 `not_implemented`。生成的 WASM 在真实 Chrome 验证原生专用模块、待实现事件和短事件名。
 - [x] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
   - Rust 签名启动合同比较各已编译模块的握手和两个票据的版本、场景、能力字段。PG17 与 Redis 的生产分发路由核对稳定版和候选版。旧回执查询版本返回 `launch_info_unavailable`，关闭后返回 1302。
-- [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
+- [x] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
   - `MPUpdate` 的 Rust 就绪订阅已支持每票据多 `sub`、初始快照、独立连续编号、最新快照合并、票据关闭或解绑时的 `end`，并验证跨票据取消隔离和宿主跨线程幂等取消。其他事件的有界队列、溢出协议与宿主回调适配继续跟踪。
   - 本地真实 WSS 与 PG17 断线合同同时观察 Rust 桥。桥按 `sub` 连续发出在线、断线恢复、重新追平和解绑结束，保留五条离线消息持久化断言。
   - `MPUpdate` 在真实签名绑定路径验证 256 条待送转换、按账号状态合并进度、单次 9015、原回调重建及票据终止隔离。BR-03 随机 `watch` / `unwatch` 守恒通过。
   - `MPIM.watch {}` 已接入每票据的 Wire2 连接状态。原生签名合同和真实 Chrome dimina worker 通过 BR-10，区分绑定前的一次性 9011 与凭据兑换后的 3801 流内事件。会话消息监听和其他模块的事件生产者继续跟踪。
   - `MPAuth` 从启动票据开始发账号和授权快照。签名测试验证绑定、本票据获准的 scope、无新请求时的 scope 过期和确认撤销。旧账号待送事件失效，Chrome worker 验证绑定前后及重复取消。
   - 2026-12-02 JS 壳按 sub 暂存早于 `watch` 回执到达的事件，独立执行 256 条上限。暂存溢出仅重建对应订阅，`end` 保留且终止该订阅。三项新增回归和 Chrome 真 worker 的 BR-10 通过。 [回归记录](../../../docs/bugfix/BugFix-20261202-f7-early-watch-packets.md)
+  - 2026-12-03 文件、媒体和原生 P2P 的订阅控制接入同一生命周期。签名启动合同覆盖跨模块和跨票据取消、旧取消回调及票据终止。Chrome 的 Dimina worker 验证文件、媒体订阅分别收到 `end`，Web 的 P2P 继续由原生门控拒绝。业务事件生产者在相应业务变更交付。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f7-bridge-subscriptions.md)
 - [x] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
   - Rust 签名启动合同覆盖默认及自定义方案、原始和 URL 编码的非法路径、票据与能力门控顺序。带 file 的 WASM 通过 Chrome 和 dimina worker 验证本地文件入参返回 1103。尚无文件处理器的合法请求仍返回 `not_implemented`。
 - [x] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
