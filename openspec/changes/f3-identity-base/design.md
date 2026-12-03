@@ -32,7 +32,7 @@
 
 ### D-1 控制台 refresh 改为不透明 `mpcr_`，access 仍为 JWT
 
-参考代码 `services/auth.rs:512` 用 JWT 作 refresh。改为 `mpcr_` + 32 字节随机串、库内存 SHA-256（沿用 `auth_refresh_sessions` 表），理由：即时吊销与泄露扫描（前缀可被 gitleaks 规则识别）。access token 保留 JWT 以免每请求查库，只额外查 `sid` 会话存在性，配 Redis `revoked:sid` 负缓存 60s。备选"全部不透明 token"会让控制台每请求多一次 PG 查询，放弃。
+控制台 refresh 使用 `mpcr_` 加 32 字节随机数的 base64url 编码，数据库保存 SHA-256。已有 `public.auth_refresh_sessions` 的约束绑定 IM 应用、设备与协议会话。控制台在 `mp_identity.console_session` 持久化稳定的 `sid`，在 `mp_identity.console_refresh_token` 保存当前和已消费摘要。轮换锁定会话，捕获已消费摘要的重用，并在独立请求可见的事务中提交整会话吊销。access token 仍使用 JWT，通过 `sid` 校验会话。Redis `revoked:sid` 缓存计划保留 60 秒。
 
 ### D-2 Audience 从路径前缀推导，三密钥分离
 
@@ -202,8 +202,8 @@ R8 在宿主状态变更事务中以 `host_app_suspended` 写入任务，范围�
 
 ## Migration Plan
 
-1. 依赖 f2 的 DDL 迁移已应用；本 change 只新增数据迁移 `0001b_casbin_domain_uuid`（expand-only，进入 `migrations.lock.json`）。
-2. 部署顺序：先发布含新 Auth 中间件的 `mp-server`，旧 JWT refresh 全部失效（F 阶段无生产用户，直接要求重登）。
+1. 依赖 f2 的 DDL 迁移。控制台会话使用增量迁移 `0067_console_refresh_sessions`，Casbin 域名转换由 `0001b_casbin_domain_uuid` 跟踪。迁移记录在 `migrations.lock.json`。
+2. 先部署增量迁移，再部署启用新控制台认证的 `mp-server`。旧控制台客户端在切换后重新登录。
 3. 回滚：`0001b` 的 down 迁移按 `tenants.id → tenants.domain` 反向改写；服务回滚到 f2 版本即可，分发面在 F 无外部宿主。
 4. 新增配置：`JWT_SECRET_DEV/TENANT/OPS`、`HOST_SIGN_WINDOW_SECS`、`HOST_SIG_REPLAY_TTL_SECS`、`KMS_HOST_KEY_WRAP_REF`、`DEVICE_CERT_SIGNING_KEY_REF`、`MANIFEST_TOKEN_TTL_DAYS`、`MANIFEST_TOKEN_OVERLAP_DAYS`、`DIST_MANIFEST_RPM_PER_{TOKEN,IP,HOST}`、`DIST_LAUNCH_CHECK_RPM_PER_DEVICE`、`LAUNCH_TICKET_TTL_HOURS`，写入 `config/default.toml` 与部署文档样例。
 

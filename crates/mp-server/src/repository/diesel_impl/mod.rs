@@ -13,6 +13,8 @@ mod authorization_policy_postgres;
 mod casbin;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod chat_channel;
+#[cfg(feature = "diesel-backend")]
+pub mod console_sessions;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact;
 #[cfg(feature = "diesel-backend")]

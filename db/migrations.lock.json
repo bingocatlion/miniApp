@@ -136,6 +136,8 @@
     "core/2026-12-03-000065_0065_consent_revocation_codes/up.sql": "25fe9d2e0a634dd35c6bbb1adf9240fa36c206ffbfb70b5f3905d0a3802729aa",
     "core/2026-12-03-000066_0066_consent_revocation_notification/down.sql": "00e703b69b86454903ee3d37ce2d682796e182d5362cc21d4a677df879db4bb0",
     "core/2026-12-03-000066_0066_consent_revocation_notification/up.sql": "9d7e86d6b10ac5dc8e7e08f2c7e0651285108d1c547307cb928ea5a379be1cd3",
+    "core/2026-12-03-000067_0067_console_refresh_sessions/down.sql": "be0a4c804ae20e204128965a4d0e33179f55aa1acfce883edcf763bb62700f17",
+    "core/2026-12-03-000067_0067_console_refresh_sessions/up.sql": "98fc5b8c2d183680acad62626bafc8da62187b9fd3d68e0613b7eac34100b909",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

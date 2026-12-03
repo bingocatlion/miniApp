@@ -81,6 +81,19 @@ pub trait ConsoleSessionLookup: Send + Sync + 'static {
     ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>>;
 }
 
+#[cfg(feature = "diesel-backend")]
+impl ConsoleSessionLookup for crate::repository::diesel_impl::console_sessions::PgConsoleSessions {
+    fn require_active(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>> {
+        let directory = self.clone();
+        let identity = *identity;
+        Box::pin(async move { directory.active_locale(audience, &identity).await })
+    }
+}
+
 /// Authenticates console JWTs against an authoritative session directory.
 pub struct JwtConsoleTokens {
     jwt: ConsoleJwt,

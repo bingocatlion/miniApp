@@ -16,8 +16,10 @@
   - 2026-12-03 已实现控制台 JWT 编解码和认证适配器。实际签发的开发者 JWT 在租户面返回 HTTP 401 / 1102，且不会进入会话查询。三面独立验签、有效期、系统租户边界及会话拒绝通过。本阶段使用测试会话目录，生产入口随 2.5 的会话存储和 2.7 的 MFA 接入。
 - [ ] 2.2 实现登录算法：按面查用户、argon2id、`kind`↔`aud` 匹配、用户与租户状态判定（含 dev 面 pending 例外）；验证：L2 `it_console_login` 覆盖 1100（类型不匹配与口令错误响应体相同）、1200、1301、1303、1300
 - [ ] 2.3 接入 `sign_in_throttle`：≥5 次需 captcha、≥10 次锁 15 分钟、成功清零；验证：L2 `should_lock_15_minutes_after_10_failures` 用可推进时钟通过
-- [ ] 2.4 refresh 改为 `mpcr_` 不透明串：签发、单飞轮换、空闲 / 绝对期限、重用吊销会话；验证：L1 `auth_refresh_session_postgres_contract_test` 含重用旧 refresh → 1102 且整会话失效、库内无明文
+- [x] 2.4 refresh 改为 `mpcr_` 不透明串：签发、单飞轮换、空闲 / 绝对期限、重用吊销会话；验证：L1 `console_refresh_postgres_contract_test` 含重用旧 refresh → 1102 且整会话失效、库内无明文
+  - 2026-12-03 受限 PG17 登录验收同一 `sid` 轮换、跨面拒绝、并发只产生一个新令牌、写入失败回滚及三面空闲或绝对截止时间。真实 JWT 验签接入持久会话目录，重用后立即返回 1102。控制台登录和正式 HTTP 入口随 2.2、2.5、2.7 联调。
 - [ ] 2.5 Auth 中间件校验 `sid` 会话存在性并加 Redis `revoked:sid` 负缓存 60s；`auth.logout`、`auth.password.change`、账号禁用吊销会话；验证：L2 `should_reject_access_token_within_60s_after_logout` 通过
+  - JWT 认证适配器可查询持久化会话并验证同面、租户、账号、公开标识和 MFA 状态。正式进程接线、负缓存以及登出、改密和账号操作继续跟踪。
 - [ ] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
 - [ ] 2.7 MFA：登录路径 `mfa_challenge`（5 分钟）与 1104、`mfa=false` 受限会话放行白名单；验证：L2 `should_restrict_session_when_mfa_not_enrolled` 断言 `auth.menu` 1103、`auth.mfa.enroll` 200
 - [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过

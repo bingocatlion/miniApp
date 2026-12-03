@@ -22,6 +22,7 @@
 | 0012 | `mp_audit` | 审计、审批 |
 | 0013 | `mp_notify` | webhook 端点、投递、邮件队列 |
 | 0014 | `mp_file` | 文件配额、文件归属扩展 |
+| 0067 | `mp_identity` | 控制台会话与刷新摘要，按租户启用 RLS，通过摘要和预期面的限定函数定位单个会话 |
 | 0100+ | `ab_im`（feature `im`） | `0100_ab_im_baseline`：上游 `2026-10-27-*_ab_im_*` 全链执行后的 IM 最终状态导出的基线，条件执行；核心表（`users`、`auth_refresh_sessions`、`auth_session_outbox`）留在 public、不迁入 `ab_im`，无租户列的 IM 表登记 `rls-exempt.json`（ADR-0007）；`admin_logs`、`documents`（仅 IM 聊天代码使用，ADR-0002）与审核表 `moderation_*` 随本组建在 `ab_im`；新增 `ab_im_p2p`：在 `ab_im` 下重建 `p2p_peers`、`p2p_mailbox_items`，加 `tenant_id uuid NOT NULL` 与 RLS（ADR-0001）；mp 新增的会话类型与客服路由表放 `mp_im`，DDL 见 `services/mp-im.md` |
 
 `migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。

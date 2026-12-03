@@ -1,0 +1,265 @@
+//! Console refresh sessions under the restricted PostgreSQL identity role.
+#![cfg(feature = "diesel-backend")]
+
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use std::{
+    sync::atomic::{AtomicI64, Ordering},
+    sync::Arc,
+};
+
+use chrono::{DateTime, Utc};
+use diesel::{
+    connection::SimpleConnection,
+    prelude::*,
+    r2d2::{ConnectionManager, Pool},
+    sql_types::{Binary, Bool, Uuid as SqlUuid},
+};
+use mp_server::{
+    config::AppConfig,
+    errors::ErrorCode,
+    repository::diesel_impl::console_sessions::PgConsoleSessions,
+    services::auth::console::{Audience, ConsoleJwt},
+    surfaces::console::{ConsoleTokenVerifier, JwtConsoleTokens},
+    worker::Clock,
+};
+use uuid::Uuid;
+
+/// The controlled wall clock of a persisted session fixture.
+struct TestClock(AtomicI64);
+
+impl Clock for TestClock {
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::from_timestamp(self.0.load(Ordering::Relaxed), 0).unwrap()
+    }
+}
+
+/// A condition queried directly from PostgreSQL.
+#[derive(QueryableByName)]
+struct Check {
+    #[diesel(sql_type = Bool)]
+    ok: bool,
+}
+
+/// Runs issue, refresh and replay across separate transactions as the identity service role.
+#[actix_web::test]
+async fn should_revoke_the_console_session_on_refresh_reuse() {
+    let url = pg_test_db::fresh_database_url("console_refresh");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let foreign = Uuid::now_v7();
+    let login = format!("console_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_console_fixture';
+         GRANT mp_identity_app TO {login};
+         INSERT INTO public.tenants (id,name,domain) VALUES
+             ('{tenant}', 'Console', 'console.fixture.invalid'),
+             ('{foreign}', 'Other', 'other.fixture.invalid'),
+             ('00000000-0000-0000-0000-000000000000', 'System', 'platform.fixture.invalid')
+             ON CONFLICT (id) DO NOTHING;
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind,locale)
+           VALUES (71,'{tenant}','staff','staff@fixture.test','fixture','tenant_staff','en-US'),
+                  (72,'{tenant}','dev','dev@fixture.test','fixture','developer',NULL),
+                  (73,'00000000-0000-0000-0000-000000000000','ops','ops@fixture.test','fixture','operator',NULL),
+                  (74,'{foreign}','other','other@fixture.test','fixture','tenant_staff',NULL);"
+    )).unwrap();
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&login).unwrap();
+    restricted
+        .set_password(Some("local_console_fixture"))
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(4)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let epoch = 1_900_000_000;
+    let clock = Arc::new(TestClock(AtomicI64::new(epoch)));
+    let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
+
+    let first = sessions
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    assert!(first.refresh.expose().starts_with("mpcr_"));
+    assert_eq!(first.refresh.expose().len(), 48);
+    assert!(matches!(
+        sessions.issue(Audience::Tenant, foreign, 71, true).await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert!(matches!(
+        sessions.rotate(Audience::Dev, first.refresh.expose()).await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert!(matches!(
+        sessions.rotate(Audience::Tenant, "invalid").await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    let second = sessions
+        .rotate(Audience::Tenant, first.refresh.expose())
+        .await
+        .unwrap();
+    assert_eq!(second.identity, first.identity);
+    assert_ne!(second.refresh.expose(), first.refresh.expose());
+    assert_eq!(
+        sessions
+            .active_locale(Audience::Tenant, &second.identity)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("en-US")
+    );
+    let config_dir = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        config_dir.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(&config.jwt.console, clock.clone())
+        .unwrap()
+        .unwrap();
+    let bearer = jwt
+        .issue_access(Audience::Tenant, &second.identity)
+        .unwrap();
+    let verifier = JwtConsoleTokens::new(jwt, Arc::new(sessions.clone()));
+    assert_eq!(
+        verifier
+            .verify(Audience::Tenant, &bearer)
+            .await
+            .unwrap()
+            .user_id,
+        71
+    );
+
+    let access = diesel::sql_query(
+        "SELECT NOT has_function_privilege('mp_dist_app',
+                                           'mp_identity.locate_console_refresh(bytea,text)', 'EXECUTE')
+           AND NOT has_function_privilege('mp_identity_readonly',
+                                           'mp_identity.locate_console_refresh(bytea,text)', 'EXECUTE') AS ok",
+    ).get_result::<Check>(&mut owner).unwrap();
+    assert!(access.ok);
+    let stored = diesel::sql_query(
+        "SELECT count(*) = 2
+             AND bool_and(octet_length(token_hash) = 32 AND to_jsonb(r)::text NOT LIKE '%mpcr_%')
+             AND count(*) FILTER (WHERE consumed_at IS NOT NULL AND token_hash = $2) = 1
+             AND count(*) FILTER (WHERE consumed_at IS NULL AND token_hash = $3) = 1 AS ok
+           FROM mp_identity.console_refresh_token r WHERE session_id = $1",
+    )
+    .bind::<SqlUuid, _>(first.identity.session_id)
+    .bind::<Binary, _>(first.refresh.hash().to_vec())
+    .bind::<Binary, _>(second.refresh.hash().to_vec())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(stored.ok);
+
+    assert!(matches!(
+        sessions
+            .rotate(Audience::Tenant, first.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    let after_restart = PgConsoleSessions::new(pool.clone(), clock.clone());
+    assert!(matches!(
+        after_restart
+            .rotate(Audience::Tenant, second.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert!(matches!(
+        after_restart
+            .active_locale(Audience::Tenant, &second.identity)
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    assert_eq!(
+        verifier.verify(Audience::Tenant, &bearer).await,
+        Err(ErrorCode::TokenInvalid)
+    );
+
+    let previously_live = sessions
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    owner.batch_execute(
+        "CREATE FUNCTION mp_identity.fail_rotation_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'fixture rejects successor token insert'; END $$;
+         CREATE TRIGGER fail_rotation_fixture BEFORE INSERT ON mp_identity.console_refresh_token
+           FOR EACH ROW EXECUTE FUNCTION mp_identity.fail_rotation_fixture();"
+    ).unwrap();
+    assert!(matches!(
+        after_restart
+            .rotate(Audience::Tenant, previously_live.refresh.expose())
+            .await,
+        Err(ErrorCode::ServiceUnavailable)
+    ));
+    owner
+        .batch_execute("DROP TRIGGER fail_rotation_fixture ON mp_identity.console_refresh_token")
+        .unwrap();
+    assert!(after_restart
+        .rotate(Audience::Tenant, previously_live.refresh.expose())
+        .await
+        .is_ok());
+
+    let row = after_restart
+        .issue(Audience::Tenant, tenant, 71, false)
+        .await
+        .unwrap();
+    let left = after_restart.rotate(Audience::Tenant, row.refresh.expose());
+    let right = after_restart.rotate(Audience::Tenant, row.refresh.expose());
+    let (left, right) = tokio::join!(left, right);
+    let next = match (left, right) {
+        (Ok(next), Err(ErrorCode::TokenInvalid)) | (Err(ErrorCode::TokenInvalid), Ok(next)) => next,
+        pair => panic!("expected exactly one rotation and one replay: {pair:?}"),
+    };
+    assert!(!next.identity.mfa);
+    assert!(matches!(
+        after_restart
+            .rotate(Audience::Tenant, next.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+
+    for (audience, tenant, user, elapsed) in [
+        (Audience::Tenant, tenant, 71, 2 * 3600),
+        (Audience::Dev, tenant, 72, 7 * 86_400),
+        (Audience::Ops, Uuid::nil(), 73, 30 * 60),
+    ] {
+        clock.0.store(epoch, Ordering::Relaxed);
+        let initial = after_restart
+            .issue(audience, tenant, user, true)
+            .await
+            .unwrap();
+        clock.0.store(epoch + elapsed, Ordering::Relaxed);
+        assert!(matches!(
+            after_restart
+                .rotate(audience, initial.refresh.expose())
+                .await,
+            Err(ErrorCode::TokenExpired)
+        ));
+    }
+
+    clock.0.store(epoch, Ordering::Relaxed);
+    let mut active = after_restart
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    for hour in 1..12 {
+        clock.0.store(epoch + hour * 3600, Ordering::Relaxed);
+        active = after_restart
+            .rotate(Audience::Tenant, active.refresh.expose())
+            .await
+            .unwrap();
+    }
+    clock.0.store(epoch + 12 * 3600, Ordering::Relaxed);
+    assert!(matches!(
+        after_restart
+            .rotate(Audience::Tenant, active.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenExpired)
+    ));
+}

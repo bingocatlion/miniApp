@@ -51,7 +51,7 @@ impl Audience {
     }
 
     /// Returns the account class admitted to the audience.
-    const fn account_kind(self) -> AccountKind {
+    pub(crate) const fn account_kind(self) -> AccountKind {
         match self {
             Self::Dev => AccountKind::Developer,
             Self::Tenant => AccountKind::TenantStaff,
@@ -69,6 +69,18 @@ pub enum AccountKind {
     Operator,
 }
 
+#[cfg(feature = "diesel-backend")]
+impl AccountKind {
+    /// Returns the class persisted in the platform account directory.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Developer => "developer",
+            Self::TenantStaff => "tenant_staff",
+            Self::Operator => "operator",
+        }
+    }
+}
+
 /// Scope of the console session that the access token represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsoleIdentity {
@@ -82,7 +94,7 @@ pub struct ConsoleIdentity {
 
 impl ConsoleIdentity {
     /// Checks the signed account class, usable identifiers and system-tenant boundary.
-    fn validate(&self, audience: Audience) -> Result<(), ErrorCode> {
+    pub(crate) fn validate(&self, audience: Audience) -> Result<(), ErrorCode> {
         if self.kind != audience.account_kind()
             || self.tenant_id.is_nil() != (audience == Audience::Ops)
             || self.public_id.is_nil()

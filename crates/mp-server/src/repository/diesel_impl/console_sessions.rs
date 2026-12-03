@@ -1,0 +1,398 @@
+//! Persistent control-plane sessions and opaque refresh credentials.
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Duration, Utc};
+use diesel::{
+    sql_types::{BigInt, Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    PgConnection, QueryableByName, RunQueryDsl,
+};
+use mp_kernel::{
+    clock::Clock,
+    ids::{OpaqueToken, TokenPrefix},
+};
+use uuid::Uuid;
+
+use crate::{
+    db::DbPool,
+    errors::ErrorCode,
+    services::auth::console::{Audience, ConsoleIdentity},
+};
+
+use super::TenantTx;
+
+/// A usable session identity and its new refresh credential.
+#[derive(Debug)]
+pub struct ConsoleRefreshGrant {
+    pub identity: ConsoleIdentity,
+    pub refresh: OpaqueToken,
+}
+
+/// PostgreSQL session authority shared by issue, refresh and access validation.
+#[derive(Clone)]
+pub struct PgConsoleSessions {
+    pool: DbPool,
+    clock: Arc<dyn Clock>,
+}
+
+impl PgConsoleSessions {
+    /// Creates the session authority with the serving database pool and clock.
+    pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
+        Self { pool, clock }
+    }
+
+    /// Opens a session for an account authenticated by the caller.
+    pub async fn issue(
+        &self,
+        audience: Audience,
+        tenant: Uuid,
+        user_id: i64,
+        mfa: bool,
+    ) -> Result<ConsoleRefreshGrant, ErrorCode> {
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, tenant, |conn| {
+                let account = Account::load(conn, tenant, user_id, audience)?;
+                account.check_sign_in(audience)?;
+                let identity = ConsoleIdentity {
+                    tenant_id: tenant,
+                    user_id,
+                    public_id: account.public_id,
+                    session_id: Uuid::now_v7(),
+                    kind: audience.account_kind(),
+                    mfa,
+                };
+                identity.validate(audience)?;
+                let now = clock.now();
+                diesel::sql_query(
+                    "INSERT INTO mp_identity.console_session
+                         (tenant_id, id, user_id, audience, mfa, created_at, last_seen_at, expires_at)
+                     VALUES ($1,$2,$3,$4,$5,$6,$6,$7)",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<SqlUuid, _>(identity.session_id)
+                .bind::<BigInt, _>(user_id)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<Bool, _>(mfa)
+                .bind::<Timestamptz, _>(now)
+                .bind::<Timestamptz, _>(now + absolute_ttl(audience))
+                .execute(conn)?;
+                issue_token(conn, identity)
+            })
+        })
+        .await
+    }
+
+    /// Exchanges a credential and commits session revocation if it has already been consumed.
+    pub async fn rotate(
+        &self,
+        audience: Audience,
+        presented: &str,
+    ) -> Result<ConsoleRefreshGrant, ErrorCode> {
+        let hash = OpaqueToken::presented_hash(TokenPrefix::ConsoleRefresh, presented)
+            .ok_or(ErrorCode::TokenInvalid)?;
+        self.run(move |conn, clock| {
+            let key = SessionKey::locate(conn, &hash, audience)?;
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let session = key.load(conn, audience, true)?;
+                let now = clock.now();
+                if session.revoked_at.is_some() {
+                    return Err(ErrorCode::TokenInvalid.into());
+                }
+                // Read the refresh record in a separate statement after taking the session lock.
+                // In READ COMMITTED this observes the previous rotation, even after a lock wait.
+                if key.token_consumed(conn, &hash)? {
+                    diesel::sql_query(
+                        "UPDATE mp_identity.console_session SET revoked_at = $3
+                         WHERE tenant_id = $1 AND id = $2",
+                    )
+                    .bind::<SqlUuid, _>(key.tenant_id)
+                    .bind::<SqlUuid, _>(key.session_id)
+                    .bind::<Timestamptz, _>(now)
+                    .execute(conn)?;
+                    tracing::debug!(audience = audience.as_str(), "console refresh reuse revoked session");
+                    return Ok(None);
+                }
+                if session.expired(audience, now) {
+                    return Err(ErrorCode::TokenExpired.into());
+                }
+                let account = Account::load(conn, key.tenant_id, session.user_id, audience)?;
+                account.check_sign_in(audience)?;
+                diesel::sql_query(
+                    "UPDATE mp_identity.console_refresh_token SET consumed_at = $4
+                     WHERE tenant_id = $1 AND session_id = $2 AND token_hash = $3 AND consumed_at IS NULL",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Binary, _>(hash.as_slice())
+                .bind::<Timestamptz, _>(now)
+                .execute(conn)?;
+                diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET last_seen_at = greatest(last_seen_at, $3)
+                     WHERE tenant_id = $1 AND id = $2",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Timestamptz, _>(now)
+                .execute(conn)?;
+                issue_token(conn, ConsoleIdentity {
+                    tenant_id: key.tenant_id,
+                    user_id: session.user_id,
+                    public_id: account.public_id,
+                    session_id: key.session_id,
+                    kind: audience.account_kind(),
+                    mfa: session.mfa,
+                }).map(Some)
+            })
+        })
+        .await?
+        .ok_or(ErrorCode::TokenInvalid)
+    }
+
+    /// Confirms that the verified bearer still matches an active session and account.
+    pub async fn active_locale(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> Result<Option<String>, ErrorCode> {
+        identity.validate(audience)?;
+        let identity = *identity;
+        self.run(move |conn, clock| {
+            let key = SessionKey {
+                tenant_id: identity.tenant_id,
+                session_id: identity.session_id,
+            };
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let session = key.load(conn, audience, false)?;
+                if session.revoked_at.is_some()
+                    || session.expired(audience, clock.now())
+                    || session.user_id != identity.user_id
+                    || session.mfa != identity.mfa
+                {
+                    return Err(ErrorCode::TokenInvalid.into());
+                }
+                let account = Account::load(conn, key.tenant_id, session.user_id, audience)?;
+                if !account.is_active || account.public_id != identity.public_id {
+                    return Err(ErrorCode::TokenInvalid.into());
+                }
+                Ok(account.locale)
+            })
+        })
+        .await
+    }
+
+    /// Runs a complete database operation on a blocking worker without logging credentials.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut PgConnection, &dyn Clock) -> Result<T, SessionError> + Send + 'static,
+    ) -> Result<T, ErrorCode> {
+        let pool = self.pool.clone();
+        let clock = self.clock.clone();
+        actix_web::web::block(move || {
+            let mut conn = pool.get().map_err(|_| SessionError::Unavailable)?;
+            work(&mut conn, clock.as_ref())
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)?
+        .map_err(SessionError::code)
+    }
+}
+
+/// Internal failure types keep database diagnostics out of public credential responses.
+enum SessionError {
+    Refused(ErrorCode),
+    Unavailable,
+}
+
+impl From<ErrorCode> for SessionError {
+    fn from(code: ErrorCode) -> Self {
+        Self::Refused(code)
+    }
+}
+
+impl From<diesel::result::Error> for SessionError {
+    fn from(error: diesel::result::Error) -> Self {
+        if error == diesel::result::Error::NotFound {
+            return ErrorCode::TokenInvalid.into();
+        }
+        tracing::warn!("console session database operation failed");
+        Self::Unavailable
+    }
+}
+
+impl SessionError {
+    /// Selects the public error after the database has committed or rolled back.
+    fn code(self) -> ErrorCode {
+        match self {
+            Self::Refused(code) => code,
+            Self::Unavailable => ErrorCode::ServiceUnavailable,
+        }
+    }
+}
+
+/// Stable session coordinates resolved from a credential or a verified JWT.
+#[derive(QueryableByName)]
+struct SessionKey {
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    session_id: Uuid,
+}
+
+impl SessionKey {
+    /// Resolves only the exact digest and expected audience before the tenant is known.
+    fn locate(
+        conn: &mut PgConnection,
+        hash: &[u8; 32],
+        audience: Audience,
+    ) -> Result<Self, SessionError> {
+        Ok(
+            diesel::sql_query("SELECT * FROM mp_identity.locate_console_refresh($1,$2)")
+                .bind::<Binary, _>(hash.as_slice())
+                .bind::<Text, _>(audience.as_str())
+                .get_result(conn)?,
+        )
+    }
+
+    /// Reads the session, locking it when serializing refresh callers across instances.
+    fn load(
+        &self,
+        conn: &mut PgConnection,
+        audience: Audience,
+        lock: bool,
+    ) -> Result<Session, SessionError> {
+        let query = "SELECT user_id, mfa, last_seen_at, expires_at, revoked_at FROM mp_identity.console_session
+                     WHERE tenant_id = $1 AND id = $2 AND audience = $3";
+        let query = if lock {
+            format!("{query} FOR UPDATE")
+        } else {
+            query.into()
+        };
+        Ok(diesel::sql_query(query)
+            .bind::<SqlUuid, _>(self.tenant_id)
+            .bind::<SqlUuid, _>(self.session_id)
+            .bind::<Text, _>(audience.as_str())
+            .get_result(conn)?)
+    }
+
+    /// Checks the state of the exact presented digest inside the tenant transaction.
+    fn token_consumed(
+        &self,
+        conn: &mut PgConnection,
+        hash: &[u8; 32],
+    ) -> Result<bool, SessionError> {
+        #[derive(QueryableByName)]
+        struct Row {
+            #[diesel(sql_type = Bool)]
+            consumed: bool,
+        }
+
+        let row = diesel::sql_query(
+            "SELECT consumed_at IS NOT NULL AS consumed FROM mp_identity.console_refresh_token
+             WHERE tenant_id = $1 AND session_id = $2 AND token_hash = $3",
+        )
+        .bind::<SqlUuid, _>(self.tenant_id)
+        .bind::<SqlUuid, _>(self.session_id)
+        .bind::<Binary, _>(hash.as_slice())
+        .get_result::<Row>(conn)?;
+        Ok(row.consumed)
+    }
+}
+
+/// Persistent state shared by every generation of a refresh credential.
+#[derive(QueryableByName)]
+struct Session {
+    #[diesel(sql_type = BigInt)]
+    user_id: i64,
+    #[diesel(sql_type = Bool)]
+    mfa: bool,
+    #[diesel(sql_type = Timestamptz)]
+    last_seen_at: DateTime<Utc>,
+    #[diesel(sql_type = Timestamptz)]
+    expires_at: DateTime<Utc>,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    revoked_at: Option<DateTime<Utc>>,
+}
+
+impl Session {
+    /// Tests absolute and idle deadlines, including the exact boundary.
+    fn expired(&self, audience: Audience, now: DateTime<Utc>) -> bool {
+        let idle = match audience {
+            Audience::Dev => None,
+            Audience::Tenant => Some(Duration::hours(2)),
+            Audience::Ops => Some(Duration::minutes(30)),
+        };
+        now >= self.expires_at || idle.is_some_and(|limit| now - self.last_seen_at >= limit)
+    }
+}
+
+/// Live platform account attributes relevant to console session use.
+#[derive(QueryableByName)]
+struct Account {
+    #[diesel(sql_type = SqlUuid)]
+    public_id: Uuid,
+    #[diesel(sql_type = Nullable<Text>)]
+    locale: Option<String>,
+    #[diesel(sql_type = Bool)]
+    is_active: bool,
+    #[diesel(sql_type = Text)]
+    tenant_state: String,
+}
+
+impl Account {
+    /// Reads a matching account and tenant under the established tenant scope.
+    fn load(
+        conn: &mut PgConnection,
+        tenant: Uuid,
+        user: i64,
+        audience: Audience,
+    ) -> Result<Self, SessionError> {
+        Ok(diesel::sql_query(
+            "SELECT u.public_id,u.locale,u.is_active,t.state AS tenant_state
+             FROM public.users u JOIN public.tenants t ON t.id = u.tenant_id
+             WHERE u.tenant_id = $1 AND u.id = $2 AND u.account_kind = $3 AND u.deleted_at IS NULL",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(user)
+        .bind::<Text, _>(audience.account_kind().as_str())
+        .get_result(conn)?)
+    }
+
+    /// Checks the current account and tenant state before issuing credentials.
+    fn check_sign_in(&self, audience: Audience) -> Result<(), SessionError> {
+        if !self.is_active {
+            return Err(ErrorCode::UserDisabled.into());
+        }
+        match (self.tenant_state.as_str(), audience) {
+            ("active", _) | ("pending", Audience::Dev) => Ok(()),
+            ("pending", _) => Err(ErrorCode::TenantInactive.into()),
+            ("suspended", _) => Err(ErrorCode::TenantSuspended.into()),
+            _ => Err(ErrorCode::TenantNotFound.into()),
+        }
+    }
+}
+
+/// Returns the fixed absolute lifetime, measured from the initial sign-in.
+fn absolute_ttl(audience: Audience) -> Duration {
+    match audience {
+        Audience::Dev => Duration::days(7),
+        Audience::Tenant => Duration::hours(12),
+        Audience::Ops => Duration::hours(8),
+    }
+}
+
+/// Stores only the SHA-256 digest of the newly generated credential.
+fn issue_token(
+    conn: &mut PgConnection,
+    identity: ConsoleIdentity,
+) -> Result<ConsoleRefreshGrant, SessionError> {
+    let refresh = OpaqueToken::generate(TokenPrefix::ConsoleRefresh)
+        .map_err(|_| SessionError::Unavailable)?;
+    diesel::sql_query(
+        "INSERT INTO mp_identity.console_refresh_token (token_hash,tenant_id,session_id) VALUES ($1,$2,$3)",
+    )
+    .bind::<Binary, _>(refresh.hash().to_vec())
+    .bind::<SqlUuid, _>(identity.tenant_id)
+    .bind::<SqlUuid, _>(identity.session_id)
+    .execute(conn)?;
+    Ok(ConsoleRefreshGrant { identity, refresh })
+}

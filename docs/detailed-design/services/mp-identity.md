@@ -41,7 +41,7 @@ pub struct Claims {
     pub tenant_id: Uuid,
     pub aud: Audience,          // mp-dev | mp-tenant | mp-ops
     pub kind: AccountKind,      // developer | tenant_staff | operator
-    pub sid: Uuid,              // auth_refresh_sessions.id
+    pub sid: Uuid,              // mp_identity.console_session.id
     pub mfa: bool,              // 本会话已通过 TOTP
     pub exp: i64, pub iat: i64, pub token_type: TokenType /* access | refresh */,
 }
@@ -64,7 +64,7 @@ impl Audience {
 4. `kind` 与 `aud` 必须匹配（developer↔Dev、tenant_staff↔Tenant、operator↔Ops），否则 `AuthFailed`。
 5. 用户 `status != active` → `UserDisabled`；租户 `state` ≠ active → `TenantInactive` / `TenantSuspended`（Dev 面允许 `pending` 租户登录仅为了接受邀请）。
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
-7. 并发会话：该用户在本 aud 的有效会话数 ≥ `max_sessions` → 吊销最早创建的会话（最旧下线，`nfr` §4）。`auth_refresh_sessions.upsert(token_hash, user_id, aud, expires_at, ua, ip)` [搬: `AuthRefreshSessionRepository:464`]；签发 access（JWT）+ refresh（不透明 `mpcr_` + base64url(32B)，库内只存 sha256，`ids-time-config.md` §1；原 backend 的 JWT refresh [搬: `services/auth.rs:512`] 改为不透明串以便即时吊销与泄露扫描）；审计 `auth.login`；分析 outbox `ConsoleLogin`。
+7. 当该账号在当前面到达 `max_sessions` 时，吊销最早创建的会话。创建控制台会话和首代刷新摘要后签发 JWT 与 `mpcr_`，并写入 `auth.login` 审计和 `ConsoleLogin` 分析事件。
 
 控制台实现位于 `services/auth/console.rs`。验证先按请求所属控制台选密钥，再校验 HS256 签名、`iss`、`aud`、账号类型、系统租户边界和有效期。验签、标识或面校验失败返回 1102，令牌到期返回 1101。通过后，`JwtConsoleTokens` 将可信的 `sid`、账号、租户和面交给会话目录，确认有效后才注入控制台主体。会话吊销使用 60 秒的 Redis `revoked:sid` 负缓存，由任务 2.5 接入。IM 传输登录使用自身的绑定令牌。
 
@@ -78,7 +78,16 @@ if let Some(jwt) = ConsoleJwt::from_config(&config.jwt.console, clock)? {
 }
 ```
 
-刷新 `refresh(refresh_token)`：单飞；旧 refresh `touch` 后作废，签发新 refresh（同 `sid`）；超过空闲阈值或绝对期限 → `TokenExpired` 要求重登；已作废的 refresh 再次出现 → 吊销该会话（`TokenInvalid`）。
+刷新通过摘要和预期面定位会话。进入租户事务后先锁定 `mp_identity.console_session`，再读取 `mp_identity.console_refresh_token`。旧摘要标记为已消费、新摘要插入、空闲截止时间续期在同一事务完成。绝对截止时间自登录起算。到达任一期限返回 1101。若再次收到已消费的摘要，事务先提交会话吊销，再返回 1102。已签发的 access token 通过持久会话验证即时看到吊销。
+
+```rust
+use mp_server::repository::diesel_impl::console_sessions::PgConsoleSessions;
+use mp_server::services::auth::console::Audience;
+
+let sessions = PgConsoleSessions::new(pool, clock);
+let grant = sessions.rotate(Audience::Tenant, presented_refresh).await?;
+let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
+```
 
 口令：`auth.password.change{old, new}` 校验旧口令后吊销该用户其他全部会话；`auth.password.reset` 两步：请求发邮件 token（Redis `mp:pwreset:{sha256}` 30 分钟，一次性），提交 token + 新口令后吊销全部会话。`auth.verify_email`：token 见 §10。`auth.menu` 见 §6。
 
@@ -260,7 +269,7 @@ web::resource("/launch:check")
 |---|---|
 | L0 | 签名：固定向量（method/path/query/ts/body）与 `openssl dgst` 对照；query 排序与编码；`sign` 参数排除；±300s 边界恰好接受；篡改 body 拒绝 |
 | L0 | `Audience` 交叉：用 `mp-dev` token 访问 `/api/v1/tenant` → `TokenInvalid`；TOTP ±1 步窗口；恢复码一次性 |
-| L1 | `auth_refresh_sessions` 吊销后 access token 60s 内失效；`host_app_key` rotating 期间两 key 均可签名，到期后旧 key 拒绝 |
+| L1 | 控制台会话吊销后 access token 60s 内失效；`host_app_key` rotating 期间两 key 均可签名，到期后旧 key 拒绝 |
 | L1 | Casbin：`permissions.json` 全部方法 ID 在至少一个角色策略中；`tenant_reviewer` 不能调用 `tenant.settings.update` |
 | L2 | 登录限流：5 次失败要求验证码，10 次锁 15 分钟；admin 面 `X-Tenant-Id` 切换后 RLS 看到目标租户数据 |
 | L2 | 重放：同一 `sign` 第二次请求 401 reason=replay；Redis 断开时第二次放行且指标递增 |
