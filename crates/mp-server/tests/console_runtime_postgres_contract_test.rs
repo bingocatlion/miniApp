@@ -11,7 +11,11 @@ use std::{fs, net::TcpListener, time::Duration};
 
 use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
 use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
-use diesel::{connection::SimpleConnection, prelude::*, sql_types::Text};
+use diesel::{
+    connection::SimpleConnection,
+    prelude::*,
+    sql_types::{BigInt, Jsonb, Text, Uuid as SqlUuid},
+};
 use hmac::{Hmac, Mac};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
@@ -20,8 +24,8 @@ use uuid::Uuid;
 
 const PASSWORD: &str = "fixture-console-password";
 
-/// Creates real developer and operator accounts and a non-owner serving login.
-fn fixture() -> String {
+/// Creates real console accounts and a non-owner serving login.
+fn fixture() -> (String, PgConnection, Uuid) {
     let url = pg_test_db::fresh_database_url_with_runner("console_runtime");
     let mut owner = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
@@ -29,7 +33,10 @@ fn fixture() -> String {
     owner.batch_execute(&format!(
         "CREATE ROLE {writer} LOGIN NOSUPERUSER NOBYPASSRLS;
          GRANT mp_identity_app TO {writer};
+         GRANT mp_audit_readonly TO {writer};
          INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant}','Console','console.invalid');
+         INSERT INTO mp_saas.tenant_domain (tenant_id,kind,domain,state,verify_token)
+           VALUES ('{tenant}','console','console.invalid','active','fixture');
          INSERT INTO public.tenants (id,name,domain) VALUES ('00000000-0000-0000-0000-000000000000','System','platform.invalid')
          ON CONFLICT (id) DO NOTHING;"
     )).unwrap();
@@ -43,12 +50,42 @@ fn fixture() -> String {
     diesel::sql_query(format!(
         "INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind) VALUES
          (81,'{tenant}','fixture-dev','dev@fixture.invalid',$1,'developer'),
-         (82,'00000000-0000-0000-0000-000000000000','fixture-ops','ops@fixture.invalid',$1,'operator')"
+         (82,'00000000-0000-0000-0000-000000000000','fixture-ops','ops@fixture.invalid',$1,'operator'),
+         (83,'{tenant}','fixture-staff','staff@fixture.invalid',$1,'tenant_staff')"
     )).bind::<Text, _>(hash).execute(&mut owner).unwrap();
     let mut runtime = reqwest::Url::parse(&url).unwrap();
     runtime.set_username(&writer).unwrap();
     runtime.set_password(None).unwrap();
-    runtime.to_string()
+    (runtime.to_string(), owner, tenant)
+}
+
+/// Reads the durable event at response time, with no asynchronous poll for its visibility.
+fn audit_count(
+    db: &mut PgConnection,
+    tenant: Uuid,
+    surface: &str,
+    actor: &str,
+    action: &str,
+    outcome: i32,
+) -> i64 {
+    #[derive(QueryableByName)]
+    struct Count {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    diesel::sql_query(
+        "SELECT count(*) AS count FROM mp_audit.audit_log
+        WHERE tenant_id=$1 AND surface=$2 AND actor_id=$3 AND action=$4
+          AND after=$5 AND ip='127.0.0.1'::inet AND ua='console-audit-fixture'",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(surface)
+    .bind::<Text, _>(actor)
+    .bind::<Text, _>(action)
+    .bind::<Jsonb, _>(json!({"outcome":outcome}))
+    .get_result::<Count>(db)
+    .unwrap()
+    .count
 }
 
 /// Starts a loopback CAPTCHA verifier that accepts only the test issuer's proof and bearer.
@@ -92,6 +129,9 @@ async fn post(
     code: u64,
 ) -> Value {
     let mut request = client.post(format!("{origin}/api/v1/{path}")).json(&input);
+    if path.starts_with("tenant/") {
+        request = request.header("host", "console.invalid");
+    }
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
@@ -107,7 +147,7 @@ async fn post(
 }
 
 /// Generates a current authenticator code from the test enrollment URI.
-fn enrollment_totp(uri: &str) -> String {
+fn enrollment_totp(uri: &str, step_offset: i64) -> String {
     let uri = reqwest::Url::parse(uri).unwrap();
     let secret = uri
         .query_pairs()
@@ -117,7 +157,7 @@ fn enrollment_totp(uri: &str) -> String {
     let seed = data_encoding::BASE32_NOPAD
         .decode(secret.as_bytes())
         .unwrap();
-    let counter = chrono::Utc::now().timestamp() / 30;
+    let counter = chrono::Utc::now().timestamp() / 30 + step_offset;
     let mut mac = Hmac::<Sha1>::new_from_slice(&seed).unwrap();
     mac.update(&counter.to_be_bytes());
     let digest = mac.finalize().into_bytes();
@@ -129,7 +169,7 @@ fn enrollment_totp(uri: &str) -> String {
 /// Verifies the authentication adapters and persisted sessions through the shipping binary.
 #[actix_web::test]
 async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
-    let database_url = fixture();
+    let (database_url, mut audit_db, tenant) = fixture();
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("disposable Redis fixture");
     let directory = tempfile::tempdir().unwrap();
     let key = directory.path().join("kms.key");
@@ -162,10 +202,12 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
             ("CACHE_BACKEND", "redis"),
             ("REDIS_URL", &redis),
             ("REDIS_KEY_PREFIX", "console-runtime-contract"),
+            ("AUDIT_BACKEND", "db"),
         ],
     );
     let client = reqwest::Client::builder()
         .no_proxy()
+        .user_agent("console-audit-fixture")
         .timeout(Duration::from_secs(4))
         .build()
         .unwrap();
@@ -223,6 +265,21 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         0,
     )
     .await;
+    assert_eq!(
+        audit_count(&mut audit_db, tenant, "dev", "81", "auth.login", 0),
+        1
+    );
+    assert_eq!(
+        audit_count(
+            &mut audit_db,
+            Uuid::nil(),
+            "dev",
+            "anonymous",
+            "auth.login",
+            1100
+        ),
+        6
+    );
     let access = login["access_token"].as_str().unwrap();
     let refresh = login["refresh_token"].as_str().unwrap();
     assert!(refresh.starts_with("mpcr_"));
@@ -236,6 +293,25 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         1102,
     )
     .await;
+    audit_db.batch_execute(
+        "CREATE FUNCTION mp_audit.fail_console_refresh_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'fixture rejects refresh audit'; END $$;
+         CREATE TRIGGER fail_console_refresh_fixture BEFORE INSERT ON mp_audit.audit_log
+           FOR EACH ROW WHEN (NEW.action = 'auth.refresh') EXECUTE FUNCTION mp_audit.fail_console_refresh_fixture();"
+    ).unwrap();
+    post(
+        &client,
+        &origin,
+        "dev/auth/refresh",
+        None,
+        json!({"refresh_token":refresh}),
+        StatusCode::SERVICE_UNAVAILABLE,
+        1003,
+    )
+    .await;
+    audit_db
+        .batch_execute("DROP TRIGGER fail_console_refresh_fixture ON mp_audit.audit_log")
+        .unwrap();
     let rotated = post(
         &client,
         &origin,
@@ -247,6 +323,10 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     )
     .await;
     assert_ne!(rotated["refresh_token"], refresh);
+    assert_eq!(
+        audit_count(&mut audit_db, tenant, "dev", "81", "auth.refresh", 0),
+        1
+    );
     post(
         &client,
         &origin,
@@ -324,7 +404,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         .unwrap()
         .starts_with("otpauth://totp/"));
     assert_eq!(enrollment["recovery_codes"].as_array().unwrap().len(), 10);
-    let code = enrollment_totp(enrollment["otpauth_uri"].as_str().unwrap());
+    let code = enrollment_totp(enrollment["otpauth_uri"].as_str().unwrap(), 0);
     post(
         &client,
         &origin,
@@ -354,6 +434,196 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         .as_str()
         .unwrap()
         .starts_with("mpcr_"));
+
+    let staff = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    post(
+        &client,
+        &origin,
+        "tenant/auth/refresh",
+        None,
+        json!({"refresh_token":staff["refresh_token"]}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let setup = post(
+        &client,
+        &origin,
+        "tenant/auth/mfa:enroll",
+        staff["access_token"].as_str(),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let uri = setup["otpauth_uri"].as_str().unwrap();
+    let seconds_left = 30 - chrono::Utc::now().timestamp().rem_euclid(30);
+    if seconds_left < 5 {
+        tokio::time::sleep(Duration::from_secs(seconds_left as u64)).await;
+    }
+    let verified_staff = post(
+        &client,
+        &origin,
+        "tenant/auth/mfa:verify",
+        staff["access_token"].as_str(),
+        json!({"challenge_id":setup["challenge_id"],"totp":enrollment_totp(uri,-1)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    post(
+        &client,
+        &origin,
+        "tenant/auth/mfa:disable",
+        verified_staff["access_token"].as_str(),
+        json!({"password":"wrong-password","totp":enrollment_totp(uri,0)}),
+        StatusCode::UNAUTHORIZED,
+        1100,
+    )
+    .await;
+    let downgraded_staff = post(
+        &client,
+        &origin,
+        "tenant/auth/mfa:disable",
+        verified_staff["access_token"].as_str(),
+        json!({"password":PASSWORD,"totp":enrollment_totp(uri,0)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    post(
+        &client,
+        &origin,
+        "tenant/auth/logout",
+        downgraded_staff["access_token"].as_str(),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    post(
+        &client,
+        &origin,
+        "admin/auth/refresh",
+        None,
+        json!({"refresh_token":new_ops["refresh_token"]}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    post(
+        &client,
+        &origin,
+        "admin/auth/logout",
+        new_ops["access_token"].as_str(),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+
+    for (scope, surface, actor, actions) in [
+        (tenant, "dev", "81", &["auth.logout"][..]),
+        (
+            tenant,
+            "tenant",
+            "83",
+            &[
+                "auth.login",
+                "auth.refresh",
+                "auth.logout",
+                "auth.mfa.enroll",
+                "auth.mfa.verify",
+                "auth.mfa.disable",
+            ][..],
+        ),
+        (
+            Uuid::nil(),
+            "admin",
+            "82",
+            &[
+                "auth.login",
+                "auth.refresh",
+                "auth.logout",
+                "auth.mfa.enroll",
+                "auth.mfa.verify",
+            ][..],
+        ),
+    ] {
+        for action in actions {
+            let expected =
+                if surface == "admin" && matches!(*action, "auth.login" | "auth.mfa.verify") {
+                    2
+                } else {
+                    1
+                };
+            assert_eq!(
+                audit_count(&mut audit_db, scope, surface, actor, action, 0),
+                expected,
+                "{surface} {action}"
+            );
+        }
+    }
+
+    assert_eq!(
+        audit_count(
+            &mut audit_db,
+            tenant,
+            "tenant",
+            "83",
+            "auth.mfa.disable",
+            1100
+        ),
+        1
+    );
+    for _ in 0..11 {
+        post(&client,&origin,"dev/auth/login",None,
+            json!({"username":"locked@fixture.invalid","password":"wrong-password","captcha":"fixture-accepted"}),
+            StatusCode::UNAUTHORIZED,1100).await;
+    }
+    assert_eq!(
+        audit_count(
+            &mut audit_db,
+            Uuid::nil(),
+            "dev",
+            "anonymous",
+            "auth.login.locked",
+            1100
+        ),
+        1
+    );
+
+    #[derive(QueryableByName)]
+    struct AuditJson {
+        #[diesel(sql_type = Text)]
+        row: String,
+    }
+    let rows = diesel::sql_query(
+        "SELECT to_jsonb(a)::text AS row FROM mp_audit.audit_log a WHERE action LIKE 'auth.%'",
+    )
+    .load::<AuditJson>(&mut audit_db)
+    .unwrap();
+    assert!(rows.iter().all(|entry| [
+        PASSWORD,
+        access,
+        refresh,
+        "fixture-accepted",
+        "fixture-rejected",
+        enrollment["recovery_codes"][0].as_str().unwrap(),
+        enrollment["otpauth_uri"].as_str().unwrap(),
+        "dev@fixture.invalid"
+    ]
+    .iter()
+    .all(|secret| !entry.row.contains(secret))));
 
     server.kill().await.unwrap();
     captcha_handle.stop(true).await;

@@ -20,6 +20,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
+    audit::console as audit,
     errors::{ErrorCode, JsonApiError},
     services::auth::{
         console::Audience,
@@ -142,9 +143,12 @@ where
             _ => return Err(JsonApiError::invalid_fields(&[("factor", "expected_one")])),
         };
         let (audience, host) = login_surface::<M>(&request);
-        let grant = login_service(&request)?
-            .verify_challenge(audience, host, input.challenge_id, code)
-            .await?;
+        let service = login_service(&request)?;
+        let grant = audit::scope(
+            &request,
+            service.verify_challenge(audience, host, input.challenge_id, code),
+        )
+        .await?;
         serde_json::to_value(grant).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
 }
@@ -163,7 +167,11 @@ where
         body: AuthLoginRequest,
     ) -> Result<AuthLoginResponse, Self::Error> {
         let (audience, host) = login_surface::<M>(&request);
-        login_service(&request)?.sign_in(audience, host, body).await
+        audit::scope(
+            &request,
+            login_service(&request)?.sign_in(audience, host, body),
+        )
+        .await
     }
 }
 
@@ -182,9 +190,11 @@ where
     ) -> Result<AuthRefreshResponse, Self::Error> {
         let audience =
             Audience::from_path_prefix(M::SURFACE.prefix()).expect("console refresh route");
-        let grant = login_service(&request)?
-            .refresh(audience, Zeroizing::new(body.refresh_token))
-            .await?;
+        let grant = audit::scope(
+            &request,
+            login_service(&request)?.refresh(audience, Zeroizing::new(body.refresh_token)),
+        )
+        .await?;
         serde_json::to_value(grant).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
 }

@@ -104,6 +104,9 @@ impl ConsoleMfaEnrollment {
         .await
         .map_err(|_| ErrorCode::ServiceUnavailable)?
         .map_err(|_| ErrorCode::ServiceUnavailable)?;
+        self.sessions
+            .audit_mfa_enrollment(audience, identity)
+            .await?;
         let label = utf8_percent_encode(&username, NON_ALPHANUMERIC);
         let secret = Zeroizing::new(BASE32_NOPAD.encode(seed.as_ref()));
         Ok(EnrollmentSetup {
@@ -189,14 +192,16 @@ impl ConsoleMfaEnrollment {
         } else {
             None
         };
+        let rejection = if password_ok {
+            ErrorCode::MfaRequired
+        } else {
+            ErrorCode::AuthFailed
+        };
         let update = self
             .sessions
-            .finish_mfa_disable(audience, identity, proof, step)
+            .finish_mfa_disable(audience, identity, proof, step, rejection)
             .await?;
-        if !password_ok {
-            return Err(ErrorCode::AuthFailed);
-        }
-        let identity = update.ok_or(ErrorCode::MfaRequired)?;
+        let identity = update.ok_or(rejection)?;
         tracing::debug!(tenant_id = %identity.tenant_id, user_id = identity.user_id, "console MFA disabled");
         self.updated_session(audience, identity)
     }

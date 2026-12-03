@@ -8,7 +8,12 @@ use diesel::{
 use mp_kernel::clock::Clock;
 use zeroize::Zeroizing;
 
-use crate::{errors::ErrorCode, repository::RepositoryError, services::auth::console::Audience};
+use crate::{
+    audit::console::{Action as AuditAction, ConsoleAudit},
+    errors::ErrorCode,
+    repository::RepositoryError,
+    services::auth::console::Audience,
+};
 
 use super::console_accounts::{verify_primary, VerifiedConsolePassword};
 
@@ -103,11 +108,22 @@ pub(crate) fn verify_attempt(
     attempt: &ConsoleAttempt,
     clock: &dyn Clock,
     captcha_verified: bool,
+    audit: &ConsoleAudit,
 ) -> Result<PasswordCheck, RepositoryError> {
     conn.transaction(|conn| {
         attempt.subject.lock(conn)?;
-        match attempt.subject.state(conn, clock.now())? {
-            ThrottleState::Locked => return Ok(PasswordCheck::Rejected(ErrorCode::AuthFailed)),
+        let now = clock.now();
+        match attempt.subject.state(conn, now)? {
+            ThrottleState::Locked => {
+                audit.anonymous(
+                    conn,
+                    attempt.audience,
+                    AuditAction::Login,
+                    ErrorCode::AuthFailed.code() as u32,
+                    now,
+                )?;
+                return Ok(PasswordCheck::Rejected(ErrorCode::AuthFailed));
+            }
             ThrottleState::CaptchaRequired if !captcha_verified => {
                 return Ok(PasswordCheck::CaptchaRequired)
             }
@@ -117,8 +133,25 @@ pub(crate) fn verify_attempt(
             Ok(proof) => PasswordCheck::Verified(proof),
             Err(code) => {
                 if code == ErrorCode::AuthFailed {
-                    attempt.subject.record(conn, clock.now(), false)?;
+                    attempt.subject.record(conn, now, false)?;
+                    if audit.enabled() && attempt.subject.state(conn, now)? == ThrottleState::Locked
+                    {
+                        audit.anonymous(
+                            conn,
+                            attempt.audience,
+                            AuditAction::LoginLocked,
+                            code.code() as u32,
+                            now,
+                        )?;
+                    }
                 }
+                audit.anonymous(
+                    conn,
+                    attempt.audience,
+                    AuditAction::Login,
+                    code.code() as u32,
+                    now,
+                )?;
                 PasswordCheck::Rejected(code)
             }
         })

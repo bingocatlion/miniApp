@@ -15,13 +15,14 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
+    audit::console as audit,
     errors::{ErrorCode, JsonApiError},
     services::auth::console::{Audience, ConsoleIdentity},
 };
 
 pub use crate::services::auth::console_mfa_enrollment::ConsoleMfaEnrollment;
 
-use super::{console::ConsolePrincipal, Envelope};
+use super::{console::ConsolePrincipal, console_login::CredentialEnvelope};
 
 /// Registers MFA operations inside the protected scope of each console surface.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, surface: Surface, prefix: &str) {
@@ -51,7 +52,7 @@ where
     M: MethodSpec<Req = Value, Resp = Value> + 'static,
     H: Handle<M>,
 {
-    mount_scoped_resource::<M, _, _, _>(cfg, prefix, handler, Envelope, |resource| {
+    mount_scoped_resource::<M, _, _, _>(cfg, prefix, handler, CredentialEnvelope, |resource| {
         resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
     });
 }
@@ -76,8 +77,7 @@ where
             return Err(JsonApiError::invalid_fields(&[("body", "invalid")]));
         }
         let (runtime, audience, identity) = mfa_context::<M>(&req)?;
-        let setup = runtime
-            .begin(audience, identity)
+        let setup = audit::scope(&req, runtime.begin(audience, identity))
             .await
             .map_err(JsonApiError::new)?;
         serde_json::to_value(setup).map_err(|_| JsonApiError::new(ErrorCode::General))
@@ -111,10 +111,12 @@ where
         let input: VerifyEnrollment = serde_json::from_value(body)
             .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
         let code = Zeroizing::new(input.totp);
-        let confirmed = runtime
-            .confirm(audience, identity, input.challenge_id, code.as_str())
-            .await
-            .map_err(JsonApiError::new)?;
+        let confirmed = audit::scope(
+            &req,
+            runtime.confirm(audience, identity, input.challenge_id, code.as_str()),
+        )
+        .await
+        .map_err(JsonApiError::new)?;
         serde_json::to_value(confirmed).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
 }
@@ -147,10 +149,12 @@ where
             .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
         let password = Zeroizing::new(input.password);
         let code = Zeroizing::new(input.totp);
-        let updated = runtime
-            .disable(audience, identity, password, code.as_str())
-            .await
-            .map_err(JsonApiError::new)?;
+        let updated = audit::scope(
+            &req,
+            runtime.disable(audience, identity, password, code.as_str()),
+        )
+        .await
+        .map_err(JsonApiError::new)?;
         serde_json::to_value(updated).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
 }

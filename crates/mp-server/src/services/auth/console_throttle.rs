@@ -9,6 +9,7 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::{
+    audit::console::{Action as AuditAction, ConsoleAudit},
     db::DbPool,
     errors::ErrorCode,
     repository::diesel_impl::{
@@ -67,11 +68,14 @@ impl ConsoleSignInThrottle {
         });
         let mut result = self.attempt(pool, attempt.clone(), false).await?;
         if matches!(result, PasswordCheck::CaptchaRequired) {
-            let response = captcha
-                .filter(|proof| !proof.trim().is_empty())
-                .ok_or(ErrorCode::AuthFailed)?;
-            if !self.captcha.verify(response).await? {
-                return Err(ErrorCode::AuthFailed);
+            let verified = match captcha.filter(|response| !response.trim().is_empty()) {
+                Some(response) => self.captcha.verify(response).await,
+                None => Ok(false),
+            };
+            if !matches!(verified, Ok(true)) {
+                let code = verified.err().unwrap_or(ErrorCode::AuthFailed);
+                self.record_captcha_refusal(pool, audience, code).await?;
+                return Err(code);
             }
             result = self.attempt(pool, attempt, true).await?;
         }
@@ -91,12 +95,49 @@ impl ConsoleSignInThrottle {
     ) -> Result<PasswordCheck, ErrorCode> {
         let pool = pool.clone();
         let clock = self.clock.clone();
+        let audit = ConsoleAudit::capture();
         actix_web::web::block(move || {
             let mut conn = pool.get().map_err(|_| ErrorCode::ServiceUnavailable)?;
-            verify_attempt(&mut conn, &attempt, clock.as_ref(), captcha_verified).map_err(|_| {
+            verify_attempt(
+                &mut conn,
+                &attempt,
+                clock.as_ref(),
+                captcha_verified,
+                &audit,
+            )
+            .map_err(|_| {
                 tracing::warn!("console sign-in throttle unavailable");
                 ErrorCode::ServiceUnavailable
             })
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)?
+    }
+
+    /// Records a provider rejection once, without retaining the CAPTCHA proof or login.
+    async fn record_captcha_refusal(
+        &self,
+        pool: &DbPool,
+        audience: Audience,
+        error: ErrorCode,
+    ) -> Result<(), ErrorCode> {
+        let audit = ConsoleAudit::capture();
+        if !audit.enabled() {
+            return Ok(());
+        }
+        let pool = pool.clone();
+        let clock = self.clock.clone();
+        actix_web::web::block(move || {
+            let mut conn = pool.get().map_err(|_| ErrorCode::ServiceUnavailable)?;
+            audit
+                .anonymous(
+                    &mut conn,
+                    audience,
+                    AuditAction::Login,
+                    error.code() as u32,
+                    clock.now(),
+                )
+                .map_err(|_| ErrorCode::ServiceUnavailable)
         })
         .await
         .map_err(|_| ErrorCode::ServiceUnavailable)?

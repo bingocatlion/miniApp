@@ -12,6 +12,7 @@ use mp_contract::{
 use zeroize::Zeroizing;
 
 use crate::{
+    audit::console as audit,
     errors::{ErrorCode, JsonApiError},
     repository::diesel_impl::console_sessions::PgConsoleSessions,
     services::auth::console::{Audience, ConsoleIdentity},
@@ -71,8 +72,7 @@ where
         _body: AuthLogoutRequest,
     ) -> Result<AuthLogoutResponse, JsonApiError> {
         let (sessions, audience, identity) = account_context::<M>(&req)?;
-        sessions
-            .logout(audience, identity)
+        audit::scope(&req, sessions.logout(audience, identity))
             .await
             .map_err(JsonApiError::new)?;
         Ok(serde_json::json!({}))

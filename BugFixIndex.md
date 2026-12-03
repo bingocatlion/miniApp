@@ -618,3 +618,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-04 | Redis 合同作业命令含多余参数 | F3 / 持续集成 | 测试参数的多行改动将加号留在了命令中 | 本地解析 YAML 并执行新增的控制台合同 | [详情](docs/bugfix/BugFix-20261203-console-cache-contract-workflow.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-05 | 控制台账号恢复时旧会话重新有效 | F3 / 控制台会话 | 禁用时只检查账号状态，未记录持久化会话撤销 | 受限 PG17 合同覆盖禁用、软删除、恢复和事务回滚 | [详情](docs/bugfix/BugFix-20261203-console-account-revocation.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-06 | 正式 API 进程在登录前返回 1102 | F3 / 控制台进程装配 | 公开凭据路由未注册，鉴权使用拒绝所有令牌的占位验证器 | 本地实际进程连 PostgreSQL、Redis 和 KMS 验证登录、刷新、MFA 与撤销 | [详情](docs/bugfix/BugFix-20261203-console-runtime-auth.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-07 | 控制台认证成功后缺少权威审计 | F3 / 控制台认证 | 控制台会话事务未接平台审计写入器 | 本地真实进程核对 AUTH 事件、凭据脱敏和刷新回滚 | [详情](docs/bugfix/BugFix-20261203-console-auth-audit.md) |

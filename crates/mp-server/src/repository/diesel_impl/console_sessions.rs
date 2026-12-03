@@ -15,6 +15,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
+    audit::console::{Action as AuditAction, ConsoleAudit},
     db::DbPool,
     errors::ErrorCode,
     repository::RepositoryError,
@@ -148,11 +149,21 @@ impl PgConsoleSessions {
         proof: VerifiedConsolePassword,
     ) -> Result<Uuid, ErrorCode> {
         let tenant = proof.account.tenant_id;
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             let now = clock.now();
             TenantTx::run_with(conn, tenant, |conn| {
                 Account::lock_for_password(conn, &proof, now)?;
-                start_challenge(conn, &proof, now)
+                let challenge = start_challenge(conn, &proof, now)?;
+                audit.record(
+                    conn,
+                    proof.audience,
+                    (tenant, proof.account.user_id),
+                    AuditAction::Login,
+                    ErrorCode::MfaRequired.code() as u32,
+                    now,
+                )?;
+                Ok(challenge)
             })
         })
         .await
@@ -187,6 +198,7 @@ impl PgConsoleSessions {
         let tenant = proof.account.tenant_id;
         let user_id = proof.account.user_id;
         let audience = proof.audience;
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let account = Account::lock_for_password(conn, &proof, clock.now())?;
@@ -209,11 +221,35 @@ impl PgConsoleSessions {
                     now,
                     ConsoleLoginFactor::Totp(step),
                 )? {
+                    audit.record(
+                        conn,
+                        audience,
+                        (tenant, user_id),
+                        AuditAction::MfaVerify,
+                        ErrorCode::MfaRequired.code() as u32,
+                        now,
+                    )?;
                     return Ok(ConsoleMfaSignIn::Required(challenge));
                 }
                 let identity = account.new_identity(audience, tenant, user_id, true);
                 let grant = create_session(conn, audience, identity, now)?;
                 proof.subject.record(conn, now, true)?;
+                audit.record(
+                    conn,
+                    audience,
+                    (tenant, user_id),
+                    AuditAction::MfaVerify,
+                    0,
+                    now,
+                )?;
+                audit.record(
+                    conn,
+                    audience,
+                    (tenant, user_id),
+                    AuditAction::Login,
+                    0,
+                    now,
+                )?;
                 Ok(ConsoleMfaSignIn::Approved(grant))
             })
         })
@@ -287,6 +323,7 @@ impl PgConsoleSessions {
         } = pending;
         let tenant = account.tenant_id;
         let user_id = account.user_id;
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let subject = ConsoleThrottleSubject(account.throttle_subject.clone());
@@ -307,11 +344,35 @@ impl PgConsoleSessions {
                     return Ok(ConsoleMfaSignIn::Required(key.id));
                 }
                 if !verify_login_factor(conn, key, tenant, user_id, now, factor)? {
+                    audit.record(
+                        conn,
+                        key.audience,
+                        (tenant, user_id),
+                        AuditAction::MfaVerify,
+                        ErrorCode::MfaRequired.code() as u32,
+                        now,
+                    )?;
                     return Ok(ConsoleMfaSignIn::Required(key.id));
                 }
                 let identity = current.new_identity(key.audience, tenant, user_id, true);
                 let grant = create_session(conn, key.audience, identity, now)?;
                 subject.record(conn, now, true)?;
+                audit.record(
+                    conn,
+                    key.audience,
+                    (tenant, user_id),
+                    AuditAction::MfaVerify,
+                    0,
+                    now,
+                )?;
+                audit.record(
+                    conn,
+                    key.audience,
+                    (tenant, user_id),
+                    AuditAction::Login,
+                    0,
+                    now,
+                )?;
                 Ok(ConsoleMfaSignIn::Approved(grant))
             })
         })
@@ -327,6 +388,7 @@ impl PgConsoleSessions {
         mfa: bool,
         proof: Option<VerifiedConsolePassword>,
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let account = if let Some(proof) = &proof {
@@ -341,6 +403,14 @@ impl PgConsoleSessions {
                 let grant = create_session(conn, audience, identity, now)?;
                 if let Some(proof) = proof {
                     proof.subject.record(conn, now, true)?;
+                    audit.record(
+                        conn,
+                        audience,
+                        (tenant, user_id),
+                        AuditAction::Login,
+                        0,
+                        now,
+                    )?;
                 }
                 Ok(grant)
             })
@@ -356,13 +426,16 @@ impl PgConsoleSessions {
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         let hash = OpaqueToken::presented_hash(TokenPrefix::ConsoleRefresh, presented)
             .ok_or(ErrorCode::TokenInvalid)?;
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             let key = SessionKey::locate(conn, &hash, audience)?;
             TenantTx::run_with(conn, key.tenant_id, |conn| {
                 let session = key.load(conn, audience, true)?;
                 let now = clock.now();
+                let actor = (key.tenant_id, session.user_id);
                 if session.revoked_at.is_some() {
-                    return Err(ErrorCode::TokenInvalid.into());
+                    audit.record(conn, audience, actor, AuditAction::Refresh, ErrorCode::TokenInvalid.code() as u32, now)?;
+                    return Ok(Err(ErrorCode::TokenInvalid));
                 }
                 // Read the refresh record in a separate statement after taking the session lock.
                 // In READ COMMITTED this observes the previous rotation, even after a lock wait.
@@ -375,11 +448,13 @@ impl PgConsoleSessions {
                     .bind::<SqlUuid, _>(key.session_id)
                     .bind::<Timestamptz, _>(now)
                     .execute(conn)?;
+                    audit.record(conn, audience, actor, AuditAction::Refresh, ErrorCode::TokenInvalid.code() as u32, now)?;
                     tracing::debug!(audience = audience.as_str(), "console refresh reuse revoked session");
-                    return Ok(None);
+                    return Ok(Err(ErrorCode::TokenInvalid));
                 }
                 if session.expired(audience, now) {
-                    return Err(ErrorCode::TokenExpired.into());
+                    audit.record(conn, audience, actor, AuditAction::Refresh, ErrorCode::TokenExpired.code() as u32, now)?;
+                    return Ok(Err(ErrorCode::TokenExpired));
                 }
                 let account = Account::load(conn, key.tenant_id, session.user_id, audience, false)?;
                 check_sign_in(account.is_active, &account.tenant_state, audience)?;
@@ -400,18 +475,19 @@ impl PgConsoleSessions {
                 .bind::<SqlUuid, _>(key.session_id)
                 .bind::<Timestamptz, _>(now)
                 .execute(conn)?;
-                issue_token(conn, ConsoleIdentity {
+                let grant = issue_token(conn, ConsoleIdentity {
                     tenant_id: key.tenant_id,
                     user_id: session.user_id,
                     public_id: account.public_id,
                     session_id: key.session_id,
                     kind: audience.account_kind(),
                     mfa: session.mfa,
-                }).map(Some)
+                })?;
+                audit.record(conn, audience, actor, AuditAction::Refresh, 0, now)?;
+                Ok(Ok(grant))
             })
         })
         .await?
-        .ok_or(ErrorCode::TokenInvalid)
     }
 
     /// Confirms that the verified bearer still matches an active session and account.
@@ -478,9 +554,11 @@ impl PgConsoleSessions {
             tenant_id: identity.tenant_id,
             session_id: identity.session_id,
         };
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, key.tenant_id, |conn| {
                 key.active_account(conn, audience, &identity, clock, true)?;
+                let now = clock.now();
                 let changed = diesel::sql_query(
                     "UPDATE mp_identity.console_session SET revoked_at=$4
                      WHERE tenant_id=$1 AND id=$2 AND user_id=$3 AND revoked_at IS NULL",
@@ -488,11 +566,19 @@ impl PgConsoleSessions {
                 .bind::<SqlUuid, _>(key.tenant_id)
                 .bind::<SqlUuid, _>(key.session_id)
                 .bind::<BigInt, _>(identity.user_id)
-                .bind::<Timestamptz, _>(clock.now())
+                .bind::<Timestamptz, _>(now)
                 .execute(conn)?;
                 if changed != 1 {
                     return Err(SessionError::Unavailable);
                 }
+                audit.record(
+                    conn,
+                    audience,
+                    (identity.tenant_id, identity.user_id),
+                    AuditAction::Logout,
+                    0,
+                    now,
+                )?;
                 Ok(())
             })
         })
@@ -615,6 +701,34 @@ impl PgConsoleSessions {
         self.clock.now()
     }
 
+    /// Records issuance of a Redis enrollment challenge before returning its credentials.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn audit_mfa_enrollment(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<(), ErrorCode> {
+        let audit = ConsoleAudit::capture();
+        if !audit.enabled() {
+            return Ok(());
+        }
+        let actor = (identity.tenant_id, identity.user_id);
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, actor.0, |conn| {
+                audit.record(
+                    conn,
+                    audience,
+                    actor,
+                    AuditAction::MfaEnroll,
+                    0,
+                    clock.now(),
+                )?;
+                Ok(())
+            })
+        })
+        .await
+    }
+
     /// Counts failed attempts or enables the authenticator and upgrades its originating session atomically.
     #[cfg(feature = "redis-cache")]
     pub(crate) async fn confirm_mfa_enrollment(
@@ -624,6 +738,7 @@ impl PgConsoleSessions {
         pending: PendingConsoleEnrollment,
         step: Option<i64>,
     ) -> Result<Option<ConsoleIdentity>, ErrorCode> {
+        let audit = ConsoleAudit::capture();
         #[derive(QueryableByName)]
         struct Check {
             #[diesel(sql_type = Bool)]
@@ -640,6 +755,8 @@ impl PgConsoleSessions {
                 let account = key.active_account(conn, audience, &identity, clock, true)?;
                 check_sign_in(account.is_active, &account.tenant_state, audience)?;
                 unenrolled_label(conn, identity.tenant_id, identity.user_id)?;
+                let now = clock.now();
+                let actor = (identity.tenant_id, identity.user_id);
                 let verified = diesel::sql_query(
                     "SELECT mp_identity.verify_console_enrollment_step($1,$2,$3,$4,$5,$6,$7) AS approved",
                 )
@@ -648,10 +765,11 @@ impl PgConsoleSessions {
                 .bind::<Text, _>(audience.as_str())
                 .bind::<SqlUuid, _>(pending.challenge_id)
                 .bind::<Timestamptz, _>(pending.expires_at)
-                .bind::<Timestamptz, _>(clock.now())
+                .bind::<Timestamptz, _>(now)
                 .bind::<Nullable<BigInt>, _>(step)
                 .get_result::<Check>(conn)?;
                 if !verified.approved {
+                    audit.record(conn, audience, actor, AuditAction::MfaVerify, ErrorCode::MfaRequired.code() as u32, now)?;
                     return Ok(None);
                 }
                 let step = step.ok_or(SessionError::Unavailable)?;
@@ -678,6 +796,7 @@ impl PgConsoleSessions {
                 if activated != 1 || upgraded != 1 {
                     return Err(SessionError::Unavailable);
                 }
+                audit.record(conn, audience, actor, AuditAction::MfaVerify, 0, now)?;
                 Ok(Some(ConsoleIdentity { mfa: true, ..identity }))
             })
         })
@@ -713,6 +832,7 @@ impl PgConsoleSessions {
         identity: ConsoleIdentity,
         proof: ConsoleMfaDisableProof,
         step: Option<i64>,
+        rejection: ErrorCode,
     ) -> Result<Option<ConsoleIdentity>, ErrorCode> {
         #[derive(QueryableByName)]
         struct Check {
@@ -727,6 +847,7 @@ impl PgConsoleSessions {
         };
         let tenant = identity.tenant_id;
         let user = identity.user_id;
+        let audit = ConsoleAudit::capture();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 key.check_mfa_disable_actor(conn, audience, &identity, clock, true)?;
@@ -747,6 +868,14 @@ impl PgConsoleSessions {
                 .bind::<Nullable<BigInt>, _>(step)
                 .get_result::<Check>(conn)?;
                 if !verified.approved {
+                    audit.record(
+                        conn,
+                        audience,
+                        (tenant, user),
+                        AuditAction::MfaDisable,
+                        rejection.code() as u32,
+                        now,
+                    )?;
                     return Ok(None);
                 }
                 let cleared = diesel::sql_query(
@@ -778,6 +907,14 @@ impl PgConsoleSessions {
                 .bind::<SqlUuid, _>(key.session_id)
                 .bind::<Timestamptz, _>(now)
                 .execute(conn)?;
+                audit.record(
+                    conn,
+                    audience,
+                    (tenant, user),
+                    AuditAction::MfaDisable,
+                    0,
+                    now,
+                )?;
                 Ok(Some(ConsoleIdentity {
                     mfa: false,
                     ..identity

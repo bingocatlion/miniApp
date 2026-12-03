@@ -281,7 +281,11 @@ web::resource("/launch:check")
 
 ## 11. 事件与审计
 
-审计动作：`auth.login`、`auth.logout`、`auth.mfa.enroll|disable`、`user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke`、`push_credential.put|delete`。
+控制台的 `auth.login`、`auth.login.locked`、`auth.refresh`、`auth.logout` 和 `auth.mfa.enroll|verify|disable` 使用 AUTH 审计列。已识别的会话或 MFA 挑战使用签名或数据库核实的租户与账号。未经认证的登录失败归入系统租户的 `anonymous`，每次进入锁定状态额外写入一条 `auth.login.locked`。记录包含控制台面、连接对端 IP、有限长度的 User-Agent 和结果码。请求中的账号输入、口令、令牌和验证因子仅用于认证。
+
+会话签发、轮换、吊销及 MFA 凭据变更与权威审计写入在同一 PostgreSQL 事务内完成。由 Redis 保存的待登记挑战在成功设置后追加审计，随后才返回登记凭据。`AUDIT_BACKEND=file|quickwit` 沿用权威行与异步镜像同事务入队。显式关闭审计的本地配置沿用原有语义。
+
+其他审计动作包括 `user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke` 和 `push_credential.put|delete`。
 
 推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。登录分析 outbox 使用 `ConsoleLogin{tenant_id, aud, uid_hash}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
 
