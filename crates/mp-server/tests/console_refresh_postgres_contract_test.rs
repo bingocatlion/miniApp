@@ -45,6 +45,103 @@ struct Check {
 
 const EPOCH: i64 = 1_900_000_000;
 
+/// Disabling or soft-deleting an account must permanently revoke its previous console sessions.
+#[actix_web::test]
+async fn account_reactivation_does_not_restore_console_sessions() {
+    let Fixture {
+        mut owner,
+        tenant,
+        foreign,
+        pool,
+        clock,
+    } = fixture();
+    let sessions = PgConsoleSessions::new(pool, clock);
+    let first = sessions
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    let second = sessions
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    let developer = sessions
+        .issue(Audience::Dev, tenant, 72, true)
+        .await
+        .unwrap();
+    let other = sessions
+        .issue(Audience::Tenant, foreign, 74, true)
+        .await
+        .unwrap();
+    let writer = format!("console_writer_{}", Uuid::new_v4().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {writer} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT USAGE ON SCHEMA mp_platform TO {writer};
+             GRANT SELECT (id), UPDATE (is_active, deleted_at) ON public.users TO {writer};"
+        ))
+        .unwrap();
+    let mut update_account = |statement: &str, rollback: bool| {
+        owner.transaction::<(), diesel::result::Error, _>(|conn| {
+            conn.batch_execute(&format!(
+                "SET LOCAL ROLE {writer}; SET LOCAL ab.tenant_id = '{tenant}';"
+            ))?;
+            assert_eq!(diesel::sql_query(statement).execute(conn)?, 1);
+            if rollback {
+                return Err(diesel::result::Error::RollbackTransaction);
+            }
+            Ok(())
+        })
+    };
+
+    // A rolled-back account change must leave its sessions intact.
+    let disable = "UPDATE public.users SET is_active=false WHERE id=71";
+    assert!(matches!(
+        update_account(disable, true),
+        Err(diesel::result::Error::RollbackTransaction)
+    ));
+    assert!(sessions
+        .active_locale(Audience::Tenant, &first.identity)
+        .await
+        .is_ok());
+
+    for statement in [
+        disable,
+        "UPDATE public.users SET is_active=true WHERE id=71",
+        "UPDATE public.users SET deleted_at=now() WHERE id=72",
+        "UPDATE public.users SET deleted_at=NULL WHERE id=72",
+    ] {
+        update_account(statement, false).unwrap();
+    }
+
+    for (audience, grant) in [
+        (Audience::Tenant, first),
+        (Audience::Tenant, second),
+        (Audience::Dev, developer),
+    ] {
+        assert_eq!(
+            sessions.active_locale(audience, &grant.identity).await,
+            Err(ErrorCode::TokenInvalid),
+            "reactivation must not restore an earlier access credential",
+        );
+        assert!(matches!(
+            sessions.rotate(audience, grant.refresh.expose()).await,
+            Err(ErrorCode::TokenInvalid)
+        ));
+    }
+    assert!(sessions
+        .rotate(Audience::Tenant, other.refresh.expose())
+        .await
+        .is_ok());
+    let current = sessions
+        .issue(Audience::Tenant, tenant, 71, true)
+        .await
+        .unwrap();
+    assert!(sessions
+        .active_locale(Audience::Tenant, &current.identity)
+        .await
+        .is_ok());
+}
+
 /// A successful password change preserves its signed session and revokes the user's other sessions.
 #[actix_web::test]
 async fn password_change_revokes_other_sessions_atomically() {

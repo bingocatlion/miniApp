@@ -616,3 +616,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-02 | 控制台短签名密钥未被启动拒绝 | F3 / 配置 | 三面密钥尚未进入配置加载和校验 | 16 项配置合同通过，实际进程读到短密钥后退出 | [详情](docs/bugfix/BugFix-20261203-console-jwt-config.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-03 | 未完成 MFA 的控制台凭据可访问菜单 | F3 / 控制台鉴权 | 会话目录没有向中间件传递 MFA 访问状态 | 真实签名运营凭据验证 1103 与精确白名单，PG17 验证角色升级和登记状态变更 | [详情](docs/bugfix/BugFix-20261203-console-mfa-request-guard.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-04 | Redis 合同作业命令含多余参数 | F3 / 持续集成 | 测试参数的多行改动将加号留在了命令中 | 本地解析 YAML 并执行新增的控制台合同 | [详情](docs/bugfix/BugFix-20261203-console-cache-contract-workflow.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-05 | 控制台账号恢复时旧会话重新有效 | F3 / 控制台会话 | 禁用时只检查账号状态，未记录持久化会话撤销 | 受限 PG17 合同覆盖禁用、软删除、恢复和事务回滚 | [详情](docs/bugfix/BugFix-20261203-console-account-revocation.md) |

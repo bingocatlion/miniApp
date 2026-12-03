@@ -273,7 +273,7 @@ web::resource("/launch:check")
 - Dev 注册 `auth.register`：邮箱验证 token（Redis 24h）；`account_kind=developer`，`tenant_id` 由 `tenant_invite` 或注册页选择的租户决定（开发者属于一个租户，架构 §F）。
 - 租户成员 `tenant.members.add`：创建 `tenant_staff` 账号 + 邀请邮件；角色写 `g`。
 - 运营账号 `admin.users.*` [搬: `admin_impl/users.rs`]：`operator`，`tenant_id = system`。
-- 用户禁用 → `revoke_for_user(uid)` 吊销全部刷新会话 [搬: `:478`] + 删除 `g` 行不动（恢复时保留角色）。
+- `public.users` 从启用转为禁用或被软删除时，数据库触发器在同一事务内按租户和账号撤销 `mp_identity.console_session`。旧 access 和 refresh 令牌返回 1102。恢复账号可重新登录，原会话保持已撤销，原角色关系继续有效。迁移同时处理已禁用或已软删除账号的存量会话。
 
 ## 11. 事件与审计
 
