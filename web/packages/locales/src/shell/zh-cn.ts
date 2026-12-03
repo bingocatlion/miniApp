@@ -222,6 +222,7 @@ const local = {
     }
   },
   page: {
+    branding: { unbound: '域名未绑定租户', unavailable: '暂时无法加载租户品牌，已使用默认外观。', sso: '企业单点登录' },
     login: {
       common: {
         signIn: '登录',

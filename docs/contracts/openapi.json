@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "8fd379fc",
+    "version": "878a1371",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -18062,7 +18062,10 @@
             "type": "string"
           },
           "locales": {
-            "type": "string"
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "logo_url": {
             "type": "string"

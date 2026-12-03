@@ -1104,7 +1104,10 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "diesel-backend")]
     let serves_oauth = served_surfaces.contains(&roles::Surface::OAuth);
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-    let surface_cache = if (business_routes_enabled || serves_dist || serves_oauth)
+    let surface_cache = if (business_routes_enabled
+        || serves_dist
+        || serves_oauth
+        || served_surfaces.contains(&roles::Surface::Public))
         && db_pool.is_some()
         && app_config
             .adapters
@@ -1125,6 +1128,17 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
+    #[cfg(feature = "diesel-backend")]
+    let tenant_branding_runtime = db_pool
+        .clone()
+        .filter(|_| served_surfaces.contains(&roles::Surface::Public))
+        .map(|pool| {
+            let runtime =
+                surfaces::tenant_branding::TenantBrandingRuntime::new(pool, file_storage.backend());
+            #[cfg(feature = "redis-cache")]
+            let runtime = runtime.with_cache(surface_cache.clone());
+            web::Data::new(runtime)
+        });
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let worker_handles = {
         let mut handles = worker_handles;
@@ -1393,6 +1407,11 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::Data::new(tenant_service_data.clone()))
             .app_data(web::Data::new(menu_service_data.clone()))
             .app_data(web::Data::new(user_service_data.clone()));
+
+        #[cfg(feature = "diesel-backend")]
+        if let Some(branding) = &tenant_branding_runtime {
+            app = app.app_data(branding.clone());
+        }
 
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &host_signature_verifier {

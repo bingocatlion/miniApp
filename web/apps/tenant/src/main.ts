@@ -5,6 +5,7 @@ import { setupAppVersionNotification, setupDayjs, setupIconifyOffline, setupLoad
 import './plugins/assets';
 import { getLocale, setupI18n } from './locales';
 import { setupStore } from './store';
+import { useBrandingStore } from './store/modules/branding';
 import { setupPermissions } from './plugins/permissions';
 import { getConsoleApi } from './service/request';
 import { setupRouter } from './router';
@@ -23,6 +24,9 @@ async function setupApp() {
 
   setupStore(app);
   provideConsoleSdk(app, getConsoleApi);
+  if (import.meta.env.VITE_MP_BRANDING === 'Y') {
+    await useBrandingStore().bootstrapBranding(window.location.hostname);
+  }
 
   await setupRouter(app);
 

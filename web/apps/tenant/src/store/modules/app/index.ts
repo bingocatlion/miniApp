@@ -1,5 +1,5 @@
 import { browserLanguages, languageOptions, resolveWebLocale } from '@mp/web-locales';
-import { effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
+import { computed, effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { breakpointsTailwind, useBreakpoints, useEventListener } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
@@ -12,11 +12,13 @@ import { SetupStoreId } from '@/enum';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
 import { useThemeStore } from '../theme';
+import { useBrandingStore } from '../branding';
 
 export const useAppStore = defineStore(SetupStoreId.App, () => {
   const themeStore = useThemeStore();
   const routeStore = useRouteStore();
   const tabStore = useTabStore();
+  const branding = useBrandingStore();
   const scope = effectScope();
   const breakpoints = useBreakpoints(breakpointsTailwind);
   const { bool: themeDrawerVisible, setTrue: openThemeDrawer, setFalse: closeThemeDrawer } = useBoolean();
@@ -53,7 +55,8 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
 
   const locale = ref<App.I18n.LangType>(getLocale());
 
-  const localeOptions: App.I18n.LangOption[] = [...languageOptions];
+  const localeOptions = computed(() => languageOptions.filter(option =>
+    !branding.locales.length || branding.locales.includes(option.key)));
 
   function changeLocale(lang: App.I18n.LangType) {
     locale.value = lang;
@@ -65,7 +68,10 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
 
   /** Applies the browser route and current account's negotiated language. */
   function applyRouteLocale(query: unknown) {
-    const selected = resolveWebLocale({ query, profile: profileLocale, browser: browserLanguages() });
+    const selected = resolveWebLocale({
+      query, profile: profileLocale, browser: browserLanguages(),
+      available: branding.locales, tenantDefault: branding.locales[0]
+    });
     if (selected !== locale.value || selected !== getLocale()) changeLocale(selected);
   }
 

@@ -414,10 +414,10 @@ const result = await rotation.run(undefined);
 
 ## 10. 租户品牌注入（tenant）
 
-1. `main.ts` 在 `setupStore` 之后、`setupRouter` 之前执行 `await bootstrapBranding()`：`GET /api/v1/public/tenant-branding?domain=${location.hostname}`（`@sa/axios`，无鉴权，`max-age` 由后端控制；失败 3 次 → 使用默认品牌并显示警告条，不阻塞登录）。
-2. 写 `useBrandingStore`；`themeStore.updateThemeColors({ primary: primaryColor })` `[搬: store/modules/theme]` 并把 `NConfigProvider` 的 `themeOverrides` 常用色派生（`@sa/color` `getPaletteColorByNumber`）；`document.title = name`；`<link rel="icon">` 换 `logo_url`；`global-logo` 组件 `[搬: layouts/modules/global-logo]` 读 store。
-3. `locales[]` 限制语言切换器可选项；`auth_issuer` 传给登录页 "SSO" 链接（企业版）。
-4. 自定义域名未验证（`public.tenant_branding.get` 返回 `1300`）→ 显示 404 风格页"域名未绑定租户"。
+1. `main.ts` 在 `setupStore` 之后、`setupRouter` 之前用 `@sa/axios` 请求 `GET /api/v1/public/tenant-branding?domain=${location.hostname}`。品牌响应包含签名 Logo 链接，HTTP 遵循平台的 `no-store`，服务端在 Redis 缓存成功结果 5 分钟。请求失败三次时使用默认品牌并显示警告条，登录可以继续。
+2. `useBrandingStore` 提供品牌名、主色及 Logo。主题按主色派生 NaiveUI 组件颜色，登录标题及主按钮文字按背景选择达到 4.5:1 的颜色。浏览器标题使用品牌名，登录页、侧栏和 favicon 使用同一个签名 Logo 链接。
+3. `locales[]` 的首项是租户默认语言，切换器只显示品牌允许的语言。企业租户返回活动的 `auth_issuer` 时，口令登录页展示单点登录入口。
+4. 品牌接口返回 `1300` 时显示「域名未绑定租户」，路由初始化跳过会话请求。
 
 ## 11. 错误 / 空 / 加载 / 冲突状态（`packages/shared` 组件，禁止页面自造）
 

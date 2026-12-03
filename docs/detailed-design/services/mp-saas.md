@@ -92,7 +92,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 - `auth_policy{disabled_scopes[], force_mfa_roles[], user_source}`：`disabled_scopes` 只能含 `scope_catalog.tenant_disableable=true` 的 scope；改动后 `mp-auth` 执行撤销链 R6（租户禁用 scope → 含该 scope 的 consent 撤销）；`user_source` 为**租户默认值**，宿主 App 级 `host_app.user_source` 优先（D12）。
 - `notify_channels{email:{from_name}, webhook_default_events[]}`。
 
-公开读 `public.tenant_branding.get?domain=`：按 `tenant_domain.kind=console AND state=active` 反查租户 → `{tenant_ref, name, logo_url(签名 URL 1h), primary_color, locales, auth_issuer}`；Redis 缓存 5 分钟；未知域名 → `TenantNotFound`。
+`public.tenant_branding.get?domain=` 只匹配已激活的控制台域名和租户。返回 `{tenant_ref, name, logo_url, primary_color, locales, auth_issuer}`，其中语言列表首项是租户默认语言。允许品牌功能的套餐可使用自定义名称、主色和同租户已完成上传的平台图片，Logo 链接签名有效期为 1 小时。活动的企业认证域名用于返回 `auth_issuer`。Redis 缓存成功结果 5 分钟，读取前核对当前域名及其品牌版本。未知或未激活的域名返回 `1300 TenantNotFound`。
 
 ## 6. 自定义域名
 

@@ -26,13 +26,18 @@ interface LocaleSources {
   profile?: unknown;
   browser?: readonly string[];
   tenantDefault?: unknown;
+  available?: readonly WebLocale[];
 }
 
 /** Chooses the first supported language in the console's documented precedence order. */
-export function resolveWebLocale({ query, profile, browser = [], tenantDefault }: LocaleSources): WebLocale {
-  return matchWebLocale(query) ?? matchWebLocale(profile)
-    ?? browser.map(matchWebLocale).find(locale => locale !== undefined)
-    ?? matchWebLocale(tenantDefault) ?? 'zh-CN';
+export function resolveWebLocale({ query, profile, browser = [], tenantDefault, available }: LocaleSources): WebLocale {
+  /** Matches only a language the current surface offers. */
+  function pick(value: unknown) {
+    const locale = matchWebLocale(value);
+    return locale && (!available?.length || available.includes(locale)) ? locale : undefined;
+  }
+  return pick(query) ?? pick(profile) ?? browser.map(pick).find(locale => locale !== undefined)
+    ?? pick(tenantDefault) ?? pick('zh-CN') ?? available?.[0] ?? 'zh-CN';
 }
 
 /** Reads the browser's ordered language list, including older clients with only one language. */

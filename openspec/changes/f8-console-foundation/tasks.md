@@ -88,7 +88,7 @@
 
 ## 9. 品牌、运营租户上下文、版本提示与官网（第 8–10 周，FE）
 
-- [ ] 9.1 tenant `bootstrapBranding()`：`setupStore` 后、`setupRouter` 前调用 `public.tenant_branding.get`，注入主色（`themeOverrides` 派生）、标题、图标、Logo、可选语言；3 次失败用默认品牌 + 警告条；1300 显示“域名未绑定租户”；对比度 < 4.5:1 自动换文字色；验证：Playwright 对 mock 的自定义品牌、失败、1300 三种情形通过
+- [x] 9.1 tenant `bootstrapBranding()`：`setupStore` 后、`setupRouter` 前调用 `public.tenant_branding.get`，注入主色（`themeOverrides` 派生）、标题、图标、Logo、可选语言；3 次失败用默认品牌 + 警告条；1300 显示“域名未绑定租户”；对比度 < 4.5:1 自动换文字色；验证：Playwright 对 mock 的自定义品牌、失败、1300 三种情形通过。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-tenant-branding.md)
 - [ ] 9.2 operations 顶栏租户切换器与 `useOpsTenantStore`（`setTenant`、`resetRouteCache`、`localStg.opsTenant`）；验证：Playwright 断言切换后请求头 `X-Tenant-Id` 正确且刷新保持
 - [ ] 9.3 构建写入 `contract_release_id`，运行时比较 `GET /api/v1/version` 并显示过旧横幅；验证：Playwright 对 mock 返回不同版本时横幅出现
 - [ ] 9.4 官网骨架接入 `@sa/axios` 调 `/api/v1/public`（`announcements.list`、`locales.get`），并合并 VitePress 空站点产物；验证：官网 E2E 首页加载无 `.wasm` 请求

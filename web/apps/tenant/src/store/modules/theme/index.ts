@@ -6,6 +6,8 @@ import { getPaletteColorByNumber } from '@sa/color';
 import { localStg } from '@/utils/storage';
 import { SetupStoreId } from '@/enum';
 import { useAuthStore } from '../auth';
+import { useBrandingStore } from '../branding';
+import { readableBrandText } from '../branding/contrast';
 import {
   addThemeVarsToGlobal,
   createThemeToken,
@@ -20,6 +22,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   const scope = effectScope();
   const osTheme = usePreferredColorScheme();
   const authStore = useAuthStore();
+  const branding = useBrandingStore();
 
   /** Theme settings */
   const settings: Ref<App.Theme.ThemeSetting> = ref(initThemeSettings());
@@ -45,18 +48,38 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   const colourWeaknessMode = computed(() => settings.value.colourWeakness);
 
   /** Theme colors */
+  const displayPrimaryColor = computed(() => branding.primaryColor || settings.value.themeColor);
   const themeColors = computed(() => {
-    const { themeColor, otherColor, isInfoFollowPrimary } = settings.value;
+    const { otherColor, isInfoFollowPrimary } = settings.value;
     const colors: App.Theme.ThemeColor = {
-      primary: themeColor,
+      primary: displayPrimaryColor.value,
       ...otherColor,
-      info: isInfoFollowPrimary ? themeColor : otherColor.info
+      info: isInfoFollowPrimary ? displayPrimaryColor.value : otherColor.info
     };
     return colors;
   });
 
   /** Naive theme */
-  const naiveTheme = computed(() => getNaiveTheme(themeColors.value, settings.value, naiveThemeOverrides.value));
+  const naiveTheme = computed(() => {
+    const theme = getNaiveTheme(themeColors.value, settings.value, naiveThemeOverrides.value);
+    if (!branding.primaryColor) return theme;
+    const primary = branding.primaryColor;
+    const hover = getPaletteColorByNumber(primary, 500, settings.value.recommendColor);
+    const pressed = getPaletteColorByNumber(primary, 700, settings.value.recommendColor);
+    return {
+      ...theme,
+      common: {
+        ...theme.common, primaryColor: primary, primaryColorSuppl: primary, primaryColorHover: hover, primaryColorPressed: pressed
+      },
+      Button: {
+        ...theme.Button,
+        textColorPrimary: readableBrandText('#ffffff', primary),
+        textColorHoverPrimary: readableBrandText('#ffffff', hover),
+        textColorPressedPrimary: readableBrandText('#ffffff', pressed),
+        textColorFocusPrimary: readableBrandText('#ffffff', hover)
+      }
+    };
+  });
 
   /**
    * Settings json
@@ -259,9 +282,9 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
     // themeColors change, update css vars and storage theme color
     watch(
       themeColors,
-      val => {
+      () => {
         setupThemeVarsToGlobal();
-        localStg.set('themeColor', val.primary);
+        localStg.set('themeColor', settings.value.themeColor);
       },
       { immediate: true }
     );
@@ -283,6 +306,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
 
   return {
     ...toRefs(settings.value),
+    displayPrimaryColor,
     darkMode,
     themeColors,
     naiveTheme,

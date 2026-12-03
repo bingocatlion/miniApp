@@ -226,6 +226,7 @@ const local = {
     }
   },
   page: {
+    branding: { unbound: 'This domain is not linked to a tenant', unavailable: 'Tenant branding is temporarily unavailable. Default appearance is in use.', sso: 'Enterprise single sign-on' },
     login: {
       common: {
         signIn: 'Sign in',

@@ -11,7 +11,7 @@
 | 方法 ID | HTTP | 载荷 | 说明 |
 |---|---|---|---|
 | `public.tenant_applications.create` | `POST /tenant-applications` | `{company, contact_name, contact_email, contact_phone?, plan_id?, note?, captcha}` | 官网租户申请 |
-| `public.tenant_branding.get` | `GET /tenant-branding?domain=` | → `{tenant_ref, name, logo_url, primary_color, locales, auth_issuer}` | 租户平台启动 |
+| `public.tenant_branding.get` | `GET /tenant-branding?domain=` | → `{tenant_ref, name, logo_url, primary_color, locales[], auth_issuer}` | 租户平台启动。`locales` 的第一项是租户默认语言。 |
 | `public.announcements.list` | `GET /announcements` | 分页 | 官网公告 |
 | `public.locales.get` | `GET /locales` | → `{supported[], default}` | |
 

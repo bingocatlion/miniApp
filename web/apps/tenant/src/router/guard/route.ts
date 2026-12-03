@@ -3,6 +3,7 @@ import type { RouteKey, RoutePath } from '@elegant-router/types';
 import { localStg } from '@/utils/storage';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouteStore } from '@/store/modules/route';
+import { useBrandingStore } from '@/store/modules/branding';
 import { getRouteName } from '@/router/elegant/transform';
 
 /**
@@ -12,6 +13,7 @@ import { getRouteName } from '@/router/elegant/transform';
  */
 export function createRouteGuard(router: Router) {
   router.beforeEach(async (to, from) => {
+    if (useBrandingStore().status === 'unbound') return true;
     const location = await initRoute(to);
 
     if (location) {

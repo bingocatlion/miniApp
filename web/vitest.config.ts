@@ -33,7 +33,7 @@ function application(name: string) {
       dir: join(workspace, 'tests', name === 'website' ? 'website' : 'console'),
       setupFiles: name === 'website' ? [] : [join(workspace, 'tests/console/setup.ts')],
       include: ['**/*.test.ts'],
-      exclude: name === 'tenant' ? configDefaults.exclude : [...configDefaults.exclude, '**/tenant-overrides.test.ts']
+      exclude: name === 'tenant' ? configDefaults.exclude : [...configDefaults.exclude, '**/tenant-*.test.ts']
     }
   };
 }

@@ -1,5 +1,5 @@
 {
-  "contract_hash": "8fd379fc",
+  "contract_hash": "878a1371",
   "methods": [
     {
       "http": {
@@ -7118,7 +7118,10 @@
             "type": "string"
           },
           "locales": {
-            "type": "string"
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "logo_url": {
             "type": "string"

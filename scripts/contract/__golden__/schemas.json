@@ -52,7 +52,10 @@
           "type": "string"
         },
         "locales": {
-          "type": "string"
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "auth_issuer": {
           "type": "string"

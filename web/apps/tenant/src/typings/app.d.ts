@@ -614,7 +614,8 @@ declare namespace App {
         : K
       : never;
 
-    type I18nKey = GetI18nKey<Schema> | import('@mp/web-locales').ContractLocaleKey;
+    type I18nKey = GetI18nKey<Schema> | import('@mp/web-locales').ContractLocaleKey
+      | 'page.branding.unbound' | 'page.branding.unavailable' | 'page.branding.sso';
 
     type TranslateOptions<Locales extends string> = import('vue-i18n').TranslateOptions<Locales>;
 
@@ -634,7 +635,7 @@ declare namespace App {
   /** Service namespace */
   namespace Service {
     /** Other baseURL key */
-    type OtherBaseURLKey = 'demo';
+    type OtherBaseURLKey = 'demo' | 'open' | 'public';
 
     interface ServiceConfigItem {
       /** The backend service base url */

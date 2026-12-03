@@ -896,6 +896,62 @@ async fn tenant_locale_overrides_read_is_scoped() {
     captcha.stop(true).await;
 }
 
+/// Branding resolves only an active console domain through the production PostgreSQL projection.
+#[actix_web::test]
+async fn public_branding_uses_only_active_console_domains() {
+    let (database_url, mut db, tenant) = fixture();
+    db.batch_execute(&format!(
+        "INSERT INTO mp_saas.tenant_plan (name, branding, auth_tier, max_locales) VALUES
+            ('Branding fixture', true, 'enterprise', 3);
+         UPDATE public.tenants SET default_locale='ja-JP', locales=ARRAY['zh-CN','ja-JP','en-US'],
+            plan_id=(SELECT id FROM mp_saas.tenant_plan WHERE name='Branding fixture') WHERE id='{tenant}';
+         INSERT INTO mp_saas.tenant_settings (tenant_id, branding) VALUES
+            ('{tenant}', '{{\"app_name\":\"Acme\",\"primary_color\":\"#0a7cff\"}}')
+            ON CONFLICT (tenant_id) DO UPDATE SET branding=EXCLUDED.branding;
+         INSERT INTO mp_saas.tenant_domain (tenant_id,kind,domain,state,verify_token) VALUES
+            ('{tenant}','console','unverified.invalid','verified','fixture-proof'),
+            ('{tenant}','auth_issuer','signin.invalid','active','fixture-proof');"
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let response = client
+        .get(format!(
+            "{origin}/api/v1/public/tenant-branding?domain=console.invalid"
+        ))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let cache = response.headers().get("cache-control").cloned();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(
+        (status, body["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{body}"
+    );
+    assert_eq!(cache.unwrap(), "no-store");
+    assert_eq!(body["data"]["name"], "Acme");
+    assert_eq!(body["data"]["primary_color"], "#0a7cff");
+    assert_eq!(body["data"]["locales"], json!(["ja-JP", "zh-CN", "en-US"]));
+    assert_eq!(body["data"]["auth_issuer"], "https://signin.invalid");
+
+    for domain in ["unverified.invalid", "signin.invalid", "missing.invalid"] {
+        let response = client
+            .get(format!("{origin}/api/v1/public/tenant-branding"))
+            .query(&[("domain", domain)])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let error: Value = response.json().await.unwrap();
+        assert_eq!(error["code"], 1300);
+    }
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Developer profile retains per-organization roles and excludes other tenants and inactive memberships.
 #[actix_web::test]
 async fn developer_user_info_keeps_roles_per_org() {

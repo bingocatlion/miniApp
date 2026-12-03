@@ -7,6 +7,8 @@ import { OfflineBanner } from '@mp/web-shared/async-state';
 import { naiveDateLocales, naiveLocales } from './locales/naive';
 import { useAppStore } from './store/modules/app';
 import { useThemeStore } from './store/modules/theme';
+import { useBrandingStore } from './store/modules/branding';
+import { $t } from './locales';
 
 defineOptions({
   name: 'App'
@@ -14,6 +16,7 @@ defineOptions({
 
 const appStore = useAppStore();
 const themeStore = useThemeStore();
+const branding = useBrandingStore();
 const online = useConsoleOnline();
 
 const naiveDarkTheme = computed(() => (themeStore.darkMode ? darkTheme : undefined));
@@ -52,9 +55,15 @@ const watermarkProps = computed<WatermarkProps>(() => {
     class="h-full"
   >
     <AppProvider>
-      <OfflineBanner :offline="!online" :locale="appStore.locale" />
-      <RouterView class="bg-layout" />
-      <NWatermark v-if="themeStore.watermark.visible" v-bind="watermarkProps" />
+      <main v-if="branding.status === 'unbound'" class="size-full flex-col-center gap-12px text-center">
+        <h1 class="text-24px font-medium">{{ $t('page.branding.unbound') }}</h1>
+      </main>
+      <template v-else>
+        <NAlert v-if="branding.status === 'unavailable'" type="warning" role="status" :title="$t('page.branding.unavailable')" />
+        <OfflineBanner :offline="!online" :locale="appStore.locale" />
+        <RouterView class="bg-layout" />
+        <NWatermark v-if="themeStore.watermark.visible" v-bind="watermarkProps" />
+      </template>
     </AppProvider>
   </NConfigProvider>
 </template>

@@ -221,6 +221,7 @@ const local = {
     }
   },
   page: {
+    branding: { unbound: 'このドメインはテナントに紐付けられていません', unavailable: 'テナントのブランド設定を読み込めなかったため、標準の外観を表示しています。', sso: 'エンタープライズシングルサインオン' },
     login: {
       common: {
         signIn: 'ログイン',

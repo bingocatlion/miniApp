@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { $t } from '@/locales';
+import TenantLogo from '@/components/custom/tenant-logo.vue';
+import { useBrandingStore } from '@/store/modules/branding';
 
 defineOptions({
   name: 'GlobalLogo'
 });
+const branding = useBrandingStore();
 
 interface Props {
   /** Whether to show the title */
@@ -16,10 +18,10 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <RouterLink to="/" class="w-full flex-center nowrap-hidden">
-    <SystemLogo class="size-32px" />
+  <RouterLink to="/" class="w-full flex-center nowrap-hidden" :aria-label="branding.name">
+    <TenantLogo class="size-32px" />
     <h2 v-show="showTitle" class="pl-8px text-16px text-primary font-bold transition duration-300 ease-in-out">
-      {{ $t('system.title') }}
+      {{ branding.name }}
     </h2>
   </RouterLink>
 </template>
