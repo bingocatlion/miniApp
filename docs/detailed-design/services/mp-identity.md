@@ -66,7 +66,17 @@ impl Audience {
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
 7. 并发会话：该用户在本 aud 的有效会话数 ≥ `max_sessions` → 吊销最早创建的会话（最旧下线，`nfr` §4）。`auth_refresh_sessions.upsert(token_hash, user_id, aud, expires_at, ua, ip)` [搬: `AuthRefreshSessionRepository:464`]；签发 access（JWT）+ refresh（不透明 `mpcr_` + base64url(32B)，库内只存 sha256，`ids-time-config.md` §1；原 backend 的 JWT refresh [搬: `services/auth.rs:512`] 改为不透明串以便即时吊销与泄露扫描）；审计 `auth.login`；分析 outbox `ConsoleLogin`。
 
-校验 `validate_token(token, expected_aud)`：解析 header 后用 `aud` 对应密钥验签；`aud ≠ expected` → `TokenInvalid`（三面凭据互不通用）；`exp` → `TokenExpired`；access token 另查 `auth_refresh_sessions.validate_active(sid)`（吊销即时生效，Redis 缓存 60s 的 `revoked:sid` 负缓存）。
+控制台实现位于 `services/auth/console.rs`。验证先按请求所属控制台选密钥，再校验 HS256 签名、`iss`、`aud`、账号类型、系统租户边界和有效期。验签、标识或面校验失败返回 1102，令牌到期返回 1101。通过后，`JwtConsoleTokens` 将可信的 `sid`、账号、租户和面交给会话目录，确认有效后才注入控制台主体。会话吊销使用 60 秒的 Redis `revoked:sid` 负缓存，由任务 2.5 接入。IM 传输登录使用自身的绑定令牌。
+
+```rust
+use mp_server::services::auth::console::{Audience, ConsoleJwt};
+use mp_server::surfaces::console::JwtConsoleTokens;
+
+if let Some(jwt) = ConsoleJwt::from_config(&config.jwt.console, clock)? {
+    let bearer = jwt.issue_access(Audience::Tenant, &persisted_identity)?;
+    let verifier = JwtConsoleTokens::new(jwt, session_directory);
+}
+```
 
 刷新 `refresh(refresh_token)`：单飞；旧 refresh `touch` 后作废，签发新 refresh（同 `sid`）；超过空闲阈值或绝对期限 → `TokenExpired` 要求重登；已作废的 refresh 再次出现 → 吊销该会话（`TokenInvalid`）。
 

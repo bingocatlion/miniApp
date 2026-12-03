@@ -1,5 +1,7 @@
 //! 认证服务模块 (迁移自 gf-vben middleware/gtoken.go)
 
+pub mod console;
+
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,

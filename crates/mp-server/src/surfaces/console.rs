@@ -17,6 +17,7 @@ use crate::errors::{ErrorCode, JsonApiError};
 use crate::middleware::auth::AuthenticatedUser;
 use crate::middleware::i18n::refine_locale;
 use crate::middleware::tenant::{tenant_status, TenantContext, SYSTEM_ADMIN_TENANT_ID};
+use crate::services::auth::console::{Audience, ConsoleIdentity, ConsoleJwt};
 use actix_web::{
     body::EitherBody,
     dev::{Service, ServiceRequest, ServiceResponse, Transform},
@@ -46,12 +47,7 @@ pub fn casbin_decisions() -> u64 {
 
 /// Expected JWT `aud` of a console surface; `None` for other surfaces.
 pub fn expected_aud(surface: Surface) -> Option<&'static str> {
-    match surface {
-        Surface::Dev => Some("mp-dev"),
-        Surface::Tenant => Some("mp-tenant"),
-        Surface::Admin => Some("mp-ops"),
-        _ => None,
-    }
+    Audience::from_path_prefix(surface.prefix()).map(Audience::as_str)
 }
 
 /// Identity a console token resolves to.
@@ -68,7 +64,56 @@ pub struct ConsolePrincipal {
 /// Verifies a console bearer token (signature, expiry, session); f3 implements it per aud.
 pub trait ConsoleTokenVerifier: Send + Sync + 'static {
     /// `Err` carries the error code to return (1101 expired, 1102 invalid, 1003 unavailable).
-    fn verify(&self, token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>>;
+    fn verify(
+        &self,
+        audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>>;
+}
+
+/// Resolves an active session for a verified console JWT and returns the account locale.
+pub trait ConsoleSessionLookup: Send + Sync + 'static {
+    /// Checks the session, account and tenant together under the verified audience.
+    fn require_active(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>>;
+}
+
+/// Authenticates console JWTs against an authoritative session directory.
+pub struct JwtConsoleTokens {
+    jwt: ConsoleJwt,
+    sessions: Arc<dyn ConsoleSessionLookup>,
+}
+
+impl JwtConsoleTokens {
+    /// Pairs the JWT codec with a session authority.
+    pub fn new(jwt: ConsoleJwt, sessions: Arc<dyn ConsoleSessionLookup>) -> Self {
+        Self { jwt, sessions }
+    }
+}
+
+impl ConsoleTokenVerifier for JwtConsoleTokens {
+    /// Verifies the expected audience before consulting the session authority.
+    fn verify(
+        &self,
+        audience: Audience,
+        token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+        let identity = self.jwt.validate_access(audience, token);
+        let sessions = self.sessions.clone();
+        Box::pin(async move {
+            let identity = identity?;
+            let locale = sessions.require_active(audience, &identity).await?;
+            Ok(ConsolePrincipal {
+                user_id: identity.user_id,
+                tenant_id: identity.tenant_id,
+                aud: audience.as_str().into(),
+                locale,
+            })
+        })
+    }
 }
 
 /// Tenant facts the console chain needs.
@@ -134,7 +179,11 @@ pub struct ConsoleDeps {
 pub struct RejectAllTokens;
 
 impl ConsoleTokenVerifier for RejectAllTokens {
-    fn verify(&self, _token: &str) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
+    fn verify(
+        &self,
+        _audience: Audience,
+        _token: &str,
+    ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>> {
         Box::pin(ready(Err(ErrorCode::TokenInvalid)))
     }
 }
@@ -185,17 +234,15 @@ fn reject<B>(
 
 /// Bearer token → [`ConsolePrincipal`]; the token's `aud` must match the surface (else 1102).
 pub struct ConsoleAuth {
-    surface: Surface,
+    audience: Audience,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
 impl ConsoleAuth {
     pub fn new(surface: Surface, verifier: Arc<dyn ConsoleTokenVerifier>) -> Self {
-        assert!(
-            expected_aud(surface).is_some(),
-            "{surface:?} is not a console surface"
-        );
-        Self { surface, verifier }
+        let audience = Audience::from_path_prefix(surface.prefix())
+            .expect("console authentication requires a console surface");
+        Self { audience, verifier }
     }
 }
 
@@ -213,7 +260,7 @@ where
     fn new_transform(&self, service: S) -> Self::Future {
         ready(Ok(ConsoleAuthService {
             service: Rc::new(service),
-            aud: expected_aud(self.surface).expect("console surface"),
+            audience: self.audience,
             verifier: self.verifier.clone(),
         }))
     }
@@ -221,7 +268,7 @@ where
 
 pub struct ConsoleAuthService<S> {
     service: Rc<S>,
-    aud: &'static str,
+    audience: Audience,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
@@ -245,17 +292,17 @@ where
             .map(str::to_owned);
         let service = self.service.clone();
         let verifier = self.verifier.clone();
-        let aud = self.aud;
+        let audience = self.audience;
         Box::pin(async move {
             let Some(token) = token else {
                 return reject(req, ErrorCode::TokenInvalid);
             };
-            let principal = match verifier.verify(&token).await {
+            let principal = match verifier.verify(audience, &token).await {
                 Ok(p) => p,
                 Err(code) => return reject(req, code),
             };
-            if principal.aud != aud {
-                tracing::debug!(expected = aud, got = %principal.aud, "aud mismatch");
+            if principal.aud != audience.as_str() {
+                tracing::debug!(expected = audience.as_str(), got = %principal.aud, "aud mismatch");
                 return reject(req, ErrorCode::TokenInvalid);
             }
             req.extensions_mut().insert(AuthenticatedUser {
@@ -470,7 +517,7 @@ mod tests {
     #[actix_web::test]
     async fn reject_all_tokens_returns_1102() {
         assert_eq!(
-            RejectAllTokens.verify("x").await,
+            RejectAllTokens.verify(Audience::Dev, "x").await,
             Err(ErrorCode::TokenInvalid)
         );
     }

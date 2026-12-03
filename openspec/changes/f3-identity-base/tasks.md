@@ -12,7 +12,8 @@
 
 ## 2. 控制台认证：登录、令牌与会话（第 4–6 周，BE2）
 
-- [ ] 2.1 改写 `services/auth.rs` 的 `Claims` 与 `Audience`（去 IM 字段，加 `aud/kind/sid/mfa`），实现 `from_path_prefix`、按面密钥与 TTL，作为 f2 Auth 中间件的验证器实现；依赖：f2 任务 5.9；验证：L0 `should_reject_dev_token_on_tenant_surface` 返回 1102 通过
+- [x] 2.1 改写 `services/auth.rs` 的 `Claims` 与 `Audience`（去 IM 字段，加 `aud/kind/sid/mfa`），实现 `from_path_prefix`、按面密钥与 TTL，作为 f2 Auth 中间件的验证器实现；依赖：f2 任务 5.9；验证：L0 `should_reject_dev_token_on_tenant_surface` 返回 1102 通过
+  - 2026-12-03 已实现控制台 JWT 编解码和认证适配器。实际签发的开发者 JWT 在租户面返回 HTTP 401 / 1102，且不会进入会话查询。三面独立验签、有效期、系统租户边界及会话拒绝通过。本阶段使用测试会话目录，生产入口随 2.5 的会话存储和 2.7 的 MFA 接入。
 - [ ] 2.2 实现登录算法：按面查用户、argon2id、`kind`↔`aud` 匹配、用户与租户状态判定（含 dev 面 pending 例外）；验证：L2 `it_console_login` 覆盖 1100（类型不匹配与口令错误响应体相同）、1200、1301、1303、1300
 - [ ] 2.3 接入 `sign_in_throttle`：≥5 次需 captcha、≥10 次锁 15 分钟、成功清零；验证：L2 `should_lock_15_minutes_after_10_failures` 用可推进时钟通过
 - [ ] 2.4 refresh 改为 `mpcr_` 不透明串：签发、单飞轮换、空闲 / 绝对期限、重用吊销会话；验证：L1 `auth_refresh_session_postgres_contract_test` 含重用旧 refresh → 1102 且整会话失效、库内无明文
