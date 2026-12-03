@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { $t } from '@/locales';
 import { useAuth } from '@/hooks/business/auth';
 import { router } from '@/router';
-import { fetchGetUserInfo, fetchGetUserRoutes, fetchIsRouteExist, fetchLogin, fetchLogout } from '@/service/api';
+import { fetchGetUserInfo, fetchGetUserRoutes, fetchLogin, fetchLogout } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouteStore } from '@/store/modules/route';
@@ -12,11 +12,70 @@ import { useThemeStore } from '@/store/modules/theme';
 import { localStg } from '@/utils/storage';
 import { useConsoleHarness } from './harness';
 
-const account = { userId: 'u1', userName: 'Ada', roles: ['R_SUPER'], buttons: ['reports.read'] };
+const account = {
+  user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: ['reports.read'], home_path: '/home', locale: 'zh-CN', orgs: []
+};
 
 useConsoleHarness();
 
 describe('authentication and routing', () => {
+  it('stores the console grant and switches to the authenticated profile language', async () => {
+    const auth = useAuthStore();
+    const credentials = { username: 'Ada', password: 'local-test-password', captcha: 'local-proof' };
+    const organizations = [{ org_ref: 'org_ada', name: 'Ada Studio', my_role: 'owner' }];
+    const startedAt = Date.now();
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 900, user: 'u1' }, error: null
+    });
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({
+      data: {
+        user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: ['reports.read'], home_path: '/reports',
+        locale: 'en-US', orgs: organizations
+      },
+      error: null
+    });
+
+    await auth.login(credentials);
+
+    expect(fetchLogin).toHaveBeenCalledWith(credentials);
+    expect(auth.token).toBe('new-access');
+    expect(localStg.get('refreshToken')).toBe('new-refresh');
+    expect(localStg.get('tokenExpiresAt')).toBeGreaterThanOrEqual(startedAt + 900_000);
+    expect(auth.userInfo).toMatchObject({ userId: 'u1', userName: 'Ada', homePath: '/reports', locale: 'en-US', orgs: organizations });
+    expect(useAppStore().locale).toBe('en-US');
+    expect(auth.loginLoading).toBe(false);
+  });
+
+  it('preserves a pending MFA challenge without installing credentials', async () => {
+    const auth = useAuthStore();
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: null,
+      error: { code: 1104, errorKey: 'error.auth.mfa_required', state: 'error', details: { challenge_id: 'fixture-challenge' } }
+    });
+
+    await expect(auth.login({ username: 'Ada', password: 'some password' })).resolves.toBe('mfa_required');
+
+    expect(auth.loginChallenge).toBe('fixture-challenge');
+    expect(auth.isLogin).toBe(false);
+    expect(localStg.get('token')).toBeNull();
+    expect(fetchGetUserInfo).not.toHaveBeenCalled();
+  });
+
+  it('discards a login response when the session was reset during the request', async () => {
+    const auth = useAuthStore();
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof fetchLogin>>>();
+    vi.mocked(fetchLogin).mockReturnValue(reply.promise);
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
+
+    const signingIn = auth.login({ username: 'Ada', password: 'local-test-password' });
+    await auth.resetStore();
+    reply.resolve({ data: { access_token: 'late', refresh_token: 'late-refresh', expires_in: 900, user: 'u1' }, error: null });
+    await signingIn;
+
+    expect(localStg.get('token')).toBeNull();
+    expect(fetchGetUserInfo).not.toHaveBeenCalled();
+  });
+
   it('revokes the server session once and clears local auth even if the request fails', async () => {
     const auth = useAuthStore();
     localStg.set('token', 'existing-access');
@@ -68,12 +127,15 @@ describe('authentication and routing', () => {
     tabs.initHomeTab();
     await router.push('/login/pwd-login?redirect=/files');
     localStg.set('lastLoginUserId', 'u1');
-    vi.mocked(fetchLogin).mockResolvedValue({ data: { token: 'new-access', refreshToken: 'new-refresh' }, error: null });
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 900, user: 'u1' }, error: null
+    });
     vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
 
-    await auth.login('Ada', 'local-test-password');
+    const credentials = { username: 'Ada', password: 'local-test-password' };
+    await auth.login(credentials);
 
-    expect(fetchLogin).toHaveBeenCalledWith('Ada', 'local-test-password');
+    expect(fetchLogin).toHaveBeenCalledWith(credentials);
     expect(localStg.get('refreshToken')).toBe('new-refresh');
     expect(auth.isLogin).toBe(true);
     expect(auth.loginLoading).toBe(false);
@@ -83,7 +145,7 @@ describe('authentication and routing', () => {
     tabs.cacheTabs();
     localStg.set('lastLoginUserId', 'another-account');
     await router.push('/login/pwd-login?redirect=/files');
-    await auth.login('Ada', 'local-test-password');
+    await auth.login(credentials);
 
     expect(tabs.tabs.map(tab => tab.id)).toEqual(['/home']);
     expect(localStg.get('globalTabs')).toBeNull();
@@ -110,21 +172,22 @@ describe('authentication and routing', () => {
     expect(routes.excludeCacheRoutes).toEqual([]);
   });
 
-  it('updates the dynamic home and checks route existence through the API boundary', async () => {
+  it('updates the dynamic home and registers only known routes granted by the menu API', async () => {
     vi.stubEnv('VITE_AUTH_ROUTE_MODE', 'dynamic');
     vi.mocked(fetchGetUserRoutes).mockResolvedValue({
       data: {
         home: 'home',
         routes: [{
-          name: 'home',
-          path: '/home',
-          component: 'layout.base$view.home',
-          meta: { title: 'Home', keepAlive: true }
+          id: 1,
+          route_name: 'home',
+          route_path: '/home',
+          component: 'view.home',
+          i18n_key: 'route.home',
+          keep_alive: true
         }]
       },
       error: null
     });
-    vi.mocked(fetchIsRouteExist).mockResolvedValue({ data: true, error: null });
     useAuthStore().userInfo.userId = 'dynamic-test-user';
     const routes = useRouteStore();
     await routes.initConstantRoute();
@@ -135,7 +198,8 @@ describe('authentication and routing', () => {
     expect(routes.cacheRoutes).toContain('home');
     expect(router.getRoutes().find(route => route.name === 'root')?.redirect).toBe('/home');
     expect(await routes.getIsAuthRouteExist('/home')).toBe(true);
-    expect(fetchIsRouteExist).toHaveBeenCalledWith('home');
+    expect(fetchGetUserRoutes).toHaveBeenCalledOnce();
+    expect(await routes.getIsAuthRouteExist('/never-registered')).toBe(false);
   });
 });
 

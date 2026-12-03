@@ -1,6 +1,9 @@
 import type { Surface } from '@mp/console-sdk';
 import { createMpApi, type CreateMpApiOptions, type MpApi } from './request';
 
+export type ConsoleLoginInput = NonNullable<Parameters<MpApi<'dev'>['api']['auth']['login']>[0]>;
+export type ConsoleProfile = Awaited<ReturnType<MpApi<'dev'>['api']['auth']['userInfo']>>;
+
 export interface ConsoleSessionTokens {
   accessToken: string;
   refreshToken: string;

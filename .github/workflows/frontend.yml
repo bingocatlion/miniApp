@@ -56,6 +56,7 @@ jobs:
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web check:dependencies
       - run: pnpm --dir web test:dependencies
+      - run: pnpm --dir web check:console-api
       - run: node scripts/check-menu-seed.mjs
       - run: pnpm --dir web typecheck
       - run: pnpm --dir web lint

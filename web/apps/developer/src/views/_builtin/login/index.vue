@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { getPaletteColorByNumber, mixColor } from '@sa/color';
 import { $t } from '@/locales';
 import { useAppStore } from '@/store/modules/app';
+import { useAuthStore } from '@/store/modules/auth';
 import { useThemeStore } from '@/store/modules/theme';
 import PwdLogin from './modules/pwd-login.vue';
 
@@ -14,6 +15,7 @@ interface Props {
 defineProps<Props>();
 
 const appStore = useAppStore();
+const authStore = useAuthStore();
 const themeStore = useThemeStore();
 
 const bgThemeColor = computed(() =>
@@ -57,7 +59,16 @@ const bgColor = computed(() => {
           <h2 class="text-18px text-primary font-medium">{{ $t('page.login.pwdLogin.title') }}</h2>
           <div class="pt-24px">
             <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
-              <PwdLogin />
+              <div v-if="authStore.requiresEnrollment">
+                <NAlert type="warning" class="mb-16px">{{ $t('page.login.pwdLogin.enrollmentRequired') }}</NAlert>
+                <NButton @click="authStore.logout()">{{ $t('common.logout') }}</NButton>
+              </div>
+              <div v-else>
+                <NAlert v-if="authStore.loginChallenge" type="warning" class="mb-16px">
+                  {{ $t('page.login.pwdLogin.mfaRequired') }}
+                </NAlert>
+                <PwdLogin />
+              </div>
             </Transition>
           </div>
         </main>

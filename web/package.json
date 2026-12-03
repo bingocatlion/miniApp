@@ -12,6 +12,7 @@
     "lint": "pnpm -r --filter './apps/*' lint",
     "test:unit": "pnpm build:console-sdk && vitest run --coverage",
     "check:dependencies": "node scripts/check-dependencies.mjs",
+    "check:console-api": "node scripts/check-console-api.mjs && node --test scripts/check-console-api.test.mjs",
     "test:dependencies": "node --test scripts/check-dependencies.test.mjs"
   },
   "devDependencies": {

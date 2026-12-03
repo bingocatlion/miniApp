@@ -1,5 +1,5 @@
-import { request } from '../request';
-import { getConsoleApi } from '../request/console';
+import type { ConsoleLoginInput } from '@mp/console-sdk-adapter';
+import { getConsoleApi } from '../request';
 import { getToken } from '@/store/modules/auth/shared';
 
 /** Revokes the current console session using its generated surface method. */
@@ -8,39 +8,14 @@ export async function fetchLogout(expectedToken: string) {
   if (getToken() === expectedToken) return flat(() => api.auth.logout({}));
 }
 
-/**
- * Login
- *
- * @param userName User name
- * @param password Password
- */
-export function fetchLogin(userName: string, password: string) {
-  return request<Api.Auth.LoginToken>({
-    url: '/auth/login',
-    method: 'post',
-    data: {
-      userName,
-      password
-    }
-  });
+/** Exchanges a password and optional factor proof for a console session. */
+export async function fetchLogin(credentials: ConsoleLoginInput) {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.login(credentials));
 }
 
 /** Get user info */
-export function fetchGetUserInfo() {
-  return request<Api.Auth.UserInfo>({ url: '/auth/getUserInfo' });
-}
-
-/**
- * Refresh token
- *
- * @param refreshToken Refresh token
- */
-export function fetchRefreshToken(refreshToken: string) {
-  return request<Api.Auth.LoginToken>({
-    url: '/auth/refreshToken',
-    method: 'post',
-    data: {
-      refreshToken
-    }
-  });
+export async function fetchGetUserInfo() {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.userInfo());
 }

@@ -123,6 +123,8 @@ const menu = await flat(() => api.auth.menu());
 
 三个控制台的主动退出由会话 SDK 发起。访问令牌过期时，SDK 使用当前刷新凭据换取新令牌，再重试撤销原会话。退出时记录会话版本与访问令牌，旧请求的迟到响应不会刷新或撤销后来登录的会话。开发代理接收 SDK 自带 API 面前缀的路径，并按代理目标的路径配置确保只转发一份前缀。
 
+三个控制台的密码表单校验账号和密码必填，账号标识及密码格式由认证服务校验。表单把 `username` 与原始密码交给生成的 `auth.login`。认证 store 记录令牌有效期，把 `auth.user_info` 的公开 ID、权限、首页、语言和组织列表映射到本地状态，并在当前语言包可用时切换。1104 的 `challenge_id` 保存在当前登录流程内。
+
 ## 5. 路由：elegant-router + 动态菜单
 
 ### 5.1 静态 / 动态模式与后端菜单
@@ -139,6 +141,8 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `home` | `UserRoute.home` | 菜单响应顶层 `home` 缺省取 `auth.user_info.home_path` 去 `/` |
 
 `mp-server` 当前 `auth.menu` 直接返回菜单节点数组。适配器也读取这套字段 `id`、`name`、`path`、`component`、`redirect`、`meta.title`、`meta.icon`、`meta.hide_menu` 和 `children`，并将数字 ID 转成字符串。`home_path` 当前为 `/`，适配器从获准路由中选择 `home`，缺少该路由时使用第一条可见且无需参数的路由。空菜单返回空路由及缺省首页。顶层列表的详情被权限过滤后，适配器为仍获准的列表补上所属视图，三端路由转换读取已有的列表视图映射。
+
+动态模式通过生成的 `auth.menu` 加载已授权路由。注册前用本地清单校验路由 key、路径与父级关系，并补齐词条及排序。侧栏通过 `useMenus` 读取已挂载菜单。会话有资料权限且菜单返回 1103 时留在登录页等待 MFA 登记。
 
 规则：
 

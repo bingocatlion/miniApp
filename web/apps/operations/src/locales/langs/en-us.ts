@@ -274,6 +274,9 @@ const local: App.I18n.Schema = {
         welcomeBack: 'Welcome back, {userName} !'
       },
       pwdLogin: {
+        authFailed: 'Sign-in failed. Check your username and password.',
+        enrollmentRequired: 'Set up two-step verification to continue.',
+        mfaRequired: 'This account requires two-step verification.',
         title: 'Password Login',
         rememberMe: 'Remember me',
         forgetPassword: 'Forget password?',

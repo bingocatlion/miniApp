@@ -5,8 +5,7 @@ vi.mock('@/service/api', () => ({
   fetchLogin: vi.fn(),
   fetchLogout: vi.fn(),
   fetchGetUserInfo: vi.fn(),
-  fetchGetUserRoutes: vi.fn(),
-  fetchIsRouteExist: vi.fn()
+  fetchGetUserRoutes: vi.fn()
 }));
 
 vi.mock('@/router', async () => {

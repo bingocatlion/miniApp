@@ -2,7 +2,7 @@
 import { computed, reactive } from 'vue';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
-import { useFormRules, useNaiveForm } from '@/hooks/common/form';
+import { useNaiveForm } from '@/hooks/common/form';
 
 defineOptions({ name: 'PwdLogin' });
 
@@ -10,22 +10,25 @@ const authStore = useAuthStore();
 const { formRef, validate } = useNaiveForm();
 const model = reactive({ userName: '', password: '' });
 
-const rules = computed<Record<keyof typeof model, App.Global.FormRule[]>>(() => {
-  const { formRules } = useFormRules();
-  return { userName: formRules.userName, password: formRules.pwd };
-});
+const rules = computed<Record<keyof typeof model, App.Global.FormRule>>(() => ({
+  userName: { required: true, message: $t('form.userName.required') },
+  password: { required: true, message: $t('form.pwd.required') }
+}));
 
 /** Submits the credentials only after the form has passed validation. */
 async function handleSubmit() {
   const valid = await validate().then(() => true, () => false);
   if (valid && !authStore.loginLoading) {
-    await authStore.login(model.userName, model.password);
+    await authStore.login({ username: model.userName, password: model.password });
   }
 }
 </script>
 
 <template>
   <NForm ref="formRef" :model="model" :rules="rules" size="large" :show-label="false" @submit.prevent="handleSubmit">
+    <NAlert v-if="authStore.loginError" type="error" class="mb-16px" role="alert">
+      {{ authStore.loginError.code === 1100 ? $t('page.login.pwdLogin.authFailed') : $t('common.error') }}
+    </NAlert>
     <NFormItem path="userName">
       <NInput
         v-model:value="model.userName"

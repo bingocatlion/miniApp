@@ -32,7 +32,7 @@ export function createRouteGuard(router: Router) {
     const hasAuth = authStore.isStaticSuper || !routeRoles.length || hasRole;
 
     // if it is login route when logged in, then switch to the root page
-    if (to.name === loginRoute && isLogin) {
+    if (to.name === loginRoute && isLogin && !authStore.requiresEnrollment) {
       return { name: rootRoute };
     }
 
@@ -106,25 +106,18 @@ async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw 
     return location;
   }
 
-  if (!routeStore.isInitAuthRoute) {
-    // initialize the auth route
-    await routeStore.initAuthRoute();
+  const authStore = useAuthStore();
+  const shouldInitAuth = !routeStore.isInitAuthRoute && !authStore.requiresEnrollment;
+  if (shouldInitAuth) await routeStore.initAuthRoute();
 
-    // the route is captured by the "not-found" route because the auth route is not initialized
-    // after the auth route is initialized, redirect to the original route
-    if (isNotFoundRoute) {
-      const rootRoute: RouteKey = 'root';
-      const path = to.redirectedFrom?.name === rootRoute ? '/' : to.fullPath;
+  if (authStore.requiresEnrollment) {
+    return to.name === 'login' ? null : { name: 'login', query: getRouteQueryOfLoginRoute(to, routeStore.routeHome) };
+  }
 
-      const location: RouteLocationRaw = {
-        path,
-        replace: true,
-        query: to.query,
-        hash: to.hash
-      };
-
-      return location;
-    }
+  if (shouldInitAuth && isNotFoundRoute && routeStore.isInitAuthRoute) {
+    // Resolve the original path again after registering the authenticated routes.
+    const path = to.redirectedFrom?.name === 'root' ? '/' : to.fullPath;
+    return { path, replace: true, query: to.query, hash: to.hash };
   }
 
   routeStore.onRouteSwitchWhenLoggedIn();

@@ -499,6 +499,9 @@ declare namespace App {
           };
           pwdLogin: {
             title: string;
+            authFailed: string;
+            enrollmentRequired: string;
+            mfaRequired: string;
             rememberMe: string;
             forgetPassword: string;
             register: string;

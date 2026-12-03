@@ -31,6 +31,28 @@ export type ConsoleMenuPayload = readonly ConsoleMenuNode[] | {
   routes: readonly ConsoleCatalogMenuNode[];
 };
 
+/** Identifies the node tree returned by either console menu representation. */
+export function isConsoleMenuPayload(value: unknown): value is ConsoleMenuPayload {
+  if (Array.isArray(value)) return value.every(node => isMenuNode(node, false));
+  if (typeof value !== 'object' || value === null || !('routes' in value) || !Array.isArray(value.routes)) return false;
+  return (!('home' in value) || typeof value.home === 'string') && value.routes.every(node => isMenuNode(node, true));
+}
+
+/** Checks fields required by route conversion before reading the backend response. */
+function isMenuNode(value: unknown, catalog: boolean): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const node = value as Record<string, unknown>;
+  const { id, component, redirect, children } = node;
+  if (typeof id !== 'number' && typeof id !== 'string') return false;
+  if (component !== undefined && typeof component !== 'string') return false;
+  if (redirect !== undefined && typeof redirect !== 'string') return false;
+  if (children !== undefined && (!Array.isArray(children) || !children.every(child => isMenuNode(child, catalog)))) return false;
+  if (catalog) return typeof node.route_name === 'string' && typeof node.route_path === 'string';
+  const { meta } = node;
+  return typeof node.name === 'string' && typeof node.path === 'string'
+    && typeof meta === 'object' && meta !== null && 'title' in meta && typeof meta.title === 'string';
+}
+
 interface ElegantMenuMeta {
   title: string;
   i18nKey?: string;

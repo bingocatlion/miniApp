@@ -44,12 +44,14 @@
   - 2026-12-03 使用实际 SDK 和受控传输验证三面路径、Bearer 凭据、同键实例复用、成功响应及运营待审批响应。新检出可从源码构建 SDK，Node 可直接导入两个现有包入口。 [适配层快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-request-adapter.md)
 - [x] 4.2 实现 `mapSdkError`：1102 静默登出、1200 / 1301 / 1303 弹窗后登出（`errMsgStack` 去重）、1100 不登出、其他码映射到 §11 状态分类；验证：vitest `mapSdkError` 覆盖错误码词典全部码（CS-13）
   - 2026-12-03 对 75 个非成功契约码验证错误 key 与状态。覆盖并发过期、已注销的内层刷新、弹窗合并、关闭后登出、迟到响应与新会话隔离，保留单次响应的限流等待和请求 ID。实际 UI 接线由 4.3 跟踪。 [适配层快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-request-adapter.md)
-- [ ] 4.3 三个控制台的 `src/service/request/index.ts` 改为 adapter，`src/service/api/auth.ts`、`route.ts` 改为 `flat(() => api.auth.*)`；`createFlatRequest` 只留给 website；验证：AST 检查 `service/api` 只引用生成方法，三应用 typecheck 通过
+- [x] 4.3 三个控制台的 `src/service/request/index.ts` 改为 adapter，`src/service/api/auth.ts`、`route.ts` 改为 `flat(() => api.auth.*)`；`createFlatRequest` 只留给 website；验证：AST 检查 `service/api` 只引用生成方法，三应用 typecheck 通过
+  - 2026-12-03 前端 CI 接入 `check:console-api`。现有三面调用通过检查，手写网络请求、其他面的生成方法和未包入 `flat` 的方法被拒绝。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-login.md)
 - [ ] 4.4 建立 `web/e2e/mock-server`（`auth.*`、`public.tenant_branding.get`、`GET /api/v1/version`，样本按 `api/catalog.md` §2 与 f3 `identity/console-auth` 规格编写，含 1100、1101、1102、1104、MFA 受限会话 1103）；验证：`curl` 各端点返回信封 `code=0`
 
 ## 5. 认证 store、登录、MFA 与退出（第 5–8 周，FE）
 
-- [ ] 5.1 改造 `store/modules/auth`：`login({username,password,captcha?,totp?})`、token 映射与 `tokenExpiresAt`、`userInfo` 映射（`user_ref`、`homePath`、`locale`、`orgs`）、登录后切语言；验证：vitest store 用例通过
+- [x] 5.1 改造 `store/modules/auth`：`login({username,password,captcha?,totp?})`、token 映射与 `tokenExpiresAt`、`userInfo` 映射（`user_ref`、`homePath`、`locale`、`orgs`）、登录后切语言；验证：vitest store 用例通过
+  - 2026-12-03 三端 store 验证了正式凭据字段、到期时间、用户资料和语言同步。1104 保留挑战 ID，MFA 页面的提交与登记由 5.2、5.3 跟踪。
 - [ ] 5.2 登录页：去掉 `code-login`、`bind-wechat`，新增 `totp`（1104 携 `challenge_id`）与 developer 的 `register`、`verify-email` 子模块；验证：组件测试覆盖 1104 切换
 - [ ] 5.3 登录页 `mfa-enroll` 子模块：`auth.menu` 返回 1103 且 `user_info` 成功时进入，`auth.mfa.enroll` 显示二维码与恢复码，`auth.mfa.verify` 后重载路由；验证：Playwright 对 mock 的受限会话旅程通过
 - [x] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
@@ -60,7 +62,8 @@
 
 - [x] 6.1 实现 `menu-to-elegant.ts`（字段映射、`component` 按层级补 `layout.base$`、`home` 缺省取 `home_path`）与 `getConstantRoutes()`；验证：vitest `menu-to-elegant` 后端菜单 fixture ↔ elegant 路由用例通过
   - 2026-12-03 已覆盖 `auth.menu` 数组、设计中的菜单对象、根首页回退以及三端在权限过滤后保留列表的路由解析。常量路由继续通过本地路由工厂初始化。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-menu-adapter.md)
-- [ ] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
+- [x] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
+  - 2026-12-03 本地 Playwright 三端通过生成 SDK 登录、读取已授权菜单并点击对应侧栏项。隐藏详情未显示在侧栏。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-login.md)
 - [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
   - 2026-12-03 已接入前端 CI。三端由同一命令检查路由 key、路径、父级和菜单种子的 catalog 方法。隔离副本移除 `reviews` 后，以状态码 1 退出并报告 `missing: reviews`。GitHub 仍手动停用 `frontend.yml`，远程作业验收待运行记录。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
 - [ ] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过

@@ -258,6 +258,9 @@ const local: App.I18n.Schema = {
         welcomeBack: '欢迎回来，{userName} ！'
       },
       pwdLogin: {
+        authFailed: '登录失败，请检查账号和密码。',
+        enrollmentRequired: '请为此会话设置双重验证。',
+        mfaRequired: '此账号需要双重验证。',
         title: '密码登录',
         rememberMe: '记住我',
         forgetPassword: '忘记密码？',

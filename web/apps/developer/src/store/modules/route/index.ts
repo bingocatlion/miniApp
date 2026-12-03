@@ -3,12 +3,12 @@ import type { RouteRecordRaw } from 'vue-router';
 import { defineStore } from 'pinia';
 import type { CustomRoute, ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types';
 import { useBoolean } from '@sa/hooks';
-import { getConstantRoutes } from '@mp/console-sdk-adapter/menu-to-elegant';
-import { fetchGetUserRoutes, fetchIsRouteExist } from '@/service/api';
+import { getConstantRoutes, isConsoleMenuPayload, menuToElegant } from '@mp/console-sdk-adapter/menu-to-elegant';
+import { fetchGetUserRoutes } from '@/service/api';
 import { router } from '@/router';
 import { SetupStoreId } from '@/enum';
 import { getRouteName, getRoutePath } from '@/router/elegant/transform';
-import { createStaticRoutes, getAuthVueRoutes } from '@/router/routes';
+import { bindDynamicRoutes, createStaticRoutes, getAuthVueRoutes } from '@/router/routes';
 import { ROOT_ROUTE } from '@/router/routes/builtin';
 import { useAuthStore } from '../auth';
 import { useTabStore } from '../tab';
@@ -198,10 +198,15 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Init dynamic auth route */
   async function initDynamicAuthRoute() {
+    const version = authStore.getSessionVersion();
     const { data, error } = await fetchGetUserRoutes();
+    if (version !== authStore.getSessionVersion()) return;
 
-    if (!error) {
-      const { routes, home } = data;
+    if (isConsoleMenuPayload(data)) {
+      const adapted = menuToElegant(data, authStore.userInfo.homePath);
+      const routes = bindDynamicRoutes(adapted.routes);
+      const selectedHome = adapted.home as LastLevelRouteKey | undefined;
+      const home = selectedHome && isRouteExistByRouteName(selectedHome, routes) ? selectedHome : '403';
 
       addAuthRoutes(routes);
 
@@ -212,9 +217,10 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
       handleUpdateRootRouteRedirect(home);
 
       setIsInitAuthRoute(true);
+    } else if (error?.code === 1103 && authStore.userInfo.userId) {
+      authStore.requiresEnrollment = true;
     } else {
-      // if fetch user routes failed, reset store
-      authStore.resetStore();
+      void authStore.resetStore();
     }
   }
 
@@ -287,14 +293,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
       return false;
     }
 
-    if (authRouteMode.value === 'static') {
-      const { authRoutes: staticAuthRoutes } = createStaticRoutes();
-      return isRouteExistByRouteName(routeName, staticAuthRoutes);
-    }
-
-    const { data } = await fetchIsRouteExist(routeName);
-
-    return data;
+    return isRouteExistByRouteName(routeName, createStaticRoutes().authRoutes);
   }
 
   /**
