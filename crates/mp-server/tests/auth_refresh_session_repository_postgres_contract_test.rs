@@ -86,6 +86,198 @@ impl<'a> MakeWriter<'a> for CapturedLogs {
 /// SQLite original, exposed by PostgreSQL latency.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Checks all refresh operations using the serving role and a reused RLS connection.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // This suite serializes its repository trace collector.
+async fn refresh_repository_methods_carry_tenant_predicates() {
+    use diesel::{
+        connection::SimpleConnection,
+        r2d2::{ConnectionManager, Pool},
+    };
+    use mp_server::{
+        assert_tenant_predicate,
+        db::DbPool,
+        repository::{
+            AuthRefreshSessionFilter, AuthSessionScope, DevicePushTokenScope, Pagination,
+            RepositoryError,
+        },
+    };
+
+    let _serial = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
+    let database = pg_test_db::fresh_database_url("auth_refresh_scope");
+    let mut owner = PgConnection::establish(&database).unwrap();
+    let tenant = Uuid::now_v7();
+    let foreign = Uuid::now_v7();
+    let scope = AuthSessionScope {
+        tenant_id: tenant,
+        app_id: 31,
+        user_id: 501,
+        device_id: 601,
+        protocol_session_id: 701,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let other = AuthSessionScope {
+        tenant_id: foreign,
+        user_id: 502,
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    let login = format!("refresh_scope_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_identity_app TO {login};
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant}','Refresh tenant','refresh.fixture.test');
+         INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,expires_at) VALUES
+         ('scope-hash-a','{tenant}',31,501,601,701,'{}','scope-prefix',now()+interval '1 hour'),
+         ('scope-hash-b','{foreign}',31,502,601,701,'{}','scope-prefix',now()+interval '1 hour');",
+        scope.auth_session_id, other.auth_session_id,
+    )).unwrap();
+    let mut runtime = reqwest::Url::parse(&database).unwrap();
+    runtime.set_username(&login).unwrap();
+    runtime.set_password(None).unwrap();
+    let pool: DbPool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(runtime.as_str()))
+        .unwrap();
+    let repo = DieselAuthRefreshSessionRepository::new(pool.clone());
+
+    assert_tenant_predicate!(pool, {
+        let active = repo
+            .find_active_by_scope(&scope)
+            .await
+            .unwrap()
+            .expect("the serving role must read its exact refresh scope");
+        assert_eq!(active.tenant_id, tenant);
+        assert!(!repo
+            .validate_active(&AuthSessionScope {
+                tenant_id: foreign,
+                ..scope.clone()
+            })
+            .await
+            .unwrap());
+        let device = DevicePushTokenScope {
+            tenant_id: tenant,
+            app_id: 31,
+            user_id: 501,
+            device_id: 601,
+        };
+        assert!(repo.has_active_device_owner(&device).await.unwrap());
+        assert!(!repo
+            .has_active_device_owner(&DevicePushTokenScope {
+                tenant_id: foreign,
+                ..device
+            })
+            .await
+            .unwrap());
+        assert!(repo.touch("scope-hash-a").await.unwrap());
+        assert!(!repo.touch("missing-hash").await.unwrap());
+        assert!(matches!(
+            repo.get_by_token_prefix("scope-prefix").await,
+            Err(RepositoryError::Query(_))
+        ));
+        assert_eq!(
+            repo.get_by_token_prefix("scope-hash-a")
+                .await
+                .unwrap()
+                .unwrap()
+                .tenant_id,
+            tenant
+        );
+        let attempted = NewAuthRefreshSessionEntity {
+            tenant_id: tenant,
+            app_id: 31,
+            user_id: 501,
+            device_id: 602,
+            protocol_session_id: 702,
+            auth_session_id: Uuid::now_v7(),
+            token_hash: "scope-hash-a2".into(),
+            token_prefix: "another-prefix".into(),
+            expires_at: Utc::now() + ChronoDuration::hours(1),
+            user_agent: None,
+            platform_id: None,
+            ip: None,
+        };
+        assert!(repo
+            .upsert(NewAuthRefreshSessionEntity {
+                token_hash: "scope-hash-b".into(),
+                ..attempted.clone()
+            })
+            .await
+            .is_err());
+        assert_eq!(repo.upsert(attempted).await.unwrap().tenant_id, tenant);
+        let page = Pagination::new(1, 20);
+        let local = repo
+            .list(
+                AuthRefreshSessionFilter {
+                    tenant_id: Some(tenant),
+                    ..Default::default()
+                },
+                page.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(local.total, 2);
+        assert!(local
+            .items
+            .iter()
+            .all(|session| session.tenant_id == tenant));
+        assert!(repo
+            .list(AuthRefreshSessionFilter::default(), page.clone())
+            .await
+            .is_err());
+        owner
+            .batch_execute(&format!(
+                "GRANT mp_ops_readonly TO {login} WITH INHERIT FALSE, SET TRUE"
+            ))
+            .unwrap();
+        assert_eq!(
+            repo.list(AuthRefreshSessionFilter::default(), page)
+                .await
+                .unwrap()
+                .total,
+            3
+        );
+        assert!(repo.revoke_current_session(&scope, "logout").await.unwrap());
+        assert!(!repo.revoke_current_session(&scope, "logout").await.unwrap());
+        assert!(!repo.validate_active(&scope).await.unwrap());
+        assert!(repo.revoke_by_hash("scope-hash-a2").await.unwrap());
+        assert!(!repo.revoke_by_hash("scope-hash-a2").await.unwrap());
+        assert_eq!(repo.revoke_for_user(501).await.unwrap(), 0);
+        assert!(repo.validate_active(&other).await.unwrap());
+        assert_eq!(repo.revoke_for_user(502).await.unwrap(), 1);
+
+        // Older session rows can share a numeric account ID across tenant boundaries.
+        let alias = AuthSessionScope {
+            tenant_id: foreign,
+            auth_session_id: Uuid::now_v7(),
+            ..scope.clone()
+        };
+        let restored = AuthSessionScope {
+            auth_session_id: Uuid::now_v7(),
+            ..scope.clone()
+        };
+        owner.batch_execute(&format!(
+            "INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,expires_at) VALUES
+             ('scope-alias','{foreign}',31,501,601,701,'{}','alias',now()+interval '1 hour'),
+             ('scope-restored','{tenant}',31,501,601,701,'{}','restored',now()+interval '1 hour');",
+            alias.auth_session_id, restored.auth_session_id,
+        )).unwrap();
+        assert!(matches!(
+            repo.revoke_for_user(501).await,
+            Err(RepositoryError::Query(_))
+        ));
+        owner.batch_execute(&format!("INSERT INTO public.users (id,tenant_id,username,email,password_hash) VALUES (501,'{tenant}','refresh-owner','refresh@fixture.test','fixture')")).unwrap();
+        assert_eq!(repo.revoke_for_user(501).await.unwrap(), 1);
+        assert!(!repo.validate_active(&restored).await.unwrap());
+        assert!(repo.validate_active(&alias).await.unwrap());
+    });
+    assert!(
+        mp_server::repository::diesel_impl::tenant_tx::current_tenant(&mut pool.get().unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
 const SETUP_SQL: &str = r#""#;
 
 fn pg_pool() -> mp_server::db::DbPool {

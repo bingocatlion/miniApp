@@ -620,3 +620,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-06 | 正式 API 进程在登录前返回 1102 | F3 / 控制台进程装配 | 公开凭据路由未注册，鉴权使用拒绝所有令牌的占位验证器 | 本地实际进程连 PostgreSQL、Redis 和 KMS 验证登录、刷新、MFA 与撤销 | [详情](docs/bugfix/BugFix-20261203-console-runtime-auth.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-07 | 控制台认证成功后缺少权威审计 | F3 / 控制台认证 | 控制台会话事务未接平台审计写入器 | 本地真实进程核对 AUTH 事件、凭据脱敏和刷新回滚 | [详情](docs/bugfix/BugFix-20261203-console-auth-audit.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-08 | 受限身份角色查不到已存在的用户 | F3 / 用户仓储 | 旧读写未设置租户事务上下文 | 受限 PG17 核对精确账号解析、租户隔离、并发改名和全局分页 | [详情](docs/bugfix/BugFix-20261203-user-repository-tenant-scope.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-09 | 受限身份角色查不到旧刷新会话 | F3 / 刷新会话仓储 | SQL 有租户条件，事务缺少 RLS 上下文 | 受限 PG17 验证精确会话、哈希冲突、旧账号归属和分页 | [详情](docs/bugfix/BugFix-20261203-refresh-repository-tenant-scope.md) |

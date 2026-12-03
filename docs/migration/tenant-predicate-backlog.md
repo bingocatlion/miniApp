@@ -22,12 +22,12 @@
 
 | 仓储 | 方法 | 问题 | f3 任务 |
 |---|---|---|---|
-| `DieselAuthRefreshSessionRepository`（`public.auth_refresh_sessions`） | `touch`、`revoke_by_hash`、`get_by_token_prefix`、`revoke_for_user` | 按令牌哈希、前缀或用户定位，无租户；f3 改为 `mpcr_` 不透明串时重写 | 2.4、2.10 |
-| `DieselAuthRefreshSessionRepository` | `upsert`、`find_active_by_scope`、`validate_active`、`revoke_current_session`、`list` | scope 带 `tenant_id`，但未进入 `TenantTx` | 2.4、2.10 |
 | `DieselAuthSessionOutboxRepository`（`public.auth_session_outbox`） | `claim_due` | 跨租户 worker 认领，应改为 `run_system(Worker)` | 2.10 |
 | `DieselAuthSessionOutboxRepository` | `revoke_current_session_with_outbox`、`list_by_authorization_session`、`mark_delivered`、`mark_delivery_failed` | 按 `app_id` / 事件定位，未进入 `TenantTx` | 2.10 |
 
 `DieselUserRepository` 已通过 `user_repository_postgres_contract_test::user_repository_methods_carry_tenant_predicates`。受限身份角色可以执行账号操作，跨租户列表需要显式运营只读角色。 [事务设计](../detailed-design/services/mp-server.md#7-租户事务规则tenanttx)
+
+`DieselAuthRefreshSessionRepository` 已通过 `auth_refresh_session_repository_postgres_contract_test::refresh_repository_methods_carry_tenant_predicates`。完整授权域使用租户事务，兼容哈希和前缀先解析归属。跨租户列表使用运营只读事务。
 
 ## 不在本表范围
 

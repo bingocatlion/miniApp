@@ -42,6 +42,7 @@
   - 2026-12-03 三面控制台通过现有事务审计写入 AUTH 事件。真实进程在本地 PG17、Redis 与回环验证码网关验证三面登录、刷新和登出、MFA 登记、验证与停用、匿名失败及锁定。审计仅保存结果码及认证元数据。注入刷新审计失败时会话和令牌轮换回滚，原刷新令牌可重试。登录分析事件由 9.5 跟踪。
 - [ ] 2.10 清零 `docs/migration/tenant-predicate-backlog.md` 中 f3 负责的条目：`DieselUserRepository`、`DieselAuthRefreshSessionRepository`、`DieselAuthSessionOutboxRepository` 的全部方法在 `TenantTx::run`（带 `tenant_id` 谓词）或 `TenantTx::run_system` 中执行（用户决定 2026-11-02，f2 任务 7.5 方案 C）；依赖：f2 任务 7.3、7.4；验证：三个仓储的 postgres 契约测试各含一条覆盖全部方法的 `assert_tenant_predicate!` 用例且通过，backlog 的 f3 小节为空
   - 2026-12-03 核心用户仓储已接入租户事务。受限 PG17 角色验收覆盖精确旧账号解析、同名租户隔离、运营全局分页、重命名冲突、软删除和复用连接的 RLS 状态。刷新会话和会话 outbox 仍待改造。
+  - 2026-12-03 旧刷新会话仓储已接入租户事务，并对兼容哈希、前缀及用户查询限制归属解析。受限 PG17 角色通过全部方法的谓词检查、跨租户哈希冲突、歧义前缀和历史账号归属用例。会话 outbox 继续跟踪。
 
 ## 3. Casbin 租户域、菜单与按钮码（第 5–6 周，BE2）
 

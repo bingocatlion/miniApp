@@ -176,6 +176,8 @@ pub enum SystemScope { OpsReadonly, IdentityLookup, Worker(&'static str /* domai
 
 旧账号仓储按全局 ID 解析归属时，`IdentityLookup` 使用 `mp_identity_app` 执行只读事务，调用精确查找函数获取租户和账号 ID。账号记录读取和写入进入已解析租户的事务，并在 SQL 中带 `tenant_id`。旧全局用户名登录只接受唯一归属，重名账号仍可走各自的租户登录。无租户过滤的列表使用 `mp_ops_readonly`，应用登录应仅获显式 `SET ROLE` 权限。已提供租户的列表、查找和存在性检查直接使用 `TenantTx::run`。
 
+兼容刷新会话使用相同的只读流程解析精确哈希或唯一前缀。按账号撤销优先使用核心账号的租户，没有对应账号的历史会话仅在归属唯一时可撤销。写入冲突时，已有哈希所属租户保持原值。按完整会话域或设备域访问时直接使用可信的租户标识。全局分页使用运营只读角色。
+
 ### 7.1 同事务写入 outbox
 
 业务事务需要产生投递意图时，使用 `TenantTx::run_outbox`。它先按 `TenantTx::run` 设置事务级租户，再创建不可脱离当前连接的 `TenantTxConn`。`OutboxWriter` 只接收该能力对象，PostgreSQL writer 从其绑定的租户 ID 写入，不接受调用者传入租户 ID。

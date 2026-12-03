@@ -3,6 +3,10 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
+use diesel::sql_types::{BigInt, Bool, Nullable, Text, Uuid as SqlUuid};
+use uuid::Uuid;
+
+use super::{host_app::RedactedBind, SystemScope, TenantTx};
 
 use crate::db::DbPool;
 use crate::repository::{
@@ -94,6 +98,20 @@ struct IndexCountRow {
     count: i64,
 }
 
+#[derive(QueryableByName)]
+struct RefreshTenant {
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+}
+
+#[derive(QueryableByName)]
+struct RefreshKey {
+    #[diesel(embed)]
+    tenant: RefreshTenant,
+    #[diesel(sql_type = Text)]
+    token_hash: String,
+}
+
 /// SQL dialect selected by the configured runtime database backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthRefreshSessionSqlDialect {
@@ -153,17 +171,22 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
                     let mut c = pool.get()?;
                     ensure_schema(&mut c, dialect)?;
                     let hash = session.token_hash.clone();
-                    upsert(&mut c, dialect, session)?;
-                    load_all(&mut c, dialect)?
-                        .into_iter()
-                        .find(|r| r.token_hash == hash)
-                        .map(refresh_entity)
-                        .transpose()?
-                        .ok_or_else(|| {
+                    let tenant = session.tenant_id;
+                    in_refresh_tenant(&mut c, dialect, tenant, |c| {
+                        upsert(c, dialect, session)?;
+                        let row = if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                            load_refresh_key(c, tenant, &hash, None)?
+                        } else {
+                            load_all(c, dialect)?
+                                .into_iter()
+                                .find(|row| row.token_hash == hash)
+                        };
+                        row.map(refresh_entity).transpose()?.ok_or_else(|| {
                             RepositoryError::NotFound(
-                                "refresh session was not found after upsert".to_string(),
+                                "refresh session was not found after upsert".into(),
                             )
                         })
+                    })
                 })
                 .await
                 .map_err(join_error)?
@@ -196,10 +219,21 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
                 tokio::task::spawn_blocking(move || {
                     let mut c = pool.get()?;
                     ensure_schema(&mut c, dialect)?;
-                    diesel::sql_query(revoke_user_sql(dialect))
-                        .bind::<diesel::sql_types::BigInt, _>(user_id)
-                        .execute(&mut c)
-                        .map_err(Into::into)
+                    if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                        let Some(tenant) = locate_refresh_user(&mut c, user_id)? else {
+                            return Ok(0);
+                        };
+                        TenantTx::run(&mut c, tenant, |c| {
+                            Ok(diesel::sql_query(revoke_user_sql(dialect))
+                                .bind::<BigInt, _>(user_id)
+                                .bind::<SqlUuid, _>(tenant)
+                                .execute(c)?)
+                        })
+                    } else {
+                        Ok(diesel::sql_query(revoke_user_sql(dialect))
+                            .bind::<BigInt, _>(user_id)
+                            .execute(&mut c)?)
+                    }
                 })
                 .await
                 .map_err(join_error)?
@@ -218,7 +252,9 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
         tokio::task::spawn_blocking(move || {
             let mut c = pool.get()?;
             ensure_schema(&mut c, dialect)?;
-            load_scope(&mut c, dialect, &scope, true)
+            in_refresh_tenant(&mut c, dialect, scope.tenant_id, |c| {
+                load_scope(c, dialect, &scope, true)
+            })
         })
         .await
         .map_err(join_error)?
@@ -250,17 +286,19 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
         let scope = scope.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            let status: DeviceOwnerStatus = diesel::sql_query(
-                "SELECT EXISTS(SELECT 1 FROM public.auth_refresh_sessions
+            TenantTx::run(&mut connection, scope.tenant_id, |conn| {
+                let status: DeviceOwnerStatus = diesel::sql_query(
+                    "SELECT EXISTS(SELECT 1 FROM public.auth_refresh_sessions
                  WHERE tenant_id = $1::uuid AND app_id = $2 AND device_id = $3 AND user_id = $4
                    AND revoked_at IS NULL AND expires_at > now()) AS active",
-            )
-            .bind::<Text, _>(scope.tenant_id.to_string())
-            .bind::<BigInt, _>(scope.app_id)
-            .bind::<BigInt, _>(scope.device_id)
-            .bind::<BigInt, _>(scope.user_id)
-            .get_result(&mut connection)?;
-            Ok(status.active)
+                )
+                .bind::<Text, _>(scope.tenant_id.to_string())
+                .bind::<BigInt, _>(scope.app_id)
+                .bind::<BigInt, _>(scope.device_id)
+                .bind::<BigInt, _>(scope.user_id)
+                .get_result(conn)?;
+                Ok(status.active)
+            })
         })
         .await
         .map_err(join_error)?
@@ -277,7 +315,9 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
         tokio::task::spawn_blocking(move || {
             let mut c = pool.get()?;
             ensure_schema(&mut c, dialect)?;
-            revoke_scope(&mut c, dialect, &scope)
+            in_refresh_tenant(&mut c, dialect, scope.tenant_id, |c| {
+                revoke_scope(c, dialect, &scope)
+            })
         })
         .await
         .map_err(join_error)?
@@ -295,6 +335,21 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
                 tokio::task::spawn_blocking(move || {
                     let mut c = pool.get()?;
                     ensure_schema(&mut c, dialect)?;
+                    if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                        let Some(key) = locate_refresh(&mut c, &prefix, true)? else {
+                            return Ok(None);
+                        };
+                        return TenantTx::run(&mut c, key.tenant.tenant_id, |c| {
+                            load_refresh_key(
+                                c,
+                                key.tenant.tenant_id,
+                                &key.token_hash,
+                                Some(&prefix),
+                            )?
+                            .map(refresh_entity)
+                            .transpose()
+                        });
+                    }
                     let mut v = load_all(&mut c, dialect)?
                         .into_iter()
                         .filter(|r| r.token_prefix == prefix || r.token_hash.starts_with(&prefix))
@@ -324,7 +379,25 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
             tokio::task::spawn_blocking(move || {
                 let mut c = pool.get()?;
                 ensure_schema(&mut c, dialect)?;
-                let mut v = load_all(&mut c, dialect)?
+                let rows = match (dialect, filter.tenant_id) {
+                    (AuthRefreshSessionSqlDialect::Postgres, Some(tenant)) => {
+                        TenantTx::run(&mut c, tenant, |c| {
+                            Ok(diesel::sql_query(format!(
+                                "{} WHERE tenant_id=$1 ORDER BY last_seen_at DESC",
+                                select_sql(dialect)
+                            ))
+                            .bind::<SqlUuid, _>(tenant)
+                            .load::<RefreshRow>(c)?)
+                        })?
+                    }
+                    (AuthRefreshSessionSqlDialect::Postgres, None) => {
+                        TenantTx::run_system(&mut c, SystemScope::OpsReadonly, |c| {
+                            load_all(c, dialect)
+                        })?
+                    }
+                    _ => load_all(&mut c, dialect)?,
+                };
+                let mut v = rows
                     .into_iter()
                     .map(refresh_entity)
                     .collect::<Result<Vec<_>, _>>()?;
@@ -360,10 +433,23 @@ impl DieselAuthRefreshSessionRepository {
             tokio::task::spawn_blocking(move || {
                 let mut c = pool.get()?;
                 ensure_schema(&mut c, dialect)?;
-                Ok(diesel::sql_query(sql(dialect))
-                    .bind::<diesel::sql_types::Text, _>(value)
-                    .execute(&mut c)?
-                    > 0)
+                if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                    let Some(key) = locate_refresh(&mut c, &value, false)? else {
+                        return Ok(false);
+                    };
+                    TenantTx::run(&mut c, key.tenant.tenant_id, |c| {
+                        Ok(diesel::sql_query(sql(dialect))
+                            .bind::<Text, _>(RedactedBind(value.as_str()))
+                            .bind::<SqlUuid, _>(key.tenant.tenant_id)
+                            .execute(c)?
+                            > 0)
+                    })
+                } else {
+                    Ok(diesel::sql_query(sql(dialect))
+                        .bind::<Text, _>(value)
+                        .execute(&mut c)?
+                        > 0)
+                }
             })
             .await
             .map_err(join_error)?
@@ -627,17 +713,91 @@ fn select_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
     match d{AuthRefreshSessionSqlDialect::MySql=>"SELECT token_hash,CAST(tenant_id AS CHAR) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS CHAR) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS CHAR) created_at,CAST(last_seen_at AS CHAR) last_seen_at,CAST(expires_at AS CHAR) expires_at,CAST(revoked_at AS CHAR) revoked_at FROM auth_refresh_sessions",AuthRefreshSessionSqlDialect::Postgres=>"SELECT token_hash,CAST(tenant_id AS TEXT) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS TEXT) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS TEXT) created_at,CAST(last_seen_at AS TEXT) last_seen_at,CAST(expires_at AS TEXT) expires_at,CAST(revoked_at AS TEXT) revoked_at FROM public.auth_refresh_sessions",AuthRefreshSessionSqlDialect::Sqlite=>"SELECT token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,created_at,last_seen_at,expires_at,revoked_at FROM auth_refresh_sessions"}
 }
 fn upsert_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES ($1,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,$10,$11,$12::timestamptz) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=EXCLUDED.tenant_id,app_id=EXCLUDED.app_id,user_id=EXCLUDED.user_id,device_id=EXCLUDED.device_id,protocol_session_id=EXCLUDED.protocol_session_id,auth_session_id=EXCLUDED.auth_session_id,token_prefix=EXCLUDED.token_prefix,client_ip=EXCLUDED.client_ip,user_agent=EXCLUDED.user_agent,platform_id=EXCLUDED.platform_id,last_seen_at=NOW(),expires_at=EXCLUDED.expires_at,revoked_at=NULL",AuthRefreshSessionSqlDialect::MySql=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id),app_id=VALUES(app_id),user_id=VALUES(user_id),device_id=VALUES(device_id),protocol_session_id=VALUES(protocol_session_id),auth_session_id=VALUES(auth_session_id),token_prefix=VALUES(token_prefix),client_ip=VALUES(client_ip),user_agent=VALUES(user_agent),platform_id=VALUES(platform_id),last_seen_at=CURRENT_TIMESTAMP(6),expires_at=VALUES(expires_at),revoked_at=NULL",AuthRefreshSessionSqlDialect::Sqlite=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=excluded.tenant_id,app_id=excluded.app_id,user_id=excluded.user_id,device_id=excluded.device_id,protocol_session_id=excluded.protocol_session_id,auth_session_id=excluded.auth_session_id,token_prefix=excluded.token_prefix,client_ip=excluded.client_ip,user_agent=excluded.user_agent,platform_id=excluded.platform_id,last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,revoked_at=NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES ($1,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,$10,$11,$12::timestamptz) ON CONFLICT(token_hash) DO UPDATE SET app_id=EXCLUDED.app_id,user_id=EXCLUDED.user_id,device_id=EXCLUDED.device_id,protocol_session_id=EXCLUDED.protocol_session_id,auth_session_id=EXCLUDED.auth_session_id,token_prefix=EXCLUDED.token_prefix,client_ip=EXCLUDED.client_ip,user_agent=EXCLUDED.user_agent,platform_id=EXCLUDED.platform_id,last_seen_at=NOW(),expires_at=EXCLUDED.expires_at,revoked_at=NULL WHERE auth_refresh_sessions.tenant_id=EXCLUDED.tenant_id",AuthRefreshSessionSqlDialect::MySql=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id),app_id=VALUES(app_id),user_id=VALUES(user_id),device_id=VALUES(device_id),protocol_session_id=VALUES(protocol_session_id),auth_session_id=VALUES(auth_session_id),token_prefix=VALUES(token_prefix),client_ip=VALUES(client_ip),user_agent=VALUES(user_agent),platform_id=VALUES(platform_id),last_seen_at=CURRENT_TIMESTAMP(6),expires_at=VALUES(expires_at),revoked_at=NULL",AuthRefreshSessionSqlDialect::Sqlite=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=excluded.tenant_id,app_id=excluded.app_id,user_id=excluded.user_id,device_id=excluded.device_id,protocol_session_id=excluded.protocol_session_id,auth_session_id=excluded.auth_session_id,token_prefix=excluded.token_prefix,client_ip=excluded.client_ip,user_agent=excluded.user_agent,platform_id=excluded.platform_id,last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,revoked_at=NULL"}
 }
 fn touch_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET last_seen_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>NOW()",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP(6)",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET last_seen_at=NOW() WHERE token_hash=$1 AND tenant_id=$2 AND revoked_at IS NULL AND expires_at>NOW()",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP(6)",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP"}
 }
 fn revoke_hash_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE token_hash=$1 AND tenant_id=$2 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL"}
 }
 fn revoke_user_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE user_id=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE user_id=$1 AND tenant_id=$2 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE user_id=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL"}
 }
+
+/// Opens an identity tenant transaction for PostgreSQL without changing other dialects' SQL paths.
+fn in_refresh_tenant<T>(
+    conn: &mut PgConnection,
+    dialect: AuthRefreshSessionSqlDialect,
+    tenant: Uuid,
+    work: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
+    if dialect == AuthRefreshSessionSqlDialect::Postgres {
+        TenantTx::run(conn, tenant, work)
+    } else {
+        work(conn)
+    }
+}
+
+/// Resolves at most one refresh credential using the restricted identity lookup role.
+fn locate_refresh(
+    conn: &mut PgConnection,
+    value: &str,
+    match_prefix: bool,
+) -> Result<Option<RefreshKey>, RepositoryError> {
+    TenantTx::run_system(conn, SystemScope::IdentityLookup, |conn| {
+        let mut keys = diesel::sql_query("SELECT * FROM mp_identity.locate_legacy_refresh($1,$2)")
+            .bind::<Text, _>(RedactedBind(value))
+            .bind::<Bool, _>(match_prefix)
+            .load::<RefreshKey>(conn)?;
+        if keys.len() > 1 {
+            return Err(RepositoryError::Query(
+                "refresh session identifier is ambiguous".into(),
+            ));
+        }
+        Ok(keys.pop())
+    })
+}
+
+/// Locates the tenant of the legacy account, rejecting ambiguous orphan sessions.
+fn locate_refresh_user(
+    conn: &mut PgConnection,
+    user: i64,
+) -> Result<Option<Uuid>, RepositoryError> {
+    TenantTx::run_system(conn, SystemScope::IdentityLookup, |conn| {
+        let mut tenants =
+            diesel::sql_query("SELECT * FROM mp_identity.locate_legacy_refresh_user($1)")
+                .bind::<BigInt, _>(user)
+                .load::<RefreshTenant>(conn)?;
+        if tenants.len() > 1 {
+            return Err(RepositoryError::Query(
+                "refresh session account is ambiguous".into(),
+            ));
+        }
+        Ok(tenants.pop().map(|tenant| tenant.tenant_id))
+    })
+}
+
+/// Reads the resolved row and rechecks a prefix if the caller used a prefix lookup.
+fn load_refresh_key(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    hash: &str,
+    prefix: Option<&str>,
+) -> Result<Option<RefreshRow>, RepositoryError> {
+    let sql = format!(
+        "{} WHERE tenant_id=$1 AND token_hash=$2
+         AND ($3::text IS NULL OR token_prefix=$3 OR left(token_hash, length($3))=$3)",
+        select_sql(AuthRefreshSessionSqlDialect::Postgres)
+    );
+    Ok(diesel::sql_query(sql)
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<Text, _>(RedactedBind(hash))
+        .bind::<Nullable<Text>, _>(prefix.map(RedactedBind))
+        .get_result(conn)
+        .optional()?)
+}
+
 fn load_all(
     c: &mut crate::db::DbConnection,
     d: AuthRefreshSessionSqlDialect,
