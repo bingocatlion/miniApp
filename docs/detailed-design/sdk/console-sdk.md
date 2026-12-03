@@ -129,6 +129,8 @@ struct RefreshGate { inflight: Mutex<Option<Shared<BoxFuture<'static, Result<Str
 
 通过 `@mp/console-sdk` 调用时，宿主的 `CredentialProvider` 持有令牌并负责轮换。SDK 的两种传输共用同一套请求策略。TS 负责会话刷新、重试、解析信封和速率事件。WASM 模式把一次请求分派给 Rust `ManagementPipeline`，按编译进产物的 catalog 方法和参数构造地址，通过 `web-sys` 发送并返回浏览器 `Response`。这条路径保留查询参数、请求 ID、取消信号和 multipart 正文。登录后的引擎切换沿用同一刷新门闩和账号会话。
 
+每次交换记录实际发送的 Bearer 和当时最近一次已完成的刷新。迟到的 `1101` 使用其发出后已完成的同会话刷新结果，刷新成功时只用仍有效的轮换后令牌重放一次，刷新失败时保留原错误。切换到另一个会话后，旧响应不会触发新会话的刷新。
+
 ```rust
 use mp_contract::{Empty, Surface};
 use mp_sdk_core::management::{generated::dev, ManagementPipeline, PipelineConfig};
@@ -252,6 +254,8 @@ node --test sdk/platforms/web/browser/console-contract.mjs
 | CS-12 | RateLimit 429 + Retry-After 遵守；列表轮询降频 | api-conventions §5 |
 | CS-13 | 登出码：1102 → `onUnauthorized` 静默；1200/1301/1303 抛给 adapter 弹窗；1100 不触发登出 | R23 |
 | CS-14 | 每个 `{dev,tenant,admin}.inbox.*` 与 R16 新增方法（upload_sessions、auth_policy、featured、push_credentials、admin users/roles/policies/menus 动作）均有生成 fn | catalog §3–§5、§8b |
+
+本地运行 `node --test web/e2e/console-engine-parity.mjs`，需要先编译 Console SDK 的 TS 与 WASM 产物。测试在同一套回环 HTTP 夹具上对照 Node TS 与 Chrome WASM。三面均检查 HTTP-only、跨面凭据、两环境隔离、20 路并发刷新、幂等重试、未知结果后的显式重试、修订冲突和登出码。运营面额外跟踪第二审批直至执行。夹具复用已有 JSON 响应样本并比较请求头、查询、正文、错误字段和请求次数。对随机请求 ID 和链路 ID 校验格式，并比较它们在各次请求间的相等关系。 [对照用例](../../../web/e2e/console-engine-parity.mjs)
 
 ## 11. 决定
 
