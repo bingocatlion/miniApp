@@ -20,12 +20,14 @@ use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
 mod consent;
 mod credential_store;
+mod store;
 use consent::NativeConsentUi;
 pub use consent::{
     ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,
 };
 use credential_store::NativeCredentialStore;
 pub use credential_store::PlatformSecureCredentialStore;
+pub use store::StoreClient;
 
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]
@@ -691,6 +693,11 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Opens the local Store allowed by the application's current launch ticket.
+    pub fn store(&self) -> FfiResult<Arc<StoreClient>> {
+        Ok(Arc::new(StoreClient::new(self.core.store()?)))
+    }
+
     /// Receives committed private messages for the same launch across Wire2 reconnects.
     #[cfg(feature = "im")]
     pub fn subscribe_im_messages(

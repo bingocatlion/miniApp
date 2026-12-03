@@ -27,6 +27,8 @@ private enum ProbeError: Error {
     case sendRejected
     case missingReceipt
     case staleHistoryAccepted
+    case invalidStoreValue
+    case staleStoreAccepted
 }
 
 private final class Signer: PlatformDeviceSigner {
@@ -128,6 +130,19 @@ private func receipt(_ client: ImClient, id: String) async throws -> Int64 {
     throw ProbeError.missingReceipt
 }
 
+/// Exercises real Data values, expiry, and deletion through the generated Store methods.
+private func verifyStore(_ store: StoreClient) async throws {
+    let key = "native-probe"
+    let value = Data([0x00, 0x7f, 0xff])
+    guard try await store.get(key: key) == nil else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: key, value: value, ttlSecs: nil)
+    guard try await store.get(key: key) == value else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: "expired", value: value, ttlSecs: 0)
+    guard try await store.get(key: "expired") == nil else { throw ProbeError.invalidStoreValue }
+    try await store.delete(key: key)
+    guard try await store.get(key: key) == nil else { throw ProbeError.invalidStoreValue }
+}
+
 @main
 private struct ImPlatformProbe {
     /// Drives one generated Swift host for a seeded, isolated application account.
@@ -157,6 +172,9 @@ private struct ImPlatformProbe {
             appId: fixture.app_id,
             options: BindOptions(launchTicket: ticket, hostUserToken: fixture.host_user_token)
         )
+        let store = try app.store()
+        try await verifyStore(store)
+        Reporter.shared.send("SWIFT_IM_STORE")
         let subscription = try app.subscribeImMessages(listener: Messages())
         let watch = try JSONSerialization.data(withJSONObject: [
             "__mp": ["v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": fixture.bridge_request_id],
@@ -191,6 +209,12 @@ private struct ImPlatformProbe {
             case "logout":
                 guard let conversation = command.conversation else { throw ProbeError.unexpectedCommand }
                 try await sdk.onHostLogout()
+                do {
+                    _ = try await store.get(key: "native-probe")
+                    throw ProbeError.staleStoreAccepted
+                } catch SdkError.ApiError(_) {
+                    Reporter.shared.send("SWIFT_IM_STORE_CLOSED")
+                }
                 do {
                     _ = try await client.history(conversation: conversation, query: latest)
                     throw ProbeError.staleHistoryAccepted

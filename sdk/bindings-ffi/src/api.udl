@@ -225,6 +225,9 @@ interface AppSession {
     [Throws=SdkError]
     string user_ref();
 
+    [Throws=SdkError]
+    StoreClient store();
+
     // @feature(im) begin
     [Async, Throws=SdkError]
     ImClient im();
@@ -243,6 +246,17 @@ interface AppSession {
     [Throws=SdkError]
     P2pClient p2p();
     // @feature(p2p) end
+};
+
+interface StoreClient {
+    [Async, Throws=SdkError]
+    bytes? get(string key);
+
+    [Async, Throws=SdkError]
+    void set(string key, bytes value, u64? ttl_secs);
+
+    [Async, Throws=SdkError]
+    void delete(string key);
 };
 
 [Trait, WithForeign]

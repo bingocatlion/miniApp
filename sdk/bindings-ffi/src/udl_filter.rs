@@ -377,6 +377,23 @@ mod tests {
         }
     }
 
+    /// Local Store is only accessible through a bound platform host.
+    #[test]
+    fn real_udl_exports_app_store_only_in_host_bindings() {
+        let host = filter_api_udl(&set(&["host"])).unwrap();
+        let im = filter_api_udl(&set(&["im"])).unwrap();
+        for entry in [
+            "StoreClient store()",
+            "interface StoreClient",
+            "bytes? get(string key)",
+            "void set(string key, bytes value, u64? ttl_secs)",
+            "void delete(string key)",
+        ] {
+            assert!(host.contains(entry), "host UDL lacks {entry}");
+            assert!(!im.contains(entry), "IM-only UDL exposes {entry}");
+        }
+    }
+
     /// A platform host must bind IM through its application session.
     #[test]
     fn real_udl_with_host_im_excludes_the_integrated_client() {

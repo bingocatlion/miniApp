@@ -842,6 +842,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_im_with_consent(void*_Nonnull pt
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(void*_Nonnull ptr, void*_Nonnull listener, RustCallStatus *_Nonnull out_status
@@ -3267,6 +3272,31 @@ void uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdkupdatelistener(UniffiVTableCal
 void uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(void*_Nonnull ptr, RustBuffer event, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_STORECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_STORECLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_storeclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_STORECLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_STORECLIENT
+void uniffi_mp_sdk_ffi_fn_free_storeclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_delete(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_get(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SET
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_set(void*_Nonnull ptr, RustBuffer key, RustBuffer value, RustBuffer ttl_secs
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_subscription(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3714,6 +3744,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_store(void
     
 );
 #endif
@@ -6186,6 +6222,24 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(voi
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_get(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_set(void
     
 );
 #endif

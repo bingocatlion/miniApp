@@ -56,6 +56,24 @@ if let ticket = plan.ticket {
 }
 ```
 
+### Swift 和 Kotlin 的应用本地 Store
+
+应用绑定完成后，`AppSession.store()` 检查当前启动票据是否批准了 `store`。`get`、`set` 和 `delete` 在 Swift 中为异步方法，在 Kotlin 中为挂起函数。值以 `Data` 或 `ByteArray` 传入，可包含任意字节。读取不存在或已过期的键返回空值，`ttlSecs` 以秒为单位。每次操作均重新校验票据和绑定，解绑或退出后的旧句柄会拒绝访问。原生宿主构建可独立于 IM 使用这些方法。
+
+```swift
+let store = try appSession.store()
+try await store.set(key: "draft", value: Data("draft text".utf8), ttlSecs: 3600)
+let draft = try await store.get(key: "draft")
+try await store.delete(key: "draft")
+```
+
+```kotlin
+val store = appSession.store()
+store.set("draft", "draft text".encodeToByteArray(), ttlSecs = 3600uL)
+val draft = store.get("draft")
+store.delete("draft")
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。

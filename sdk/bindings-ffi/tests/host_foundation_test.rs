@@ -274,6 +274,19 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         );
     }
     for (swift_entry, kotlin_entry) in [
+        ("func store() throws", "fun store(): StoreClient"),
+        (
+            "func get(key: String) async throws",
+            "suspend fun get(key: kotlin.String): kotlin.ByteArray?",
+        ),
+        (
+            "func set(key: String, value: Data, ttlSecs: UInt64?) async throws",
+            "suspend fun set(key: kotlin.String, value: kotlin.ByteArray, ttlSecs: kotlin.ULong?)",
+        ),
+        (
+            "func delete(key: String) async throws",
+            "suspend fun delete(key: kotlin.String)",
+        ),
         (
             "func setSecureCredentialStore(",
             "fun setSecureCredentialStore(",

@@ -1336,6 +1336,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
+                || line.starts_with("BOUND_SWIFT_STORE_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
@@ -2034,11 +2035,19 @@ async fn exercise_bound_platform_credentials(
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let host_config =
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
+    let swift_store = matches!(
+        bound_app,
+        Some(BoundAppCase::GeneratedIm {
+            runtime: "SWIFT",
+            ..
+        })
+    );
     let mut devices = std::collections::HashMap::new();
     let peer = host_config.as_ref().map(|config| {
         let mut fixture =
             AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer);
         fixture.p2p_enabled = peer_registration;
+        fixture.store_enabled = swift_store;
         fixture.request_port = browser_request_port;
         devices.insert(config.host_key.clone(), fixture);
         let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
@@ -2073,6 +2082,7 @@ async fn exercise_bound_platform_credentials(
             &miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer,
         );
         peer_fixture.p2p_enabled = peer_registration;
+        peer_fixture.store_enabled = swift_store;
         devices.insert(peer_config.host_key.clone(), peer_fixture);
         (peer_config, peer_signer, peer_host_token.token)
     });
@@ -6026,8 +6036,14 @@ async fn verify_bound_generated_im(
     let sent = marker("SENT");
     let message = marker("MESSAGE");
     let mut left = NativeHostProbe::start(program, &[], first).await;
+    if runtime == "SWIFT" {
+        left.read(&marker("STORE")).await;
+    }
     left.read(&ready).await;
     let mut right = NativeHostProbe::start(program, &[], second).await;
+    if runtime == "SWIFT" {
+        right.read(&marker("STORE")).await;
+    }
     right.read(&ready).await;
     let users = diesel::sql_query(
         "SELECT im_user_id FROM mp_im.user_map WHERE tenant_id = $1 ORDER BY im_user_id",
@@ -6099,6 +6115,10 @@ async fn verify_bound_generated_im(
     );
     left.write(json!({"action": "logout", "conversation": conversation}))
         .await;
+    if runtime == "SWIFT" {
+        left.read(&marker("STORE_CLOSED")).await;
+        println!("BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1");
+    }
     left.read(&marker("LOGOUT")).await;
     left.finish().await;
     right.finish().await;
@@ -6542,6 +6562,7 @@ struct AppImBindingFixture {
     manifest: String,
     ticket: String,
     p2p_enabled: bool,
+    store_enabled: bool,
     request_port: Option<u16>,
     verifying_key: ed25519_dalek::VerifyingKey,
 }
@@ -6571,6 +6592,7 @@ impl AppImBindingFixture {
                 .expose()
                 .to_owned(),
             p2p_enabled: false,
+            store_enabled: false,
             request_port: None,
             verifying_key: signer.verifying_key(),
         }
@@ -6604,6 +6626,9 @@ impl AppImBindingFixture {
                             let mut capabilities = vec!["im"];
                             if device.p2p_enabled {
                                 capabilities.push("p2p");
+                            }
+                            if device.store_enabled {
+                                capabilities.push("store");
                             }
                             let mut request_domains = Vec::new();
                             if let Some(port) = device.request_port {
