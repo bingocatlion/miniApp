@@ -26,6 +26,11 @@ use super::{
     TenantTx,
 };
 
+#[cfg(feature = "redis-cache")]
+use super::host_app::RedactedBind;
+#[cfg(feature = "redis-cache")]
+use crate::services::auth::console::PendingConsoleEnrollment;
+
 /// A usable session identity and its new refresh credential.
 #[derive(Debug)]
 pub struct ConsoleRefreshGrant {
@@ -284,7 +289,7 @@ impl PgConsoleSessions {
                 session_id: identity.session_id,
             };
             TenantTx::run_with(conn, key.tenant_id, |conn| {
-                let account = key.active_account(conn, audience, &identity, clock.now())?;
+                let account = key.active_account(conn, audience, &identity, clock, false)?;
                 Ok(ConsoleSessionAccess {
                     locale: account.locale,
                     mfa_restricted: !identity.mfa
@@ -302,12 +307,40 @@ impl PgConsoleSessions {
         audience: Audience,
         identity: ConsoleIdentity,
     ) -> Result<String, ErrorCode> {
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock, false)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                unenrolled_label(conn, identity.tenant_id, identity.user_id)
+            })
+        })
+        .await
+    }
+
+    /// Time authority shared by pending setup, TOTP validation and the database recheck.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn mfa_now(&self) -> DateTime<Utc> {
+        self.clock.now()
+    }
+
+    /// Counts failed attempts or enables the authenticator and upgrades its originating session atomically.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn confirm_mfa_enrollment(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        pending: PendingConsoleEnrollment,
+        step: Option<i64>,
+    ) -> Result<Option<ConsoleIdentity>, ErrorCode> {
         #[derive(QueryableByName)]
-        struct Subject {
-            #[diesel(sql_type = Text)]
-            username: String,
+        struct Check {
             #[diesel(sql_type = Bool)]
-            mfa_enabled: bool,
+            approved: bool,
         }
 
         identity.validate(audience)?;
@@ -317,18 +350,48 @@ impl PgConsoleSessions {
         };
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, key.tenant_id, |conn| {
-                let account = key.active_account(conn, audience, &identity, clock.now())?;
+                let account = key.active_account(conn, audience, &identity, clock, true)?;
                 check_sign_in(account.is_active, &account.tenant_state, audience)?;
-                let subject = diesel::sql_query(
-                    "SELECT username, mfa_enabled FROM public.users WHERE tenant_id=$1 AND id=$2",
+                unenrolled_label(conn, identity.tenant_id, identity.user_id)?;
+                let verified = diesel::sql_query(
+                    "SELECT mp_identity.verify_console_enrollment_step($1,$2,$3,$4,$5,$6,$7) AS approved",
                 )
-                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<SqlUuid, _>(identity.tenant_id)
                 .bind::<BigInt, _>(identity.user_id)
-                .get_result::<Subject>(conn)?;
-                if subject.mfa_enabled {
-                    return Err(ErrorCode::PermissionDenied.into());
+                .bind::<Text, _>(audience.as_str())
+                .bind::<SqlUuid, _>(pending.challenge_id)
+                .bind::<Timestamptz, _>(pending.expires_at)
+                .bind::<Timestamptz, _>(clock.now())
+                .bind::<Nullable<BigInt>, _>(step)
+                .get_result::<Check>(conn)?;
+                if !verified.approved {
+                    return Ok(None);
                 }
-                Ok(subject.username)
+                let step = step.ok_or(SessionError::Unavailable)?;
+                let activated = diesel::sql_query(
+                    "UPDATE public.users SET mfa_enabled=true, mfa_secret_enc=$3,
+                       mfa_recovery_hashes=$4, mfa_last_step=$5
+                     WHERE tenant_id=$1 AND id=$2 AND NOT mfa_enabled",
+                )
+                .bind::<SqlUuid, _>(identity.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<Binary, _>(RedactedBind(pending.secret_enc.as_slice()))
+                .bind::<diesel::sql_types::Array<Text>, _>(RedactedBind(&pending.recovery_hashes))
+                .bind::<BigInt, _>(step)
+                .execute(conn)?;
+                let upgraded = diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET mfa=true
+                     WHERE tenant_id=$1 AND id=$2 AND user_id=$3 AND audience=$4",
+                )
+                .bind::<SqlUuid, _>(identity.tenant_id)
+                .bind::<SqlUuid, _>(identity.session_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<Text, _>(audience.as_str())
+                .execute(conn)?;
+                if activated != 1 || upgraded != 1 {
+                    return Err(SessionError::Unavailable);
+                }
+                Ok(Some(ConsoleIdentity { mfa: true, ..identity }))
             })
         })
         .await
@@ -349,6 +412,33 @@ impl PgConsoleSessions {
         .map_err(|_| ErrorCode::ServiceUnavailable)?
         .map_err(SessionError::code)
     }
+}
+
+/// Reads the label and rejects attempts to replace an already enrolled authenticator.
+#[cfg(feature = "redis-cache")]
+fn unenrolled_label(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user_id: i64,
+) -> Result<String, SessionError> {
+    #[derive(QueryableByName)]
+    struct Subject {
+        #[diesel(sql_type = Text)]
+        username: String,
+        #[diesel(sql_type = Bool)]
+        mfa_enabled: bool,
+    }
+
+    let subject = diesel::sql_query(
+        "SELECT username, mfa_enabled FROM public.users WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(user_id)
+    .get_result::<Subject>(conn)?;
+    if subject.mfa_enabled {
+        return Err(ErrorCode::PermissionDenied.into());
+    }
+    Ok(subject.username)
 }
 
 /// Uses the same response for a stale password proof as for a refused primary credential.
@@ -500,17 +590,18 @@ impl SessionKey {
         conn: &mut PgConnection,
         audience: Audience,
         identity: &ConsoleIdentity,
-        now: DateTime<Utc>,
+        clock: &dyn Clock,
+        lock: bool,
     ) -> Result<Account, SessionError> {
-        let session = self.load(conn, audience, false)?;
+        let account = Account::load(conn, self.tenant_id, identity.user_id, audience, lock)?;
+        let session = self.load(conn, audience, lock)?;
         if session.revoked_at.is_some()
-            || session.expired(audience, now)
+            || session.expired(audience, clock.now())
             || session.user_id != identity.user_id
             || session.mfa != identity.mfa
         {
             return Err(ErrorCode::TokenInvalid.into());
         }
-        let account = Account::load(conn, self.tenant_id, session.user_id, audience, false)?;
         if !account.is_active || account.public_id != identity.public_id {
             return Err(ErrorCode::TokenInvalid.into());
         }

@@ -15,8 +15,8 @@ use zeroize::Zeroizing;
 use crate::{errors::ErrorCode, repository::diesel_impl::console_sessions::PgConsoleSessions};
 
 use super::{
-    console::{Audience, ConsoleIdentity},
-    console_totp::SECRET_BYTES,
+    console::{Audience, ConsoleIdentity, ConsoleJwt, PendingConsoleEnrollment},
+    console_totp::{ConsoleTotp, SECRET_BYTES},
 };
 
 const ENROLL_TTL: u64 = 600;
@@ -27,8 +27,8 @@ const RECOVERY_CODES: usize = 10;
 pub struct ConsoleMfaEnrollment {
     sessions: PgConsoleSessions,
     cache: CacheClient,
-    kms: Arc<dyn KmsEnvelope>,
-    key_ref: String,
+    totp: ConsoleTotp,
+    jwt: Arc<ConsoleJwt>,
 }
 
 /// Setup details delivered only in the enrollment response.
@@ -40,12 +40,11 @@ pub(crate) struct EnrollmentSetup {
     expires_in: u64,
 }
 
-/// Redis stores the challenge and the protected values needed for later confirmation.
+/// Credentials for the existing session after successful enrollment.
 #[derive(Serialize)]
-struct PendingEnrollment {
-    challenge_id: Uuid,
-    secret_enc: Vec<u8>,
-    recovery_hashes: Vec<String>,
+pub(crate) struct EnrollmentConfirmation {
+    access_token: String,
+    expires_in: i64,
 }
 
 impl ConsoleMfaEnrollment {
@@ -55,12 +54,13 @@ impl ConsoleMfaEnrollment {
         cache: CacheClient,
         kms: Arc<dyn KmsEnvelope>,
         key_ref: String,
+        jwt: Arc<ConsoleJwt>,
     ) -> Self {
         Self {
             sessions,
             cache,
-            kms,
-            key_ref,
+            totp: ConsoleTotp::new(kms, key_ref),
+            jwt,
         }
     }
 
@@ -78,25 +78,19 @@ impl ConsoleMfaEnrollment {
         OsRng
             .try_fill_bytes(seed.as_mut())
             .map_err(|_| ErrorCode::ServiceUnavailable)?;
-        let secret_enc = self
-            .kms
-            .wrap(&self.key_ref, seed.as_ref())
-            .await
-            .map_err(|_| ErrorCode::ServiceUnavailable)?;
+        let secret_enc = self.totp.seal(seed.as_ref()).await?;
         let RecoveryCodes { codes, hashes } = actix_web::web::block(generate_recovery_codes)
             .await
             .map_err(|_| ErrorCode::ServiceUnavailable)??;
         let challenge_id = Uuid::new_v4();
-        let pending = PendingEnrollment {
+        let pending = PendingConsoleEnrollment {
             challenge_id,
             secret_enc,
             recovery_hashes: hashes,
+            expires_at: self.sessions.mfa_now() + chrono::TimeDelta::seconds(ENROLL_TTL as i64),
         };
         let pending = serde_json::to_vec(&pending).map_err(|_| ErrorCode::General)?;
-        let key = format!(
-            "mp:mfa:enroll:{}:{}:{}",
-            identity.user_id, identity.tenant_id, identity.session_id
-        );
+        let key = enrollment_key(identity);
         tokio::time::timeout(CACHE_TIMEOUT, async {
             self.cache
                 .connect()
@@ -119,6 +113,63 @@ impl ConsoleMfaEnrollment {
             expires_in: ENROLL_TTL,
         })
     }
+
+    /// Confirms a pending authenticator for the originating session and returns its upgraded token.
+    pub(crate) async fn confirm(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        challenge_id: Uuid,
+        code: &str,
+    ) -> Result<EnrollmentConfirmation, ErrorCode> {
+        let key = enrollment_key(identity);
+        let raw: Option<Vec<u8>> = tokio::time::timeout(CACHE_TIMEOUT, async {
+            self.cache.connect().await?.get(&key).await
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)?
+        .map_err(|_| ErrorCode::ServiceUnavailable)?;
+        let raw = raw.ok_or(ErrorCode::MfaRequired)?;
+        let now = self.sessions.mfa_now();
+        let pending: PendingConsoleEnrollment = serde_json::from_slice(&raw)
+            .ok()
+            .filter(|pending: &PendingConsoleEnrollment| {
+                pending.challenge_id == challenge_id && pending.expires_at > now
+            })
+            .ok_or(ErrorCode::MfaRequired)?;
+        let step = self
+            .totp
+            .verify(&pending.secret_enc, now.timestamp(), code)
+            .await?;
+        let identity = self
+            .sessions
+            .confirm_mfa_enrollment(audience, identity, pending, step)
+            .await?
+            .ok_or(ErrorCode::MfaRequired)?;
+        let cleanup = tokio::time::timeout(CACHE_TIMEOUT, async {
+            self.cache
+                .connect()
+                .await?
+                .delete_if_value(&key, &raw)
+                .await
+        })
+        .await;
+        if !matches!(cleanup, Ok(Ok(_))) {
+            tracing::warn!("pending console MFA enrollment will expire after activation");
+        }
+        Ok(EnrollmentConfirmation {
+            access_token: self.jwt.issue_access(audience, &identity)?,
+            expires_in: audience.access_ttl_seconds(),
+        })
+    }
+}
+
+/// Names enrollment state in the currently authenticated account and session.
+fn enrollment_key(identity: ConsoleIdentity) -> String {
+    format!(
+        "mp:mfa:enroll:{}:{}:{}",
+        identity.user_id, identity.tenant_id, identity.session_id
+    )
 }
 
 struct RecoveryCodes {

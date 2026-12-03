@@ -23,6 +23,15 @@ impl ConsoleTotp {
         Self { kms, key_ref }
     }
 
+    /// Protects a newly generated authenticator with the same key used for verification.
+    #[cfg(feature = "redis-cache")]
+    pub(super) async fn seal(&self, secret: &[u8]) -> Result<Vec<u8>, ErrorCode> {
+        self.kms
+            .wrap(&self.key_ref, secret)
+            .await
+            .map_err(|_| ErrorCode::ServiceUnavailable)
+    }
+
     /// Returns the matched time step so the writer can atomically reject replays.
     pub(super) async fn verify(
         &self,

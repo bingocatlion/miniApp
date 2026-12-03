@@ -116,6 +116,7 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 - 登录挑战绑定租户、账号和控制台面。创建前在原租户事务内锁定账号并复核主凭据、账号状态和限流状态。已登记 MFA 且未提交 TOTP 的登录返回 1104 和 `details.challenge_id`。同一账号并发发起挑战时共享当前的五分钟有效期，重复请求不会延长有效期。
 - enroll：生成 20 字节 secret（base32），在 `otpauth://totp/Owl:{username}?issuer=Owl&secret=…` 中对账号标签进行 URL 编码。Redis 键 `mp:mfa:enroll:{uid}:{tenant_id}:{sid}` 保存待确认挑战、KMS 密钥信封和十个 Argon2id 恢复码哈希，十分钟后过期。同一会话重新发起登记会替换先前挑战，明文恢复码只随登记响应返回。确认成功后将信封及恢复码哈希持久化到 `users.mfa_secret_enc` 与 `users.mfa_recovery_hashes`，并设置 `mfa_enabled = true`。
 - verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
+- 登记确认读取当前会话的 Redis 条目，在 PostgreSQL 租户事务中重新验证会话、记录挑战尝试并启用认证器。成功时将认证器、恢复码哈希和已用时间步写入账号，并将原会话的 MFA 状态升级为 true。新 access token 使用原 `sid`，旧 access token 由于 MFA 状态变化失效。提交成功后按 Redis 原值清理待确认条目。
 - 登录路径从 KMS 信封读取 TOTP 密钥，在租户事务内再次核对口令证明和信封。数据库按账号记录已接受的最大 TOTP 步，在同一事务验证挑战、更新步数、签发新会话并清除口令失败计数。错误码或重放只记录挑战失败次数，五次失败后的挑战保持锁定直至原到期时间。
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
 - disable：需当前口令 + TOTP；Owner / Operator 不允许自行关闭（返回 `PermissionDenied`）。

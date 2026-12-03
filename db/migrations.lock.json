@@ -148,6 +148,8 @@
     "core/2026-12-03-000071_0071_console_mfa_login_challenge/up.sql": "f4ebac1699843e764b391ebcb0048314ae42f221a6acc61c7f57b97d49189c83",
     "core/2026-12-03-000072_0072_console_totp_replay/down.sql": "28f61674af84104283251c39546e7de3b53065b3984fc0652a8186ba9f7e11a3",
     "core/2026-12-03-000072_0072_console_totp_replay/up.sql": "7ef9ae38093cd15aac0f5c96abac179102f9f906235aa044a6af86d4298500cc",
+    "core/2026-12-03-000073_0073_console_mfa_enrollment_attempts/down.sql": "7093d156548e5ae6c4760f7075cb555df856def039b739cb3322fd5d9a0e6365",
+    "core/2026-12-03-000073_0073_console_mfa_enrollment_attempts/up.sql": "0f18bdf7a2a901525e4358ef5112f9570acc3bcc9b0bdcc7c6216bc2515b9b7d",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

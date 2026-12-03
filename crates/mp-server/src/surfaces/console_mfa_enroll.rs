@@ -5,13 +5,17 @@ use actix_web::{
 };
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
-    AuthMfaEnrollAdmin, AuthMfaEnrollDev, AuthMfaEnrollTenant, MethodSpec, Surface,
+    AuthMfaEnrollAdmin, AuthMfaEnrollDev, AuthMfaEnrollTenant, AuthMfaVerifyAdmin,
+    AuthMfaVerifyDev, AuthMfaVerifyTenant, MethodSpec, Surface,
 };
+use serde::Deserialize;
 use serde_json::Value;
+use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
     errors::{ErrorCode, JsonApiError},
-    services::auth::console::Audience,
+    services::auth::console::{Audience, ConsoleIdentity},
 };
 
 pub use crate::services::auth::console_mfa_enrollment::ConsoleMfaEnrollment;
@@ -21,19 +25,29 @@ use super::{console::ConsolePrincipal, Envelope};
 /// Registers self-enrollment inside the protected scope of each console surface.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, surface: Surface, prefix: &str) {
     match surface {
-        Surface::Dev => mount_enroll::<AuthMfaEnrollDev>(cfg, prefix),
-        Surface::Tenant => mount_enroll::<AuthMfaEnrollTenant>(cfg, prefix),
-        Surface::Admin => mount_enroll::<AuthMfaEnrollAdmin>(cfg, prefix),
+        Surface::Dev => {
+            mount_secret::<AuthMfaEnrollDev, _>(cfg, prefix, Enroll);
+            mount_secret::<AuthMfaVerifyDev, _>(cfg, prefix, Verify);
+        }
+        Surface::Tenant => {
+            mount_secret::<AuthMfaEnrollTenant, _>(cfg, prefix, Enroll);
+            mount_secret::<AuthMfaVerifyTenant, _>(cfg, prefix, Verify);
+        }
+        Surface::Admin => {
+            mount_secret::<AuthMfaEnrollAdmin, _>(cfg, prefix, Enroll);
+            mount_secret::<AuthMfaVerifyAdmin, _>(cfg, prefix, Verify);
+        }
         _ => {}
     }
 }
 
 /// Sets a no-store policy on enrollment responses that carry authenticator material.
-fn mount_enroll<M>(cfg: &mut web::ServiceConfig, prefix: &str)
+fn mount_secret<M, H>(cfg: &mut web::ServiceConfig, prefix: &str, handler: H)
 where
     M: MethodSpec<Req = Value, Resp = Value> + 'static,
+    H: Handle<M>,
 {
-    mount_scoped_resource::<M, _, _, _>(cfg, prefix, Enroll, Envelope, |resource| {
+    mount_scoped_resource::<M, _, _, _>(cfg, prefix, handler, Envelope, |resource| {
         resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
     });
 }
@@ -57,20 +71,63 @@ where
         if !body.as_object().is_some_and(|object| object.is_empty()) {
             return Err(JsonApiError::invalid_fields(&[("body", "invalid")]));
         }
-        let identity = req
-            .extensions()
-            .get::<ConsolePrincipal>()
-            .and_then(|p| p.identity)
-            .ok_or_else(|| JsonApiError::new(ErrorCode::TokenInvalid))?;
-        let runtime = req
-            .app_data::<web::Data<ConsoleMfaEnrollment>>()
-            .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
-        let audience = Audience::from_path_prefix(M::SURFACE.prefix())
-            .expect("MFA enrollment is mounted only on console surfaces");
+        let (runtime, audience, identity) = enrollment_context::<M>(&req)?;
         let setup = runtime
             .begin(audience, identity)
             .await
             .map_err(JsonApiError::new)?;
         serde_json::to_value(setup).map_err(|_| JsonApiError::new(ErrorCode::General))
     }
+}
+
+#[derive(Clone, Copy)]
+struct Verify;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyEnrollment {
+    challenge_id: Uuid,
+    totp: String,
+}
+
+impl<M> Handle<M> for Verify
+where
+    M: MethodSpec<Req = Value, Resp = Value>,
+{
+    type Error = JsonApiError;
+
+    /// Confirms the challenge bound to the signed actor's current session.
+    async fn handle(
+        &self,
+        req: HttpRequest,
+        _path: Vec<String>,
+        body: Value,
+    ) -> Result<Value, JsonApiError> {
+        let (runtime, audience, identity) = enrollment_context::<M>(&req)?;
+        let input: VerifyEnrollment = serde_json::from_value(body)
+            .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
+        let code = Zeroizing::new(input.totp);
+        let confirmed = runtime
+            .confirm(audience, identity, input.challenge_id, code.as_str())
+            .await
+            .map_err(JsonApiError::new)?;
+        serde_json::to_value(confirmed).map_err(|_| JsonApiError::new(ErrorCode::General))
+    }
+}
+
+/// Resolves the authenticated actor and configured dependencies for the mounted console method.
+fn enrollment_context<M: MethodSpec>(
+    req: &HttpRequest,
+) -> Result<(&ConsoleMfaEnrollment, Audience, ConsoleIdentity), JsonApiError> {
+    let identity = req
+        .extensions()
+        .get::<ConsolePrincipal>()
+        .and_then(|p| p.identity)
+        .ok_or_else(|| JsonApiError::new(ErrorCode::TokenInvalid))?;
+    let runtime = req
+        .app_data::<web::Data<ConsoleMfaEnrollment>>()
+        .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+    let audience = Audience::from_path_prefix(M::SURFACE.prefix())
+        .expect("MFA enrollment is mounted only on console surfaces");
+    Ok((runtime.get_ref(), audience, identity))
 }

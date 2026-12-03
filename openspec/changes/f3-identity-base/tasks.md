@@ -31,6 +31,7 @@
 - [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
   - 2026-12-03 登录路由已接入 KMS 信封 TOTP 校验。覆盖 RFC 6238 SHA-1 附录 B 向量、时间窗口、五次作废、并发重放与签发失败回滚。登记、恢复码、独立验证、停用接口及生产接线继续跟踪。
   - 2026-12-03 三面登记入口已生成待确认挑战、密钥 URI 与十个独立的 Argon2id 恢复码哈希。登记确认、恢复码消费和停用继续跟踪。
+  - 2026-12-03 本地三面目录接入登记确认处理器。运营 HTTP 验证已覆盖五次作废、过期、会话隔离、替换挑战、±1 步、事务回滚、签发同一 `sid` 的 `mfa=true` token 及旧 token 立即失效。恢复码消费、登录挑战独立验证和停用继续跟踪。
 - [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
 - [ ] 2.10 清零 `docs/migration/tenant-predicate-backlog.md` 中 f3 负责的条目：`DieselUserRepository`、`DieselAuthRefreshSessionRepository`、`DieselAuthSessionOutboxRepository` 的全部方法在 `TenantTx::run`（带 `tenant_id` 谓词）或 `TenantTx::run_system` 中执行（用户决定 2026-11-02，f2 任务 7.5 方案 C）；依赖：f2 任务 7.3、7.4；验证：三个仓储的 postgres 契约测试各含一条覆盖全部方法的 `assert_tenant_predicate!` 用例且通过，backlog 的 f3 小节为空
 

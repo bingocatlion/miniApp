@@ -31,6 +31,8 @@
 
 `auth.mfa.enroll` 接受空请求体或 `{}`，通过 `data` 返回 `challenge_id`、`otpauth_uri`、`recovery_codes[]` 和 `expires_in`（600 秒）。响应声明 `Cache-Control: no-store`。登记资料绑定当前登录会话，后续验证使用返回的 `challenge_id`。
 
+确认登记时，`auth.mfa.verify` 接收当前会话的 Bearer 凭据和 `{challenge_id, totp}`，返回 `{access_token, expires_in}`。新访问令牌使用同一会话 ID，并以 `mfa=true` 替换旧访问令牌。挑战过期、验证码校验失败或累计失败五次时返回 1104。验证响应声明 `Cache-Control: no-store`。
+
 ## 3. 开发者面 `/api/v1/dev`
 
 | 方法 ID | HTTP | 角色 | 幂等 | 载荷 |

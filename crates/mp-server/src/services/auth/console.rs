@@ -99,6 +99,16 @@ pub struct ConsoleSessionAccess {
     pub mfa_restricted: bool,
 }
 
+/// A pending authenticator and recovery codes protected for storage until confirmation.
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PendingConsoleEnrollment {
+    pub challenge_id: Uuid,
+    pub secret_enc: Vec<u8>,
+    pub recovery_hashes: Vec<String>,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
 impl ConsoleIdentity {
     /// Checks the signed account class, usable identifiers and system-tenant boundary.
     pub(crate) fn validate(&self, audience: Audience) -> Result<(), ErrorCode> {
