@@ -39,6 +39,7 @@ ALTER TABLE tenants ADD COLUMN state text NOT NULL DEFAULT 'active' CHECK (state
   ADD COLUMN tenant_ref text UNIQUE;            -- mp_tnt_…
 ALTER TABLE users ADD COLUMN public_id uuid NOT NULL DEFAULT mp_platform.uuid_v7() UNIQUE,
   ADD COLUMN locale text, ADD COLUMN mfa_enabled boolean NOT NULL DEFAULT false, ADD COLUMN mfa_recovery_hashes text[] NOT NULL DEFAULT '{}', ADD COLUMN mfa_secret_enc bytea,
+  ADD COLUMN mfa_last_step bigint,
   ADD COLUMN account_kind text NOT NULL DEFAULT 'developer'
     CHECK (account_kind IN ('developer','tenant_staff','operator'));
 ALTER TABLE files ADD COLUMN app_id uuid, ADD COLUMN owner_user_id uuid, ADD COLUMN scope text NOT NULL DEFAULT 'platform'

@@ -5,6 +5,8 @@ pub mod console;
 pub mod console_login;
 #[cfg(feature = "diesel-backend")]
 pub mod console_throttle;
+#[cfg(feature = "diesel-backend")]
+mod console_totp;
 
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},

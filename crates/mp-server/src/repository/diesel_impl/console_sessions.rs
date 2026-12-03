@@ -33,6 +33,12 @@ pub struct ConsoleRefreshGrant {
     pub refresh: OpaqueToken,
 }
 
+/// Records whether a second-factor attempt issued a session or left a pending challenge.
+pub(crate) enum ConsoleTotpSignIn {
+    Approved(ConsoleRefreshGrant),
+    Required(Uuid),
+}
+
 /// PostgreSQL session authority shared by issue, refresh and access validation.
 #[derive(Clone)]
 pub struct PgConsoleSessions {
@@ -72,13 +78,7 @@ impl PgConsoleSessions {
             Some(proof),
         )
         .await
-        .map_err(|code| {
-            if code == ErrorCode::TokenInvalid {
-                ErrorCode::AuthFailed
-            } else {
-                code
-            }
-        })
+        .map_err(password_error)
     }
 
     /// Starts an MFA challenge only while the primary proof is valid and the account is enrolled.
@@ -86,37 +86,83 @@ impl PgConsoleSessions {
         &self,
         proof: VerifiedConsolePassword,
     ) -> Result<Uuid, ErrorCode> {
-        #[derive(QueryableByName)]
-        struct Challenge {
-            #[diesel(sql_type = Nullable<SqlUuid>)]
-            id: Option<Uuid>,
-        }
-
         let tenant = proof.account.tenant_id;
-        let user_id = proof.account.user_id;
         self.run(move |conn, clock| {
             let now = clock.now();
             TenantTx::run_with(conn, tenant, |conn| {
                 Account::lock_for_password(conn, &proof, now)?;
-                let challenge = diesel::sql_query(
-                    "SELECT mp_identity.start_console_mfa_challenge($1,$2,$3,$4) AS id",
-                )
-                .bind::<SqlUuid, _>(tenant)
-                .bind::<BigInt, _>(user_id)
-                .bind::<Text, _>(proof.audience.as_str())
-                .bind::<Timestamptz, _>(now)
-                .get_result::<Challenge>(conn)?;
-                challenge.id.ok_or(ErrorCode::AuthFailed.into())
+                start_challenge(conn, &proof, now)
             })
         })
         .await
-        .map_err(|code| {
-            if code == ErrorCode::TokenInvalid {
-                ErrorCode::AuthFailed
-            } else {
-                code
-            }
+        .map_err(password_error)
+    }
+
+    /// Retrieves the sealed TOTP secret without keeping a database lock during KMS I/O.
+    pub(crate) async fn load_totp_envelope(
+        &self,
+        proof: &VerifiedConsolePassword,
+    ) -> Result<(Vec<u8>, i64), ErrorCode> {
+        let tenant = proof.account.tenant_id;
+        let user_id = proof.account.user_id;
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, tenant, |conn| {
+                let envelope = account_mfa_envelope(conn, tenant, user_id)?
+                    .ok_or(ErrorCode::ServiceUnavailable)?;
+                Ok((envelope, clock.now().timestamp()))
+            })
         })
+        .await
+        .map_err(password_error)
+    }
+
+    /// Commits a failed attempt or atomically consumes a successful step with the new session.
+    pub(crate) async fn finish_totp_sign_in(
+        &self,
+        proof: VerifiedConsolePassword,
+        envelope: Vec<u8>,
+        step: Option<i64>,
+    ) -> Result<ConsoleTotpSignIn, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Verification {
+            #[diesel(sql_type = Bool)]
+            verified: bool,
+        }
+
+        let tenant = proof.account.tenant_id;
+        let user_id = proof.account.user_id;
+        let audience = proof.audience;
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, tenant, |conn| {
+                let account = Account::lock_for_password(conn, &proof, clock.now())?;
+                if account_mfa_envelope(conn, tenant, user_id)?.as_deref()
+                    != Some(envelope.as_slice())
+                {
+                    return Err(ErrorCode::AuthFailed.into());
+                }
+                let now = clock.now();
+                let challenge = start_challenge(conn, &proof, now)?;
+                let verification = diesel::sql_query(
+                    "SELECT mp_identity.verify_console_totp_step($1,$2,$3,$4,$5,$6) AS verified",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user_id)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<SqlUuid, _>(challenge)
+                .bind::<Timestamptz, _>(now)
+                .bind::<Nullable<BigInt>, _>(step)
+                .get_result::<Verification>(conn)?;
+                if !verification.verified {
+                    return Ok(ConsoleTotpSignIn::Required(challenge));
+                }
+                let identity = account.new_identity(audience, tenant, user_id, true);
+                let grant = create_session(conn, audience, identity, now)?;
+                proof.subject.record(conn, now, true)?;
+                Ok(ConsoleTotpSignIn::Approved(grant))
+            })
+        })
+        .await
+        .map_err(password_error)
     }
 
     /// Holds the account lock across the credential recheck, any eviction, and new issuance.
@@ -137,31 +183,9 @@ impl PgConsoleSessions {
                     check_sign_in(account.is_active, &account.tenant_state, audience)?;
                     account
                 };
-                let identity = ConsoleIdentity {
-                    tenant_id: tenant,
-                    user_id,
-                    public_id: account.public_id,
-                    session_id: Uuid::now_v7(),
-                    kind: audience.account_kind(),
-                    mfa,
-                };
-                identity.validate(audience)?;
                 let now = clock.now();
-                evict_excess_sessions(conn, tenant, user_id, audience, now)?;
-                diesel::sql_query(
-                    "INSERT INTO mp_identity.console_session
-                         (tenant_id, id, user_id, audience, mfa, created_at, last_seen_at, expires_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$6,$7)",
-                )
-                .bind::<SqlUuid, _>(tenant)
-                .bind::<SqlUuid, _>(identity.session_id)
-                .bind::<BigInt, _>(user_id)
-                .bind::<Text, _>(audience.as_str())
-                .bind::<Bool, _>(mfa)
-                .bind::<Timestamptz, _>(now)
-                .bind::<Timestamptz, _>(now + absolute_ttl(audience))
-                .execute(conn)?;
-                let grant = issue_token(conn, identity)?;
+                let identity = account.new_identity(audience, tenant, user_id, mfa);
+                let grant = create_session(conn, audience, identity, now)?;
                 if let Some(proof) = proof {
                     proof.subject.record(conn, now, true)?;
                 }
@@ -297,6 +321,80 @@ impl PgConsoleSessions {
         .map_err(|_| ErrorCode::ServiceUnavailable)?
         .map_err(SessionError::code)
     }
+}
+
+/// Uses the same response for a stale password proof as for a refused primary credential.
+fn password_error(code: ErrorCode) -> ErrorCode {
+    match code {
+        ErrorCode::TokenInvalid => ErrorCode::AuthFailed,
+        other => other,
+    }
+}
+
+/// Resolves a stored sealed secret in the current tenant.
+fn account_mfa_envelope(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user_id: i64,
+) -> Result<Option<Vec<u8>>, diesel::result::Error> {
+    #[derive(QueryableByName)]
+    struct Enrolled {
+        #[diesel(sql_type = Nullable<Binary>)]
+        mfa_secret_enc: Option<Vec<u8>>,
+    }
+    let row = diesel::sql_query(
+        "SELECT mfa_secret_enc FROM public.users WHERE tenant_id=$1 AND id=$2 AND mfa_enabled",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(user_id)
+    .get_result::<Enrolled>(conn)?;
+    Ok(row.mfa_secret_enc)
+}
+
+/// Starts an MFA challenge while the calling transaction holds the verified account lock.
+fn start_challenge(
+    conn: &mut PgConnection,
+    proof: &VerifiedConsolePassword,
+    now: DateTime<Utc>,
+) -> Result<Uuid, SessionError> {
+    #[derive(QueryableByName)]
+    struct Challenge {
+        #[diesel(sql_type = Nullable<SqlUuid>)]
+        id: Option<Uuid>,
+    }
+    let challenge =
+        diesel::sql_query("SELECT mp_identity.start_console_mfa_challenge($1,$2,$3,$4) AS id")
+            .bind::<SqlUuid, _>(proof.account.tenant_id)
+            .bind::<BigInt, _>(proof.account.user_id)
+            .bind::<Text, _>(proof.audience.as_str())
+            .bind::<Timestamptz, _>(now)
+            .get_result::<Challenge>(conn)?;
+    challenge.id.ok_or(ErrorCode::AuthFailed.into())
+}
+
+/// Evicts excess sessions and writes the new session with its initial credential.
+fn create_session(
+    conn: &mut PgConnection,
+    audience: Audience,
+    identity: ConsoleIdentity,
+    now: DateTime<Utc>,
+) -> Result<ConsoleRefreshGrant, SessionError> {
+    identity.validate(audience)?;
+    evict_excess_sessions(conn, identity.tenant_id, identity.user_id, audience, now)?;
+    diesel::sql_query(
+        "INSERT INTO mp_identity.console_session
+             (tenant_id, id, user_id, audience, mfa, created_at, last_seen_at, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$6,$7)",
+    )
+    .bind::<SqlUuid, _>(identity.tenant_id)
+    .bind::<SqlUuid, _>(identity.session_id)
+    .bind::<BigInt, _>(identity.user_id)
+    .bind::<Text, _>(audience.as_str())
+    .bind::<Bool, _>(identity.mfa)
+    .bind::<Timestamptz, _>(now)
+    .bind::<Timestamptz, _>(now + absolute_ttl(audience))
+    .execute(conn)?;
+    issue_token(conn, identity)
 }
 
 /// Reads the MFA requirement for one account under its tenant transaction.
@@ -464,6 +562,24 @@ struct Account {
 }
 
 impl Account {
+    /// Creates a session identity from the account row already locked by the issuer.
+    fn new_identity(
+        &self,
+        audience: Audience,
+        tenant_id: Uuid,
+        user_id: i64,
+        mfa: bool,
+    ) -> ConsoleIdentity {
+        ConsoleIdentity {
+            tenant_id,
+            user_id,
+            public_id: self.public_id,
+            session_id: Uuid::now_v7(),
+            kind: audience.account_kind(),
+            mfa,
+        }
+    }
+
     /// Locks a verified account and rechecks its password, throttle and sign-in eligibility.
     fn lock_for_password(
         conn: &mut PgConnection,

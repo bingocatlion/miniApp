@@ -14,8 +14,9 @@ use diesel::{
     connection::SimpleConnection,
     prelude::*,
     r2d2::{ConnectionManager, Pool},
-    sql_types::{BigInt, Bool, Uuid as SqlUuid},
+    sql_types::{BigInt, Binary, Bool, Uuid as SqlUuid},
 };
+use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use mp_server::{
     config::AppConfig,
     errors::{ErrorCode, JsonApiError},
@@ -202,17 +203,29 @@ async fn it_console_login() {
             .unwrap()
     };
     let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
-    let service = Arc::new(ConsoleLogin::new(
-        pool,
-        sessions.clone(),
-        Arc::new(jwt()),
-        Arc::new(ConsoleSignInThrottle::new(
-            [0x19; 32],
-            clock.clone(),
-            Arc::new(FixtureCaptcha),
-        )),
-        Arc::new(FixturePolicy { admin_url: url }),
-    ));
+    let key_path = directory.path().join("test-wrapping-key");
+    std::fs::write(&key_path, [0x41; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
+    let key_ref = "console-totp-fixture";
+    let sealed = kms.wrap(key_ref, b"12345678901234567890").await.unwrap();
+    diesel::sql_query("UPDATE public.users SET mfa_secret_enc = $1 WHERE id = 300")
+        .bind::<Binary, _>(sealed)
+        .execute(&mut owner)
+        .unwrap();
+    let service = Arc::new(
+        ConsoleLogin::new(
+            pool,
+            sessions.clone(),
+            Arc::new(jwt()),
+            Arc::new(ConsoleSignInThrottle::new(
+                [0x19; 32],
+                clock.clone(),
+                Arc::new(FixtureCaptcha),
+            )),
+            Arc::new(FixturePolicy { admin_url: url }),
+        )
+        .with_totp(kms, key_ref.into()),
+    );
     let verifier = JwtConsoleTokens::new(jwt(), Arc::new(sessions));
     let app = test::init_service(
         App::new()
@@ -400,17 +413,72 @@ async fn it_console_login() {
     assert_eq!(mfa["code"], 1104);
     let renewed: Uuid = serde_json::from_value(mfa["details"]["challenge_id"].clone()).unwrap();
     assert_ne!(renewed, challenge);
-
-    let (status, ops) = login(
+    for _ in 0..5 {
+        let (status, wrong) = login(
+            "admin",
+            "api.fixture.invalid",
+            "ops",
+            password,
+            Some("000000"),
+            None,
+        )
+        .await;
+        assert_eq!((status, wrong["code"].as_i64()), (401, Some(1104)));
+        assert_eq!(wrong["details"]["challenge_id"], renewed.to_string());
+    }
+    let (status, burned) = login(
         "admin",
         "api.fixture.invalid",
         "ops",
         password,
-        Some("123456"),
+        Some("944534"),
         None,
     )
     .await;
+    assert_eq!((status, burned["code"].as_i64()), (401, Some(1104)));
+    let persisted = diesel::sql_query(
+        "SELECT attempts = 5 AND verified_at IS NULL AS ok FROM mp_auth.mfa_challenge WHERE id = $1",
+    )
+    .bind::<SqlUuid, _>(renewed)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(persisted.ok);
+    clock
+        .0
+        .store(now + 600, std::sync::atomic::Ordering::Relaxed);
+
+    let valid_totp = || {
+        login(
+            "admin",
+            "api.fixture.invalid",
+            "ops",
+            password,
+            Some("809416"),
+            None,
+        )
+    };
+    owner
+        .batch_execute(
+            "CREATE FUNCTION public.reject_totp_session() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'fixture rejects this session'; END;
+             $$;
+             CREATE TRIGGER reject_totp_session BEFORE INSERT ON mp_identity.console_session
+               FOR EACH ROW WHEN (NEW.user_id = 300) EXECUTE FUNCTION public.reject_totp_session();",
+        )
+        .unwrap();
+    let (status, rejected) = valid_totp().await;
+    assert_eq!((status, rejected["code"].as_i64()), (503, Some(1003)));
+    owner
+        .batch_execute("DROP TRIGGER reject_totp_session ON mp_identity.console_session;")
+        .unwrap();
+    let (first, second) = futures_util::future::join(valid_totp(), valid_totp()).await;
+    let ((status, ops), (replay_status, replay)) = if first.0 == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
     assert_eq!(status, 200, "{ops}");
+    assert_eq!((replay_status, replay["code"].as_i64()), (401, Some(1104)));
     assert_eq!(ops["data"]["expires_in"], 1800);
     assert_eq!(
         verifier
@@ -420,6 +488,8 @@ async fn it_console_login() {
             .user_id,
         300
     );
+    let (status, replay) = valid_totp().await;
+    assert_eq!((status, replay["code"].as_i64()), (401, Some(1104)));
     let (status, setup) = login(
         "admin",
         "api.fixture.invalid",

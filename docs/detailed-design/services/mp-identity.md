@@ -116,6 +116,7 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 - 登录挑战绑定租户、账号和控制台面。创建前在原租户事务内锁定账号并复核主凭据、账号状态和限流状态。已登记 MFA 且未提交 TOTP 的登录返回 1104 和 `details.challenge_id`。同一账号并发发起挑战时共享当前的五分钟有效期，重复请求不会延长有效期。
 - enroll：生成 20 字节 secret（base32），`otpauth://totp/Owl:{username}?issuer=Owl&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
 - verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
+- 登录路径从 KMS 信封读取 TOTP 密钥，在租户事务内再次核对口令证明和信封。数据库按账号记录已接受的最大 TOTP 步，在同一事务验证挑战、更新步数、签发新会话并清除口令失败计数。错误码或重放只记录挑战失败次数，五次失败后的挑战保持锁定直至原到期时间。
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
 - disable：需当前口令 + TOTP；Owner / Operator 不允许自行关闭（返回 `PermissionDenied`）。
 

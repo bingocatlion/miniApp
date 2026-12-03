@@ -170,6 +170,7 @@ hex = "0.4.3"
 serde_urlencoded = "0.7"
 url.workspace = true
 hmac = "0.12"
+sha1 = "0.10"
 sha2 = "0.10"
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"], optional = true }
 subtle = "2"

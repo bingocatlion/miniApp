@@ -28,6 +28,7 @@
   - 2026-12-03 已实现白名单和受限 PG 会话目录的实时角色规则。覆盖运营菜单 1103、白名单入口及相邻路径拒绝、租户角色继承和自定义必需角色、开发组织状态变化以及账号启用 MFA 后的现有凭据。登记处理器和登录挑战继续跟踪。
   - 2026-12-03 已实现口令校验后的登录挑战，正式目录路由在已登记账号缺少 TOTP 时返回 1104 和挑战 ID。本地 PG17 验证并发复用、299/300 秒边界及挑战阶段无会话。MFA 登记处理器与真实 TOTP 验证继续跟踪。
 - [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
+  - 2026-12-03 登录路由已接入 KMS 信封 TOTP 校验。覆盖 RFC 6238 SHA-1 附录 B 向量、时间窗口、五次作废、并发重放与签发失败回滚。登记、恢复码、独立验证、停用接口及生产接线继续跟踪。
 - [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
 - [ ] 2.10 清零 `docs/migration/tenant-predicate-backlog.md` 中 f3 负责的条目：`DieselUserRepository`、`DieselAuthRefreshSessionRepository`、`DieselAuthSessionOutboxRepository` 的全部方法在 `TenantTx::run`（带 `tenant_id` 谓词）或 `TenantTx::run_system` 中执行（用户决定 2026-11-02，f2 任务 7.5 方案 C）；依赖：f2 任务 7.3、7.4；验证：三个仓储的 postgres 契约测试各含一条覆盖全部方法的 `assert_tenant_predicate!` 用例且通过，backlog 的 f3 小节为空
 

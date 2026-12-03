@@ -236,6 +236,7 @@ diesel::table! {
         mfa_recovery_hashes -> Array<Nullable<Text>>,
         mfa_secret_enc -> Nullable<Bytea>,
         account_kind -> Text,
+        mfa_last_step -> Nullable<Int8>,
     }
 }
 
