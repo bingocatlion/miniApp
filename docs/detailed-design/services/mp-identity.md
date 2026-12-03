@@ -59,12 +59,24 @@ impl Audience {
 登录算法 `login(aud, username, password, captcha?, totp?)`：
 
 1. `sign_in_throttle` 检查（`subject = aud:username`）：`failures ≥ 5` 要求 `captcha`；`locked_until > now` → `AuthFailed`（不区分，防枚举）[搬: `api/auth.rs` 限流器语义]。
-2. `UserRepository::find_by_username(tenant?, username)` [搬: `repository/traits.rs:81`]；Dev 面按 email 全局查（`find_by_username_global`）；Tenant 面按自定义域名解析出的 tenant 查；Ops 面只接受 `account_kind=operator` 且 `tenant_id = system`。
+2. 由 `mp_identity.locate_console_account` 按当前面定位账号，再在对应租户读取凭据。
 3. argon2id 校验 [搬: `hash_password`:765]；失败 → `failures += 1`。
 4. `kind` 与 `aud` 必须匹配（developer↔Dev、tenant_staff↔Tenant、operator↔Ops），否则 `AuthFailed`。
 5. 用户 `status != active` → `UserDisabled`；租户 `state` ≠ active → `TenantInactive` / `TenantSuspended`（Dev 面允许 `pending` 租户登录仅为了接受邀请）。
 6. `mfa_required && users.mfa_enabled`：无 `totp` → 创建 `mfa_challenge(subject_kind='console', subject_id=uid, method='totp', expires 5min)`，返回 `MfaRequired` 带 `details.challenge_id`；有 `totp` → §4 校验。`mfa_required && !mfa_enabled` → 签发 token 但 `mfa=false`，前端强制进入 enroll；Casbin 中间件对 `mfa=false` 的会话只放行 `auth.mfa.*`、`auth.user_info`、`auth.logout`。
 7. 当该账号在当前面到达 `max_sessions` 时，吊销最早创建的会话。创建控制台会话和首代刷新摘要后签发 JWT 与 `mpcr_`，并写入 `auth.login` 审计和 `ConsoleLogin` 分析事件。
+
+控制台登录路由由 `mount_login` 在受保护的控制台 scope 前注册，必须提供 `ConsoleLoginPolicy`。策略在口令校验前检查请求，并在校验通过后决定 MFA 状态。生产路由在限流和 MFA 策略接入后启用。返回令牌的响应使用 `Cache-Control: no-store`。
+
+开发者使用不区分大小写的邮箱，命中多个账号时返回 1100。租户面使用当前请求的 Host 和启用的 `console` 域名绑定，运营面从系统租户查找用户名。错误口令、未知账号和错误控制台面共用 1100。凭据校验通过后才按账号和租户状态返回相应错误。签发前在账号锁内重查定位、口令散列和 MFA 启用标记，阻止凭据变更期间签发旧会话。
+
+```rust
+use mp_server::services::auth::console_login::ConsoleLogin;
+use mp_server::surfaces::console_login::mount_login;
+
+let login = Arc::new(ConsoleLogin::new(pool, sessions, jwt, policy));
+mount_login(cfg, login);
+```
 
 会话签发对同一账号加数据库行锁，在事务内锁定该面的候选会话，再按空闲和绝对期限筛选。Dev、Tenant、Ops 分别保留 10、5、2 个有效会话。淘汰依据创建时间，同一创建时间按会话 ID 排序。刷新会更新最后使用时间，淘汰顺序仍依据创建时间。写入新会话或刷新摘要失败时，已选会话的吊销随事务回滚。
 

@@ -19,7 +19,10 @@ use crate::{
     services::auth::console::{Audience, ConsoleIdentity},
 };
 
-use super::TenantTx;
+use super::{
+    console_accounts::{check_sign_in, VerifiedConsolePassword},
+    TenantTx,
+};
 
 /// A usable session identity and its new refresh credential.
 #[derive(Debug)]
@@ -49,10 +52,51 @@ impl PgConsoleSessions {
         user_id: i64,
         mfa: bool,
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
+        self.issue_checked(audience, tenant, user_id, mfa, None)
+            .await
+    }
+
+    /// Issues a console session for a password proof approved by the login policy.
+    pub(crate) async fn issue_from_password(
+        &self,
+        proof: VerifiedConsolePassword,
+        mfa: bool,
+    ) -> Result<ConsoleRefreshGrant, ErrorCode> {
+        self.issue_checked(
+            proof.audience,
+            proof.account.tenant_id,
+            proof.account.user_id,
+            mfa,
+            Some(proof),
+        )
+        .await
+        .map_err(|code| {
+            if code == ErrorCode::TokenInvalid {
+                ErrorCode::AuthFailed
+            } else {
+                code
+            }
+        })
+    }
+
+    /// Holds the account lock across the credential recheck, any eviction, and new issuance.
+    async fn issue_checked(
+        &self,
+        audience: Audience,
+        tenant: Uuid,
+        user_id: i64,
+        mfa: bool,
+        proof: Option<VerifiedConsolePassword>,
+    ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let account = Account::load(conn, tenant, user_id, audience, true)?;
-                account.check_sign_in(audience)?;
+                if let Some(proof) = proof {
+                    if !proof.revalidate(conn, account.public_id).map_err(|_| SessionError::Unavailable)? {
+                        return Err(ErrorCode::AuthFailed.into());
+                    }
+                }
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
                 let identity = ConsoleIdentity {
                     tenant_id: tenant,
                     user_id,
@@ -117,7 +161,7 @@ impl PgConsoleSessions {
                     return Err(ErrorCode::TokenExpired.into());
                 }
                 let account = Account::load(conn, key.tenant_id, session.user_id, audience, false)?;
-                account.check_sign_in(audience)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
                 diesel::sql_query(
                     "UPDATE mp_identity.console_refresh_token SET consumed_at = $4
                      WHERE tenant_id = $1 AND session_id = $2 AND token_hash = $3 AND consumed_at IS NULL",
@@ -357,19 +401,6 @@ impl Account {
             .bind::<BigInt, _>(user)
             .bind::<Text, _>(audience.account_kind().as_str())
             .get_result(conn)?)
-    }
-
-    /// Checks the current account and tenant state before issuing credentials.
-    fn check_sign_in(&self, audience: Audience) -> Result<(), SessionError> {
-        if !self.is_active {
-            return Err(ErrorCode::UserDisabled.into());
-        }
-        match (self.tenant_state.as_str(), audience) {
-            ("active", _) | ("pending", Audience::Dev) => Ok(()),
-            ("pending", _) => Err(ErrorCode::TenantInactive.into()),
-            ("suspended", _) => Err(ErrorCode::TenantSuspended.into()),
-            _ => Err(ErrorCode::TenantNotFound.into()),
-        }
     }
 }
 

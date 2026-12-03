@@ -6,6 +6,8 @@
 //! envelope (`http-surface` spec「七个面的路径前缀与身份」).
 
 pub mod console;
+#[cfg(feature = "diesel-backend")]
+pub mod console_login;
 pub mod credentials;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod device_challenge;

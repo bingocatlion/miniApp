@@ -1,6 +1,8 @@
 //! 认证服务模块 (迁移自 gf-vben middleware/gtoken.go)
 
 pub mod console;
+#[cfg(feature = "diesel-backend")]
+pub mod console_login;
 
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},

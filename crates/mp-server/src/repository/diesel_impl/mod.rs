@@ -14,6 +14,8 @@ mod casbin;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod chat_channel;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod console_accounts;
+#[cfg(feature = "diesel-backend")]
 pub mod console_sessions;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod contact;

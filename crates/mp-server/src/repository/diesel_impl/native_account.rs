@@ -1,10 +1,8 @@
 //! Registers and authenticates native accounts against their anonymous devices.
 
-use std::sync::LazyLock;
-
 use argon2::{
     password_hash::{rand_core::OsRng, SaltString},
-    Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    Argon2, PasswordHasher,
 };
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
@@ -27,6 +25,7 @@ use super::{
 use crate::{
     outbox::native_otp::{enqueue, NativeOtpChannel, NativeOtpDelivery},
     repository::RepositoryError,
+    security::password::verify_argon2id,
 };
 
 const OTP_AFTER: i32 = 5;
@@ -214,7 +213,7 @@ pub(crate) fn login(
         .get_result::<Account>(conn)
         .optional()?;
         let verified = match &credential {
-            NativeLoginCredential::Password(password) => verify_password(
+            NativeLoginCredential::Password(password) => verify_argon2id(
                 password,
                 account
                     .as_ref()
@@ -354,24 +353,4 @@ fn throttle_subject(key: &[u8; 32], tenant: Uuid, login_id: &str) -> String {
         "native:{tenant}:{}",
         hex::encode(mac.finalize().into_bytes())
     )
-}
-
-/// Performs a full Argon2id check even for unknown, disabled or passwordless accounts.
-fn verify_password(password: &str, saved: Option<&str>) -> bool {
-    static DUMMY: LazyLock<String> = LazyLock::new(|| {
-        let salt = SaltString::encode_b64(b"native-login-dummy").expect("valid fixed salt");
-        Argon2::default()
-            .hash_password(b"public fallback verifier", &salt)
-            .expect("valid Argon2id fallback verifier parameters")
-            .to_string()
-    });
-    let parsed = saved
-        .and_then(|value| PasswordHash::new(value).ok())
-        .filter(|hash| hash.algorithm.as_str() == "argon2id");
-    let real = parsed.is_some();
-    let hash = parsed.unwrap_or_else(|| PasswordHash::new(&DUMMY).expect("generated verifier"));
-    let verified = Argon2::default()
-        .verify_password(password.as_bytes(), &hash)
-        .is_ok();
-    real && verified
 }
