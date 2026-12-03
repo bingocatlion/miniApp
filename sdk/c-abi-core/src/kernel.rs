@@ -55,6 +55,10 @@ pub trait SdkKernel: Send + Sync {
     fn native_account_invoke(&self, _request_json: String, done: Completion) {
         done.reject_err(&FfiError::surface_disabled("native_accounts_unavailable"));
     }
+    /// Replaces the bound mapped host's device credential.
+    fn update_host_user_token(&self, _token: String, done: Completion) {
+        done.reject_err(&FfiError::surface_disabled("mapped_host_token_unavailable"));
+    }
     /// Reads a bound launch's current public account and readiness.
     fn app_session_json(&self, _session_id: &str) -> Result<String, FfiError> {
         Err(FfiError::surface_disabled("host_app_sessions_unavailable"))

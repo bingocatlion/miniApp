@@ -25,7 +25,14 @@ pub enum HostTokenRefreshReason {
 /// Trusted host port for cached mapped account credentials and refresh notifications.
 pub trait HostUserTokenProvider: Send + Sync {
     /// Returns the current cached host token without performing network or UI work.
-    fn current_token(&self) -> Option<String>;
+    fn current_token(&self) -> Option<String> {
+        None
+    }
+
+    /// Reads the in-memory token, allowing a binding to cross its foreign event loop.
+    fn read_cached_token(&self) -> futures::future::BoxFuture<'_, Option<String>> {
+        Box::pin(std::future::ready(self.current_token()))
+    }
 
     /// Notifies the host to start an asynchronous refresh.
     fn request_refresh(&self, reason: HostTokenRefreshReason);
@@ -878,18 +885,14 @@ impl MpSdk {
         }
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)
             .ok_or_else(ticket_mismatch)?;
-        let cached = if options.host_user_token.is_none() {
-            self.host_user_token_provider
-                .as_ref()
-                .map(|provider| {
-                    provider
-                        .current_token()
-                        .map(zeroize::Zeroizing::new)
-                        .ok_or_else(bridge_account_not_bound)
-                })
-                .transpose()?
-        } else {
-            None
+        let cached = match (&self.host_user_token_provider, options.host_user_token) {
+            (Some(provider), None) => Some(zeroize::Zeroizing::new(
+                provider
+                    .read_cached_token()
+                    .await
+                    .ok_or_else(bridge_account_not_bound)?,
+            )),
+            _ => None,
         };
         let host_user_token = options
             .host_user_token

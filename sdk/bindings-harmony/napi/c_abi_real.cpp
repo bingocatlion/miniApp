@@ -14,6 +14,7 @@ CAbi RealCAbi() {
       &mp_sdk_ffi_app_im_invoke, &mp_sdk_ffi_app_im_subscribe,
       &mp_sdk_ffi_app_p2p_invoke, &mp_sdk_ffi_app_p2p_subscribe,
       &mp_sdk_ffi_native_account_invoke,
+      &mp_sdk_ffi_update_host_user_token,
   };
 }
 

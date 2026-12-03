@@ -177,6 +177,7 @@
   - Android 宿主演示接入 `MpNativeConsentUi`。API 34 ARM64 模拟器用真实注册和口令登录，验证拒绝、返回键取消、重试同意及 Wire2 双向私聊。宿主使用经 Wire2 验证的数字账号，退出后清除界面和服务端授权。独立对端保留权限至其退出。物理设备与其余平台绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-android-native-wire2.md)
   - Harmony 宿主接入共享 C ABI 和 N-API 的原生发码、注册、口令或验证码登录与授权回调。macOS Node 加载真实 N-API 与宿主包装，联调实际 Auth、匿名票据复用、拒绝后同意、独立 Wire2 双向私聊及退出。HarmonyOS NEXT 系统 UI、设备和 Dart 绑定继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-harmony-native-wire2.md)
   - Dart 宿主通过共享 C ABI 接入原生发码、注册、登录及异步授权。macOS 实际 Dart VM 验证本地 Auth 实投验证码注册、原票据绑定、口令与验证码登录、拒绝后同意及双向 Wire2 私聊。首轮差量与会话快照均提交后才报告 `caught_up`，其后读取对端消息和提交回执。Flutter 宿主、映射账号缓存端口和设备产物继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
+  - Harmony 与 Dart 共用映射账号缓存读取和刷新回调。本机实际 N-API、Dart VM 与验证 Ed25519 的回环 Auth 合同确认空缓存返回 9011、无效票据在读取缓存前拒绝、3414 只发一次通知、同账号换新可继续授权、换账号吊销旧句柄和票据。Flutter 宿主及移动设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

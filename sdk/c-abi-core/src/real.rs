@@ -35,6 +35,7 @@ use crate::{
 
 #[cfg(feature = "im")]
 mod im;
+mod mapped_host;
 mod native_account;
 #[cfg(feature = "p2p-iroh")]
 mod p2p;
@@ -53,6 +54,8 @@ struct Config {
     locale: Option<String>,
     #[serde(default)]
     native_account: bool,
+    #[serde(default)]
+    mapped_host_token_port: bool,
     #[cfg(feature = "im")]
     im: Option<im::WireConfig>,
     #[cfg(not(feature = "im"))]
@@ -99,8 +102,15 @@ pub(crate) fn create(
     .runtime(runtime.handle().clone());
     if config.native_account {
         builder = builder.identity(HostIdentity::Native).consent_ui(Arc::new(
-            native_account::PortConsent::new(ports, stopped.clone()),
+            native_account::PortConsent::new(ports.clone(), stopped.clone()),
         ));
+    }
+    if config.mapped_host_token_port {
+        builder = builder.host_user_token_provider(Arc::new(mapped_host::PortHostTokenProvider {
+            ports,
+            stopped: stopped.clone(),
+            runtime: runtime.handle().clone(),
+        }));
     }
     if let Some(issuer) = config.auth_issuer {
         builder = builder.auth_issuer(issuer);
@@ -513,6 +523,27 @@ impl SdkKernel for RealKernel {
     /// Runs the native account provider on this SDK's runtime.
     fn native_account_invoke(&self, request_json: String, done: Completion) {
         native_account::invoke(self, request_json, done);
+    }
+
+    /// Reuses the core's same-account validation and removes revoked handle mappings.
+    fn update_host_user_token(&self, token: String, done: Completion) {
+        let state = self.state.clone();
+        let mut token = Zeroizing::new(token);
+        self.runtime.handle().spawn(async move {
+            let update = async {
+                state.sdk.update_host_user_token(std::mem::take(&mut *token)).await
+            };
+            let result = tokio::select! {
+                biased;
+                () = state.stopped.cancelled() => return done.reject_err(&FfiError::not_initialized()),
+                result = update => result,
+            };
+            state.prune_app_sessions();
+            match result {
+                Ok(()) => done.resolve("{}"),
+                Err(error) => done.reject_err(&sdk_error(error)),
+            }
+        });
     }
 
     /// Observes the account and readiness after rechecking the bound ticket and epoch.

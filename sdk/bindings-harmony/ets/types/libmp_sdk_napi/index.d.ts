@@ -44,6 +44,7 @@ export interface NativeSdk {
   onHostLogout(): Promise<string>;
   /** Runs an authenticated native-account request for the current host instance. */
   nativeAccountInvoke(requestJson: string): Promise<string>;
+  updateHostUserToken(token: string): Promise<string>;
   /** Stops the instance (idempotent); resolves with "{}". */
   shutdown(): Promise<string>;
   /** Subscribes to module events for a ticket; returns sub id, 0 when refused. */

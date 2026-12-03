@@ -67,6 +67,7 @@ struct CAbi {
   void (*app_p2p_invoke)(MpSdkHandle*, uint64_t, const char*, const char*, mp_result_cb, void*);
   int32_t (*app_p2p_subscribe)(MpSdkHandle*, const char*, mp_event_cb, void*, uint64_t*);
   void (*native_account_invoke)(MpSdkHandle*, uint64_t, const char*, mp_result_cb, void*) = nullptr;
+  void (*update_host_user_token)(MpSdkHandle*, uint64_t, const char*, mp_result_cb, void*) = nullptr;
 };
 
 /// The real C ABI (defined in c_abi_real.cpp; link the Rust staticlib to use it).
@@ -225,6 +226,7 @@ class SdkSession {
   void OnHostLogout(void* deferred);
   /// Requests native-account operations from the trusted host asynchronously.
   void NativeAccountInvoke(void* deferred, const std::string& request_json);
+  void UpdateHostUserToken(void* deferred, const std::string& token);
   /// Schedules an IM operation using an admitted app's session ID.
   void AppImInvoke(void* deferred, const std::string& session_id, const std::string& request_json);
   /// Registers a committed IM message callback scoped to the app session.

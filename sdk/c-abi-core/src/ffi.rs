@@ -357,6 +357,30 @@ pub unsafe extern "C" fn mp_sdk_ffi_native_account_invoke(
     );
 }
 
+/// Exchanges the trusted host's refreshed mapped token and returns an asynchronous result.
+/// # Safety
+/// As [`mp_sdk_ffi_bridge_invoke`].
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_update_host_user_token(
+    handle: *mut MpSdkHandle,
+    req_id: u64,
+    token: *const c_char,
+    cb: mp_result_cb,
+    user: *mut c_void,
+) {
+    host_request(
+        "update_host_user_token",
+        handle,
+        req_id,
+        cb,
+        user,
+        |kernel, done| match read_str(token, "host_user_token") {
+            Ok(token) => kernel.update_host_user_token(token, done),
+            Err(error) => done.reject_err(&error),
+        },
+    );
+}
+
 /// Reads the bound session without network work. Returns the SDK code and writes the
 /// `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
 /// Frees the output with `mp_sdk_ffi_free_string`.

@@ -391,6 +391,11 @@ void SdkSession::NativeAccountInvoke(void* deferred, const std::string& request_
   abi_.native_account_invoke(handle_, id, request_json.c_str(), &Dispatcher::OnResult, dispatcher_);
 }
 
+void SdkSession::UpdateHostUserToken(void* deferred, const std::string& token) {
+  uint64_t id = dispatcher_->BeginRequest(deferred);
+  abi_.update_host_user_token(handle_, id, token.c_str(), &Dispatcher::OnResult, dispatcher_);
+}
+
 void SdkSession::AppImInvoke(void* deferred, const std::string& session_id,
                              const std::string& request_json) {
   uint64_t id = dispatcher_->BeginRequest(deferred);

@@ -145,6 +145,15 @@ void mp_sdk_ffi_native_account_invoke(struct MpSdkHandle *handle,
                                       mp_result_cb cb,
                                       void *user);
 
+// Exchanges the trusted host's refreshed mapped token and returns an asynchronous result.
+// # Safety
+// As [`mp_sdk_ffi_bridge_invoke`].
+void mp_sdk_ffi_update_host_user_token(struct MpSdkHandle *handle,
+                                       uint64_t req_id,
+                                       const char *token,
+                                       mp_result_cb cb,
+                                       void *user);
+
 // Reads the bound session without network work. Returns the SDK code and writes the
 // `app_id`, `user_ref` and `readiness` JSON on success, or an error JSON on rejection.
 // Frees the output with `mp_sdk_ffi_free_string`.

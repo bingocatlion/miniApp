@@ -1,21 +1,28 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, sign, verify } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const userRef = 'mp_usr_0000000000000000000000001A'
 const deviceRef = 'mp_dk_0000000000000000000000000V'
 const hostUserToken = `mphu_${'A'.repeat(43)}`
+const rotatedToken = `mphu_${Buffer.alloc(32, 5).toString('base64url')}`
+const otherToken = `mphu_${Buffer.alloc(32, 6).toString('base64url')}`
+const rotatedDevice = `mpdv_${Buffer.alloc(32, 3).toString('base64url')}`
+const foreignUser = 'mp_usr_0000000000000000000000001B'
 const require = createRequire(import.meta.url)
 
 /** Runs real platform SDK admission against isolated, proof-verifying loopback fixtures. */
-async function hostFixture(t, beforeSign) {
+async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart = false } = {}) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const publicKeyB64 = publicKey.export({ format: 'jwk' }).x
   const challenge = Buffer.alloc(32, 9)
@@ -23,10 +30,11 @@ async function hostFixture(t, beforeSign) {
   const requests = []
   let serviceError
   let launches = 0
+  const authorization = []
   const service = createServer(async (request, response) => {
     try {
       assert.equal(request.method, 'POST')
-      assert.ok(request.headers['x-host-sign'])
+      if (request.url !== '/oauth2/authorize') assert.ok(request.headers['x-host-sign'])
       let bytes = ''
       for await (const chunk of request) bytes += chunk
       const input = JSON.parse(bytes)
@@ -34,7 +42,7 @@ async function hostFixture(t, beforeSign) {
       let data
       switch (request.url) {
         case '/v1/dist/device:register':
-          assert.deepEqual([input.platform, input.public_key], ['harmony', publicKeyB64])
+          assert.deepEqual([input.platform, input.public_key], [dart ? 'android' : 'harmony', publicKeyB64])
           data = { device_key_ref: deviceRef, manifest_token: `mpmt_${'A'.repeat(43)}`,
             manifest_token_expires_at: '2040-01-01T00:00:00Z' }
           break
@@ -43,7 +51,8 @@ async function hostFixture(t, beforeSign) {
           launches++
           data = { allowed: true, app_id: appId, path: 'pages/index',
             launch_ticket: `mplt_${Buffer.alloc(32, launches).toString('base64url')}`,
-            ticket_expires_at: '2040-01-01T00:00:00Z', capabilities: [], scopes: [],
+            ticket_expires_at: '2040-01-01T00:00:00Z',
+            capabilities: renewal ? ['im'] : [], scopes: renewal ? ['im.session'] : [],
             allowed_domains: { request: [], upload: [], download: [], socket: [] } }
           break
         case '/oauth2/device:challenge':
@@ -53,9 +62,27 @@ async function hostFixture(t, beforeSign) {
         case '/oauth2/device:session':
           assert.equal(input.challenge, challenge.toString('base64url'))
           assert.equal(input.device_key_ref, deviceRef)
-          assert.ok(input.host_user_token === hostUserToken)
           assert.ok(verify(null, expectedProof, publicKey, Buffer.from(input.signature, 'base64url')))
-          data = { device_session: `mpdv_${'A'.repeat(43)}`, expires_in: 86400, user_ref: userRef }
+          if (renewal && input.host_user_token == null) {
+            response.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 3414 }))
+            return
+          }
+          if (renewal && input.host_user_token === rotatedToken) {
+            data = { device_session: rotatedDevice, expires_in: 86400, user_ref: userRef }
+          } else if (renewal && input.host_user_token === otherToken) {
+            data = { device_session: `mpdv_${Buffer.alloc(32, 4).toString('base64url')}`,
+              expires_in: 86400, user_ref: foreignUser }
+          } else {
+            assert.ok(input.host_user_token === hostUserToken)
+            data = { device_session: `mpdv_${'A'.repeat(43)}`, expires_in: renewal ? 3600 : 86400, user_ref: userRef }
+          }
+          break
+        case '/oauth2/authorize':
+          assert.ok(renewal)
+          assert.equal(input.scope, 'im.session')
+          assert.ok(request.headers.authorization === `Device ${rotatedDevice}`)
+          authorization.push('renewed_device')
+          data = { status: 'consent_required' }
           break
         default:
           assert.fail('unexpected platform request')
@@ -70,12 +97,20 @@ async function hostFixture(t, beforeSign) {
   t.after(() => new Promise(resolve => service.close(resolve)))
   const storage = await mkdtemp(join(tmpdir(), 'mp-harmony-app-session-'))
   t.after(() => rm(storage, { recursive: true, force: true }))
-  const { MpSdk } = require(process.env.MP_TEST_HARMONY_SDK_MODULE)
-  const sdk = MpSdk.createPlatform({
+  const config = {
     base_url: `http://127.0.0.1:${service.address().port}`, host_key: `hk_${'A'.repeat(24)}`,
     host_secret: 'A'.repeat(43), storage_root: storage, device_id: 'harmony-app-session-fixture',
     device_public_key_b64: publicKeyB64,
-  }, {
+    ...(renewal ? { im: { app_ref: appId, noise_private_key_b64: Buffer.alloc(32, 7).toString('base64url') } } : {}),
+  }
+  const fixture = { requests, authorization, get serviceError() { return serviceError } }
+  if (dart) {
+    const keyPath = join(storage, 'fixture-ed25519.pem')
+    await writeFile(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+    return { ...fixture, config, keyPath }
+  }
+  const { MpSdk } = require(process.env.MP_TEST_HARMONY_SDK_MODULE)
+  const sdk = MpSdk.createPlatform(config, {
     async signDevice(message) {
       await nextTurn()
       const proof = Buffer.from(message, 'base64url')
@@ -83,12 +118,85 @@ async function hostFixture(t, beforeSign) {
       await beforeSign?.()
       return sign(null, proof, privateKey).toString('base64url')
     },
-  })
+  }, undefined, undefined, undefined, tokenProvider)
   t.after(() => sdk.free())
   const launch = await sdk.prepareLaunch('demo_harmony')
   assert.ifError(serviceError)
   assert.equal(launch.app_id, appId)
-  return { sdk, launch, requests, get serviceError() { return serviceError } }
+  return { sdk, launch, requests, authorization, get serviceError() { return serviceError } }
+}
+
+test('reads the Harmony mapped cache only for an admitted launch', { timeout: 12_000 }, async t => {
+  let token = null
+  let reads = 0
+  const { sdk, launch, requests } = await hostFixture(t, undefined, {
+    currentToken() {
+      reads++
+      return token
+    },
+    requestRefresh() {
+      assert.fail('the issuer did not reject the cached account')
+    },
+  })
+
+  await assert.rejects(sdk.bindApp(appId, { launchTicket: 'invalid' }), { code: 1302 })
+  assert.equal(reads, 0)
+  await assert.rejects(sdk.bindApp(appId, { launchTicket: launch.ticket }), { code: 9011 })
+  assert.equal(reads, 1)
+  assert.equal(requests.length, 2)
+
+  token = hostUserToken
+  const app = await sdk.bindApp(appId, { launchTicket: launch.ticket })
+  assert.equal(app.userRef(), userRef)
+  assert.equal(reads, 2)
+  await sdk.bindApp(appId, { launchTicket: launch.ticket, hostUserToken })
+  assert.equal(reads, 2)
+  await sdk.shutdown()
+})
+
+test('refreshes a Harmony mapped account while keeping only same-account sessions', { timeout: 12_000 }, async t => {
+  const rejected = Promise.withResolvers()
+  let refreshes = 0
+  const fixture = await hostFixture(t, undefined, {
+    currentToken: () => hostUserToken,
+    async requestRefresh(reason) {
+      refreshes++
+      rejected.resolve(reason)
+      throw new Error('the host can reject its callback without breaking SDK renewal')
+    },
+  }, { renewal: true })
+  const { sdk, launch } = fixture
+  const app = await sdk.bindApp(appId, { launchTicket: launch.ticket })
+  await assert.rejects(app.im(), { code: 3414 })
+  assert.equal(await rejected.promise, 'rejected')
+  await sdk.updateHostUserToken(rotatedToken)
+  assert.equal(app.userRef(), userRef)
+  await assert.rejects(app.im(), { code: 3413 })
+  await assert.rejects(sdk.updateHostUserToken(otherToken), { code: 3414 })
+  assert.throws(() => app.userRef(), { code: 9010 })
+  assert.equal(sdk.verifyLaunchTicket(launch.ticket, appId), 1302)
+  assert.equal(refreshes, 1)
+  assert.deepEqual(fixture.authorization, ['renewed_device'])
+  assert.ifError(fixture.serviceError)
+  await sdk.shutdown()
+})
+
+if (process.env.MP_TEST_DART_BIN) {
+  test('refreshes a Dart mapped account over the same admitted device contract', { timeout: 20_000 }, async t => {
+    const fixture = await hostFixture(t, undefined, undefined, { renewal: true, dart: true })
+    const dartRoot = fileURLToPath(new URL('../../../bindings-dart/', import.meta.url))
+    const { stdout } = await promisify(execFile)(process.env.MP_TEST_DART_BIN,
+      ['tool/mapped_host_smoke.dart'], {
+        cwd: dartRoot,
+        env: { ...process.env, MP_TEST_MAPPED_CONFIG: JSON.stringify(fixture.config),
+          MP_TEST_MAPPED_KEY: fixture.keyPath, MP_TEST_MAPPED_USER: userRef,
+          MP_TEST_MAPPED_TOKEN: hostUserToken, MP_TEST_MAPPED_ROTATED_TOKEN: rotatedToken,
+          MP_TEST_MAPPED_FOREIGN_TOKEN: otherToken },
+        timeout: 15_000,
+      })
+    assert.match(stdout, /DART_MAPPED_HOST_PASS/)
+    assert.deepEqual(fixture.authorization, ['renewed_device'])
+  })
 }
 
 test('binds the admitted Harmony application through the enrolled device signer', { timeout: 12_000 }, async t => {

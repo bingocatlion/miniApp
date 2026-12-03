@@ -168,6 +168,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_dart_invoke(
         "prepare_launch" => mp_sdk_ffi_prepare_launch(sdk, id, argument, cb, result),
         "bind_app" => mp_sdk_ffi_bind_app(sdk, id, argument, request, cb, result),
         "native_account" => mp_sdk_ffi_native_account_invoke(sdk, id, request, cb, result),
+        "update_host_user_token" => {
+            mp_sdk_ffi_update_host_user_token(sdk, id, argument, cb, result)
+        }
         "app_im" => mp_sdk_ffi_app_im_invoke(sdk, id, argument, request, cb, result),
         "logout" => mp_sdk_ffi_on_host_logout(sdk, id, cb, result),
         "shutdown" => {

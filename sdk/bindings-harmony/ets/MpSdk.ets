@@ -26,6 +26,7 @@ export interface PlatformMpConfig extends MpConfig {
   virtual_file_prefix?: string;
   /** Opts into platform-issued native accounts. Mapped hosts use the default. */
   native_account?: boolean;
+  mapped_host_token_port?: boolean;
   im?: PlatformWire2Config;
 }
 
@@ -67,6 +68,20 @@ export interface ConsentDecision {
 /** Returns an approval or denial after the host displays the requested scopes. */
 export interface PlatformConsentUi {
   decide(prompt: ConsentPrompt): Promise<ConsentDecision>;
+}
+
+/** Reads a memory-only mapped credential and schedules host-owned renewal. */
+export interface PlatformHostUserTokenProvider {
+  currentToken(): string | null;
+  requestRefresh(reason: string): Promise<void>;
+}
+
+interface HostTokenReceipt {
+  token: string;
+}
+
+interface HostTokenRefresh {
+  reason: string;
 }
 
 /** A password or a one-time login code. The SDK requires exactly one. */
@@ -624,6 +639,12 @@ export class MpSdk {
    */
   static create(config: MpConfig, storage?: HarmonySecureStorage, paths?: MpPathResolver,
     signer?: PlatformDeviceSigner, consent?: PlatformConsentUi): MpSdk {
+    return MpSdk.createWithPorts(config, storage, paths, signer, consent);
+  }
+
+  private static createWithPorts(config: MpConfig, storage?: HarmonySecureStorage, paths?: MpPathResolver,
+    signer?: PlatformDeviceSigner, consent?: PlatformConsentUi,
+    tokenProvider?: PlatformHostUserTokenProvider): MpSdk {
     const handler: native.PortHandler = (port: string, reqJson: string): native.PortValue | Promise<native.PortValue> => {
       if (port === 'device.sign') {
         return signDevice(reqJson, signer);
@@ -631,6 +652,18 @@ export class MpSdk {
       if (port === 'auth.consent' && consent !== undefined) {
         return consent.decide(JSON.parse(reqJson) as ConsentPrompt)
           .then((decision: ConsentDecision): string => JSON.stringify(decision));
+      }
+      if (port === 'auth.host_user_token.current' && tokenProvider !== undefined) {
+        const token = tokenProvider.currentToken();
+        if (token === null) {
+          return null;
+        }
+        const receipt: HostTokenReceipt = { token: token };
+        return JSON.stringify(receipt);
+      }
+      if (port === 'auth.host_user_token.refresh' && tokenProvider !== undefined) {
+        const notice: HostTokenRefresh = JSON.parse(reqJson) as HostTokenRefresh;
+        return tokenProvider.requestRefresh(notice.reason).then((): null => null);
       }
       if (storage !== undefined && port.startsWith('secure_storage.')) {
         return storage.handlePort(port, reqJson);
@@ -651,8 +684,17 @@ export class MpSdk {
 
   /** Creates a real platform SDK using an enrolled key supplied by the Harmony host. */
   static createPlatform(config: PlatformMpConfig, signer: PlatformDeviceSigner,
-    storage?: HarmonySecureStorage, paths?: MpPathResolver, consent?: PlatformConsentUi): MpSdk {
-    return MpSdk.create(config, storage, paths, signer, consent);
+    storage?: HarmonySecureStorage, paths?: MpPathResolver, consent?: PlatformConsentUi,
+    tokenProvider?: PlatformHostUserTokenProvider): MpSdk {
+    const resolved: PlatformMpConfig = {
+      base_url: config.base_url, host_key: config.host_key, locale: config.locale,
+      platform: config.platform, modules: config.modules, host_secret: config.host_secret,
+      storage_root: config.storage_root, device_id: config.device_id,
+      device_public_key_b64: config.device_public_key_b64, auth_issuer: config.auth_issuer,
+      virtual_file_prefix: config.virtual_file_prefix, native_account: config.native_account,
+      mapped_host_token_port: tokenProvider !== undefined, im: config.im,
+    };
+    return MpSdk.createWithPorts(resolved, storage, paths, signer, consent, tokenProvider);
   }
 
   /** One bridge call; appId is the DMPApp's appId (cross-checked with __mp.appId, R28). */
@@ -692,6 +734,15 @@ export class MpSdk {
       return new AppSession(this.inner, result.session_id, appId);
     } catch (e) {
       throw toBridgeError(e as Object);
+    }
+  }
+
+  /** Submits a renewed credential for this mapped host's current account. */
+  async updateHostUserToken(token: string): Promise<void> {
+    try {
+      await this.inner.updateHostUserToken(token);
+    } catch (error) {
+      throw toBridgeError(error as Object);
     }
   }
 

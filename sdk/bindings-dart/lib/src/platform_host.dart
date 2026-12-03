@@ -16,6 +16,17 @@ typedef PlatformDeviceSigner = Future<Uint8List> Function(Uint8List challenge);
 /// Displays the issuer's authorization prompt in the trusted host.
 typedef PlatformConsentUi = Future<bool> Function(PlatformConsentPrompt prompt);
 
+enum HostTokenRefreshReason { rejected }
+
+/// Cache and renewal callbacks for a mapped account owned by the trusted host.
+abstract interface class PlatformHostUserTokenProvider {
+  /// Reads the in-memory token without disk or network access.
+  String? currentToken();
+
+  /// Schedules host-owned renewal. Submit the result with [MpSdk.updateHostUserToken].
+  Future<void> requestRefresh(HostTokenRefreshReason reason);
+}
+
 /// Issuer-supplied display fields. The SDK checks the scope before authorization.
 class PlatformConsentPrompt {
   final String appName;
@@ -108,6 +119,7 @@ class MpSdk {
   final PlatformHostBindings _ffi;
   final PlatformDeviceSigner _signer;
   final PlatformConsentUi? _consent;
+  final PlatformHostUserTokenProvider? _hostTokens;
   final _pending = <int, Completer<Object?>>{};
   late final ffi.NativeCallable<PlatformPortNotice> _ports;
   late final ffi.NativeCallable<PlatformResultNotice> _results;
@@ -115,7 +127,7 @@ class MpSdk {
   Future<void>? _closing;
   int _next = 0;
 
-  MpSdk._(this._ffi, this._signer, this._consent);
+  MpSdk._(this._ffi, this._signer, this._consent, this._hostTokens);
 
   /// Opens the foundation off the caller's isolate, retaining the host callbacks on it.
   static Future<MpSdk> create({
@@ -130,9 +142,15 @@ class MpSdk {
     required PlatformDeviceSigner signDevice,
     bool nativeAccount = false,
     PlatformConsentUi? consentUi,
+    PlatformHostUserTokenProvider? hostUserTokenProvider,
     PlatformWire2Config? im,
   }) async {
-    final sdk = MpSdk._(PlatformHostBindings.load(), signDevice, consentUi);
+    final sdk = MpSdk._(
+      PlatformHostBindings.load(),
+      signDevice,
+      consentUi,
+      hostUserTokenProvider,
+    );
     await sdk._initialize({
       'host_key': hostKey,
       'host_secret': hostSecret,
@@ -143,6 +161,7 @@ class MpSdk {
       'platform': platform,
       'device_public_key_b64': _encodeKey(devicePublicKey),
       'native_account': nativeAccount,
+      'mapped_host_token_port': hostUserTokenProvider != null,
       'im': im?._toJson(),
     });
     return sdk;
@@ -221,6 +240,11 @@ class MpSdk {
       'proof': {proof._field: proof._proof},
     });
     return user['user_ref'] as String;
+  }
+
+  /// Submits a renewed credential for this mapped host's current account.
+  Future<void> updateHostUserToken(String token) async {
+    await _call('update_host_user_token', argument: token);
   }
 
   /// Clears the host identity and invalidates its existing app handles.
@@ -326,6 +350,18 @@ class MpSdk {
                         prompt.scopes.map((scope) => scope.name).toList(),
                   }
                 : {'decision': 'deny'};
+          }
+        case 'auth.host_user_token.current':
+          final token = _hostTokens?.currentToken();
+          if (token != null) answer = {'token': token};
+        case 'auth.host_user_token.refresh':
+          final provider = _hostTokens;
+          if (provider == null) {
+            code = 9012;
+          } else {
+            final reason =
+                HostTokenRefreshReason.values.byName(body['reason'] as String);
+            await provider.requestRefresh(reason);
           }
         default:
           code = 9012;

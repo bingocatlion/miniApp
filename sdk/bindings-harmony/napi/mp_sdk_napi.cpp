@@ -486,6 +486,19 @@ napi_value NativeAccountInvoke(napi_env env, napi_callback_info info) {
   return promise;
 }
 
+/// Forwards a refreshed host credential through the trusted asynchronous API.
+napi_value UpdateHostUserToken(napi_env env, napi_callback_info info) {
+  CallInfo ci;
+  std::string token;
+  if (!Unpack(env, info, &ci) || !GetString(env, ci.argv[0], &token)) {
+    return ThrowInvalid(env, "updateHostUserToken(token)");
+  }
+  napi_deferred deferred = nullptr;
+  napi_value promise = NewPromise(env, &deferred);
+  ci.session->UpdateHostUserToken(deferred, token);
+  return promise;
+}
+
 napi_value Shutdown(napi_env env, napi_callback_info info) {
   CallInfo ci;
   if (!Unpack(env, info, &ci)) return ThrowInvalid(env, "shutdown()");
@@ -623,6 +636,7 @@ napi_value Create(napi_env env, napi_callback_info info) {
       {"unbindApp", nullptr, UnbindApp, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"onHostLogout", nullptr, OnHostLogout, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"nativeAccountInvoke", nullptr, NativeAccountInvoke, nullptr, nullptr, nullptr, napi_default, nullptr},
+      {"updateHostUserToken", nullptr, UpdateHostUserToken, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"shutdown", nullptr, Shutdown, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"bridgeSubscribe", nullptr, BridgeSubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
       {"unsubscribe", nullptr, Unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},

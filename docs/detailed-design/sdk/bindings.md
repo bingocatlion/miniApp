@@ -846,6 +846,14 @@ Dart 的平台宿主从包入口导入 `MpSdk`，通过 `await MpSdk.create(...)
 
 平台原生库目标为 `mp-sdk-dart-platform`，内含共享 C ABI。Dart 先接收端口编号，再复制请求 JSON，结果 JSON 的所有权由内核移交给 Dart。关闭时先终止端口等待、排空已受理的结果，再释放 SDK 和 isolate 回调。现有 `SdkClient` 和预签发凭据入口继续使用原来的动态库，平台库与移动端 Flutter 制品的整合由 F6 7.5 跟踪。 [本机用法与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
 
+### Dart 与 Harmony 映射账号
+
+Dart 使用 `MpSdk.create(hostUserTokenProvider: ...)`。Harmony 使用 `MpSdk.createPlatform` 的第六个参数传入 `PlatformHostUserTokenProvider`。两端的 `currentToken()` 仅读取宿主内存缓存。有效票据在未显式传入令牌时读取该缓存，空缓存返回 9011。原生账号模式仅接受自己的认证入口。
+
+绑定或设备续期被 Auth 以 3414 拒绝时，宿主收到 `requestRefresh(rejected)`。宿主按自己的认证流程更新缓存，再调用 `updateHostUserToken(token)`。同一账号保留现有应用句柄。账号发生变化时，旧会话和票据被撤销，宿主需要重新启动及绑定应用。
+
+共享 C ABI 在 SDK 阻塞工作线程上调用 `auth.host_user_token.current` 和 `auth.host_user_token.refresh`。第一个端口接收空对象，返回 `{"token":"…"}` 或空值。第二个端口接收 `{"reason":"rejected"}`，属于通知端口。令牌提交使用宿主专用的 `mp_sdk_ffi_update_host_user_token`。 [本机合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。
