@@ -45,6 +45,134 @@ struct Check {
 
 const EPOCH: i64 = 1_900_000_000;
 
+/// Live account and role changes restrict signed credentials that lack an MFA proof.
+#[actix_web::test]
+async fn restricts_existing_unverified_sessions_when_mfa_becomes_required() {
+    let Fixture {
+        mut owner,
+        tenant,
+        foreign,
+        pool,
+        clock,
+    } = fixture();
+    let sessions = PgConsoleSessions::new(pool, clock.clone());
+    let config_dir = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        config_dir.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(&config.jwt.console, clock)
+        .unwrap()
+        .unwrap();
+    let mut tokens = Vec::new();
+    for (audience, tenant_id, user_id, mfa) in [
+        (Audience::Tenant, tenant, 71, false),
+        (Audience::Tenant, tenant, 71, true),
+        (Audience::Dev, tenant, 72, false),
+        (Audience::Ops, Uuid::nil(), 73, false),
+    ] {
+        let grant = sessions
+            .issue(audience, tenant_id, user_id, mfa)
+            .await
+            .unwrap();
+        tokens.push(jwt.issue_access(audience, &grant.identity).unwrap());
+    }
+    let verifier = JwtConsoleTokens::new(jwt, Arc::new(sessions));
+    let restricted = |audience, token: &str| verifier.verify(audience, token);
+
+    owner.batch_execute(&format!(
+        "INSERT INTO public.casbin_rule (ptype,v0,v1,v2,app_id)
+            VALUES ('g','u:71','tenant_owner','{foreign}',777);
+         INSERT INTO mp_developer.developer_org (tenant_id,org_ref,name,owner_user_id,state)
+            VALUES ('{tenant}','org_mfa_fixture','MFA Fixture',72,'pending');
+         INSERT INTO mp_developer.developer_member (org_id,user_id,role,state)
+            SELECT id,72,'owner','active' FROM mp_developer.developer_org WHERE org_ref='org_mfa_fixture';"
+    )).unwrap();
+    for (audience, index, expected) in [
+        (Audience::Tenant, 0, false),
+        (Audience::Tenant, 1, false),
+        (Audience::Dev, 2, false),
+        (Audience::Ops, 3, true),
+    ] {
+        assert_eq!(
+            restricted(audience, &tokens[index])
+                .await
+                .unwrap()
+                .mfa_restricted,
+            expected
+        );
+    }
+
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO public.casbin_rule (ptype,v0,v1,v2,app_id) VALUES
+            ('g','u:71','tenant_reviewer','{tenant}',777),
+            ('g','tenant_reviewer','tenant_admin','{tenant}',777);
+         UPDATE mp_developer.developer_org SET state='active' WHERE org_ref='org_mfa_fixture';"
+        ))
+        .unwrap();
+    for (audience, index, expected) in [
+        (Audience::Tenant, 0, true),
+        (Audience::Tenant, 1, false),
+        (Audience::Dev, 2, true),
+    ] {
+        assert_eq!(
+            restricted(audience, &tokens[index])
+                .await
+                .unwrap()
+                .mfa_restricted,
+            expected
+        );
+    }
+
+    owner
+        .batch_execute(&format!(
+            "DELETE FROM public.casbin_rule WHERE v0='tenant_reviewer' AND v2='{tenant}';
+         INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
+           VALUES ('{tenant}', '{{\"force_mfa_roles\":[\"tenant_reviewer\"]}}');
+         UPDATE mp_developer.developer_member SET state='removed' WHERE user_id=72;"
+        ))
+        .unwrap();
+    assert!(
+        restricted(Audience::Tenant, &tokens[0])
+            .await
+            .unwrap()
+            .mfa_restricted
+    );
+    assert!(
+        !restricted(Audience::Dev, &tokens[2])
+            .await
+            .unwrap()
+            .mfa_restricted
+    );
+    owner
+        .batch_execute("UPDATE public.users SET mfa_enabled=true WHERE id=72")
+        .unwrap();
+    assert!(
+        restricted(Audience::Dev, &tokens[2])
+            .await
+            .unwrap()
+            .mfa_restricted
+    );
+
+    let scoped = diesel::sql_query(
+        "SELECT NOT has_function_privilege(
+           'mp_identity_readonly', 'mp_identity.console_mfa_required(uuid,bigint)', 'EXECUTE'
+         ) AND NOT has_function_privilege(
+           'mp_auth_app', 'mp_identity.console_mfa_required(uuid,bigint)', 'EXECUTE'
+         ) AS ok",
+    )
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(scoped.ok);
+}
+
 /// An isolated set of console accounts and a database pool with the identity app role.
 struct Fixture {
     owner: PgConnection,

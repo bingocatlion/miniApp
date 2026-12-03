@@ -112,6 +112,7 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 
 [参: `0019_mfa_challenge` 设计稿；`db/schema.md` `mp_auth.mfa_challenge`]。
 
+- 访问限制在控制台鉴权阶段应用。会话目录先核对 JWT 与持久会话，再通过租户事务读取账号当前的 MFA 要求。运营账号、租户 Owner/Admin、活跃开发组织的 Owner、租户策略指定的角色以及已登记 MFA 的账号都需要验证。角色或登记状态变化后，仍持有 `mfa=false` 凭据的用户在下一次请求收到相应限制。白名单精确匹配控制台的 HTTP 方法和目录路径。
 - enroll：生成 20 字节 secret（base32），`otpauth://totp/Owl:{username}?issuer=Owl&secret=…`，暂存 Redis `mp:mfa:enroll:{uid}` 10 分钟；返回 URI 与 10 个一次性恢复码（argon2 哈希存 `users.mfa_recovery_hashes text[]`，schema §1）。enroll 确认成功后 secret 以 KMS 信封加密持久化到 `users.mfa_secret_enc`，`mfa_enabled = true`。
 - verify（enroll 确认或登录）：RFC 6238，30s 步长，允许 ±1 步；`mfa_challenge.attempts ≥ 5` → 作废；成功 `verified_at=now`，登录路径随后签发 `mfa=true` 的 token。
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。

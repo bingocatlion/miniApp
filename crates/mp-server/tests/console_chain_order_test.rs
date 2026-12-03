@@ -15,7 +15,9 @@ use mp_server::errors::{ErrorCode, JsonApiError};
 use mp_server::middleware::i18n::I18nMiddleware;
 use mp_server::middleware::RequestIdMiddleware;
 use mp_server::roles::Surface as RoleSurface;
-use mp_server::services::auth::console::{AccountKind, Audience, ConsoleIdentity, ConsoleJwt};
+use mp_server::services::auth::console::{
+    AccountKind, Audience, ConsoleIdentity, ConsoleJwt, ConsoleSessionAccess,
+};
 use mp_server::surfaces::console::{ConsoleAuth, ConsoleSessionLookup, JwtConsoleTokens};
 use mp_server::surfaces::{self, console::Guarded};
 use mp_server::worker::Clock;
@@ -182,16 +184,102 @@ impl ConsoleSessionLookup for OneSession {
         &self,
         audience: Audience,
         identity: &ConsoleIdentity,
-    ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>> {
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>> {
         self.lookups.fetch_add(1, Ordering::Relaxed);
         let active = self.active.load(Ordering::Relaxed)
-            && audience == Audience::Dev
+            && (audience == Audience::Ops) == self.subject.tenant_id.is_nil()
             && self.subject == *identity;
         Box::pin(async move {
             active
-                .then(|| Some("en-US".to_owned()))
+                .then(|| ConsoleSessionAccess {
+                    locale: Some("en-US".to_owned()),
+                    mfa_restricted: false,
+                })
                 .ok_or(ErrorCode::TokenInvalid)
         })
+    }
+}
+
+/// A signed, unenrolled operator credential reaches only the account recovery routes.
+#[actix_web::test]
+async fn restricts_unverified_operator_before_console_handlers() {
+    use actix_web::{http::Method, HttpResponse};
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        directory.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(
+        &config.jwt.console,
+        Arc::new(TestTime(AtomicI64::new(1_900_000_000))),
+    )
+    .unwrap()
+    .unwrap();
+    let subject = ConsoleIdentity {
+        tenant_id: SYSTEM,
+        user_id: 72,
+        public_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        kind: AccountKind::Operator,
+        mfa: false,
+    };
+    let token = jwt.issue_access(Audience::Ops, &subject).unwrap();
+    let verifier = Arc::new(JwtConsoleTokens::new(
+        jwt,
+        Arc::new(OneSession {
+            subject,
+            active: AtomicBool::new(true),
+            lookups: AtomicUsize::new(0),
+        }),
+    ));
+    let routes = [
+        (Method::GET, "/menu/user", false),
+        (Method::POST, "/auth/mfa:enroll", true),
+        (Method::POST, "/auth/mfa:verify", true),
+        (Method::POST, "/auth/mfa:disable", true),
+        (Method::GET, "/user/info", true),
+        (Method::POST, "/auth/logout", true),
+        (Method::GET, "/auth/mfa:enroll", false),
+        (Method::POST, "/auth/mfa:enroll-extra", false),
+        (Method::GET, "/user/info/private", false),
+    ];
+    let app = atest::init_service(App::new().service({
+        let mut scope = web::scope(Surface::Admin.prefix());
+        for (method, path, _) in &routes {
+            scope = scope.route(
+                path,
+                web::method(method.clone()).to(|| async { HttpResponse::Ok().finish() }),
+            );
+        }
+        scope.wrap(ConsoleAuth::new(Surface::Admin, verifier))
+    }))
+    .await;
+    for (method, path, allowed) in routes {
+        let response = atest::call_service(
+            &app,
+            atest::TestRequest::default()
+                .method(method.clone())
+                .uri(&format!("{}{path}", Surface::Admin.prefix()))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(
+            response.status().as_u16(),
+            if allowed { 200 } else { 403 },
+            "{method} {path}"
+        );
+        if !allowed {
+            let body: serde_json::Value = atest::read_body_json(response).await;
+            assert_eq!(body["code"], 1103);
+        }
     }
 }
 

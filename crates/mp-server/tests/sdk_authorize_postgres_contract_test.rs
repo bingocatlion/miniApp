@@ -577,6 +577,7 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
                     tenant_id,
                     user_id,
                     aud: aud.into(),
+                    mfa_restricted: false,
                     locale: None,
                 },
             )

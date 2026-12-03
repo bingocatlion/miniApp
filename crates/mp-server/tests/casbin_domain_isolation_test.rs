@@ -96,6 +96,7 @@ fn principal(user_id: i64, tenant_id: Uuid, aud: &str) -> ConsolePrincipal {
         user_id,
         tenant_id,
         aud: aud.into(),
+        mfa_restricted: false,
         locale: None,
     }
 }

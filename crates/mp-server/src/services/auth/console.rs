@@ -92,6 +92,13 @@ pub struct ConsoleIdentity {
     pub mfa: bool,
 }
 
+/// Current account settings returned by a session authority after validating a JWT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsoleSessionAccess {
+    pub locale: Option<String>,
+    pub mfa_restricted: bool,
+}
+
 impl ConsoleIdentity {
     /// Checks the signed account class, usable identifiers and system-tenant boundary.
     pub(crate) fn validate(&self, audience: Audience) -> Result<(), ErrorCode> {

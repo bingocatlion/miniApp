@@ -25,6 +25,7 @@
 - [x] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
   - 2026-12-03 受限 PG17 验证运营第三次签发吊销最早会话，即使该会话刚刷新。三面并发签发保留 10、5、2 个有效会话，空闲过期会话和其他账号保持各自的状态，首代摘要写入失败会回滚淘汰。
 - [ ] 2.7 MFA：登录路径 `mfa_challenge`（5 分钟）与 1104、`mfa=false` 受限会话放行白名单；验证：L2 `should_restrict_session_when_mfa_not_enrolled` 断言 `auth.menu` 1103、`auth.mfa.enroll` 200
+  - 2026-12-03 已实现白名单和受限 PG 会话目录的实时角色规则。覆盖运营菜单 1103、白名单入口及相邻路径拒绝、租户角色继承和自定义必需角色、开发组织状态变化以及账号启用 MFA 后的现有凭据。登记处理器和登录挑战继续跟踪。
 - [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
 - [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
 - [ ] 2.10 清零 `docs/migration/tenant-predicate-backlog.md` 中 f3 负责的条目：`DieselUserRepository`、`DieselAuthRefreshSessionRepository`、`DieselAuthSessionOutboxRepository` 的全部方法在 `TenantTx::run`（带 `tenant_id` 谓词）或 `TenantTx::run_system` 中执行（用户决定 2026-11-02，f2 任务 7.5 方案 C）；依赖：f2 任务 7.3、7.4；验证：三个仓储的 postgres 契约测试各含一条覆盖全部方法的 `assert_tenant_predicate!` 用例且通过，backlog 的 f3 小节为空

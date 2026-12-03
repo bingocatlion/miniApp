@@ -17,7 +17,7 @@ use crate::{
     db::DbPool,
     errors::ErrorCode,
     repository::RepositoryError,
-    services::auth::console::{Audience, ConsoleIdentity},
+    services::auth::console::{Audience, ConsoleIdentity, ConsoleSessionAccess},
 };
 
 use super::{
@@ -211,6 +211,15 @@ impl PgConsoleSessions {
         audience: Audience,
         identity: &ConsoleIdentity,
     ) -> Result<Option<String>, ErrorCode> {
+        Ok(self.active_access(audience, identity).await?.locale)
+    }
+
+    /// Confirms the signed session and checks the current rules for credentials without MFA.
+    pub async fn active_access(
+        &self,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+    ) -> Result<ConsoleSessionAccess, ErrorCode> {
         identity.validate(audience)?;
         let identity = *identity;
         self.run(move |conn, clock| {
@@ -231,7 +240,11 @@ impl PgConsoleSessions {
                 if !account.is_active || account.public_id != identity.public_id {
                     return Err(ErrorCode::TokenInvalid.into());
                 }
-                Ok(account.locale)
+                Ok(ConsoleSessionAccess {
+                    locale: account.locale,
+                    mfa_restricted: !identity.mfa
+                        && mfa_required(conn, key.tenant_id, session.user_id)?,
+                })
             })
         })
         .await
@@ -252,6 +265,26 @@ impl PgConsoleSessions {
         .map_err(|_| ErrorCode::ServiceUnavailable)?
         .map_err(SessionError::code)
     }
+}
+
+/// Reads the MFA requirement for one account under its tenant transaction.
+pub(super) fn mfa_required(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    user_id: i64,
+) -> Result<bool, diesel::result::Error> {
+    #[derive(QueryableByName)]
+    struct Requirement {
+        #[diesel(sql_type = Nullable<Bool>)]
+        required: Option<bool>,
+    }
+
+    diesel::sql_query("SELECT mp_identity.console_mfa_required($1,$2) AS required")
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<BigInt, _>(user_id)
+        .get_result::<Requirement>(conn)?
+        .required
+        .ok_or(diesel::result::Error::NotFound)
 }
 
 /// Internal failure types keep database diagnostics out of public credential responses.

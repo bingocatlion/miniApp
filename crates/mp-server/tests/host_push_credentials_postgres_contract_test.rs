@@ -531,6 +531,7 @@ async fn should_notify_host_admin_on_initial_delivery_and_retry_rejection() {
                         tenant_id: *tenant_id,
                         user_id: *user_id,
                         aud: "mp-tenant".into(),
+                        mfa_restricted: false,
                         locale: None,
                     },
                 )

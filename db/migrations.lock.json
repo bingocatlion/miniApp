@@ -142,6 +142,8 @@
     "core/2026-12-03-000068_0068_console_account_lookup/up.sql": "bfe252bca3cf8548e3ee657edfdf2e9c844e537e8b525c468ea1a04e97baecf4",
     "core/2026-12-03-000069_0069_console_sign_in_throttle/down.sql": "9b531c75916a350b904140b82652f848b2952e314b1529ffc95f36bc16850105",
     "core/2026-12-03-000069_0069_console_sign_in_throttle/up.sql": "99d41eabe0b19ff02191046bbd733d8c6cb1eacb86ed327d411cfea86a523855",
+    "core/2026-12-03-000070_0070_console_mfa_policy/down.sql": "b7afc65e64f89d0453c0a0b440696ffd84198fb759fda3bec2e31e67a1446057",
+    "core/2026-12-03-000070_0070_console_mfa_policy/up.sql": "a815f0b67f4e14c6f4b8fd7a694b06c865179619bf2a4f3286c0e8a2e2afca14",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

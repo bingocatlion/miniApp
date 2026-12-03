@@ -17,16 +17,19 @@ use crate::errors::{ErrorCode, JsonApiError};
 use crate::middleware::auth::AuthenticatedUser;
 use crate::middleware::i18n::refine_locale;
 use crate::middleware::tenant::{tenant_status, TenantContext, SYSTEM_ADMIN_TENANT_ID};
-use crate::services::auth::console::{Audience, ConsoleIdentity, ConsoleJwt};
+use crate::services::auth::console::{Audience, ConsoleIdentity, ConsoleJwt, ConsoleSessionAccess};
 use actix_web::{
     body::EitherBody,
     dev::{Service, ServiceRequest, ServiceResponse, Transform},
-    http::header::AUTHORIZATION,
+    http::{header::AUTHORIZATION, Method},
     Error, HttpMessage, HttpRequest,
 };
 use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
-use mp_contract::{MethodSpec, Surface};
+use mp_contract::{
+    AuthLogoutDev, AuthMfaDisableDev, AuthMfaEnrollDev, AuthMfaVerifyDev, AuthUserInfoDev,
+    MethodSpec, Surface,
+};
 use std::future::{ready, Ready};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -59,6 +62,8 @@ pub struct ConsolePrincipal {
     pub aud: String,
     /// `users.locale`, used to refine the response language.
     pub locale: Option<String>,
+    /// The credential may only be used for MFA and essential account routes.
+    pub mfa_restricted: bool,
 }
 
 /// Verifies a console bearer token (signature, expiry, session); f3 implements it per aud.
@@ -71,14 +76,14 @@ pub trait ConsoleTokenVerifier: Send + Sync + 'static {
     ) -> LocalBoxFuture<'static, Result<ConsolePrincipal, ErrorCode>>;
 }
 
-/// Resolves an active session for a verified console JWT and returns the account locale.
+/// Resolves an active session and its current access policy for a verified console JWT.
 pub trait ConsoleSessionLookup: Send + Sync + 'static {
     /// Checks the session, account and tenant together under the verified audience.
     fn require_active(
         &self,
         audience: Audience,
         identity: &ConsoleIdentity,
-    ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>>;
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>>;
 }
 
 #[cfg(feature = "diesel-backend")]
@@ -87,10 +92,10 @@ impl ConsoleSessionLookup for crate::repository::diesel_impl::console_sessions::
         &self,
         audience: Audience,
         identity: &ConsoleIdentity,
-    ) -> LocalBoxFuture<'static, Result<Option<String>, ErrorCode>> {
+    ) -> LocalBoxFuture<'static, Result<ConsoleSessionAccess, ErrorCode>> {
         let directory = self.clone();
         let identity = *identity;
-        Box::pin(async move { directory.active_locale(audience, &identity).await })
+        Box::pin(async move { directory.active_access(audience, &identity).await })
     }
 }
 
@@ -118,12 +123,14 @@ impl ConsoleTokenVerifier for JwtConsoleTokens {
         let sessions = self.sessions.clone();
         Box::pin(async move {
             let identity = identity?;
-            let locale = sessions.require_active(audience, &identity).await?;
+            let access = sessions.require_active(audience, &identity).await?;
             Ok(ConsolePrincipal {
                 user_id: identity.user_id,
                 tenant_id: identity.tenant_id,
                 aud: audience.as_str().into(),
-                locale,
+                locale: access.locale,
+                mfa_restricted: access.mfa_restricted
+                    || (audience == Audience::Ops && !identity.mfa),
             })
         })
     }
@@ -248,6 +255,7 @@ fn reject<B>(
 /// Bearer token → [`ConsolePrincipal`]; the token's `aud` must match the surface (else 1102).
 pub struct ConsoleAuth {
     audience: Audience,
+    prefix: &'static str,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
@@ -255,7 +263,11 @@ impl ConsoleAuth {
     pub fn new(surface: Surface, verifier: Arc<dyn ConsoleTokenVerifier>) -> Self {
         let audience = Audience::from_path_prefix(surface.prefix())
             .expect("console authentication requires a console surface");
-        Self { audience, verifier }
+        Self {
+            audience,
+            prefix: surface.prefix(),
+            verifier,
+        }
     }
 }
 
@@ -274,6 +286,7 @@ where
         ready(Ok(ConsoleAuthService {
             service: Rc::new(service),
             audience: self.audience,
+            prefix: self.prefix,
             verifier: self.verifier.clone(),
         }))
     }
@@ -282,6 +295,7 @@ where
 pub struct ConsoleAuthService<S> {
     service: Rc<S>,
     audience: Audience,
+    prefix: &'static str,
     verifier: Arc<dyn ConsoleTokenVerifier>,
 }
 
@@ -306,6 +320,7 @@ where
         let service = self.service.clone();
         let verifier = self.verifier.clone();
         let audience = self.audience;
+        let prefix = self.prefix;
         Box::pin(async move {
             let Some(token) = token else {
                 return reject(req, ErrorCode::TokenInvalid);
@@ -318,14 +333,35 @@ where
                 tracing::debug!(expected = audience.as_str(), got = %principal.aud, "aud mismatch");
                 return reject(req, ErrorCode::TokenInvalid);
             }
+            refine_locale(&req, principal.locale.as_deref(), None);
+            if principal.mfa_restricted && !allowed_during_mfa(&req, prefix) {
+                return reject(req, ErrorCode::PermissionDenied);
+            }
             req.extensions_mut().insert(AuthenticatedUser {
                 user_id: principal.user_id,
                 tenant_id: principal.tenant_id,
             });
-            refine_locale(&req, principal.locale.as_deref(), None);
             req.extensions_mut().insert(principal);
             Ok(service.call(req).await?.map_into_left_body())
         })
+    }
+}
+
+/// Matches the shared console MFA and account routes at their exact method and path.
+fn allowed_during_mfa(req: &ServiceRequest, prefix: &str) -> bool {
+    let Some(path) = req.path().strip_prefix(prefix) else {
+        return false;
+    };
+    match *req.method() {
+        Method::GET => path == AuthUserInfoDev::PATH,
+        Method::POST => [
+            AuthMfaEnrollDev::PATH,
+            AuthMfaVerifyDev::PATH,
+            AuthMfaDisableDev::PATH,
+            AuthLogoutDev::PATH,
+        ]
+        .contains(&path),
+        _ => false,
     }
 }
 
