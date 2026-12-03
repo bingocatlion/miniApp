@@ -450,4 +450,264 @@ async fn should_restrict_session_when_mfa_not_enrolled() {
         test::read_body_json::<Value, _>(already_enrolled).await["code"],
         1103
     );
+
+    let refused = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/api/v1/admin/auth/mfa:disable")
+            .insert_header(("Authorization", format!("Bearer {upgraded}")))
+            .set_json(json!({ "password": password, "totp": code }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(refused.status().as_u16(), 403);
+    assert_eq!(
+        test::read_body_json::<Value, _>(refused).await["code"],
+        1103
+    );
+}
+
+/// An Owner cannot disable MFA. Eligible staff prove both factors and lose their elevated sessions.
+#[actix_web::test]
+async fn disable_mfa_rechecks_owner_and_replaces_session_privileges() {
+    use diesel::sql_types::{BigInt, Binary, Bool, Uuid as SqlUuid};
+    use mp_server::surfaces::tenancy::PgTenantDirectory;
+
+    let url = pg_test_db::fresh_database_url("console_mfa_disable");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let role = format!("disable_{}", Uuid::new_v4().simple());
+    let password = "disable-fixture-pass";
+    let hash = Argon2::default()
+        .hash_password(
+            password.as_bytes(),
+            &SaltString::encode_b64(b"disable-fixture").unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'disable_fixture';
+         GRANT mp_identity_app TO {role};
+         INSERT INTO tenants (id,name,domain,state) VALUES ('{tenant}','Disable','disable.fixture.invalid','active');
+         INSERT INTO users (id,tenant_id,username,email,password_hash,account_kind,mfa_enabled,mfa_recovery_hashes)
+            VALUES (401,'{tenant}','staff','staff@disable.fixture.invalid','{hash}','tenant_staff',true,ARRAY['fixture-hash']),
+                   (402,'{tenant}','dev_owner','owner@disable.fixture.invalid','{hash}','developer',true,ARRAY['fixture-hash']);
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES
+            ('g','u:401','delegated_owner','{tenant}'), ('g','delegated_owner','tenant_owner','{tenant}');
+         INSERT INTO mp_developer.developer_org (tenant_id,org_ref,name,owner_user_id,state)
+            VALUES ('{tenant}','org_fixture_owner','Owner fixture',402,'active');
+         INSERT INTO mp_developer.developer_member (org_id,user_id,role)
+            SELECT id,402,'owner' FROM mp_developer.developer_org WHERE org_ref='org_fixture_owner';"
+    )).unwrap();
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted.set_password(Some("disable_fixture")).unwrap();
+    let pool = Pool::builder()
+        .max_size(4)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let epoch = 1_900_000_000;
+    let clock = Arc::new(TestClock(AtomicI64::new(epoch)));
+    let sessions = PgConsoleSessions::new(pool.clone(), clock.clone());
+    let directory = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        directory.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = || {
+        ConsoleJwt::from_config(&config.jwt.console, clock.clone())
+            .unwrap()
+            .unwrap()
+    };
+    let key_path = directory.path().join("disable-kms");
+    std::fs::write(&key_path, [0x33; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
+    let key_ref = "console-disable-fixture";
+    let seed = b"12345678901234567890";
+    let sealed = kms.wrap(key_ref, seed).await.unwrap();
+    diesel::sql_query("UPDATE users SET mfa_secret_enc=$1, mfa_last_step=$2 WHERE id IN (401,402)")
+        .bind::<Binary, _>(sealed)
+        .bind::<BigInt, _>(epoch / 30 - 1)
+        .execute(&mut owner)
+        .unwrap();
+    let current = sessions
+        .issue(Audience::Tenant, tenant, 401, true)
+        .await
+        .unwrap();
+    let other = sessions
+        .issue(Audience::Tenant, tenant, 401, true)
+        .await
+        .unwrap();
+    let token = jwt()
+        .issue_access(Audience::Tenant, &current.identity)
+        .unwrap();
+    let other_token = jwt()
+        .issue_access(Audience::Tenant, &other.identity)
+        .unwrap();
+    let dev = sessions
+        .issue(Audience::Dev, tenant, 402, true)
+        .await
+        .unwrap();
+    let dev_token = jwt().issue_access(Audience::Dev, &dev.identity).unwrap();
+    let cache = CacheClient::open(
+        &std::env::var("MP_TEST_REDIS_URL").expect("local Redis fixture"),
+        CacheKeyspace::new("test", Some(&format!("mp:disable:{}:", Uuid::new_v4()))).unwrap(),
+    )
+    .unwrap();
+    let mut chains = surfaces::SurfaceChains::offline();
+    chains.console.verifier = Arc::new(JwtConsoleTokens::new(jwt(), Arc::new(sessions.clone())));
+    chains.console.tenants = Arc::new(PgTenantDirectory::new(pool));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(ConsoleMfaEnrollment::new(
+                sessions.clone(),
+                cache,
+                kms,
+                key_ref.into(),
+                Arc::new(jwt()),
+            )))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([RoleSurface::Console]),
+                    &chains,
+                    |surface, prefix, cfg| {
+                        surfaces::mount_all(surface, prefix, cfg);
+                        if surface == Surface::Tenant {
+                            cfg.route(
+                                "/menu/user",
+                                web::get().to(|| async { HttpResponse::Ok().finish() }),
+                            );
+                        }
+                    },
+                )
+            }),
+    )
+    .await;
+    let disable = |password: &str, totp: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/v1/tenant/auth/mfa:disable")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .set_json(json!({ "password": password, "totp": totp }))
+                .to_request(),
+        )
+    };
+    let code = authenticator_code(seed, epoch);
+    let forbidden = disable(password, &code).await;
+    assert_eq!(forbidden.status().as_u16(), 403);
+    assert_eq!(
+        test::read_body_json::<Value, _>(forbidden).await["code"],
+        1103
+    );
+    let org_owner = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .uri("/api/v1/dev/auth/mfa:disable")
+            .insert_header(("Authorization", format!("Bearer {dev_token}")))
+            .set_json(json!({ "password": password, "totp": code }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(org_owner.status().as_u16(), 403);
+    assert_eq!(
+        test::read_body_json::<Value, _>(org_owner).await["code"],
+        1103
+    );
+    diesel::sql_query("DELETE FROM public.casbin_rule WHERE v2=$1 AND v0='delegated_owner'")
+        .bind::<diesel::sql_types::Text, _>(tenant.to_string())
+        .execute(&mut owner)
+        .unwrap();
+    let denied = disable("wrong password", &code).await;
+    assert_eq!(denied.status().as_u16(), 401);
+    assert_eq!(test::read_body_json::<Value, _>(denied).await["code"], 1100);
+    let used = authenticator_code(seed, epoch - 30);
+    let replayed = disable(password, &used).await;
+    assert_eq!(replayed.status().as_u16(), 401);
+    assert_eq!(
+        test::read_body_json::<Value, _>(replayed).await["code"],
+        1104
+    );
+    for _ in 0..3 {
+        let invalid = disable(password, "not a code").await;
+        assert_eq!(invalid.status().as_u16(), 401);
+    }
+    let burned = disable(password, &code).await;
+    assert_eq!(burned.status().as_u16(), 401);
+    assert_eq!(test::read_body_json::<Value, _>(burned).await["code"], 1104);
+    clock.0.store(epoch + 300, Ordering::Relaxed);
+    let new_code = authenticator_code(seed, epoch + 300);
+    owner.batch_execute(
+        "CREATE FUNCTION public.reject_disabled_session() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fixture rejects MFA downgrade'; END;
+         $$;
+         CREATE TRIGGER reject_disabled_session BEFORE UPDATE OF mfa ON mp_identity.console_session
+           FOR EACH ROW WHEN (NEW.user_id = 401) EXECUTE FUNCTION public.reject_disabled_session();",
+    ).unwrap();
+    let failed = disable(password, &new_code).await;
+    assert_eq!(failed.status().as_u16(), 503);
+    let elevated = test::call_service(
+        &app,
+        test::TestRequest::get()
+            .uri("/api/v1/tenant/menu/user")
+            .insert_header(("Authorization", format!("Bearer {other_token}")))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(elevated.status().as_u16(), 200);
+    owner
+        .batch_execute("DROP TRIGGER reject_disabled_session ON mp_identity.console_session;")
+        .unwrap();
+    let disabled = disable(password, &new_code).await;
+    assert_eq!(disabled.status().as_u16(), 200);
+    assert_eq!(disabled.headers().get("Cache-Control").unwrap(), "no-store");
+    let disabled = test::read_body_json::<Value, _>(disabled).await;
+    let replacement = disabled["data"]["access_token"].as_str().unwrap();
+    for (bearer, expected) in [
+        (&token[..], 401),
+        (&other_token[..], 401),
+        (replacement, 200),
+    ] {
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/v1/tenant/menu/user")
+                .insert_header(("Authorization", format!("Bearer {bearer}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), expected);
+    }
+    let rotated = sessions
+        .rotate(Audience::Tenant, current.refresh.expose())
+        .await
+        .unwrap();
+    assert_eq!(rotated.identity.session_id, current.identity.session_id);
+    assert!(!rotated.identity.mfa);
+    assert!(matches!(
+        sessions
+            .rotate(Audience::Tenant, other.refresh.expose())
+            .await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    #[derive(QueryableByName)]
+    struct Cleared {
+        #[diesel(sql_type = Bool)]
+        ok: bool,
+    }
+    let cleared = diesel::sql_query(
+        "SELECT NOT mfa_enabled AND mfa_secret_enc IS NULL AND mfa_last_step IS NULL
+             AND cardinality(mfa_recovery_hashes)=0 AS ok FROM users WHERE tenant_id=$1 AND id=401",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .get_result::<Cleared>(&mut owner)
+    .unwrap();
+    assert!(cleared.ok);
 }

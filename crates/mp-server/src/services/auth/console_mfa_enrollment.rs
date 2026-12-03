@@ -12,7 +12,10 @@ use serde::Serialize;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{errors::ErrorCode, repository::diesel_impl::console_sessions::PgConsoleSessions};
+use crate::{
+    errors::ErrorCode, repository::diesel_impl::console_sessions::PgConsoleSessions,
+    security::password::verify_argon2id,
+};
 
 use super::{
     console::{Audience, ConsoleIdentity, ConsoleJwt, PendingConsoleEnrollment},
@@ -40,9 +43,9 @@ pub(crate) struct EnrollmentSetup {
     expires_in: u64,
 }
 
-/// Credentials for the existing session after successful enrollment.
+/// Credentials for the existing session after its MFA state changes.
 #[derive(Serialize)]
-pub(crate) struct EnrollmentConfirmation {
+pub(crate) struct MfaSessionUpdate {
     access_token: String,
     expires_in: i64,
 }
@@ -121,7 +124,7 @@ impl ConsoleMfaEnrollment {
         identity: ConsoleIdentity,
         challenge_id: Uuid,
         code: &str,
-    ) -> Result<EnrollmentConfirmation, ErrorCode> {
+    ) -> Result<MfaSessionUpdate, ErrorCode> {
         let key = enrollment_key(identity);
         let raw: Option<Vec<u8>> = tokio::time::timeout(CACHE_TIMEOUT, async {
             self.cache.connect().await?.get(&key).await
@@ -157,7 +160,54 @@ impl ConsoleMfaEnrollment {
         if !matches!(cleanup, Ok(Ok(_))) {
             tracing::warn!("pending console MFA enrollment will expire after activation");
         }
-        Ok(EnrollmentConfirmation {
+        self.updated_session(audience, identity)
+    }
+
+    /// Disables MFA after verifying the current password and an unused authenticator step.
+    pub(crate) async fn disable(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        password: Zeroizing<String>,
+        code: &str,
+    ) -> Result<MfaSessionUpdate, ErrorCode> {
+        let proof = self
+            .sessions
+            .prepare_mfa_disable(audience, identity)
+            .await?;
+        let (proof, password_ok) = actix_web::web::block(move || {
+            let password_ok =
+                verify_argon2id(password.as_str(), Some(proof.password_hash.as_str()));
+            (proof, password_ok)
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)?;
+        let step = if password_ok {
+            self.totp
+                .verify(&proof.envelope, self.sessions.mfa_now().timestamp(), code)
+                .await?
+        } else {
+            None
+        };
+        let update = self
+            .sessions
+            .finish_mfa_disable(audience, identity, proof, step)
+            .await?;
+        if !password_ok {
+            return Err(ErrorCode::AuthFailed);
+        }
+        let identity = update.ok_or(ErrorCode::MfaRequired)?;
+        tracing::debug!(tenant_id = %identity.tenant_id, user_id = identity.user_id, "console MFA disabled");
+        self.updated_session(audience, identity)
+    }
+
+    /// Signs an access token reflecting the committed MFA state.
+    fn updated_session(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<MfaSessionUpdate, ErrorCode> {
+        Ok(MfaSessionUpdate {
             access_token: self.jwt.issue_access(audience, &identity)?,
             expires_in: audience.access_ttl_seconds(),
         })

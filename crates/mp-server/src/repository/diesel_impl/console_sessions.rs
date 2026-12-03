@@ -29,6 +29,8 @@ use super::{
 
 #[cfg(feature = "redis-cache")]
 use crate::services::auth::console::PendingConsoleEnrollment;
+#[cfg(feature = "redis-cache")]
+use zeroize::Zeroizing;
 
 /// A usable session identity and its new refresh credential.
 #[derive(Debug)]
@@ -73,6 +75,13 @@ struct LoginChallengeAccount {
     user_id: i64,
     #[diesel(sql_type = Text)]
     throttle_subject: String,
+}
+
+/// The credential snapshot that must remain current until MFA is disabled.
+#[cfg(feature = "redis-cache")]
+pub(crate) struct ConsoleMfaDisableProof {
+    pub password_hash: Zeroizing<String>,
+    pub envelope: Vec<u8>,
 }
 
 /// PostgreSQL session authority shared by issue, refresh and access validation.
@@ -520,6 +529,109 @@ impl PgConsoleSessions {
         .await
     }
 
+    /// Loads the current authenticators only for an active session allowed to disable MFA.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn prepare_mfa_disable(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<ConsoleMfaDisableProof, ErrorCode> {
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                key.check_mfa_disable_actor(conn, audience, &identity, clock, false)?;
+                mfa_disable_proof(conn, key.tenant_id, identity.user_id)
+            })
+        })
+        .await
+    }
+
+    /// Counts failed proofs, or clears MFA and revokes elevated sessions in one transaction.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn finish_mfa_disable(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        proof: ConsoleMfaDisableProof,
+        step: Option<i64>,
+    ) -> Result<Option<ConsoleIdentity>, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Check {
+            #[diesel(sql_type = Bool)]
+            approved: bool,
+        }
+
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        let tenant = identity.tenant_id;
+        let user = identity.user_id;
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, tenant, |conn| {
+                key.check_mfa_disable_actor(conn, audience, &identity, clock, true)?;
+                let live = mfa_disable_proof(conn, tenant, user)?;
+                if live.password_hash.as_str() != proof.password_hash.as_str()
+                    || live.envelope != proof.envelope
+                {
+                    return Err(ErrorCode::AuthFailed.into());
+                }
+                let now = clock.now();
+                let verified = diesel::sql_query(
+                    "SELECT mp_identity.verify_console_disable_step($1,$2,$3,$4,$5) AS approved",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<Timestamptz, _>(now)
+                .bind::<Nullable<BigInt>, _>(step)
+                .get_result::<Check>(conn)?;
+                if !verified.approved {
+                    return Ok(None);
+                }
+                let cleared = diesel::sql_query(
+                    "UPDATE public.users SET mfa_enabled=false, mfa_secret_enc=NULL,
+                         mfa_recovery_hashes='{}', mfa_last_step=NULL
+                     WHERE tenant_id=$1 AND id=$2 AND mfa_enabled",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .execute(conn)?;
+                let downgraded = diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET mfa=false
+                     WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND revoked_at IS NULL AND mfa=$4",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Bool, _>(identity.mfa)
+                .execute(conn)?;
+                if cleared != 1 || downgraded != 1 {
+                    return Err(SessionError::Unavailable);
+                }
+                diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET revoked_at=$4
+                     WHERE tenant_id=$1 AND user_id=$2 AND id<>$3 AND revoked_at IS NULL AND mfa",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Timestamptz, _>(now)
+                .execute(conn)?;
+                Ok(Some(ConsoleIdentity {
+                    mfa: false,
+                    ..identity
+                }))
+            })
+        })
+        .await
+    }
+
     /// Runs a complete database operation on a blocking worker without logging credentials.
     async fn run<T: Send + 'static>(
         &self,
@@ -535,6 +647,36 @@ impl PgConsoleSessions {
         .map_err(|_| ErrorCode::ServiceUnavailable)?
         .map_err(SessionError::code)
     }
+}
+
+/// Reads the current enrolled account's verifier and sealed authenticator.
+#[cfg(feature = "redis-cache")]
+fn mfa_disable_proof(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user: i64,
+) -> Result<ConsoleMfaDisableProof, SessionError> {
+    #[derive(QueryableByName)]
+    struct Authenticator {
+        #[diesel(sql_type = Text)]
+        password_hash: String,
+        #[diesel(sql_type = Nullable<Binary>)]
+        mfa_secret_enc: Option<Vec<u8>>,
+    }
+
+    let row = diesel::sql_query(
+        "SELECT password_hash, mfa_secret_enc FROM public.users
+         WHERE tenant_id=$1 AND id=$2 AND mfa_enabled",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(user)
+    .get_result::<Authenticator>(conn)
+    .optional()?
+    .ok_or(ErrorCode::MfaRequired)?;
+    Ok(ConsoleMfaDisableProof {
+        password_hash: Zeroizing::new(row.password_hash),
+        envelope: row.mfa_secret_enc.ok_or(SessionError::Unavailable)?,
+    })
 }
 
 /// Reads the label and rejects attempts to replace an already enrolled authenticator.
@@ -767,6 +909,36 @@ struct SessionKey {
 }
 
 impl SessionKey {
+    /// Enforces signed-session validity and the current account's Owner/Operator protection.
+    #[cfg(feature = "redis-cache")]
+    fn check_mfa_disable_actor(
+        &self,
+        conn: &mut PgConnection,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+        clock: &dyn Clock,
+        lock: bool,
+    ) -> Result<(), SessionError> {
+        #[derive(QueryableByName)]
+        struct Permission {
+            #[diesel(sql_type = Nullable<Bool>)]
+            forbidden: Option<bool>,
+        }
+
+        let account = self.active_account(conn, audience, identity, clock, lock)?;
+        check_sign_in(account.is_active, &account.tenant_state, audience)?;
+        let permission = diesel::sql_query(
+            "SELECT mp_identity.console_mfa_disable_forbidden($1,$2) AS forbidden",
+        )
+        .bind::<SqlUuid, _>(identity.tenant_id)
+        .bind::<BigInt, _>(identity.user_id)
+        .get_result::<Permission>(conn)?;
+        if permission.forbidden != Some(false) {
+            return Err(ErrorCode::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
     /// Resolves the current account only when the persisted session matches all signed claims.
     fn active_account(
         &self,

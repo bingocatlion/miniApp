@@ -5,8 +5,9 @@ use actix_web::{
 };
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
-    AuthMfaEnrollAdmin, AuthMfaEnrollDev, AuthMfaEnrollTenant, AuthMfaVerifyAdmin,
-    AuthMfaVerifyDev, AuthMfaVerifyTenant, MethodSpec, Surface,
+    AuthMfaDisableAdmin, AuthMfaDisableDev, AuthMfaDisableTenant, AuthMfaEnrollAdmin,
+    AuthMfaEnrollDev, AuthMfaEnrollTenant, AuthMfaVerifyAdmin, AuthMfaVerifyDev,
+    AuthMfaVerifyTenant, MethodSpec, Surface,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,20 +23,23 @@ pub use crate::services::auth::console_mfa_enrollment::ConsoleMfaEnrollment;
 
 use super::{console::ConsolePrincipal, Envelope};
 
-/// Registers self-enrollment inside the protected scope of each console surface.
+/// Registers MFA operations inside the protected scope of each console surface.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, surface: Surface, prefix: &str) {
     match surface {
         Surface::Dev => {
             mount_secret::<AuthMfaEnrollDev, _>(cfg, prefix, Enroll);
             mount_secret::<AuthMfaVerifyDev, _>(cfg, prefix, Verify);
+            mount_secret::<AuthMfaDisableDev, _>(cfg, prefix, Disable);
         }
         Surface::Tenant => {
             mount_secret::<AuthMfaEnrollTenant, _>(cfg, prefix, Enroll);
             mount_secret::<AuthMfaVerifyTenant, _>(cfg, prefix, Verify);
+            mount_secret::<AuthMfaDisableTenant, _>(cfg, prefix, Disable);
         }
         Surface::Admin => {
             mount_secret::<AuthMfaEnrollAdmin, _>(cfg, prefix, Enroll);
             mount_secret::<AuthMfaVerifyAdmin, _>(cfg, prefix, Verify);
+            mount_secret::<AuthMfaDisableAdmin, _>(cfg, prefix, Disable);
         }
         _ => {}
     }
@@ -71,7 +75,7 @@ where
         if !body.as_object().is_some_and(|object| object.is_empty()) {
             return Err(JsonApiError::invalid_fields(&[("body", "invalid")]));
         }
-        let (runtime, audience, identity) = enrollment_context::<M>(&req)?;
+        let (runtime, audience, identity) = mfa_context::<M>(&req)?;
         let setup = runtime
             .begin(audience, identity)
             .await
@@ -103,7 +107,7 @@ where
         _path: Vec<String>,
         body: Value,
     ) -> Result<Value, JsonApiError> {
-        let (runtime, audience, identity) = enrollment_context::<M>(&req)?;
+        let (runtime, audience, identity) = mfa_context::<M>(&req)?;
         let input: VerifyEnrollment = serde_json::from_value(body)
             .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
         let code = Zeroizing::new(input.totp);
@@ -115,8 +119,44 @@ where
     }
 }
 
+#[derive(Clone, Copy)]
+struct Disable;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisableMfa {
+    password: String,
+    totp: String,
+}
+
+impl<M> Handle<M> for Disable
+where
+    M: MethodSpec<Req = Value, Resp = Value>,
+{
+    type Error = JsonApiError;
+
+    /// Removes the authenticated actor's MFA after verifying both current credentials.
+    async fn handle(
+        &self,
+        req: HttpRequest,
+        _path: Vec<String>,
+        body: Value,
+    ) -> Result<Value, JsonApiError> {
+        let (runtime, audience, identity) = mfa_context::<M>(&req)?;
+        let input: DisableMfa = serde_json::from_value(body)
+            .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
+        let password = Zeroizing::new(input.password);
+        let code = Zeroizing::new(input.totp);
+        let updated = runtime
+            .disable(audience, identity, password, code.as_str())
+            .await
+            .map_err(JsonApiError::new)?;
+        serde_json::to_value(updated).map_err(|_| JsonApiError::new(ErrorCode::General))
+    }
+}
+
 /// Resolves the authenticated actor and configured dependencies for the mounted console method.
-fn enrollment_context<M: MethodSpec>(
+fn mfa_context<M: MethodSpec>(
     req: &HttpRequest,
 ) -> Result<(&ConsoleMfaEnrollment, Audience, ConsoleIdentity), JsonApiError> {
     let identity = req
@@ -128,6 +168,6 @@ fn enrollment_context<M: MethodSpec>(
         .app_data::<web::Data<ConsoleMfaEnrollment>>()
         .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
     let audience = Audience::from_path_prefix(M::SURFACE.prefix())
-        .expect("MFA enrollment is mounted only on console surfaces");
+        .expect("MFA is mounted only on console surfaces");
     Ok((runtime.get_ref(), audience, identity))
 }

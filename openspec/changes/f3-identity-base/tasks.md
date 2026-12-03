@@ -28,11 +28,12 @@
   - 2026-12-03 已实现白名单和受限 PG 会话目录的实时角色规则。覆盖运营菜单 1103、白名单入口及相邻路径拒绝、租户角色继承和自定义必需角色、开发组织状态变化以及账号启用 MFA 后的现有凭据。登记处理器和登录挑战继续跟踪。
   - 2026-12-03 已实现口令校验后的登录挑战，正式目录路由在已登记账号缺少 TOTP 时返回 1104 和挑战 ID。本地 PG17 验证并发复用、299/300 秒边界及挑战阶段无会话。MFA 登记处理器与真实 TOTP 验证继续跟踪。
   - 2026-12-03 本地 Docker PostgreSQL、Redis 和开发 KMS 验证了运营真实口令登录、菜单 1103、登记 200 和待确认状态。登记响应包含二维码 URI 和十个恢复码，待确认状态按租户与会话隔离。
-- [ ] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
+- [x] 2.8 实现 `auth.mfa.enroll/verify/disable`（RFC 6238 ±1 步、5 次作废、10 个恢复码 argon2、`mfa_secret_enc` KMS 加密、Owner / Operator 不可自行关闭）；验证：L0 TOTP RFC 6238 附录 B 向量与 ±1 步用例、恢复码一次性用例通过
   - 2026-12-03 登录路由已接入 KMS 信封 TOTP 校验。覆盖 RFC 6238 SHA-1 附录 B 向量、时间窗口、五次作废、并发重放与签发失败回滚。登记、恢复码、独立验证、停用接口及生产接线继续跟踪。
   - 2026-12-03 三面登记入口已生成待确认挑战、密钥 URI 与十个独立的 Argon2id 恢复码哈希。登记确认、恢复码消费和停用继续跟踪。
   - 2026-12-03 本地三面目录接入登记确认处理器。运营 HTTP 验证已覆盖五次作废、过期、会话隔离、替换挑战、±1 步、事务回滚、签发同一 `sid` 的 `mfa=true` token 及旧 token 立即失效。恢复码消费、登录挑战独立验证和停用继续跟踪。
   - 2026-12-03 登录挑战验证已接入三面路由，支持 TOTP 和一次性恢复码。PG17 HTTP 合同覆盖跨面及跨租户域拒绝、口令变更作废、并发只签发一次与签发失败回滚。停用接口和生产接线继续跟踪。
+  - 2026-12-03 停用接口已在三面挂载。本地 PG17 与 KMS 验证运营、继承 Owner 和活跃开发组织 Owner 拒绝、当前口令与未使用 TOTP 校验、五次失败作废、事务回滚、凭据清除及会话撤销。生产运行时装配在 2.5 跟踪。
 - [ ] 2.9 三面登录、刷新、登出、MFA 写审计 `auth.*`（审计后端随 f2 的 backend 复制在第 2 周可用）；验证：L2 断言登录后 `audit_log` 有 `auth.login` 行且无口令字段
 - [ ] 2.10 清零 `docs/migration/tenant-predicate-backlog.md` 中 f3 负责的条目：`DieselUserRepository`、`DieselAuthRefreshSessionRepository`、`DieselAuthSessionOutboxRepository` 的全部方法在 `TenantTx::run`（带 `tenant_id` 谓词）或 `TenantTx::run_system` 中执行（用户决定 2026-11-02，f2 任务 7.5 方案 C）；依赖：f2 任务 7.3、7.4；验证：三个仓储的 postgres 契约测试各含一条覆盖全部方法的 `assert_tenant_predicate!` 用例且通过，backlog 的 f3 小节为空
 
