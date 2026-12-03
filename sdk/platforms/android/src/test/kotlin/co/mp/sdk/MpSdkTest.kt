@@ -10,12 +10,12 @@ class MpSdkTest {
         val fileCtor: (String, AuthManager) -> FileClient = ::FileClient
         val messagingFactory: suspend (String, AuthManager) -> MessagingClient =
             MessagingClient.Companion::create
-        val createClientFn: (SdkConfig) -> SdkClient = ::`createClient`
+        val platformBuilder: (MpConfig, PlatformDeviceSigner) -> MpSdkBuilder = ::MpSdkBuilder
 
         assertNotNull(authCtor)
         assertNotNull(fileCtor)
         assertNotNull(messagingFactory)
-        assertNotNull(createClientFn)
+        assertNotNull(platformBuilder)
     }
 
     @Test

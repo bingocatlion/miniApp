@@ -7,16 +7,13 @@ import org.junit.Test
 
 class MpSdkUnitTest {
     @Test
-    fun `sdk config fields are mapped with unsigned types`() {
-        val config = TestFixtures.sdkConfig()
+    fun `platform configuration carries device identity`() {
+        val config = TestFixtures.platformConfig()
 
-        assertEquals("https://api.example.com", config.apiEndpoint)
-        assertEquals(67_108_864uL, config.cacheSizeLimit)
-        assertEquals(262_144u, config.chunkSize)
-        assertEquals(3u, config.maxConcurrentUploads)
-        assertEquals(300L, config.refreshBeforeExpirySecs)
-        assertEquals(StorageBackendType.MEMORY, config.preferredStorageBackend)
-        assertTrue(config.enableAutoRetry)
+        assertEquals("http://127.0.0.1:1", config.baseUrl)
+        assertEquals("android-bindings-test", config.deviceId)
+        assertEquals("android", config.platform)
+        assertEquals(32, config.devicePublicKey.size)
     }
 
     @Test

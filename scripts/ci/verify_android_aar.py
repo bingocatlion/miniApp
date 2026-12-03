@@ -22,6 +22,12 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_method_appsession_im",
 }
 HOST_CLASSES = ("MpSdkBuilder", "MpSdk", "AppSession", "ImClient", "KeystoreSecureStorage")
+LEGACY_CLASSES = ("SdkClient", "SdkConfig")
+LEGACY_SYMBOLS = {
+    "mp_sdk_ffi_create_client",
+    "uniffi_mp_sdk_ffi_fn_func_create_client",
+    "uniffi_mp_sdk_ffi_fn_free_sdkclient",
+}
 
 
 def verify_jni_entries(archive, expected_abis):
@@ -85,9 +91,13 @@ def verify_aar(aar, expected_abis, bindings, llvm_nm):
     with ZipFile(aar) as archive:
         entries = verify_jni_entries(archive, expected_abis)
         with ZipFile(BytesIO(archive.read("classes.jar"))) as classes:
-            missing = {f"co/mp/sdk/{name}.class" for name in HOST_CLASSES} - set(classes.namelist())
+            paths = set(classes.namelist())
+            missing = {f"co/mp/sdk/{name}.class" for name in HOST_CLASSES} - paths
             if missing:
                 raise ValueError(f"Packaged Kotlin classes are missing: {sorted(missing)}")
+            legacy = {f"co/mp/sdk/{name}.class" for name in LEGACY_CLASSES} & paths
+            if legacy:
+                raise ValueError(f"Platform AAR exposes legacy client classes: {sorted(legacy)}")
 
         with TemporaryDirectory(prefix="mp-android-aar-") as directory:
             library = Path(directory) / "libmp_sdk_ffi.so"
@@ -104,6 +114,9 @@ def verify_aar(aar, expected_abis, bindings, llvm_nm):
                 missing_symbols = symbols - exported
                 if missing_symbols:
                     raise ValueError(f"{abi} lacks Kotlin JNI exports: {sorted(missing_symbols)}")
+                legacy_symbols = LEGACY_SYMBOLS & exported
+                if legacy_symbols:
+                    raise ValueError(f"{abi} exposes legacy client symbols: {sorted(legacy_symbols)}")
                 print(f"{abi}: {len(symbols)} UniFFI exports verified")
 
 

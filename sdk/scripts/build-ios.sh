@@ -62,7 +62,10 @@ print_error() {
 }
 
 build_features() {
-    local features="bundled-sqlite,rustls-tls"
+    local features="bundled-sqlite,rustls-tls,host,im"
+    if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
+        features="$features,legacy-client"
+    fi
     if [ "${MP_P2P_IROH:-true}" = true ]; then
         features="$features,p2p-iroh"
     fi
@@ -76,11 +79,7 @@ build_features() {
 }
 
 bindgen_host_features() {
-    local features="bundled-sqlite,rustls-tls"
-    if [ "${MP_P2P_IROH:-true}" = true ]; then
-        features="$features,p2p-iroh"
-    fi
-    echo "$features"
+    echo "bundled-sqlite,rustls-tls"
 }
 
 check_ffmpeg_bundle() {

@@ -614,6 +614,7 @@ pub(crate) fn ffi_updates_storage_backend(
     backend
 }
 
+#[cfg(feature = "legacy-client")]
 pub(crate) fn feed_compat_usage_stats_snapshot() -> (u64, u64, u64) {
     let send_calls = FEED_COMPAT_SEND_MEDIA_CALLS.load(Ordering::Relaxed);
     let forward_calls = FEED_COMPAT_FORWARD_CALLS.load(Ordering::Relaxed);
@@ -1458,6 +1459,7 @@ async fn send_feed_media_impl(
         .map_err(map_channel_session_error)
 }
 
+#[cfg(feature = "legacy-client")]
 pub(crate) async fn send_feed_media_for_dart_c_abi(
     channel_id: i64,
     channel_access_hash: i64,

@@ -142,7 +142,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
       - name: Build and verify the Dart Linux native library
         run: |
-          cargo build --locked --release -p mp-sdk-ffi --lib --features bundled-sqlite
+          cargo build --locked --release -p mp-sdk-ffi --lib --no-default-features \
+            --features bundled-sqlite,native-tls,animation,legacy-client
           python3 scripts/ci/verify_native_sdk_surface.py target/release/libmp_sdk_ffi.so
 
   sdk-harmony:

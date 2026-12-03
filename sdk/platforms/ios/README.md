@@ -2,6 +2,10 @@
 
 Swift bindings for the Owl SDK, providing authentication, file management, and messaging capabilities for iOS applications.
 
+Platform hosts use `MpSdkBuilder`, `MpSdk.bindApp`, and `AppSession.im()`. See the [native host binding guide](../../../docs/detailed-design/sdk/bindings.md#21-新增-udl节选).
+
+The upstream examples that call `createClient` use a compatibility XCFramework. Set `MP_SDK_LEGACY_CLIENT=true` for `sdk/scripts/build-ios.sh`, or include `legacy-client` in `MP_SDK_FFI_FEATURES` for `sdk/scripts/build-xcframework.sh --sync-swift`.
+
 ## Features
 
 - **Authentication**: User login, logout, and token management

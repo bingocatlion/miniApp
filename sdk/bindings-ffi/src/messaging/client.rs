@@ -34,6 +34,7 @@ enum LegacyProtocolAuthorization {
 
 impl MessagingClient {
     /// Returns the executor used by the messaging handle.
+    #[cfg(any(feature = "legacy-client", all(test, feature = "p2p")))]
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.auth_manager.executor()
     }

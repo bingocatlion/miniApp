@@ -19,7 +19,15 @@
 use std::collections::BTreeSet;
 
 /// Features whose sections `build.rs` filters (each maps to `CARGO_FEATURE_<NAME>`).
-pub const FILTERED_FEATURES: [&str; 6] = ["im", "im-group", "host", "p2p", "animation", "e2ee"];
+pub const FILTERED_FEATURES: [&str; 7] = [
+    "im",
+    "im-group",
+    "host",
+    "p2p",
+    "animation",
+    "e2ee",
+    "legacy-client",
+];
 
 const PLATFORM_UDL: &str = include_str!("api.udl");
 const IM_UDL: &str = include_str!("api_im.udl");
@@ -297,7 +305,6 @@ mod tests {
         }
         // Non-P2P API is untouched.
         assert!(filtered.contains("void trigger_updates_sync_once()"));
-        assert!(filtered.contains("interface SdkClient"));
         assert!(filtered.contains("interface MessagingClient"));
         assert!(filtered.contains("interface AnimationManager"));
     }
@@ -309,7 +316,9 @@ mod tests {
         assert!(filtered.contains("interface P2pChatService"));
         assert!(filtered.contains("interface P2pClient"));
         assert!(filtered.contains("P2pClient p2p()"));
-        assert!(filtered.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
+        assert!(filtered.contains("interface P2pMailboxBatch"));
+        let compatibility = filter_api_udl(&set(&["im", "p2p", "host", "legacy-client"])).unwrap();
+        assert!(compatibility.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
         // Marker lines themselves are dropped (the file header only mentions them in prose).
         assert!(filtered
             .lines()
@@ -366,6 +375,44 @@ mod tests {
         ] {
             assert!(filtered.contains(api), "host-only bindings omit {api}");
         }
+    }
+
+    /// A platform host must bind IM through its application session.
+    #[test]
+    fn real_udl_with_host_im_excludes_the_integrated_client() {
+        let platform = filter_api_udl(&set(&["host", "im", "p2p", "animation"])).unwrap();
+        for entry in [
+            "interface SdkClient",
+            "dictionary SdkConfig",
+            "create_client(",
+        ] {
+            assert!(!platform.contains(entry), "platform UDL exposes {entry}");
+        }
+        for entry in [
+            "interface AppSession",
+            "ImClient im()",
+            "interface PlatformMediaProcessor",
+        ] {
+            assert!(platform.contains(entry), "platform UDL lacks {entry}");
+        }
+    }
+
+    /// Callers of the previous SDK can generate their compatibility artifact explicitly.
+    #[test]
+    fn real_udl_with_legacy_client_preserves_the_compatibility_api() {
+        let compatibility = filter_api_udl(&set(&["im", "legacy-client"])).unwrap();
+        for entry in [
+            "interface SdkClient",
+            "dictionary SdkConfig",
+            "create_client(",
+        ] {
+            assert!(
+                compatibility.contains(entry),
+                "compatibility UDL lacks {entry}"
+            );
+        }
+        let without_im = filter_api_udl(&set(&["legacy-client"])).unwrap();
+        assert!(!without_im.contains("create_client("));
     }
 
     #[test]

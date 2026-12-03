@@ -8,13 +8,12 @@ import org.junit.Test
 
 class ExamplesTest {
     @Test
-    fun `example config helper builds complete sdk config`() {
-        val config = TestFixtures.sdkConfig("/tmp/example")
+    fun `example config helper builds a platform host`() {
+        val config = TestFixtures.platformConfig("/tmp/example")
 
-        assertEquals("https://api.example.com", config.apiEndpoint)
-        assertEquals("/tmp/example", config.storagePath)
-        assertEquals(1_000u, config.maxMessageHistorySize)
-        assertTrue(config.enableNetworkCaching)
+        assertEquals("http://127.0.0.1:1", config.baseUrl)
+        assertEquals("/tmp/example", config.storageRoot)
+        assertEquals("android", config.platform)
     }
 
     @Test

@@ -38,21 +38,31 @@ class MpSdkInstrumentationTest {
 
     @Test
     fun testSDKInitializationWithAndroidContext() = runBlocking {
-        val config =
-            testSdkConfig(
-                storagePath = context.filesDir.absolutePath,
-                debugLogging = true,
-                deviceName = "Android Instrumentation Test",
-            )
-
-        val sdkClient = createClient(config)
-        assertNotNull(sdkClient)
-
-        sdkClient.initialize()
-        assertTrue(sdkClient.isReady())
-        assertNotNull(sdkClient.getAuthManager())
-        assertNotNull(sdkClient.getFileManager())
-        sdkClient.shutdown()
+        val storageRoot = File(tempDir, "platform-sdk")
+        val config = MpConfig(
+            hostKey = "hk_" + "A".repeat(24),
+            hostSecret = "A".repeat(43),
+            baseUrl = "http://127.0.0.1:1",
+            authIssuer = null,
+            storageRoot = storageRoot.absolutePath,
+            deviceId = "android-instrumentation-test",
+            platform = "android",
+            devicePublicKey = ByteArray(32) { 2 },
+            virtualFilePrefix = null,
+            im = null,
+        )
+        val signer = object : PlatformDeviceSigner {
+            override fun signDevice(input: ByteArray): ByteArray = error("Foundation must not sign network requests")
+        }
+        val sdk = MpSdkBuilder(config, signer).build()
+        try {
+            val readiness = JSONObject(sdk.readinessJson())
+            assertEquals("ready", readiness.getString("foundation"))
+            assertEquals("unbound", readiness.getString("account"))
+            assertTrue(!storageRoot.exists())
+        } finally {
+            sdk.shutdown()
+        }
     }
 
     @Test

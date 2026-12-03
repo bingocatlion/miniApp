@@ -57,6 +57,7 @@ enum DialogPeerType {
     "SecretChat",
 };
 
+// @feature(legacy-client) begin
 // Comprehensive SDK configuration
 dictionary SdkConfig {
     // Core settings
@@ -126,6 +127,7 @@ dictionary SdkConfig {
     // - all build types: false (require explicit runtime wiring by default)
     boolean allow_placeholder_rpc_transport;
 };
+// @feature(legacy-client) end
 
 // Enhanced message structure with metadata
 dictionary Message {
@@ -1358,6 +1360,7 @@ interface MessagingClient {
     void import_message_history(string file_path);
 };
 
+// @feature(legacy-client) begin
 // Enhanced integrated SDK Client with comprehensive functionality
 interface SdkClient {
     [Async, Throws=SdkError]
@@ -1584,3 +1587,4 @@ interface SdkClient {
     [Async, Throws=SdkError]
     void reset_to_defaults();
 };
+// @feature(legacy-client) end

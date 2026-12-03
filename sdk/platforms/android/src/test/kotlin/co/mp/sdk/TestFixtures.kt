@@ -1,55 +1,18 @@
 package co.mp.sdk
 
 internal object TestFixtures {
-    fun sdkConfig(storagePath: String? = "/tmp/sdk"): SdkConfig =
-        SdkConfig(
-            appId = 1L,
-            invokeLayer = 0,
-            apiEndpoint = "https://api.example.com",
-            storagePath = storagePath,
-            cacheSizeLimit = 67_108_864uL,
-            chunkSize = 262_144u,
-            enableAutoRetry = true,
-            maxConcurrentUploads = 3u,
-            maxConcurrentDownloads = 2u,
-            messagingServerUrl = "wss://msg.example.com/ws",
-            maxMessageHistorySize = 1_000u,
-            reconnectMaxAttempts = 8u,
-            reconnectDelayMs = 2_000uL,
-            deviceName = "JUnit Device",
-            systemVersion = "Android",
-            appVersion = "test",
-            deviceId = "device-001",
-            refreshBeforeExpirySecs = 300L,
-            connectTimeoutSecs = 10uL,
-            requestTimeoutSecs = 15uL,
-            fileOperationTimeoutSecs = 120uL,
-            authTimeoutSecs = 20uL,
-            messagingTimeoutSecs = 20uL,
-            debugLogging = true,
-            enableMetrics = false,
-            enableCrashReporting = false,
-            preferredStorageBackend = StorageBackendType.MEMORY,
-            fileTransportMode = FileTransportMode.AUTO,
-            fileTransferConnections = fileTransferConnectionConfig(),
-            storageEncryptionKeySize = 256uL,
-            enableStorageCompression = false,
-            maxRetryAttempts = 3u,
-            retryDelayMs = 500uL,
-            enableNetworkCaching = true,
-            networkCacheSizeLimit = 8_388_608uL,
-            verifySslCertificates = true,
-            trustedCaCertificates = null,
-            enableCertificatePinning = false,
-            legacySecretChatEnabled = false,
-            allowPlaceholderRpcTransport = true,
-        )
-
-    private fun fileTransferConnectionConfig(): FileTransferConnectionConfig =
-        FileTransferConnectionConfig(
-            maxConnectionsPerDevice = 3u,
-            idleTimeoutMs = 30_000uL,
-            requestTimeoutMs = 120_000uL,
+    fun platformConfig(storageRoot: String = "/tmp/sdk"): MpConfig =
+        MpConfig(
+            hostKey = "hk_" + "A".repeat(24),
+            hostSecret = "A".repeat(43),
+            baseUrl = "http://127.0.0.1:1",
+            authIssuer = null,
+            storageRoot = storageRoot,
+            deviceId = "android-bindings-test",
+            platform = "android",
+            devicePublicKey = ByteArray(32) { 2 },
+            virtualFilePrefix = null,
+            im = null,
         )
 
     fun authToken(): AuthToken =

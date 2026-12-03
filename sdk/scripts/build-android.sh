@@ -134,6 +134,9 @@ print_error() {
 
 build_features() {
     local features="android,host,im,animation"
+    if [ "${MP_SDK_LEGACY_CLIENT:-false}" = true ]; then
+        features="$features,legacy-client"
+    fi
     if [ "${MP_P2P_IROH:-false}" = true ]; then
         features="$features,p2p-iroh"
     fi
@@ -645,6 +648,7 @@ show_usage() {
     echo
     echo "Environment Variables:"
     echo "  MP_FFMPEG_ROOT FFmpeg bundle root (default: $FFMPEG_ROOT)"
+    echo "  MP_SDK_LEGACY_CLIENT=true  Build the upstream integrated-client compatibility SDK"
     echo "  RLOTTIE_SOURCE_DIR  Local rlottie source checkout (default: $DEFAULT_RLOTTIE_SOURCE_DIR)"
     echo "  ANDROID_NDK_HOME    Path to Android NDK"
     echo "  ANDROID_NDK_ROOT    Alternative path to Android NDK"

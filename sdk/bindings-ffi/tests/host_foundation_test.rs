@@ -261,6 +261,18 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    for name in ["SdkClient", "SdkConfig", "createClient("] {
+        assert_eq!(
+            swift.contains(name),
+            cfg!(feature = "legacy-client"),
+            "Swift {name}"
+        );
+        assert_eq!(
+            kotlin.contains(name),
+            cfg!(feature = "legacy-client"),
+            "Kotlin {name}"
+        );
+    }
     for (swift_entry, kotlin_entry) in [
         (
             "func setSecureCredentialStore(",
@@ -334,8 +346,6 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         );
     }
     for (swift_entry, kotlin_entry) in [
-        ("class SdkClient", "class SdkClient"),
-        ("func createClient(", "fun createClient("),
         ("class ImClient", "class ImClient"),
         ("struct MpWire2Config", "class MpWire2Config"),
         ("func im() async throws", "suspend fun im(): ImClient"),

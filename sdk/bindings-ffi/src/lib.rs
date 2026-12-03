@@ -15,7 +15,7 @@ mod auth;
 #[cfg(feature = "im")]
 #[allow(dead_code)]
 mod callbacks;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod dart_c_abi;
 mod error;
 mod file;
@@ -79,8 +79,10 @@ pub use helpers::{
 #[cfg(feature = "im")]
 pub use helpers::{
     DialogId, DialogPeerType, E2eePrivateStoreBackendType, FileRuntimeDiagnostic, PeerId, PeerType,
-    SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener,
+    SdkUpdateEvent, SdkUpdateListener,
 };
+#[cfg(feature = "legacy-client")]
+pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
     AppSession, BindOptions, BridgeCallError, ConsentCallback, ConsentDecision, ConsentPrompt,
@@ -173,7 +175,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_free_string(ptr: *mut std::os::raw::c_char) 
 }
 
 /// Create a new SDK client with the given configuration
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub fn create_client(config: SdkConfig) -> std::sync::Arc<SdkClient> {
     std::sync::Arc::new(SdkClient::new(config))
 }
@@ -203,7 +205,7 @@ mod tests {
         init_logging(LogLevel::Debug);
     }
 
-    #[cfg(feature = "im")]
+    #[cfg(feature = "legacy-client")]
     #[tokio::test]
     async fn test_create_client() {
         let config = SdkConfig::default();
@@ -311,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "p2p")]
+    #[cfg(all(feature = "p2p", feature = "legacy-client"))]
     fn test_p2p_call_media_recorder_json_records_platform_commands() {
         let input = r#"{
             "engine":"WebRtcRs",
@@ -364,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "p2p")]
+    #[cfg(all(feature = "p2p", feature = "legacy-client"))]
     fn test_p2p_call_media_recorder_json_rejects_livekit_protocol() {
         let input = r#"{
             "engine":"LiveKitRustSdk",

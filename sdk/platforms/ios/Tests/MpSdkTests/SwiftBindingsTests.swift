@@ -8,58 +8,24 @@ final class SwiftBindingsTests: XCTestCase {
         XCTAssertFalse(sdkGitSha().isEmpty)
     }
 
-    func testSdkConfigModel() {
-        let config = SdkConfig(
-            appId: 1,
-            invokeLayer: 1,
-            apiEndpoint: "https://api.example.com",
-            storagePath: nil,
-            cacheSizeLimit: 50 * 1024 * 1024,
-            chunkSize: 512 * 1024,
-            enableAutoRetry: true,
-            maxConcurrentUploads: 2,
-            maxConcurrentDownloads: 2,
-            messagingServerUrl: nil,
-            maxMessageHistorySize: 1000,
-            reconnectMaxAttempts: 5,
-            reconnectDelayMs: 1_000,
-            deviceName: "iOS Test",
-            systemVersion: "iOS Test",
-            appVersion: "0.1.0-test",
-            deviceId: nil,
-            refreshBeforeExpirySecs: 300,
-            connectTimeoutSecs: 30,
-            requestTimeoutSecs: 30,
-            fileOperationTimeoutSecs: 60,
-            authTimeoutSecs: 30,
-            messagingTimeoutSecs: 30,
-            debugLogging: true,
-            enableMetrics: false,
-            enableCrashReporting: false,
-            preferredStorageBackend: nil,
-            fileTransportMode: .auto,
-            fileTransferConnections: FileTransferConnectionConfig(
-                maxConnectionsPerDevice: 4,
-                idleTimeoutMs: 30_000,
-                requestTimeoutMs: 30_000
-            ),
-            storageEncryptionKeySize: 256,
-            enableStorageCompression: false,
-            maxRetryAttempts: 3,
-            retryDelayMs: 1_000,
-            enableNetworkCaching: true,
-            networkCacheSizeLimit: 10 * 1024 * 1024,
-            verifySslCertificates: true,
-            trustedCaCertificates: nil,
-            enableCertificatePinning: false,
-            legacySecretChatEnabled: false,
-            allowPlaceholderRpcTransport: true
+    func testPlatformConfigModel() {
+        let config = MpConfig(
+            hostKey: "hk_" + String(repeating: "A", count: 24),
+            hostSecret: String(repeating: "A", count: 43),
+            baseUrl: "http://127.0.0.1:1",
+            authIssuer: nil,
+            storageRoot: "/tmp/swift-platform-test",
+            deviceId: "swift-bindings-test",
+            platform: "ios",
+            devicePublicKey: Data(repeating: 2, count: 32),
+            virtualFilePrefix: nil,
+            im: nil
         )
 
-        XCTAssertEqual(config.apiEndpoint, "https://api.example.com")
-        XCTAssertEqual(config.deviceName, "iOS Test")
-        XCTAssertTrue(config.enableAutoRetry)
-        XCTAssertEqual(config.fileTransferConnections.maxConnectionsPerDevice, 4)
+        XCTAssertEqual(config.baseUrl, "http://127.0.0.1:1")
+        XCTAssertEqual(config.storageRoot, "/tmp/swift-platform-test")
+        XCTAssertEqual(config.platform, "ios")
+        XCTAssertEqual(config.devicePublicKey.count, 32)
     }
 
     func testMessageModel() {
@@ -122,8 +88,8 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testSdkUpdateListenerRecoveryEventSurfaceIsReachable() {
-        let setListener: (SdkClient) -> (SdkUpdateListener?) async throws -> Void =
-            SdkClient.setUpdateListener
+        let setListener: (MessagingClient) -> (SdkUpdateListener?) async throws -> Void =
+            MessagingClient.setUpdateListener
         let listener = RecordingSdkUpdateListener()
         let historyInvalidated = SdkUpdateEvent(
             kind: "history_invalidated",

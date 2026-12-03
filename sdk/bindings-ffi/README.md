@@ -71,6 +71,9 @@ cargo build --release --target aarch64-apple-ios
 Cargo assembles `src/api.udl` and the feature-gated `src/api_im.udl` into `OUT_DIR/api.udl`.
 Pass the definition emitted by the same build as the native library when using UDL mode.
 
+The default Cargo features build a platform host. Enable `host,im` for application-bound IM through `AppSession.im()`.
+The upstream integrated client and the original Dart ABI use the explicit `legacy-client` profile.
+
 ```bash
 cargo run -p mp-sdk-ffi --bin uniffi-bindgen -- generate "$SDK_BUILD_OUT/api.udl" \
     --language kotlin --language swift --out-dir ./generated

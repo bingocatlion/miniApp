@@ -10,13 +10,12 @@ import org.junit.Test
 
 class AndroidExampleTest {
     @Test
-    fun `demo config uses unsigned timeout fields`() {
-        val config = TestFixtures.sdkConfig("/tmp/android-example")
+    fun `demo config supplies independent host storage`() {
+        val config = TestFixtures.platformConfig("/tmp/android-example")
 
-        assertEquals(10uL, config.connectTimeoutSecs)
-        assertEquals(15uL, config.requestTimeoutSecs)
-        assertEquals(20uL, config.authTimeoutSecs)
-        assertEquals(20uL, config.messagingTimeoutSecs)
+        assertEquals("/tmp/android-example", config.storageRoot)
+        assertEquals("android-bindings-test", config.deviceId)
+        assertEquals(32, config.devicePublicKey.size)
     }
 
     @Test

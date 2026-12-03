@@ -23,8 +23,10 @@ namespace mp_sdk_ffi {
     string sdk_git_sha();
     
 // @feature(im) begin
+// @feature(legacy-client) begin
     // Create a new SDK client with the given configuration
     SdkClient create_client(SdkConfig config);
+// @feature(legacy-client) end
 // @feature(im) end
 
     // Plugin package crypto verification JSON APIs.

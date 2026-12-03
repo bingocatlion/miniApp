@@ -5,6 +5,8 @@ A comprehensive Flutter plugin providing authentication, file management, and me
 > Status Notice (2026-04-08): Flutter plugin is currently **Alpha / Mock-first** and is **not production-ready**.  
 > `auth_manager.dart` / `file_manager.dart` / `messaging_client.dart` still contain prototype implementations and do not provide complete Rust FFI capability parity yet.
 
+The native plugin still uses the upstream integrated client. For local development, use an isolated checkout and regenerate the Android bindings with `MP_SDK_LEGACY_CLIENT=true sdk/scripts/build-android.sh`. For the Apple pod, use the matching Swift bindings and framework from a build with the `legacy-client` Cargo feature.
+
 ## Features
 
 - **Cross-platform**: Works on Android, iOS, macOS, Windows, and Linux

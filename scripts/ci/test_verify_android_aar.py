@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from verify_android_aar import verify_elf_header, verify_jni_entries, verify_pom
+from verify_android_aar import HOST_CLASSES, HOST_SYMBOLS, verify_aar, verify_elf_header, verify_jni_entries, verify_pom
 
 
 class AndroidAarChecks(unittest.TestCase):
@@ -35,6 +35,26 @@ class AndroidAarChecks(unittest.TestCase):
         with ZipFile(buffer) as archive:
             with self.assertRaisesRegex(ValueError, "Unexpected JNI ABI.*x86"):
                 verify_jni_entries(archive, ("arm64-v8a",))
+
+    def test_release_rejects_legacy_native_exports_even_when_host_symbols_match(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            classes = BytesIO()
+            with ZipFile(classes, "w") as jar:
+                for name in HOST_CLASSES:
+                    jar.writestr(f"co/mp/sdk/{name}.class", b"")
+            aar = root / "sdk.aar"
+            with ZipFile(aar, "w") as archive:
+                header = b"\x7fELF\x02\x01" + bytes(10) + struct.pack("<HH", 3, 183)
+                archive.writestr("jni/arm64-v8a/libmp_sdk_ffi.so", header)
+                archive.writestr("classes.jar", classes.getvalue())
+            bindings = root / "MpSdk.kt"
+            bindings.write_text("\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS))
+            nm = root / "llvm-nm"
+            nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS)) + " mp_sdk_ffi_create_client\n")
+            nm.chmod(0o755)
+            with self.assertRaisesRegex(ValueError, "legacy client symbols"):
+                verify_aar(aar, ("arm64-v8a",), bindings, str(nm))
 
     def test_rejects_maven_version_drift(self):
         with TemporaryDirectory() as directory:

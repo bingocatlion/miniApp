@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-03",
+  "task": "F6 7.2 native platform client entry migration",
+  "comparisonBase": "762f74fc",
+  "scope": "local only",
+  "udl": {
+    "before": "The platform IM filter leaked SdkClient.",
+    "filterTestsPassed": 18,
+    "featureCombinationsCheckedForManagement": 128,
+    "generatedSwiftAndKotlinPlatform": "MpSdk and AppSession.im are present. SdkClient, SdkConfig and createClient are absent.",
+    "generatedSwiftAndKotlinCompatibility": "SdkClient, SdkConfig and createClient are present.",
+    "hostWithoutIm": "The host starts and stops locally and the native dependency graph excludes mp-im-protocol."
+  },
+  "rust": {
+    "hostOnlyIntegrationTestsPassed": 4,
+    "platformImLibraryTestsPassed": 158,
+    "platformImIntegrationTestsPassed": 4,
+    "legacyClientLibraryTestsPassed": 194,
+    "legacyClientIntegrationTestsPassed": 4
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "aarVariant": "release",
+    "nativeBuildProfile": "dev",
+    "ndk": "27.2.12479018",
+    "pom": "co.mp:mp-sdk:0.1.0",
+    "verifiedUniFFIExports": 1022,
+    "legacyClassesAndSymbolsPresent": false,
+    "managementPathsPresent": false,
+    "gradleUnitTests": { "passed": 57, "skipped": 1, "failed": 0 },
+    "instrumentation": "APK assembled locally. Device execution was outside this verification.",
+    "aarVerifierTestsPassed": 5
+  },
+  "apple": {
+    "xcode": "27.2 (27B48)",
+    "nativeBuildProfile": "dev",
+    "iosDeploymentTarget": "16.0",
+    "xcframeworkSlices": ["macos-arm64", "ios-arm64", "ios-arm64_x86_64-simulator"],
+    "appSessionImSymbolPresentInAllSlices": true,
+    "legacyClientSymbolsPresent": false,
+    "managementPathsPresent": false,
+    "swiftPmTests": { "passed": 35, "skipped": 4, "failed": 0 }
+  },
+  "pendingUnderTask7_2": [
+    "Strongly typed native AuthClient and StoreClient bindings",
+    "Migration of file and messaging adapters that still expose AuthManager"
+  ]
+}

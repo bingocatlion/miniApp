@@ -329,21 +329,21 @@ build_target() {
             fi
             
             # Use cargo-ndk for Android builds
-            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android,im)"
+            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android,legacy-client)"
             ;;
         *apple-ios*)
             # iOS builds - disable OpenSSL, use native TLS
-            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,im)"
+            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,legacy-client)"
             ;;
         *apple-darwin)
             # Strip debug data at link time. Rust's Darwin objcopy pass can
             # misalign the Mach-O string table and make the dylib unloadable.
-            cargo rustc $build_args --lib --features "$(feature_list bundled-sqlite)" -- \
+            cargo rustc $build_args --lib --no-default-features --features "$(feature_list bundled-sqlite,native-tls,animation,legacy-client)" -- \
                 -C strip=none -C link-arg=-Wl,-S
             ;;
         *)
             # Linux and Windows builds
-            cargo build $build_args --features "$(feature_list bundled-sqlite)"
+            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,native-tls,animation,legacy-client)"
             ;;
     esac
     

@@ -32,7 +32,8 @@ if (providers.gradleProperty("mp.android.dimina").orNull == "true" ||
 }
 
 // The examples app is the upstream P2P chat demo. P2P is off by default (user decision 2026-10-27; the .so is built
-// without it), so the module is included only for a P2P build: ./gradlew -Pmp.p2p=true … with MP_P2P_IROH=true.
+// without it), so the module is included only for a P2P build: ./gradlew -Pmp.p2p=true …
+// Build its SDK with MP_P2P_IROH=true and MP_SDK_LEGACY_CLIENT=true.
 if (providers.gradleProperty("mp.p2p").orNull == "true") {
     include(":examples")
 }

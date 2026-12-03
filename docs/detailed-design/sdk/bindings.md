@@ -43,7 +43,9 @@ sdk/
 
 原生 `mp-sdk-ffi` 的 `host` feature 提供平台 `MpSdkBuilder`、`MpSdk` 和 `AppSession`。宿主提供设备 Ed25519 公钥与 `PlatformDeviceSigner`，独立 Noise 密钥通过可选的 `MpWire2Config` 传入。`build` 复用 Rust Foundation 的实例注册表，设备登记从 `prepareLaunch` 开始。原生桥接回调在 SDK 工作线程运行，可取消 `Subscription`，或随票据关闭结束。
 
-使用 `cargo build -p mp-sdk-ffi --no-default-features --features host,rustls-tls` 构建无 IM 的原生宿主。从该构建的 `OUT_DIR/api.udl` 生成 Swift 和 Kotlin 绑定。`MpConfig` 在此组合下省略 `im` 字段。启用 `im` 时，生成的 `MpConfig` 可接收 Wire2 配置，Dart 兼容包的构建脚本也选用该 feature。
+`mp-sdk-ffi` 的默认构建提供无 IM 的平台宿主。也可用 `cargo build -p mp-sdk-ffi --no-default-features --features host,rustls-tls` 构建相同宿主入口。启用 `host,im` 时，`MpConfig` 接受 Wire2 配置，宿主经 `AppSession.im()` 访问 IM。生成器读取对应原生库的 `OUT_DIR/api.udl`。
+
+使用 `SdkClient`、`SdkConfig`、`create_client` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im`，标准 Kotlin 和 Swift 平台产物使用 `host,im`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
 
 ```swift
 let builder = try MpSdkBuilder(config: config, signer: deviceSigner)

@@ -181,6 +181,7 @@ impl ImClient {
     }
 
     /// Keeps the executor alive through a native completion callback.
+    #[cfg(feature = "legacy-client")]
     pub(crate) fn runtime(&self) -> &InstanceRuntime {
         &self.runtime
     }
@@ -325,6 +326,7 @@ impl ImClient {
     }
 
     /// Starts credential exchange and completes once on the new instance's executor.
+    #[cfg(feature = "legacy-client")]
     pub(crate) fn start_platform_open(
         auth_origin: String,
         wire_app_ref: String,
@@ -781,12 +783,11 @@ mod tests {
         client.on_host_logout().await.unwrap();
     }
 
-    /// Swift/Kotlin and the Dart completion bridge report the same platform validation failure.
+    /// The platform factory reports origin validation failures before requesting a signature.
     #[tokio::test]
     async fn should_return_platform_open_errors_to_foreign_callers() {
-        let origin = "invalid-origin".to_owned();
         let result = ImClient::from_platform(
-            origin.clone(),
+            "invalid-origin".into(),
             "app_test".into(),
             "mpdv_test".into(),
             None,
@@ -799,10 +800,15 @@ mod tests {
             .unwrap()
             .contains("require an HTTPS Auth origin"));
         crate::error::clear_last_error_detail();
+    }
 
+    /// The compatibility completion callback receives the platform validation failure.
+    #[cfg(feature = "legacy-client")]
+    #[tokio::test]
+    async fn should_return_platform_open_errors_to_legacy_callback() {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         ImClient::start_platform_open(
-            origin,
+            "invalid-origin".into(),
             "app_test".into(),
             Zeroizing::new("mpdv_test".into()),
             None,

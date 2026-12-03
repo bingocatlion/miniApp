@@ -29,22 +29,20 @@ class GeneratedBindingsTest {
     fun `top level bindings are reachable`() {
         val versionFn: () -> String = ::sdkVersion
         val shaFn: () -> String = ::sdkGitSha
-        val createClientFn: (SdkConfig) -> SdkClient = ::`createClient`
 
         assertNotNull(versionFn)
         assertNotNull(shaFn)
-        assertNotNull(createClientFn)
     }
 
     @Test
     fun `no pointer constructors exist for test doubles`() {
-        val sdkClient = SdkClient(NoPointer)
+        val sdk = MpSdk(NoPointer)
         val authManager = AuthManager(NoPointer)
         val fileClient = FileClient(NoPointer)
         val fileManager = FileManager(NoPointer)
         val messagingClient = MessagingClient(NoPointer)
 
-        assertNotNull(sdkClient)
+        assertNotNull(sdk)
         assertNotNull(authManager)
         assertNotNull(fileClient)
         assertNotNull(fileManager)
@@ -93,8 +91,8 @@ class GeneratedBindingsTest {
 
     @Test
     fun `sdk update listener recovery event surface is reachable`() {
-        val setListener: suspend (SdkClient, SdkUpdateListener?) -> Unit =
-            SdkClient::`setUpdateListener`
+        val setListener: suspend (MessagingClient, SdkUpdateListener?) -> Unit =
+            MessagingClient::`setUpdateListener`
         val receivedEvents = mutableListOf<SdkUpdateEvent>()
         val listener = object : SdkUpdateListener {
             override fun `onUpdate`(`event`: SdkUpdateEvent) {
@@ -123,13 +121,13 @@ class GeneratedBindingsTest {
 
     @Test
     fun `models from generated bindings can be instantiated`() {
-        val config = TestFixtures.sdkConfig()
+        val config = TestFixtures.platformConfig()
         val token = TestFixtures.authToken()
         val session = TestFixtures.sessionInfo()
         val message = TestFixtures.message()
         val operation = TestFixtures.fileOperation()
 
-        assertEquals("https://api.example.com", config.apiEndpoint)
+        assertEquals("http://127.0.0.1:1", config.baseUrl)
         assertEquals("access-token", token.accessToken)
         assertEquals("tester", session.username)
         assertEquals("alice", message.sender)

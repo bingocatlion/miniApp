@@ -19,14 +19,14 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [features]
-# f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
-# needs the matching core features, so `default` names them explicitly. The final default set
-# (MpSdk facade without IM) is decided in f6 group 7.
-default = ["native-tls", "im", "animation"]
+# The default is the platform host. IM and older integrated-client builds are opt-in.
+default = ["native-tls", "host", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
 # Legacy MessagingClient includes group and channel operations.
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "im-protocol/descriptor-set", "dep:prost-reflect"]
+# Compatibility artifact for the upstream examples and older Dart bindings.
+legacy-client = ["im"]
 # Platform application admission and its host device port.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
