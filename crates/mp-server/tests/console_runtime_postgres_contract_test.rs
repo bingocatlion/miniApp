@@ -1589,3 +1589,59 @@ async fn should_select_an_active_tenant_using_the_operations_directory() {
     process.kill().await.unwrap();
     captcha.stop(true).await;
 }
+
+/// Serves the anonymous website directory and filters, sorts and paginates published announcements.
+#[actix_web::test]
+async fn should_serve_website_locales_and_active_announcements() {
+    let (database_url, mut db, _) = fixture();
+    let notices = json!([
+        {"id":"older","title_i18n":{"en-US":"Older"},"body_i18n":{"en-US":"Body"},"published_at":"2020-01-01T00:00:00Z"},
+        {"id":"expired","title_i18n":{"en-US":"Expired"},"body_i18n":{},"published_at":"2000-01-01T00:00:00Z","expires_at":"2001-01-01T00:00:00Z"},
+        {"id":"future","title_i18n":{"en-US":"Future"},"body_i18n":{},"published_at":"2999-01-01T00:00:00Z"},
+        {"id":"newer","title_i18n":{"zh-CN":"上线"},"body_i18n":{"zh-CN":"正文"},"published_at":"2020-01-02T00:00:00Z","internal":"omit"}
+    ]);
+    diesel::sql_query(
+        "INSERT INTO mp_platform.platform_settings (key,value)
+         VALUES ('announcements',$1), ('locales','[\"ja-JP\",\"zh-CN\"]')
+         ON CONFLICT (key) DO UPDATE SET value=excluded.value",
+    )
+    .bind::<Jsonb, _>(notices)
+    .execute(&mut db)
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let read = |path: &'static str| client.get(format!("{origin}/api/v1/public/{path}")).send();
+    let response = read("locales").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["data"],
+        json!({
+            "supported":["ja-JP", "zh-CN"], "default":"zh-CN"
+        })
+    );
+
+    let response = read("announcements?page=1&page_size=1").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let first: Value = response.json().await.unwrap();
+    assert_eq!(first["data"][0]["id"], "newer");
+    assert_eq!(first["data"][0]["title_i18n"], json!({"zh-CN":"上线"}));
+    assert!(first["data"][0].get("internal").is_none());
+    assert_eq!(first["pagination"]["total"], 2);
+    assert_eq!(first["pagination"]["total_pages"], 2);
+
+    diesel::sql_query(
+        "UPDATE mp_platform.platform_settings SET value='[]' WHERE key='announcements'",
+    )
+    .execute(&mut db)
+    .unwrap();
+    let response = read("announcements?page=2&page_size=1").await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let second: Value = response.json().await.unwrap();
+    assert_eq!(second["data"][0]["id"], "older");
+    let response = read("announcements?page_size=0").await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}

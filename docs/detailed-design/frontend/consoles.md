@@ -472,7 +472,8 @@ const result = await rotation.run(undefined);
 
 - `pnpm -r --filter './apps/*' build`（`vp build --mode prod` `[搬]`），产物 `apps/<x>/dist`；`VITE_SOURCE_MAP=N`；wasm（`@mp/console-sdk/wasm/mp_console_{dev,tenant,ops}_bg.wasm`，每个 app 只打包自己面的一份，`sdk/console-sdk.md` §9）作为静态资源随 app 打包，`import()` 延迟加载，首屏不阻塞；`VITE_AUTOMATICALLY_DETECT_UPDATE=Y` `[搬]` 保留。
 - 契约版本：三个控制台在入口 HTML 写入 `contract_release_id`。发布构建调用 `node scripts/contract/release-id.mjs`，也可由发布任务向服务端和前端传入同一个 `MP_CONTRACT_RELEASE_ID`。本地开发使用服务端的默认形式 `dev-<contract_hash>`。界面挂载后匿名读取同源 `GET /api/v1/version`，有效的版本值不一致时显示“控制台版本过旧”横幅。读取期间和失败后可以继续登录与使用控制台。
-- 网站：Vue app + `pnpm --filter website docs:build`（VitePress）两份产物合并到同一 dist。
+- 官网通过 `@sa/axios` 从同源 `/api/v1/public/locales` 获取可用语言，目录请求失败时使用内置语言。公告页读取 `/api/v1/public/announcements`，按页展示发布时间及可展开的正文。开发和预览可用 `MP_PUBLIC_API_UPSTREAM` 指向本地 API。
+- 官网 `pnpm --filter @mp/website build` 先构建 Vue 应用到 `dist/`，再构建 VitePress 到 `dist/docs/`。`pnpm --filter @mp/website docs:build` 可单独更新文档子目录。
 
 ### 13.2 Nginx（每个 app 一个 server，`deploy/nginx/<app>.conf` `[新]`）
 

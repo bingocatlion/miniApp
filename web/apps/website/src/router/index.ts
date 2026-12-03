@@ -1,11 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { websiteMessages } from '@mp/web-locales/website';
-import type { WebsitePageKey } from '@mp/web-locales/website';
 import BlankLayout from '../layouts/BlankLayout.vue';
+import AnnouncementsPage from '../views/AnnouncementsPage.vue';
 import HomePage from '../views/HomePage.vue';
 import SitePage from '../views/SitePage.vue';
 import { publicPages } from './pages';
-import { publicLocale } from '../locale';
 
 const defaultTitles = websiteMessages('zh-CN').route;
 
@@ -22,9 +21,9 @@ export const router = createRouter({
         ...publicPages.map(({ path, name }) => ({
           path,
           name,
-          component: SitePage,
+          component: name === 'announcements' ? AnnouncementsPage : SitePage,
           meta: { title: defaultTitles[name], titleKey: name },
-          props: { titleKey: name }
+          props: name === 'announcements' ? undefined : { titleKey: name }
         })),
         {
           path: '404',
@@ -42,12 +41,4 @@ export const router = createRouter({
       ]
     }
   ]
-});
-
-router.afterEach(({ meta, query }) => {
-  const siteTitle = import.meta.env.VITE_APP_TITLE;
-  const locale = publicLocale(query.lang);
-  const titleKey = meta.titleKey as WebsitePageKey | undefined;
-  document.documentElement.lang = locale;
-  document.title = titleKey ? `${websiteMessages(locale).route[titleKey]} · ${siteTitle}` : siteTitle;
 });

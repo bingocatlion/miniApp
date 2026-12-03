@@ -15,6 +15,8 @@
 | `public.announcements.list` | `GET /announcements` | 分页 | 官网公告 |
 | `public.locales.get` | `GET /locales` | → `{supported[], default}` | |
 
+官网通过 `GET /api/v1/public/locales` 获取平台提供的语言。公告分页示例为 `GET /api/v1/public/announcements?page=1&page_size=10`。默认按发布时间倒序返回有效公告，并在信封中提供 `pagination.total_pages`。
+
 ## 2. 认证（三面共用，aud 由路径决定）`/api/v1/{dev,tenant,admin}/auth` [搬: `api/auth.rs`]
 
 | 方法 ID | HTTP | 载荷 | 说明 |

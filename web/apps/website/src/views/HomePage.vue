@@ -14,6 +14,7 @@ const { locale, messages } = useWebsiteLocale();
       <li v-for="page in publicPages" :key="page.name">
         <RouterLink :to="{ name: page.name, query: { lang: locale } }">{{ messages.route[page.name] }}</RouterLink>
       </li>
+      <li><a href="/docs/">{{ messages.page.docs }}</a></li>
     </ul>
   </nav>
 </template>

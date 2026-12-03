@@ -541,6 +541,7 @@ pub trait ApprovalExecutor: Send + Sync {
 - 各实例每 `PLATFORM_SETTINGS_REFRESH_SECS`（30s）读一次 `SELECT key, revision`，revision 变化的键重载；写入时另发 Redis `PUBLISH mp:settings:inval`，Redis 可用时 ≤ 1s 生效。
 - `admin.i18n.messages.*`：后端词条热更新存 `platform_settings['i18n.messages'] = {locale:{key:text}}`，只允许覆盖已存在于 `locales/*.toml` 的 key；重载同上。
 - `public.locales.get` → `{supported = platform_settings.locales, default = 'zh-CN'}`；`public.announcements.list` 读 `platform_settings.announcements`（数组 ≤ 50 条 `{id, title_i18n, body_i18n, published_at, expires_at}`，只返回未过期），按 `published_at DESC` 分页，Redis 缓存 60s。
+- 两个公开目录通过只允许 `locales` 和 `announcements` 的数据库函数读取设置。公告在读缓存后按当前时间过滤尚未发布和已过期的条目。HTTP 响应保持 `Cache-Control: no-store`。
 - `admin.system.health`：本实例 `/ready` 结果 + `worker_lease` 全表（持有者、到期）+ 各 outbox 积压数；`admin.system.metrics`：本实例指标注册表中 `mp_outbox_*`、`mp_worker_*`、`mp_http_*` 的当前值快照（JSON）。
 
 #### 控制台退役菜单

@@ -22,7 +22,7 @@
 
 `web/apps/website` 使用 Vue、Vue Router 和 Vite Plus。官网的六个页面在本地静态路由表中注册，共用仅渲染页面内容的 BlankLayout。首页链接到四个业务入口，未知路径显示 404 页面。托管时依照详细设计的历史模式配置，在直接访问页面路径时回退到 `index.html`。 [官网路由与部署设计](consoles.md)
 
-从 `web/` 运行 `pnpm -F website dev` 或 `pnpm -F website build`。官网骨架可匿名启动，生产产物不含 WASM。公开接口和独立的 VitePress 文档由 F8 9.4 接入。
+从 `web/` 运行 `pnpm -F @mp/website dev` 或 `pnpm -F @mp/website build`。官网可匿名启动，通过同源公开接口加载语言和公告。生产产物包含 `dist/docs/` 下的独立 VitePress 文档站，首页无需请求 WASM。
 
 ## 共享包与依赖方向
 

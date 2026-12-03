@@ -86,6 +86,8 @@ pub mod native_otp;
 pub(crate) mod oauth_jwks;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod ops_tenants;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod public_website;
 #[cfg(feature = "miniapp-distribution")]
 pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

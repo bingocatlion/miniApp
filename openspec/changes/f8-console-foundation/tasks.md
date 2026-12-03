@@ -91,7 +91,7 @@
 - [x] 9.1 tenant `bootstrapBranding()`：`setupStore` 后、`setupRouter` 前调用 `public.tenant_branding.get`，注入主色（`themeOverrides` 派生）、标题、图标、Logo、可选语言；3 次失败用默认品牌 + 警告条；1300 显示“域名未绑定租户”；对比度 < 4.5:1 自动换文字色；验证：Playwright 对 mock 的自定义品牌、失败、1300 三种情形通过。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-tenant-branding.md)
 - [x] 9.2 operations 顶栏租户切换器与 `useOpsTenantStore`（`setTenant`、`resetRouteCache`、`localStg.opsTenant`）；本地 Playwright 验证切换后的 `X-Tenant-Id`、页面缓存清除、刷新保持和无权限时隐藏；本地 PostgreSQL、Redis 验证实际目录和租户头状态校验。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-ops-tenant.md)
 - [x] 9.3 构建写入 `contract_release_id`，运行时比较 `GET /api/v1/version` 并显示过旧横幅；三端 Playwright 通过，并用生产产物复验本地真实服务端版本。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-contract-version.md)
-- [ ] 9.4 官网骨架接入 `@sa/axios` 调 `/api/v1/public`（`announcements.list`、`locales.get`），并合并 VitePress 空站点产物；验证：官网 E2E 首页加载无 `.wasm` 请求
+- [x] 9.4 官网通过 `@sa/axios` 接入 `public.announcements.list`、`public.locales.get`，生产构建合并 VitePress 文档站。Playwright 验证首页无 `.wasm` 请求，生产预览连接本地真实 API 验证语言、公告和文档入口。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-website-public.md)
 
 ## 10. 控制台 wasm 构建与双引擎（第 9–12 周，FE，C1 协助）
 

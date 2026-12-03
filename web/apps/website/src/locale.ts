@@ -1,16 +1,31 @@
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
 import { useRoute } from 'vue-router';
-import { browserLanguages, resolveWebLocale, websiteMessages } from '@mp/web-locales/website';
+import { browserLanguages, languageOptions, resolveWebLocale, websiteMessages } from '@mp/web-locales/website';
+import { fetchWebsiteLocales } from './public-api';
+import type { WebsiteLocales } from './public-api';
 
-/** Validates the public page's explicit language selection. */
-export function publicLocale(query: unknown) {
-  return resolveWebLocale({ query, browser: browserLanguages() });
+const configuration = shallowRef<WebsiteLocales>({
+  supported: languageOptions.map(option => option.key),
+  default: 'zh-CN'
+});
+
+/** Applies the public locale catalog after the static shell has mounted. */
+export async function loadWebsiteLocales() {
+  const available = await fetchWebsiteLocales();
+  if (available) configuration.value = available;
 }
 
-/** Keeps the public site's copy in sync with navigation. */
+/** Keeps the public site's copy and available languages in sync with navigation and the catalog. */
 export function useWebsiteLocale() {
   const route = useRoute();
-  const locale = computed(() => publicLocale(route.query.lang));
+  const locale = computed(() => resolveWebLocale({
+    query: route.query.lang,
+    browser: browserLanguages(),
+    available: configuration.value.supported,
+    tenantDefault: configuration.value.default
+  }));
+  const defaultLocale = computed(() => configuration.value.default);
+  const options = computed(() => languageOptions.filter(option => configuration.value.supported.includes(option.key)));
   const messages = computed(() => websiteMessages(locale.value));
-  return { locale, messages };
+  return { locale, defaultLocale, options, messages };
 }

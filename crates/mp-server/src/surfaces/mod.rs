@@ -48,6 +48,8 @@ pub mod oauth;
 pub mod oauth_jwks;
 #[cfg(feature = "diesel-backend")]
 mod ops_tenants;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod public_website;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod push_credentials;
 #[cfg(feature = "miniapp-sdk-oauth")]
@@ -233,6 +235,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Public {
         tenant_branding::mount(_cfg, scope_prefix);
+        public_website::mount(_cfg, scope_prefix);
     }
     #[cfg(feature = "diesel-backend")]
     if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {

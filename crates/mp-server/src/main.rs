@@ -1139,6 +1139,16 @@ async fn main() -> std::io::Result<()> {
             let runtime = runtime.with_cache(surface_cache.clone());
             web::Data::new(runtime)
         });
+    #[cfg(feature = "diesel-backend")]
+    let public_website_runtime = db_pool
+        .clone()
+        .filter(|_| served_surfaces.contains(&roles::Surface::Public))
+        .map(|pool| {
+            let runtime = surfaces::public_website::PublicWebsiteRuntime::new(pool);
+            #[cfg(feature = "redis-cache")]
+            let runtime = runtime.with_cache(surface_cache.clone());
+            web::Data::new(runtime)
+        });
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let worker_handles = {
         let mut handles = worker_handles;
@@ -1411,6 +1421,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(branding) = &tenant_branding_runtime {
             app = app.app_data(branding.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(website) = &public_website_runtime {
+            app = app.app_data(website.clone());
         }
 
         #[cfg(feature = "diesel-backend")]

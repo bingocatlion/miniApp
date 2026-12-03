@@ -172,6 +172,8 @@
     "core/2026-12-03-000083_0083_casbin_reload/up.sql": "73ceae84d96f48d1b283c105c0bb4e0dc0a107bd1ad8278326cae894b9b763ae",
     "core/2026-12-04-000084_0084_public_tenant_branding/down.sql": "98e4a7843b7cf11142544c02672e199ecaecb7ea8f53201ea80ca8e5e8feab14",
     "core/2026-12-04-000084_0084_public_tenant_branding/up.sql": "ea41a4007d181a08985892dd0ef55dfb5755183ce6eb115a29435cf947a7c69f",
+    "core/2026-12-04-000085_0085_public_website_directory/down.sql": "c2234f00b472b190ce11de18e866d2f1c5e71957935c102188d0a1add2caabc1",
+    "core/2026-12-04-000085_0085_public_website_directory/up.sql": "55b1e77f915fa74fa7b5642f3e7c1ae9db06503e39cbdc6dcc6570c268d03446",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

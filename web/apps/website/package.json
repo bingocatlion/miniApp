@@ -8,13 +8,15 @@
   },
   "scripts": {
     "dev": "vp dev --mode test",
-    "build": "vp build --mode prod",
+    "build": "vp build --mode prod && vitepress build docs",
+    "docs:build": "vitepress build docs",
     "preview": "vp preview --mode prod",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
     "lint": "vp lint src"
   },
   "dependencies": {
     "@mp/web-locales": "workspace:*",
+    "@sa/axios": "workspace:*",
     "vue": "catalog:",
     "vue-router": "5.4.0"
   },
@@ -23,6 +25,7 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
+    "vitepress": "1.6.4",
     "vue-tsc": "3.3.12"
   }
 }
