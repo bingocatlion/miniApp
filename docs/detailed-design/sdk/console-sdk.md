@@ -234,6 +234,15 @@ node --test sdk/platforms/web/browser/console-contract.mjs
 
 直接向 `sdk/scripts/build-console-wasm.sh` 传入诊断输出目录时，脚本保留 `dev/`、`tenant/`、`ops/` 子目录布局。浏览器验收可用 `MP_TEST_CONSOLE_WASM_DIR` 指向该目录。
 
+`sdk-wasm` CI 作业使用 Node 22 和固定版本的 Binaryen 133 构建和检查发布产物。检查脚本读取优化后的同一份 WASM，核对各面的路由前缀，并按 gzip level 6 检查 380,000、380,000、400,000 字节预算。检查失败时生成 JSON 和作业摘要，构建在复制产物前退出。CI 将 JSON 保存为 `console-wasm-report-<提交>`。 [Binaryen 133 发布](https://github.com/WebAssembly/binaryen/releases/tag/version_133)
+
+复验 SDK 包内的发布产物可运行以下命令。检查诊断目录时加 `--grouped`。
+
+```sh
+node sdk/scripts/check-console-wasm.mjs --report /tmp/console-wasm-report.json sdk/console-sdk/wasm
+node --test sdk/scripts/check-console-wasm.test.mjs
+```
+
 构建控制台前运行 `pnpm -F @mp/console-sdk build:wasm` 和 `pnpm --dir web build:console-sdk`。Vite 将对应管理面的 ESM 和 WASM 放入应用 `dist/console-wasm/`。TS-only 构建允许产物目录为空。本地 Chrome 执行 `node web/e2e/contract-version.mjs --wasm` 可验证资源 404 回退、会话隔离和三面的 WASM 请求。
 
 ## 10. 测试计划

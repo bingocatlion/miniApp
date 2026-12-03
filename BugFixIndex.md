@@ -641,3 +641,4 @@
 | 2026-12-04 | BF-20261204-F8-WASM-01 | 开发者 WASM 发布构建超过 gzip 体积预算 | F8 / 控制台 SDK | wasm-bindgen 输出直接打包 | 运行 Binaryen 优化，复验三面路由隔离、体积及 Chrome 实际加载 | [详情](docs/bugfix/BugFix-20261204-console-wasm-release-size.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-02 | 传输解析延迟会话请求，逐方法扩展 WASM 绑定超出预算 | F8 / 控制台 SDK | TS 请求多等待一个微任务，逐方法复制浏览器传输 | 已知传输立即分派，首次加载期间校验会话，Rust 通过生成的路由表共享传输。复验会话替换、路由隔离和 gzip | [详情](docs/bugfix/BugFix-20261204-console-wasm-lazy-dispatch.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-03 | 迟到的 1101 会再次轮换刷新令牌 | F8 / 控制台 SDK | 已完成刷新后清空飞行状态，旧请求回包缺少对应轮换记录 | 记录请求发送凭据及已完成刷新，复验每面 20 个请求只刷新一次和换账号隔离 | [详情](docs/bugfix/BugFix-20261204-console-late-refresh.md) |
+| 2026-12-04 | BF-20261204-F8-WASM-04 | 控制台 WASM 超限未阻断 CI | F8 / 控制台发布 | Debug 构建仅扫描路由并打印压缩体积 | 验证发布构建的预算，失败时归档报告并停止复制产物 | [详情](docs/bugfix/BugFix-20261204-console-wasm-ci-budget.md) |

@@ -52,23 +52,18 @@ for name in dev tenant ops; do
     if [[ "$profile" == release ]]; then
         wasm-opt -Oz "$binary" -o "$binary"
     fi
-    routes="$(LC_ALL=C strings "$binary" | grep -Eo '/api/v1/(admin|dev|tenant|public)' | sort -u)"
-    surface="$name"
-    [[ "$name" != ops ]] || surface='admin'
-    expected="$(printf '/api/v1/%s\n/api/v1/public\n' "$surface" | sort)"
-    if [[ "$routes" != "$expected" ]]; then
-        printf 'Unexpected management routes in %s\n%s\n' "$binary" "$routes" >&2
-        exit 1
-    fi
     for suffix in .js .d.ts _bg.wasm _bg.wasm.d.ts; do
         if [[ ! -s "$staging/$name/$base$suffix" ]]; then
             printf 'Missing or empty console asset: %s%s\n' "$base" "$suffix" >&2
             exit 1
         fi
     done
-    gzip_bytes="$(gzip -nc "$binary" | wc -c | awk '{print $1}')"
-    printf 'PASS %s route isolation (%s gzip bytes)\n' "$base" "$gzip_bytes"
 done
+
+gate_args=(--grouped)
+if [[ "$profile" == dev ]]; then gate_args+=(--routes-only); fi
+if [[ -n "${MP_CONSOLE_WASM_REPORT:-}" ]]; then gate_args+=(--report "$MP_CONSOLE_WASM_REPORT"); fi
+node "$sdk_scripts/check-console-wasm.mjs" "${gate_args[@]}" "$staging"
 
 for name in dev tenant ops; do
     destination="$output"
