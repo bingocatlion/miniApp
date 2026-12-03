@@ -2,7 +2,7 @@
 
 //! 菜单服务模块 (迁移自 gf-vben logic/user/user.go:Menu 和 logic/router/)
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use casbin::{CoreApi, Enforcer};
@@ -199,6 +199,32 @@ impl MenuService {
             .iter()
             .map(|router| build_node(router, &children_map))
             .collect()
+    }
+
+    /// Builds a console tree from permitted methods and their structural parents.
+    pub(crate) fn build_console_tree(
+        menus: Vec<Router>,
+        buttons: &BTreeSet<String>,
+    ) -> Vec<MenuTreeNode> {
+        let visible = Self::without_retired_menus(menus)
+            .into_iter()
+            .filter(|menu| {
+                menu.permission_code
+                    .as_ref()
+                    .is_none_or(|code| buttons.contains(code))
+            })
+            .collect();
+        let mut tree = Self::build_tree(visible);
+        Self::retain_console_branches(&mut tree);
+        tree
+    }
+
+    /// Keeps a code-free container only when it leads to an accessible menu.
+    fn retain_console_branches(nodes: &mut Vec<MenuTreeNode>) {
+        for node in nodes.iter_mut() {
+            Self::retain_console_branches(&mut node.children);
+        }
+        nodes.retain(|node| node.permission_code.is_some() || !node.children.is_empty());
     }
 
     /// Canonicalizes a menu route before navigation or Casbin compares it.

@@ -161,6 +161,8 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 
 `auth.user_info` 返回 `buttons[]` = 对该用户 `enforcer.get_implicit_permissions_for_user(sub, dom)` 中的方法 ID 全集。
 
+控制台资料按签发会话的账号标识读取。开发者面下发全部 `dev.*` 按钮和活跃组织中该账号的角色，组织权限由成员关系决定。租户和运营按当面方法 ID 执行同一 Casbin 判定以计算按钮。租户 i18n 覆盖摘要随词条内容变化。菜单查询只读取当前面、当前租户及全局菜单，按 `permission_code` 过滤，并保留有可见子项的目录。
+
 ## 7. `TenantContext`、`TenantTx` 使用规则与 system tenant
 
 [搬: `middleware/tenant.rs`]。`TenantContext{tenant_id, tenant_domain, tenant_status, is_system_admin}` 保留；`SYSTEM_ADMIN_TENANT_ID = 0000…` [搬]。

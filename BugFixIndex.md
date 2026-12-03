@@ -624,3 +624,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-10 | 受限身份角色撤销会话时没有写入投递意图 | F3 / 会话 outbox | 撤销事务未设置租户上下文 | 受限 PG17 验证事务、两条投递意图、worker 认领和租约回执 | [详情](docs/bugfix/BugFix-20261203-auth-session-outbox-tenant-scope.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-11 | Casbin 迁移后兼容权限入口会拒绝原有权限 | F3 / 权限域 | 权限检查仍按租户域名查询，兼容启动会生成文本域 | 本地 PG17 验证权限域转换、原值回滚和 UUID 权限检查 | [详情](docs/bugfix/BugFix-20261203-casbin-tenant-domain-cutover.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-12 | Casbin 控制台方法缺少实际种子 | F3 / 权限种子 | 启动仅填充旧路径策略和旧数字主体，方法 ID 无对应策略 | 本地验证三面授权、跨租户拒绝及新租户策略同事务提交 | [详情](docs/bugfix/BugFix-20261203-casbin-console-catalog.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-13 | 控制台用户信息和权限菜单返回 404 | F3 / 控制台导航 | 认证作用域未挂载资料及菜单方法，兼容菜单按 URL 判断权限 | 本地验证三面读取、审核员菜单过滤和开发者组织角色 | [详情](docs/bugfix/BugFix-20261203-console-navigation.md) |

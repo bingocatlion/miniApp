@@ -121,6 +121,8 @@ pub struct MenuTreeNode {
     pub component: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_code: Option<String>,
     pub meta: MenuMeta,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<MenuTreeNode>,
@@ -135,6 +137,7 @@ impl MenuTreeNode {
             name: router.name.clone(),
             component: router.component.clone(),
             redirect: router.redirect.clone(),
+            permission_code: router.permission_code.clone(),
             meta: MenuMeta {
                 title: router.title.clone(),
                 icon: router.icon.clone(),

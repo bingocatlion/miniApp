@@ -12,6 +12,8 @@ mod console_account;
 pub mod console_login;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod console_mfa_enroll;
+#[cfg(feature = "diesel-backend")]
+mod console_navigation;
 pub mod credentials;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod device_challenge;
@@ -221,6 +223,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "diesel-backend")]
     if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {
         console_account::mount(_cfg, surface, scope_prefix);
+        console_navigation::mount(_cfg, surface, scope_prefix);
         #[cfg(feature = "redis-cache")]
         console_mfa_enroll::mount(_cfg, surface, scope_prefix);
         return;

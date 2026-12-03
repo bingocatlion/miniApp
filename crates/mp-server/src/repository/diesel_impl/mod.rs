@@ -16,6 +16,8 @@ mod chat_channel;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod console_accounts;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod console_navigation;
+#[cfg(feature = "diesel-backend")]
 pub mod console_sessions;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod console_throttle;

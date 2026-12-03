@@ -14,7 +14,9 @@ use crate::{
     config::AppConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
-    repository::diesel_impl::console_sessions::PgConsoleSessions,
+    repository::diesel_impl::{
+        console_navigation::PgConsoleNavigation, console_sessions::PgConsoleSessions,
+    },
     services::auth::{
         console::{Audience, ConsoleJwt},
         console_login::{ConsoleLogin, ConsoleLoginAccount, ConsoleLoginPolicy},
@@ -34,6 +36,7 @@ pub(crate) struct ConsoleRuntime {
     pub(crate) verifier: Arc<dyn ConsoleTokenVerifier>,
     login: Arc<ConsoleLogin>,
     sessions: web::Data<PgConsoleSessions>,
+    navigation: web::Data<PgConsoleNavigation>,
     enrollment: web::Data<ConsoleMfaEnrollment>,
 }
 
@@ -78,6 +81,7 @@ impl ConsoleRuntime {
         ));
         let sessions =
             PgConsoleSessions::new(pool.clone(), clock).with_revocation_cache(cache.clone());
+        let navigation = web::Data::new(PgConsoleNavigation::new(pool.clone()));
         let jwt = Arc::new(jwt);
         let verifier = Arc::new(JwtConsoleTokens::new(
             jwt.clone(),
@@ -98,6 +102,7 @@ impl ConsoleRuntime {
             verifier,
             login: Arc::new(login),
             sessions: web::Data::new(sessions),
+            navigation,
             enrollment: web::Data::new(enrollment),
         }))
     }
@@ -105,6 +110,7 @@ impl ConsoleRuntime {
     /// Adds the unauthenticated login, refresh and challenge resources ahead of console scopes.
     pub(crate) fn configure(&self, cfg: &mut web::ServiceConfig) {
         cfg.app_data(self.sessions.clone())
+            .app_data(self.navigation.clone())
             .app_data(self.enrollment.clone());
         mount_login(cfg, self.login.clone());
     }

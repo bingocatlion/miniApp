@@ -166,13 +166,18 @@ fn enrollment_totp(uri: &str, step_offset: i64) -> String {
     format!("{:06}", (truncated & 0x7fff_ffff) % 1_000_000)
 }
 
-/// Verifies the authentication adapters and persisted sessions through the shipping binary.
-#[actix_web::test]
-async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
-    let (database_url, mut audit_db, tenant) = fixture();
+/// Boots the shipping console binary against a restricted PostgreSQL login.
+async fn running_console(
+    database_url: &str,
+    directory: &std::path::Path,
+) -> (
+    tokio::process::Child,
+    actix_web::dev::ServerHandle,
+    reqwest::Client,
+    String,
+) {
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("disposable Redis fixture");
-    let directory = tempfile::tempdir().unwrap();
-    let key = directory.path().join("kms.key");
+    let key = directory.join("kms.key");
     fs::write(&key, [91; 32]).unwrap();
     let (captcha_url, captcha_server) = captcha_fixture();
     let captcha_handle = captcha_server.handle();
@@ -182,9 +187,10 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         .local_addr()
         .unwrap()
         .port();
+    let redis_prefix = format!("console-runtime-{}", Uuid::new_v4().simple());
     let mut server = adapter_startup::spawn_server(
-        directory.path(),
-        &database_url,
+        directory,
+        database_url,
         port,
         &[
             ("JWT_SECRET_DEV", "console-runtime-dev-signing-key-01"),
@@ -201,7 +207,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
             ("KMS_CONSOLE_MFA_WRAP_REF", "console-runtime-fixture"),
             ("CACHE_BACKEND", "redis"),
             ("REDIS_URL", &redis),
-            ("REDIS_KEY_PREFIX", "console-runtime-contract"),
+            ("REDIS_KEY_PREFIX", &redis_prefix),
             ("AUDIT_BACKEND", "db"),
         ],
     );
@@ -217,7 +223,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
             assert!(
                 server.try_wait().unwrap().is_none(),
                 "{}",
-                fs::read_to_string(directory.path().join("stderr.log")).unwrap()
+                fs::read_to_string(directory.join("stderr.log")).unwrap()
             );
             if client
                 .get(format!("{origin}/api/v1/health/live"))
@@ -232,6 +238,216 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     })
     .await
     .expect("the real API process must bind its local socket");
+    (server, captcha_handle, client, origin)
+}
+
+/// Fetches an authenticated console resource without changing its envelope.
+async fn get_console(
+    client: &reqwest::Client,
+    origin: &str,
+    path: &str,
+    token: &str,
+) -> (StatusCode, Value) {
+    let mut request = client
+        .get(format!("{origin}/api/v1/{path}"))
+        .bearer_auth(token);
+    if path.starts_with("tenant/") {
+        request = request.header("host", "console.invalid");
+    }
+    let response = request.send().await.unwrap();
+    (response.status(), response.json().await.unwrap())
+}
+
+/// Filters reviewer navigation on the actual surface, tenant and method policy.
+#[actix_web::test]
+async fn should_hide_settings_menu_for_tenant_reviewer() {
+    let (database_url, mut db, tenant) = fixture();
+    let rival = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain) VALUES ('{rival}','Rival','rival.invalid');
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:83','tenant_reviewer','{tenant}');
+         INSERT INTO public.routers (tenant_id,surface,parent_id,path,name,title,permission_code) VALUES
+           ('{tenant}','tenant',0,'/settings','Settings','Settings','tenant.settings.update'),
+           ('{tenant}','tenant',0,'/review-center','Reviews','Reviews','tenant.reviews.list'),
+           ('{tenant}','dev',0,'/dev-only','DevOnly','DevOnly','tenant.reviews.list'),
+           ('{rival}','tenant',0,'/rival-review','RivalReview','RivalReview','tenant.reviews.list'),
+           ('{tenant}','tenant',0,'/wrong-code','WrongCode','WrongCode','dev.apps.list'),
+           (NULL,'tenant',0,'/global-audit','Audit','Audit','tenant.audit.list'),
+           ('{tenant}','tenant',0,'/unbound','Unbound','Unbound',NULL);
+         INSERT INTO public.routers (id,tenant_id,surface,parent_id,path,name,title,permission_code) VALUES
+           (9101,'{tenant}','tenant',0,'/review-group','ReviewGroup','ReviewGroup',NULL),
+           (9102,'{tenant}','tenant',9101,'open','OpenReviews','OpenReviews','tenant.reviews.list'),
+           (9103,'{tenant}','tenant',9101,'settings','NestedSettings','NestedSettings','tenant.settings.update');
+         INSERT INTO mp_saas.tenant_i18n_override (tenant_id,locale,key,value)
+           VALUES ('{tenant}','en-US','title','First');"
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let login = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (status, body) = get_console(&client, &origin, "tenant/menu/user", token).await;
+    assert_eq!(
+        (status, body["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{body}"
+    );
+    let routes: Vec<_> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| node["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(routes, ["/review-center", "/global-audit", "/review-group"]);
+    assert_eq!(body["data"][2]["children"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        body["data"][2]["children"][0]["permission_code"],
+        "tenant.reviews.list"
+    );
+
+    let (status, profile) = get_console(&client, &origin, "tenant/user/info", token).await;
+    assert_eq!(
+        (status, profile["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{profile}"
+    );
+    assert_eq!(profile["data"]["username"], "fixture-staff");
+    assert_eq!(profile["data"]["roles"], json!(["tenant_reviewer"]));
+    let buttons = profile["data"]["buttons"].as_array().unwrap();
+    assert!(buttons.contains(&json!("tenant.reviews.decide")));
+    assert!(!buttons.contains(&json!("tenant.settings.update")));
+    let etag = profile["data"]["i18n_override_etag"].as_str().unwrap();
+    db.batch_execute(&format!(
+        "UPDATE mp_saas.tenant_i18n_override SET value='Second' WHERE tenant_id='{tenant}';"
+    ))
+    .unwrap();
+    let (_, refreshed) = get_console(&client, &origin, "tenant/user/info", token).await;
+    assert_ne!(refreshed["data"]["i18n_override_etag"], etag);
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
+/// Developer profile retains per-organization roles and excludes other tenants and inactive memberships.
+#[actix_web::test]
+async fn developer_user_info_keeps_roles_per_org() {
+    let (database_url, mut db, tenant) = fixture();
+    let rival = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain) VALUES ('{rival}','Rival','rival.invalid');
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:81','developer_account','{tenant}');
+         INSERT INTO public.routers (tenant_id,surface,parent_id,path,name,title,permission_code) VALUES
+           ('{tenant}','dev',0,'/dev-apps','DevApps','Apps','dev.apps.list'),
+           ('{tenant}','dev',0,'/dev-wrong','DevWrong','Wrong surface','tenant.reviews.list');
+         INSERT INTO mp_developer.developer_org (tenant_id,org_ref,name,owner_user_id,state) VALUES
+           ('{tenant}','org_owned','Owned',81,'active'),
+           ('{tenant}','org_viewed','Viewed',83,'active'),
+           ('{tenant}','org_suspended','Suspended',83,'suspended'),
+           ('{tenant}','org_removed','Removed',83,'active'),
+           ('{rival}','org_rival','Rival',83,'active');
+         INSERT INTO mp_developer.developer_member (org_id,user_id,role,state)
+         SELECT id,81,CASE WHEN org_ref='org_owned' THEN 'owner' ELSE 'viewer' END,
+            CASE WHEN org_ref='org_removed' THEN 'removed' ELSE 'active' END
+         FROM mp_developer.developer_org
+         WHERE org_ref IN ('org_owned','org_viewed','org_suspended','org_removed','org_rival');"
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let login = post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        json!({"username":"dev@fixture.invalid","password":PASSWORD,"captcha":"fixture-accepted"}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (status, body) = get_console(&client, &origin, "dev/user/info", token).await;
+    assert_eq!(
+        (status, body["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{body}"
+    );
+    assert_eq!(body["data"]["roles"], json!(["developer_account"]));
+    assert_eq!(
+        body["data"]["orgs"],
+        json!([
+            {"org_ref":"org_owned","name":"Owned","my_role":"owner"},
+            {"org_ref":"org_viewed","name":"Viewed","my_role":"viewer"}
+        ])
+    );
+    let buttons = body["data"]["buttons"].as_array().unwrap();
+    let expected = mp_contract::ALL_METHOD_IDS
+        .iter()
+        .filter(|id| id.starts_with("dev."))
+        .count();
+    assert_eq!(buttons.len(), expected);
+    assert!(buttons.contains(&json!("dev.apps.delete")));
+    let (status, body) = get_console(&client, &origin, "dev/menu/user", token).await;
+    assert_eq!(
+        (status, body["code"].as_u64()),
+        (StatusCode::FORBIDDEN, Some(1103))
+    );
+    let enrollment = post(
+        &client,
+        &origin,
+        "dev/auth/mfa:enroll",
+        Some(token),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let verified = post(
+        &client,
+        &origin,
+        "dev/auth/mfa:verify",
+        Some(token),
+        json!({"challenge_id":enrollment["challenge_id"],
+               "totp":enrollment_totp(enrollment["otpauth_uri"].as_str().unwrap(), 0)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = verified["access_token"].as_str().unwrap();
+    let (status, menu) = get_console(&client, &origin, "dev/menu/user", token).await;
+    assert_eq!(
+        (status, menu["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{menu}"
+    );
+    assert_eq!(menu["data"].as_array().unwrap().len(), 1);
+    assert_eq!(menu["data"][0]["permission_code"], "dev.apps.list");
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
+/// Verifies the authentication adapters and persisted sessions through the shipping binary.
+#[actix_web::test]
+async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
+    let (database_url, mut audit_db, tenant) = fixture();
+    audit_db.batch_execute(
+        "INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:82','platform_auditor','*');
+         INSERT INTO public.routers (surface,parent_id,path,name,title,permission_code) VALUES
+           ('admin',0,'/ops-audit','OpsAudit','OpsAudit','admin.audit.list'),
+           ('admin',0,'/ops-settings','OpsSettings','OpsSettings','admin.tenants.get');",
+    ).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha_handle, client, origin) =
+        running_console(&database_url, directory.path()).await;
 
     #[derive(QueryableByName)]
     struct PolicyCounts {
@@ -460,6 +676,31 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         .as_str()
         .unwrap()
         .starts_with("mpcr_"));
+    let ops_token = new_ops["access_token"].as_str().unwrap();
+    let (status, menu) = get_console(&client, &origin, "admin/menu/user", ops_token).await;
+    assert_eq!((status, menu["code"].as_u64()), (StatusCode::OK, Some(0)));
+    assert_eq!(menu["data"].as_array().unwrap().len(), 1);
+    assert_eq!(menu["data"][0]["permission_code"], "admin.audit.list");
+    let response = client
+        .get(format!("{origin}/api/v1/admin/user/info"))
+        .bearer_auth(ops_token)
+        .header("X-Tenant-Id", tenant.to_string())
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let profile: Value = response.json().await.unwrap();
+    assert_eq!(
+        (status, profile["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{profile}"
+    );
+    assert_eq!(profile["data"]["username"], "fixture-ops");
+    assert_eq!(profile["data"]["roles"], json!(["platform_auditor"]));
+    assert!(profile["data"]["buttons"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("admin.audit.list")));
 
     let staff = post(
         &client,

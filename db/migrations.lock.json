@@ -166,6 +166,8 @@
     "core/2026-12-03-000080_0001b_casbin_domain_uuid/up.sql": "3e0ab947edfc2cced2e11eac1e15db8c31cb260e766288fbc3e2a67d53cbad38",
     "core/2026-12-03-000081_0081_casbin_catalog_scope/down.sql": "b889eece6342bf5218814d477d0f68d09b861db84047aa9d0525ce4f7d79d11f",
     "core/2026-12-03-000081_0081_casbin_catalog_scope/up.sql": "7ee305dd567927d88a31a8195130dfc3c1d71ba63482dffec89c2fa3c6c640da",
+    "core/2026-12-03-000082_0082_console_navigation/down.sql": "a66734baf3accd74fb26b883610b0f7963322fc1409b9bb86a48b8fe47da2ad3",
+    "core/2026-12-03-000082_0082_console_navigation/up.sql": "63fab9005194f3d6541f9c5093cd30c3d7f33b7cd2fac49e65b02a5593237d50",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",
