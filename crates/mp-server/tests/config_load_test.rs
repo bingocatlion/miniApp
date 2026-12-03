@@ -18,6 +18,36 @@ fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
     AppConfig::load_from(dir, &env).unwrap()
 }
 
+/// An incomplete, shared, or short signing key set cannot configure the console.
+#[test]
+fn should_fail_startup_when_jwt_secret_shorter_than_32_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let dev = "d".repeat(32);
+    let tenant = "t".repeat(32);
+    let ops = "o".repeat(32);
+    let env = |ops: &str| {
+        HashMap::from([
+            ("JWT_SECRET_DEV".into(), dev.clone()),
+            ("JWT_SECRET_TENANT".into(), tenant.clone()),
+            ("JWT_SECRET_OPS".into(), ops.into()),
+        ])
+    };
+    for invalid in ["short-ops-key", &dev] {
+        let error = AppConfig::load_from(directory.path(), &env(invalid)).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("JWT_SECRET_OPS"), "{message}");
+        assert!(!message.contains(invalid), "secret value in error");
+    }
+    let mut incomplete = env(&ops);
+    incomplete.remove("JWT_SECRET_TENANT");
+    let error = AppConfig::load_from(directory.path(), &incomplete).unwrap_err();
+    assert!(error.to_string().contains("JWT_SECRET_TENANT"));
+    let config = AppConfig::load_from(directory.path(), &env(&ops)).unwrap();
+    for secret in [dev, tenant, ops] {
+        assert!(!format!("{config:?}").contains(&secret));
+    }
+}
+
 /// A release process can select a remote Vault provider without reading a local key file.
 #[test]
 fn should_open_vault_kms_in_staging() {

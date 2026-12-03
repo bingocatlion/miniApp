@@ -497,6 +497,8 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
 
+控制台签名配置由 Secret 设施成组注入。为 `JWT_SECRET_DEV`、`JWT_SECRET_TENANT` 和 `JWT_SECRET_OPS` 各生成一份独立的随机密钥，每份至少 32 字节。三项也可通过 `[jwt.console]` 下的 `secret_dev`、`secret_tenant`、`secret_ops` 设置，或通过 `APP__JWT__CONSOLE__SECRET_*` 覆盖。任一已配置组出现缺项、长度不足或两面重复时，进程在监听前退出，错误只列配置项名称。
+
 本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。
 
 #### Vault Transit

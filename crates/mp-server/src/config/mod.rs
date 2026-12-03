@@ -107,6 +107,9 @@ pub struct AppConfig {
 pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_ROLE", "runtime.role"),
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
+    ("JWT_SECRET_DEV", "jwt.console.secret_dev"),
+    ("JWT_SECRET_TENANT", "jwt.console.secret_tenant"),
+    ("JWT_SECRET_OPS", "jwt.console.secret_ops"),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
     ("KMS_VAULT_ADDR", "kms.vault_addr"),
@@ -239,6 +242,7 @@ impl AppConfig {
 
         let mut app: Self = config.clone().try_deserialize()?;
         adapters::apply_selectors(&config, &mut app);
+        app.jwt.console.signing_keys()?;
         app.search.validate_worker_settings()?;
         app.analytics.outbox.validate()?;
         if app
@@ -716,6 +720,8 @@ pub struct JwtConfig {
     pub secret: Secret<String>,
     pub access_expires_in: u64,
     pub refresh_expires_in: u64,
+    /// Independent keys for the three platform console audiences.
+    pub console: ConsoleJwtConfig,
 }
 
 impl Default for JwtConfig {
@@ -732,7 +738,49 @@ impl Default for JwtConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(604800),
+            console: ConsoleJwtConfig::default(),
         }
+    }
+}
+
+/// Independent signing keys, injected by the deployment secret provider.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConsoleJwtConfig {
+    secret_dev: Option<Secret<String>>,
+    secret_tenant: Option<Secret<String>>,
+    secret_ops: Option<Secret<String>>,
+}
+
+impl ConsoleJwtConfig {
+    /// Returns the configured Dev, Tenant and Ops keys after enforcing separation and length.
+    pub(crate) fn signing_keys(&self) -> Result<Option<[&str; 3]>, config::ConfigError> {
+        let entries = [
+            ("JWT_SECRET_DEV", self.secret_dev.as_ref()),
+            ("JWT_SECRET_TENANT", self.secret_tenant.as_ref()),
+            ("JWT_SECRET_OPS", self.secret_ops.as_ref()),
+        ];
+        if entries.iter().all(|(_, key)| key.is_none()) {
+            return Ok(None);
+        }
+        let mut keys = [""; 3];
+        for (index, (name, key)) in entries.into_iter().enumerate() {
+            let key = key.map(|key| key.expose().as_str()).ok_or_else(|| {
+                config::ConfigError::Message(format!("{name} must be configured"))
+            })?;
+            if key.len() < 32 || key.trim().is_empty() {
+                return Err(config::ConfigError::Message(format!(
+                    "{name} must contain at least 32 bytes of signing material"
+                )));
+            }
+            if keys[..index].contains(&key) {
+                return Err(config::ConfigError::Message(format!(
+                    "{name} must differ from the other console keys"
+                )));
+            }
+            keys[index] = key;
+        }
+        Ok(Some(keys))
     }
 }
 

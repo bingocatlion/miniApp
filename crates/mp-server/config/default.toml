@@ -98,6 +98,10 @@ secret = "change-this-in-production"
 access_expires_in = 3600        # 1 小时
 refresh_expires_in = 604800     # 7 天
 
+# 从部署密钥注入 JWT_SECRET_DEV、JWT_SECRET_TENANT、JWT_SECRET_OPS。
+# 三个密钥同时配置，各至少 32 字节且彼此独立。
+[jwt.console]
+
 # ============================================================================
 # CORS 配置
 # ============================================================================
