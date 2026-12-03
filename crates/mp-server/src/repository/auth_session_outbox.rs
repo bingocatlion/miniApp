@@ -134,8 +134,8 @@ pub struct AuthSessionOutboxEntity {
 
 /// Persistence contract for durable authorization-session event delivery.
 ///
-/// Implementations must scope every lookup and mutation by `app_id`. This
-/// phase is only implemented by the SQLite SQL repository.
+/// Session and event operations carry `app_id`. PostgreSQL also applies the
+/// owning tenant's transaction and RLS policy.
 #[async_trait]
 pub trait AuthSessionOutboxRepository: Send + Sync {
     /// Revoke one exact authorization session and insert both event intents in
@@ -155,9 +155,8 @@ pub trait AuthSessionOutboxRepository: Send + Sync {
 
     /// Atomically acquire pending, retryable, or expired-lease intents.
     ///
-    /// This is intentionally global for a trusted dispatcher. It is the sole
-    /// controlled exception to app-scoped caller APIs; returned rows still
-    /// carry `app_id` and every completion/failure mutation requires it.
+    /// The PostgreSQL dispatcher claims across tenants through the platform
+    /// worker role. Completion and failure require the returned app and lease.
     async fn claim_due(
         &self,
         lease_owner: &str,

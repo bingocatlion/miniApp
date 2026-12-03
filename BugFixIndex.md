@@ -621,3 +621,4 @@
 | 2026-12-03 | BF-20261203-F3-AUTH-07 | 控制台认证成功后缺少权威审计 | F3 / 控制台认证 | 控制台会话事务未接平台审计写入器 | 本地真实进程核对 AUTH 事件、凭据脱敏和刷新回滚 | [详情](docs/bugfix/BugFix-20261203-console-auth-audit.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-08 | 受限身份角色查不到已存在的用户 | F3 / 用户仓储 | 旧读写未设置租户事务上下文 | 受限 PG17 核对精确账号解析、租户隔离、并发改名和全局分页 | [详情](docs/bugfix/BugFix-20261203-user-repository-tenant-scope.md) |
 | 2026-12-03 | BF-20261203-F3-AUTH-09 | 受限身份角色查不到旧刷新会话 | F3 / 刷新会话仓储 | SQL 有租户条件，事务缺少 RLS 上下文 | 受限 PG17 验证精确会话、哈希冲突、旧账号归属和分页 | [详情](docs/bugfix/BugFix-20261203-refresh-repository-tenant-scope.md) |
+| 2026-12-03 | BF-20261203-F3-AUTH-10 | 受限身份角色撤销会话时没有写入投递意图 | F3 / 会话 outbox | 撤销事务未设置租户上下文 | 受限 PG17 验证事务、两条投递意图、worker 认领和租约回执 | [详情](docs/bugfix/BugFix-20261203-auth-session-outbox-tenant-scope.md) |

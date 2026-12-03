@@ -215,7 +215,7 @@ kubectl kustomize deploy/staging/im
 
 清单设置 `UPDATES_CLUSTER_TOTAL_SHARDS=2`，并通过 Downward API 将每个 Pod 的 `metadata.uid` 注入 `MP_IM_POD_UID`。两个副本在同一 Redis 命名空间各自注册独立节点号，并使用 Redis 转发实时更新。显式 `UPDATES_CLUSTER_NODE_ID` 优先，采用显式配置时须为每个实例指定独立数字。验收时同时检查 Redis 注册表中的两个节点。
 
-PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用 `ab_im_worker`、`mp_identity_app` 与 `mp_platform_worker` 的运行时权限。前者访问 IM 队列，后两者提供核心刷新会话和撤销 outbox 所需的写入权限及后台租户策略。就绪验证可用一条测试策略事件和一个到期会话，分别观察事件送达、会话撤销和两条通知送达。
+PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用 `ab_im_worker`、`mp_identity_app` 与 `mp_platform_worker` 的运行时权限。`ab_im_worker` 访问 IM 队列，`mp_identity_app` 在目标租户事务内写入核心刷新会话和撤销 outbox。迁移 `0079` 和角色授权就绪后，派发器通过 `SET LOCAL ROLE mp_platform_worker` 批量认领到期通知。就绪验证可用一条测试策略事件和一个到期会话，观察事件送达、会话撤销和两条通知送达。
 
 预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 

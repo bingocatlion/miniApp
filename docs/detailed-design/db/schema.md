@@ -28,6 +28,7 @@
 | 0076 | `mp_identity` | 控制台账号禁用或软删除时，在账号事务内撤销该账号的会话，并补齐存量禁用账号的撤销记录 |
 | 0077 | `mp_identity` | 旧账号按精确 ID 或唯一用户名解析归属，旧用户名变更查询全局冲突时限定目标账号租户 |
 | 0078 | `mp_identity` | 旧刷新会话按精确哈希、唯一前缀或账号解析租户，后续在目标租户事务中操作 |
+| 0079 | `mp_identity` | 旧授权会话 outbox 精确定位租户，平台 worker 按到期时间和租约有界认领任务 |
 | 0100+ | `ab_im`（feature `im`） | `0100_ab_im_baseline`：上游 `2026-10-27-*_ab_im_*` 全链执行后的 IM 最终状态导出的基线，条件执行；核心表（`users`、`auth_refresh_sessions`、`auth_session_outbox`）留在 public、不迁入 `ab_im`，无租户列的 IM 表登记 `rls-exempt.json`（ADR-0007）；`admin_logs`、`documents`（仅 IM 聊天代码使用，ADR-0002）与审核表 `moderation_*` 随本组建在 `ab_im`；新增 `ab_im_p2p`：在 `ab_im` 下重建 `p2p_peers`、`p2p_mailbox_items`，加 `tenant_id uuid NOT NULL` 与 RLS（ADR-0001）；mp 新增的会话类型与客服路由表放 `mp_im`，DDL 见 `services/mp-im.md` |
 
 `migrations.lock.json` 记录每个 `up.sql` 的 sha256，CI 校验 expand-only [搬]。

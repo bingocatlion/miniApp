@@ -7,7 +7,7 @@
 
 依据：用户决定（2026-11-02，方案 C“拆分责任”）。
 - f2 负责数据库层防线，并完成 `tenant`、`file` 仓储的改造。
-- 下表三个仓储由 f3 在重写登录与会话时清零：f3 任务 2.2、2.4、2.10。
+- 登录与会话的三个核心仓储已由 f3 任务 2.10 验证。
 - G2（f2 任务 8.2）只要求 f2 负责的条目为零；本表剩余条目在 f3 的闸口清零。
 
 ## f2 负责（已清零）
@@ -18,16 +18,17 @@
 | `DieselFileRepository`（`public.files`） | 已合规 | `repository_tenant_predicate_test::file_repository_methods_carry_tenant_predicates` |
 | `DieselMenuRepository`（`routers`）、`DieselCasbinRepository`（`casbin_rule`） | 豁免 | `rls-exempt.json` `exempt` |
 
-## f3 负责（待清零）
+## f3 负责（已清零）
 
-| 仓储 | 方法 | 问题 | f3 任务 |
-|---|---|---|---|
-| `DieselAuthSessionOutboxRepository`（`public.auth_session_outbox`） | `claim_due` | 跨租户 worker 认领，应改为 `run_system(Worker)` | 2.10 |
-| `DieselAuthSessionOutboxRepository` | `revoke_current_session_with_outbox`、`list_by_authorization_session`、`mark_delivered`、`mark_delivery_failed` | 按 `app_id` / 事件定位，未进入 `TenantTx` | 2.10 |
+## f3 验收记录
 
-`DieselUserRepository` 已通过 `user_repository_postgres_contract_test::user_repository_methods_carry_tenant_predicates`。受限身份角色可以执行账号操作，跨租户列表需要显式运营只读角色。 [事务设计](../detailed-design/services/mp-server.md#7-租户事务规则tenanttx)
+| 仓储 | PostgreSQL 租户谓词合同 | 跨租户范围 |
+|---|---|---|
+| `DieselUserRepository` | `user_repository_postgres_contract_test::user_repository_methods_carry_tenant_predicates` | 旧账号定位使用只读身份事务，全局列表使用运营只读事务 |
+| `DieselAuthRefreshSessionRepository` | `auth_refresh_session_repository_postgres_contract_test::refresh_repository_methods_carry_tenant_predicates` | 兼容哈希和前缀先解析归属，全局列表使用运营只读事务 |
+| `DieselAuthRefreshSessionRepository` 的 `AuthSessionOutboxRepository` 实现 | `auth_session_outbox_postgres_contract_test::auth_session_outbox_methods_carry_tenant_predicates` | 事件定位使用只读身份事务，批量认领使用平台 worker 事务 |
 
-`DieselAuthRefreshSessionRepository` 已通过 `auth_refresh_session_repository_postgres_contract_test::refresh_repository_methods_carry_tenant_predicates`。完整授权域使用租户事务，兼容哈希和前缀先解析归属。跨租户列表使用运营只读事务。
+[事务设计](../detailed-design/services/mp-server.md#7-租户事务规则tenanttx)
 
 ## 不在本表范围
 

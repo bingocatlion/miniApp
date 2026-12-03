@@ -146,6 +146,17 @@ GRANT USAGE ON SCHEMA mp_auth, mp_audit, mp_analytics, mp_notify, mp_release TO 
 -- The platform TTL worker owns bounded cleanup of expired idempotency records.
 GRANT DELETE ON mp_platform.idempotency_key TO mp_platform_worker;
 
+-- The core authorization-session dispatcher uses the narrow cross-tenant lease routine.
+DO $$ BEGIN
+  IF to_regprocedure('mp_identity.claim_auth_session_outbox(text,bigint,bigint,bigint)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_identity.claim_auth_session_outbox(text, bigint, bigint, bigint)
+      FROM PUBLIC, mp_identity_app, mp_identity_worker;
+    GRANT USAGE ON SCHEMA mp_identity TO mp_platform_worker;
+    GRANT EXECUTE ON FUNCTION mp_identity.claim_auth_session_outbox(text, bigint, bigint, bigint)
+      TO mp_platform_worker;
+  END IF;
+END $$;
+
 -- Analytics workers may read only the retention limit of a tenant's plan.
 REVOKE EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) FROM PUBLIC, mp_analytics_app;
 GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_worker;

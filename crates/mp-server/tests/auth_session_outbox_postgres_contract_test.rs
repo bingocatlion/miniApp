@@ -84,6 +84,169 @@ async fn seed_active_session(
         .expect("seed active PostgreSQL session");
 }
 
+/// Exercises tenant mutations and worker claims through the normal non-owner PostgreSQL role.
+#[tokio::test]
+async fn auth_session_outbox_methods_carry_tenant_predicates() {
+    use diesel::{
+        pg::PgConnection,
+        r2d2::{ConnectionManager, Pool},
+    };
+    use mp_server::{assert_tenant_predicate, db::DbPool, repository::RepositoryError};
+
+    let database = pg_test_db::fresh_database_url("auth_outbox_rls_scope");
+    let mut owner = PgConnection::establish(&database).unwrap();
+    let scope = AuthSessionScope {
+        tenant_id: Uuid::now_v7(),
+        app_id: 91,
+        user_id: 201,
+        device_id: 301,
+        protocol_session_id: 401,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let other = AuthSessionScope {
+        tenant_id: Uuid::now_v7(),
+        user_id: 202,
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    let login = format!("auth_outbox_scope_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_identity_app TO {login};
+         INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,expires_at) VALUES
+         ('outbox-scope-a','{}',91,201,301,401,'{}','fixture',now()+interval '1 hour'),
+         ('outbox-scope-b','{}',91,202,301,401,'{}','fixture',now()+interval '1 hour');",
+         scope.tenant_id, scope.auth_session_id, other.tenant_id, other.auth_session_id,
+    )).unwrap();
+    let mut url = reqwest::Url::parse(&database).unwrap();
+    url.set_username(&login).unwrap();
+    url.set_password(None).unwrap();
+    let pool: DbPool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let outbox = DieselAuthRefreshSessionRepository::new(pool.clone());
+    let dispatcher = "outbox-scope-worker";
+    let lease = std::time::Duration::from_secs(30);
+
+    assert_tenant_predicate!(pool, {
+        let wrong_scope = AuthSessionScope {
+            tenant_id: other.tenant_id,
+            ..scope.clone()
+        };
+        assert!(!outbox
+            .revoke_current_session_with_outbox(&wrong_scope, "logout")
+            .await
+            .unwrap());
+        assert!(outbox
+            .revoke_current_session_with_outbox(&scope, "logout")
+            .await
+            .unwrap());
+        assert!(outbox
+            .revoke_current_session_with_outbox(&other, "logout")
+            .await
+            .unwrap());
+        assert!(!outbox
+            .revoke_current_session_with_outbox(&scope, "logout")
+            .await
+            .unwrap());
+        owner
+            .batch_execute(
+                "DELETE FROM public.auth_refresh_sessions WHERE token_hash='outbox-scope-a'",
+            )
+            .unwrap();
+        let intents = outbox
+            .list_by_authorization_session(scope.app_id, scope.auth_session_id)
+            .await
+            .unwrap();
+        assert_eq!(intents.len(), 2);
+        assert!(intents
+            .iter()
+            .all(|intent| intent.tenant_id == scope.tenant_id));
+        assert!(outbox
+            .list_by_authorization_session(scope.app_id + 1, scope.auth_session_id)
+            .await
+            .unwrap()
+            .is_empty());
+        let now = Utc::now();
+        assert!(outbox.claim_due(dispatcher, now, lease, 4).await.is_err());
+        owner
+            .batch_execute(&format!(
+                "GRANT mp_platform_worker TO {login} WITH INHERIT FALSE, SET TRUE"
+            ))
+            .unwrap();
+        let claimed = outbox.claim_due(dispatcher, now, lease, 4).await.unwrap();
+        assert_eq!(claimed.len(), 4);
+        assert_eq!(
+            claimed
+                .iter()
+                .filter(|event| event.tenant_id == scope.tenant_id)
+                .count(),
+            2
+        );
+        assert_eq!(
+            claimed
+                .iter()
+                .filter(|event| event.tenant_id == other.tenant_id)
+                .count(),
+            2
+        );
+        let item = &claimed[0];
+        let token = item.lease_token.unwrap().to_string();
+        assert!(matches!(
+            outbox
+                .mark_delivered(item.app_id + 1, item.event_id, dispatcher, &token)
+                .await,
+            Err(RepositoryError::NotFound(_))
+        ));
+        outbox
+            .mark_delivery_failed(
+                item.app_id,
+                item.event_id,
+                dispatcher,
+                &token,
+                "fixture failure",
+                now + ChronoDuration::seconds(2),
+            )
+            .await
+            .unwrap();
+        let retried = outbox
+            .claim_due(dispatcher, now + ChronoDuration::seconds(3), lease, 4)
+            .await
+            .unwrap();
+        assert_eq!(retried.len(), 1);
+        assert_eq!(retried[0].event_id, item.event_id);
+        assert_eq!(retried[0].retry_count, 1);
+        assert!(matches!(
+            outbox
+                .mark_delivered(item.app_id, item.event_id, dispatcher, &token)
+                .await,
+            Err(RepositoryError::NotFound(_))
+        ));
+        outbox
+            .mark_delivered(
+                item.app_id,
+                item.event_id,
+                dispatcher,
+                &retried[0].lease_token.unwrap().to_string(),
+            )
+            .await
+            .unwrap();
+        assert!(outbox
+            .list_by_authorization_session(item.app_id, item.auth_session_id)
+            .await
+            .unwrap()
+            .iter()
+            .any(|event| event.event_id == item.event_id
+                && event.status == AuthSessionOutboxStatus::Delivered));
+    });
+    assert!(
+        mp_server::repository::diesel_impl::tenant_tx::current_tenant(&mut pool.get().unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
 fn assert_scope_query_uses_app_auth_index(
     connection: &mut mp_server::db::DbConnection,
     scope: &AuthSessionScope,

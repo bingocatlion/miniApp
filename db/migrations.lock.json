@@ -160,6 +160,8 @@
     "core/2026-12-03-000077_0077_legacy_user_locator/up.sql": "5307137deee18bf13932a28bfea0f716ce6ff8c2da43b65d2419bdeeca152551",
     "core/2026-12-03-000078_0078_legacy_refresh_locators/down.sql": "101f19fd2f83ede548baf8087adc1d368fdf0efd57304773f1078b496c288c9e",
     "core/2026-12-03-000078_0078_legacy_refresh_locators/up.sql": "8727afb02930eac5a9b7a2f77eb44b3f9dedec94de30adbf4f966e573351f191",
+    "core/2026-12-03-000079_0079_auth_session_outbox_scope/down.sql": "e1f0e9744c037dd3a96a496345ed8c78e069bd219ebeb91b41ee4f5256d287c7",
+    "core/2026-12-03-000079_0079_auth_session_outbox_scope/up.sql": "4094041533d57fa5f459eb51afb969342e3b30291ac5f8c5ba98cccd7c221504",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

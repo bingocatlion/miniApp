@@ -473,7 +473,7 @@ impl AuthSessionOutboxRepository for DieselAuthRefreshSessionRepository {
         tokio::task::spawn_blocking(move || {
             let mut c = pool.get()?;
             ensure_schema(&mut c, dialect)?;
-            c.transaction::<bool, RepositoryError, _>(|c| {
+            let revoke = |c: &mut PgConnection| {
                 if !revoke_scope(c, dialect, &scope)? {
                     return Ok(false);
                 };
@@ -484,7 +484,12 @@ impl AuthSessionOutboxRepository for DieselAuthRefreshSessionRepository {
                     insert_intent(c, dialect, &scope, kind, &reason)?
                 }
                 Ok(true)
-            })
+            };
+            if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                TenantTx::run(&mut c, scope.tenant_id, revoke)
+            } else {
+                c.transaction(|c| revoke(c))
+            }
         })
         .await
         .map_err(join_error)?
@@ -499,7 +504,16 @@ impl AuthSessionOutboxRepository for DieselAuthRefreshSessionRepository {
         tokio::task::spawn_blocking(move || {
             let mut c = pool.get()?;
             ensure_schema(&mut c, dialect)?;
-            load_outbox(&mut c, dialect, app_id, auth_session_id)
+            if dialect == AuthRefreshSessionSqlDialect::Postgres {
+                let Some(tenant) = locate_outbox(&mut c, app_id, auth_session_id, false)? else {
+                    return Ok(Vec::new());
+                };
+                TenantTx::run(&mut c, tenant, |c| {
+                    load_outbox(c, dialect, app_id, auth_session_id, Some(tenant))
+                })
+            } else {
+                load_outbox(&mut c, dialect, app_id, auth_session_id, None)
+            }
         })
         .await
         .map_err(join_error)?
@@ -522,12 +536,18 @@ impl AuthSessionOutboxRepository for DieselAuthRefreshSessionRepository {
         tokio::task::spawn_blocking(move || {
             let mut c = pool.get()?;
             ensure_schema(&mut c, dialect)?;
-            if dialect == AuthRefreshSessionSqlDialect::Sqlite {
-                immediate(&mut c, |c| claim(c, dialect, &owner, now, lease, limit))
-            } else {
-                c.transaction::<Vec<AuthSessionOutboxEntity>, RepositoryError, _>(|c| {
-                    claim(c, dialect, &owner, now, lease, limit)
-                })
+            match dialect {
+                AuthRefreshSessionSqlDialect::Postgres => {
+                    TenantTx::run_system(&mut c, SystemScope::Worker("platform"), |c| {
+                        claim_postgres(c, &owner, now, lease, limit)
+                    })
+                }
+                AuthRefreshSessionSqlDialect::Sqlite => {
+                    immediate(&mut c, |c| claim(c, dialect, &owner, now, lease, limit))
+                }
+                AuthRefreshSessionSqlDialect::MySql => {
+                    c.transaction(|c| claim(c, dialect, &owner, now, lease, limit))
+                }
             }
         })
         .await
@@ -600,31 +620,49 @@ async fn update_lease(
 
         let mut c = pool.get()?;
         ensure_schema(&mut c, dialect)?;
-        let n = if delivered {
-            diesel::sql_query(outbox_mark_delivered_sql(dialect))
-                .bind::<BigInt, _>(millis(Utc::now()))
-                .bind::<BigInt, _>(app)
-                .bind::<Text, _>(event.to_string())
-                .bind::<Text, _>(owner)
-                .bind::<Text, _>(token)
-                .execute(&mut c)?
-        } else {
-            let (error, next) = failure.expect("failure data");
-            diesel::sql_query(outbox_mark_failed_sql(dialect))
-                .bind::<BigInt, _>(next)
-                .bind::<Nullable<Text>, _>(Some(error))
-                .bind::<BigInt, _>(app)
-                .bind::<Text, _>(event.to_string())
-                .bind::<Text, _>(owner)
-                .bind::<Text, _>(token)
-                .execute(&mut c)?
+        let write = |c: &mut PgConnection, tenant: Option<Uuid>| {
+            let n = if delivered {
+                let query = diesel::sql_query(outbox_mark_delivered_sql(dialect))
+                    .bind::<BigInt, _>(millis(Utc::now()))
+                    .bind::<BigInt, _>(app)
+                    .bind::<Text, _>(event.to_string())
+                    .bind::<Text, _>(owner)
+                    .bind::<Text, _>(RedactedBind(token.as_str()));
+                match tenant {
+                    Some(tenant) => query.bind::<SqlUuid, _>(tenant).execute(c)?,
+                    None => query.execute(c)?,
+                }
+            } else {
+                let (error, next) = failure.expect("failure data");
+                let query = diesel::sql_query(outbox_mark_failed_sql(dialect))
+                    .bind::<BigInt, _>(next)
+                    .bind::<Nullable<Text>, _>(Some(error))
+                    .bind::<BigInt, _>(app)
+                    .bind::<Text, _>(event.to_string())
+                    .bind::<Text, _>(owner)
+                    .bind::<Text, _>(RedactedBind(token.as_str()));
+                match tenant {
+                    Some(tenant) => query.bind::<SqlUuid, _>(tenant).execute(c)?,
+                    None => query.execute(c)?,
+                }
+            };
+            if n == 1 {
+                Ok(())
+            } else {
+                Err(RepositoryError::NotFound(
+                    "leased authorization-session outbox event was not found".into(),
+                ))
+            }
         };
-        if n == 1 {
-            Ok(())
+        if dialect == AuthRefreshSessionSqlDialect::Postgres {
+            let tenant = locate_outbox(&mut c, app, event, true)?.ok_or_else(|| {
+                RepositoryError::NotFound(
+                    "leased authorization-session outbox event was not found".into(),
+                )
+            })?;
+            TenantTx::run(&mut c, tenant, |c| write(c, Some(tenant)))
         } else {
-            Err(RepositoryError::NotFound(
-                "leased authorization-session outbox event was not found".to_string(),
-            ))
+            write(&mut c, None)
         }
     })
     .await
@@ -972,12 +1010,18 @@ fn insert_intent(
         .execute(c)?;
     Ok(())
 }
-fn outbox_select_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d {
-        AuthRefreshSessionSqlDialect::Postgres => "SELECT event_id::text AS event_id,tenant_id::text AS tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id::text AS auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token::text AS lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM public.auth_session_outbox",
-        AuthRefreshSessionSqlDialect::MySql => "SELECT event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM auth_session_outbox",
-        AuthRefreshSessionSqlDialect::Sqlite => "SELECT event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM auth_session_outbox",
-    }
+const POSTGRES_OUTBOX_COLUMNS: &str = "event_id::text AS event_id, tenant_id::text AS tenant_id,
+    app_id, user_id, device_id, protocol_session_id, auth_session_id::text AS auth_session_id,
+    event_kind, payload_reason, status, retry_count, next_attempt_at_ms, lease_owner,
+    lease_token::text AS lease_token, lease_expires_at_ms, last_error, created_at_ms, delivered_at_ms";
+
+/// Reuses the PostgreSQL projection for both tenant reads and claims from the worker routine.
+fn outbox_select_sql(d: AuthRefreshSessionSqlDialect) -> String {
+    let columns = match d {
+        AuthRefreshSessionSqlDialect::Postgres => POSTGRES_OUTBOX_COLUMNS,
+        _ => "event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms",
+    };
+    format!("SELECT {columns} FROM {}", outbox_table(d))
 }
 
 fn outbox_placeholder(d: AuthRefreshSessionSqlDialect, index: usize) -> String {
@@ -1046,8 +1090,13 @@ fn outbox_mark_delivered_sql(d: AuthRefreshSessionSqlDialect) -> String {
     let placeholders = (1..=5)
         .map(|index| outbox_placeholder(d, index))
         .collect::<Vec<_>>();
+    let tenant_predicate = if d == AuthRefreshSessionSqlDialect::Postgres {
+        " AND tenant_id=$6"
+    } else {
+        ""
+    };
     format!(
-        "UPDATE {table} SET status='delivered', delivered_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
+        "UPDATE {table} SET status='delivered', delivered_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}{tenant_predicate}",
         placeholders[0], placeholders[1], outbox_uuid_placeholder(d, 3), placeholders[3], outbox_uuid_placeholder(d, 5)
     )
 }
@@ -1057,23 +1106,58 @@ fn outbox_mark_failed_sql(d: AuthRefreshSessionSqlDialect) -> String {
     let placeholders = (1..=6)
         .map(|index| outbox_placeholder(d, index))
         .collect::<Vec<_>>();
+    let tenant_predicate = if d == AuthRefreshSessionSqlDialect::Postgres {
+        " AND tenant_id=$7"
+    } else {
+        ""
+    };
     format!(
-        "UPDATE {table} SET status='pending', retry_count=retry_count+1, next_attempt_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL, last_error={} WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
+        "UPDATE {table} SET status='pending', retry_count=retry_count+1, next_attempt_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL, last_error={} WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}{tenant_predicate}",
         placeholders[0], placeholders[1], placeholders[2], outbox_uuid_placeholder(d, 4), placeholders[4], outbox_uuid_placeholder(d, 6)
     )
 }
 
+/// Resolves a single tenant from an exact application and event or authorization-session key.
+fn locate_outbox(
+    conn: &mut PgConnection,
+    app: i64,
+    id: Uuid,
+    event: bool,
+) -> Result<Option<Uuid>, RepositoryError> {
+    TenantTx::run_system(conn, SystemScope::IdentityLookup, |conn| {
+        let mut tenants =
+            diesel::sql_query("SELECT * FROM mp_identity.locate_auth_session_outbox($1,$2,$3)")
+                .bind::<BigInt, _>(app)
+                .bind::<SqlUuid, _>(id)
+                .bind::<Bool, _>(event)
+                .load::<RefreshTenant>(conn)?;
+        if tenants.len() > 1 {
+            return Err(RepositoryError::Query(
+                "authorization-session outbox scope is ambiguous".into(),
+            ));
+        }
+        Ok(tenants.pop().map(|row| row.tenant_id))
+    })
+}
+
+/// Reads pending or delivered intents under the resolved tenant scope.
 fn load_outbox(
     c: &mut crate::db::DbConnection,
     d: AuthRefreshSessionSqlDialect,
     app: i64,
     auth: uuid::Uuid,
+    tenant: Option<Uuid>,
 ) -> Result<Vec<AuthSessionOutboxEntity>, RepositoryError> {
     use diesel::sql_types::{BigInt, Text};
     let app_placeholder = outbox_placeholder(d, 1);
     let auth_placeholder = outbox_placeholder(d, 2);
-    diesel::sql_query(format!(
-        "{} WHERE app_id={app_placeholder} AND auth_session_id={auth_placeholder}{} ORDER BY event_kind",
+    let tenant_predicate = if tenant.is_some() {
+        " AND tenant_id=$3"
+    } else {
+        ""
+    };
+    let query = diesel::sql_query(format!(
+        "{} WHERE app_id={app_placeholder} AND auth_session_id={auth_placeholder}{}{tenant_predicate} ORDER BY event_kind",
         outbox_select_sql(d),
         if d == AuthRefreshSessionSqlDialect::Postgres {
             "::uuid"
@@ -1082,12 +1166,37 @@ fn load_outbox(
         }
     ))
     .bind::<BigInt, _>(app)
-    .bind::<Text, _>(auth.to_string())
-    .load::<OutboxRow>(c)?
+    .bind::<Text, _>(auth.to_string());
+    let rows = match tenant {
+        Some(tenant) => query.bind::<SqlUuid, _>(tenant).load::<OutboxRow>(c)?,
+        None => query.load::<OutboxRow>(c)?,
+    };
+    rows.into_iter().map(outbox_entity).collect()
+}
+
+/// Claims and decodes a batch before the platform worker's bounded transaction can commit.
+fn claim_postgres(
+    conn: &mut PgConnection,
+    owner: &str,
+    now: DateTime<Utc>,
+    lease: std::time::Duration,
+    limit: usize,
+) -> Result<Vec<AuthSessionOutboxEntity>, RepositoryError> {
+    let now = millis(now);
+    let expiry = now.saturating_add(lease.as_millis().min(i64::MAX as u128) as i64);
+    diesel::sql_query(format!(
+        "SELECT {POSTGRES_OUTBOX_COLUMNS} FROM mp_identity.claim_auth_session_outbox($1,$2,$3,$4)"
+    ))
+    .bind::<Text, _>(owner)
+    .bind::<BigInt, _>(now)
+    .bind::<BigInt, _>(expiry)
+    .bind::<BigInt, _>(limit.min(i64::MAX as usize) as i64)
+    .load::<OutboxRow>(conn)?
     .into_iter()
     .map(outbox_entity)
     .collect()
 }
+
 fn claim(
     c: &mut crate::db::DbConnection,
     d: AuthRefreshSessionSqlDialect,

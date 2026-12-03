@@ -6,10 +6,7 @@ use std::time::Duration;
 
 use actix::prelude::*;
 use chrono::{Duration as ChronoDuration, Utc};
-use diesel::connection::SimpleConnection;
-use diesel::r2d2::{ConnectionManager as DieselConnectionManager, Pool};
 use diesel::{sql_query, RunQueryDsl};
-use mp_server::db::DbConnection;
 use mp_server::messaging::connection_manager::{Connection, ConnectionManager, ConnectionRole};
 use mp_server::messaging::models::Message as BackendMessage;
 use mp_server::messaging::update_state::UpdateStateManager;
@@ -30,6 +27,9 @@ use mp_server::updates::manager::UpdatesManager;
 use mp_server::updates::traits::cleanup::CleanupTaskStore;
 use mp_server::updates::traits::counters::QtsCounter;
 use uuid::Uuid;
+
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
 
 const TOPIC: &str = "updates.events";
 
@@ -68,28 +68,6 @@ impl Handler<BackendMessage> for DisconnectSink {
     type Result = ();
 
     fn handle(&mut self, _message: BackendMessage, _context: &mut Self::Context) {}
-}
-
-fn postgres_pool() -> mp_server::db::DbPool {
-    let database_url = env::var("DATABASE_URL")
-        .expect("DATABASE_URL is required for PostgreSQL/NATS logout outbox contract");
-    Pool::builder()
-        .max_size(2)
-        .min_idle(Some(0))
-        .build(DieselConnectionManager::<DbConnection>::new(database_url))
-        .expect("build PostgreSQL pool")
-}
-
-fn apply_migrations(pool: &mp_server::db::DbPool) {
-    let mut connection = pool.get().expect("get PostgreSQL migration connection");
-    for migration in [
-        include_str!("../migrations/2026-05-05-000025_create_auth_refresh_sessions/up.sql"),
-        include_str!("../migrations/2026-07-14-000026_create_auth_session_outbox/up.sql"),
-    ] {
-        connection
-            .batch_execute(migration)
-            .expect("apply PostgreSQL auth-session outbox migration");
-    }
 }
 
 fn nats_updates_manager() -> Arc<UpdatesManager> {
@@ -149,8 +127,7 @@ async fn postgres_nats_two_node_logout_outbox_retries_and_closes_only_matching_s
         env::var("MP_TEST_NATS_URL").unwrap_or_else(|_| "nats://127.0.0.1:4222".to_owned());
     let run_id = Uuid::new_v4().simple().to_string();
     let subject_prefix = format!("mp.auth-session-outbox.postgres.{run_id}");
-    let pool = postgres_pool();
-    apply_migrations(&pool);
+    let pool = pg_test_db::fresh_pool("auth_outbox_two_nodes", 2);
     let repository = Arc::new(DieselAuthRefreshSessionRepository::new(pool.clone()));
     let scope = scope();
     seed_active_session(repository.as_ref(), &scope).await;
