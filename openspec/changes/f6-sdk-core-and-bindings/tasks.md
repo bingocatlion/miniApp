@@ -179,6 +179,7 @@
   - Dart 宿主通过共享 C ABI 接入原生发码、注册、登录及异步授权。macOS 实际 Dart VM 验证本地 Auth 实投验证码注册、原票据绑定、口令与验证码登录、拒绝后同意及双向 Wire2 私聊。首轮差量与会话快照均提交后才报告 `caught_up`，其后读取对端消息和提交回执。Flutter 宿主、映射账号缓存端口和设备产物继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
   - Harmony 与 Dart 共用映射账号缓存读取和刷新回调。本机实际 N-API、Dart VM 与验证 Ed25519 的回环 Auth 合同确认空缓存返回 9011、无效票据在读取缓存前拒绝、3414 只发一次通知、同账号换新可继续授权、换账号吊销旧句柄和票据。Flutter 宿主及移动设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
   - Rust 应用 OAuth 增加受保护存储端口。签名回环 Auth 合同验证同一设备和账号重启后恢复刷新、十路并发只兑换一次、退役旧令牌失败时不发请求、交换结果不确定时下一次重新授权，以及单应用解绑和宿主退出清理。Flutter 端到端按设计在 MVP 跟踪，移动宿主安全存储适配和设备验收仍待验证。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md)
+  - Harmony 与 Dart 平台宿主已接通共享安全存储端口。实际 N-API 与 Dart VM 通过签名回环合同验证有效账号读取、解绑或退出时按范围清理、普通关闭保留记录。C ABI 通过原始字节往返、无效内容拒绝与删除合同。Android/iOS 适配和系统凭据库的真机验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-credential-ports.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空

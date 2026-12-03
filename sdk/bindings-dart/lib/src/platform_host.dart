@@ -27,6 +27,18 @@ abstract interface class PlatformHostUserTokenProvider {
   Future<void> requestRefresh(HostTokenRefreshReason reason);
 }
 
+/// An isolate-safe port backed by the host's protected credential storage.
+abstract interface class PlatformSecureCredentialStore {
+  /// Returns a copy of the record, or null when missing.
+  Future<Uint8List?> get(String namespace, String key);
+
+  /// Returns after the replacement is atomic and durable.
+  Future<void> put(String namespace, String key, Uint8List value);
+
+  /// Returns after the record is durably deleted. Missing records are accepted.
+  Future<void> delete(String namespace, String key);
+}
+
 /// Issuer-supplied display fields. The SDK checks the scope before authorization.
 class PlatformConsentPrompt {
   final String appName;
@@ -120,14 +132,22 @@ class MpSdk {
   final PlatformDeviceSigner _signer;
   final PlatformConsentUi? _consent;
   final PlatformHostUserTokenProvider? _hostTokens;
+  final PlatformSecureCredentialStore? _credentialStore;
   final _pending = <int, Completer<Object?>>{};
   late final ffi.NativeCallable<PlatformPortNotice> _ports;
   late final ffi.NativeCallable<PlatformResultNotice> _results;
   late final ffi.Pointer<ffi.Void> _handle;
   Future<void>? _closing;
+  Future<void> _storageTail = Future.value();
   int _next = 0;
 
-  MpSdk._(this._ffi, this._signer, this._consent, this._hostTokens);
+  MpSdk._(
+    this._ffi,
+    this._signer,
+    this._consent,
+    this._hostTokens,
+    this._credentialStore,
+  );
 
   /// Opens the foundation off the caller's isolate, retaining the host callbacks on it.
   static Future<MpSdk> create({
@@ -143,6 +163,7 @@ class MpSdk {
     bool nativeAccount = false,
     PlatformConsentUi? consentUi,
     PlatformHostUserTokenProvider? hostUserTokenProvider,
+    PlatformSecureCredentialStore? secureCredentialStore,
     PlatformWire2Config? im,
   }) async {
     final sdk = MpSdk._(
@@ -150,6 +171,7 @@ class MpSdk {
       signDevice,
       consentUi,
       hostUserTokenProvider,
+      secureCredentialStore,
     );
     await sdk._initialize({
       'host_key': hostKey,
@@ -162,6 +184,7 @@ class MpSdk {
       'device_public_key_b64': _encodeKey(devicePublicKey),
       'native_account': nativeAccount,
       'mapped_host_token_port': hostUserTokenProvider != null,
+      'secure_credential_store_port': secureCredentialStore != null,
       'im': im?._toJson(),
     });
     return sdk;
@@ -252,6 +275,11 @@ class MpSdk {
     await _call('logout');
   }
 
+  /// Revokes this application's leases and credentials, keeping regular data on request.
+  Future<void> unbindApp(String appId, {required bool keepData}) async {
+    await _call('unbind_app', argument: appId, body: {'keep_data': keepData});
+  }
+
   /// Stops native work and closes both isolate listeners. Concurrent calls share the result.
   Future<void> shutdown() => _closing ??= _shutdown();
 
@@ -268,6 +296,7 @@ class MpSdk {
               pending.future.then<void>((_) {}, onError: (Object _) {}),
         ),
       );
+      await _storageTail;
       _ffi.free(_handle);
       _ports.close();
       _results.close();
@@ -326,7 +355,8 @@ class MpSdk {
       if (request == null) return;
       final envelope = request as Map<String, dynamic>;
       final body = envelope['request'] as Map<String, dynamic>;
-      switch (envelope['port']) {
+      final port = envelope['port'] as String;
+      switch (port) {
         case 'device.sign':
           final challenge = base64Url.decode(
             base64Url.normalize(body['message_b64'] as String),
@@ -363,6 +393,10 @@ class MpSdk {
                 HostTokenRefreshReason.values.byName(body['reason'] as String);
             await provider.requestRefresh(reason);
           }
+        case 'secure_storage.get':
+        case 'secure_storage.put':
+        case 'secure_storage.delete':
+          answer = await _storageRequest(port, body);
         default:
           code = 9012;
       }
@@ -379,6 +413,48 @@ class MpSdk {
     } finally {
       freeNativeSecret(json);
     }
+  }
+
+  /// Orders protected IO even after a native caller times out or begins shutting down.
+  Future<Map<String, Object?>?> _storageRequest(
+    String port,
+    Map<String, dynamic> body,
+  ) {
+    final store = _credentialStore;
+    if (store == null) {
+      throw const PlatformSdkError(
+          9012, 'Secure credential storage unavailable');
+    }
+    final ns = body['ns'] as String;
+    final key = body['key'] as String;
+    final operation = _storageTail.then<Map<String, Object?>?>((_) async {
+      if (_closing != null) {
+        throw const PlatformSdkError(9010, 'The platform SDK is closed');
+      }
+      if (port == 'secure_storage.get') {
+        final value = await store.get(ns, key);
+        if (value == null) return null;
+        try {
+          return {'value_b64': base64Encode(value)};
+        } finally {
+          value.fillRange(0, value.length, 0);
+        }
+      }
+      if (port == 'secure_storage.put') {
+        final value = base64Decode(body['value_b64'] as String);
+        try {
+          await store.put(ns, key, value);
+        } finally {
+          value.fillRange(0, value.length, 0);
+        }
+      } else {
+        await store.delete(ns, key);
+      }
+      return null;
+    });
+    // The operation still reports the error to the outstanding SDK caller.
+    _storageTail = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
   }
 
   /// Returns decoded native JSON and frees the transferred C allocation.

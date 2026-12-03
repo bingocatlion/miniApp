@@ -22,7 +22,7 @@ const foreignUser = 'mp_usr_0000000000000000000000001B'
 const require = createRequire(import.meta.url)
 
 /** Runs real platform SDK admission against isolated, proof-verifying loopback fixtures. */
-async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart = false } = {}) {
+async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart = false, storagePort } = {}) {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const publicKeyB64 = publicKey.export({ format: 'jwk' }).x
   const challenge = Buffer.alloc(32, 9)
@@ -34,7 +34,9 @@ async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart
   const service = createServer(async (request, response) => {
     try {
       assert.equal(request.method, 'POST')
-      if (request.url !== '/oauth2/authorize') assert.ok(request.headers['x-host-sign'])
+      if (!['/oauth2/authorize', '/oauth2/im:credentials'].includes(request.url)) {
+        assert.ok(request.headers['x-host-sign'])
+      }
       let bytes = ''
       for await (const chunk of request) bytes += chunk
       const input = JSON.parse(bytes)
@@ -84,6 +86,12 @@ async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart
           authorization.push('renewed_device')
           data = { status: 'consent_required' }
           break
+        case '/oauth2/im:credentials':
+          assert.ok(dart && renewal)
+          assert.ok(request.headers.authorization === `Device ${rotatedDevice}`)
+          assert.match(request.headers['x-wire2-device-proof'], /^[a-f0-9]{128}$/)
+          response.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 1003 }))
+          return
         default:
           assert.fail('unexpected platform request')
       }
@@ -118,13 +126,55 @@ async function hostFixture(t, beforeSign, tokenProvider, { renewal = false, dart
       await beforeSign?.()
       return sign(null, proof, privateKey).toString('base64url')
     },
-  }, undefined, undefined, undefined, tokenProvider)
+  }, storagePort, undefined, undefined, tokenProvider)
   t.after(() => sdk.free())
   const launch = await sdk.prepareLaunch('demo_harmony')
   assert.ifError(serviceError)
   assert.equal(launch.app_id, appId)
   return { sdk, launch, requests, authorization, get serviceError() { return serviceError } }
 }
+
+test('admitted Harmony bindings read the credential store and logout deletes the same slot',
+  { timeout: 12_000 }, async t => {
+    const observed = []
+    const storagePort = {
+      handlePort(port, json) {
+        observed.push([port, JSON.parse(json)])
+        return null
+      },
+    }
+    const { sdk, launch } = await hostFixture(t, undefined, undefined, { storagePort })
+    assert.deepEqual(observed, [])
+    await assert.rejects(sdk.bindApp(appId, { launchTicket: 'invalid', hostUserToken }), { code: 1302 })
+    assert.deepEqual(observed, [])
+    const app = await sdk.bindApp(appId, { launchTicket: launch.ticket, hostUserToken })
+    assert.equal(app.userRef(), userRef)
+    assert.equal(observed.length, 1, 'the admitted account must check its credential store')
+    const [[operation, slot]] = observed
+    assert.equal(operation, 'secure_storage.get')
+    assert.match(slot.ns, /^app-refresh-v1-[a-f0-9]{64}$/)
+    assert.equal(slot.key, 'grants')
+    await sdk.onHostLogout()
+    assert.deepEqual(observed, [['secure_storage.get', slot], ['secure_storage.delete', slot]])
+    await sdk.shutdown()
+  })
+
+test('ordinary Harmony shutdown retains the protected refresh record', { timeout: 12_000 }, async t => {
+  const value = { account: userRef, apps: { [appId]: { offline_access: `mprt_${'A'.repeat(43)}` } } }
+  let record = Buffer.from(JSON.stringify(value)).toString('base64')
+  const storagePort = {
+    handlePort(port) {
+      if (port === 'secure_storage.get') return JSON.stringify({ value_b64: record })
+      if (port === 'secure_storage.delete') record = null
+      return null
+    },
+  }
+  const { sdk, launch } = await hostFixture(t, undefined, undefined, { storagePort })
+  await sdk.bindApp(appId, { launchTicket: launch.ticket, hostUserToken })
+  await sdk.shutdown()
+  assert.ok(record)
+  assert.deepEqual(JSON.parse(Buffer.from(record, 'base64').toString()), value)
+})
 
 test('reads the Harmony mapped cache only for an admitted launch', { timeout: 12_000 }, async t => {
   let token = null
@@ -196,6 +246,7 @@ if (process.env.MP_TEST_DART_BIN) {
       })
     assert.match(stdout, /DART_MAPPED_HOST_PASS/)
     assert.deepEqual(fixture.authorization, ['renewed_device'])
+    assert.equal(fixture.requests.filter(path => path === '/oauth2/im:credentials').length, 1)
   })
 }
 

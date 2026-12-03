@@ -27,6 +27,7 @@ export interface PlatformMpConfig extends MpConfig {
   /** Opts into platform-issued native accounts. Mapped hosts use the default. */
   native_account?: boolean;
   mapped_host_token_port?: boolean;
+  secure_credential_store_port?: boolean;
   im?: PlatformWire2Config;
 }
 
@@ -693,6 +694,7 @@ export class MpSdk {
       device_public_key_b64: config.device_public_key_b64, auth_issuer: config.auth_issuer,
       virtual_file_prefix: config.virtual_file_prefix, native_account: config.native_account,
       mapped_host_token_port: tokenProvider !== undefined, im: config.im,
+      secure_credential_store_port: storage !== undefined,
     };
     return MpSdk.createWithPorts(resolved, storage, paths, signer, consent, tokenProvider);
   }

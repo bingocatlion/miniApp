@@ -854,6 +854,12 @@ Dart 使用 `MpSdk.create(hostUserTokenProvider: ...)`。Harmony 使用 `MpSdk.c
 
 共享 C ABI 在 SDK 阻塞工作线程上调用 `auth.host_user_token.current` 和 `auth.host_user_token.refresh`。第一个端口接收空对象，返回 `{"token":"…"}` 或空值。第二个端口接收 `{"reason":"rejected"}`，属于通知端口。令牌提交使用宿主专用的 `mp_sdk_ffi_update_host_user_token`。 [本机合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
 
+### Dart 与 Harmony 的应用凭据存储
+
+Harmony 通过 `MpSdk.createPlatform(config, signer, storage)` 使用既有的 `HarmonySecureStorage`。Dart 通过 `MpSdk.create(secureCredentialStore: ...)` 注入 `PlatformSecureCredentialStore`，由宿主使用自身的系统凭据库。两者共享 C ABI 的 `secure_storage.get`、`secure_storage.put` 和 `secure_storage.delete`。刷新记录的 key 为 `grants`，命名空间由 SDK 从环境、宿主、设备和本地配置派生。若使用 C ABI 直接构建宿主，以 `secure_credential_store_port: true` 启用端口。
+
+Dart 的存储接口返回 Future，并按顺序完成已排队的操作。宿主的替换和删除需在返回前持久化。调用 `onHostLogout()` 清理当前账号的记录，`unbindApp(..., keepData: true)` 保留应用数据并撤销该应用凭据。等 `shutdown()` 完成后再释放宿主或复用同一 SDK 存储根。 [回环验收与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-credential-ports.md)
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

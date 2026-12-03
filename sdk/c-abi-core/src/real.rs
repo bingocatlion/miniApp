@@ -33,6 +33,7 @@ use crate::{
     threading::mark_current_thread_as_blocking_pool,
 };
 
+mod credential_store;
 #[cfg(feature = "im")]
 mod im;
 mod mapped_host;
@@ -56,6 +57,8 @@ struct Config {
     native_account: bool,
     #[serde(default)]
     mapped_host_token_port: bool,
+    #[serde(default)]
+    secure_credential_store_port: bool,
     #[cfg(feature = "im")]
     im: Option<im::WireConfig>,
     #[cfg(not(feature = "im"))]
@@ -107,10 +110,14 @@ pub(crate) fn create(
     }
     if config.mapped_host_token_port {
         builder = builder.host_user_token_provider(Arc::new(mapped_host::PortHostTokenProvider {
-            ports,
+            ports: ports.clone(),
             stopped: stopped.clone(),
             runtime: runtime.handle().clone(),
         }));
+    }
+    if config.secure_credential_store_port {
+        builder = builder
+            .secure_credential_store(Arc::new(credential_store::PortCredentialStore::new(ports)));
     }
     if let Some(issuer) = config.auth_issuer {
         builder = builder.auth_issuer(issuer);

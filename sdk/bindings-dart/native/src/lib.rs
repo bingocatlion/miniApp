@@ -172,6 +172,18 @@ pub unsafe extern "C" fn mp_sdk_ffi_dart_invoke(
             mp_sdk_ffi_update_host_user_token(sdk, id, argument, cb, result)
         }
         "app_im" => mp_sdk_ffi_app_im_invoke(sdk, id, argument, request, cb, result),
+        "unbind_app" => {
+            let keep_data = read_str(request, "unbind_options")
+                .ok()
+                .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+                .and_then(|body| body.get("keep_data").and_then(serde_json::Value::as_bool));
+            if let Some(keep_data) = keep_data {
+                mp_sdk_ffi_unbind_app(sdk, id, argument, keep_data, cb, result);
+            } else {
+                drop(Box::from_raw(result.cast::<PostedResult>()));
+                fail(FfiError::invalid_params(&["keep_data"]));
+            }
+        }
         "logout" => mp_sdk_ffi_on_host_logout(sdk, id, cb, result),
         "shutdown" => {
             handle.ports.close();
