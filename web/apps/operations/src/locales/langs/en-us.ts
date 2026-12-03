@@ -7,6 +7,9 @@ const local: App.I18n.Schema = {
     updateCancel: 'Later'
   },
   common: {
+    permissionRequired: 'Your account does not have permission for this action.',
+    permissionRequiredRole: 'Requires {required} (current: {current})',
+    noPermissionRole: 'no role',
     action: 'Action',
     add: 'Add',
     addSuccess: 'Add Success',

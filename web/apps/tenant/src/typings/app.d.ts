@@ -342,6 +342,9 @@ declare namespace App {
         keywordSearch: string;
         logout: string;
         logoutConfirm: string;
+        permissionRequired: string;
+        permissionRequiredRole: string;
+        noPermissionRole: string;
         lookForward: string;
         modify: string;
         modifySuccess: string;

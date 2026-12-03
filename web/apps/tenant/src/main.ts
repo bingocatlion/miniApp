@@ -4,6 +4,7 @@ import { setupAppVersionNotification, setupDayjs, setupIconifyOffline, setupLoad
 import './plugins/assets';
 import { getLocale, setupI18n } from './locales';
 import { setupStore } from './store';
+import { setupPermissions } from './plugins/permissions';
 import { setupRouter } from './router';
 import App from './App.vue';
 
@@ -23,6 +24,7 @@ async function setupApp() {
   await setupRouter(app);
 
   setupI18n(app);
+  setupPermissions(app);
 
   setupAppVersionNotification();
 

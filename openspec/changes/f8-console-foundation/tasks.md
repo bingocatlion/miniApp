@@ -69,8 +69,10 @@
   - 2026-12-03 本地 Playwright 三端通过生成 SDK 登录、读取已授权菜单并点击对应侧栏项。隐藏详情未显示在侧栏。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-login.md)
 - [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
   - 2026-12-03 已接入前端 CI。三端由同一命令检查路由 key、路径、父级和菜单种子的 catalog 方法。隔离副本移除 `reviews` 后，以状态码 1 退出并报告 `missing: reviews`。GitHub 仍手动停用 `frontend.yml`，远程作业验收待运行记录。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
-- [ ] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过
-- [ ] 6.5 ESLint 规则 `mp/no-literal-perm-code` 与 `VITE_MP_UI_GATES`（N 时 `hasAuth` 恒真；生产构建断言 Y）；验证：lint 对字面量报错；生产构建以 N 运行时 CI 失败
+- [x] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过
+  - 2026-12-03 三端 Vitest 验证轮换密钥按钮可见、禁用并提示角色，以及普通控件按权限隐藏、在 Vue 样式更新后保持隐藏。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
+- [x] 6.5 ESLint 规则 `mp/no-literal-perm-code` 与 `VITE_MP_UI_GATES`（N 时 `hasAuth` 恒真；生产构建断言 Y）；验证：lint 对字面量报错；生产构建以 N 运行时 CI 失败
+  - 2026-12-03 Vite+ 运行 ESLint 兼容规则，Vue 模板也有同名检查。三端生产构建以 `N` 运行均退出非零，运营测试构建使用 `N` 成功。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
 
 ## 7. Vue composables 与共享状态组件（第 6–8 周，FE）
 
@@ -104,6 +106,7 @@
 - [ ] 11.1 E2E 切换到 f3 的 `mp-server` 测试实例与种子账号（三面各一个 Owner、一个最低角色）；依赖：f3 任务 2.2、2.4、2.7、3.4、3.6（登录、refresh、MFA 受限会话、按钮码与菜单、种子账号）；验证：三个控制台以真实账号登录成功
 - [ ] 11.2 Playwright 旅程：三控制台登录 → 动态菜单 → 按钮显隐（Owner 与最低角色对比）→ 退出；含 MFA `totp` 与受限会话 `mfa-enroll`；验证：`web/e2e` 旅程全绿
 - [ ] 11.3 E-SEC-01 / J09 / J10：`VITE_MP_UI_GATES=N` 构建下服务端返回 1103；token 过期单飞刷新与重放；1102 静默登出、1301 弹窗登出；验证：Playwright 用例全绿
+  - 2026-12-03 本机真实 API J09 夹具在 `N` 测试模式下提交受限会话的操作，收到 HTTP 403 与 1103 并显示禁止提示。组合验收仍由本任务跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
 - [ ] 11.4 控制台 SDK 面矩阵（http-only × {wasm, TS}）对真实测试实例跑 CS-01、CS-04–CS-09、CS-13；验证：矩阵报告全绿并归档
 - [ ] 11.5 `@axe-core/playwright` 对登录页与首页零 serious / critical；验证：a11y 报告归档
 - [ ] 11.6 记录前端性能基线（首屏、wasm 加载耗时、包体积）到性能基线文档；验证：基线文件已提交

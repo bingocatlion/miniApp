@@ -1,4 +1,5 @@
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite-plus';
 import { fmt, lint } from '@soybeanjs/oxc-config';
 import { createViteProxy, getBuildTime } from './build/config';
@@ -7,6 +8,9 @@ import { getMenuIcons } from './build/plugins/router';
 
 export default defineConfig(configEnv => {
   const viteEnv = loadEnv(configEnv.mode, process.cwd()) as unknown as Env.ImportMeta;
+  if (configEnv.command === 'build' && configEnv.mode !== 'test' && viteEnv.VITE_MP_UI_GATES !== 'Y') {
+    throw new Error('Production console builds require VITE_MP_UI_GATES=Y.');
+  }
 
   const buildTime = getBuildTime();
 
@@ -17,7 +21,11 @@ export default defineConfig(configEnv => {
     staged: {
       '*': 'vp check --fix'
     },
-    lint,
+    lint: {
+      ...lint,
+      jsPlugins: [...(lint.jsPlugins ?? []), fileURLToPath(new URL('../../lint/mp.mjs', import.meta.url))],
+      rules: { ...lint.rules, 'mp/no-literal-perm-code': 'error' }
+    },
     fmt: {
       ...fmt,
       ignorePatterns: [

@@ -169,14 +169,15 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 `[搬: src/hooks/business/auth.ts]` `useAuth().hasAuth(codes)` 读 `authStore.userInfo.buttons`。`buttons[]` 由后端 `auth.user_info` 从 `permissions.json` 生成的 Casbin 策略计算：元素 = catalog 方法 ID（`dev.releases.create`）。前端用法：
 
 ```vue
-<NButton v-if="hasAuth('dev.releases.create')" @click="openRelease">发布</NButton>
-<NButton :disabled="!hasAuth('tenant.reviews.decide')" :title="gateReason('tenant.reviews.decide')">通过</NButton>
+<NButton v-auth="PERM.dev.releases.create" @click="openRelease">发布</NButton>
+<GatedButton :code="PERM.tenant.apps.forceOffline" @click="forceOffline">强制下架</GatedButton>
 ```
 
 - 列表页"查看"类按钮不做门控（能进页面即可看）；所有 mutation 按钮必须门控。
 - 危险动作（删除、吊销、封禁、强制下架、回滚、轮换密钥）采用 **禁用不隐藏** + `title` 原因（`[参: agent-base detailed-design/frontend/README.md §4]`），其余动作用 `v-if`。
 - 按钮码常量由 `scripts/gen-sdk.mjs` 生成到 `packages/shared/src/perm-codes.ts`（`export const PERM = { dev: { releases: { create: 'dev.releases.create' } } } as const`），页面引用常量而非字面量；ESLint 规则 `mp/no-literal-perm-code`。
-- `gateReason(code)`：从 `permissions.json` 的 `mutations[code].roles` 生成"需要 DeveloperAdmin（当前 DeveloperEditor）"。
+- `gateReason(code)` 从 `permissions.json` 的 `methods[code].roles` 读取所需角色。`Plus` 角色组显示基础角色，例如轮换密钥时提示“需要 DeveloperAdmin（当前 DeveloperEditor）”。授权判断读取当前已登录且未受限会话的 `buttons[]`。
+- `@mp/console-sdk-adapter/vue` 导出 `GatedButton`、`useAccessCodes` 和 `createAuthDirective`。三端启动时注册 `v-auth` 并提供实时权限。`mp/no-literal-perm-code` 检查脚本及 Vue 模板中的字面量权限码。普通构建要求 `VITE_MP_UI_GATES=Y`，`--mode test` 可以使用 `N` 做本地服务端门禁验收。
 
 ## 6. 路由树
 

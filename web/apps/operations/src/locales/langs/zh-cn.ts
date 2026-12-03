@@ -7,6 +7,9 @@ const local: App.I18n.Schema = {
     updateCancel: '稍后再说'
   },
   common: {
+    permissionRequired: '当前账号没有此操作的权限。',
+    permissionRequiredRole: '需要 {required}（当前 {current}）',
+    noPermissionRole: '无角色',
     action: '操作',
     add: '新增',
     addSuccess: '添加成功',

@@ -12,7 +12,7 @@
     "gen-route": "pnpm sa gen-route",
     "preview": "vp preview",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
-    "lint": "vp lint src"
+    "lint": "vp lint src && node ../../scripts/check-permission-templates.mjs src"
   },
   "dependencies": {
     "@better-scroll/core": "2.5.1",

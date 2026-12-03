@@ -10,6 +10,7 @@ import { useRouteStore } from '@/store/modules/route';
 import { useTabStore } from '@/store/modules/tab';
 import { useThemeStore } from '@/store/modules/theme';
 import { localStg } from '@/utils/storage';
+import { PERM } from '../../packages/shared/src';
 import { useConsoleHarness } from './harness';
 
 const account = {
@@ -19,6 +20,21 @@ const account = {
 useConsoleHarness();
 
 describe('authentication and routing', () => {
+  it('explains a denied dangerous operation using its catalog role and the current role', () => {
+    useAppStore().changeLocale('zh-CN');
+    const store = useAuthStore();
+    store.token = 'existing-access';
+    store.userInfo.roles = ['DeveloperEditor'];
+    const auth = useAuth();
+    const rotate = PERM.dev.apps.secret.rotate;
+
+    expect(auth.hasAuth(rotate)).toBe(false);
+    expect(auth.gateReason(rotate)).toBe('需要 DeveloperAdmin（当前 DeveloperEditor）');
+    store.userInfo.buttons = [rotate];
+    expect(auth.hasAuth(rotate)).toBe(true);
+    expect(auth.gateReason(rotate)).toBeUndefined();
+  });
+
   it('refreshes the signed-in profile through useAuth and applies the updated grants and language', async () => {
     const store = useAuthStore();
     const auth = useAuth();
