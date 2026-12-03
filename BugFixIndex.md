@@ -598,3 +598,4 @@
 | 2026-12-03 | BF-20261203-F6-AUTH-09 | Harmony 和 Dart 缺少映射账号缓存与续期回调 | F6 / 共享 C ABI | 映射提供者尚未跨到宿主事件循环 | 两端实库验证 9011、3414、同账号保留和换账号吊销 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-10 | SDK 重启后无法恢复应用 OAuth 刷新令牌 | F6 / 应用凭据 | 刷新令牌只保存在进程内 | 签名回环合同验证重启恢复、兑换前退役、失败重试和解绑清理 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md) |
 | 2026-12-03 | BF-20261203-F6-AUTH-11 | Harmony 和 Dart 的账号绑定未读取应用凭据库 | F6 / 共享 C ABI | 平台存储端口尚未接入真实 SDK | 实际 N-API 和 Dart VM 验证有效票据读取及解绑和退出清理 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-credential-ports.md) |
+| 2026-12-03 | BF-20261203-F6-AUTH-12 | Swift 和 Kotlin 宿主无法安装应用刷新库 | F6 / UniFFI 宿主 | 绑定缺少凭据存储端口，iOS 模拟器还需可用的 Keychain 访问组 | 生成接口和退出回调合同，Android Keystore 与 iOS Keychain 模拟器读写和删除 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mobile-credential-storage.md) |

@@ -70,7 +70,7 @@ internal class BoundHostP2p private constructor(
             synchronized(runtimeLock) {
                 check(MpAndroidRuntime.initialize(context).initialized) { "Android native runtime unavailable" }
             }
-            val sdk = buildLocalHostSdk(profile, storage)
+            val sdk = buildLocalHostSdk(context, profile, storage)
             var issuedApp: String? = null
             var issuedTicket: String? = null
             var bound: AppSession? = null

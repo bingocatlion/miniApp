@@ -2,16 +2,39 @@
 
 #![cfg(feature = "host")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use mp_sdk_ffi::{
     BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, MpConfig,
-    MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, SdkError,
+    MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, PlatformSecureCredentialStore, SdkError,
 };
 
 struct NoNetworkSigner;
 
 struct NoConsentPrompt;
+
+#[derive(Default)]
+struct LogoutCredentialStore {
+    deleted_namespaces: Mutex<Vec<String>>,
+}
+
+impl PlatformSecureCredentialStore for LogoutCredentialStore {
+    /// Construction and logout must not decode the protected record.
+    fn read_credential(&self, _: String) -> Result<Option<Vec<u8>>, SdkError> {
+        panic!("foundation construction and logout must not read the vault");
+    }
+
+    /// Construction and logout must not generate a protected record.
+    fn write_credential(&self, _: String, _: Vec<u8>) -> Result<(), SdkError> {
+        panic!("foundation construction and logout must not write the vault");
+    }
+
+    /// Records the device vault removed by the host logout path.
+    fn delete_credential(&self, namespace: String) -> Result<(), SdkError> {
+        self.deleted_namespaces.lock().unwrap().push(namespace);
+        Ok(())
+    }
+}
 
 impl PlatformConsentUi for NoConsentPrompt {
     /// Foundation initialization must not ask the user to approve any scopes.
@@ -51,11 +74,19 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     let config = offline_host_config(storage.path());
     let builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
     builder.set_consent_ui(Arc::new(NoConsentPrompt)).unwrap();
+    let credentials = Arc::new(LogoutCredentialStore::default());
+    builder
+        .set_secure_credential_store(credentials.clone())
+        .unwrap();
     let first = builder.build().await.unwrap();
     let second = builder.build().await.unwrap();
     assert!(Arc::ptr_eq(&first, &second));
     assert!(matches!(
         builder.set_consent_ui(Arc::new(NoConsentPrompt)),
+        Err(SdkError::AlreadyExists)
+    ));
+    assert!(matches!(
+        builder.set_secure_credential_store(credentials.clone()),
         Err(SdkError::AlreadyExists)
     ));
     let readiness: serde_json::Value =
@@ -74,8 +105,15 @@ async fn should_initialize_and_close_the_native_host_without_network() {
         conflict.build().await,
         Err(SdkError::AlreadyExists)
     ));
+    assert!(credentials.deleted_namespaces.lock().unwrap().is_empty());
+    first.on_host_logout().await.unwrap();
     first.shutdown().await.unwrap();
     second.shutdown().await.unwrap();
+    let deleted = credentials.deleted_namespaces.lock().unwrap();
+    let [namespace] = deleted.as_slice() else {
+        panic!("only host logout must delete the protected record");
+    };
+    assert_eq!(namespace.strip_prefix("app-refresh-v1-").unwrap().len(), 64);
     let after: serde_json::Value = serde_json::from_str(&second.readiness_json().unwrap()).unwrap();
     assert_eq!(after["foundation"], "stopped");
     assert!(matches!(
@@ -224,6 +262,14 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         .unwrap()
         .replace('`', "");
     for (swift_entry, kotlin_entry) in [
+        (
+            "func setSecureCredentialStore(",
+            "fun setSecureCredentialStore(",
+        ),
+        (
+            "protocol PlatformSecureCredentialStore",
+            "interface PlatformSecureCredentialStore",
+        ),
         ("func setConsentUi(", "fun setConsentUi("),
         ("protocol PlatformConsentUi", "interface PlatformConsentUi"),
         ("func showConsent(", "fun showConsent("),

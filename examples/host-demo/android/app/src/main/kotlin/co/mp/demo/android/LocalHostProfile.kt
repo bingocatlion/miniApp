@@ -1,5 +1,7 @@
 package co.mp.demo.android
 
+import android.content.Context
+import co.mp.sdk.AndroidSecureCredentialStore
 import co.mp.sdk.MpConfig
 import co.mp.sdk.MpSdk
 import co.mp.sdk.MpSdkBuilder
@@ -13,6 +15,7 @@ import java.io.File
 
 /** Loads one app-private profile for either typed native demo. */
 internal suspend fun buildLocalHostSdk(
+    context: Context,
     profile: JSONObject,
     storage: File,
     nativeAccount: Boolean = false,
@@ -43,6 +46,7 @@ internal suspend fun buildLocalHostSdk(
         else MpSdkBuilder(config, deviceSigner)
         builder.use {
             consent?.let(it::setConsentUi)
+            it.setSecureCredentialStore(AndroidSecureCredentialStore(context))
             it.build()
         }
     } finally {

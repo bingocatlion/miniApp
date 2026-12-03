@@ -14,6 +14,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.native-account-fixture
+        'CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]': SimulatedKeychain.entitlements
         SWIFT_INCLUDE_PATHS: '$(SRCROOT)/Bindings'
         OTHER_SWIFT_FLAGS: '-Xcc -fmodule-map-file=$(SRCROOT)/Bindings/MpSdkFFI.modulemap'
         OTHER_LDFLAGS: '$(SRCROOT)/libmp_sdk_ffi.a -framework CoreFoundation -framework Security -framework SystemConfiguration -framework Network -lz -lbz2 -liconv -lresolv -lc++'

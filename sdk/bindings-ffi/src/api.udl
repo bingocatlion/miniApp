@@ -84,6 +84,16 @@ interface PlatformHostUserTokenProvider {
     void request_refresh(HostTokenRefreshReason reason);
 };
 
+[Trait, WithForeign]
+interface PlatformSecureCredentialStore {
+    [Throws=SdkError]
+    bytes? read_credential(string namespace);
+    [Throws=SdkError]
+    void write_credential(string namespace, bytes value);
+    [Throws=SdkError]
+    void delete_credential(string namespace);
+};
+
 dictionary ConsentScope {
     string scope;
     string title;
@@ -122,6 +132,9 @@ interface MpSdkBuilder {
 
     [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);
+
+    [Throws=SdkError]
+    void set_secure_credential_store(PlatformSecureCredentialStore store);
 
     [Async, Throws=SdkError]
     MpSdk build();

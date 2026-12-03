@@ -20,6 +20,36 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 23)
 class KeystoreSecureStorageTest {
+    /** Exercises the UniFFI host adapter through the system Keystore. */
+    @Test
+    fun hostCredentialRecordReopensAndIsDeletedByNamespace() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val namespace = "credential-test-${UUID.randomUUID()}"
+        val otherNamespace = "$namespace-other"
+        val secret = byteArrayOf(0, -1, 4)
+        val replacement = byteArrayOf(42)
+        val store = AndroidSecureCredentialStore(context)
+        try {
+            val input = secret.copyOf()
+            store.writeCredential(namespace, input)
+            assertArrayEquals(ByteArray(secret.size), input)
+            val reopened = AndroidSecureCredentialStore(context)
+            assertArrayEquals(secret, reopened.readCredential(namespace))
+            assertNull(reopened.readCredential(otherNamespace))
+
+            reopened.writeCredential(namespace, replacement.copyOf())
+            store.writeCredential(otherNamespace, secret.copyOf())
+            assertArrayEquals(replacement, store.readCredential(namespace))
+            reopened.deleteCredential(namespace)
+            reopened.deleteCredential(namespace)
+            assertNull(store.readCredential(namespace))
+            assertArrayEquals(secret, store.readCredential(otherNamespace))
+        } finally {
+            store.deleteCredential(namespace)
+            store.deleteCredential(otherNamespace)
+        }
+    }
+
     @Test
     fun binaryEntriesSurviveReopeningAndStayIsolatedByNamespace() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

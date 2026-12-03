@@ -86,7 +86,8 @@ pub use host::{
     AppSession, BindOptions, BridgeCallError, ConsentCallback, ConsentDecision, ConsentPrompt,
     ConsentScope, EventListener, HostTokenRefreshReason, LaunchCheckError, LaunchPlan, MpConfig,
     MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose,
-    PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider, Subscription,
+    PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider,
+    PlatformSecureCredentialStore, Subscription,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

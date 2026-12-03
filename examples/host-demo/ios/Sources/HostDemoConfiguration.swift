@@ -28,12 +28,12 @@ struct HostDemoConfiguration: Decodable {
             devicePublicKey: signer.identity.publicKey.rawRepresentation, virtualFilePrefix: nil,
             im: MpWire2Config(appRef: wireAppRef, noisePrivateKey: Data(noiseKey))
         )
-        if nativeAccount == true {
-            let builder = try MpSdkBuilder.forNativeAccount(config: config, signer: signer)
-            if let consent { try builder.setConsentUi(ui: consent) }
-            return try await builder.build()
-        }
-        return try await MpSdkBuilder(config: config, signer: signer).build()
+        let builder = try nativeAccount == true
+            ? MpSdkBuilder.forNativeAccount(config: config, signer: signer)
+            : MpSdkBuilder(config: config, signer: signer)
+        if nativeAccount == true, let consent { try builder.setConsentUi(ui: consent) }
+        try builder.setSecureCredentialStore(store: KeychainSecureCredentialStore())
+        return try await builder.build()
     }
 
     /// Reads a security-scoped URL and enforces the device and local-account input contract.

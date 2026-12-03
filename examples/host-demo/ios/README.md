@@ -48,6 +48,8 @@ xcodebuild test -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
 
 演示通过 `ImClient.userId()` 读取 Wire2 确认的账号 ID，用于显示当前账号和组成私聊引用。原生账号模式下，有效票据返回 9011 时显示宿主登录表单。注册或登录成功后，宿主使用原票据绑定并连接 IM。首次需要 `im.session` 授权时，宿主展示签发方的应用及权限说明。拒绝后可重试。Auth 应为应用批准该范围并配置其 OAuth 客户端。`退出账号` 撤销设备账号并关闭宿主会话。
 
+应用刷新记录保存在系统 Keychain。模拟器目标使用 `SimulatedKeychain.entitlements` 为演示或夹具的 Bundle ID 指定访问组。iOS 设备构建使用应用签名的默认访问组。
+
 ### 原生账号登录合同
 
 使用当前 `host,im` 模拟器静态库和同批生成的 Swift 接口，在一次性目录准备测试项目。XCUITest 使用与演示相同的 SwiftUI 表单和绑定逻辑。
@@ -58,9 +60,11 @@ work=$(mktemp -d)
 mkdir -p "$work/App" "$work/UITests"
 cp "$repo/examples/host-demo/ios/Sources/NativeAppBinding.swift" \
   "$repo/examples/host-demo/ios/Sources/NativeAccountPrompt.swift" \
+  "$repo/examples/host-demo/ios/Sources/KeychainSecureCredentialStore.swift" \
   "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountFixtureApp.swift" "$work/App/"
 cp "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountUITests.swift" "$work/UITests/"
 cp "$repo/examples/host-demo/ios/Tests/Fixtures/native-account-ui.yml" "$work/project.yml"
+cp "$repo/examples/host-demo/ios/SimulatedKeychain.entitlements" "$work/"
 ln -s "$generated_swift" "$work/Bindings"
 ln -s "$generated_native/libmp_sdk_ffi.a" "$work/libmp_sdk_ffi.a"
 (cd "$work" && xcodegen generate)
@@ -140,7 +144,7 @@ swiftc examples/host-demo/ios/Sources/HostP2pPayload.swift \
 swiftc -D MP_HOST_P2P -I "$generated_swift" -L "$generated_native" \
   -lmp_sdk_ffi -Xlinker -rpath -Xlinker "$generated_native" \
   "$generated_swift/MpSdk.swift" \
-  examples/host-demo/ios/Sources/{HostDemoConfiguration,HostP2pPayload,HostP2pSession}.swift \
+  examples/host-demo/ios/Sources/{HostDemoConfiguration,KeychainSecureCredentialStore,HostP2pPayload,HostP2pSession}.swift \
   examples/host-demo/ios/Tests/HostP2pDemoProbe.swift -o "$demo_build/p2p-demo-probe"
 ```
 

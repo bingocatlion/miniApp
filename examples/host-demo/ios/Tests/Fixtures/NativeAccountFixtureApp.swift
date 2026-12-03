@@ -103,6 +103,7 @@ private final class FixtureHost: ObservableObject {
                                   platform: "ios", devicePublicKey: signer.key.publicKey.rawRepresentation,
                                   virtualFilePrefix: nil, im: wire)
             let builder = try MpSdkBuilder.forNativeAccount(config: config, signer: signer)
+            try builder.setSecureCredentialStore(store: KeychainSecureCredentialStore())
             if wire != nil { try builder.setConsentUi(ui: consent) }
             let sdk = try await builder.build()
             self.sdk = sdk

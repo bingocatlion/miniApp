@@ -19,10 +19,13 @@ use zeroize::Zeroizing;
 use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
 mod consent;
+mod credential_store;
 use consent::NativeConsentUi;
 pub use consent::{
     ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,
 };
+use credential_store::NativeCredentialStore;
+pub use credential_store::PlatformSecureCredentialStore;
 
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]
@@ -202,6 +205,7 @@ enum HostFoundation {
     Configured {
         config: CoreConfig,
         consent_ui: Option<Arc<NativeConsentUi>>,
+        credential_store: Option<Arc<NativeCredentialStore>>,
     },
     Ready(Arc<MpSdk>),
 }
@@ -235,6 +239,7 @@ impl MpSdkBuilder {
                     storage_root: config.storage_root.into(),
                 },
                 consent_ui: None,
+                credential_store: None,
             }),
             auth_issuer: config.auth_issuer,
             identity: mp_sdk_core::HostIdentity::Mapped,
@@ -286,11 +291,34 @@ impl MpSdkBuilder {
         Ok(())
     }
 
+    /// Installs the host's durable credential backend before initialization starts.
+    pub fn set_secure_credential_store(
+        &self,
+        store: Arc<dyn PlatformSecureCredentialStore>,
+    ) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::AlreadyExists)?;
+        let HostFoundation::Configured {
+            credential_store, ..
+        } = &mut *foundation
+        else {
+            return Err(SdkError::AlreadyExists);
+        };
+        *credential_store = Some(Arc::new(NativeCredentialStore::new(store)));
+        Ok(())
+    }
+
     /// Initializes without contacting the platform and preserves core instance reuse.
     pub async fn build(&self) -> FfiResult<Arc<MpSdk>> {
         let mut foundation = self.foundation.lock().await;
-        let (config, consent_ui) = match &*foundation {
-            HostFoundation::Configured { config, consent_ui } => (config, consent_ui),
+        let (config, consent_ui, credentials) = match &*foundation {
+            HostFoundation::Configured {
+                config,
+                consent_ui,
+                credential_store,
+            } => (config, consent_ui, credential_store),
             HostFoundation::Ready(sdk) => {
                 if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
                 {
@@ -315,6 +343,9 @@ impl MpSdkBuilder {
         }
         if let Some(ui) = consent_ui {
             builder = builder.consent_ui(ui.clone());
+        }
+        if let Some(credentials) = credentials {
+            builder = builder.secure_credential_store(credentials.clone());
         }
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);

@@ -60,7 +60,7 @@ internal class BoundHostIm private constructor(
             val nativeAccount = profile.optBoolean("native_account")
             val consent = if (nativeAccount) MpNativeConsentUi(activity) else null
             val sdk = try {
-                buildLocalHostSdk(profile, storage, nativeAccount, consent)
+                buildLocalHostSdk(activity, profile, storage, nativeAccount, consent)
             } catch (failure: Exception) {
                 consent?.close()
                 throw failure

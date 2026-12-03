@@ -85,6 +85,28 @@ MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
 
 生成的 Swift/Kotlin 代码与同一 feature 配置的原生库一起分发。原始构造器继续支持在绑定时显式传入宿主令牌。
 
+### Swift 和 Kotlin 的应用凭据存储
+
+映射和原生账号宿主在 `build()` 前调用 `setSecureCredentialStore`。SDK 在阻塞工作线程依序调用 `readCredential`、`writeCredential` 和 `deleteCredential`。宿主按 SDK 传入的不透明命名空间保存原始字节。存储接口在替换或删除提交后返回，缺失记录读出为空，重复删除成功。宿主为每个命名空间只启动一个 SDK 进程。
+
+Android SDK 提供 API 23+ 的 `AndroidSecureCredentialStore(context)`。它使用 AndroidKeyStore 的 AES-GCM 密钥，将密文放在应用的 `noBackupFilesDir` 下，并擦除传入的写入缓冲区。iOS 宿主演示提供 `KeychainSecureCredentialStore()`，使用当前应用默认访问组和 `AfterFirstUnlockThisDeviceOnly` 的 Keychain 条目，以现有条目的原子更新替换字节。
+
+```kotlin
+MpSdkBuilder.forNativeAccount(config, signer).use { builder ->
+    builder.setSecureCredentialStore(AndroidSecureCredentialStore(context))
+    val sdk = builder.build()
+    // 由宿主持有 sdk，在退出账号和关闭时等待相应的异步入口。
+}
+```
+
+```swift
+let builder = try MpSdkBuilder.forNativeAccount(config: config, signer: signer)
+try builder.setSecureCredentialStore(store: KeychainSecureCredentialStore())
+let sdk = try await builder.build()
+```
+
+应用 OAuth 只将设备绑定的刷新记录持久化。SDK 在重新确认票据和账号后读取它。应用解绑时按应用清理，宿主退出时删除整个设备记录，`shutdown()` 保留下一次启动可恢复的记录。 [验收与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-mobile-credential-storage.md)
+
 ### Swift 和 Kotlin 原生账号
 
 使用 `MpSdkBuilder.forNativeAccount` 构建的宿主可以异步发码、注册或登录。`requestNativeOtp` 返回验证码有效秒数。`registerNativeAccount` 和 `loginNativeAccount` 返回平台用户引用。可信宿主用 `bindNativeApp` 提交有效的启动票据，已认证时直接复用设备会话。有效票据返回 9011 时可打开宿主登录界面，认证后用原票据重试。1302 表示票据不适用或已失效，应结束本次绑定。

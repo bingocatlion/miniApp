@@ -150,7 +150,7 @@
   - 同 scope 的三次签名 HTTP 授权核对不同 app 子客户端及不同环境的设备凭据。解绑清除目标 app 缓存，宿主退出清除其余缓存，另一实例继续复用原凭据。实际 PG17/WSS 验证两套宿主实例的 IM 存储、解绑与断线差量落盘。
 - [x] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
   - 证据（2026-11-28）：SDK 通过签名 HTTP 合同验证登记、独立 Auth origin 的 Ed25519 证明、五路并发复用、时钟推进至 23 小时和 3414 触发的续期，以及清单令牌进入 7 天窗口后的单次轮换。实际清单轮换路由见 F3 11.7。应用绑定及 1206 就绪状态由 4.4 跟踪。
-- [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
+- [x] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
   - 认证服务已挂载 `oauth.authorize` 的 SDK 静默授权与 `oauth.token.device` 兑换及刷新。受限 PG17 验证 S256、设备和应用约束、首次签发、并发消费、scope 只减、刷新重用吊销及授权撤销 webhook。OAuth 客户端额度按租户与应用累计。
   - Rust `AppTokenProvider` 按绑定代数和 scope 集合共享凭据。SC-03 的 HTTP 合同验证十路 1101 只发一次刷新、各请求各重试一次和不确定结果后退役旧刷新凭据。安全存储、交互式账户端口以及应用 IM 接线继续跟踪。
   - 2026-12-02 Rust 映射宿主接入缓存凭据和 3414 刷新通知。签名 HTTP 验证无效票据不会读取宿主缓存、并发拒绝只通知一次、设备续期失败后提交同账号新令牌可继续使用原应用会话。原生交互登录和各语言宿主适配继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-mapped-host-token.md)
@@ -180,6 +180,7 @@
   - Harmony 与 Dart 共用映射账号缓存读取和刷新回调。本机实际 N-API、Dart VM 与验证 Ed25519 的回环 Auth 合同确认空缓存返回 9011、无效票据在读取缓存前拒绝、3414 只发一次通知、同账号换新可继续授权、换账号吊销旧句柄和票据。Flutter 宿主及移动设备验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
   - Rust 应用 OAuth 增加受保护存储端口。签名回环 Auth 合同验证同一设备和账号重启后恢复刷新、十路并发只兑换一次、退役旧令牌失败时不发请求、交换结果不确定时下一次重新授权，以及单应用解绑和宿主退出清理。Flutter 端到端按设计在 MVP 跟踪，移动宿主安全存储适配和设备验收仍待验证。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-app-refresh-storage.md)
   - Harmony 与 Dart 平台宿主已接通共享安全存储端口。实际 N-API 与 Dart VM 通过签名回环合同验证有效账号读取、解绑或退出时按范围清理、普通关闭保留记录。C ABI 通过原始字节往返、无效内容拒绝与删除合同。Android/iOS 适配和系统凭据库的真机验收继续跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-credential-ports.md)
+  - Swift/Kotlin UniFFI 接入 `PlatformSecureCredentialStore`。Android API 34 模拟器验证 Keystore，iOS ARM64 模拟器验证 Keychain，包括原始字节读写、覆盖、命名空间隔离及幂等删除。Swift 加载实际 Rust 动态库验证退出删除。Rust 设备会话与 SC-03 合同共 35 项通过。跨平台发行和真机矩阵分别由 F6 SDK 发行及 F7 13.1 跟踪。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-mobile-credential-storage.md)
 - [x] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
   - Chrome 验证 20 次并发 1101 只刷新一次，逐个重放保留原正文和请求 ID。刷新拒绝只调用一次，换账号后的旧回执作废。开发、租户、运营及汇总 WASM feature 组合均编译。
 - [x] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
