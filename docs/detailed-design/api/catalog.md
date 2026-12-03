@@ -29,6 +29,8 @@
 | `auth.user_info` | `GET /user/info` | → `{user_ref, username, roles[], buttons[], home_path, locale, orgs[{org_ref, name, my_role}], i18n_override_etag?}`；开发者面 `buttons[]` 是该账号可调用的全部 `dev.*` 方法 ID，按组织的按钮可见性再按 `orgs[].my_role` 与方法最低角色过滤 [搬: `api/user.rs`] | 前端 `AuthUserDTO`；租户面带 `i18n_override_etag`，变化时前端重拉覆盖词条 |
 | `auth.menu` | `GET /menu/user` | → 菜单树 [搬: `api/menu`] | 动态路由 |
 
+`auth.mfa.enroll` 接受空请求体或 `{}`，通过 `data` 返回 `challenge_id`、`otpauth_uri`、`recovery_codes[]` 和 `expires_in`（600 秒）。响应声明 `Cache-Control: no-store`。登记资料绑定当前登录会话，后续验证使用返回的 `challenge_id`。
+
 ## 3. 开发者面 `/api/v1/dev`
 
 | 方法 ID | HTTP | 角色 | 幂等 | 载荷 |

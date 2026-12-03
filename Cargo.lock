@@ -5571,6 +5571,7 @@ dependencies = [
  "config",
  "ctor",
  "dashmap 5.5.3",
+ "data-encoding",
  "diesel",
  "dotenvy",
  "duckdb",

@@ -8,6 +8,8 @@
 pub mod console;
 #[cfg(feature = "diesel-backend")]
 pub mod console_login;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub mod console_mfa_enroll;
 pub mod credentials;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod device_challenge;
@@ -214,6 +216,11 @@ pub fn configure(
 /// Mounts every catalog method this build implements (the domain modules add theirs here from
 /// f3 on); `surface` / `scope_prefix` select the scope being built.
 pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {
+        console_mfa_enroll::mount(_cfg, surface, scope_prefix);
+        return;
+    }
     #[cfg(feature = "miniapp-sdk-oauth")]
     if surface == Surface::Open {
         sdk_token::authorizations::mount(_cfg, scope_prefix);

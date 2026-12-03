@@ -32,6 +32,7 @@ impl ConsoleTokenVerifier for Tokens {
                 tenant_id: TENANT_A,
                 aud: "mp-tenant".into(),
                 mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             "tenant-b" => Ok(ConsolePrincipal {
@@ -39,6 +40,7 @@ impl ConsoleTokenVerifier for Tokens {
                 tenant_id: TENANT_B,
                 aud: "mp-tenant".into(),
                 mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             "tenant-a-dev" => Ok(ConsolePrincipal {
@@ -46,6 +48,7 @@ impl ConsoleTokenVerifier for Tokens {
                 tenant_id: TENANT_A,
                 aud: "mp-dev".into(),
                 mfa_restricted: false,
+                identity: None,
                 locale: None,
             }),
             _ => Err(ErrorCode::TokenInvalid),

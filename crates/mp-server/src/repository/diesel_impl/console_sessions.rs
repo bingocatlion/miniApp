@@ -284,23 +284,51 @@ impl PgConsoleSessions {
                 session_id: identity.session_id,
             };
             TenantTx::run_with(conn, key.tenant_id, |conn| {
-                let session = key.load(conn, audience, false)?;
-                if session.revoked_at.is_some()
-                    || session.expired(audience, clock.now())
-                    || session.user_id != identity.user_id
-                    || session.mfa != identity.mfa
-                {
-                    return Err(ErrorCode::TokenInvalid.into());
-                }
-                let account = Account::load(conn, key.tenant_id, session.user_id, audience, false)?;
-                if !account.is_active || account.public_id != identity.public_id {
-                    return Err(ErrorCode::TokenInvalid.into());
-                }
+                let account = key.active_account(conn, audience, &identity, clock.now())?;
                 Ok(ConsoleSessionAccess {
                     locale: account.locale,
                     mfa_restricted: !identity.mfa
-                        && mfa_required(conn, key.tenant_id, session.user_id)?,
+                        && mfa_required(conn, key.tenant_id, identity.user_id)?,
                 })
+            })
+        })
+        .await
+    }
+
+    /// Returns the label of the account preparing its first authenticator on an active session.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn mfa_enrollment_subject(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<String, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Subject {
+            #[diesel(sql_type = Text)]
+            username: String,
+            #[diesel(sql_type = Bool)]
+            mfa_enabled: bool,
+        }
+
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock.now())?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                let subject = diesel::sql_query(
+                    "SELECT username, mfa_enabled FROM public.users WHERE tenant_id=$1 AND id=$2",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .get_result::<Subject>(conn)?;
+                if subject.mfa_enabled {
+                    return Err(ErrorCode::PermissionDenied.into());
+                }
+                Ok(subject.username)
             })
         })
         .await
@@ -466,6 +494,29 @@ struct SessionKey {
 }
 
 impl SessionKey {
+    /// Resolves the current account only when the persisted session matches all signed claims.
+    fn active_account(
+        &self,
+        conn: &mut PgConnection,
+        audience: Audience,
+        identity: &ConsoleIdentity,
+        now: DateTime<Utc>,
+    ) -> Result<Account, SessionError> {
+        let session = self.load(conn, audience, false)?;
+        if session.revoked_at.is_some()
+            || session.expired(audience, now)
+            || session.user_id != identity.user_id
+            || session.mfa != identity.mfa
+        {
+            return Err(ErrorCode::TokenInvalid.into());
+        }
+        let account = Account::load(conn, self.tenant_id, session.user_id, audience, false)?;
+        if !account.is_active || account.public_id != identity.public_id {
+            return Err(ErrorCode::TokenInvalid.into());
+        }
+        Ok(account)
+    }
+
     /// Resolves only the exact digest and expected audience before the tenant is known.
     fn locate(
         conn: &mut PgConnection,

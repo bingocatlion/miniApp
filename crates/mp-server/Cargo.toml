@@ -23,7 +23,7 @@ miniapp-sdk-oauth = ["diesel-backend", "mp-miniapp/sdk-oauth-postgres"]
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database", "mp-im?/scylla-backend"]
 # Redis shared state: cache + cluster registry (multi-instance monolith).
-redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache"]
+redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache", "dep:data-encoding"]
 # Storage backends
 s3-storage = ["aws-sdk-s3", "aws-config"]
 # Node bus (optional): NATS only; in-memory/PG outbox otherwise.
@@ -165,6 +165,7 @@ md5 = "0.8.0"
 actix-multipart = "0.7.2"
 moka = { version = "0.12", features = ["sync"] }
 base64 = "0.22.1"
+data-encoding = { version = "2", optional = true }
 percent-encoding = "2.3"
 hex = "0.4.3"
 serde_urlencoded = "0.7"
@@ -631,6 +632,10 @@ required-features = ["miniapp-distribution", "redis-cache"]
 [[test]]
 name = "sdk_authorize_postgres_contract_test"
 required-features = ["miniapp-sdk-oauth"]
+
+[[test]]
+name = "console_mfa_enroll_postgres_contract_test"
+required-features = ["diesel-backend", "redis-cache"]
 
 [[test]]
 name = "launch_check_decision_test"

@@ -64,6 +64,8 @@ pub struct ConsolePrincipal {
     pub locale: Option<String>,
     /// The credential may only be used for MFA and essential account routes.
     pub mfa_restricted: bool,
+    /// Signed session claims for handlers that operate on the current session.
+    pub identity: Option<ConsoleIdentity>,
 }
 
 /// Verifies a console bearer token (signature, expiry, session); f3 implements it per aud.
@@ -131,6 +133,7 @@ impl ConsoleTokenVerifier for JwtConsoleTokens {
                 locale: access.locale,
                 mfa_restricted: access.mfa_restricted
                     || (audience == Audience::Ops && !identity.mfa),
+                identity: Some(identity),
             })
         })
     }

@@ -9,7 +9,7 @@ use subtle::ConstantTimeEq;
 use crate::errors::ErrorCode;
 
 const STEP_SECONDS: i64 = 30;
-const SECRET_BYTES: usize = 20;
+pub(super) const SECRET_BYTES: usize = 20;
 
 /// Opens a stored console TOTP key and verifies a six-digit authenticator code.
 pub(super) struct ConsoleTotp {
