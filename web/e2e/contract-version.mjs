@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { chromium, listen, signIn as submitLogin, startConsole } from './console-app.mjs';
 
-// Use the browser runtime already declared by the web SDK.
-const { chromium } = createRequire(new URL('../../sdk/platforms/web/package.json', import.meta.url))('playwright-core');
-const workspace = fileURLToPath(new URL('..', import.meta.url));
 const sdkEntry = '/@fs' + fileURLToPath(new URL('../../sdk/console-sdk/dist/index.js', import.meta.url));
 const { contract_hash: hash } = JSON.parse(await readFile(new URL('../../docs/contracts/catalog.json', import.meta.url), 'utf8'));
 const localRelease = `dev-${hash}`;
@@ -52,33 +48,8 @@ const upstream = createServer((request, response) => {
   return response.writeHead(404).end(JSON.stringify({ code: 1002 }));
 });
 
-/** Listens on a random loopback port. */
-async function listen(server) {
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return server.address().port;
-}
-
-/** Waits for the real dev server to serve its HTML entry. */
-async function awaitApp(origin, server) {
-  for (let attempt = 0; attempt < 80; attempt++) {
-    try {
-      if ((await fetch(origin)).ok) return;
-    } catch (error) {
-      if (!(error instanceof TypeError)) throw error;
-    }
-    assert.equal(server.exitCode, null, 'Console dev server exited');
-    await new Promise(resolve => setTimeout(resolve, 250));
-  }
-  assert.fail('The console did not start on loopback');
-}
-
-/** Signs in through the regular UI and waits for the authenticated route. */
-async function signIn(page) {
-  await page.locator('input[autocomplete=username]').fill('fixture-user');
-  await page.locator('input[autocomplete=current-password]').fill('fixture-password');
-  await page.locator('form button[type=submit]').click();
-  await page.waitForURL(url => url.pathname === '/home');
-}
+/** Signs in with this gateway's fixture account through the regular UI. */
+const signIn = page => submitLogin(page, 'fixture-user', 'fixture-password');
 
 /** Checks lazy loading, authenticated dispatch and fallback through the real console. */
 async function checkWasm(browser, origin, app, surface, missing) {
@@ -215,24 +186,10 @@ async function checkScenario(browser, origin, selected) {
 
 /** Boots a console wired to the fixture and runs each applicable scenario. */
 async function checkConsole(browser, app, surface, apiOrigin) {
-  const socket = createServer();
-  const port = await listen(socket);
-  await new Promise(resolve => socket.close(resolve));
-  const origin = 'http://127.0.0.1:' + port;
-  const server = spawn('pnpm', ['-F', '@mp/' + app, 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
-    cwd: workspace,
-    detached: true,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      MP_CONTRACT_RELEASE_ID: localRelease,
-      VITE_MP_SDK_WASM: 'Y',
-      VITE_SERVICE_BASE_URL: `${apiOrigin}/api/v1/${surface}`,
-      VITE_OTHER_SERVICE_BASE_URL: JSON.stringify({ public: apiOrigin + '/api/v1/public' })
-    }
+  const { origin, close } = await startConsole({
+    app, surface, gateway: apiOrigin, env: { MP_CONTRACT_RELEASE_ID: localRelease }
   });
   try {
-    await awaitApp(origin, server);
     if (checkEngines) {
       if (app === 'developer') {
         await checkWasm(browser, origin, app, surface, true);
@@ -251,13 +208,13 @@ async function checkConsole(browser, app, surface, apiOrigin) {
       console.log(`${app}: ${selected} version and non-blocking sign-in passed`);
     }
   } finally {
-    if (server.exitCode === null) process.kill(-server.pid, 'SIGTERM');
+    await close();
   }
 }
 
 let browser;
 try {
-  const apiOrigin = 'http://127.0.0.1:' + await listen(upstream);
+  const apiOrigin = await listen(upstream);
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   for (const [app, surface] of [['developer', 'dev'], ['tenant', 'tenant'], ['operations', 'admin']]) {
     await checkConsole(browser, app, surface, apiOrigin);

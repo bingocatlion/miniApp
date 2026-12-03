@@ -506,4 +506,6 @@ server {
 | a11y | `@axe-core/playwright` | §12 |
 | 视觉 | Playwright 截图快照 | 登录页、看板、发布面板（light / dark） |
 
+本地运行 `node --test web/e2e/console-permission-journey.mjs`，需要先构建控制台 SDK 的 TS 与 WASM 产物。用例以 `VITE_MP_SDK_WASM=Y` 启动三个控制台并接到回环模拟网关。授权菜单内的占位页在测试浏览器中挂载验收组件，复用应用提供的 SDK、`v-auth`、`GatedButton` 和 `useMutation`。每面覆盖有权和受限账号，验证已授权路由的侧栏导航、受限读请求、危险操作提示及写请求的 WASM 分派。 [本地验收脚本](../../../web/e2e/console-permission-journey.mjs)
+
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

@@ -99,7 +99,7 @@
 - [x] 10.2 `loader.ts` 按 surface 懒加载 wasm、`WebAssembly.Module` 缓存、`engine:'auto'` 失败回退并上报 `console.sdk.fallback`；登录页不加载 wasm；验证：Playwright 断言登录前无 `.wasm` 请求、404 时回退成功，并观察三面登录后实际发出 WASM 请求。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-wasm-loader.md)
 - [x] 10.3 同一管线 fixture 跑 wasm（headless Chrome）与 TS（Node），对 dev / tenant / ops 包执行 CS-01、CS-04–CS-09、CS-13。三面响应、错误、重试次数和契约请求头逐项相等（CS-09）。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-engine-parity.md)
 - [x] 10.4 产物字符串扫描（dev / tenant 不含 `/api/v1/admin`，dev 不含 `/api/v1/tenant`，反之亦然）与 wasm gzip 门禁（380 / 380 / 400 KB）接入 CI。使用本地 Node 22 Linux 执行检查，正常与失败路径均生成报告，超限返回状态码 1。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-wasm-ci.md)
-- [ ] 10.5 三个控制台 `VITE_MP_SDK_WASM=Y` 下对 mock 跑登录、菜单、按钮码旅程；验证：Playwright 全绿且 `readiness().engine==='wasm'`
+- [x] 10.5 三个控制台 `VITE_MP_SDK_WASM=Y` 下对 mock 跑登录、菜单、按钮码旅程。各面的有权与受限账号均通过 Playwright，`readiness().engine==='wasm'` 且浏览器观察到授权读写的 WASM 分派。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-permission-journey.md)
 
 ## 11. 对接真实后端与 F 退出（第 11–14 周，FE）
 
