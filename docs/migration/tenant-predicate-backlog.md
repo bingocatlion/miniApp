@@ -22,13 +22,12 @@
 
 | 仓储 | 方法 | 问题 | f3 任务 |
 |---|---|---|---|
-| `DieselUserRepository`（`public.users`） | `find_by_id`、`update`、`update_username`、`soft_delete`、`list`（无租户过滤时） | 只按 `id` 定位，无 `tenant_id` 谓词、未进入 `TenantTx` | 2.2、2.10 |
-| `DieselUserRepository` | `find_by_username_global` | 跨租户查找，应改为 `run_system` | 2.2、2.10 |
-| `DieselUserRepository` | `find_by_username`、`find_by_email`、`create`、`username_exists`、`email_exists` | 已带 `tenant_id` 条件，但未进入 `TenantTx`（应用角色下 RLS 读不到） | 2.10 |
 | `DieselAuthRefreshSessionRepository`（`public.auth_refresh_sessions`） | `touch`、`revoke_by_hash`、`get_by_token_prefix`、`revoke_for_user` | 按令牌哈希、前缀或用户定位，无租户；f3 改为 `mpcr_` 不透明串时重写 | 2.4、2.10 |
 | `DieselAuthRefreshSessionRepository` | `upsert`、`find_active_by_scope`、`validate_active`、`revoke_current_session`、`list` | scope 带 `tenant_id`，但未进入 `TenantTx` | 2.4、2.10 |
 | `DieselAuthSessionOutboxRepository`（`public.auth_session_outbox`） | `claim_due` | 跨租户 worker 认领，应改为 `run_system(Worker)` | 2.10 |
 | `DieselAuthSessionOutboxRepository` | `revoke_current_session_with_outbox`、`list_by_authorization_session`、`mark_delivered`、`mark_delivery_failed` | 按 `app_id` / 事件定位，未进入 `TenantTx` | 2.10 |
+
+`DieselUserRepository` 已通过 `user_repository_postgres_contract_test::user_repository_methods_carry_tenant_predicates`。受限身份角色可以执行账号操作，跨租户列表需要显式运营只读角色。 [事务设计](../detailed-design/services/mp-server.md#7-租户事务规则tenanttx)
 
 ## 不在本表范围
 

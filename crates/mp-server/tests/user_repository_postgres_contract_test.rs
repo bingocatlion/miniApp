@@ -16,6 +16,216 @@ use uuid::Uuid;
 
 static DATABASE_ENV_MUTEX: Mutex<()> = Mutex::new(());
 
+/// Captures every core user operation on a non-owner connection with RLS active.
+#[tokio::test]
+async fn user_repository_methods_carry_tenant_predicates() {
+    use diesel::{
+        connection::SimpleConnection,
+        prelude::*,
+        r2d2::{ConnectionManager, Pool},
+    };
+    use mp_server::{
+        assert_tenant_predicate,
+        db::DbPool,
+        repository::{Pagination, RepositoryError, UpdateUserEntity, UserFilter},
+    };
+
+    let url = pg_test_db::fresh_database_url("user_repository_tenant_predicates");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let own = Uuid::now_v7();
+    let foreign = Uuid::now_v7();
+    let login = format!("user_repo_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {login} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_identity_app TO {login};
+         INSERT INTO public.tenants (id,name,domain) VALUES
+           ('{own}','User tenant','users.fixture.test'), ('{foreign}','Other tenant','other.fixture.test');
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash) VALUES
+           (911,'{own}','same-name','local@fixture.test','fixture'),
+           (912,'{foreign}','same-name','foreign@fixture.test','fixture'),
+           (913,'{foreign}','taken-globally','owner@fixture.test','fixture');"
+    )).unwrap();
+    let mut runtime = reqwest::Url::parse(&url).unwrap();
+    runtime.set_username(&login).unwrap();
+    runtime.set_password(None).unwrap();
+    let pool: DbPool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(runtime.as_str()))
+        .unwrap();
+    let users = DieselUserRepository::new(pool.clone());
+
+    assert_tenant_predicate!(pool, {
+        let found = users
+            .find_by_id(911)
+            .await
+            .unwrap()
+            .expect("legacy ID lookup under RLS");
+        assert_eq!(found.tenant_id, own);
+        assert_eq!(
+            users
+                .find_by_username(own, "same-name")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            911
+        );
+        assert_eq!(
+            users
+                .find_by_username(foreign, "same-name")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            912
+        );
+        assert!(users
+            .find_by_email(own, "foreign@fixture.test")
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            users
+                .find_by_email(foreign, "foreign@fixture.test")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            912
+        );
+        assert!(users
+            .find_by_username_global("same-name")
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            users
+                .find_by_username_global("taken-globally")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            913
+        );
+        assert!(users.username_exists(own, "same-name").await.unwrap());
+        assert!(!users.username_exists(own, "taken-globally").await.unwrap());
+        assert!(users.email_exists(own, "local@fixture.test").await.unwrap());
+        assert!(!users
+            .email_exists(own, "foreign@fixture.test")
+            .await
+            .unwrap());
+
+        let created = users
+            .create(NewUserEntity::new(
+                914,
+                own,
+                "tenant-create".into(),
+                "new@fixture.test".into(),
+                "fixture".into(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.tenant_id, own);
+        assert!(matches!(
+            users.update_username(914, "taken-globally").await,
+            Err(RepositoryError::AlreadyExists(_))
+        ));
+        let updated = users
+            .update(
+                914,
+                UpdateUserEntity {
+                    real_name: Some("Scoped account".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.real_name.as_deref(), Some("Scoped account"));
+        assert_eq!(
+            users
+                .update_username(914, "renamed")
+                .await
+                .unwrap()
+                .username,
+            "renamed"
+        );
+        let scoped = users
+            .list(
+                UserFilter {
+                    tenant_id: Some(own),
+                    ..Default::default()
+                },
+                Pagination::new(1, 20),
+            )
+            .await
+            .unwrap();
+        assert_eq!(scoped.total, 2);
+        assert!(scoped.items.iter().all(|user| user.tenant_id == own));
+        assert!(
+            users
+                .list(UserFilter::default(), Pagination::new(1, 20))
+                .await
+                .is_err(),
+            "an identity writer has no operator directory access"
+        );
+        owner
+            .batch_execute(&format!(
+                "GRANT mp_ops_readonly TO {login} WITH INHERIT FALSE, SET TRUE"
+            ))
+            .unwrap();
+        let system = users
+            .list(
+                UserFilter {
+                    search: Some("fixture.test".into()),
+                    ..Default::default()
+                },
+                Pagination::new(1, 20),
+            )
+            .await
+            .unwrap();
+        assert_eq!(system.total, 4);
+        users.soft_delete(914).await.unwrap();
+        assert!(users.find_by_id(914).await.unwrap().is_none());
+        assert!(users
+            .find_by_username_global("renamed")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(!users.email_exists(own, "new@fixture.test").await.unwrap());
+        users.soft_delete(-1).await.unwrap();
+    });
+
+    // The single pooled connection is reused across tenants and returns to its original role and scope.
+    let mut conn = pool.get().unwrap();
+    let visible: i64 = mp_server::schema::users::table
+        .count()
+        .get_result(&mut conn)
+        .unwrap();
+    assert_eq!(visible, 0);
+    assert!(
+        mp_server::repository::diesel_impl::tenant_tx::current_tenant(&mut conn)
+            .unwrap()
+            .is_none()
+    );
+    drop(conn);
+
+    // Two different tenant accounts must not win the same global legacy rename.
+    let concurrent_pool: DbPool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(runtime.as_str()))
+        .unwrap();
+    let concurrent_users = DieselUserRepository::new(concurrent_pool);
+    let (left, right) = tokio::join!(
+        concurrent_users.update_username(911, "contended-name"),
+        concurrent_users.update_username(912, "contended-name"),
+    );
+    assert!(matches!(
+        (left, right),
+        (Ok(_), Err(RepositoryError::AlreadyExists(_)))
+            | (Err(RepositoryError::AlreadyExists(_)), Ok(_))
+    ));
+}
+
 struct EnvVarRestore {
     key: &'static str,
     value: Option<String>,

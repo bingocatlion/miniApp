@@ -58,6 +58,8 @@ pub const WORKER_DOMAINS: &[&str] = &[
 pub enum SystemScope {
     /// `mp_ops_readonly`: cross-tenant reads for operators.
     OpsReadonly,
+    /// `mp_identity_app`: exact legacy identity resolution through restricted SQL functions.
+    IdentityLookup,
     /// `mp_<domain>_worker`: background jobs of one domain (RLS `p_worker_all`).
     Worker(&'static str),
 }
@@ -67,6 +69,7 @@ impl SystemScope {
     pub fn role(self) -> Result<String, RepositoryError> {
         match self {
             SystemScope::OpsReadonly => Ok("mp_ops_readonly".to_string()),
+            SystemScope::IdentityLookup => Ok("mp_identity_app".to_string()),
             #[cfg(feature = "im")]
             SystemScope::Worker("ab_im") => Ok("ab_im_worker".to_string()),
             SystemScope::Worker(d) if WORKER_DOMAINS.contains(&d) => Ok(format!("mp_{d}_worker")),
@@ -173,6 +176,9 @@ impl TenantTx {
         let role = scope.role()?;
         tracing::debug!(target: "repository.tenant_tx", %role, "system transaction: begin");
         let result = conn.transaction::<T, RepositoryError, _>(|c| {
+            if matches!(scope, SystemScope::IdentityLookup) {
+                c.batch_execute("SET TRANSACTION READ ONLY")?;
+            }
             diesel::sql_query("SELECT set_config($1, $2, true) AS value")
                 .bind::<Text, _>(TENANT_SETTING)
                 .bind::<Text, _>(SYSTEM_TENANT.to_string())

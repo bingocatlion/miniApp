@@ -156,6 +156,8 @@
     "core/2026-12-03-000075_0075_console_mfa_disable/up.sql": "af709245ba0072035ec992c861a01b4f71529fc3415ddf1221eefd1d24ba9daa",
     "core/2026-12-03-000076_0076_console_account_revocation/down.sql": "6b0e4fcd61f93f05ef407c065ab3bdcc90c8f3d999cc3ba82bada121495d5a33",
     "core/2026-12-03-000076_0076_console_account_revocation/up.sql": "ebb1c341e6a1fe65c43bed3a82cdb575b33e0dc6786cc8ac2e5fa9e0e32a2f2e",
+    "core/2026-12-03-000077_0077_legacy_user_locator/down.sql": "d03a0282af8cd2b9c2f6f5f74b1f91fa528eeed18cb1a165686fca6dcf26ab09",
+    "core/2026-12-03-000077_0077_legacy_user_locator/up.sql": "5307137deee18bf13932a28bfea0f716ce6ff8c2da43b65d2419bdeeca152551",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

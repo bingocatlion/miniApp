@@ -165,14 +165,16 @@ pub struct AppState {
 ```rust
 impl TenantTx {
     pub fn run<T>(conn: &mut PgConnection, tenant_id: Uuid, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
-    /// 系统租户：set ab.tenant_id = 0000…；SET LOCAL ROLE mp_ops_readonly | mp_<d>_worker（由 Scope 决定）
+    /// 系统租户：set ab.tenant_id = 0000…，SET LOCAL ROLE 由 SystemScope 决定。
     pub fn run_system<T>(conn: &mut PgConnection, scope: SystemScope, f: impl FnOnce(&mut PgConnection) -> Result<T, RepositoryError>) -> Result<T, RepositoryError>;
 }
-pub enum SystemScope { OpsReadonly, Worker(&'static str /* domain */) }
+pub enum SystemScope { OpsReadonly, IdentityLookup, Worker(&'static str /* domain */) }
 ```
 
 - 每个 handler 恰好一个 `TenantTx::run`；跨域写入（如发布同时写 `release`、`search_outbox`、`analytics_outbox`、`audit_log`）允许在**同一事务**内，因为本平台单库多 schema 且 `mp_<d>_app` 角色被授予 outbox 表的 INSERT（与 agent-base ADR-0006 "不跨 schema 写"不同，这是有意简化：outbox 表是基础设施表，`db/schema.md` §12 已定义 worker 角色）。
 - `run_system` 的写白名单：`tenants`、`tenant_plan`、`approval`、`audit_log`（`db/schema.md` §12）；其余写入在 `Instrumentation` 断言中失败。
+
+旧账号仓储按全局 ID 解析归属时，`IdentityLookup` 使用 `mp_identity_app` 执行只读事务，调用精确查找函数获取租户和账号 ID。账号记录读取和写入进入已解析租户的事务，并在 SQL 中带 `tenant_id`。旧全局用户名登录只接受唯一归属，重名账号仍可走各自的租户登录。无租户过滤的列表使用 `mp_ops_readonly`，应用登录应仅获显式 `SET ROLE` 权限。已提供租户的列表、查找和存在性检查直接使用 `TenantTx::run`。
 
 ### 7.1 同事务写入 outbox
 
