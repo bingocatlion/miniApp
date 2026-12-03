@@ -17,3 +17,9 @@
 租户和运营控制台沿用同一份已验证的 Vue 骨架，各自维护应用入口、路由生成物及环境配置。租户面使用 `tenant`、`/api/v1/tenant` 和 `MP_TNT_`，运营面使用 `ops`、`/api/v1/admin` 和 `MP_OPS_`。从 `web/` 分别运行 `pnpm -F tenant dev` 和 `pnpm -F operations dev`，对应回环端口 `9528` 和 `9529`，可与端口 `9527` 的开发者控制台同时启动。
 
 租户品牌开关在环境中启用，品牌加载由 F8 9.1 接入。运营实时开关用于开发配置，生产构建默认关闭。匿名登录、错误路由和登录图标从本地加载。会话和语言以本应用的存储前缀读写。 [控制台环境变量](consoles.md)
+
+## 官网骨架
+
+`web/apps/website` 使用 Vue、Vue Router 和 Vite Plus。官网的六个页面在本地静态路由表中注册，共用仅渲染页面内容的 BlankLayout。首页链接到四个业务入口，未知路径显示 404 页面。托管时依照详细设计的历史模式配置，在直接访问页面路径时回退到 `index.html`。 [官网路由与部署设计](consoles.md)
+
+从 `web/` 运行 `pnpm -F website dev` 或 `pnpm -F website build`。官网骨架可匿名启动，生产产物不含 WASM。公开接口和独立的 VitePress 文档由 F8 9.4 接入。

@@ -8,7 +8,8 @@
   - 2026-12-03 开发者控制台锁文件安装、八包类型检查和生产构建通过。开发服务器与生产预览均通过桌面登录页、移动端从首页跳转登录及 404 的本地 Chrome 验收。匿名页面未发起 API 或外部资源请求，空表单只触发本地校验。 [启动回归](../../../docs/bugfix/BugFix-20261203-developer-shell-bootstrap.md)
 - [x] 1.3 同法建立 `apps/tenant`、`apps/operations`（`VITE_STORAGE_PREFIX` 各异）；验证：两个应用 `dev` 均打开登录页
   - 2026-12-03 租户与运营应用使用独立 API 面、存储前缀与回环端口。两应用生产构建、工作区十包类型检查及本地代理路径测试通过。开发服务器和生产预览均通过桌面登录、移动端跳转与 404 验收，切换语言后按本应用前缀持久化，匿名启动不使用其他控制台的会话。 [工作区设计](../../../docs/detailed-design/frontend/workspace.md#租户与运营控制台骨架)
-- [ ] 1.4 建立 `apps/website`（static 模式、blank 布局、`home/pricing/apply/announcements/account_authorizations/404` 空页面）；验证：`pnpm -F website build` 产物中无 `.wasm`
+- [x] 1.4 建立 `apps/website`（static 模式、blank 布局、`home/pricing/apply/announcements/account_authorizations/404` 空页面）；验证：`pnpm -F website build` 产物中无 `.wasm`
+  - 2026-12-03 官网六个静态入口、未知路径回退和移动端导航在本地开发版与生产预览通过。冻结锁文件安装、工作区类型检查、官网构建均通过，产物和浏览器请求均无 WASM。 [工作区设计](../../../docs/detailed-design/frontend/workspace.md#官网骨架)
 - [ ] 1.5 建立空包 `packages/{console-sdk-adapter,shared,locales}` 与 `sdk/console-sdk`（`link:` 引用）；接入 `dependency-cruiser` 规则禁止 apps 互相 import；验证：故意跨应用 import 的分支 CI 失败
 - [ ] 1.6 接入 f1 的前端 CI（build / typecheck / lint / vitest，覆盖率阈值 composables 与 store ≥ 70%）；依赖：f1 任务 2.8（`frontend.yml`）；验证：PR 上前端作业全绿
 - [ ] 1.7 按 `frontend/consoles.md` §6 输出三个控制台的路由 key 清单 `web/apps/<app>/menu-keys.json`（含层级、`i18n_key`、`icon`、`order`、`roles`）交给后端菜单种子；验证：清单 key 与各应用 `src/views` 目录生成的 elegant 路由 key 一致，并在 f3 任务 3.6 的 PR 中被引用
