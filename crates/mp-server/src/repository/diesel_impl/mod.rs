@@ -11,6 +11,8 @@ mod auth_refresh_session;
 mod authorization_policy_postgres;
 #[cfg(feature = "diesel-backend")]
 mod casbin;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) use casbin::PolicyFingerprint;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod chat_channel;
 #[cfg(feature = "diesel-backend")]

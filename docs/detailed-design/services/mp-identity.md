@@ -151,7 +151,7 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 
 `scripts/gen-sdk.mjs` 会从权限单源生成方法策略和内置角色继承。PostgreSQL 启动时先初始化平台 `*` 域，再通过身份库的受限分页入口为已有租户填充策略。创建租户时，租户记录与生成的策略在同一事务提交。控制台按 `u:{id}`、租户 UUID 或平台 `*`、方法 ID 与 `call` 执行授权。
 
-策略缓存：每实例内存 enforcer；`admin.policies/roles.*`、成员变更写库后 `PUBLISH mp:casbin:reload`，各实例收到后重载；Redis 不可用时每 30s 以 `SELECT count(*), max(id) FROM casbin_rule` 指纹比对，变化即重载。
+策略缓存使用每个 API 实例的内存 enforcer。PostgreSQL 在规则写入事务内更新修订号，规则包含权限、角色及成员绑定。Redis 可用时，实例每秒检查修订号，发现变化后向命名空间内的 `mp:casbin:reload` 广播。订阅者重新读取 PostgreSQL 并使用加载完整的新 enforcer 替换旧实例。Redis 不可用时，每 25 秒检查修订号、`count(*)` 和 `max(id)`。修订号覆盖行数和最大 ID 不变的更新。
 
 `init_default_policies(domain)` [搬: `CasbinService`]：对每个新租户写入 `permissions.json` 中租户面角色 → 方法 ID 的 `p` 行；平台面角色只在 `"*"` 域写一次。
 

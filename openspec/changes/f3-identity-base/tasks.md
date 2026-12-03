@@ -55,7 +55,8 @@
   - 2026-12-03 生成物纳入现有漂移检查，隔离探针确认改动会被拒绝并点名文件。所有 Casbin 方法都有种子角色。实际 API 使用受限账号补齐空租户域，新租户策略写入失败时建档一并回滚，重试后生效。相关 46 项本地合同通过。
 - [x] 3.4 实现 `auth.user_info`（`buttons[]`、dev 面全部 `dev.*` 与 `orgs[].my_role`）与 `auth.menu`（按 `surface` 与 `permission_code` 过滤）；验证：L2 `should_hide_settings_menu_for_tenant_reviewer` 与开发者 `orgs` 用例通过
   - 2026-12-03 本地 PG17、Redis 与实际 API 验证三面资料和菜单，覆盖审核员按钮码、嵌套菜单、跨面与跨租户过滤、i18n 摘要更新、开发者 Owner/Viewer 分属两个组织及 MFA 前后、运营指定租户时保持账号主体。19 项合同通过，路由清单核对六个挂载项。
-- [ ] 3.5 策略变更广播 `mp:casbin:reload` 与 Redis 不可用时 30s 指纹轮询重载；验证：L2 双 enforcer 实例测试 `should_reload_policy_within_30s_when_redis_down` 通过
+- [x] 3.5 策略变更广播 `mp:casbin:reload` 与 Redis 不可用时 30s 指纹轮询重载；验证：L2 双 enforcer 实例测试 `should_reload_policy_within_30s_when_redis_down` 通过
+  - 2026-12-03 本地 PG17、Redis 与两个实际 API 实例验证提交后 5 秒内广播授权并同步，删除角色后 5 秒内撤回权限。断开 Redis 后原地更新角色绑定，30 秒内同步 `tenant.audit.list` 权限码并放行原先拒绝的租户收件箱请求。审计查询 HTTP 接口由 MVP2 跟踪。4 组共 39 项测试通过，84 条核心迁移通过往返校验。
 - [ ] 3.6 更新 `menu/seeds` 为三控制台菜单 key 并提供 dev / tenant / ops 三个种子账号（口令 `local_dev_only`，仅 development）；依赖：f8 任务 1.7（菜单 key 清单）；验证：f8 三控制台以种子账号登录并拉到 `auth.menu` 非空树（手工联调记录附 PR）
 
 ## 4. 宿主 App 与 Host Key 服务（第 6–7 周，BE2）

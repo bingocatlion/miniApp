@@ -4,6 +4,8 @@
 
 pub mod casbin;
 pub mod casbin_adapter;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub mod casbin_reload;
 #[cfg(feature = "im")]
 pub mod device_token_endpoint_outbox_dispatcher;
 #[cfg(feature = "im")]

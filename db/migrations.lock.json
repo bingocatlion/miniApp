@@ -168,6 +168,8 @@
     "core/2026-12-03-000081_0081_casbin_catalog_scope/up.sql": "7ee305dd567927d88a31a8195130dfc3c1d71ba63482dffec89c2fa3c6c640da",
     "core/2026-12-03-000082_0082_console_navigation/down.sql": "a66734baf3accd74fb26b883610b0f7963322fc1409b9bb86a48b8fe47da2ad3",
     "core/2026-12-03-000082_0082_console_navigation/up.sql": "63fab9005194f3d6541f9c5093cd30c3d7f33b7cd2fac49e65b02a5593237d50",
+    "core/2026-12-03-000083_0083_casbin_reload/down.sql": "f98a0d3fec601425adaeec3503568de4cdeff66c9e93abc6fffbdfd992bb44ea",
+    "core/2026-12-03-000083_0083_casbin_reload/up.sql": "73ceae84d96f48d1b283c105c0bb4e0dc0a107bd1ad8278326cae894b9b763ae",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

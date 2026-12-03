@@ -663,13 +663,14 @@ async fn main() -> std::io::Result<()> {
     ));
     let adapter = DatabaseAdapter::new(casbin_repo.clone());
 
-    let enforcer = Enforcer::new(model, adapter)
+    let enforcer = Enforcer::new(model.clone(), adapter)
         .await
         .expect("Failed to initialize Casbin enforcer with database adapter");
     let enforcer = Arc::new(RwLock::new(enforcer));
 
     let policy_backend = db_manager.backend();
-    let casbin_svc = CasbinService::new(enforcer.clone(), casbin_repo).with_backend(policy_backend);
+    let casbin_svc =
+        CasbinService::new(enforcer.clone(), casbin_repo.clone()).with_backend(policy_backend);
     let tenant_service = if policy_backend == repository::DatabaseBackend::Diesel {
         #[cfg(feature = "diesel-backend")]
         {
@@ -1117,6 +1118,21 @@ async fn main() -> std::io::Result<()> {
         )
     } else {
         None
+    };
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let worker_handles = {
+        let mut handles = worker_handles;
+        if let Some(pool) = db_pool.clone().filter(|_| business_routes_enabled) {
+            let sync = services::casbin_reload::CasbinReload::new(
+                pool,
+                model,
+                enforcer.clone(),
+                casbin_repo,
+                surface_cache.clone(),
+            );
+            handles.push(tokio::spawn(sync.run(worker_shutdown.clone())));
+        }
+        handles
     };
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let console_runtime = if business_routes_enabled {

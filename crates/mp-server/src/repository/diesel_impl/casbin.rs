@@ -4,6 +4,8 @@ use async_trait::async_trait;
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Jsonb, Uuid as SqlUuid};
+#[cfg(feature = "redis-cache")]
+use diesel::sql_types::{Bool, Integer, Nullable};
 use uuid::Uuid;
 
 use super::tenant_tx::{SystemScope, TenantTx};
@@ -107,9 +109,42 @@ pub struct DieselCasbinRepository {
     pool: DbPool,
 }
 
+/// Revision plus optional row fingerprint from a single PostgreSQL snapshot.
+#[cfg(feature = "redis-cache")]
+#[derive(Clone, Copy, QueryableByName)]
+pub(crate) struct PolicyFingerprint {
+    #[diesel(sql_type = BigInt)]
+    pub revision: i64,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    pub count: Option<i64>,
+    #[diesel(sql_type = Nullable<Integer>)]
+    pub max_id: Option<i32>,
+}
+
 impl DieselCasbinRepository {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
+    }
+
+    /// Uses the committed revision for frequent checks, and count/max(id) for the offline scan.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn policy_fingerprint(
+        pool: DbPool,
+        scan: bool,
+    ) -> Result<PolicyFingerprint, RepositoryError> {
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            Ok(diesel::sql_query(
+                "SELECT revision,
+                   CASE WHEN $1 THEN (SELECT count(*) FROM public.casbin_rule) END AS count,
+                   CASE WHEN $1 THEN (SELECT max(id) FROM public.casbin_rule) END AS max_id
+                 FROM mp_identity.casbin_policy_revision WHERE singleton",
+            )
+            .bind::<Bool, _>(scan)
+            .get_result(&mut conn)?)
+        })
+        .await
+        .map_err(|error| RepositoryError::Internal(error.to_string()))?
     }
 
     /// Lists only the tenant identifiers whose catalog policy must be initialized.

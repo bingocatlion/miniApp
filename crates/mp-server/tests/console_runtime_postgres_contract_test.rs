@@ -14,7 +14,7 @@ use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
 use diesel::{
     connection::SimpleConnection,
     prelude::*,
-    sql_types::{BigInt, Jsonb, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Bool, Jsonb, Text, Uuid as SqlUuid},
 };
 use hmac::{Hmac, Mac};
 use reqwest::StatusCode;
@@ -177,6 +177,22 @@ async fn running_console(
     String,
 ) {
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("disposable Redis fixture");
+    let prefix = format!("console-runtime-{}", Uuid::new_v4().simple());
+    running_console_with_cache(database_url, directory, &redis, &prefix).await
+}
+
+/// Boots a replica using an explicitly shared test cache.
+async fn running_console_with_cache(
+    database_url: &str,
+    directory: &std::path::Path,
+    redis: &str,
+    redis_prefix: &str,
+) -> (
+    tokio::process::Child,
+    actix_web::dev::ServerHandle,
+    reqwest::Client,
+    String,
+) {
     let key = directory.join("kms.key");
     fs::write(&key, [91; 32]).unwrap();
     let (captcha_url, captcha_server) = captcha_fixture();
@@ -187,7 +203,6 @@ async fn running_console(
         .local_addr()
         .unwrap()
         .port();
-    let redis_prefix = format!("console-runtime-{}", Uuid::new_v4().simple());
     let mut server = adapter_startup::spawn_server(
         directory,
         database_url,
@@ -206,8 +221,8 @@ async fn running_console(
             ("KMS_LOCAL_KEY_FILE", key.to_str().unwrap()),
             ("KMS_CONSOLE_MFA_WRAP_REF", "console-runtime-fixture"),
             ("CACHE_BACKEND", "redis"),
-            ("REDIS_URL", &redis),
-            ("REDIS_KEY_PREFIX", &redis_prefix),
+            ("REDIS_URL", redis),
+            ("REDIS_KEY_PREFIX", redis_prefix),
             ("AUDIT_BACKEND", "db"),
         ],
     );
@@ -256,6 +271,238 @@ async fn get_console(
     }
     let response = request.send().await.unwrap();
     (response.status(), response.json().await.unwrap())
+}
+
+/// Gives this contract an isolated Redis connection it can disconnect without interrupting other tests.
+async fn disconnectable_redis() -> (
+    String,
+    tokio_util::sync::CancellationToken,
+    tokio::task::JoinHandle<()>,
+) {
+    use tokio::{
+        io::copy_bidirectional,
+        net::{TcpListener, TcpStream},
+        task::JoinSet,
+    };
+    use tokio_util::sync::CancellationToken;
+
+    let original = reqwest::Url::parse(&std::env::var("MP_TEST_REDIS_URL").unwrap()).unwrap();
+    let upstream = (
+        original.host_str().unwrap().to_owned(),
+        original.port().unwrap_or(6379),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut redirect = original;
+    redirect.set_host(Some("127.0.0.1")).unwrap();
+    redirect
+        .set_port(Some(listener.local_addr().unwrap().port()))
+        .unwrap();
+    let stop = CancellationToken::new();
+    let exit = stop.clone();
+    let handle = tokio::spawn(async move {
+        let mut connections = JoinSet::new();
+        loop {
+            tokio::select! {
+                _ = exit.cancelled() => break,
+                _ = connections.join_next(), if !connections.is_empty() => {},
+                accepted = listener.accept() => {
+                    let (mut downstream, _) = accepted.unwrap();
+                    let upstream = upstream.clone();
+                    connections.spawn(async move {
+                        let Ok(mut redis) = TcpStream::connect(upstream).await else { return };
+                        let _ = copy_bidirectional(&mut downstream, &mut redis).await;
+                    });
+                }
+            }
+        }
+        connections.shutdown().await;
+    });
+    (redirect.to_string(), stop, handle)
+}
+
+/// A second API must observe an existing role row changed in place while Redis is disconnected.
+#[actix_web::test]
+async fn should_reload_policy_within_30s_when_redis_down() {
+    let (database_url, mut db, tenant) = fixture();
+    let login = reqwest::Url::parse(&database_url).unwrap();
+    db.batch_execute(&format!(
+        "GRANT mp_notify_app TO {};
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:83','fixture_empty','{tenant}');",
+        login.username(),
+    )).unwrap();
+    let (redis, disconnect, proxy) = disconnectable_redis().await;
+    let prefix = format!("casbin-outage-{}", Uuid::new_v4().simple());
+    let first_dir = tempfile::tempdir().unwrap();
+    let second_dir = tempfile::tempdir().unwrap();
+    let (mut first, first_captcha, client, first_origin) =
+        running_console_with_cache(&database_url, first_dir.path(), &redis, &prefix).await;
+    let (mut second, second_captcha, _, second_origin) =
+        running_console_with_cache(&database_url, second_dir.path(), &redis, &prefix).await;
+    let login = post(
+        &client,
+        &first_origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (status, profile) = get_console(&client, &second_origin, "tenant/user/info", token).await;
+    assert_eq!(status, StatusCode::OK, "{profile}");
+    assert!(!has_audit(&profile));
+    let (status, denied) = get_console(&client, &second_origin, "tenant/inbox", token).await;
+    assert_eq!(
+        (status, denied["code"].as_u64()),
+        (StatusCode::FORBIDDEN, Some(1103))
+    );
+
+    disconnect.cancel();
+    proxy.await.unwrap();
+    db.batch_execute(&format!(
+        "UPDATE public.casbin_rule SET v1='tenant_auditor'
+         WHERE ptype='g' AND v0='u:83' AND v1='fixture_empty' AND v2='{tenant}'"
+    ))
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let (status, profile) =
+                get_console(&client, &second_origin, "tenant/user/info", token).await;
+            assert_eq!(status, StatusCode::OK, "{profile}");
+            if has_audit(&profile) {
+                let (status, inbox) =
+                    get_console(&client, &second_origin, "tenant/inbox", token).await;
+                assert_eq!(
+                    (status, inbox["code"].as_u64()),
+                    (StatusCode::OK, Some(0)),
+                    "{inbox}"
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    })
+    .await
+    .expect("replica kept stale permissions beyond 30 seconds with Redis disconnected");
+    first.kill().await.unwrap();
+    second.kill().await.unwrap();
+    first_captcha.stop(true).await;
+    second_captcha.stop(true).await;
+}
+
+/// Checks the actual catalog method against the replica's current enforcer.
+fn has_audit(profile: &Value) -> bool {
+    profile["data"]["buttons"]
+        .as_array()
+        .is_some_and(|buttons| buttons.contains(&json!("tenant.audit.list")))
+}
+
+/// A committed grant is broadcast through Redis and becomes visible on another API within five seconds.
+#[actix_web::test]
+async fn should_broadcast_committed_policy_changes_with_redis() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+    #[derive(QueryableByName)]
+    struct TriggerGrant {
+        #[diesel(sql_type = Bool)]
+        can_execute: bool,
+    }
+
+    let (database_url, _, tenant) = fixture();
+    let mut db = PgConnection::establish(&database_url).unwrap();
+    let grant = diesel::sql_query(
+        "SELECT has_function_privilege(current_user,
+            'mp_identity.advance_casbin_policy_revision()', 'EXECUTE') AS can_execute",
+    )
+    .get_result::<TriggerGrant>(&mut db)
+    .unwrap();
+    assert!(
+        !grant.can_execute,
+        "runtime may only advance revisions via the existing triggers"
+    );
+    let redis = std::env::var("MP_TEST_REDIS_URL").unwrap();
+    let prefix = format!("casbin-pubsub-{}", Uuid::new_v4().simple());
+    let first_dir = tempfile::tempdir().unwrap();
+    let second_dir = tempfile::tempdir().unwrap();
+    let (mut first, first_captcha, client, first_origin) =
+        running_console_with_cache(&database_url, first_dir.path(), &redis, &prefix).await;
+    let (mut second, second_captcha, _, second_origin) =
+        running_console_with_cache(&database_url, second_dir.path(), &redis, &prefix).await;
+    let login = post(
+        &client,
+        &first_origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (status, profile) = get_console(&client, &second_origin, "tenant/user/info", token).await;
+    assert_eq!(status, StatusCode::OK, "{profile}");
+    assert!(!has_audit(&profile));
+    let cache = CacheClient::open(
+        &redis,
+        CacheKeyspace::new("development", Some(&prefix)).unwrap(),
+    )
+    .unwrap();
+    let mut observer = cache.subscribe("mp:casbin:reload").await.unwrap();
+
+    db.batch_execute(&format!(
+        "BEGIN;
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2)
+         VALUES ('g','u:83','tenant_auditor','{tenant}');"
+    ))
+    .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1500), observer.next_payload())
+            .await
+            .is_err(),
+        "uncommitted policy was published"
+    );
+    let (_, profile) = get_console(&client, &second_origin, "tenant/user/info", token).await;
+    assert!(!has_audit(&profile));
+    db.batch_execute("COMMIT").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        assert_eq!(
+            observer.next_payload().await.unwrap().as_deref(),
+            Some(&b"changed"[..])
+        );
+        loop {
+            let (status, profile) =
+                get_console(&client, &second_origin, "tenant/user/info", token).await;
+            assert_eq!(status, StatusCode::OK, "{profile}");
+            if has_audit(&profile) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the Redis broadcast or replica grant exceeded five seconds");
+
+    db.batch_execute(&format!(
+        "DELETE FROM public.casbin_rule WHERE ptype='g' AND v0='u:83' AND v1='tenant_auditor' AND v2='{tenant}'"
+    )).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (status, profile) =
+                get_console(&client, &second_origin, "tenant/user/info", token).await;
+            assert_eq!(status, StatusCode::OK, "{profile}");
+            if !has_audit(&profile) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("replica kept the deleted role");
+    first.kill().await.unwrap();
+    second.kill().await.unwrap();
+    first_captcha.stop(true).await;
+    second_captcha.stop(true).await;
 }
 
 /// Filters reviewer navigation on the actual surface, tenant and method policy.

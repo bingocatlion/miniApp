@@ -157,6 +157,16 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Policy revision advances only in the owner-run trigger.
+DO $$ BEGIN
+  IF to_regclass('mp_identity.casbin_policy_revision') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mp_identity.casbin_policy_revision
+      FROM mp_identity_app, mp_identity_worker;
+    REVOKE EXECUTE ON FUNCTION mp_identity.advance_casbin_policy_revision()
+      FROM PUBLIC, mp_identity_app, mp_identity_worker;
+  END IF;
+END $$;
+
 -- Analytics workers may read only the retention limit of a tenant's plan.
 REVOKE EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) FROM PUBLIC, mp_analytics_app;
 GRANT EXECUTE ON FUNCTION mp_analytics.retention_plans(uuid[]) TO mp_analytics_worker;
