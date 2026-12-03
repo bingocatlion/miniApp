@@ -58,12 +58,15 @@ if let ticket = plan.ticket {
 
 ### Swift 和 Kotlin 的应用本地 Store
 
-应用绑定完成后，`AppSession.store()` 检查当前启动票据是否批准了 `store`。`get`、`set` 和 `delete` 在 Swift 中为异步方法，在 Kotlin 中为挂起函数。值以 `Data` 或 `ByteArray` 传入，可包含任意字节。读取不存在或已过期的键返回空值，`ttlSecs` 以秒为单位。每次操作均重新校验票据和绑定，解绑或退出后的旧句柄会拒绝访问。原生宿主构建可独立于 IM 使用这些方法。
+应用绑定完成后，`AppSession.store()` 检查当前启动票据是否批准了 `store`。`get`、`set`、`delete`、`query` 和 `clear` 在 Swift 中为异步方法，在 Kotlin 中为挂起函数。值以 `Data` 或 `ByteArray` 传入，可包含任意字节。读取不存在或已过期的键返回空值，`ttlSecs` 以秒为单位。每次操作均重新校验票据和绑定，解绑或退出后的旧句柄会拒绝访问。原生宿主构建可独立于 IM 使用这些方法。
+
+`query(prefix, limit, cursor)` 按存储键顺序返回匹配字面前缀且未过期的记录。空前缀查询所有键，`limit = 0` 使用默认 50 条，最大 100 条。下一页从 `nextCursor` 继续，游标绑定同一应用和前缀。`updatedAtMs` 为 Unix 毫秒时间戳。`clear()` 原子清理当前应用 Store，并返回实际删除的记录数，包括已过期记录。
 
 ```swift
 let store = try appSession.store()
 try await store.set(key: "draft", value: Data("draft text".utf8), ttlSecs: 3600)
 let draft = try await store.get(key: "draft")
+let drafts = try await store.query(prefix: "draft", limit: 25, cursor: nil)
 try await store.delete(key: "draft")
 ```
 
@@ -71,6 +74,7 @@ try await store.delete(key: "draft")
 val store = appSession.store()
 store.set("draft", "draft text".encodeToByteArray(), ttlSecs = 3600uL)
 val draft = store.get("draft")
+val drafts = store.query("draft", limit = 25u, cursor = null)
 store.delete("draft")
 ```
 

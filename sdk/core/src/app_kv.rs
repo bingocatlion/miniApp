@@ -7,13 +7,22 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct AppKvEnvelope {
-    payload: Vec<u8>,
+pub(crate) struct AppKvEnvelope {
+    pub(crate) payload: Vec<u8>,
     expires_at_ms: Option<i64>,
-    updated_at_ms: i64,
+    pub(crate) updated_at_ms: i64,
 }
 
-fn now_ms() -> i64 {
+impl AppKvEnvelope {
+    /// Checks expiry at the operation's reference time.
+    pub(crate) fn expired_at(&self, now_ms: i64) -> bool {
+        self.expires_at_ms
+            .is_some_and(|expires_at| now_ms >= expires_at)
+    }
+}
+
+/// Uses the clock shared with the platform's other expiration checks.
+pub(crate) fn now_ms() -> i64 {
     crate::time::utc_now().timestamp_millis()
 }
 
@@ -40,7 +49,8 @@ fn encode_envelope(envelope: &AppKvEnvelope) -> SdkResult<Vec<u8>> {
     serde_json::to_vec(envelope).map_err(|e| SdkError::storage(format!("encode kv envelope: {e}")))
 }
 
-fn decode_envelope(raw: &[u8]) -> SdkResult<AppKvEnvelope> {
+/// Reads the on-disk format shared by Store reads and pagination.
+pub(crate) fn decode_envelope(raw: &[u8]) -> SdkResult<AppKvEnvelope> {
     serde_json::from_slice(raw).map_err(|e| SdkError::storage(format!("decode kv envelope: {e}")))
 }
 
@@ -162,10 +172,7 @@ impl<'a> AppKv<'a> {
         let Some(envelope) = load_existing(&self.storage, &physical_key).await? else {
             return Ok(None);
         };
-        if envelope
-            .expires_at_ms
-            .is_some_and(|expires_at| now_ms() >= expires_at)
-        {
+        if envelope.expired_at(now_ms()) {
             match &self.storage {
                 KvStorage::Manager(_) => self.storage.delete(&physical_key).await?,
                 // An independently opened database may have replaced this read before cleanup.

@@ -130,7 +130,7 @@ private func receipt(_ client: ImClient, id: String) async throws -> Int64 {
     throw ProbeError.missingReceipt
 }
 
-/// Exercises real Data values, expiry, and deletion through the generated Store methods.
+/// Exercises binary values, expiry, scoped pagination and deletion through the generated bindings.
 private func verifyStore(_ store: StoreClient) async throws {
     let key = "native-probe"
     let value = Data([0x00, 0x7f, 0xff])
@@ -141,6 +141,16 @@ private func verifyStore(_ store: StoreClient) async throws {
     guard try await store.get(key: "expired") == nil else { throw ProbeError.invalidStoreValue }
     try await store.delete(key: key)
     guard try await store.get(key: key) == nil else { throw ProbeError.invalidStoreValue }
+    try await store.set(key: "draft_1", value: value, ttlSecs: nil)
+    try await store.set(key: "draft_2", value: value, ttlSecs: nil)
+    let first = try await store.query(prefix: "draft_", limit: 1, cursor: nil)
+    guard first.items.map(\.key) == ["draft_1"], first.items.first?.value == value,
+          let cursor = first.nextCursor else { throw ProbeError.invalidStoreValue }
+    let second = try await store.query(prefix: "draft_", limit: 1, cursor: cursor)
+    guard second.items.map(\.key) == ["draft_2"], second.nextCursor == nil,
+          try await store.clear() == 3 else { throw ProbeError.invalidStoreValue }
+    let cleared = try await store.query(prefix: "draft_", limit: 0, cursor: nil)
+    guard cleared.items.isEmpty else { throw ProbeError.invalidStoreValue }
 }
 
 @main

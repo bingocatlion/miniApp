@@ -388,6 +388,8 @@ mod tests {
             "bytes? get(string key)",
             "void set(string key, bytes value, u64? ttl_secs)",
             "void delete(string key)",
+            "KvPage query(string prefix, u32 limit, string? cursor)",
+            "u64 clear()",
         ] {
             assert!(host.contains(entry), "host UDL lacks {entry}");
             assert!(!im.contains(entry), "IM-only UDL exposes {entry}");

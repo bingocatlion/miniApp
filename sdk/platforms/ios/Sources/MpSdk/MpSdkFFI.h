@@ -3282,6 +3282,11 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_storeclient(void*_Nonnull ptr, RustCall
 void uniffi_mp_sdk_ffi_fn_free_storeclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_CLEAR
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_clear(void*_Nonnull ptr
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_DELETE
 uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_delete(void*_Nonnull ptr, RustBuffer key
@@ -3290,6 +3295,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_delete(void*_Nonnull ptr, RustB
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
 uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_get(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_QUERY
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_query(void*_Nonnull ptr, RustBuffer prefix, uint32_t limit, RustBuffer cursor
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SET
@@ -6225,6 +6235,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_CLEAR
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_CLEAR
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_clear(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_DELETE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(void
@@ -6234,6 +6250,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
 uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_get(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_QUERY
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_QUERY
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_query(void
     
 );
 #endif

@@ -1460,6 +1460,72 @@ async fn should_isolate_app_session_kv_across_apps_and_foundations() {
     .expect("the isolated storage operations should finish");
 }
 
+/// Pages live values without treating SQL wildcard characters as patterns.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_page_only_live_store_entries_with_a_literal_prefix() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    for (key, ttl) in [
+        ("draft%_a", None),
+        ("draft%_b", Some(0)),
+        ("draft%_c", None),
+        ("draftXYd", None),
+    ] {
+        store.set(key, key.as_bytes().to_vec(), ttl).await.unwrap();
+    }
+
+    let first = store.query("draft%_", 1, None).await.unwrap();
+    let [item] = first.items.as_slice() else {
+        panic!("expected one live entry");
+    };
+    assert_eq!(item.key, "draft%_a");
+    assert_eq!(item.value, b"draft%_a");
+    assert!(item.updated_at_ms > 0);
+    let cursor = first.next_cursor.as_deref().unwrap();
+    let second = store.query("draft%_", 1, Some(cursor)).await.unwrap();
+    assert_eq!(
+        second
+            .items
+            .iter()
+            .map(|item| item.key.as_str())
+            .collect::<Vec<_>>(),
+        ["draft%_c"]
+    );
+    assert!(second.next_cursor.is_none());
+    assert!(matches!(
+        store.query("draft", 1, Some(cursor)).await,
+        Err(mp_sdk_core::SdkError::InvalidInput(_))
+    ));
+}
+
+/// Clears all records for one app, with existing handles for other apps still usable.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_clear_only_the_current_app_store_and_count_removed_rows() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let first = session.store().unwrap();
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let second = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    first.set("shared", vec![1], None).await.unwrap();
+    first.set("expired", vec![1], Some(0)).await.unwrap();
+    second.set("shared", vec![2], None).await.unwrap();
+
+    assert_eq!(first.clear().await.unwrap(), 2);
+    assert!(first.query("", 0, None).await.unwrap().items.is_empty());
+    assert_eq!(first.clear().await.unwrap(), 0);
+    assert_eq!(second.get("shared").await.unwrap(), Some(vec![2]));
+    fixture.sdk.on_host_logout().await.unwrap();
+    assert_eq!(first.clear().await.unwrap_err().error_code(), 9010);
+}
+
 /// An identical OAuth scope is independently granted and cached by app and instance.
 #[cfg(feature = "updates")]
 #[tokio::test]

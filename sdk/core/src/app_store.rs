@@ -2,11 +2,24 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::storage::RusqliteSdkStorage as StoreBackend;
-use crate::{app_kv::AppKv, app_session::AppSession, AppNamespace, MpSdk, SdkError, SdkResult};
+use crate::{
+    app_kv::{decode_envelope, now_ms, AppKv},
+    app_session::AppSession,
+    AppNamespace, MpSdk, SdkError, SdkResult,
+};
 #[cfg(target_arch = "wasm32")]
 use crate::{storage::IndexedDbSdkStorage as StoreBackend, SdkStorage};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
 pub(crate) type StoreSlot = tokio::sync::OnceCell<StoreBackend>;
+
+#[cfg(not(target_arch = "wasm32"))]
+type StoreTask<'a, T> = futures::future::BoxFuture<'a, SdkResult<T>>;
+#[cfg(target_arch = "wasm32")]
+type StoreTask<'a, T> = futures::future::LocalBoxFuture<'a, SdkResult<T>>;
+
+const DEFAULT_PAGE_SIZE: u32 = 50;
+const MAX_PAGE_SIZE: u32 = 100;
 
 /// KV facade authorized for one application and one launch ticket.
 #[derive(Clone)]
@@ -14,13 +27,19 @@ pub struct StoreClient {
     session: AppSession,
 }
 
-enum Command {
-    Read,
-    Write {
-        value: Vec<u8>,
-        ttl_secs: Option<u64>,
-    },
-    Delete,
+/// An unexpired entry in the current application's Store.
+#[derive(Debug)]
+pub struct KvEntry {
+    pub key: String,
+    pub value: Vec<u8>,
+    pub updated_at_ms: i64,
+}
+
+/// A page of entries and its optional continuation cursor.
+#[derive(Debug)]
+pub struct KvPage {
+    pub items: Vec<KvEntry>,
+    pub next_cursor: Option<String>,
 }
 
 impl StoreClient {
@@ -31,26 +50,67 @@ impl StoreClient {
 
     /// Retrieves an unexpired value for this application.
     pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
-        self.execute(key, Command::Read).await
+        let key = key.to_owned();
+        self.execute(move |storage, app| {
+            Box::pin(async move { AppKv::from_backend(storage, app).get(&key).await })
+        })
+        .await
     }
 
     /// Persists a value for this application with an optional TTL in seconds.
     pub async fn set(&self, key: &str, value: Vec<u8>, ttl_secs: Option<u64>) -> SdkResult<()> {
-        self.execute(key, Command::Write { value, ttl_secs })
-            .await
-            .map(|_| ())
+        let key = key.to_owned();
+        self.execute(move |storage, app| {
+            Box::pin(async move {
+                let kv = AppKv::from_backend(storage, app);
+                if let Some(ttl) = ttl_secs {
+                    kv.set_with_ttl(&key, &value, ttl).await
+                } else {
+                    kv.set(&key, &value).await
+                }
+            })
+        })
+        .await
     }
 
     /// Removes a value from this application's storage.
     pub async fn delete(&self, key: &str) -> SdkResult<()> {
-        self.execute(key, Command::Delete).await.map(|_| ())
+        let key = key.to_owned();
+        self.execute(move |storage, app| {
+            Box::pin(async move { AppKv::from_backend(storage, app).delete(&key).await })
+        })
+        .await
+    }
+
+    /// Lists unexpired entries with the literal prefix in key order.
+    pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<&str>) -> SdkResult<KvPage> {
+        let prefix = prefix.to_owned();
+        let cursor = cursor.map(str::to_owned);
+        self.execute(move |storage, app| {
+            Box::pin(
+                async move { query_page(storage, app, &prefix, limit, cursor.as_deref()).await },
+            )
+        })
+        .await
+    }
+
+    /// Deletes all records in the bound Store and returns the number removed, including expired rows.
+    pub async fn clear(&self) -> SdkResult<u64> {
+        self.execute(move |storage, app| {
+            Box::pin(async move { Ok(storage.clear_store_rows(&app.kv_prefix()).await?) })
+        })
+        .await
     }
 
     /// Lets accepted storage work finish before unbind may clear the app.
-    async fn execute(&self, key: &str, command: Command) -> SdkResult<Option<Vec<u8>>> {
+    async fn execute<T: Send + 'static>(
+        &self,
+        operation: impl for<'a> FnOnce(&'a StoreBackend, &'a AppNamespace) -> StoreTask<'a, T>
+            + Send
+            + 'static,
+    ) -> SdkResult<T> {
         let sdk = self.session.require_capability("store")?;
         let session = self.session.clone();
-        let key = key.to_owned();
         #[cfg(not(target_arch = "wasm32"))]
         let runtime = sdk.runtime().clone();
         let operation = async move {
@@ -66,22 +126,7 @@ impl StoreClient {
                 app_id = namespace.app_id(),
                 "executing application Store operation"
             );
-            let kv = AppKv::from_backend(storage, namespace);
-            match command {
-                Command::Read => kv.get(&key).await,
-                Command::Write { value, ttl_secs } => {
-                    if let Some(ttl) = ttl_secs {
-                        kv.set_with_ttl(&key, &value, ttl).await?;
-                    } else {
-                        kv.set(&key, &value).await?;
-                    }
-                    Ok(None)
-                }
-                Command::Delete => {
-                    kv.delete(&key).await?;
-                    Ok(None)
-                }
-            }
+            operation(storage, namespace).await
         };
         #[cfg(not(target_arch = "wasm32"))]
         return runtime
@@ -97,6 +142,74 @@ impl StoreClient {
             result.await.map_err(|_| SdkError::NotInitialized)?
         }
     }
+}
+
+/// Collects a bounded page of live entries, moving past expired rows between batches.
+async fn query_page(
+    storage: &StoreBackend,
+    app: &AppNamespace,
+    prefix: &str,
+    limit: u32,
+    cursor: Option<&str>,
+) -> SdkResult<KvPage> {
+    if prefix.contains('\0') || limit > MAX_PAGE_SIZE {
+        return Err(SdkError::invalid_input(
+            "invalid Store query prefix or limit",
+        ));
+    }
+    let limit = if limit == 0 { DEFAULT_PAGE_SIZE } else { limit };
+    let app_prefix = app.kv_prefix();
+    let physical_prefix = format!("{app_prefix}{prefix}");
+    let mut after = cursor
+        .map(|cursor| decode_cursor(cursor, &app_prefix, &physical_prefix))
+        .transpose()?;
+    let now = now_ms();
+    let mut items: Vec<KvEntry> = Vec::new();
+    let batch_size = limit + 1;
+    loop {
+        let rows = storage
+            .scan_store_rows(&physical_prefix, after.as_deref(), batch_size)
+            .await?;
+        let exhausted = rows.len() < batch_size as usize;
+        for (key, bytes) in rows {
+            let entry = decode_envelope(&bytes)?;
+            if !entry.expired_at(now) {
+                if let Some(last) = items.last().filter(|_| items.len() == limit as usize) {
+                    let cursor = serde_json::to_vec(&(&physical_prefix, &last.key))
+                        .map_err(|_| SdkError::storage("could not encode Store cursor"))?;
+                    return Ok(KvPage {
+                        items,
+                        next_cursor: Some(URL_SAFE_NO_PAD.encode(cursor)),
+                    });
+                }
+                let logical = key.strip_prefix(&app_prefix).ok_or_else(open_error)?;
+                items.push(KvEntry {
+                    key: logical.to_owned(),
+                    value: entry.payload,
+                    updated_at_ms: entry.updated_at_ms,
+                });
+            }
+            after = Some(key);
+        }
+        if exhausted {
+            return Ok(KvPage {
+                items,
+                next_cursor: None,
+            });
+        }
+    }
+}
+
+/// Restores a continuation only for the same application and literal query prefix.
+fn decode_cursor(cursor: &str, app_prefix: &str, physical_prefix: &str) -> SdkResult<String> {
+    let invalid = || SdkError::invalid_input("invalid Store query cursor");
+    let bytes = URL_SAFE_NO_PAD.decode(cursor).map_err(|_| invalid())?;
+    let (scope, last): (String, String) = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let key = format!("{app_prefix}{last}");
+    if scope != physical_prefix || !key.starts_with(physical_prefix) || last.contains('\0') {
+        return Err(invalid());
+    }
+    Ok(key)
 }
 
 /// Opens a SQLite database inside the canonical instance and application directory.

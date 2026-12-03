@@ -288,6 +288,11 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "suspend fun delete(key: kotlin.String)",
         ),
         (
+            "func query(prefix: String, limit: UInt32, cursor: String?) async throws",
+            "suspend fun query(prefix: kotlin.String, limit: kotlin.UInt, cursor: kotlin.String?): KvPage",
+        ),
+        ("func clear() async throws", "suspend fun clear(): kotlin.ULong"),
+        (
             "func setSecureCredentialStore(",
             "fun setSecureCredentialStore(",
         ),

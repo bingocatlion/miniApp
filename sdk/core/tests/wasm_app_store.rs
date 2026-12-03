@@ -177,6 +177,32 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     b.set("key", vec![2], None).await.unwrap();
     c.set("key", vec![3], None).await.unwrap();
 
+    let prefix = "draft%_\u{ffff}";
+    let before = format!("{prefix}\u{10ffff}");
+    let after = format!("{before}draft");
+    a.set(&before, vec![4], None).await.unwrap();
+    a.set(&after, vec![5], None).await.unwrap();
+    a.set(&format!("{prefix}expired"), vec![6], Some(0))
+        .await
+        .unwrap();
+    a.set("draftAB", vec![7], None).await.unwrap();
+    let first_page = a.query(prefix, 1, None).await.unwrap();
+    assert_eq!(first_page.items.len(), 1);
+    assert_eq!(first_page.items[0].key, before);
+    assert_eq!(first_page.items[0].value, vec![4]);
+    let last_page = a
+        .query(prefix, 1, first_page.next_cursor.as_deref())
+        .await
+        .unwrap();
+    assert_eq!(last_page.items.len(), 1);
+    assert_eq!(last_page.items[0].key, after);
+    assert!(last_page.next_cursor.is_none());
+    assert_eq!(a.clear().await.unwrap(), 5);
+    assert!(a.query("", 0, None).await.unwrap().items.is_empty());
+    assert_eq!(b.get("key").await.unwrap(), Some(vec![2]));
+    assert_eq!(c.get("key").await.unwrap(), Some(vec![3]));
+    a.set("key", vec![1], None).await.unwrap();
+
     first.unbind_app(&app, true).await.unwrap();
     assert_eq!(a.get("key").await.unwrap_err().error_code(), 9010);
     let reopened = bind(&first, &app).await.store().unwrap();

@@ -24,6 +24,53 @@ pub struct RusqliteSdkStorage {
 }
 
 impl RusqliteSdkStorage {
+    /// Deletes only the application Store namespace with one atomic SQL statement.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn clear_store_rows(&self, prefix: &str) -> Result<u64> {
+        let upper = store_prefix_end(prefix)?;
+        let prefix = prefix.to_owned();
+        self.with_connection(move |conn, app_id| {
+            let removed = conn
+                .execute(
+                    "DELETE FROM session_data WHERE app_id = ?1 AND key >= ?2 AND key < ?3",
+                    params![app_id, prefix, upper],
+                )
+                .map_err(|e| SdkError::StorageError(format!("clear Store rows: {e}")))?;
+            Ok(removed as u64)
+        })
+        .await
+    }
+
+    /// Reads one ordered batch using the session-data primary key and a literal prefix range.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn scan_store_rows(
+        &self,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
+        let upper = store_prefix_end(prefix)?;
+        let lower = after.unwrap_or(prefix).to_owned();
+        let exclude_lower = after.is_some();
+        self.with_connection(move |conn, app_id| {
+            let mut statement = conn
+                .prepare(
+                    "SELECT key, value FROM session_data
+                 WHERE app_id = ?1 AND key >= ?2 AND key < ?3 AND (NOT ?4 OR key != ?2)
+                 ORDER BY key LIMIT ?5",
+                )
+                .map_err(|e| SdkError::StorageError(format!("prepare Store page: {e}")))?;
+            let rows = statement
+                .query_map(params![app_id, lower, upper, exclude_lower, limit], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+                .map_err(|e| SdkError::StorageError(format!("query Store page: {e}")))?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(|e| SdkError::StorageError(format!("read Store page: {e}")))
+        })
+        .await
+    }
+
     pub async fn new(path: &str) -> Result<Self> {
         Self::new_with_app_id(path, 0).await
     }
@@ -472,6 +519,23 @@ impl RusqliteSdkStorage {
         }
         Ok(())
     }
+}
+
+/// Finds the exclusive end of the literal range in SQLite's binary UTF-8 order.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn store_prefix_end(prefix: &str) -> Result<String> {
+    let (index, next) = prefix
+        .char_indices()
+        .rev()
+        .find_map(|(index, scalar)| {
+            let value = scalar as u32;
+            let next = if value == 0xd7ff { 0xe000 } else { value + 1 };
+            char::from_u32(next).map(|next| (index, next))
+        })
+        .ok_or_else(|| SdkError::StorageError("missing Store namespace prefix".into()))?;
+    let mut upper = prefix[..index].to_owned();
+    upper.push(next);
+    Ok(upper)
 }
 
 #[async_trait]

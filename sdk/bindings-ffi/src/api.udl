@@ -248,6 +248,17 @@ interface AppSession {
     // @feature(p2p) end
 };
 
+dictionary KvEntry {
+    string key;
+    bytes value;
+    i64 updated_at_ms;
+};
+
+dictionary KvPage {
+    sequence<KvEntry> items;
+    string? next_cursor;
+};
+
 interface StoreClient {
     [Async, Throws=SdkError]
     bytes? get(string key);
@@ -257,6 +268,12 @@ interface StoreClient {
 
     [Async, Throws=SdkError]
     void delete(string key);
+
+    [Async, Throws=SdkError]
+    KvPage query(string prefix, u32 limit, string? cursor);
+
+    [Async, Throws=SdkError]
+    u64 clear();
 };
 
 [Trait, WithForeign]

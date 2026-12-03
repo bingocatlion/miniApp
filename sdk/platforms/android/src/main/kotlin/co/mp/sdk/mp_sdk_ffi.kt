@@ -2161,6 +2161,10 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3221,9 +3225,13 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_storeclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_storeclient_clear(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_storeclient_query(`ptr`: Pointer,`prefix`: RustBuffer.ByValue,`limit`: Int,`cursor`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: RustBuffer.ByValue,
     ): Long
@@ -4223,9 +4231,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_storeclient_clear(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_get(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_storeclient_query(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_set(
     ): Short
@@ -5582,10 +5594,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_clear() != 31346.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_delete() != 2352.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_get() != 27876.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_query() != 33090.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_set() != 7241.toShort()) {
@@ -21899,9 +21917,13 @@ public object FfiConverterTypeSdkUpdateListener: FfiConverter<SdkUpdateListener,
 
 public interface StoreClientInterface {
 
+    suspend fun `clear`(): kotlin.ULong
+
     suspend fun `delete`(`key`: kotlin.String)
 
     suspend fun `get`(`key`: kotlin.String): kotlin.ByteArray?
+
+    suspend fun `query`(`prefix`: kotlin.String, `limit`: kotlin.UInt, `cursor`: kotlin.String?): KvPage
 
     suspend fun `set`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong?)
 
@@ -21992,6 +22014,27 @@ open class StoreClient: Disposable, AutoCloseable, StoreClientInterface {
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `clear`() : kotlin.ULong {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_storeclient_clear(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterULong.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `delete`(`key`: kotlin.String) {
         return uniffiRustCallAsync(
         callWithPointer { thisPtr ->
@@ -22027,6 +22070,27 @@ open class StoreClient: Disposable, AutoCloseable, StoreClientInterface {
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterOptionalByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `query`(`prefix`: kotlin.String, `limit`: kotlin.UInt, `cursor`: kotlin.String?) : KvPage {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_storeclient_query(
+                thisPtr,
+                FfiConverterString.lower(`prefix`),FfiConverterUInt.lower(`limit`),FfiConverterOptionalString.lower(`cursor`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeKvPage.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
     )
@@ -23157,6 +23221,74 @@ public object FfiConverterTypeImSendStatus: FfiConverterRustBuffer<ImSendStatus>
             FfiConverterOptionalLong.write(value.`pts`, buf)
             FfiConverterOptionalLong.write(value.`sentAtMs`, buf)
             FfiConverterOptionalInt.write(value.`rejectionCode`, buf)
+    }
+}
+
+
+
+data class KvEntry (
+    val `key`: kotlin.String,
+    val `value`: kotlin.ByteArray,
+    val `updatedAtMs`: kotlin.Long
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKvEntry: FfiConverterRustBuffer<KvEntry> {
+    override fun read(buf: ByteBuffer): KvEntry {
+        return KvEntry(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KvEntry) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterByteArray.allocationSize(value.`value`) +
+            FfiConverterLong.allocationSize(value.`updatedAtMs`)
+    )
+
+    override fun write(value: KvEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterByteArray.write(value.`value`, buf)
+            FfiConverterLong.write(value.`updatedAtMs`, buf)
+    }
+}
+
+
+
+data class KvPage (
+    val `items`: List<KvEntry>,
+    val `nextCursor`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKvPage: FfiConverterRustBuffer<KvPage> {
+    override fun read(buf: ByteBuffer): KvPage {
+        return KvPage(
+            FfiConverterSequenceTypeKvEntry.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KvPage) = (
+            FfiConverterSequenceTypeKvEntry.allocationSize(value.`items`) +
+            FfiConverterOptionalString.allocationSize(value.`nextCursor`)
+    )
+
+    override fun write(value: KvPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeKvEntry.write(value.`items`, buf)
+            FfiConverterOptionalString.write(value.`nextCursor`, buf)
     }
 }
 
@@ -26328,6 +26460,34 @@ public object FfiConverterSequenceTypeImHistoryMessage: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeImHistoryMessage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeKvEntry: FfiConverterRustBuffer<List<KvEntry>> {
+    override fun read(buf: ByteBuffer): List<KvEntry> {
+        val len = buf.getInt()
+        return List<KvEntry>(len) {
+            FfiConverterTypeKvEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<KvEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeKvEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<KvEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeKvEntry.write(it, buf)
         }
     }
 }

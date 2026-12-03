@@ -12252,9 +12252,13 @@ public func FfiConverterTypeSdkUpdateListener_lower(_ value: SdkUpdateListener) 
 
 public protocol StoreClientProtocol : AnyObject {
     
+    func clear() async throws  -> UInt64
+    
     func delete(key: String) async throws 
     
     func get(key: String) async throws  -> Data?
+    
+    func query(prefix: String, limit: UInt32, cursor: String?) async throws  -> KvPage
     
     func set(key: String, value: Data, ttlSecs: UInt64?) async throws 
     
@@ -12310,6 +12314,23 @@ open class StoreClient:
     
 
     
+open func clear()async throws  -> UInt64 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_clear(
+                    self.uniffiClonePointer()
+                    
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterUInt64.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+    
 open func delete(key: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -12340,6 +12361,23 @@ open func get(key: String)async throws  -> Data? {
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
             liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+    
+open func query(prefix: String, limit: UInt32, cursor: String?)async throws  -> KvPage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_query(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(prefix),FfiConverterUInt32.lower(limit),FfiConverterOptionString.lower(cursor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeKvPage.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
@@ -14240,6 +14278,146 @@ public func FfiConverterTypeImSendStatus_lift(_ buf: RustBuffer) throws -> ImSen
 #endif
 public func FfiConverterTypeImSendStatus_lower(_ value: ImSendStatus) -> RustBuffer {
     return FfiConverterTypeImSendStatus.lower(value)
+}
+
+
+public struct KvEntry {
+    public var key: String
+    public var value: Data
+    public var updatedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, value: Data, updatedAtMs: Int64) {
+        self.key = key
+        self.value = value
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+
+
+extension KvEntry: Equatable, Hashable {
+    public static func ==(lhs: KvEntry, rhs: KvEntry) -> Bool {
+        if lhs.key != rhs.key {
+            return false
+        }
+        if lhs.value != rhs.value {
+            return false
+        }
+        if lhs.updatedAtMs != rhs.updatedAtMs {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+        hasher.combine(value)
+        hasher.combine(updatedAtMs)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKvEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KvEntry {
+        return
+            try KvEntry(
+                key: FfiConverterString.read(from: &buf), 
+                value: FfiConverterData.read(from: &buf), 
+                updatedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KvEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterData.write(value.value, into: &buf)
+        FfiConverterInt64.write(value.updatedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvEntry_lift(_ buf: RustBuffer) throws -> KvEntry {
+    return try FfiConverterTypeKvEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvEntry_lower(_ value: KvEntry) -> RustBuffer {
+    return FfiConverterTypeKvEntry.lower(value)
+}
+
+
+public struct KvPage {
+    public var items: [KvEntry]
+    public var nextCursor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(items: [KvEntry], nextCursor: String?) {
+        self.items = items
+        self.nextCursor = nextCursor
+    }
+}
+
+
+
+extension KvPage: Equatable, Hashable {
+    public static func ==(lhs: KvPage, rhs: KvPage) -> Bool {
+        if lhs.items != rhs.items {
+            return false
+        }
+        if lhs.nextCursor != rhs.nextCursor {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(items)
+        hasher.combine(nextCursor)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKvPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KvPage {
+        return
+            try KvPage(
+                items: FfiConverterSequenceTypeKvEntry.read(from: &buf), 
+                nextCursor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KvPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeKvEntry.write(value.items, into: &buf)
+        FfiConverterOptionString.write(value.nextCursor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvPage_lift(_ buf: RustBuffer) throws -> KvPage {
+    return try FfiConverterTypeKvPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKvPage_lower(_ value: KvPage) -> RustBuffer {
+    return FfiConverterTypeKvPage.lower(value)
 }
 
 
@@ -18689,6 +18867,31 @@ fileprivate struct FfiConverterSequenceTypeImHistoryMessage: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKvEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [KvEntry]
+
+    public static func write(_ value: [KvEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKvEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KvEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KvEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKvEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMessage: FfiConverterRustBuffer {
     typealias SwiftType = [Message]
 
@@ -20174,10 +20377,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_clear() != 31346) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_delete() != 2352) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_get() != 27876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_query() != 33090) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_set() != 7241) {
