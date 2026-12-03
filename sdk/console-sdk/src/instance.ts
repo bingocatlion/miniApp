@@ -7,8 +7,6 @@
  * service that read it; the key is now `(surface, baseUrl, tenantId?)` and each instance owns its pipeline,
  * credential and RefreshGate, so two environments on one page never share state (P-ENV-ISO, CS-05).
  *
- * Engines: only the TS fallback exists until the wasm build lands (f8 tasks 9.x / f6). `engine:'auto'` therefore
- * resolves to `ts` and reports `console.sdk.fallback` once; `engine:'wasm'` fails with 9012.
  */
 import type { CredentialProvider } from './credential.js';
 import { localError, LOCAL_ERROR_CODES } from './errors.js';
@@ -20,6 +18,7 @@ import { createDev } from './generated/dev.js';
 import { createOps } from './generated/ops.js';
 import { createTenant } from './generated/tenant.js';
 import type { SdkLogger } from './logger.js';
+import { ConsoleEngine } from './wasm-engine.js';
 
 /** Engine choice. */
 export type EngineChoice = 'wasm' | 'ts' | 'auto';
@@ -36,11 +35,15 @@ export interface ConsoleSdkOptions {
   tenantId?: string | null;
   /** default `auto` */
   engine?: EngineChoice;
-  /** CDN location of the wasm build (used once the wasm engine exists) */
+  /** CDN location of the binary for the selected surface. */
   wasmUrl?: string;
+  /** Directory containing the generated browser assets, for hosts using a static bundle. */
+  wasmAssetBase?: string;
+  /** Allows the host to defer WASM until sign-in prerequisites such as MFA are complete. */
+  canLoadWasm?: () => boolean;
   /** refresh failed (ReauthRequired) */
   onUnauthorized?: () => void;
-  /** instance events, including the init-time `console.sdk.fallback` */
+  /** instance events, including `console.sdk.fallback` */
   onEvent?: SdkEventListener;
   /** fetch implementation (tests, SSR) */
   fetch?: typeof fetch;
@@ -118,40 +121,32 @@ function managementOf<S extends Surface>(surface: S, client: HttpClient): Manage
 }
 
 /**
- * Picks the engine. No wasm build exists yet: `auto` → ts (fallback), `wasm` → 9012.
- * @param choice requested engine
- * @returns engine and whether it is a fallback
- */
-function resolveEngine(choice: EngineChoice): { engine: 'ts'; fallback: boolean } {
-  if (choice === 'wasm') throw localError(LOCAL_ERROR_CODES.SurfaceDisabled, { engine: 'wasm', reason: 'wasm_build_unavailable' });
-  return { engine: 'ts', fallback: choice === 'auto' };
-}
-
-/**
  * Creates one instance (no registry interaction).
  * @param o options
  */
 function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }): ConsoleSdk<S> {
-  const { engine, fallback } = resolveEngine(o.engine ?? 'auto');
   const surface = o.surface;
   const baseUrl = normalizeBaseUrl(o.baseUrl);
   let key = instanceKey(surface, baseUrl, o.tenantId);
   let disposed = false;
+  let engine: ConsoleEngine;
   const client = new HttpClient({
     surface,
     baseUrl,
     credential: o.credential,
     tenantId: surface === 'ops' ? (o.tenantId ?? null) : null,
     instanceKey: key,
+    resolveTransport: (method, args) => engine.resolve(method, args),
     ...(o.locale === undefined ? {} : { locale: o.locale }),
     ...(o.fetch === undefined ? {} : { fetch: o.fetch }),
     ...(o.logger === undefined ? {} : { logger: o.logger }),
     ...(o.onUnauthorized === undefined ? {} : { onUnauthorized: o.onUnauthorized }),
     ...(o.onEvent === undefined ? {} : { onEvent: o.onEvent }),
   });
+  engine = new ConsoleEngine({ ...o, baseUrl }, reason => client.emitFallback({ surface, requested: o.engine ?? 'auto', reason }));
   const sdk: ConsoleSdk<S> = {
     surface,
-    engine,
+    get engine() { return engine.engine; },
     baseUrl,
     get key() {
       return key;
@@ -161,7 +156,7 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
     },
     management: managementOf(surface, client),
     realtime: undefined,
-    readiness: () => ({ engine, foundation: disposed ? 'disposed' : 'ready', management: client.authState(), realtime: undefined }),
+    readiness: () => ({ engine: engine.engine, foundation: disposed ? 'disposed' : 'ready', management: client.authState(), realtime: undefined }),
     setTenant(tenantId) {
       if (surface !== 'ops') throw localError(LOCAL_ERROR_CODES.SurfaceDisabled, { surface, reason: 'set_tenant_ops_only' });
       const next = instanceKey(surface, baseUrl, tenantId);
@@ -180,9 +175,9 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
       disposed = true;
       if (instances.get(key) === (sdk as ConsoleSdk<Surface>)) instances.delete(key);
       client.dispose();
+      engine.dispose();
     },
   };
-  if (fallback) client.emitFallback({ surface, requested: o.engine ?? 'auto', reason: 'wasm_build_unavailable' });
   return sdk;
 }
 
@@ -191,7 +186,7 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
  * same key share one initialization.
  * @param o options
  * @returns the instance
- * @throws ConsoleSdkError 9012 for `engine:'wasm'` (no wasm build yet)
+ * @throws ConsoleSdkError 9012 if WASM is required outside a supported browser
  */
 export async function initConsoleSdk<S extends Surface>(o: ConsoleSdkOptions & { surface: S }): Promise<ConsoleSdk<S>> {
   const key = instanceKey(o.surface, o.baseUrl, o.tenantId);

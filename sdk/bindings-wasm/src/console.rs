@@ -5,6 +5,7 @@ use mp_sdk_core::management::{ManagementError, ManagementPipeline, PipelineConfi
 use serde::Serialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
+use web_sys::{RequestInit, Response};
 
 #[cfg(any(
     feature = "host",
@@ -24,6 +25,13 @@ mod ops;
 #[cfg(feature = "console-tenant")]
 #[path = "console_generated/tenant.rs"]
 mod tenant;
+
+#[cfg(feature = "console-dev")]
+use dev::browser_route;
+#[cfg(feature = "console-ops")]
+use ops::browser_route;
+#[cfg(feature = "console-tenant")]
+use tenant::browser_route;
 
 const CONSOLE_SURFACE: Surface = if cfg!(feature = "console-dev") {
     Surface::Dev
@@ -77,6 +85,22 @@ impl ManagementClient {
     #[wasm_bindgen(js_name = setTenant)]
     pub fn set_tenant(&self, tenant_id: Option<String>) {
         self.management.set_tenant_id(tenant_id);
+    }
+
+    /// Exchanges a prepared browser request using the method ID of a generated catalog operation.
+    #[wasm_bindgen(js_name = exchangeBrowser)]
+    pub async fn exchange_browser(
+        &self,
+        method_id: &str,
+        args: Box<[String]>,
+        options: RequestInit,
+        query: Option<String>,
+    ) -> Result<Response, JsValue> {
+        let route = browser_route(method_id)
+            .ok_or_else(|| JsValue::from_str("console method unavailable"))?;
+        self.management
+            .exchange_browser(route, &args, options, query.as_deref())
+            .await
     }
 }
 

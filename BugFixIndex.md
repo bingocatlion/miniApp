@@ -639,3 +639,4 @@
 | 2026-12-04 | BF-20261204-F8-VERSION-01 | 非法版本响应触发控制台过旧提示 | F8 / 控制台版本检查 | 任意非空字符串均进入版本比较 | 保留有效版本差异断言，验证畸形响应时可以登录且没有横幅 | [详情](docs/bugfix/BugFix-20261204-console-version-response.md) |
 | 2026-12-04 | BF-20261204-F8-DOCS-01 | 文档构建插件写入被官网构建器忽略 | F8 / 官网文档站 | 工作区 Vite 覆盖改变了 VitePress 的直接依赖 | 独立解析兼容的 Vite，复验构建和浏览器静态资源 | [详情](docs/bugfix/BugFix-20261204-vitepress-docs-bundler.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-01 | 开发者 WASM 发布构建超过 gzip 体积预算 | F8 / 控制台 SDK | wasm-bindgen 输出直接打包 | 运行 Binaryen 优化，复验三面路由隔离、体积及 Chrome 实际加载 | [详情](docs/bugfix/BugFix-20261204-console-wasm-release-size.md) |
+| 2026-12-04 | BF-20261204-F8-WASM-02 | 传输解析延迟会话请求，逐方法扩展 WASM 绑定超出预算 | F8 / 控制台 SDK | TS 请求多等待一个微任务，逐方法复制浏览器传输 | 已知传输立即分派，首次加载期间校验会话，Rust 通过生成的路由表共享传输。复验会话替换、路由隔离和 gzip | [详情](docs/bugfix/BugFix-20261204-console-wasm-lazy-dispatch.md) |

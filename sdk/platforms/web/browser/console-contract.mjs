@@ -58,6 +58,10 @@ for (const [name, surface] of [['dev', 'dev'], ['tenant', 'tenant'], ['ops', 'ad
       sdk.setCredentials('first-fixture', 'refresh-fixture')
       isolated.setCredentials('second-fixture', 'refresh-second-fixture')
       if (name === 'ops') sdk.setTenant('tenant_fixture')
+      const forbidden = await sdk.exchangeBrowser('unknown.fixture.route', [], {}, undefined).then(
+        () => null,
+        error => String(error),
+      )
       const first = await sdk[`${name}_auth_user_info`]({})
       const publicLocales = await sdk.public_locales_get({})
       const second = await isolated[`${name}_auth_user_info`]({})
@@ -66,7 +70,7 @@ for (const [name, surface] of [['dev', 'dev'], ['tenant', 'tenant'], ['ops', 'ad
       const methods = Object.getOwnPropertyNames(module.ManagementClient.prototype)
       sdk.free()
       isolated.free()
-      return { methods, first, second, publicLocales }
+      return { methods, first, second, publicLocales, forbidden }
     }, { base, name })
     const expected = catalog.methods
       .filter(method => method.routes.some(route => route.surface === surface || route.surface === 'public'))
@@ -76,6 +80,7 @@ for (const [name, surface] of [['dev', 'dev'], ['tenant', 'tenant'], ['ops', 'ad
       }).sort()
     assert.deepEqual(output.methods.filter(method => /^(auth_|dev_|tenant_|ops_|public_)/.test(method)).sort(), expected)
     assert.equal(output.methods.includes('setTenant'), name === 'ops')
+    assert.equal(output.forbidden, 'console method unavailable')
     assert.equal(output.first.username, 'fixture')
     assert.deepEqual(output.first, output.second)
     assert.deepEqual(output.publicLocales, { supported: ['zh-CN'], default: 'zh-CN' })

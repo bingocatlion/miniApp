@@ -2,6 +2,7 @@
 //! Catalogued browser bindings for the ops console.
 
 use super::ManagementClient;
+use mp_sdk_core::management::pipeline::BrowserRoute;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -855,4 +856,178 @@ impl ManagementClient {
         self.invoke::<mp_contract::PublicTenantBrandingGet>(&[], body)
             .await
     }
+}
+
+/// Resolves an operation only within this artifact's compiled surface and public catalog.
+pub(super) fn browser_route(method_id: &str) -> Option<BrowserRoute> {
+    Some(match method_id {
+        "admin.analytics.backend.backfill" => {
+            BrowserRoute::from_method::<mp_contract::AdminAnalyticsBackendBackfill>()
+        }
+        "admin.analytics.backend.get" => {
+            BrowserRoute::from_method::<mp_contract::AdminAnalyticsBackendGet>()
+        }
+        "admin.analytics.backend.switch" => {
+            BrowserRoute::from_method::<mp_contract::AdminAnalyticsBackendSwitch>()
+        }
+        "admin.analytics.query" => BrowserRoute::from_method::<mp_contract::AdminAnalyticsQuery>(),
+        "admin.approvals.approve" => {
+            BrowserRoute::from_method::<mp_contract::AdminApprovalsApprove>()
+        }
+        "admin.approvals.list" => BrowserRoute::from_method::<mp_contract::AdminApprovalsList>(),
+        "admin.approvals.reject" => {
+            BrowserRoute::from_method::<mp_contract::AdminApprovalsReject>()
+        }
+        "admin.apps.force_offline" => {
+            BrowserRoute::from_method::<mp_contract::AdminAppsForceOffline>()
+        }
+        "admin.apps.get" => BrowserRoute::from_method::<mp_contract::AdminAppsGet>(),
+        "admin.apps.list" => BrowserRoute::from_method::<mp_contract::AdminAppsList>(),
+        "admin.apps.restore" => BrowserRoute::from_method::<mp_contract::AdminAppsRestore>(),
+        "admin.apps.suspend" => BrowserRoute::from_method::<mp_contract::AdminAppsSuspend>(),
+        "admin.audit.export" => BrowserRoute::from_method::<mp_contract::AdminAuditExport>(),
+        "admin.audit.list" => BrowserRoute::from_method::<mp_contract::AdminAuditList>(),
+        "admin.developer_orgs.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminDeveloperOrgsList>()
+        }
+        "admin.developer_orgs.suspend" => {
+            BrowserRoute::from_method::<mp_contract::AdminDeveloperOrgsSuspend>()
+        }
+        "admin.developer_orgs.unsuspend" => {
+            BrowserRoute::from_method::<mp_contract::AdminDeveloperOrgsUnsuspend>()
+        }
+        "admin.domains.activate" => {
+            BrowserRoute::from_method::<mp_contract::AdminDomainsActivate>()
+        }
+        "admin.domains.list" => BrowserRoute::from_method::<mp_contract::AdminDomainsList>(),
+        "admin.host_apps.keys.revoke" => {
+            BrowserRoute::from_method::<mp_contract::AdminHostAppsKeysRevoke>()
+        }
+        "admin.i18n.messages.delete" => {
+            BrowserRoute::from_method::<mp_contract::AdminI18nMessagesDelete>()
+        }
+        "admin.i18n.messages.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminI18nMessagesList>()
+        }
+        "admin.i18n.messages.put" => {
+            BrowserRoute::from_method::<mp_contract::AdminI18nMessagesPut>()
+        }
+        "admin.inbox.list" => BrowserRoute::from_method::<mp_contract::AdminInboxList>(),
+        "admin.inbox.mark_read" => BrowserRoute::from_method::<mp_contract::AdminInboxMarkRead>(),
+        "admin.menus.create" => BrowserRoute::from_method::<mp_contract::AdminMenusCreate>(),
+        "admin.menus.delete" => BrowserRoute::from_method::<mp_contract::AdminMenusDelete>(),
+        "admin.menus.list" => BrowserRoute::from_method::<mp_contract::AdminMenusList>(),
+        "admin.menus.sync_policies" => {
+            BrowserRoute::from_method::<mp_contract::AdminMenusSyncPolicies>()
+        }
+        "admin.menus.update" => BrowserRoute::from_method::<mp_contract::AdminMenusUpdate>(),
+        "admin.notifications.templates.delete" => {
+            BrowserRoute::from_method::<mp_contract::AdminNotificationsTemplatesDelete>()
+        }
+        "admin.notifications.templates.get" => {
+            BrowserRoute::from_method::<mp_contract::AdminNotificationsTemplatesGet>()
+        }
+        "admin.notifications.templates.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminNotificationsTemplatesList>()
+        }
+        "admin.notifications.templates.put" => {
+            BrowserRoute::from_method::<mp_contract::AdminNotificationsTemplatesPut>()
+        }
+        "admin.plans.create" => BrowserRoute::from_method::<mp_contract::AdminPlansCreate>(),
+        "admin.plans.delete" => BrowserRoute::from_method::<mp_contract::AdminPlansDelete>(),
+        "admin.plans.get" => BrowserRoute::from_method::<mp_contract::AdminPlansGet>(),
+        "admin.plans.list" => BrowserRoute::from_method::<mp_contract::AdminPlansList>(),
+        "admin.plans.update" => BrowserRoute::from_method::<mp_contract::AdminPlansUpdate>(),
+        "admin.policies.create" => BrowserRoute::from_method::<mp_contract::AdminPoliciesCreate>(),
+        "admin.policies.delete" => BrowserRoute::from_method::<mp_contract::AdminPoliciesDelete>(),
+        "admin.policies.list" => BrowserRoute::from_method::<mp_contract::AdminPoliciesList>(),
+        "admin.realtime.credentials.issue" => {
+            BrowserRoute::from_method::<mp_contract::AdminRealtimeCredentialsIssue>()
+        }
+        "admin.reviews.claim" => BrowserRoute::from_method::<mp_contract::AdminReviewsClaim>(),
+        "admin.reviews.decide" => BrowserRoute::from_method::<mp_contract::AdminReviewsDecide>(),
+        "admin.reviews.list" => BrowserRoute::from_method::<mp_contract::AdminReviewsList>(),
+        "admin.reviews.release" => BrowserRoute::from_method::<mp_contract::AdminReviewsRelease>(),
+        "admin.roles.assign" => BrowserRoute::from_method::<mp_contract::AdminRolesAssign>(),
+        "admin.roles.create" => BrowserRoute::from_method::<mp_contract::AdminRolesCreate>(),
+        "admin.roles.delete" => BrowserRoute::from_method::<mp_contract::AdminRolesDelete>(),
+        "admin.roles.list" => BrowserRoute::from_method::<mp_contract::AdminRolesList>(),
+        "admin.roles.unassign" => BrowserRoute::from_method::<mp_contract::AdminRolesUnassign>(),
+        "admin.roles.update" => BrowserRoute::from_method::<mp_contract::AdminRolesUpdate>(),
+        "admin.scopes.create" => BrowserRoute::from_method::<mp_contract::AdminScopesCreate>(),
+        "admin.scopes.deprecate" => {
+            BrowserRoute::from_method::<mp_contract::AdminScopesDeprecate>()
+        }
+        "admin.scopes.list" => BrowserRoute::from_method::<mp_contract::AdminScopesList>(),
+        "admin.scopes.update" => BrowserRoute::from_method::<mp_contract::AdminScopesUpdate>(),
+        "admin.search.indexes.health" => {
+            BrowserRoute::from_method::<mp_contract::AdminSearchIndexesHealth>()
+        }
+        "admin.search.indexes.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminSearchIndexesList>()
+        }
+        "admin.search.indexes.rebuild" => {
+            BrowserRoute::from_method::<mp_contract::AdminSearchIndexesRebuild>()
+        }
+        "admin.signing_keys.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminSigningKeysList>()
+        }
+        "admin.signing_keys.rotate" => {
+            BrowserRoute::from_method::<mp_contract::AdminSigningKeysRotate>()
+        }
+        "admin.system.health" => BrowserRoute::from_method::<mp_contract::AdminSystemHealth>(),
+        "admin.system.metrics" => BrowserRoute::from_method::<mp_contract::AdminSystemMetrics>(),
+        "admin.system.settings" => BrowserRoute::from_method::<mp_contract::AdminSystemSettings>(),
+        "admin.tenant_applications.decide" => {
+            BrowserRoute::from_method::<mp_contract::AdminTenantApplicationsDecide>()
+        }
+        "admin.tenant_applications.list" => {
+            BrowserRoute::from_method::<mp_contract::AdminTenantApplicationsList>()
+        }
+        "admin.tenants.create" => BrowserRoute::from_method::<mp_contract::AdminTenantsCreate>(),
+        "admin.tenants.get" => BrowserRoute::from_method::<mp_contract::AdminTenantsGet>(),
+        "admin.tenants.list" => BrowserRoute::from_method::<mp_contract::AdminTenantsList>(),
+        "admin.tenants.plan.set" => BrowserRoute::from_method::<mp_contract::AdminTenantsPlanSet>(),
+        "admin.tenants.suspend" => BrowserRoute::from_method::<mp_contract::AdminTenantsSuspend>(),
+        "admin.tenants.tombstone" => {
+            BrowserRoute::from_method::<mp_contract::AdminTenantsTombstone>()
+        }
+        "admin.tenants.unsuspend" => {
+            BrowserRoute::from_method::<mp_contract::AdminTenantsUnsuspend>()
+        }
+        "admin.tenants.update" => BrowserRoute::from_method::<mp_contract::AdminTenantsUpdate>(),
+        "admin.users.create" => BrowserRoute::from_method::<mp_contract::AdminUsersCreate>(),
+        "admin.users.disable" => BrowserRoute::from_method::<mp_contract::AdminUsersDisable>(),
+        "admin.users.enable" => BrowserRoute::from_method::<mp_contract::AdminUsersEnable>(),
+        "admin.users.get" => BrowserRoute::from_method::<mp_contract::AdminUsersGet>(),
+        "admin.users.list" => BrowserRoute::from_method::<mp_contract::AdminUsersList>(),
+        "admin.users.reset_password" => {
+            BrowserRoute::from_method::<mp_contract::AdminUsersResetPassword>()
+        }
+        "admin.users.update" => BrowserRoute::from_method::<mp_contract::AdminUsersUpdate>(),
+        "auth.login" => BrowserRoute::from_method::<mp_contract::AuthLoginAdmin>(),
+        "auth.logout" => BrowserRoute::from_method::<mp_contract::AuthLogoutAdmin>(),
+        "auth.menu" => BrowserRoute::from_method::<mp_contract::AuthMenuAdmin>(),
+        "auth.mfa.disable" => BrowserRoute::from_method::<mp_contract::AuthMfaDisableAdmin>(),
+        "auth.mfa.enroll" => BrowserRoute::from_method::<mp_contract::AuthMfaEnrollAdmin>(),
+        "auth.mfa.verify" => BrowserRoute::from_method::<mp_contract::AuthMfaVerifyAdmin>(),
+        "auth.password.change" => {
+            BrowserRoute::from_method::<mp_contract::AuthPasswordChangeAdmin>()
+        }
+        "auth.password.reset" => BrowserRoute::from_method::<mp_contract::AuthPasswordResetAdmin>(),
+        "auth.refresh" => BrowserRoute::from_method::<mp_contract::AuthRefreshAdmin>(),
+        "auth.user_info" => BrowserRoute::from_method::<mp_contract::AuthUserInfoAdmin>(),
+        "auth.verify_email" => BrowserRoute::from_method::<mp_contract::AuthVerifyEmailAdmin>(),
+        "public.announcements.list" => {
+            BrowserRoute::from_method::<mp_contract::PublicAnnouncementsList>()
+        }
+        "public.locales.get" => BrowserRoute::from_method::<mp_contract::PublicLocalesGet>(),
+        "public.tenant_applications.create" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantApplicationsCreate>()
+        }
+        "public.tenant_branding.get" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantBrandingGet>()
+        }
+        _ => return None,
+    })
 }

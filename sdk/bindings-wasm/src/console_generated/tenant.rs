@@ -2,6 +2,7 @@
 //! Catalogued browser bindings for the tenant console.
 
 use super::ManagementClient;
+use mp_sdk_core::management::pipeline::BrowserRoute;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -765,4 +766,176 @@ impl ManagementClient {
         self.invoke::<mp_contract::TenantUsersUnban>(&[path_usr.as_str()], body)
             .await
     }
+}
+
+/// Resolves an operation only within this artifact's compiled surface and public catalog.
+pub(super) fn browser_route(method_id: &str) -> Option<BrowserRoute> {
+    Some(match method_id {
+        "auth.login" => BrowserRoute::from_method::<mp_contract::AuthLoginTenant>(),
+        "auth.logout" => BrowserRoute::from_method::<mp_contract::AuthLogoutTenant>(),
+        "auth.menu" => BrowserRoute::from_method::<mp_contract::AuthMenuTenant>(),
+        "auth.mfa.disable" => BrowserRoute::from_method::<mp_contract::AuthMfaDisableTenant>(),
+        "auth.mfa.enroll" => BrowserRoute::from_method::<mp_contract::AuthMfaEnrollTenant>(),
+        "auth.mfa.verify" => BrowserRoute::from_method::<mp_contract::AuthMfaVerifyTenant>(),
+        "auth.password.change" => {
+            BrowserRoute::from_method::<mp_contract::AuthPasswordChangeTenant>()
+        }
+        "auth.password.reset" => {
+            BrowserRoute::from_method::<mp_contract::AuthPasswordResetTenant>()
+        }
+        "auth.refresh" => BrowserRoute::from_method::<mp_contract::AuthRefreshTenant>(),
+        "auth.user_info" => BrowserRoute::from_method::<mp_contract::AuthUserInfoTenant>(),
+        "auth.verify_email" => BrowserRoute::from_method::<mp_contract::AuthVerifyEmailTenant>(),
+        "public.announcements.list" => {
+            BrowserRoute::from_method::<mp_contract::PublicAnnouncementsList>()
+        }
+        "public.locales.get" => BrowserRoute::from_method::<mp_contract::PublicLocalesGet>(),
+        "public.tenant_applications.create" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantApplicationsCreate>()
+        }
+        "public.tenant_branding.get" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantBrandingGet>()
+        }
+        "tenant.analytics.export" => {
+            BrowserRoute::from_method::<mp_contract::TenantAnalyticsExport>()
+        }
+        "tenant.analytics.query" => {
+            BrowserRoute::from_method::<mp_contract::TenantAnalyticsQuery>()
+        }
+        "tenant.apps.capabilities.decide" => {
+            BrowserRoute::from_method::<mp_contract::TenantAppsCapabilitiesDecide>()
+        }
+        "tenant.apps.force_offline" => {
+            BrowserRoute::from_method::<mp_contract::TenantAppsForceOffline>()
+        }
+        "tenant.apps.get" => BrowserRoute::from_method::<mp_contract::TenantAppsGet>(),
+        "tenant.apps.list" => BrowserRoute::from_method::<mp_contract::TenantAppsList>(),
+        "tenant.apps.restore" => BrowserRoute::from_method::<mp_contract::TenantAppsRestore>(),
+        "tenant.apps.suspend" => BrowserRoute::from_method::<mp_contract::TenantAppsSuspend>(),
+        "tenant.apps.unsuspend" => BrowserRoute::from_method::<mp_contract::TenantAppsUnsuspend>(),
+        "tenant.audit.export" => BrowserRoute::from_method::<mp_contract::TenantAuditExport>(),
+        "tenant.audit.list" => BrowserRoute::from_method::<mp_contract::TenantAuditList>(),
+        "tenant.auth_policy.get" => BrowserRoute::from_method::<mp_contract::TenantAuthPolicyGet>(),
+        "tenant.auth_policy.update" => {
+            BrowserRoute::from_method::<mp_contract::TenantAuthPolicyUpdate>()
+        }
+        "tenant.dashboard.get" => BrowserRoute::from_method::<mp_contract::TenantDashboardGet>(),
+        "tenant.developer_orgs.approve" => {
+            BrowserRoute::from_method::<mp_contract::TenantDeveloperOrgsApprove>()
+        }
+        "tenant.developer_orgs.get" => {
+            BrowserRoute::from_method::<mp_contract::TenantDeveloperOrgsGet>()
+        }
+        "tenant.developer_orgs.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantDeveloperOrgsList>()
+        }
+        "tenant.developer_orgs.suspend" => {
+            BrowserRoute::from_method::<mp_contract::TenantDeveloperOrgsSuspend>()
+        }
+        "tenant.developer_orgs.unsuspend" => {
+            BrowserRoute::from_method::<mp_contract::TenantDeveloperOrgsUnsuspend>()
+        }
+        "tenant.domains.create" => BrowserRoute::from_method::<mp_contract::TenantDomainsCreate>(),
+        "tenant.domains.delete" => BrowserRoute::from_method::<mp_contract::TenantDomainsDelete>(),
+        "tenant.domains.verify" => BrowserRoute::from_method::<mp_contract::TenantDomainsVerify>(),
+        "tenant.featured.list" => BrowserRoute::from_method::<mp_contract::TenantFeaturedList>(),
+        "tenant.featured.set" => BrowserRoute::from_method::<mp_contract::TenantFeaturedSet>(),
+        "tenant.host_apps.create" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsCreate>()
+        }
+        "tenant.host_apps.get" => BrowserRoute::from_method::<mp_contract::TenantHostAppsGet>(),
+        "tenant.host_apps.keys.create" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsKeysCreate>()
+        }
+        "tenant.host_apps.keys.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsKeysList>()
+        }
+        "tenant.host_apps.keys.revoke" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsKeysRevoke>()
+        }
+        "tenant.host_apps.keys.rotate" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsKeysRotate>()
+        }
+        "tenant.host_apps.list" => BrowserRoute::from_method::<mp_contract::TenantHostAppsList>(),
+        "tenant.host_apps.push_credentials.delete" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsPushCredentialsDelete>()
+        }
+        "tenant.host_apps.push_credentials.put" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsPushCredentialsPut>()
+        }
+        "tenant.host_apps.suspend" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsSuspend>()
+        }
+        "tenant.host_apps.unsuspend" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsUnsuspend>()
+        }
+        "tenant.host_apps.update" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostAppsUpdate>()
+        }
+        "tenant.host_bindings.decide" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostBindingsDecide>()
+        }
+        "tenant.host_bindings.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantHostBindingsList>()
+        }
+        "tenant.i18n_overrides.delete" => {
+            BrowserRoute::from_method::<mp_contract::TenantI18nOverridesDelete>()
+        }
+        "tenant.i18n_overrides.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantI18nOverridesList>()
+        }
+        "tenant.i18n_overrides.put" => {
+            BrowserRoute::from_method::<mp_contract::TenantI18nOverridesPut>()
+        }
+        "tenant.inbox.list" => BrowserRoute::from_method::<mp_contract::TenantInboxList>(),
+        "tenant.inbox.mark_read" => BrowserRoute::from_method::<mp_contract::TenantInboxMarkRead>(),
+        "tenant.members.add" => BrowserRoute::from_method::<mp_contract::TenantMembersAdd>(),
+        "tenant.members.change_role" => {
+            BrowserRoute::from_method::<mp_contract::TenantMembersChangeRole>()
+        }
+        "tenant.members.list" => BrowserRoute::from_method::<mp_contract::TenantMembersList>(),
+        "tenant.members.remove" => BrowserRoute::from_method::<mp_contract::TenantMembersRemove>(),
+        "tenant.review_templates.create" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewTemplatesCreate>()
+        }
+        "tenant.review_templates.delete" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewTemplatesDelete>()
+        }
+        "tenant.review_templates.get" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewTemplatesGet>()
+        }
+        "tenant.review_templates.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewTemplatesList>()
+        }
+        "tenant.review_templates.update" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewTemplatesUpdate>()
+        }
+        "tenant.reviews.claim" => BrowserRoute::from_method::<mp_contract::TenantReviewsClaim>(),
+        "tenant.reviews.decide" => BrowserRoute::from_method::<mp_contract::TenantReviewsDecide>(),
+        "tenant.reviews.get" => BrowserRoute::from_method::<mp_contract::TenantReviewsGet>(),
+        "tenant.reviews.list" => BrowserRoute::from_method::<mp_contract::TenantReviewsList>(),
+        "tenant.reviews.release" => {
+            BrowserRoute::from_method::<mp_contract::TenantReviewsRelease>()
+        }
+        "tenant.search" => BrowserRoute::from_method::<mp_contract::TenantSearch>(),
+        "tenant.settings.get" => BrowserRoute::from_method::<mp_contract::TenantSettingsGet>(),
+        "tenant.settings.update" => {
+            BrowserRoute::from_method::<mp_contract::TenantSettingsUpdate>()
+        }
+        "tenant.tombstone.request" => {
+            BrowserRoute::from_method::<mp_contract::TenantTombstoneRequest>()
+        }
+        "tenant.usage.get" => BrowserRoute::from_method::<mp_contract::TenantUsageGet>(),
+        "tenant.users.authorizations.list" => {
+            BrowserRoute::from_method::<mp_contract::TenantUsersAuthorizationsList>()
+        }
+        "tenant.users.authorizations.revoke" => {
+            BrowserRoute::from_method::<mp_contract::TenantUsersAuthorizationsRevoke>()
+        }
+        "tenant.users.ban" => BrowserRoute::from_method::<mp_contract::TenantUsersBan>(),
+        "tenant.users.get" => BrowserRoute::from_method::<mp_contract::TenantUsersGet>(),
+        "tenant.users.list" => BrowserRoute::from_method::<mp_contract::TenantUsersList>(),
+        "tenant.users.unban" => BrowserRoute::from_method::<mp_contract::TenantUsersUnban>(),
+        _ => return None,
+    })
 }

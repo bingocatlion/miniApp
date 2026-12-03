@@ -2,6 +2,7 @@
 //! Catalogued browser bindings for the dev console.
 
 use super::ManagementClient;
+use mp_sdk_core::management::pipeline::BrowserRoute;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -646,4 +647,117 @@ impl ManagementClient {
         self.invoke::<mp_contract::PublicTenantBrandingGet>(&[], body)
             .await
     }
+}
+
+/// Resolves an operation only within this artifact's compiled surface and public catalog.
+pub(super) fn browser_route(method_id: &str) -> Option<BrowserRoute> {
+    Some(match method_id {
+        "auth.login" => BrowserRoute::from_method::<mp_contract::AuthLoginDev>(),
+        "auth.logout" => BrowserRoute::from_method::<mp_contract::AuthLogoutDev>(),
+        "auth.menu" => BrowserRoute::from_method::<mp_contract::AuthMenuDev>(),
+        "auth.mfa.disable" => BrowserRoute::from_method::<mp_contract::AuthMfaDisableDev>(),
+        "auth.mfa.enroll" => BrowserRoute::from_method::<mp_contract::AuthMfaEnrollDev>(),
+        "auth.mfa.verify" => BrowserRoute::from_method::<mp_contract::AuthMfaVerifyDev>(),
+        "auth.password.change" => BrowserRoute::from_method::<mp_contract::AuthPasswordChangeDev>(),
+        "auth.password.reset" => BrowserRoute::from_method::<mp_contract::AuthPasswordResetDev>(),
+        "auth.refresh" => BrowserRoute::from_method::<mp_contract::AuthRefreshDev>(),
+        "auth.register" => BrowserRoute::from_method::<mp_contract::AuthRegister>(),
+        "auth.user_info" => BrowserRoute::from_method::<mp_contract::AuthUserInfoDev>(),
+        "auth.verify_email" => BrowserRoute::from_method::<mp_contract::AuthVerifyEmailDev>(),
+        "dev.analytics.query" => BrowserRoute::from_method::<mp_contract::DevAnalyticsQuery>(),
+        "dev.apps.capabilities.request" => {
+            BrowserRoute::from_method::<mp_contract::DevAppsCapabilitiesRequest>()
+        }
+        "dev.apps.create" => BrowserRoute::from_method::<mp_contract::DevAppsCreate>(),
+        "dev.apps.delete" => BrowserRoute::from_method::<mp_contract::DevAppsDelete>(),
+        "dev.apps.delist" => BrowserRoute::from_method::<mp_contract::DevAppsDelist>(),
+        "dev.apps.get" => BrowserRoute::from_method::<mp_contract::DevAppsGet>(),
+        "dev.apps.host_bindings.list" => {
+            BrowserRoute::from_method::<mp_contract::DevAppsHostBindingsList>()
+        }
+        "dev.apps.host_bindings.request" => {
+            BrowserRoute::from_method::<mp_contract::DevAppsHostBindingsRequest>()
+        }
+        "dev.apps.i18n.put" => BrowserRoute::from_method::<mp_contract::DevAppsI18nPut>(),
+        "dev.apps.list" => BrowserRoute::from_method::<mp_contract::DevAppsList>(),
+        "dev.apps.relist" => BrowserRoute::from_method::<mp_contract::DevAppsRelist>(),
+        "dev.apps.secret.rotate" => BrowserRoute::from_method::<mp_contract::DevAppsSecretRotate>(),
+        "dev.apps.update" => BrowserRoute::from_method::<mp_contract::DevAppsUpdate>(),
+        "dev.authorizations.list" => {
+            BrowserRoute::from_method::<mp_contract::DevAuthorizationsList>()
+        }
+        "dev.authorizations.stats" => {
+            BrowserRoute::from_method::<mp_contract::DevAuthorizationsStats>()
+        }
+        "dev.files.delete" => BrowserRoute::from_method::<mp_contract::DevFilesDelete>(),
+        "dev.files.list" => BrowserRoute::from_method::<mp_contract::DevFilesList>(),
+        "dev.inbox.list" => BrowserRoute::from_method::<mp_contract::DevInboxList>(),
+        "dev.inbox.mark_read" => BrowserRoute::from_method::<mp_contract::DevInboxMarkRead>(),
+        "dev.invites.accept" => BrowserRoute::from_method::<mp_contract::DevInvitesAccept>(),
+        "dev.members.change_role" => {
+            BrowserRoute::from_method::<mp_contract::DevMembersChangeRole>()
+        }
+        "dev.members.invite" => BrowserRoute::from_method::<mp_contract::DevMembersInvite>(),
+        "dev.members.list" => BrowserRoute::from_method::<mp_contract::DevMembersList>(),
+        "dev.members.remove" => BrowserRoute::from_method::<mp_contract::DevMembersRemove>(),
+        "dev.oauth_client.get" => BrowserRoute::from_method::<mp_contract::DevOauthClientGet>(),
+        "dev.oauth_client.secret.rotate" => {
+            BrowserRoute::from_method::<mp_contract::DevOauthClientSecretRotate>()
+        }
+        "dev.oauth_client.update" => {
+            BrowserRoute::from_method::<mp_contract::DevOauthClientUpdate>()
+        }
+        "dev.oauth_client.webhook.test" => {
+            BrowserRoute::from_method::<mp_contract::DevOauthClientWebhookTest>()
+        }
+        "dev.orgs.create" => BrowserRoute::from_method::<mp_contract::DevOrgsCreate>(),
+        "dev.orgs.delete" => BrowserRoute::from_method::<mp_contract::DevOrgsDelete>(),
+        "dev.orgs.get" => BrowserRoute::from_method::<mp_contract::DevOrgsGet>(),
+        "dev.orgs.list" => BrowserRoute::from_method::<mp_contract::DevOrgsList>(),
+        "dev.orgs.transfer_ownership" => {
+            BrowserRoute::from_method::<mp_contract::DevOrgsTransferOwnership>()
+        }
+        "dev.orgs.update" => BrowserRoute::from_method::<mp_contract::DevOrgsUpdate>(),
+        "dev.releases.create" => BrowserRoute::from_method::<mp_contract::DevReleasesCreate>(),
+        "dev.releases.list" => BrowserRoute::from_method::<mp_contract::DevReleasesList>(),
+        "dev.releases.rollback" => BrowserRoute::from_method::<mp_contract::DevReleasesRollback>(),
+        "dev.releases.rollout" => BrowserRoute::from_method::<mp_contract::DevReleasesRollout>(),
+        "dev.reviews.get" => BrowserRoute::from_method::<mp_contract::DevReviewsGet>(),
+        "dev.search" => BrowserRoute::from_method::<mp_contract::DevSearch>(),
+        "dev.usage.get" => BrowserRoute::from_method::<mp_contract::DevUsageGet>(),
+        "dev.versions.download" => BrowserRoute::from_method::<mp_contract::DevVersionsDownload>(),
+        "dev.versions.get" => BrowserRoute::from_method::<mp_contract::DevVersionsGet>(),
+        "dev.versions.list" => BrowserRoute::from_method::<mp_contract::DevVersionsList>(),
+        "dev.versions.submit_review" => {
+            BrowserRoute::from_method::<mp_contract::DevVersionsSubmitReview>()
+        }
+        "dev.versions.upload" => BrowserRoute::from_method::<mp_contract::DevVersionsUpload>(),
+        "dev.versions.upload_sessions.abort" => {
+            BrowserRoute::from_method::<mp_contract::DevVersionsUploadSessionsAbort>()
+        }
+        "dev.versions.upload_sessions.complete" => {
+            BrowserRoute::from_method::<mp_contract::DevVersionsUploadSessionsComplete>()
+        }
+        "dev.versions.upload_sessions.create" => {
+            BrowserRoute::from_method::<mp_contract::DevVersionsUploadSessionsCreate>()
+        }
+        "dev.versions.withdraw" => BrowserRoute::from_method::<mp_contract::DevVersionsWithdraw>(),
+        "dev.webhooks.deliveries.list" => {
+            BrowserRoute::from_method::<mp_contract::DevWebhooksDeliveriesList>()
+        }
+        "dev.webhooks.deliveries.redeliver" => {
+            BrowserRoute::from_method::<mp_contract::DevWebhooksDeliveriesRedeliver>()
+        }
+        "public.announcements.list" => {
+            BrowserRoute::from_method::<mp_contract::PublicAnnouncementsList>()
+        }
+        "public.locales.get" => BrowserRoute::from_method::<mp_contract::PublicLocalesGet>(),
+        "public.tenant_applications.create" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantApplicationsCreate>()
+        }
+        "public.tenant_branding.get" => {
+            BrowserRoute::from_method::<mp_contract::PublicTenantBrandingGet>()
+        }
+        _ => return None,
+    })
 }

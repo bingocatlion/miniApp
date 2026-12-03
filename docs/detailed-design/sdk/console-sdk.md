@@ -37,7 +37,9 @@ export interface ConsoleSdkOptions {
   locale?: string                        // Accept-Language；默认 navigator.language
   tenantId?: string                      // 仅 ops：X-Tenant-Id 默认值
   engine?: 'wasm' | 'ts' | 'auto'        // auto：wasm 加载失败或 SSR 时用 TS 回退
-  wasmUrl?: string                       // CDN 自定义
+  wasmUrl?: string                       // 指定所选管理面对应版本的 WASM 二进制 URL
+  wasmAssetBase?: string                 // 自定义浏览器产物目录，默认使用 SDK 包内 wasm/
+  canLoadWasm?: () => boolean             // 宿主可等待 MFA 和授权菜单初始化完成
   realtime?: RealtimeOptions             // 仅 ops 包可传；其他包类型里不存在该字段
   onUnauthorized?: () => void            // 刷新失败（ReauthRequired）
 }
@@ -59,9 +61,23 @@ export interface ConsoleSdk<S extends Surface> {
 }
 ```
 
-- wasm 加载：`loader.ts` 按 surface 动态 `import('../wasm/mp_console_tenant.js')`，同一 surface 的 wasm 模块只实例化一次（`WebAssembly.Module` 缓存），实例（Rust `ManagementClient`）可多个。
+- `loader.ts` 在首次符合条件的管理请求上加载所选管理面的 WASM 二进制和 ESM 绑定。相同管理面和产物 URL 共享一个 `WebAssembly.Module` 和一次初始化，每个 SDK 实例单独创建 Rust `ManagementClient`。默认用 SDK 包内产物，控制台产物按管理面部署到 `console-wasm/`。
 - 多实例键 `(surface, baseUrl, tenantId?)`；同页两个环境（预发 / 生产）各自 token 与 baseUrl，不串（`P-ENV-ISO`）。来源 `services.impl.ts` 的模块级 `inflightAuthRefreshPromise` 改为实例字段。
-- 首屏：wasm 估 0.8–1.2 MB（gzip 约 350 KB），在登录页之后懒加载；登录页本身用 TS 回退的 `auth.login`。
+- 登录、资料确认和授权菜单初始化使用 TS 管线。控制台在登录及 MFA 完成后的首次管理请求加载 WASM。`engine: 'auto'` 在加载失败时通过 TS 继续请求，并为该实例上报一次 `console.sdk.fallback`。`engine: 'ts'` 不加载 WASM。浏览器内 `engine: 'wasm'` 在首次符合加载条件的请求上用 9012 报告初始化失败。
+
+宿主已有管理面会话时，可以直接发起管理请求。
+
+```ts
+const sdk = await initConsoleSdk({
+  surface: 'dev',
+  baseUrl: window.location.origin,
+  wasmAssetBase: '/console-wasm/',
+  engine: 'auto',
+  credential: consoleSessionProvider,
+});
+const profile = await sdk.management.auth.userInfo();
+const { engine } = sdk.readiness();
+```
 
 ## 3. 生成器（catalog → Rust → TS）
 
@@ -109,7 +125,9 @@ struct RefreshGate { inflight: Mutex<Option<Shared<BoxFuture<'static, Result<Str
 // 第一个 1101 创建 future，其余 await 同一个；完成后清空。wasm 用 RefCell + futures::Shared。
 ```
 
-Rust WASM 的 `ManagementPipeline` 按实例保存票据。登录后用 `set_credentials` 安装当前管理面的访问令牌和刷新令牌。HTTP 401 携带 1101 时，同一会话只发送一次对应管理面的 `auth.refresh`，随后各请求用新 Bearer 重放一次。写请求沿用原正文和 `X-Request-Id`。自动刷新请求省略 Cookie 和旧 Bearer，拒绝重定向。刷新失败时清空该会话，已等待的请求收到各自原有的错误。清空令牌或换账号后，旧回执不能更新新会话。
+直接调用 Rust WASM 生成方法时，`ManagementPipeline` 按实例保存票据。登录后用 `set_credentials` 安装当前管理面的访问令牌和刷新令牌。HTTP 401 携带 1101 时，同一会话只发送一次对应管理面的 `auth.refresh`，随后各请求用新 Bearer 重放一次。写请求沿用原正文和 `X-Request-Id`。自动刷新请求省略 Cookie 和旧 Bearer，拒绝重定向。刷新失败时清空该会话，已等待的请求收到各自原有的错误。清空令牌或换账号后，旧回执不能更新新会话。
+
+通过 `@mp/console-sdk` 调用时，宿主的 `CredentialProvider` 持有令牌并负责轮换。SDK 的两种传输共用同一套请求策略。TS 负责会话刷新、重试、解析信封和速率事件。WASM 模式把一次请求分派给 Rust `ManagementPipeline`，按编译进产物的 catalog 方法和参数构造地址，通过 `web-sys` 发送并返回浏览器 `Response`。这条路径保留查询参数、请求 ID、取消信号和 multipart 正文。登录后的引擎切换沿用同一刷新门闩和账号会话。
 
 ```rust
 use mp_contract::{Empty, Surface};
@@ -203,7 +221,7 @@ interface RealtimeSurface {
 
 不得同时开 `management`（= 三子 feature 之和，只用于 CI 全量编译）。CI 断言：`mp_console_dev.wasm` 与 `mp_console_tenant.wasm` 字符串表不含 `/api/v1/admin`；dev 包不含 `/api/v1/tenant`，反之亦然；宿主 native 产物不含 `management`（mp-sdk-core §13）。
 
-`mp-sdk-wasm` 的 `console-dev`、`console-tenant` 和 `console-ops` 分别编译。`scripts/gen-sdk.mjs --check` 同时校验三份 WASM 绑定。包里的 `ManagementClient` 新建独立会话，`setCredentials` 安装当前管理面的令牌，`clearCredentials` 清除令牌，ops 包另提供 `setTenant`。公开方法独立调用匿名管线。F8 的 TS 加载器仍由其接入任务交付。
+`mp-sdk-wasm` 的 `console-dev`、`console-tenant` 和 `console-ops` 分别编译。`scripts/gen-sdk.mjs --check` 同时校验三份 WASM 绑定及编译进各自管理面的路由表。包里的 `ManagementClient` 新建独立会话，`setCredentials` 安装当前管理面的令牌，`clearCredentials` 清除令牌，ops 包另提供 `setTenant`。公开方法独立调用匿名管线。
 
 ```sh
 pnpm -F @mp/console-sdk build:wasm
@@ -213,6 +231,8 @@ node --test sdk/platforms/web/browser/console-contract.mjs
 构建命令需要与 Cargo.lock 同版的 `wasm-bindgen`、WASM Rust 目标及 LLVM。每个管理面使用独立的 Cargo 目标目录，构建并检查三套产物后，将 `mp_console_<surface>_bg.wasm`、ESM 和 TypeScript 声明写入 `sdk/console-sdk/wasm/`。发布构建使用 Binaryen `wasm-opt -Oz` 优化，并与服务端使用同一个 `MP_CONTRACT_RELEASE_ID`，默认由发布脚本按当前提交和契约哈希生成。浏览器复验使用本机 Chrome 和回环 HTTP。 [wasm-bindgen 浏览器模块](https://wasm-bindgen.github.io/wasm-bindgen/reference/deployment.html#without-a-bundler)
 
 直接向 `sdk/scripts/build-console-wasm.sh` 传入诊断输出目录时，脚本保留 `dev/`、`tenant/`、`ops/` 子目录布局。浏览器验收可用 `MP_TEST_CONSOLE_WASM_DIR` 指向该目录。
+
+构建控制台前运行 `pnpm -F @mp/console-sdk build:wasm` 和 `pnpm --dir web build:console-sdk`。Vite 将对应管理面的 ESM 和 WASM 放入应用 `dist/console-wasm/`。TS-only 构建允许产物目录为空。本地 Chrome 执行 `node web/e2e/contract-version.mjs --wasm` 可验证资源 404 回退、会话隔离和三面的 WASM 请求。
 
 ## 10. 测试计划
 

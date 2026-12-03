@@ -35,6 +35,9 @@ export interface ConsoleCallOptions extends CallOptions {
   timeoutMs?: number;
 }
 
+/** A generated native exchange that preserves the browser request and response semantics. */
+export type NativeExchange = (url: URL, init: RequestInit) => Promise<Response>;
+
 /** Options of one pipeline (one per SDK instance). */
 export interface HttpClientOptions {
   surface: Surface;
@@ -46,6 +49,8 @@ export interface HttpClientOptions {
   tenantId?: string | null;
   /** fetch implementation (tests inject a fake) */
   fetch?: typeof fetch;
+  /** Resolves an optional native browser transport for one generated method. */
+  resolveTransport?: (method: MethodDescriptor, args: readonly string[]) => NativeExchange | Promise<NativeExchange | undefined> | undefined;
   logger?: SdkLogger;
   /** called once per failed refresh (ReauthRequired) */
   onUnauthorized?: () => void;
@@ -108,6 +113,7 @@ export class HttpClient {
   private readonly limits: RateLimitMonitor;
   private readonly onUnauthorized: (() => void) | undefined;
   private readonly instanceKey: string | undefined;
+  private readonly resolveTransport: HttpClientOptions['resolveTransport'];
 
   /**
    * @param o pipeline options
@@ -120,6 +126,7 @@ export class HttpClient {
     this.events = new EventHub((err, e) => this.logger.warn('console_sdk.event_listener_failed', { event: e.name, error: String(err) }));
     if (o.onEvent) this.events.on(o.onEvent);
     this.doFetch = o.fetch ?? globalThis.fetch.bind(globalThis);
+    this.resolveTransport = o.resolveTransport;
     this.locale = o.locale;
     this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.uploadTimeoutMs = o.uploadTimeoutMs ?? UPLOAD_TIMEOUT_MS;
@@ -178,10 +185,17 @@ export class HttpClient {
     let r: Attempt;
     let logoutToken = d.id === LOGOUT_METHOD_ID ? this.credential.getAccessToken() : undefined;
     for (;;) {
+      const selected = this.resolveTransport?.(d, pathArgs);
+      const tokenAtLoad = this.credential.getAccessToken();
+      const transport = typeof selected === 'function' || selected === undefined ? selected : await selected;
+      if (this.lifetime.signal.aborted) throw localError(LOCAL_ERROR_CODES.NotInitialized, { method_id: d.id });
       if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) {
         throw localError(1102, { reason: 'logout_session_changed' });
       }
-      r = await this.send(d, url, prepared, opts, traceId, tenant);
+      if (selected && typeof selected !== 'function' && tokenAtLoad !== this.credential.getAccessToken()) {
+        throw localError(LOCAL_ERROR_CODES.Cancelled, { reason: 'console_session_changed_during_wasm_load' });
+      }
+      r = await this.send(d, url, prepared, opts, traceId, tenant, transport);
       if (r.ok) break;
       if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) break;
       const err = r.error;
@@ -297,8 +311,9 @@ export class HttpClient {
    * @param opts call options
    * @param traceId trace id
    * @param tenant tenant snapshot for the logical call
+   * @param transport optional catalog-bound native exchange
    */
-  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string, tenant: string | null): Promise<Attempt> {
+  protected async send(d: MethodDescriptor, url: URL, prepared: PreparedBody, opts: ConsoleCallOptions | undefined, traceId: string, tenant: string | null, transport?: NativeExchange): Promise<Attempt> {
     const { body, requestId } = prepared;
     const isForm = isFormData(body);
     const sendBody = isMutation(d) && body !== undefined;
@@ -311,9 +326,10 @@ export class HttpClient {
     this.logger.debug('console_sdk.http_request', { method_id: d.id, url: url.pathname, headers: redactHeaders(headers) });
     let res: Response;
     try {
-      res = await this.doFetch(url, {
+      res = await (transport ?? this.doFetch)(url, {
         method: d.method,
         headers,
+        credentials: 'omit',
         body: !sendBody ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         signal: AbortSignal.any(signals),
       });

@@ -1,5 +1,6 @@
 import { createConsoleSession } from '@mp/console-sdk-adapter';
 import { useAuthStore } from '@/store/modules/auth';
+import { useRouteStore } from '@/store/modules/route';
 import { $t, translateError } from '@/locales';
 import { clearAuthStorage, saveConsoleTokens } from '@/store/modules/auth/shared';
 import { getServiceBaseURL } from '@/utils/service';
@@ -18,6 +19,8 @@ export const getConsoleApi = createConsoleSession({
   surface: 'ops',
   baseUrl: baseURL,
   engine: import.meta.env.VITE_MP_SDK_WASM === 'Y' ? 'auto' : 'ts',
+  wasmAssetBase: `${import.meta.env.BASE_URL}console-wasm/`,
+  canLoadWasm: () => useRouteStore().isInitAuthRoute && !useAuthStore().requiresEnrollment,
   getAccessToken: () => localStg.get('token'),
   getRefreshToken: () => localStg.get('refreshToken'),
   clear: clearAuthStorage,
