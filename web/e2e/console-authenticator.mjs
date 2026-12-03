@@ -34,3 +34,14 @@ export async function authenticatorCode(enrollmentUri, afterStep = -1) {
   const code = String((digest.readUInt32BE(offset) & 0x7fffffff) % (10 ** digits)).padStart(digits, '0');
   return { code, step };
 }
+
+/** Completes the actual restricted-session enrollment form without intercepting its responses. */
+export async function enroll(page, reply) {
+  assert.equal(reply.status(), 200);
+  const { code, data } = await reply.json();
+  assert.equal(code, 0);
+  const otp = await authenticatorCode(data.otpauth_uri);
+  await page.locator('input[autocomplete=one-time-code]').fill(otp.code);
+  await page.locator('form button[type=submit]').click();
+  return { uri: data.otpauth_uri, step: otp.step };
+}

@@ -644,3 +644,4 @@
 | 2026-12-04 | BF-20261204-F8-WASM-04 | 控制台 WASM 超限未阻断 CI | F8 / 控制台发布 | Debug 构建仅扫描路由并打印压缩体积 | 验证发布构建的预算，失败时归档报告并停止复制产物 | [详情](docs/bugfix/BugFix-20261204-console-wasm-ci-budget.md) |
 | 2026-12-04 | BF-20261204-F8-LIVE-01 | 租户浏览器验收遇到未绑定页面或回退到 TS | F8 / 本地真实登录 | 租户品牌要求已登记域名，WASM 对该域名要求 HTTPS | 用同域名的回环 HTTPS 入口验证品牌、中文 MFA 表单与真实 WASM 登录 | [详情](docs/bugfix/BugFix-20261204-console-live-tenant-origin.md) |
 | 2026-12-04 | BF-20261204-F8-LIVE-02 | 开发者 Viewer 仍看到组织编辑按钮 | F8 / 组织权限 | 全局开发者按钮码未按目标组织角色收窄 | 用真实种子账号复验 Owner 与 Viewer 的按钮显隐，单测覆盖账号在多个组织的权限 | [详情](docs/bugfix/BugFix-20261204-developer-organization-permissions.md) |
+| 2026-12-04 | BF-20261204-F8-A11Y-01 | 三面控制台登录页和首页存在无障碍问题 | F8 / 控制台布局与登录 | NProgress 使用无效角色，图标按钮只在悬浮时显示名称，小标题直接使用强调色 | 三面编译产物与真实 F3 会话，使用 Axe 扫描登录页和首页 | [详情](docs/bugfix/BugFix-20261204-console-accessibility.md) |

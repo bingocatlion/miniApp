@@ -513,14 +513,18 @@ server {
 
 ```sh
 cargo build --locked -p mp-migrate
-cargo build --locked -p mp-server --features diesel-backend,redis-cache
+cargo build --locked -p mp-server --features diesel-backend,redis-cache,tenant-audit
 node --test web/e2e/console-live-login.mjs
 ```
 
 用例启动独立的 PostgreSQL 和 Redis 容器，执行核心迁移与 `seed console-demo`，再在本机用受限数据库账号启动 `mp-server`。所有连接走回环。Chromium 将播种回执中的租户域名解析到回环地址，使用仅在该进程中信任的临时证书访问 HTTPS 测试入口。租户页面由此加载实际品牌，Vite 上游由本地反向代理传递相同的域名。脚本通过真实页面提交密码及首次 MFA 验证，检查服务端菜单过滤和已认证 WASM 会话。开发者的组织角色从 `orgs[].my_role` 读取，租户与运营的角色和按钮码取自服务端资料。脚本退出时清理本次创建的服务和容器。 [真实登录验收](../../../web/e2e/console-live-login.mjs)
 
+并行构建多个 feature 组合时，可通过 `MP_TEST_CONSOLE_SERVER_BIN` 与 `MP_TEST_CONSOLE_MIGRATE_BIN` 指定同一源码版本的两个验收二进制文件。
+
 授权首页在测试浏览器中挂载普通按钮与危险按钮，比较真实种子账号的显隐、禁用与角色提示。通过头像菜单退出后，验收检查登录表单恢复、本地凭据删除以及服务端拒绝已撤销的访问令牌。要求 MFA 的账号再次提交密码进入 TOTP 挑战，测试等待验证码时间步更新后用已登记验证器完成登录，并验证服务端重新返回菜单。
 
 同样的本地依赖可运行 `node --test web/e2e/console-live-security.mjs`。脚本先在临时目录构建租户控制台测试版，再验证 J09 的真实服务端权限拒绝、J10 的并发重放和两种登出行为。J10 在浏览器边界安排初始 `1101` 的到达顺序，刷新与重放发往真实 F3 API。服务端令牌到期边界由 `console_chain_order_test` 的固定时钟场景单独验证。 [安全旅程脚本](../../../web/e2e/console-live-security.mjs)
+
+使用同一套真实登录依赖，在仓库根目录运行 `node --test web/e2e/console-live-accessibility.mjs`。脚本构建三面应用，在 1280 × 900 和 768 × 900 视口检查登录页及完成真实认证后的首页。Axe 扫描整页，发现 serious 或 critical 问题时测试失败。JSON 报告默认写入 `output/console-accessibility.json`，可通过 `MP_TEST_CONSOLE_A11Y_REPORT` 指定路径。 [无障碍验收脚本](../../../web/e2e/console-live-accessibility.mjs)
 
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

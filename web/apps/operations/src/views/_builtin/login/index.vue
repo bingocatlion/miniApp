@@ -76,7 +76,7 @@ const bgColor = computed(() => {
           </div>
         </header>
         <main class="pt-24px">
-          <h2 class="text-18px text-primary font-medium">{{ title }}</h2>
+          <h2 class="text-18px font-medium">{{ title }}</h2>
           <div class="pt-24px">
             <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
               <MfaEnroll v-if="loginModule === 'mfa-enroll'" />

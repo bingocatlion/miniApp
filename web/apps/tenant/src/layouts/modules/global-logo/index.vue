@@ -20,7 +20,7 @@ withDefaults(defineProps<Props>(), {
 <template>
   <RouterLink to="/" class="w-full flex-center nowrap-hidden" :aria-label="branding.name">
     <TenantLogo class="size-32px" />
-    <h2 v-show="showTitle" class="pl-8px text-16px text-primary font-bold transition duration-300 ease-in-out">
+    <h2 v-show="showTitle" class="pl-8px text-16px font-bold transition duration-300 ease-in-out">
       {{ branding.name }}
     </h2>
   </RouterLink>

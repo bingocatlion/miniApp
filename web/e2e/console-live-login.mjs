@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PERM } from '../../sdk/console-sdk/dist/index.js';
-import { authenticatorCode } from './console-authenticator.mjs';
+import { authenticatorCode, enroll } from './console-authenticator.mjs';
 import { chromium, startConsole, submitCredentials } from './console-app.mjs';
 import { startLiveStack, startTenantBrowserOrigin } from './console-live-stack.mjs';
 
@@ -39,17 +39,6 @@ before(async () => {
 });
 
 after(async () => stack?.close());
-
-/** Completes the actual restricted-session enrollment form without intercepting its responses. */
-async function enroll(page, reply) {
-  assert.equal(reply.status(), 200);
-  const { code, data } = await reply.json();
-  assert.equal(code, 0);
-  const otp = await authenticatorCode(data.otpauth_uri);
-  await page.locator('input[autocomplete=one-time-code]').fill(otp.code);
-  await page.locator('form button[type=submit]').click();
-  return { uri: data.otpauth_uri, step: otp.step };
-}
 
 /** Uses the account menu to sign out and checks local state and revocation at the real API. */
 async function checkLogout(page, authPath, userName) {

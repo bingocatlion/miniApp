@@ -6,15 +6,15 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { listen } from './console-app.mjs';
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const serverBin = join(root, 'target/debug/mp-server');
-const migrateBin = join(root, 'target/debug/mp-migrate');
+const serverBin = resolve(process.env.MP_TEST_CONSOLE_SERVER_BIN ?? join(root, 'target/debug/mp-server'));
+const migrateBin = resolve(process.env.MP_TEST_CONSOLE_MIGRATE_BIN ?? join(root, 'target/debug/mp-migrate'));
 
 /** Runs an isolated command without inheriting unrelated backend configuration. */
 function isolatedEnv(values) {
