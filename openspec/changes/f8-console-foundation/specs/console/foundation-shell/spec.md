@@ -78,6 +78,12 @@
 ### Requirement: 按钮权限码
 按钮码 MUST 等于 catalog 方法 ID，`hasAuth(code)` 读取 `auth.user_info.buttons[]`；所有 mutation 按钮 SHALL 门控：普通动作无权限时隐藏，危险动作（删除、吊销、封禁、强制下架、回滚、轮换密钥）无权限时禁用并以 `title` 显示所需角色。读方法不在 `buttons[]` 中的 tab、卡片、表格 SHALL 隐藏。页面 MUST 引用生成的权限码常量而非字面量。
 
+开发者组织内控件 MUST 使用资源所属组织的 `org_ref`，以服务端按钮码和 `auth.user_info.orgs[].my_role` 对应的 catalog 权限共同判定。组织不存在或角色无法识别时 MUST 拒绝该组织的操作。
+
+#### Scenario: 同一账号拥有不同组织角色
+- **WHEN** 同一开发者在甲组织是 Owner，在乙组织是 Viewer，账号级 `buttons[]` 包含编辑和轮换密钥
+- **THEN** 在甲组织启用这两个动作，在乙组织隐藏编辑并禁用轮换密钥，提示中的当前角色为 `DeveloperViewer`
+
 #### Scenario: 无权限的危险动作
 - **WHEN** `DeveloperEditor` 打开含“轮换密钥”按钮的页面，`buttons[]` 不含 `dev.apps.secret.rotate`
 - **THEN** 按钮可见但禁用，`title` 为“需要 DeveloperAdmin（当前 DeveloperEditor）”（CS-11）

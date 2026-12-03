@@ -643,3 +643,4 @@
 | 2026-12-04 | BF-20261204-F8-WASM-03 | 迟到的 1101 会再次轮换刷新令牌 | F8 / 控制台 SDK | 已完成刷新后清空飞行状态，旧请求回包缺少对应轮换记录 | 记录请求发送凭据及已完成刷新，复验每面 20 个请求只刷新一次和换账号隔离 | [详情](docs/bugfix/BugFix-20261204-console-late-refresh.md) |
 | 2026-12-04 | BF-20261204-F8-WASM-04 | 控制台 WASM 超限未阻断 CI | F8 / 控制台发布 | Debug 构建仅扫描路由并打印压缩体积 | 验证发布构建的预算，失败时归档报告并停止复制产物 | [详情](docs/bugfix/BugFix-20261204-console-wasm-ci-budget.md) |
 | 2026-12-04 | BF-20261204-F8-LIVE-01 | 租户浏览器验收遇到未绑定页面或回退到 TS | F8 / 本地真实登录 | 租户品牌要求已登记域名，WASM 对该域名要求 HTTPS | 用同域名的回环 HTTPS 入口验证品牌、中文 MFA 表单与真实 WASM 登录 | [详情](docs/bugfix/BugFix-20261204-console-live-tenant-origin.md) |
+| 2026-12-04 | BF-20261204-F8-LIVE-02 | 开发者 Viewer 仍看到组织编辑按钮 | F8 / 组织权限 | 全局开发者按钮码未按目标组织角色收窄 | 用真实种子账号复验 Owner 与 Viewer 的按钮显隐，单测覆盖账号在多个组织的权限 | [详情](docs/bugfix/BugFix-20261204-developer-organization-permissions.md) |

@@ -11,7 +11,7 @@ interface ConsoleAccessProfile {
 }
 
 export interface ConsoleAccessOptions {
-  profile(): ConsoleAccessProfile;
+  profile(orgRef?: string): ConsoleAccessProfile;
   bypass(): boolean;
   explain(required: readonly string[], current: readonly string[]): string;
 }
@@ -19,17 +19,22 @@ export interface ConsoleAccessOptions {
 const methods: Readonly<Record<string, { roles?: readonly string[] }>> = catalog.methods;
 const roleSets: Readonly<Record<string, readonly string[]>> = catalog.roleSets;
 
-/** Expands role groups, showing the baseline role of a group named “Plus”. */
-function requiredRoles(code: string): string[] {
+/** Expands catalog role groups, optionally keeping only their baseline for a denial hint. */
+function rolesForPermission(code: string, baselineOnly: boolean): string[] {
   const roles = (Object.hasOwn(methods, code) ? methods[code]?.roles : undefined) ?? [];
   const expanded = roles.flatMap(role => {
     if (!role.startsWith('@')) return [role];
     const name = role.slice(1);
     const members = Object.hasOwn(roleSets, name) ? roleSets[name] : undefined;
     if (!members) return [];
-    return name.endsWith('Plus') ? members.slice(-1) : members;
+    return baselineOnly && name.endsWith('Plus') ? members.slice(-1) : members;
   });
   return [...new Set(expanded)];
+}
+
+/** Checks whether any of the supplied roles is eligible for the catalog method. */
+export function allowsPermissionRole(code: string, roles: readonly string[]): boolean {
+  return rolesForPermission(code, false).some(role => roles.includes(role));
 }
 
 /** Derives reactive button grants from the current console profile. */
@@ -40,17 +45,18 @@ export function useAccessCodes({ profile, bypass, explain }: ConsoleAccessOption
   });
 
   /** Arrays allow an action when any of its grants is present. */
-  function hasAuth(codes: AccessCodeInput): boolean {
+  function hasAuth(codes: AccessCodeInput, orgRef?: string): boolean {
     if (bypass()) return true;
-    const granted = accessCodes.value;
+    const scoped = orgRef === undefined ? undefined : profile(orgRef);
+    const granted = scoped ? new Set(scoped.active ? scoped.buttons : []) : accessCodes.value;
     return typeof codes === 'string' ? granted.has(codes) : codes.some(code => granted.has(code));
   }
 
   /** Uses catalog roles only to explain a denied action. */
-  function gateReason(code: string): string | undefined {
-    if (hasAuth(code)) return undefined;
-    const { active, roles } = profile();
-    return explain(requiredRoles(code), active ? roles : []);
+  function gateReason(code: string, orgRef?: string): string | undefined {
+    if (hasAuth(code, orgRef)) return undefined;
+    const { active, roles } = profile(orgRef);
+    return explain(rolesForPermission(code, true), active ? roles : []);
   }
 
   return { accessCodes, hasAuth, gateReason };

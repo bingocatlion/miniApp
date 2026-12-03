@@ -7,13 +7,13 @@ import { useConsoleOnline } from './online';
 export const GatedButton = defineComponent({
   name: 'GatedButton',
   inheritAttrs: false,
-  props: { code: { type: String, required: true }, disabled: Boolean },
+  props: { code: { type: String, required: true }, orgRef: String, disabled: Boolean },
   setup(props, { attrs, slots }) {
     const access = inject(consoleAccessKey, null);
     const online = useConsoleOnline();
     return () => {
-      const permitted = access?.hasAuth(props.code) ?? false;
-      const reason = permitted ? undefined : access?.gateReason(props.code);
+      const permitted = access?.hasAuth(props.code, props.orgRef) ?? false;
+      const reason = permitted ? undefined : access?.gateReason(props.code, props.orgRef);
       const { onClick, ...buttonAttrs } = attrs;
       const disabled = !permitted || props.disabled || !online.value;
       const button = h(NButton, {

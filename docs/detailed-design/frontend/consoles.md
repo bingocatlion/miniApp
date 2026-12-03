@@ -180,6 +180,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 - 按钮码常量由 `scripts/gen-sdk.mjs` 生成到 `packages/shared/src/perm-codes.ts`（`export const PERM = { dev: { releases: { create: 'dev.releases.create' } } } as const`），页面引用常量而非字面量；ESLint 规则 `mp/no-literal-perm-code`。
 - `gateReason(code)` 从 `permissions.json` 的 `methods[code].roles` 读取所需角色。`Plus` 角色组显示基础角色，例如轮换密钥时提示“需要 DeveloperAdmin（当前 DeveloperEditor）”。授权判断读取当前已登录且未受限会话的 `buttons[]`。
 - `@mp/console-sdk-adapter/vue` 导出 `GatedButton`、`useAccessCodes` 和 `createAuthDirective`。三端启动时注册 `v-auth` 并提供实时权限。`mp/no-literal-perm-code` 检查脚本及 Vue 模板中的字面量权限码。普通构建要求 `VITE_MP_UI_GATES=Y`，`--mode test` 可以使用 `N` 做本地服务端门禁验收。
+- 开发者在组织内操作时，页面以资源所属组织 `orgRef` 调用 `hasAuth(code, orgRef)`，或使用 `v-auth:[orgRef]` 和 `<GatedButton :org-ref="orgRef">`。按钮码必须同时存在于服务端授权清单，并符合该组织的 `orgs[].my_role` 在 catalog 中的要求。组织未知或成员角色无效时，组织权限拒绝，账号级入口仍按服务端授权显示。`useMutation` 可传入 `hasAuth: code => access.hasAuth(code, orgRef)`，使提交与按钮使用同一权限判断。
 
 ## 6. 路由树
 
@@ -517,5 +518,7 @@ node --test web/e2e/console-live-login.mjs
 ```
 
 用例启动独立的 PostgreSQL 和 Redis 容器，执行核心迁移与 `seed console-demo`，再在本机用受限数据库账号启动 `mp-server`。所有连接走回环。Chromium 将播种回执中的租户域名解析到回环地址，使用仅在该进程中信任的临时证书访问 HTTPS 测试入口。租户页面由此加载实际品牌，Vite 上游由本地反向代理传递相同的域名。脚本通过真实页面提交密码及首次 MFA 验证，检查服务端菜单过滤和已认证 WASM 会话。开发者的组织角色从 `orgs[].my_role` 读取，租户与运营的角色和按钮码取自服务端资料。脚本退出时清理本次创建的服务和容器。 [真实登录验收](../../../web/e2e/console-live-login.mjs)
+
+授权首页在测试浏览器中挂载普通按钮与危险按钮，比较真实种子账号的显隐、禁用与角色提示。通过头像菜单退出后，验收检查登录表单恢复、本地凭据删除以及服务端拒绝已撤销的访问令牌。要求 MFA 的账号再次提交密码进入 TOTP 挑战，测试等待验证码时间步更新后用已登记验证器完成登录，并验证服务端重新返回菜单。
 
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。

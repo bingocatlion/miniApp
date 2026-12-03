@@ -105,7 +105,8 @@
 
 - [x] 11.1 E2E 切换到 f3 的 `mp-server` 测试实例与种子账号（三面各一个 Owner、一个最低角色）；依赖：f3 任务 2.2、2.4、2.7、3.4、3.6（登录、refresh、MFA 受限会话、按钮码与菜单、种子账号）；验证：三个控制台以真实账号登录成功
   - 2026-12-04 在本地 Docker PostgreSQL 17、Redis 与实际 `mp-server` 上，通过 Chrome 验证三面高低权限账号及原租户审核员，共七个账号。四个账号完成首次 MFA，三个账号直接登录，均取得动态菜单与已认证 WASM 会话。租户以示例域名通过回环 HTTPS 访问并加载真实品牌。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-login.md)
-- [ ] 11.2 Playwright 旅程：三控制台登录 → 动态菜单 → 按钮显隐（Owner 与最低角色对比）→ 退出；含 MFA `totp` 与受限会话 `mfa-enroll`；验证：`web/e2e` 旅程全绿
+- [x] 11.2 Playwright 旅程：三控制台登录 → 动态菜单 → 按钮显隐（Owner 与最低角色对比）→ 退出；含 MFA `totp` 与受限会话 `mfa-enroll`；验证：`web/e2e` 旅程全绿
+  - 2026-12-04 本地真实浏览器三面 3/3 通过。对比七个种子账号的普通按钮和危险按钮，高权限角色可用，受限角色隐藏或禁用并显示提示。四个 MFA 账号完成首次登记与再次 TOTP 登录，11 次主动退出均清空浏览器凭据，服务端以 1102 拒绝已撤销令牌。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-permissions.md)
 - [ ] 11.3 E-SEC-01 / J09 / J10：`VITE_MP_UI_GATES=N` 构建下服务端返回 1103；token 过期单飞刷新与重放；1102 静默登出、1301 弹窗登出；验证：Playwright 用例全绿
   - 2026-12-03 本机真实 API J09 夹具在 `N` 测试模式下提交受限会话的操作，收到 HTTP 403 与 1103 并显示禁止提示。组合验收仍由本任务跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
 - [ ] 11.4 控制台 SDK 面矩阵（http-only × {wasm, TS}）对真实测试实例跑 CS-01、CS-04–CS-09、CS-13；验证：矩阵报告全绿并归档
