@@ -373,7 +373,8 @@ pub trait KmsSigner: Send + Sync {
 - `open.users.me`（user）→ `{openid, unionid?(scope unionid), profile?(scope profile)}`；`open.users.get`（client，`openid`）：openid 必须属本小程序（`openid_mapping`）且该用户 consent 未撤销，否则 `ResourceNotFound`。
 - `open.users.phone`（client，`phone`）"二次确认"判定：`phone` 是 `reconfirm_each_time` scope，不进持久 consent；因此要求存在本小程序（任一环境客户端）为该用户签发的、`'phone' = ANY(scopes)`、`created_at > now − 10 分钟` 的 `access_token(kind=user)` 行（即用户 10 分钟内刚确认过）；否则 `OAuthConsentRequired`（3413，`details.scopes=["phone"]`）。每次披露写审计 `pii.reveal`。
 - `GET /v1/open/authorizations` 接受当前租户签发、带 `openid` 的 `.sdk` 用户 Bearer。宿主「我的授权」使用默认的 `view=account`，列出该账号在本租户的未撤销授权。小程序调用使用 `view=app`，由令牌锁定当前小程序。响应带 `Cache-Control: no-store`，返回 `data.items`（`id`、`app_id`、`name`、`scopes`、`granted_at`、`last_used_at`）及 `data.next_cursor`。`limit` 为 1–100，默认 20。续页游标绑定租户、账号与视图，跨视图或过期游标返回 1004。开发者 OAuth Bearer 领取资料使用 UserInfo，其访问授权列表返回 1103。
-- `open.authorizations.revoke` 按 R1 撤销授权（`revoked_by='user'`）。
+- `DELETE /v1/open/authorizations/{id}` 接受当前签发域签发且含有效 `openid` 的 `.sdk` 用户 Bearer。`id` 是授权列表中的 UUID。省略 `view` 或使用 `view=app` 时，以令牌绑定的租户、账号和应用定位授权。找不到匹配记录时返回 1002。`view=account` 返回 1103，宿主跨应用撤销需要独立的宿主授权依据。响应带 `Cache-Control: no-store`。
+- R1 在同一个事务内标记 `revoked_by='user'`，使未兑换的授权码过期，撤销该用户在该应用的 SDK、生产和沙箱 OAuth 刷新族及访问令牌，并写入已完成的撤销任务。已订阅的客户端收到 `authorization.revoked`，内含 `reason=user_revoked` 及已有的应用专属 `openid`（如存在）。入队失败时撤销一并回滚。签发授权码、确认同意、兑换和刷新先取得账号共享锁，再读取当前授权。R1 取得冲突的账号行锁后重新验证 Bearer，再撤销凭据。并发请求只会提交一条撤销记录；使用已撤销的 Bearer 重试返回 3414。
 
 ## 14a. 控制台侧接口（本模块属主）
 

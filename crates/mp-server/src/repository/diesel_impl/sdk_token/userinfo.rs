@@ -183,7 +183,28 @@ pub(crate) fn load_access(
     digest: &[u8; 32],
     now: DateTime<Utc>,
 ) -> Result<Result<UserGrant, UserInfoDenial>, RepositoryError> {
-    let mut rows = diesel::sql_query(
+    access(conn, tenant, digest, now, " FOR SHARE OF a")
+}
+
+/// Verifies a bearer snapshot without locking its row before a credential mutation.
+pub(crate) fn inspect_access(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    digest: &[u8; 32],
+    now: DateTime<Utc>,
+) -> Result<Result<UserGrant, UserInfoDenial>, RepositoryError> {
+    access(conn, tenant, digest, now, "")
+}
+
+/// Applies the shared issuer grant policy with the caller's internal lock mode.
+fn access(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    digest: &[u8; 32],
+    now: DateTime<Utc>,
+    lock: &'static str,
+) -> Result<Result<UserGrant, UserInfoDenial>, RepositoryError> {
+    let mut rows = diesel::sql_query(format!(
         "SELECT m.id AS app, m.app_id AS app_ref, a.user_id, a.kind, a.expires_at,
                 (client.id IS NULL AND a.client_id = m.app_id || '.sdk') AS sdk,
                 (a.revoked_at IS NULL AND t.state = 'active' AND m.state = 'active'
@@ -210,8 +231,8 @@ pub(crate) fn load_access(
            AND f.user_id = a.user_id AND f.client_id = a.client_id
          LEFT JOIN mp_saas.tenant_settings settings ON settings.tenant_id = a.tenant_id
          WHERE a.tenant_id = $1 AND a.token_hash = $2 AND a.created_at <= $3
-         LIMIT 2 FOR SHARE OF a",
-    )
+         LIMIT 2{lock}",
+    ))
     .bind::<SqlUuid, _>(tenant)
     .bind::<Binary, _>(RedactedBind(digest.as_slice()))
     .bind::<Timestamptz, _>(now)

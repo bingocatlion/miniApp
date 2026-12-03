@@ -342,6 +342,140 @@ async fn should_scope_authorizations_to_the_sdk_user_and_requested_view() {
     assert_eq!(active[0]["app_id"], own_ref);
 }
 
+/// Revokes the authorized app's SDK and developer credentials in the webhook transaction.
+#[actix_web::test]
+async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let (fixture, developer, keys, _kms) = userinfo_fixture();
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        verifier,
+        pool,
+        ..
+    } = fixture;
+    let consent = Uuid::now_v7();
+    let developer_id = client_id.strip_suffix(".sdk").unwrap();
+    let other_app = Uuid::now_v7();
+    let other_ref = PublicIdKind::MiniApp.encode(other_app.as_u128());
+    let account = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let account_digest = hex::encode(account.hash());
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+          VALUES ('openid','{{}}','{{}}',false,false) ON CONFLICT (scope) DO NOTHING;
+         UPDATE mp_auth.consent SET id = '{consent}' WHERE tenant_id = '{tenant}' AND user_id = '{user}' AND miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.openid_mapping (user_id,miniapp_id,openid) VALUES ('{user}','{miniapp}','o_r1_fixture');
+         UPDATE mp_auth.oauth_client SET webhook_url = 'https://webhook.fixture.invalid/consent', webhook_events = ARRAY['authorization.revoked']
+          WHERE tenant_id = '{tenant}' AND client_id = '{developer_id}';
+         INSERT INTO mp_auth.oauth_client (tenant_id,miniapp_id,environment,client_id)
+          VALUES ('{tenant}','{miniapp}','sandbox','{developer_id}.sandbox');
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,state)
+          SELECT '{other_app}',tenant_id,org_id,'{other_ref}','Unaffected app','active' FROM mp_miniapp.miniapp WHERE id='{miniapp}';
+         INSERT INTO mp_auth.access_token (token_hash,tenant_id,kind,user_id,client_id,scopes,expires_at)
+          VALUES (decode('{account_digest}','hex'),'{tenant}','user','{user}','{other_ref}.sdk',ARRAY['openid'],now() + interval '10 minutes');
+         INSERT INTO mp_auth.refresh_family (tenant_id,user_id,client_id,device_key_id,absolute_expires_at)
+          SELECT '{tenant}','{user}',clients.client_id,'{device}',now() + interval '20 minutes'
+           FROM unnest(ARRAY['{developer_id}', '{developer_id}.sandbox', '{client_id}', '{other_ref}.sdk']) clients(client_id);
+         CREATE FUNCTION mp_notify.fixture_fail_r1_webhook() RETURNS trigger LANGUAGE plpgsql AS
+           $$ BEGIN RAISE EXCEPTION 'fixture R1 webhook rejection'; END $$;
+         CREATE TRIGGER fixture_fail_r1_webhook BEFORE INSERT ON mp_notify.webhook_delivery
+           FOR EACH ROW WHEN (NEW.event = 'authorization.revoked') EXECUTE FUNCTION mp_notify.fixture_fail_r1_webhook();"
+    )).unwrap();
+    let app = oauth_app!(
+        verifier,
+        keys,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None)
+    );
+    let authorization = json!({"client_id": client_id, "scope": "openid", "prompt": "none",
+        "code_challenge": CHALLENGE, "code_challenge_method": "S256"});
+    let (status, grant) = authorize!(&app, session, authorization);
+    assert_eq!(status, 200);
+    let code = grant["data"]["code"].as_str().unwrap();
+    let tokens =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(tokens.status(), 200);
+    let tokens: Value = test::read_body_json(tokens).await;
+    let sdk = tokens["access_token"].as_str().unwrap();
+    let (status, pending) = authorize!(&app, session, authorization);
+    assert_eq!(status, 200);
+    let pending_code = pending["data"]["code"].as_str().unwrap();
+    let path = format!("/v1/open/authorizations/{consent}");
+    let request = |token: &str, query: &str| {
+        test::TestRequest::delete()
+            .uri(&format!("{path}{query}"))
+            .insert_header(("Host", DEVELOPER_ISSUER))
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request()
+    };
+    let failure = test::call_service(&app, request(sdk, "?view=app")).await;
+    assert_eq!(failure.status(), 503);
+    let unchanged: Value = test::call_and_read_body_json(
+        &app,
+        test::TestRequest::get()
+            .uri("/oauth2/userinfo")
+            .insert_header(("Host", DEVELOPER_ISSUER))
+            .insert_header(("Authorization", format!("Bearer {sdk}")))
+            .to_request(),
+    )
+    .await;
+    assert!(unchanged["sub"].as_str().is_some());
+    owner
+        .batch_execute("DROP TRIGGER fixture_fail_r1_webhook ON mp_notify.webhook_delivery")
+        .unwrap();
+    let cross_app = test::call_service(&app, request(account.expose(), "")).await;
+    assert_eq!(cross_app.status(), 404);
+    let account_view = test::call_service(&app, request(account.expose(), "?view=account")).await;
+    assert_eq!(account_view.status(), 403);
+    let denied = test::call_service(&app, request(developer.expose(), "?view=app")).await;
+    assert_eq!(denied.status(), 403);
+    let (first, second) = tokio::join!(
+        test::call_service(&app, request(sdk, "?view=app")),
+        test::call_service(&app, request(sdk, "")),
+    );
+    let mut statuses = [first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 401]);
+    let replay = test::call_service(
+        &app,
+        token_request(&session, &client_id, pending_code, VERIFIER),
+    )
+    .await;
+    assert_eq!(replay.status(), 400);
+    let replay: Value = test::read_body_json(replay).await;
+    assert_eq!(replay["error"], "invalid_grant");
+    assert_eq!(
+        test::call_service(
+            &app,
+            userinfo_request(DEVELOPER_ISSUER, &account).to_request()
+        )
+        .await
+        .status(),
+        200
+    );
+    let revoked: Value = test::call_and_read_body_json(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &developer).to_request(),
+    )
+    .await;
+    assert_eq!(revoked["code"], 3414);
+    let state = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT FROM mp_auth.consent WHERE id='{consent}' AND revoked_at IS NOT NULL AND revoked_by='user')
+          AND (SELECT count(*) FROM mp_auth.authorization_code WHERE tenant_id='{tenant}' AND user_id='{user}' AND state='expired') = 1
+          AND (SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id='{tenant}' AND user_id='{user}' AND state='revoked') = 3
+          AND (SELECT count(*) FROM mp_auth.access_token WHERE tenant_id='{tenant}' AND user_id='{user}' AND revoked_at IS NOT NULL) = 2
+          AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id='{tenant}' AND reason='consent_revoked' AND state='done') = 1
+          AND (SELECT count(*) FROM mp_notify.webhook_delivery WHERE tenant_id='{tenant}' AND event='authorization.revoked'
+               AND payload->>'reason'='user_revoked' AND payload->>'openid'='o_r1_fixture') = 1 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(state.ok);
+}
+
 /// Uses the bearer application scope to reveal profile fields without contact details.
 #[actix_web::test]
 async fn should_return_pairwise_userinfo_with_only_the_bearers_profile_fields() {

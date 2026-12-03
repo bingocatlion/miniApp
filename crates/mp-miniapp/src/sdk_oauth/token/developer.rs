@@ -91,6 +91,34 @@ pub fn apply_developer_grant<E: From<diesel::result::Error> + From<RefreshGenera
     clock: &dyn Clock,
     write_event: impl FnMut(&mut PgConnection, Uuid, SdkTokenEvent) -> Result<(), E>,
 ) -> Result<DeveloperGrantOutcome, E> {
+    let (query, digest, invalid) = match &proof {
+        DeveloperProof::Code { digest, .. } => (
+            "SELECT true AS eligible FROM mp_auth.authorization_code c
+             JOIN mp_auth.mp_user u ON u.tenant_id = c.tenant_id AND u.id = c.user_id
+             WHERE c.tenant_id = $1 AND c.client_id = $2 AND c.code_hash = $3 FOR SHARE OF u",
+            digest,
+            "invalid_code",
+        ),
+        DeveloperProof::Refresh { digest, .. } => (
+            "SELECT true AS eligible FROM mp_auth.refresh_token r
+             JOIN mp_auth.refresh_family f ON f.id = r.family_id
+             JOIN mp_auth.mp_user u ON u.tenant_id = f.tenant_id AND u.id = f.user_id
+             WHERE f.tenant_id = $1 AND f.client_id = $2 AND r.token_hash = $3
+               AND f.sdk_scopes IS NULL AND f.device_key_id IS NOT NULL FOR SHARE OF u",
+            digest,
+            "invalid_refresh_token",
+        ),
+    };
+    let account_locked = diesel::sql_query(query)
+        .bind::<SqlUuid, _>(grant.tenant)
+        .bind::<Text, _>(grant.client)
+        .bind::<Binary, _>(RedactedDigest(digest.as_slice()))
+        .get_result::<Eligible>(conn)
+        .optional()?
+        .is_some_and(|row| row.eligible);
+    if !account_locked {
+        return Ok(DeveloperGrantOutcome::InvalidGrant(invalid));
+    }
     match proof {
         DeveloperProof::Code {
             digest,

@@ -1,6 +1,8 @@
 //! Synchronous platform credential revocation in a caller-owned tenant transaction.
 
 use chrono::{DateTime, Utc};
+#[cfg(feature = "miniapp-sdk-oauth")]
+use diesel::sql_types::Array;
 use diesel::{
     sql_types::{BigInt, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName, RunQueryDsl,
@@ -13,6 +15,11 @@ use crate::repository::RepositoryError;
 /// Reasons supported by the synchronous revocation chain.
 #[derive(Clone, Copy)]
 pub(super) enum RevocationCause {
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    ConsentRevoked {
+        user_id: Uuid,
+        miniapp_id: Uuid,
+    },
     UserBanned {
         user_id: Uuid,
     },
@@ -36,6 +43,14 @@ impl RevocationCause {
     /// Returns the persisted reason name and the minimal scope required by downstream consumers.
     fn job(self) -> (&'static str, Value) {
         match self {
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            Self::ConsentRevoked {
+                user_id,
+                miniapp_id,
+            } => (
+                "consent_revoked",
+                json!({ "user_id": user_id, "miniapp_id": miniapp_id }),
+            ),
             Self::UserBanned { user_id } => ("user_banned", json!({ "user_id": user_id })),
             Self::UserDeleted { user_id } => ("user_deleted", json!({ "user_id": user_id })),
             Self::DeviceRevoked { device_key_id, .. } => {
@@ -55,7 +70,7 @@ impl RevocationCause {
     }
 }
 
-/// Shared transaction entry point for R2, R4 and R5.
+/// Shared transaction entry point for R1, R2, R4 and R5.
 pub(super) struct RevocationChain;
 
 #[derive(QueryableByName)]
@@ -80,6 +95,11 @@ impl RevocationChain {
     ) -> Result<bool, RepositoryError> {
         let (reason, scope) = cause.job();
         let changed = match cause {
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            RevocationCause::ConsentRevoked {
+                user_id,
+                miniapp_id,
+            } => revoke_consent(conn, tenant_id, user_id, miniapp_id, now)?,
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
                 revoke_user(conn, tenant_id, user_id, reason, now)?;
                 true
@@ -114,6 +134,77 @@ impl RevocationChain {
         tracing::debug!(%tenant_id, reason, changed, "synchronous revocation applied");
         Ok(changed)
     }
+}
+
+#[cfg(feature = "miniapp-sdk-oauth")]
+#[derive(QueryableByName)]
+struct ClientId {
+    #[diesel(sql_type = Text)]
+    client_id: String,
+}
+
+/// Retires one app's user consent, unused codes and all SDK and developer credential families.
+#[cfg(feature = "miniapp-sdk-oauth")]
+fn revoke_consent(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user: Uuid,
+    app: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, RepositoryError> {
+    let changed = diesel::sql_query(
+        "UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = 'user'
+         WHERE tenant_id = $1 AND user_id = $2 AND miniapp_id = $3 AND revoked_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(user)
+    .bind::<SqlUuid, _>(app)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    if changed == 0 {
+        return Ok(false);
+    }
+
+    let clients: Vec<_> = diesel::sql_query(
+        "SELECT client_id FROM mp_auth.oauth_client WHERE tenant_id = $1 AND miniapp_id = $2
+         UNION
+         SELECT m.app_id || suffix.value AS client_id FROM mp_miniapp.miniapp m
+           CROSS JOIN unnest(ARRAY['', '.sandbox', '.sdk']) AS suffix(value)
+         WHERE m.tenant_id = $1 AND m.id = $2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(app)
+    .load::<ClientId>(conn)?
+    .into_iter()
+    .map(|row| row.client_id)
+    .collect();
+
+    diesel::sql_query(
+        "UPDATE mp_auth.authorization_code SET state = 'expired'
+         WHERE tenant_id = $1 AND user_id = $2 AND client_id = ANY($3) AND state = 'issued'",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(user)
+    .bind::<Array<Text>, _>(&clients)
+    .execute(conn)?;
+    diesel::sql_query(
+        "UPDATE mp_auth.refresh_family SET state = 'revoked', revoked_reason = 'consent_revoked'
+         WHERE tenant_id = $1 AND user_id = $2 AND client_id = ANY($3) AND state = 'active'",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(user)
+    .bind::<Array<Text>, _>(&clients)
+    .execute(conn)?;
+    diesel::sql_query(
+        "UPDATE mp_auth.access_token SET revoked_at = $4
+         WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND client_id = ANY($3) AND revoked_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(user)
+    .bind::<Array<Text>, _>(&clients)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(true)
 }
 
 /// Invalidates terminal-user credentials and consent across the tenant (R2).

@@ -10,7 +10,9 @@ use mp_kernel::clock::Clock;
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use super::postgres::{current_sdk_application, RedactedDigest, SdkApplicationPolicy};
+use super::postgres::{
+    current_sdk_application, lock_grant_account, RedactedDigest, SdkApplicationPolicy,
+};
 
 mod developer;
 pub use developer::{
@@ -176,6 +178,7 @@ pub fn redeem_sdk_code<E: SdkTokenEffects>(
 ) -> Result<SdkTokenOutcome, E::Error> {
     let user = grant.user_id;
     let tenant = grant.tenant_id;
+    lock_grant_account(conn, tenant, user)?;
     let code = diesel::sql_query(
         "SELECT id, state, expires_at, code_challenge, scopes
          FROM mp_auth.authorization_code
@@ -262,6 +265,7 @@ pub fn refresh_sdk_token<E: SdkTokenEffects>(
 ) -> Result<SdkTokenOutcome, E::Error> {
     let user = grant.user_id;
     let tenant = grant.tenant_id;
+    lock_grant_account(conn, tenant, user)?;
     let current = diesel::sql_query(
         "SELECT f.id, f.origin_code_id, f.state, f.generation, f.absolute_expires_at,
                 f.sdk_scopes, r.generation AS token_generation, r.expires_at, r.used_at

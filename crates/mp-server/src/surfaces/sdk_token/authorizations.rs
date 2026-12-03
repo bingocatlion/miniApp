@@ -8,7 +8,9 @@ use diesel::PgConnection;
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
     OpenAuthorizationsList, OpenAuthorizationsListRequest, OpenAuthorizationsListResponse,
+    OpenAuthorizationsRevoke, OpenAuthorizationsRevokeRequest, OpenAuthorizationsRevokeResponse,
 };
+use serde_json::json;
 use uuid::Uuid;
 
 use super::{
@@ -17,6 +19,7 @@ use super::{
 };
 use crate::{
     errors::{ErrorCode, JsonApiError},
+    outbox::TenantTxConn,
     pagination::{CursorCodec, CursorPage, CursorParams, CursorPosition},
     repository::{
         diesel_impl::{
@@ -26,14 +29,22 @@ use crate::{
         RepositoryError,
     },
     surfaces::{issuer_host::request_host, oauth_jwks::JwksRuntime, Envelope},
+    worker::Clock,
 };
 
-/// Registers the account authorization list and disables response caching.
+/// Registers the account authorization routes and disables response caching.
 pub(in crate::surfaces) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<OpenAuthorizationsList, _, _, _>(
         cfg,
         prefix,
         ListAuthorizations,
+        Envelope,
+        |resource| resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
+    );
+    mount_scoped_resource::<OpenAuthorizationsRevoke, _, _, _>(
+        cfg,
+        prefix,
+        RevokeAuthorization,
         Envelope,
         |resource| resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
     );
@@ -94,20 +105,13 @@ fn read_page(
     codec: &CursorCodec,
 ) -> Result<Result<CursorPage<authorizations::AuthorizationReceipt>, JsonApiError>, RepositoryError>
 {
-    let grant = match userinfo::load_access(conn, tenant, digest, now)? {
-        Ok(grant) if grant.sdk && grant.scopes.iter().any(|scope| scope == "openid") => grant,
-        Ok(_) => return Ok(Err(JsonApiError::new(ErrorCode::PermissionDenied))),
-        Err(denial) => return Ok(Err(rejected(denial))),
+    let grant = match sdk_user(userinfo::load_access(conn, tenant, digest, now)?) {
+        Ok(grant) => grant,
+        Err(error) => return Ok(Err(error)),
     };
-    let app = match query.get("view").map(String::as_str) {
-        None | Some("account") => None,
-        Some("app") => Some(grant.app),
-        _ => {
-            return Ok(Err(JsonApiError::invalid_fields(&[(
-                "view",
-                "invalid_value",
-            )])))
-        }
+    let app = match app_only(query) {
+        Ok(restricted) => restricted.then_some(grant.app),
+        Err(error) => return Ok(Err(error)),
     };
     let view = app.as_ref().map_or(&[][..], |id| id.as_bytes().as_slice());
     let codec = codec.scoped(&[
@@ -143,4 +147,113 @@ fn read_page(
         )
     });
     Ok(Ok(CursorPage { items, next_cursor }))
+}
+
+/// Gives the trusted account view its default and prevents accidental view escalation.
+fn app_only(query: &HashMap<String, String>) -> Result<bool, JsonApiError> {
+    match query.get("view").map(String::as_str) {
+        None | Some("account") => Ok(false),
+        Some("app") => Ok(true),
+        _ => Err(JsonApiError::invalid_fields(&[("view", "invalid_value")])),
+    }
+}
+
+/// Accepts only an SDK user bearer with effective subject access.
+fn sdk_user(
+    grant: Result<userinfo::UserGrant, userinfo::UserInfoDenial>,
+) -> Result<userinfo::UserGrant, JsonApiError> {
+    match grant {
+        Ok(grant) if grant.sdk && grant.scopes.iter().any(|scope| scope == "openid") => Ok(grant),
+        Ok(_) => Err(JsonApiError::new(ErrorCode::PermissionDenied)),
+        Err(denial) => Err(rejected(denial)),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RevokeAuthorization;
+
+impl Handle<OpenAuthorizationsRevoke> for RevokeAuthorization {
+    type Error = JsonApiError;
+
+    /// Revokes one authorization using the current issuer and SDK account authority.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        _body: OpenAuthorizationsRevokeRequest,
+    ) -> Result<OpenAuthorizationsRevokeResponse, Self::Error> {
+        let digest =
+            bearer_digest(&request).ok_or_else(|| JsonApiError::new(ErrorCode::TokenInvalid))?;
+        let host = request_host(&request)
+            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+        let consent = path
+            .first()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))?;
+        let query = web::Query::<HashMap<String, String>>::from_query(request.query_string())
+            .map_err(|_| JsonApiError::invalid_fields(&[("query", "invalid_format")]))?;
+        match query.get("view").map(String::as_str) {
+            None | Some("app") => {}
+            Some("account") => return Err(JsonApiError::new(ErrorCode::PermissionDenied)),
+            _ => return Err(JsonApiError::invalid_fields(&[("view", "invalid_value")])),
+        }
+        let runtime = request
+            .app_data::<web::Data<JwksRuntime>>()
+            .cloned()
+            .ok_or_else(unavailable)?;
+        web::block(move || {
+            let (pool, clock, base_domain) = runtime.authority();
+            let mut conn = pool.get().map_err(|_| unavailable())?;
+            let tenant = userinfo::active_issuer(&mut conn, &host, base_domain)
+                .map_err(|_| unavailable())?
+                .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+            TenantTx::run_outbox(&mut conn, tenant, |tx| {
+                revoke_receipt(tx, &digest, consent, clock)
+            })
+            .map_err(|_| {
+                tracing::warn!("authorization revocation transaction failed");
+                unavailable()
+            })??;
+            Ok(json!({}))
+        })
+        .await
+        .map_err(|_| unavailable())?
+    }
+}
+
+/// Serializes with new grants and verifies the bearer again before changing the consent.
+fn revoke_receipt(
+    tx: &mut TenantTxConn<'_>,
+    digest: &[u8; 32],
+    consent: Uuid,
+    clock: &dyn Clock,
+) -> Result<Result<(), JsonApiError>, RepositoryError> {
+    let tenant = tx.tenant_id();
+    let initial = match sdk_user(userinfo::inspect_access(
+        tx.connection(),
+        tenant,
+        digest,
+        clock.now(),
+    )?) {
+        Ok(grant) => grant,
+        Err(error) => return Ok(Err(error)),
+    };
+    if !authorizations::lock_account(tx.connection(), tenant, initial.user)? {
+        return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)));
+    }
+    let now = clock.now();
+    let grant = match sdk_user(userinfo::inspect_access(
+        tx.connection(),
+        tenant,
+        digest,
+        now,
+    )?) {
+        Ok(grant) if grant.user == initial.user && grant.app == initial.app => grant,
+        Ok(_) => return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked))),
+        Err(error) => return Ok(Err(error)),
+    };
+    if !authorizations::revoke(tx, grant.user, grant.app, consent, now)? {
+        return Ok(Err(JsonApiError::new(ErrorCode::ResourceNotFound)));
+    }
+    Ok(Ok(()))
 }

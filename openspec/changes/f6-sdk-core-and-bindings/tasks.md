@@ -237,6 +237,7 @@
   - 2026-12-03 `GET /oauth2/userinfo` 已按签发域和用户 Bearer 确认租户及生效作用域，手机号与邮箱披露在同一事务写审计。Rust 内核与 Swift、Kotlin 绑定新增 `getUserInfo`，SDK 使用内部应用令牌并在 1101 时重试一次。授权列表、撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-userinfo/receipt.json)
   - 2026-12-03 `GET /v1/open/authorizations` 已接通 SDK 用户 Bearer。按应用或宿主账号视图读取活跃授权，续页游标绑定租户、账号及视图。实际设备凭据经 S256 兑换后通过 PG17 合同。授权列表的原生绑定、R1 撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-authorization-list.md)
   - 2026-12-03 Rust `AppSession` 与原生 `AuthClient.getAuthorizations()` 已接通应用视图。两个 Swift 宿主和两个 Kotlin/JVM 宿主经本机真实 Auth、隔离 PostgreSQL 各读到当前应用的 `im.session` 授权。接口保留票据生命周期检查，拒绝其他应用的记录和意外分页。R1 撤销、Store 云同步与旧 `AuthManager` 迁移继续跟踪。 [原生验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-authorization-list.md)
+  - 2026-12-03 R1 应用级撤销接口已接通。PostgreSQL 合同覆盖真实 SDK 令牌、跨应用拒绝、并发撤销、旧授权码拒绝及 webhook 入队失败时回滚。原生撤销方法及本地凭据清理继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-r1-revocation.md)
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

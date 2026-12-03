@@ -29,6 +29,19 @@ impl ToSql<Binary, Pg> for RedactedDigest<'_> {
     }
 }
 
+/// Serializes a grant with account revocation before locking any credential rows.
+pub(super) fn lock_grant_account(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user: Uuid,
+) -> QueryResult<()> {
+    diesel::sql_query("SELECT id FROM mp_auth.mp_user WHERE tenant_id = $1 AND id = $2 FOR SHARE")
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<SqlUuid, _>(user)
+        .execute(conn)?;
+    Ok(())
+}
+
 /// Validated SDK authorization inputs. Raw credentials never reach the repository.
 pub struct SdkCodeRequest<'a> {
     pub tenant_id: Uuid,
@@ -63,6 +76,7 @@ pub fn issue_sdk_code(
     conn: &mut PgConnection,
     input: SdkCodeRequest<'_>,
 ) -> QueryResult<SdkCodeDecision> {
+    lock_device_account(conn, &input)?;
     diesel::sql_query(
             format!(
                 r"{SDK_POLICY_CTE}, issued AS (
@@ -136,6 +150,7 @@ pub fn issue_developer_code(
     input: DeveloperCodeRequest<'_>,
 ) -> QueryResult<DeveloperCodeDecision> {
     let auth = input.authorization;
+    lock_device_account(conn, &auth)?;
     diesel::sql_query(format!(
         "{SDK_POLICY_CTE}{DEVELOPER_CLIENT_CTE}{DEVELOPER_AUTHORIZATION}"
     ))
@@ -181,6 +196,7 @@ pub fn approve_developer_consent(
     input: DeveloperConsentRequest<'_>,
 ) -> QueryResult<Option<DeveloperConsentCode>> {
     let auth = input.authorization;
+    lock_grant_account(conn, auth.tenant_id, input.user_id)?;
     diesel::sql_query(format!(
         "{SDK_POLICY_CTE}{DEVELOPER_CLIENT_CTE}{DEVELOPER_CONSENT}"
     ))
@@ -200,6 +216,21 @@ pub fn approve_developer_consent(
     .bind::<Array<Text>, _>(input.approved)
     .get_result(conn)
     .optional()
+}
+
+/// Locks the bound account before evaluating authorization policy for an existing device session.
+fn lock_device_account(conn: &mut PgConnection, input: &SdkCodeRequest<'_>) -> QueryResult<()> {
+    diesel::sql_query(
+        "WITH matches AS MATERIALIZED (SELECT * FROM mp_auth.resolve_device_session($2, $3))
+         SELECT u.id FROM matches d JOIN mp_auth.mp_user u
+           ON u.tenant_id = d.tenant_id AND u.id = d.user_id
+         WHERE d.tenant_id = $1 AND (SELECT count(*) FROM matches) = 1 FOR SHARE OF u",
+    )
+    .bind::<SqlUuid, _>(input.tenant_id)
+    .bind::<Binary, _>(RedactedDigest(input.session.as_slice()))
+    .bind::<Timestamptz, _>(input.now)
+    .execute(conn)?;
+    Ok(())
 }
 
 /// Current tenant, device and permission scope for a code exchange or refresh.

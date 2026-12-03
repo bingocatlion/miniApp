@@ -1,0 +1,1 @@
+DROP INDEX mp_auth.ix_authorization_code_issued_user_client;
