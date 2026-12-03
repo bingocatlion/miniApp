@@ -1,7 +1,9 @@
-// Validates the shared catalog through the published Android worker and host bridge.
+// Validates the shared catalog through the published native worker and host bridge.
 function runCatalogProbe(launch) {
   const catalog = __BRIDGE_FIXTURE_CATALOG__
   const ticket = launch.query.__mpt
+  const ios = launch.query.__mpTransport === 'dimina-ios'
+  const platform = ios ? 'ios' : 'android'
   const base = { ...catalog.envelope, appId: '__LAUNCH_FIXTURE_APP__', ticket }
   const modules = catalog.modules.map(({ module }) => module)
   const capabilities = ['file', 'media', 'store', 'request', 'im', 'p2p', 'animation']
@@ -15,7 +17,18 @@ function runCatalogProbe(launch) {
   let imDenied = false
 
   function report(content) {
-    wx.showModal({ title: 'Android bridge catalog', content, showCancel: false, confirmText: '继续' })
+    wx.showModal({ title: `${platform} bridge catalog`, content, showCancel: false, confirmText: '继续',
+      success: () => {
+        if (!ios) return
+        const next = content.startsWith('MP_CATALOG_READY:') ? 'ready'
+          : content === 'MP_CATALOG_IM_DENIED' ? 'denied'
+          : content.startsWith('MP_CATALOG_END:') ? 'end' : null
+        if (next) void invoke('MPBridgeCatalog', next).then(reply => {
+          if (!reply.success) fail(`native:${next}`)
+          else if (next === 'end') report('MP_CATALOG_NATIVE_OK')
+        })
+      },
+    })
   }
 
   function fail(event) {
@@ -40,19 +53,31 @@ function runCatalogProbe(launch) {
   }
 
   function invoke(module, event, request = {}, envelope = base) {
-    return new Promise(resolve => wx.extBridge({
-      module, event: module + '.' + event,
-      data: { ...request, __mp: envelope },
-      success: value => resolve({ success: value }),
-      fail: value => resolve({ failure: value }),
-    }))
+    return new Promise(resolve => {
+      const input = { ...request, __mp: envelope }
+      const data = ios ? { request: input } : input
+      if (ios) Object.defineProperty(data, 'isSustain', { value: false })
+      const qualified = `${module}.${event}`
+      wx.extBridge({ module, event: qualified, data,
+        success: value => {
+          if (ios && value?.errMsg !== `${qualified}:ok`) return resolve({})
+          if (ios && event !== '__hello') {
+            const { errMsg, ...fields } = value
+            value = fields
+          }
+          resolve({ success: value })
+        },
+        fail: value => resolve({ failure: value }),
+      })
+    })
   }
 
   // The auth stream is also the barrier between the worker and the real device binding.
   let bound
   const authenticated = new Promise(resolve => { bound = resolve })
   function listen(module, bootstrap) {
-    wx.extOnBridge({ module, event: 'onEvent', callBack: packet => receive(module, bootstrap, packet) })
+    const event = ios ? `onEvent_${launch.query.__mpStream}` : 'onEvent'
+    wx.extOnBridge({ module, event, callBack: packet => receive(module, bootstrap, packet) })
   }
 
   function receive(module, bootstrap, packet) {
@@ -144,7 +169,7 @@ function runCatalogProbe(launch) {
           const { contract_release_id: unused, ...expected } = event.success
           if (typeof release !== 'string' || !release ||
               !equals({ ...body, modules: [...body.modules].sort() },
-                { ...expected, capabilities, modules: [...modules].sort() })) return fail(current + ':hello')
+                { ...expected, platform, capabilities, modules: [...modules].sort() })) return fail(current + ':hello')
         } else if (event.event === 'watch') {
           const sub = response.success?.sub
           if (typeof sub !== 'string' || !sub.startsWith('w_')) return fail(current + ':watch')

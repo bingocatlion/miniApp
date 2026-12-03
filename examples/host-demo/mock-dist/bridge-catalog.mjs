@@ -14,8 +14,8 @@ function verifyHost(path, request, raw) {
   assert.equal(request.headers['x-host-sign'] === expected, true)
 }
 
-/** Gives the Android catalog a signed local distribution and account fixture. */
-export function createBridgeCatalogFixture(appId, deviceKey) {
+/** Gives each native catalog run a signed local distribution and account fixture. */
+export function createBridgeCatalogFixture(appId, deviceKey, platform = 'android') {
   const deviceSession = 'mpdv_' + randomBytes(32).toString('base64url')
   const challenge = randomBytes(32)
   const accessToken = 'mpat_' + randomBytes(32).toString('base64url')
@@ -115,7 +115,7 @@ export function createBridgeCatalogFixture(appId, deviceKey) {
       verifyHost(path, request, raw)
       switch (path) {
         case '/v1/dist/device:register':
-          assert.equal(body.platform, 'android')
+          assert.equal(body.platform, platform)
           publicKey = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: body.public_key }, format: 'jwk' })
           return undefined
         case '/oauth2/device:challenge':
@@ -133,7 +133,7 @@ export function createBridgeCatalogFixture(appId, deviceKey) {
           return { data: { device_session: deviceSession, expires_in: 86400, user_ref: 'mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ' } }
         }
         case '/v1/dist/events':
-          assert.equal(body.os, 'android')
+          assert.equal(body.os, platform)
           assert.equal(body.events.length, 1)
           assert.equal(body.events[0].app_id, appId)
           assert.equal(body.events[0].type, 'launch')

@@ -48,6 +48,8 @@ Dimina 的 JavaScriptCore 服务线程调用已注册处理器，时间包含 `D
 
 2026-12-03 在 iOS 27.2 iPhone 17 模拟器用启动订阅路由更新后的 Release 宿主复验。处理器和主线程回调各采样 1,000 次，p99 分别为 0.014583 ms 与 0.027584 ms。 [复验回执](../../docs/gates/evidence/f7-local-ios-bridge-stream-route/receipt.json)
 
+同日在通过 iOS 全量桥接目录的 Release 制品复测，预热 32 次后每处记录 1,000 个样本。处理器 p99 为 0.012875 ms，主线程回调 p99 为 0.015666 ms。 [全量验收回执](../../docs/gates/evidence/f7-local-ios-bridge-catalog/receipt.json)
+
 ## Android API 34
 
 2026-12-02 在 Apple M4 Pro、macOS 27.2.1 和 API 34 ARM64 模拟器运行 Debug 仪器测试。宿主使用 Dimina v1.8.0、`02b463c0` 构建的原生 SDK 和本机回环分发服务。真实 QuickJS worker 的 1,032 次 `wx.extBridge` 均收到正确握手，前 32 次用于预热。

@@ -603,3 +603,4 @@
 | 2026-12-03 | BF-20261203-F7-BRIDGE-02 | Android 的 Dimina worker 收不到订阅包 | F7 / Android 宿主桥 | 全局 ext 回调缺少 Activity 和可信 appId | API 34 ARM64 的真实 worker 首帧、重复取消、重开和终止 | [详情](docs/bugfix/BugFix-20261203-f7-android-bridge-subscriptions.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-03 | Android Dimina 宿主无法交付开发者授权取消 | F7 / Android 宿主授权 | 初始化无法传入已有的可信同意端口 | 真实 Dimina worker 与本机 Auth 核对 S256、拒绝提交及 9003 | [详情](docs/bugfix/BugFix-20261203-f7-android-catalog-consent.md) |
 | 2026-12-03 | BF-20261203-F7-BRIDGE-04 | iOS 的 Dimina worker 无法接收订阅事件 | F7 / iOS 宿主桥 | 全局事件回调不含票据及容器身份 | Release XCTest 核对双订阅、重开和旧路由失效 | [详情](docs/bugfix/BugFix-20261203-f7-ios-bridge-stream-route.md) |
+| 2026-12-03 | BF-20261203-F7-BRIDGE-05 | iOS 已准入小程序缺少组合宿主的账号与授权入口 | F7 / iOS 宿主桥 | 启动会话保留票据但未提供绑定接口，组合初始化未接入受信授权回调 | Release XCTest 以实际小程序核对全量桥目录、签名账号和 9003 | [详情](docs/bugfix/BugFix-20261203-f7-ios-bridge-catalog.md) |

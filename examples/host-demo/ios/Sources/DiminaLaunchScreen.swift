@@ -26,6 +26,7 @@ private final class LocalLaunchController: UIViewController {
     private var bridgeSdk: MpSdk?
     private var publishedLaunch: MpMiniProgramLaunch?
     private var fixture: PublishedLaunchFixture?
+    private var catalog: BridgeCatalogProbe?
     #endif
 
     /// Presents the bundled sample action and reports install or launch errors in the host.
@@ -141,7 +142,9 @@ private final class LocalLaunchController: UIViewController {
                 }
                 fixture = current
             }
+            catalog = try BridgeCatalogProbe.load()
             let sdk = try await fixtureSdk(current)
+            catalog?.install()
             var query = current.trackStartup == true ? ["__mpStartup": "telemetry"] : [:]
             if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_PERF"] == "1" {
                 query["__mpBridgePerf"] = "hello"
@@ -149,16 +152,38 @@ private final class LocalLaunchController: UIViewController {
             if ProcessInfo.processInfo.environment["MP_HOST_BRIDGE_STREAM"] == "1" {
                 query["__mpBridgeStreamFixture"] = "1"
             }
-            publishedLaunch = try await MpPlatform.startMiniProgram(
+            let launch = try await MpPlatform.startMiniProgram(
                 sdk: sdk, appId: current.appAlias, appName: "宿主演示",
                 navigationController: navigationController, query: query
             )
+            publishedLaunch = launch
+            if let catalog {
+                try await catalog.start(sdk: sdk, launch: launch)
+                if catalog.variant == .reduced {
+                    publishedLaunch = nil
+                    try await launch.close()
+                    statusLabel.text = "MP_CATALOG_REDUCED:9012"
+                }
+            }
         } catch let refusal as MpLaunchRefused {
             let installed = fixture.map { manager.isExistsApp(appId: $0.appId) } == true
             let installation = installed ? "已保留安装包" : "已卸载安装包"
             statusLabel.text = "\(refusal.code) \(refusal.reason ?? "-") \(refusal.action ?? "-") \(installation)"
         } catch {
-            statusLabel.text = "发布版本启动失败"
+            if let catalog {
+                let marker: String
+                if case BridgeCatalogProbe.Failure.mismatch(let field) = error { marker = field }
+                else { marker = String(describing: type(of: error)) }
+                let message = "MP_CATALOG_FAIL:native-setup:\(marker)"
+                if catalog.variant == .full, publishedLaunch != nil {
+                    let alert = UIAlertController(title: "iOS bridge catalog", message: message, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "继续", style: .default))
+                    navigationController?.present(alert, animated: false)
+                }
+                statusLabel.text = message
+            } else {
+                statusLabel.text = "发布版本启动失败"
+            }
         }
     }
 
@@ -170,13 +195,14 @@ private final class LocalLaunchController: UIViewController {
         let device = UUID().uuidString.lowercased()
         let root = Foundation.FileManager.default.temporaryDirectory
             .appendingPathComponent("DiminaBridge-" + device, isDirectory: true)
+        let im = catalog?.variant == .full ? MpWire2Config(appRef: "mp_fixture", noisePrivateKey: Data(repeating: 24, count: 32)) : nil
         let config = MpConfig(
             hostKey: fixture.hostKey, hostSecret: fixture.hostSecret, baseUrl: fixture.origin,
             authIssuer: nil, storageRoot: root.path, deviceId: "f7-ios-" + device,
             platform: "ios", devicePublicKey: identity.publicKey.rawRepresentation,
-            virtualFilePrefix: nil, im: nil
+            virtualFilePrefix: nil, im: im
         )
-        let sdk = try await MpPlatform.initialize(config: config, signer: signer)
+        let sdk = try await MpPlatform.initialize(config: config, signer: signer, consent: im == nil ? nil : BridgeCatalogConsent())
         bridgeSdk = sdk
         return sdk
     }

@@ -253,6 +253,24 @@ python3 examples/host-demo/ios/BridgeUITests/run_local.py --streams \
 
 真实 Dimina worker 在同一个回调上核对两个 `MPAuth` 订阅的首帧及取消。关闭后重开验证新路由收包，旧路由和未携带启动标识的 `onEvent` 均收不到事件。
 
+### iOS 全量桥接目录（F7 8.3）
+
+用 `MiniAppHostBridgeDemo` 分别构建全能力与关闭 P2P 的 Release XCTest。全能力 SDK 启用 `host,im,animation,p2p,bundled-sqlite,client-storage-sqlite,rustls-tls` 和 Rust core 的 `media,store`。本机 HTTPS 夹具使用 `reqwest/rustls-tls-native-roots` 和一次性的 `localhost` 证书。两个测试产物均使用各自生成且与原生库匹配的 Swift 绑定。
+
+```sh
+python3 examples/host-demo/ios/BridgeUITests/run_local.py --catalog full \
+  --xctestrun "$full_xctestrun" --simulator "$simulator_id" \
+  --native-package "$demo_build/demo.zip" --web-assets "$demo_build/web" \
+  --catalog-ca "$catalog_ca" --developer-key "$localhost_key" --developer-cert "$localhost_cert" \
+  --result "$demo_build/ios-catalog-full.xcresult"
+python3 examples/host-demo/ios/BridgeUITests/run_local.py --catalog reduced \
+  --xctestrun "$reduced_xctestrun" --simulator "$simulator_id" \
+  --native-package "$demo_build/demo.zip" --web-assets "$demo_build/web" \
+  --result "$demo_build/ios-catalog-reduced.xcresult"
+```
+
+`catalog_ca` 是签发 `localhost_cert` 的临时根证书，叶证书包含 `DNS:localhost`，`localhost_key` 是对应的私钥。运行器仅向测试宿主进程注入该根证书。它使用 Android 的同一个 worker 脚本和 `sdk/tests/bridge-fixtures/catalog.json`。Swift 绑定核对监听注册拒绝、批准域名的 HTTPS、Wire2 凭据交换与队列溢出恢复。缩减制品独立核对 `9012 not_compiled`。
+
 ### 真实清单令牌轮换 BR-11
 
 使用本机 `mp-server`、隔离 PostgreSQL `mp_platform` 库和本机包地址。按 [Web 发布夹具](../web/README.md#清单令牌轮换与下架验收) 发布同一份编译后的示例 ZIP。iOS 需要包含发布包入口的非空清单 `path`。

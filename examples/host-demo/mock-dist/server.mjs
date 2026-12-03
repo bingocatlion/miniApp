@@ -82,9 +82,10 @@ async function webFile(root, relative) {
 /** Starts the local fixture service with a real zip and compiled Web package. */
 export async function startMockDist({
   nativePackage, webAssets, port = 0, mode = 'online', site = new Map(),
-  appId: selectedApp, entryPath, bridgeCatalog = false, developerTls,
+  appId: selectedApp, entryPath, bridgeCatalog = false, bridgePlatform = 'android', developerTls,
 }) {
   if (!MODES.has(mode)) throw new Error('Unknown mock distribution mode')
+  if (!['android', 'ios'].includes(bridgePlatform)) throw new Error('Unknown native catalog platform')
   const [launch, manifest, archive] = await Promise.all([fixture('launch'), fixture('manifest'), readFile(nativePackage)])
   if (archive.length < 4 || archive.readUInt32LE(0) !== 0x04034b50) throw new Error('Provide a non-empty Dimina zip package')
   const appId = selectedApp ?? manifest.request.app_id
@@ -92,7 +93,7 @@ export async function startMockDist({
   if (entryPath !== undefined && !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(entryPath)) throw new Error('Invalid fixture path')
   const alias = launch.launch_request.app_id
   const deviceKey = launch.launch_request.device_key_ref
-  const catalog = bridgeCatalog ? createBridgeCatalogFixture(appId, deviceKey) : undefined
+  const catalog = bridgeCatalog ? createBridgeCatalogFixture(appId, deviceKey, bridgePlatform) : undefined
   const developer = developerTls && catalog ? createHttpsServer(developerTls, catalog.developerRequest) : undefined
   let developerPort
   const appRoot = await realpath(join(webAssets, appId))
@@ -232,6 +233,7 @@ async function main() {
     'native-package': { type: 'string' }, 'web-assets': { type: 'string' },
     port: { type: 'string', default: '5129' }, mode: { type: 'string', default: 'online' },
     'app-id': { type: 'string' }, 'entry-path': { type: 'string' }, 'bridge-catalog': { type: 'boolean' },
+    'bridge-platform': { type: 'string' },
     'developer-key': { type: 'string' }, 'developer-cert': { type: 'string' },
   } })
   if (!values['native-package'] || !values['web-assets']) throw new Error('Provide --native-package and --web-assets')
@@ -243,7 +245,8 @@ async function main() {
   const developerTls = key ? { key: await readFile(key), cert: await readFile(cert) } : undefined
   const server = await startMockDist({
     nativePackage: values['native-package'], webAssets: values['web-assets'], port: Number(values.port), mode: values.mode,
-    appId: values['app-id'], entryPath: values['entry-path'], bridgeCatalog: values['bridge-catalog'], developerTls,
+    appId: values['app-id'], entryPath: values['entry-path'], bridgeCatalog: values['bridge-catalog'],
+    bridgePlatform: values['bridge-platform'], developerTls,
   })
   console.log(server.developerOrigin ? JSON.stringify({ origin: server.origin, developerOrigin: server.developerOrigin }) : server.origin)
 }

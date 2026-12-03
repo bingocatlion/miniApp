@@ -59,7 +59,8 @@ def make_probe_assets(sample_dir, output, launch_app, scenario):
         script = "on-launch-subscription.js"
     if scenario == "catalog":
         script = "on-launch-catalog.js"
-    hook = (DEMO / "bridge-probe" / script).read_bytes().strip()
+    probe_dir = DEMO.parent if scenario == "catalog" else DEMO
+    hook = (probe_dir / "bridge-probe" / script).read_bytes().strip()
     if scenario == "catalog":
         catalog = (ROOT / "sdk/tests/bridge-fixtures/catalog.json").read_bytes()
         hook = hook.replace(b"__BRIDGE_FIXTURE_CATALOG__", catalog)

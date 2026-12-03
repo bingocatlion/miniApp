@@ -11,7 +11,16 @@ public enum MpPlatform {
 
     /// Builds the real native SDK and installs its compiled extension modules.
     public static func initialize(config: MpConfig, signer: PlatformDeviceSigner) async throws -> MpSdk {
-        let sdk = try await MpSdkBuilder(config: config, signer: signer).build()
+        try await initialize(config: config, signer: signer, consent: nil)
+    }
+
+    /// Installs the host's trusted consent presenter before processing developer authorization.
+    public static func initialize(
+        config: MpConfig, signer: PlatformDeviceSigner, consent: PlatformConsentUi?
+    ) async throws -> MpSdk {
+        let builder = try MpSdkBuilder(config: config, signer: signer)
+        if let consent { try builder.setConsentUi(ui: consent) }
+        let sdk = try await builder.build()
         do {
             try registerExtModules(sdk: sdk)
         } catch {

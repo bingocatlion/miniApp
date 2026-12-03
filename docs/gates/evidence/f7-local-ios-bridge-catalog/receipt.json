@@ -1,0 +1,67 @@
+{
+  "checkedDate": "2026-12-03",
+  "rustSdkSourceRevision": "c6509225",
+  "runtime": {
+    "device": "iPhone 17 ARM64 Simulator",
+    "os": "iOS 27.2",
+    "xcode": "27.2 (27B48)",
+    "dimina": "1.8.0",
+    "configuration": "Release",
+    "distribution": "loopback MockDist with signed host and device requests"
+  },
+  "catalogSha256": "ae90faed60076bf3a3cb98a1d3976cf3c218579dcf6d05c01a473030b5b18760",
+  "sharedWorkerSourceSha256": "31a62b6fa7d733135203d347c3046c5fb8937581eeb1c191d9279ce071ba882b",
+  "fullArtifact": {
+    "test": "BridgeCatalogTests/testCompleteSharedCatalog",
+    "passed": 1,
+    "sdkArchiveSha256": "e5460b3bb2e79b3bb8c5ae20770a769ff691cd81f2fdf3b2fa771ba053d272b0",
+    "hostExecutableSha256": "132009827caad6abbdd8f562f408135c77b3f6ab8eab24b4662343f4813c2ae4",
+    "workerOneShotEvents": 75,
+    "workerEventStreams": 6,
+    "workerInitialSnapshots": ["MPAuth", "MPIM", "MPUpdate"],
+    "workerEndPacketsAfterRevocation": 6,
+    "nativeStreamAdmissionErrors": 6,
+    "developerConsentCancelCode": 9003,
+    "approvedLoopbackHttpsBearerStatus": 200,
+    "imCredentialDenialCode": 3801,
+    "streamOverflowCode": 9015,
+    "recoveredStreamInitialSequence": 1
+  },
+  "reducedArtifact": {
+    "test": "BridgeCatalogTests/testReducedCatalogSurface",
+    "sdkArchiveSha256": "e562c70737e74d096226372361cb4ece75a3a063d5522b88035e801134416087",
+    "before": {"failed": 1, "reason": "missing native compiled-feature receipt"},
+    "passed": 1,
+    "compiledOutModule": "MPP2P",
+    "errorCode": 9012,
+    "errorReason": "not_compiled"
+  },
+  "verifiedFailureFixtures": [
+    "ticket_mismatch", "capability_missing", "invalid_virtual_path", "surface_disabled", "not_implemented",
+    "unknown_event", "bridge_too_old", "payload_too_large", "event_overflow", "im_session_not_allowed",
+    "account_not_bound", "user_cancelled", "invalid_scope", "manifest_domain_denied", "launch_info_unavailable"
+  ],
+  "performance": {
+    "test": "BR06PerformanceTests/testPublishedBridgeHelloPerformance",
+    "passed": 1,
+    "warmup": 32,
+    "handlerSamples": 1000,
+    "handlerMainThreadSamples": 0,
+    "handlerP99Ns": 12875,
+    "replySamples": 1000,
+    "replyMainThreadSamples": 1000,
+    "replyP99Ns": 15666,
+    "budgetNs": 1000000
+  },
+  "regressions": {
+    "iOSReopenAndOldStreamRoute": "passed",
+    "iOSPublishedLaunchAndRefusal": "passed",
+    "androidSharedWorkerConnectedCheck": {
+      "test": "HostLaunchTest.shouldCheckTheCompleteBridgeCatalog",
+      "runtime": "Android API 34 ARM64",
+      "passed": 1,
+      "nonLoopbackIpv4AndIpv6RejectedBeforeTest": true
+    }
+  },
+  "deviceMatrixTrackedSeparately": "F7 13.1"
+}

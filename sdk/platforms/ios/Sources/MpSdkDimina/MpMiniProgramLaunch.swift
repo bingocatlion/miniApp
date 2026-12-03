@@ -17,6 +17,7 @@ public enum MpMiniProgramLaunchError: Error {
     case invalidPlan
     case presentationInProgress
     case presentationFailed
+    case closed
 }
 
 /// A presented Dimina container and the authorization that belongs to it.
@@ -36,6 +37,22 @@ public final class MpMiniProgramLaunch {
         self.app = app
         self.ticket = ticket
     }
+
+    /// Binds the account to this presentation's ticket and canonical app.
+    public func bindApp(hostUserToken: String? = nil) async throws -> AppSession {
+        guard let ticket else { throw MpMiniProgramLaunchError.closed }
+        return try await sdk.bindApp(appId: appId, options: BindOptions(
+            launchTicket: ticket, hostUserToken: hostUserToken
+        ))
+    }
+
+    #if MP_HOST_BRIDGE_UI_TEST
+    /// Lets the fixture close the native ticket while the worker can still observe terminal events.
+    func fixtureTicket() throws -> String {
+        guard let ticket else { throw MpMiniProgramLaunchError.closed }
+        return ticket
+    }
+    #endif
 
     /// Ends a visible presentation from host code and releases its ticket.
     public func close() async throws {

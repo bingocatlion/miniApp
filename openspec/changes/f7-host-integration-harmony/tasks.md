@@ -136,8 +136,8 @@
 - [x] 8.2 实现 `startMiniProgram`：`DMPAppConfig.updateManifestUrl`、`appWithConfig(appConfig:)`、`DMPLaunchConfig.query=["__mpt":T]`、`await app.launch(launchConfig:)`；`action=uninstall` 调 `uninstallMiniProgram(appId:clearUserData:)`；验证：XCUITest BR-08、BD-02 iOS 部分通过
   - 2026-12-02 iOS 27.2 模拟器 XCUITest 使用真实 Swift SDK 与 DiminaKit，从回环分发夹具按别名安装发布包，读取启动票据并在胶囊关闭时撤销。`keep` 保留已安装包，`uninstall` 删除规范 App ID 的包，两次拒绝均返回 9018。真实服务端清单轮换由 11.4 跟踪。 [iOS 发布启动回执](../../../docs/gates/evidence/f7-local-ios-published-launch/receipt.json)
   - 2026-12-02 正式服务端清单按已验证的 iOS 设备取所选发布槽位的入口。真实 PostgreSQL 及分发进程核对稳定版默认入口、候选版显式入口和 Android 空字段。 [清单兼容回执](../../../docs/gates/evidence/f7-local-ios-manifest-path-259298bc/receipt.json)
-- [ ] 8.3 iOS 跑全部 bridge fixture 与 BR-06；验证：XCTest fixture 全绿，p99 < 1 ms
-  - 2026-12-03 iOS Release XCTest 验证 Dimina worker 的 `MPAuth` 首帧、两份逻辑订阅、取消和重开的旧路由隔离。BR-06 复测处理器 p99 0.014583 ms，主线程回调 p99 0.027584 ms。下一阶段接入共享目录的剩余模块与失败样本。 [iOS 验收回执](../../../docs/gates/evidence/f7-local-ios-bridge-stream-route/receipt.json)
+- [x] 8.3 iOS 跑全部 bridge fixture 与 BR-06；验证：XCTest fixture 全绿，p99 < 1 ms
+  - 2026-12-03 iOS 27.2 Release XCTest 在同一共享目录上核对 75 个一次性入口、6 条事件流和 15 类失败样本。全能力和关闭 P2P 的制品均通过，覆盖开发者授权取消、回环 HTTPS Bearer、Wire2 凭据拒绝、队列溢出恢复、票据撤销与重新启动。BR-06 同版处理器 p99 0.012875 ms，主线程回调 p99 0.015666 ms。 [iOS 全量验收回执](../../../docs/gates/evidence/f7-local-ios-bridge-catalog/receipt.json)
 
 ## 9. Web 平台壳（第 8–10 周，C2）
 
