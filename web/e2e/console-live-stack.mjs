@@ -193,7 +193,17 @@ export async function startLiveStack() {
     }, 'F3 API');
     const tenant = await tenantGateway(apiOrigin, receipt.tenant_domain);
     listeners.push(tenant.relay);
-    return { apiOrigin, tenantOrigin: tenant.origin, receipt, close };
+    /** Puts only the tenant seeded in this disposable database into the suspended state. */
+    async function suspendFixtureTenant() {
+      assert.match(receipt.tenant_domain, /^[a-z0-9.-]+$/);
+      const { stdout } = await sql(
+        `UPDATE public.tenants SET state = 'suspended' WHERE id IN (
+           SELECT tenant_id FROM mp_saas.tenant_domain WHERE domain = '${receipt.tenant_domain}'
+         )`, 'console_fixture'
+      );
+      assert.match(stdout, /^UPDATE 1\s*$/);
+    }
+    return { apiOrigin, tenantOrigin: tenant.origin, receipt, close, suspendFixtureTenant };
   } catch (error) {
     try {
       await close();
