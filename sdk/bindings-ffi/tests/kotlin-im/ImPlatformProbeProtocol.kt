@@ -164,6 +164,11 @@ internal suspend fun driveImPlatformProbe(
                     val history = client.history(command.getString("conversation"), latest)
                     report("HISTORY", JSONArray(history.messages.map { it.convSeq }).toString())
                 }
+                "revoke" -> {
+                    val account = requireNotNull(auth)
+                    account.revokeAuthorization(account.getAuthorizations().single().id)
+                    report("AUTHORIZATION_REVOKED")
+                }
                 "logout" -> {
                     sdk.onHostLogout()
                     auth?.use {

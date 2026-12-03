@@ -126,7 +126,16 @@ impl AppTokenProvider {
         rejected: Option<&AppAccessToken>,
         minimum: Duration,
     ) -> SdkResult<Arc<AppAccessToken>> {
-        let (sdk, user) = self.app.oauth_context(&self.scopes)?;
+        let (sdk, _) = self.app.oauth_context(&self.scopes)?;
+        let gate = sdk.bindings.oauth_gate(&self.app)?;
+        let mut turn = gate.read().await;
+        if *turn {
+            drop(turn);
+            let mut pending = gate.write().await;
+            self.app.finish_oauth_cleanup(&sdk, &mut pending).await?;
+            turn = tokio::sync::RwLockWriteGuard::downgrade(pending);
+        }
+        let (_, user) = self.app.oauth_context(&self.scopes)?;
         let slot = self.slot.upgrade().ok_or_else(inactive)?;
         let receipt = match slot.acquire(rejected, minimum)? {
             Acquisition::Cached(receipt) => receipt,
@@ -150,6 +159,7 @@ impl AppTokenProvider {
             }
         };
         self.app.oauth_context(&self.scopes)?;
+        drop(turn);
         Ok(receipt)
     }
 

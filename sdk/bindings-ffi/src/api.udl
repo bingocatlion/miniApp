@@ -275,6 +275,9 @@ interface AuthClient {
 
     [Async, Throws=NativeAccountError]
     sequence<Authorization> get_authorizations();
+
+    [Async, Throws=NativeAccountError]
+    void revoke_authorization(string id);
 };
 
 interface UserInfo {

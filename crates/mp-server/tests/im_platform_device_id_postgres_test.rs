@@ -2146,8 +2146,9 @@ async fn exercise_bound_platform_credentials(
                 .app_data(cursor_codec.clone())
                 .wrap_fn(move |mut request, service| {
                     // The local probe connects to a random loopback port. Simulate the issuer's
-                    // edge routing for issuer-scoped reads without changing their handlers.
-                    if developer_auth && matches!(request.path(), "/oauth2/userinfo" | "/v1/open/authorizations") {
+                    // edge routing for issuer-scoped requests before entering the handlers.
+                    if developer_auth && (matches!(request.path(), "/oauth2/userinfo" | "/v1/open/authorizations")
+                        || request.path().starts_with("/v1/open/authorizations/")) {
                         request.headers_mut().insert(
                             header::HOST, header::HeaderValue::from_static("userinfo.fixture.invalid"),
                         );
@@ -6170,11 +6171,34 @@ async fn verify_bound_generated_im(
         history,
         (second_seq + 1..=second_seq + 5).rev().collect::<Vec<_>>()
     );
+    if developer_auth {
+        left.write(json!({"action": "revoke"})).await;
+        left.read(&marker("AUTHORIZATION_REVOKED")).await;
+        #[derive(QueryableByName)]
+        struct R1Job {
+            #[diesel(sql_type = BigInt)]
+            count: i64,
+        }
+        let job = diesel::sql_query(
+            "SELECT count(*) FROM mp_auth.revocation_job j
+             JOIN mp_auth.consent c ON c.tenant_id = j.tenant_id
+               AND c.user_id::text = j.scope->>'user_id'
+               AND c.miniapp_id::text = j.scope->>'miniapp_id'
+             WHERE j.tenant_id = $1 AND j.reason = 'consent_revoked' AND j.state = 'done'
+               AND c.revoked_at IS NOT NULL AND c.revoked_by = 'user'",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<R1Job>(seed)
+        .unwrap();
+        assert_eq!(job.count, 1);
+    }
     left.write(json!({"action": "logout", "conversation": conversation}))
         .await;
     if developer_auth {
         left.read(&marker("DEVELOPER_AUTH_CLOSED")).await;
-        println!("BOUND_{runtime}_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1");
+        println!(
+            "BOUND_{runtime}_DEVELOPER_AUTH_PASS hosts=2 grants=4 revocations=1 logout_closes=1"
+        );
     }
     if runtime == "SWIFT" {
         left.read(&marker("STORE_CLOSED")).await;

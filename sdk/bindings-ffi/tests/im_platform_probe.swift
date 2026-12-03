@@ -255,6 +255,11 @@ private struct ImPlatformProbe {
                 let history = try await client.history(conversation: conversation, query: latest)
                 let sequences = try JSONEncoder().encode(history.messages.map(\.convSeq))
                 Reporter.shared.send("SWIFT_IM_HISTORY", String(decoding: sequences, as: UTF8.self))
+            case "revoke":
+                let receipts = try await auth.getAuthorizations()
+                guard receipts.count == 1 else { throw ProbeError.invalidDeveloperGrant }
+                try await auth.revokeAuthorization(id: receipts[0].id)
+                Reporter.shared.send("SWIFT_IM_AUTHORIZATION_REVOKED")
             case "logout":
                 guard let conversation = command.conversation else { throw ProbeError.unexpectedCommand }
                 try await sdk.onHostLogout()

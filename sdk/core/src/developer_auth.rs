@@ -5,7 +5,7 @@ pub use mp_contract::OauthAuthorizeResponseConsent as ConsentPrompt;
 use mp_contract::{
     MethodSpec, OauthAuthorize, OauthAuthorizeConsent, OauthAuthorizeConsentRequest,
     OauthAuthorizeConsentResponse, OauthAuthorizeRequest, OauthAuthorizeResponse, OauthUserinfo,
-    OpenAuthorizationsList,
+    OpenAuthorizationsList, OpenAuthorizationsRevoke, OpenAuthorizationsRevokeResponse,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use serde::{Deserialize, Serialize};
@@ -121,6 +121,44 @@ impl AuthorizeResult {
 }
 
 impl AppSession {
+    /// Revokes a receipt for this application and retires its local OAuth grants.
+    pub async fn revoke_authorization(&self, id: uuid::Uuid) -> SdkResult<()> {
+        let path = format!(
+            "/v1/open{}",
+            OpenAuthorizationsRevoke::PATH.replace("{id}", &id.to_string())
+        );
+        self.with_app_access(
+            &["openid"],
+            &path,
+            Some("view=app"),
+            async |sdk, url, headers| {
+                let gate = sdk.bindings.oauth_gate(self)?;
+                let mut pending = gate.write().await;
+                self.oauth_context(&[])?;
+                let origin = sdk.auth();
+                #[cfg(not(target_arch = "wasm32"))]
+                let reply = origin.delete(url, headers, sdk.runtime()).await?;
+                #[cfg(target_arch = "wasm32")]
+                let reply = origin.delete(url, headers).await?;
+                let result =
+                    decode_envelope::<OpenAuthorizationsRevokeResponse>(reply.status, &reply.body)
+                        .map(|_| ());
+                if result.is_ok()
+                    || result
+                        .as_ref()
+                        .is_err_and(|error| error.error_code() == 3414)
+                {
+                    *pending = true;
+                    sdk.bindings.clear_oauth_tokens(self)?;
+                    self.publish_auth_revocation(sdk);
+                    self.finish_oauth_cleanup(sdk, &mut pending).await?;
+                }
+                result
+            },
+        )
+        .await
+    }
+
     /// Lists the active authorization receipts for this bound application.
     pub async fn get_authorizations(&self) -> SdkResult<Vec<Authorization>> {
         // Use the open prefix directly to keep console routes out of native SDK artifacts.
@@ -161,6 +199,25 @@ impl AppSession {
         query: Option<&str>,
         decode_reply: impl Fn(u16, &[u8]) -> SdkResult<T>,
     ) -> SdkResult<T> {
+        self.with_app_access(scopes, path, query, async |sdk, url, headers| {
+            let origin = sdk.auth();
+            #[cfg(not(target_arch = "wasm32"))]
+            let reply = origin.get(url, headers, sdk.runtime()).await?;
+            #[cfg(target_arch = "wasm32")]
+            let reply = origin.get(url, headers).await?;
+            decode_reply(reply.status, &reply.body)
+        })
+        .await
+    }
+
+    /// Runs a request against the configured issuer within the bound launch lifetime.
+    async fn with_app_access<T>(
+        &self,
+        scopes: &[&str],
+        path: &str,
+        query: Option<&str>,
+        mut send: impl AsyncFnMut(&MpSdk, url::Url, &[(&'static str, &str)]) -> SdkResult<T>,
+    ) -> SdkResult<T> {
         let approved = normalize_scopes(scopes)?;
         let (sdk, _) = self.oauth_context(&approved)?;
         let lifetime = self.lifetime(&sdk)?;
@@ -175,11 +232,7 @@ impl AppSession {
                     url.set_query(query);
                     let bearer = Zeroizing::new(format!("Bearer {}", receipt.access_token()));
                     let headers = [("authorization", bearer.as_str())];
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let reply = origin.get(url, &headers, sdk.runtime()).await?;
-                    #[cfg(target_arch = "wasm32")]
-                    let reply = origin.get(url, &headers).await?;
-                    decode_reply(reply.status, &reply.body)
+                    send(&sdk, url, &headers).await
                 })
                 .await?;
             self.oauth_context(&approved)?;

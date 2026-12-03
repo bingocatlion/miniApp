@@ -130,7 +130,24 @@ impl CredentialVault {
         let Some(app_id) = app_id else {
             return self.store.delete(&self.namespace).await;
         };
-        if let Some(mut record) = self.load().await? {
+        self.clear_app(app_id, None).await
+    }
+
+    /// Deletes a revoked grant only from the still-bound account's protected record.
+    pub(crate) async fn clear_revoked_app(&self, sdk: &MpSdk, app: &AppSession) -> SdkResult<()> {
+        let _turn = self.turn.lock().await;
+        let account = app.bound_account(sdk)?;
+        self.clear_app(app.namespace().app_id(), Some(&account))
+            .await
+    }
+
+    /// Rewrites the protected record after removing an application's refresh tokens.
+    async fn clear_app(&self, app_id: &str, account: Option<&str>) -> SdkResult<()> {
+        if let Some(mut record) = self
+            .load()
+            .await?
+            .filter(|record| account.is_none_or(|account| record.account == account))
+        {
             if record.apps.remove(app_id).is_some() {
                 self.save(&record).await?;
             }

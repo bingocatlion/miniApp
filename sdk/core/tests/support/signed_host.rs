@@ -102,7 +102,7 @@ pub(super) async fn read_request(
     read_request_with_method(listener, "POST", path).await
 }
 
-/// Captures an HTTP request with an explicit method, allowing an empty GET body.
+/// Captures an HTTP request with an explicit method, allowing an empty GET or DELETE body.
 pub(super) async fn read_request_with_method(
     listener: &TcpListener,
     method: &str,
@@ -129,7 +129,7 @@ pub(super) async fn read_request_with_method(
             .insert(name.to_ascii_lowercase(), value.to_owned())
             .is_none());
     }
-    let content_length = if method == "GET" {
+    let content_length = if matches!(method, "GET" | "DELETE") {
         headers
             .get("content-length")
             .map(|value| value.parse().unwrap())

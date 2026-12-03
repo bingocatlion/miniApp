@@ -163,6 +163,7 @@ mod tests {
             "UserInfo get_user_info(sequence<string> with_scopes)",
             "interface UserInfo",
             "sequence<Authorization> get_authorizations()",
+            "void revoke_authorization(string id)",
             "dictionary Authorization {",
         ] {
             assert!(platform.contains(entry), "host UDL lacks {entry}");

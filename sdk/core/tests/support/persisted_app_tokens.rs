@@ -260,6 +260,247 @@ async fn should_delete_only_the_unbound_app_credentials_when_keeping_application
     assert!(!value.contains(first_refresh.expose()));
 }
 
+/// Verifies a concurrent refresh is retired with its app and another app keeps both grants.
+#[tokio::test]
+async fn should_clear_only_the_revoked_apps_cached_and_durable_tokens() {
+    let storage = Arc::new(TestStore::default());
+    let mut fixture =
+        AppBindingFixture::with_builder(|builder| builder.secure_credential_store(storage.clone()))
+            .await;
+    let device = token(TokenPrefix::DeviceSession);
+    let first = fixture.bind_launch(Some(&device), &["im"]).await;
+    let scopes = ["im.session", "offline_access"];
+    let first_provider = first.token_provider(&scopes).unwrap();
+    let (first_access, first_refresh) = (
+        token(TokenPrefix::AccessToken),
+        token(TokenPrefix::RefreshToken),
+    );
+    let (_, issued) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            serve_initial(&fixture, &first_access, &first_refresh),
+            first_provider.current()
+        )
+    })
+    .await
+    .unwrap();
+    issued.unwrap();
+    fixture.app_id = PublicIdKind::MiniApp.encode(777);
+    let second = fixture.bind_launch(None, &["im"]).await;
+    let second_provider = second.token_provider(&scopes).unwrap();
+    let (second_access, second_refresh) = (
+        token(TokenPrefix::AccessToken),
+        token(TokenPrefix::RefreshToken),
+    );
+    let (_, second_grant) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            serve_initial(&fixture, &second_access, &second_refresh),
+            second_provider.current()
+        )
+    })
+    .await
+    .unwrap();
+    let second_grant = second_grant.unwrap();
+    let id = uuid::Uuid::now_v7();
+    let openid_access = token(TokenPrefix::AccessToken);
+    let rotated_access = token(TokenPrefix::AccessToken);
+    let rotated_refresh = token(TokenPrefix::RefreshToken);
+    let (rotation_sent, during_rotation) = tokio::sync::oneshot::channel();
+    let issuer = async {
+        serve_openid(&fixture, first.namespace().app_id(), &openid_access).await;
+        serve_revocation(
+            &fixture,
+            id,
+            &openid_access,
+            "503 Service Unavailable",
+            json!({"code":1003}),
+        )
+        .await;
+        let (mut stream, _, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+        let form: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+        assert_eq!(form["grant_type"], "refresh_token");
+        assert!(form["refresh_token"] == first_refresh.expose());
+        rotation_sent.send(()).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), fixture.server.accept())
+                .await
+                .is_err(),
+            "revocation waits until an earlier refresh has been published"
+        );
+        grant(&mut stream, &rotated_access, &rotated_refresh).await;
+        serve_revocation(
+            &fixture,
+            id,
+            &openid_access,
+            "200 OK",
+            json!({"code":0,"data":{}}),
+        )
+        .await;
+    };
+    let client = async {
+        assert_eq!(
+            first
+                .revoke_authorization(id)
+                .await
+                .unwrap_err()
+                .error_code(),
+            1003
+        );
+        let active = first_provider.current().await.unwrap();
+        assert!(active.access_token() == first_access.expose());
+        assert!(storage_contains(&storage, &first_refresh));
+        let during_refresh = async {
+            during_rotation.await.unwrap();
+            first.revoke_authorization(id).await
+        };
+        let (renewed, retired) =
+            tokio::join!(first_provider.refresh_expired(&active), during_refresh);
+        assert!(renewed.unwrap().access_token() == rotated_access.expose());
+        retired.unwrap();
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(issuer, client);
+    })
+    .await
+    .unwrap();
+    assert!(!storage_contains(&storage, &first_refresh));
+    assert!(!storage_contains(&storage, &rotated_refresh));
+    assert_eq!(
+        first_provider.current().await.unwrap_err().error_code(),
+        9010
+    );
+    assert!(first.token_provider(&scopes).is_ok());
+    assert!(Arc::ptr_eq(
+        &second_provider.current().await.unwrap(),
+        &second_grant
+    ));
+    storage.assert_saved(&second_refresh, &second_access);
+}
+
+/// Verifies a failed local deletion prevents an old refresh from reaching the issuer.
+#[tokio::test]
+async fn should_retry_protected_cleanup_before_using_a_revoked_apps_credentials() {
+    let storage = Arc::new(TestStore::default());
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.secure_credential_store(storage.clone()))
+            .await;
+    let device = token(TokenPrefix::DeviceSession);
+    let app = fixture.bind_launch(Some(&device), &["im"]).await;
+    let scopes = ["im.session", "offline_access"];
+    let old_provider = app.token_provider(&scopes).unwrap();
+    let old_access = token(TokenPrefix::AccessToken);
+    let old_refresh = token(TokenPrefix::RefreshToken);
+    let ((), issued) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            serve_initial(&fixture, &old_access, &old_refresh),
+            old_provider.current()
+        )
+    })
+    .await
+    .unwrap();
+    issued.unwrap();
+
+    storage.reject_delete.store(true, Ordering::Relaxed);
+    let id = uuid::Uuid::now_v7();
+    let bearer = token(TokenPrefix::AccessToken);
+    let issuer = async {
+        serve_openid(&fixture, &fixture.app_id, &bearer).await;
+        serve_revocation(&fixture, id, &bearer, "200 OK", json!({"code":0,"data":{}})).await;
+    };
+    let ((), result) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(issuer, app.revoke_authorization(id))
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        result,
+        Err(mp_sdk_core::SdkError::StorageError(_))
+    ));
+    assert!(storage_contains(&storage, &old_refresh));
+    let new_provider = app.token_provider(&scopes).unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(1), new_provider.current())
+        .await
+        .unwrap();
+    assert!(matches!(
+        result,
+        Err(mp_sdk_core::SdkError::StorageError(_))
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), fixture.server.accept())
+            .await
+            .is_err()
+    );
+
+    storage.reject_delete.store(false, Ordering::Relaxed);
+    let new_access = token(TokenPrefix::AccessToken);
+    let new_refresh = token(TokenPrefix::RefreshToken);
+    let ((), issued) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            serve_initial(&fixture, &new_access, &new_refresh),
+            new_provider.current()
+        )
+    })
+    .await
+    .unwrap();
+    assert!(issued.unwrap().access_token() == new_access.expose());
+    assert!(!storage_contains(&storage, &old_refresh));
+    storage.assert_saved(&new_refresh, &new_access);
+}
+
+/// Finds a protected refresh in this test's vault without printing credential material.
+fn storage_contains(storage: &TestStore, refresh: &OpaqueToken) -> bool {
+    storage
+        .records
+        .lock()
+        .unwrap()
+        .values()
+        .any(|bytes| String::from_utf8_lossy(bytes).contains(refresh.expose()))
+}
+
+/// Serves one application-specific OpenID authorization and SDK access exchange.
+async fn serve_openid(fixture: &AppBindingFixture, app_id: &str, access: &OpaqueToken) {
+    let (mut stream, _, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
+    let request: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(request["client_id"], format!("{app_id}.sdk"));
+    assert_eq!(request["scope"], "openid");
+    let code = token(TokenPrefix::AuthorizationCode);
+    reply(
+        &mut stream,
+        "200 OK",
+        json!({"code":0,"data":{
+            "status":"code", "code":code.expose(), "expires_in":60
+        }}),
+    )
+    .await;
+    let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+    reply(
+        &mut stream,
+        "200 OK",
+        json!({
+            "access_token":access.expose(),"token_type":"Bearer","scope":"openid","expires_in":900
+        }),
+    )
+    .await;
+}
+
+/// Requires an app-scoped DELETE with the SDK's OpenID bearer.
+async fn serve_revocation(
+    fixture: &AppBindingFixture,
+    id: uuid::Uuid,
+    access: &OpaqueToken,
+    status: &str,
+    response: Value,
+) {
+    let (mut stream, headers, body) = signed_host::read_request_with_method(
+        &fixture.server,
+        "DELETE",
+        &format!("/v1/open/authorizations/{id}?view=app"),
+    )
+    .await;
+    assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+    assert!(body.is_empty());
+    reply(&mut stream, status, response).await;
+}
+
 fn token(prefix: TokenPrefix) -> OpaqueToken {
     OpaqueToken::generate(prefix).unwrap()
 }

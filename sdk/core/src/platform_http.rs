@@ -122,6 +122,23 @@ impl PlatformOrigin {
         .await
     }
 
+    /// Sends a bounded DELETE on the same redirect-free platform transport.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn delete(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<PlatformReply> {
+        self.send_native(
+            self.client.delete(url),
+            headers,
+            runtime,
+            Some(MAX_PLATFORM_GET_BYTES),
+        )
+        .await
+    }
+
     /// Executes an origin-bound request with credentials marked as sensitive.
     #[cfg(not(target_arch = "wasm32"))]
     async fn send_native(
@@ -187,7 +204,7 @@ impl PlatformOrigin {
         headers: &[(&'static str, &str)],
         body: Zeroizing<Vec<u8>>,
     ) -> SdkResult<PlatformReply> {
-        self.fetch_browser(url, headers, Some(body)).await
+        self.fetch_browser("POST", url, headers, Some(body)).await
     }
 
     /// Sends a browser GET with no ambient cookies or redirect forwarding.
@@ -197,13 +214,24 @@ impl PlatformOrigin {
         url: Url,
         headers: &[(&'static str, &str)],
     ) -> SdkResult<PlatformReply> {
-        self.fetch_browser(url, headers, None).await
+        self.fetch_browser("GET", url, headers, None).await
     }
 
-    /// Uses the browser's native async transport for platform GET and POST.
+    /// Sends a browser DELETE without ambient cookies or redirect forwarding.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn delete(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+    ) -> SdkResult<PlatformReply> {
+        self.fetch_browser("DELETE", url, headers, None).await
+    }
+
+    /// Uses the browser's native async transport for platform requests.
     #[cfg(target_arch = "wasm32")]
     async fn fetch_browser(
         &self,
+        method: &str,
         url: Url,
         headers: &[(&'static str, &str)],
         body: Option<Zeroizing<Vec<u8>>>,
@@ -215,13 +243,11 @@ impl PlatformOrigin {
         };
 
         let options = RequestInit::new();
-        let is_get = body.is_none();
+        let bounded = body.is_none();
+        options.set_method(method);
         if let Some(body) = body {
-            options.set_method("POST");
             let body = js_sys::Uint8Array::from(body.as_slice());
             options.set_body(body.as_ref());
-        } else {
-            options.set_method("GET");
         }
         options.set_mode(RequestMode::Cors);
         options.set_redirect(RequestRedirect::Error);
@@ -245,7 +271,7 @@ impl PlatformOrigin {
                 .await
                 .map_err(|_| transport_error())?;
             let bytes = js_sys::Uint8Array::new(&bytes);
-            if is_get && bytes.length() as usize > MAX_PLATFORM_GET_BYTES {
+            if bounded && bytes.length() as usize > MAX_PLATFORM_GET_BYTES {
                 return Err(response_too_large());
             }
             Ok(PlatformReply {

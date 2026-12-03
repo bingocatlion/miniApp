@@ -70,6 +70,8 @@ if let ticket = plan.ticket {
 
 `getAuthorizations()` 复用 SDK 的应用 Bearer 读取当前小程序的有效同意记录，返回授权 ID、作用域、授予时间和可选的最近使用时间。时间为 RFC 3339。应用视图固定为 `view=app`，收到其他应用的记录或额外分页时拒绝该响应。
 
+`revokeAuthorization(id)` 接收用户在授权列表中选中的授权 ID。Auth 确认后，SDK 清理当前应用的内存访问凭据及安全存储中的刷新令牌，并发布授权变更。该操作等待已经开始的令牌签发或续期结束，再发送撤销请求。若安全存储删除失败，调用返回存储错误。后续取令牌会先重试清理，清理完成后才申请新凭据。启动票据继续按原有生命周期管理。
+
 ```swift
 let auth = try appSession.auth()
 let grant = try await auth.authorize(scopes: ["openid", "profile"], prompt: .consent)
@@ -77,6 +79,8 @@ let scopes = grant.grantedScopes()
 let profile = try await auth.getUserInfo(withScopes: ["profile"])
 let authorizations = try await auth.getAuthorizations()
 let nickname = profile.nickname()
+// 用户确认撤销选中的授权后调用
+// try await auth.revokeAuthorization(id: selectedAuthorization.id)
 ```
 
 ```kotlin
@@ -85,6 +89,8 @@ val login = auth.login()
 val lifetimeSeconds = login.expiresIn()
 val openid = auth.getUserInfo(emptyList()).use { it.openid() }
 val authorizations = auth.getAuthorizations()
+// 用户确认撤销选中的授权后调用
+// auth.revokeAuthorization(selectedAuthorization.id)
 ```
 
 ### Swift 和 Kotlin 的应用本地 Store

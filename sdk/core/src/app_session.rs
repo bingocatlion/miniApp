@@ -201,7 +201,7 @@ impl AppSession {
     /// Rechecks the current binding and the ticket's scope approval before using OAuth.
     pub(crate) fn oauth_context(&self, scopes: &[String]) -> SdkResult<(Arc<MpSdk>, String)> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
-        let user = sdk.bindings.user(&self.namespace, self.epoch)?;
+        let user = self.bound_account(&sdk)?;
         let approved = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -219,6 +219,26 @@ impl AppSession {
             });
         }
         Ok((sdk, user))
+    }
+
+    /// Checks the account generation independently of the lifetime of this container's ticket.
+    pub(crate) fn bound_account(&self, sdk: &MpSdk) -> SdkResult<String> {
+        sdk.bindings.user(&self.namespace, self.epoch)
+    }
+
+    /// Completes a confirmed revocation's durable cleanup while holding the OAuth gate exclusively.
+    pub(crate) async fn finish_oauth_cleanup(
+        &self,
+        sdk: &MpSdk,
+        pending: &mut bool,
+    ) -> SdkResult<()> {
+        if *pending {
+            if let Some(vault) = &sdk.credential_vault {
+                vault.clear_revoked_app(sdk, self).await?;
+            }
+            *pending = false;
+        }
+        Ok(())
     }
 
     /// Delivers a confirmed OAuth revocation to the requesting launch generation.
@@ -389,6 +409,7 @@ struct BindingState {
 struct BoundApp {
     epoch: u64,
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
+    oauth_cleanup: Arc<tokio::sync::RwLock<bool>>,
     closed: tokio_util::sync::CancellationToken,
     containers: HashMap<[u8; 32], BoundContainer>,
     #[cfg(feature = "store")]
@@ -586,6 +607,7 @@ impl ApplicationBindings {
                 BoundApp {
                     epoch,
                     tokens: HashMap::new(),
+                    oauth_cleanup: Default::default(),
                     closed: Default::default(),
                     containers: HashMap::new(),
                     #[cfg(feature = "store")]
@@ -671,6 +693,34 @@ impl ApplicationBindings {
             .filter(|binding| binding.epoch == session.epoch)
             .ok_or_else(inactive_session)?;
         Ok(Arc::downgrade(binding.tokens.entry(scopes).or_default()))
+    }
+
+    /// Shares the grant and revocation gate across all launches of this application.
+    pub(crate) fn oauth_gate(
+        &self,
+        session: &AppSession,
+    ) -> SdkResult<Arc<tokio::sync::RwLock<bool>>> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state
+            .epochs
+            .get(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .map(|binding| binding.oauth_cleanup.clone())
+            .ok_or_else(inactive_session)
+    }
+
+    /// Retires the in-memory grants for the current binding without closing its launch tickets.
+    pub(crate) fn clear_oauth_tokens(&self, session: &AppSession) -> SdkResult<()> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get_mut(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .ok_or_else(inactive_session)?;
+        binding.tokens.clear();
+        drop(state);
+        self.notify_auth_changes();
+        Ok(())
     }
 
     /// Reuses one slot per live launch ticket and prunes expired containers.

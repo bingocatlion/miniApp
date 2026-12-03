@@ -162,4 +162,15 @@ impl AuthClient {
             .await??;
         Ok(receipts.into_iter().map(Authorization::from).collect())
     }
+
+    /// Revokes the selected consent receipt and clears the application's local OAuth grants.
+    pub async fn revoke_authorization(&self, id: String) -> Result<(), NativeAccountError> {
+        let id =
+            uuid::Uuid::parse_str(&id).map_err(|_| NativeAccountError::Platform { code: 1002 })?;
+        let app = self.app.clone();
+        self.runtime
+            .run_local(move || async move { app.revoke_authorization(id).await })
+            .await??;
+        Ok(())
+    }
 }
