@@ -266,6 +266,8 @@ node --test sdk/scripts/check-console-wasm.test.mjs
 
 本地运行 `node --test web/e2e/console-engine-parity.mjs`，需要先编译 Console SDK 的 TS 与 WASM 产物。测试在同一套回环 HTTP 夹具上对照 Node TS 与 Chrome WASM。三面均检查 HTTP-only、跨面凭据、两环境隔离、20 路并发刷新、幂等重试、未知结果后的显式重试、修订冲突和登出码。运营面额外跟踪第二审批直至执行。夹具复用已有 JSON 响应样本并比较请求头、查询、正文、错误字段和请求次数。对随机请求 ID 和链路 ID 校验格式，并比较它们在各次请求间的相等关系。 [对照用例](../../../web/e2e/console-engine-parity.mjs)
 
+本地真实环境运行 `node --test web/e2e/console-live-engine-matrix.mjs`，需要同时准备 `mp-server`、`mp-migrate`、Chrome 和本地 PostgreSQL 17／Redis Docker 镜像。每组在两个独立的 F3 环境中登录，经实际 API 验证访问令牌轮换、跨面拒绝、实例隔离和退出。回环网关控制 `1101`、`1003` 及响应延迟的时序。真实修订冲突和审批轮询的覆盖状态见矩阵记录。 [真实服务矩阵](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-engine-matrix.md)
+
 ## 11. 决定
 
 - **namespace 命名**：catalog 方法 ID 与路径用 `admin.*` / `/api/v1/admin`，SDK namespace 名为 `ops`（`ManagementClient.ops` → `admin.*`，catalog §5 注）；权限码仍是 `admin.*` 原样。
