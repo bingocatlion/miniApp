@@ -97,7 +97,7 @@ handler 无 appId，可信上下文由**启动票据** `mplt_`（`ids-time-confi
 2. `allowed=false` → SDK 不启动，向宿主回调 `LaunchRefused{reason}`（`reason ∈ delisted/suspended/host_not_bound/dimina_too_old`，宿主自行提示）；`action='uninstall'` 时 SDK 调 dimina `uninstallMiniProgram(appId)`。网络不可用时用本地缓存的上次结果：`allowed=true` 缓存 24h；`reason=delisted` / `suspended` 的拒绝结果不过期，直到下一次在线检查改写。
 3. `allowed=true` → 返回 `launch_ticket`（`mplt_…`，到期 `ticket_expires_at`）。SDK 本地登记 `ticket → {appId, device_key_ref, expires_at}`，并把票据放进启动 query `__mpt`：Android 拼进 `MiniProgram.path`（`"<entry>?__mpt=<T>"`，`<entry>` 为宿主指定页或 `launch.check` 返回的 `path`），iOS / Harmony 写 `DMPLaunchConfig.query["__mpt"]`，Web 拼进 `openApp` 的 path。清单 URL 为 `{base}/v1/dist/apps/{appId}/manifest?mt=<mpmt_>&lang=<locale>`，**不**附 `ts/sign`（R26，服务端不强制）。
 4. 小程序 JS 壳在 `mp.ready()` 时读 `wx.getLaunchOptionsSync().query.__mpt` 与 `wx.getAccountInfoSync().miniProgram.appId`，放入每次桥调用 `data.__mp`。原生桥用 `ticket` 反查 appId：票据不存在、过期或绑定的 appId ≠ `__mp.appId` → `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`），记安全日志。
-5. 交叉校验（能拿到时必须做，不一致按第 4 步处理）：Harmony 注册在 `DMPApp` 实例上，闭包取 `app.appConfig.appId`；Android 把每个限定事件名经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册，dimina 先按标准 API 命中，`handleAction` 的 `appId` 参与比对（ext 模块注册仍保留，用于 `extOnBridge` 订阅）；Web 用 `container.registerApi` 处理器的 `this.appId`；iOS 只用票据。
+5. 交叉校验（能拿到时必须做，不一致按第 4 步处理）：Harmony 注册在 `DMPApp` 实例上，闭包取 `app.appConfig.appId`；Android 经 `MiniApp.getInstance().registerApi(BaseApiHandler)` 注册一次性限定事件和 `<Module>_onEvent`，从 `handleAction` 取得 appId，订阅还要匹配宿主记录的实际 Activity；Web 用 `container.registerApi` 处理器的 `this.appId`；iOS 只用票据。
 6. 票据随容器销毁回调作废；进程重启后本地登记丢失，小程序须经 `startMiniProgram` 重新启动（dimina 冷启动同样会经过宿主入口）。
 
 同一宿主内两个小程序伪造对方 appId 也拿不到对方票据（票据只出现在各自的启动 query）。

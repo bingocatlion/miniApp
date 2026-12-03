@@ -23,6 +23,7 @@ APP_B = "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY"
 LAUNCH_TEST = "co.mp.demo.android.HostLaunchTest"
 ANDROID_TESTS = {
     "bd03": "co.mp.demo.android.HostBridgeAppIdTest",
+    "br03": f"{LAUNCH_TEST}#shouldDeliverBridgeEventsToTheAdmittedDiminaWorker",
     "br06": "co.mp.demo.android.HostBridgePerfTest",
     "launch": f"{LAUNCH_TEST}#shouldLaunchWithWorkerTicketAndHonorBothRefusals",
     "offline": f"{LAUNCH_TEST}#shouldRejectOfflineLaunchWithoutCachedDecision",
@@ -49,6 +50,8 @@ def make_probe_assets(sample_dir, output, launch_app, scenario):
     script = "on-launch-check.js" if launch_app else "on-launch.js"
     if scenario == "br06":
         script = "on-launch-perf.js"
+    if scenario == "br03":
+        script = "on-launch-subscription.js"
     hook = (DEMO / "bridge-probe" / script).read_bytes().strip()
     if launch_app:
         hook = hook.replace(b"__LAUNCH_FIXTURE_APP__", launch_app.encode("ascii"))
@@ -119,12 +122,14 @@ def check_launch_logs(logcat, marker, scenario):
 def run_probe(args, stage):
     """Builds probe-only APKs and starts the fixture on the explicitly chosen local device."""
     assets = stage / "assets"
-    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline", "br06"} else None
+    launch_app = new_fixture_app_id() if args.scenario in {"launch", "offline", "br03", "br06"} else None
     if args.scenario in PUBLISHED_RECEIPTS:
         assets.mkdir(parents=True)
     else:
         native_package, entry_path = make_probe_assets(args.sample_dir.resolve(), assets, launch_app, args.scenario)
     gradle_opts = ["--max-workers=2"]
+    if args.scenario == "br03":
+        gradle_opts.append("--offline")
     if args.scenario == "br06":
         gradle_opts = ["--offline", "--max-workers=1", "-Pmp.demo.bridgePerf=true"]
     subprocess.run([

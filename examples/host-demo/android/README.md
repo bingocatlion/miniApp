@@ -148,6 +148,17 @@ scripts/test/android-bridge-probe.py --scenario br06 --serial "$ANDROID_SERIAL" 
 
 Debug 探针在真实 `BaseApiHandler.handleAction` 和 `ExtCallback.onSuccess` 入口与返回处记录单调时钟。实际 Dimina worker 串行验证 32 次预热与 1,000 次握手。回执报告各窗口的 p50、p95、p99、最大值和所在的 Looper。验证要求所有成功回调在主 Looper 执行，两个窗口的 p99 均低于 1 ms。
 
+## Android 桥订阅（BR-03）
+
+使用同批 Android SDK 和 Dimina 适配 AAR，在隔离测试设备上执行以下命令。真实 worker 通过公开的 `wx.extOnBridge` 接收两条独立的账号订阅首帧，两次取消同一订阅。替换 Activity 后用新票据重复建立订阅，再关闭该票据，只剩仍有效的逻辑订阅收到 `end`。
+
+```sh
+scripts/test/android-bridge-probe.py --scenario br03 --serial "$ANDROID_SERIAL" \
+  --sample-dir "$DIMINA_SAMPLE_DIR" \
+  --sdk-aar "$MP_ANDROID_SDK_AAR" \
+  --adapter-aar "$MP_ANDROID_DIMINA_AAR"
+```
+
 ## Android 启动准入（BR-08、BD-02）
 
 在仓库根目录运行以下命令。运行器生成带独立 appId 的测试 ZIP，通过本机 mock-dist 提供清单与下载。真实 Dimina worker 从 `wx.getLaunchOptionsSync().query.__mpt` 读取票据，再执行 `MPAuth.__hello`。仪器测试还会重新启动现有容器并切换至两种下架响应。

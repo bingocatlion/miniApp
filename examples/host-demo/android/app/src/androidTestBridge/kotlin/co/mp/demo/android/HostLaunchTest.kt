@@ -37,6 +37,24 @@ import kotlin.coroutines.resumeWithException
 /** Checks admission against the published Dimina container and its downloaded worker. */
 @RunWith(AndroidJUnit4::class)
 class HostLaunchTest {
+    /** The published worker gets only its own logical watch events and one terminal packet. */
+    @Test
+    fun shouldDeliverBridgeEventsToTheAdmittedDiminaWorker() = runBlocking {
+        withLaunchFixture {
+            val ready: (UiDevice) -> Unit = { device ->
+                requirePageReceipt(device, "MP_BR03_READY")
+                val button = checkNotNull(device.wait(Until.findObject(By.text("继续")), 5_000))
+                button.click()
+            }
+            val firstTicket = verifyAdmitted(this, "example/index", verifyWorker = ready)
+            val secondTicket = verifyAdmitted(this, "example/index", verifyWorker = ready)
+            assertTrue("Replacement Activity has its own ticket", firstTicket != secondTicket)
+            verifyTicketRetired(platform, appId, firstTicket)
+            platform.sdk().closeLaunchTicket(secondTicket, appId)
+            requirePageReceipt(UiDevice.getInstance(instrumentation), "MP_BR03_END")
+        }
+    }
+
     /** The ticket reaches the worker, keep retains the download, and uninstall removes it. */
     @Test
     fun shouldLaunchWithWorkerTicketAndHonorBothRefusals() = runBlocking {

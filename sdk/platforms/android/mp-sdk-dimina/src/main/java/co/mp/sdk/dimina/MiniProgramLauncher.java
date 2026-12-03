@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
 
 /** Serializes native launch handoffs and retires the ticket of each destroyed container. */
 final class MiniProgramLauncher implements Application.ActivityLifecycleCallbacks {
@@ -72,6 +73,7 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
             if (application != null) application.unregisterActivityLifecycleCallbacks(this);
             application = null;
             approvedAliases.clear();
+            running.values().forEach(RunningLaunch::closeStreams);
             running.clear();
             if (handoffTimeout != null) main.removeCallbacks(handoffTimeout);
             if (active != null) active.callback.complete(null, failure("host_closed"));
@@ -80,6 +82,22 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
             expectedActivity = null;
             afterClose = null;
             while (!waiting.isEmpty()) waiting.remove().callback.complete(null, failure("host_closed"));
+        });
+    }
+
+    /** Routes a subscription only to the Activity that owns the admitted launch. */
+    void subscribe(DiminaActivity activity, String appId, String module, String callbackId,
+        Function1<? super String, Unit> response) {
+        main.post(() -> {
+            if (stopped.get()) return;
+            RunningLaunch launch = running.get(appId);
+            if (launch == null || launch.container != activity) return;
+            MpBridgeSubscription previous = launch.streams.remove(module);
+            if (previous != null) previous.close();
+            if (callbackId.isEmpty()) return;
+            MpBridgeSubscription stream = new MpBridgeSubscription(worker, main, stopped);
+            launch.streams.put(module, stream);
+            stream.attach(sdk, module, appId, launch.plan.getTicket(), callbackId, response);
         });
     }
 
@@ -175,11 +193,13 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
         if (program == null) return;
         String appId = program.getAppId();
         RunningLaunch previous = running.get(appId);
-        if (previous != null && previous.container == null) previous.container = activity;
+        if (previous != null && previous.container == null && previous.entry.equals(program.getPath())) {
+            previous.container = activity;
+        }
         if (opening != null && afterClose == null && isExpectedLaunch(program)) {
             int standaloneTask = activity.isTaskRoot() && activity.getTaskId() != active.host.getTaskId()
                 ? activity.getTaskId() : -1;
-            running.put(appId, new RunningLaunch(opening, activity, standaloneTask));
+            running.put(appId, new RunningLaunch(opening, activity, program.getPath(), standaloneTask));
             finish(opening, null);
         }
     }
@@ -187,15 +207,22 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
     /** Retires the matching ticket on real teardown and lets a replacement launch proceed. */
     @Override public void onActivityDestroyed(Activity activity) {
         MiniProgram program = rootProgram(activity);
-        if (program == null) return;
-        String appId = program.getAppId();
+        String appId = program == null ? running.entrySet().stream()
+            .filter(entry -> entry.getValue().container == activity)
+            .map(Map.Entry::getKey)
+            .findFirst().orElse(null) : program.getAppId();
+        if (appId == null) return;
         RunningLaunch previous = running.get(appId);
         if (activity.isChangingConfigurations()) {
-            if (previous != null && previous.container == activity) previous.container = null;
+            if (previous != null && previous.container == activity) {
+                previous.closeStreams();
+                previous.container = null;
+            }
             return;
         }
         if (previous != null && previous.container == activity) {
             running.remove(appId);
+            previous.closeStreams();
             retire(previous.plan);
             removeClosedTask(activity, previous.standaloneTask);
         }
@@ -205,7 +232,7 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
             main.post(next);
             return;
         }
-        if (isExpectedLaunch(program)) abortOpen("container_start_failed");
+        if (program != null && isExpectedLaunch(program)) abortOpen("container_start_failed");
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
@@ -316,14 +343,23 @@ final class MiniProgramLauncher implements Application.ActivityLifecycleCallback
     /** Associates a ticket with the root Activity, even when its visible page changes. */
     private static final class RunningLaunch {
         final LaunchPlan plan;
+        final String entry;
         final int standaloneTask;
+        final Map<String, MpBridgeSubscription> streams = new HashMap<>();
         Activity container;
 
         /** Records the actual resumed root rather than a potentially mutable route string. */
-        RunningLaunch(LaunchPlan plan, Activity container, int standaloneTask) {
+        RunningLaunch(LaunchPlan plan, Activity container, String entry, int standaloneTask) {
             this.plan = plan;
             this.container = container;
+            this.entry = entry;
             this.standaloneTask = standaloneTask;
+        }
+
+        /** Stops every persistent callback with this Activity. */
+        void closeStreams() {
+            streams.values().forEach(MpBridgeSubscription::close);
+            streams.clear();
         }
     }
 

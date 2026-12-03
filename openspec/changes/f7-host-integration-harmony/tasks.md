@@ -126,6 +126,7 @@
 - [ ] 7.5 Android 跑全部 bridge fixture 与 BR-06 主线程耗时采样；验证：`connectedCheck` 中 fixture 全绿，BR-06 p99 < 1 ms
   - 2026-12-02 Android 启动日志脱敏通过本机 BR-08，真实 worker 两次完成票据握手，完整凭据日志由 2 行降到 0，其他 QuickJS DEBUG 保留。Debug 与 Release APK 的 DEX 验证通过。 [设备与打包回执](../../../docs/gates/evidence/f7-local-android-launch-log-redaction-cd35cca5/receipt.json)
   - 2026-12-02 API 34 ARM64 真正的 Dimina worker 完成 1,032 次握手，预热 32 次后记录各 1,000 项。实际处理器在 `JSThread-1`，p99 为 0.262875 ms，主 Looper 回调 p99 为 0.841667 ms。Android BR-06 本机通过，完整 `connectedCheck` bridge fixture 待验。 [Android 回执](../../../docs/gates/evidence/f7-local-android-br06/receipt.json)
+  - 2026-12-03 修复 Android `wx.extOnBridge`。公开 Dimina v1.8.0 worker 通过实际 Activity 接入绑定票据，验证两份首帧、幂等取消、替换 Activity 后旧票据退役和新票据的终止事件。同版 ARM64 SDK 的 BR-06 p99 为处理器 0.11825 ms、主 Looper 0.548583 ms。全量 `connectedCheck` 仍待验收。 [复验快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f7-android-bridge-subscriptions.md)
 
 ## 8. iOS 平台壳（第 8–10 周，C2）
 

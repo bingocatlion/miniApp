@@ -154,12 +154,16 @@ public final class MpPlatform implements AutoCloseable {
         }));
     }
 
-    /** Installs only the catalog's qualified one-shot routes with Dimina's trusted appId. */
+    /** Installs the catalog routes with Dimina's trusted Activity and app ID. */
     private void registerAppIdProbes() {
         for (String event : BridgeEvents.INSTANCE.getALL()) {
-            if (event.endsWith(".onEvent")) continue;
-            MpExtModule module = modules.get(event.substring(0, event.indexOf('.')));
+            String moduleName = event.substring(0, event.indexOf('.'));
+            MpExtModule module = modules.get(moduleName);
             if (module == null) continue;
+            if (event.endsWith(".onEvent")) {
+                registerStream(moduleName);
+                continue;
+            }
             MiniApp.Companion.getInstance().registerApi(new BaseApiHandler() {
                 @Override protected Set<String> getApiNames() {
                     return Collections.singleton(event);
@@ -183,6 +187,22 @@ public final class MpPlatform implements AutoCloseable {
                 }
             });
         }
+    }
+
+    /** Intercepts Dimina's persistent event API before its global extension callback. */
+    private void registerStream(String module) {
+        String route = module + "_onEvent";
+        MiniApp.Companion.getInstance().registerApi(new BaseApiHandler() {
+            @Override protected Set<String> getApiNames() {
+                return Collections.singleton(route);
+            }
+
+            @Override public APIResult handleAction(DiminaActivity activity, String appId, String apiName,
+                JSONObject params, Function1<? super String, Unit> response) {
+                launcher.subscribe(activity, appId, module, params.optString("success", ""), response);
+                return new NoneResult();
+            }
+        });
     }
 
     /** Finishes initialization with the SDK's compiled catalog, without exposing configuration. */

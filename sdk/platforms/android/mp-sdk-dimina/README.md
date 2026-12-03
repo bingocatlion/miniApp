@@ -20,7 +20,9 @@ MpPlatform.init(applicationContext, config, deviceSigner) { platform, error ->
 
 关闭宿主时调用 `platform.close()`。SDK 初始化和桥执行离开主线程，结果经 Android 主 Looper 交还。注册目录由 SDK 就绪 JSON 中的 `modules` 和共享 `BridgeEvents.ALL` 的交集得出。旧版 SDK 仅登记 `MPAuth` 与 `MPUpdate`。
 
-一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。适配器使用与其绑定同批构建的平台 SDK，通过 `bridgeInvokeWithDetails` 将规范桥错误送回失败回调。缺少可信调用者的全局扩展入口会拒绝。流式 `onEvent` 生命周期和 BR-06 取样仍由 F7 后续任务跟踪。
+一次性调用通过 Dimina 的 `BaseApiHandler` 取得实际 appId，再交给共享 Rust 路由校验票据。适配器使用与其绑定同批构建的平台 SDK，通过 `bridgeInvokeWithDetails` 将规范桥错误送回失败回调。
+
+`wx.extOnBridge` 也走标准 API 路由。宿主以 Dimina 提供的 Activity 和 appId 找到本次启动票据，SDK 在后台接入订阅，事件由主 Looper 交给同一个 worker 回调。容器销毁或宿主关闭时释放对应订阅。缺少可信调用者的全局扩展入口拒绝接入。
 
 ## 启动小程序
 
