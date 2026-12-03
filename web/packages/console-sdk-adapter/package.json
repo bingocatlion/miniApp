@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./menu-to-elegant": "./src/menu-to-elegant.ts"
+    "./menu-to-elegant": "./src/menu-to-elegant.ts",
+    "./proxy": "./src/proxy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

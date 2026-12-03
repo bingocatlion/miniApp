@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
 import { localStg } from '@/utils/storage';
-import { fetchGetUserInfo, fetchLogin } from '@/service/api';
+import { fetchGetUserInfo, fetchLogin, fetchLogout } from '@/service/api';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
@@ -20,6 +20,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const { loading: loginLoading, startLoading, endLoading } = useLoading();
 
   const token = ref('');
+  let sessionVersion = 0;
+  let logoutRequest: Promise<void> | undefined;
 
   const userInfo: Api.Auth.UserInfo = reactive({
     userId: '',
@@ -40,6 +42,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
   /** Reset auth store */
   async function resetStore() {
+    sessionVersion++;
     recordUserId();
 
     clearAuthStorage();
@@ -129,6 +132,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   }
 
   async function loginByToken(loginToken: Api.Auth.LoginToken) {
+    sessionVersion++;
     // 1. stored in the localStorage, the later requests need it in headers
     localStg.set('token', loginToken.token);
     localStg.set('refreshToken', loginToken.refreshToken);
@@ -171,6 +175,21 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     }
   }
 
+  /** Revokes the active session before clearing its local state, even if the request fails. */
+  function logout(): Promise<void> {
+    if (logoutRequest) return logoutRequest;
+    const version = sessionVersion;
+    const accessToken = getToken();
+    logoutRequest = Promise.resolve()
+      .then(() => accessToken && sessionVersion === version ? fetchLogout(accessToken) : undefined)
+      .catch(() => undefined)
+      .then(async () => {
+        if (sessionVersion === version) await resetStore();
+      })
+      .finally(() => { logoutRequest = undefined; });
+    return logoutRequest;
+  }
+
   return {
     token,
     userInfo,
@@ -178,6 +197,7 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     isLogin,
     loginLoading,
     resetStore,
+    logout,
     login,
     initUserInfo
   };

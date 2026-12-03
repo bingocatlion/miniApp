@@ -18,6 +18,8 @@ declare namespace StorageType {
     mixSiderFixed: CommonType.YesOrNo;
     /** The refresh token */
     refreshToken: string;
+    /** The time at which the console access token expires in milliseconds. */
+    tokenExpiresAt: number;
     /** The theme color */
     themeColor: string;
     /** The dark mode */

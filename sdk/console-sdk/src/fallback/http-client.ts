@@ -73,6 +73,7 @@ export type AuthState = 'authenticated' | 'reauth_required' | 'anonymous';
 
 /** Method id of the refresh endpoint: a 1101 on it is never refreshed (no recursion). */
 const REFRESH_METHOD_ID = 'auth.refresh';
+const LOGOUT_METHOD_ID = 'auth.logout';
 
 /** Outcome of one HTTP exchange. */
 type Attempt = { ok: true; value: unknown } | { ok: false; error: ConsoleSdkError; headers?: Headers };
@@ -174,14 +175,21 @@ export class HttpClient {
     let retries = 0;
     let transportRetries = 0;
     let r: Attempt;
+    let logoutToken = d.id === LOGOUT_METHOD_ID ? this.credential.getAccessToken() : undefined;
     for (;;) {
+      if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) {
+        throw localError(1102, { reason: 'logout_session_changed' });
+      }
       r = await this.send(d, url, prepared, opts, traceId);
       if (r.ok) break;
+      if (logoutToken !== undefined && logoutToken !== this.credential.getAccessToken()) break;
       const err = r.error;
       if (err.retryClass === 'R1' && !refreshed && d.id !== REFRESH_METHOD_ID) {
         refreshed = true;
-        if (await this.refreshToken()) continue;
-        break;
+        const rotated = await this.refreshToken();
+        if (!rotated) break;
+        if (logoutToken !== undefined) logoutToken = rotated;
+        continue;
       }
       const pending = this.pendingApprovalOf(err);
       if (pending) {
@@ -240,9 +248,9 @@ export class HttpClient {
   /**
    * R1: joins the instance's single-flight refresh. On failure the instance enters `reauth_required`,
    * `onUnauthorized` runs once per failed flight and a `console.sdk.reauth_required` event is emitted.
-   * @returns true when a new token is available
+   * @returns the rotated access token, or null when refresh fails
    */
-  private async refreshToken(): Promise<boolean> {
+  private async refreshToken(): Promise<string | null> {
     this.logger.info('console_sdk.refresh_join', { surface: this.surface, inflight: this.gate.inflight });
     const token = await this.gate.run(
       () => this.credential.refresh(),
@@ -254,7 +262,7 @@ export class HttpClient {
       },
     );
     if (token) this.reauthRequired = false;
-    return token !== null;
+    return token;
   }
 
   /**

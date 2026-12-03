@@ -121,6 +121,8 @@ const menu = await flat(() => api.auth.menu());
 
 `auth.logout` 在 `resetStore()` 之前调用一次（吊销 `auth_refresh_sessions`），失败不阻塞本地清理。
 
+三个控制台的主动退出由会话 SDK 发起。访问令牌过期时，SDK 使用当前刷新凭据换取新令牌，再重试撤销原会话。退出时记录会话版本与访问令牌，旧请求的迟到响应不会刷新或撤销后来登录的会话。开发代理接收 SDK 自带 API 面前缀的路径，并按代理目标的路径配置确保只转发一份前缀。
+
 ## 5. 路由：elegant-router + 动态菜单
 
 ### 5.1 静态 / 动态模式与后端菜单

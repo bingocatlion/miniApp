@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { $t } from '@/locales';
 import { useAuth } from '@/hooks/business/auth';
 import { router } from '@/router';
-import { fetchGetUserInfo, fetchGetUserRoutes, fetchIsRouteExist, fetchLogin } from '@/service/api';
+import { fetchGetUserInfo, fetchGetUserRoutes, fetchIsRouteExist, fetchLogin, fetchLogout } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouteStore } from '@/store/modules/route';
@@ -17,6 +17,26 @@ const account = { userId: 'u1', userName: 'Ada', roles: ['R_SUPER'], buttons: ['
 useConsoleHarness();
 
 describe('authentication and routing', () => {
+  it('revokes the server session once and clears local auth even if the request fails', async () => {
+    const auth = useAuthStore();
+    localStg.set('token', 'existing-access');
+    localStg.set('refreshToken', 'existing-refresh');
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
+    await auth.initUserInfo();
+    vi.mocked(fetchLogout).mockImplementation(async () => {
+      expect(localStg.get('token')).toBe('existing-access');
+      expect(localStg.get('refreshToken')).toBe('existing-refresh');
+      throw new Error('network unavailable');
+    });
+
+    await Promise.all([auth.logout(), auth.logout()]);
+
+    expect(fetchLogout).toHaveBeenCalledTimes(1);
+    expect(localStg.get('token')).toBeNull();
+    expect(localStg.get('refreshToken')).toBeNull();
+    expect(auth.isLogin).toBe(false);
+  });
+
   it('restores an existing session, applies button grants and clears the session on logout', async () => {
     const auth = useAuthStore();
     const grants = useAuth();

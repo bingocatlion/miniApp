@@ -1,6 +1,7 @@
 import type { ProxyOptions } from 'vite';
 import { consola } from 'consola';
 import { bgRed, bgYellow, green, lightBlue } from 'kolorist';
+import { rewriteConsoleProxyPath } from '@mp/console-sdk-adapter/proxy';
 import { createServiceConfig } from '../../src/utils/service';
 
 /**
@@ -48,7 +49,7 @@ function createProxyItem(item: App.Service.ServiceConfigItem, enableLog: boolean
         consola.log(bgRed(`Error: ${req.method} `), green(`${options.target}${req.url}`));
       });
     },
-    rewrite: path => path.replace(new RegExp(`^${item.proxyPattern}`), '')
+    rewrite: path => rewriteConsoleProxyPath(path, item.proxyPattern, item.baseURL)
   };
 
   return proxy;

@@ -1,4 +1,12 @@
 import { request } from '../request';
+import { getConsoleApi } from '../request/console';
+import { getToken } from '@/store/modules/auth/shared';
+
+/** Revokes the current console session using its generated surface method. */
+export async function fetchLogout(expectedToken: string) {
+  const { api, flat } = await getConsoleApi();
+  if (getToken() === expectedToken) return flat(() => api.auth.logout({}));
+}
 
 /**
  * Login

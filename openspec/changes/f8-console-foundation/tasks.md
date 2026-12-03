@@ -52,7 +52,8 @@
 - [ ] 5.1 改造 `store/modules/auth`：`login({username,password,captcha?,totp?})`、token 映射与 `tokenExpiresAt`、`userInfo` 映射（`user_ref`、`homePath`、`locale`、`orgs`）、登录后切语言；验证：vitest store 用例通过
 - [ ] 5.2 登录页：去掉 `code-login`、`bind-wechat`，新增 `totp`（1104 携 `challenge_id`）与 developer 的 `register`、`verify-email` 子模块；验证：组件测试覆盖 1104 切换
 - [ ] 5.3 登录页 `mfa-enroll` 子模块：`auth.menu` 返回 1103 且 `user_info` 成功时进入，`auth.mfa.enroll` 显示二维码与恢复码，`auth.mfa.verify` 后重载路由；验证：Playwright 对 mock 的受限会话旅程通过
-- [ ] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
+- [x] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
+  - 2026-12-03 三端主动退出使用生成的 SDK 方法，服务端请求失败后仍清理本地状态。过期令牌刷新、迟到退出隔离和三个开发代理的转发均已验证。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-logout.md)
 - [ ] 5.5 实现 `useAuth` composable（`login` / `verifyMfa` / `logout` / `refreshUser`）并让 store 调用它；验证：vitest 覆盖 `'ok' | 'mfa_required'` 两种返回
 
 ## 6. 动态菜单与按钮码（第 6–8 周，FE）
