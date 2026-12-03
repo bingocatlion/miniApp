@@ -225,6 +225,9 @@ interface AppSession {
     [Throws=SdkError]
     string user_ref();
 
+    [Throws=NativeAccountError]
+    AuthClient auth();
+
     [Throws=SdkError]
     StoreClient store();
 
@@ -246,6 +249,26 @@ interface AppSession {
     [Throws=SdkError]
     P2pClient p2p();
     // @feature(p2p) end
+};
+
+enum AuthPrompt {
+    "None",
+    "Consent"
+};
+
+interface AuthorizeResult {
+    string code();
+    string code_verifier();
+    sequence<string> granted_scopes();
+    i64 expires_in();
+};
+
+interface AuthClient {
+    [Async, Throws=NativeAccountError]
+    AuthorizeResult authorize(sequence<string> scopes, AuthPrompt prompt);
+
+    [Async, Throws=NativeAccountError]
+    AuthorizeResult login();
 };
 
 dictionary KvEntry {

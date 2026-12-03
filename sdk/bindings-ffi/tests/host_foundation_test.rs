@@ -274,6 +274,19 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         );
     }
     for (swift_entry, kotlin_entry) in [
+        ("func auth() throws", "fun auth(): AuthClient"),
+        (
+            "func authorize(scopes: [String], prompt: AuthPrompt) async throws",
+            "suspend fun authorize(scopes: List<kotlin.String>, prompt: AuthPrompt): AuthorizeResult",
+        ),
+        (
+            "func login() async throws",
+            "suspend fun login(): AuthorizeResult",
+        ),
+        (
+            "class AuthorizeResult",
+            "open class AuthorizeResult",
+        ),
         ("func store() throws", "fun store(): StoreClient"),
         (
             "func get(key: String) async throws",

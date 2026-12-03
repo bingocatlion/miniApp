@@ -56,6 +56,24 @@ if let ticket = plan.ticket {
 }
 ```
 
+### Swift 和 Kotlin 的应用 OAuth
+
+已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
+
+`AuthorizeResult` 是原生句柄。宿主使用 `code()` 和 `codeVerifier()` 显式取出一次性凭据交给开发者服务端兑换，通过 `grantedScopes()` 和 `expiresIn()` 读取授权结果。该入口在纯宿主和带 IM 的宿主构建中均可生成。
+
+```swift
+let auth = try appSession.auth()
+let grant = try await auth.authorize(scopes: ["openid", "profile"], prompt: .consent)
+let scopes = grant.grantedScopes()
+```
+
+```kotlin
+val auth = appSession.auth()
+val login = auth.login()
+val lifetimeSeconds = login.expiresIn()
+```
+
 ### Swift 和 Kotlin 的应用本地 Store
 
 应用绑定完成后，`AppSession.store()` 检查当前启动票据是否批准了 `store`。`get`、`set`、`delete`、`query` 和 `clear` 在 Swift 中为异步方法，在 Kotlin 中为挂起函数。值以 `Data` 或 `ByteArray` 传入，可包含任意字节。读取不存在或已过期的键返回空值，`ttlSecs` 以秒为单位。每次操作均重新校验票据和绑定，解绑或退出后的旧句柄会拒绝访问。原生宿主构建可独立于 IM 使用这些方法。

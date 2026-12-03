@@ -1337,7 +1337,9 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_STORE_PASS ")
+                || line.starts_with("BOUND_SWIFT_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
+                || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
@@ -2035,13 +2037,25 @@ async fn exercise_bound_platform_credentials(
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let host_config =
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
-    let swift_store = matches!(
-        bound_app,
+    let (developer_auth, swift_store) = match bound_app {
         Some(BoundAppCase::GeneratedIm {
-            runtime: "SWIFT",
-            ..
-        })
-    );
+            runtime: "SWIFT", ..
+        }) => (true, true),
+        Some(BoundAppCase::GeneratedIm {
+            runtime: "KOTLIN", ..
+        }) => (true, false),
+        _ => (false, false),
+    };
+    if developer_auth {
+        seed.batch_execute(&format!(
+            "INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id)
+             VALUES ('{tenant}', '{miniapp}', 'production', '{miniapp_id}');
+             INSERT INTO mp_auth.scope_catalog
+                (scope, title_i18n, description_i18n, consent_required, tenant_disableable)
+             VALUES ('openid', '{{}}', '{{}}', false, false) ON CONFLICT (scope) DO NOTHING;"
+        ))
+        .unwrap();
+    }
     let mut devices = std::collections::HashMap::new();
     let peer = host_config.as_ref().map(|config| {
         let mut fixture =
@@ -6035,12 +6049,25 @@ async fn verify_bound_generated_im(
     let ready = marker("READY");
     let sent = marker("SENT");
     let message = marker("MESSAGE");
+    let developer = first["app_id"].as_str().unwrap().to_owned();
+    let developer_auth = matches!(runtime, "SWIFT" | "KOTLIN");
     let mut left = NativeHostProbe::start(program, &[], first).await;
+    let left_grants = if developer_auth {
+        let grants = left.read(&marker("DEVELOPER_AUTH")).await;
+        Some(serde_json::from_str::<Vec<String>>(&grants).unwrap())
+    } else {
+        None
+    };
     if runtime == "SWIFT" {
         left.read(&marker("STORE")).await;
     }
     left.read(&ready).await;
     let mut right = NativeHostProbe::start(program, &[], second).await;
+    if let Some(left_grants) = left_grants {
+        let grants = right.read(&marker("DEVELOPER_AUTH")).await;
+        let right_grants = serde_json::from_str::<Vec<String>>(&grants).unwrap();
+        verify_native_developer_grants(seed, tenant, &developer, [&left_grants, &right_grants]);
+    }
     if runtime == "SWIFT" {
         right.read(&marker("STORE")).await;
     }
@@ -6115,6 +6142,10 @@ async fn verify_bound_generated_im(
     );
     left.write(json!({"action": "logout", "conversation": conversation}))
         .await;
+    if developer_auth {
+        left.read(&marker("DEVELOPER_AUTH_CLOSED")).await;
+        println!("BOUND_{runtime}_DEVELOPER_AUTH_PASS hosts=2 grants=4 logout_closes=1");
+    }
     if runtime == "SWIFT" {
         left.read(&marker("STORE_CLOSED")).await;
         println!("BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1");
@@ -6123,6 +6154,51 @@ async fn verify_bound_generated_im(
     left.finish().await;
     right.finish().await;
     println!("BOUND_{runtime}_IM_PASS hosts=2 online=2 offline=5 history=5");
+}
+
+/// Matches each native verifier's public S256 challenge against the actual issuer rows.
+fn verify_native_developer_grants(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    developer: &str,
+    challenges: [&[String]; 2],
+) {
+    #[derive(QueryableByName)]
+    struct Grant {
+        #[diesel(sql_type = Text)]
+        code_challenge: String,
+        #[diesel(sql_type = diesel::sql_types::Array<Text>)]
+        scopes: Vec<String>,
+        #[diesel(sql_type = SqlUuid)]
+        user_id: Uuid,
+    }
+    let rows = diesel::sql_query(
+        "SELECT code_challenge, scopes, user_id FROM mp_auth.authorization_code
+         WHERE tenant_id = $1 AND client_id = $2",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Text, _>(developer)
+    .load::<Grant>(seed)
+    .unwrap();
+    assert_eq!(rows.len(), 4);
+    let users = challenges.map(|challenges| {
+        let [login, authorize] = challenges else {
+            panic!("expected one login and one developer grant");
+        };
+        let login = rows
+            .iter()
+            .find(|row| &row.code_challenge == login)
+            .unwrap();
+        let authorize = rows
+            .iter()
+            .find(|row| &row.code_challenge == authorize)
+            .unwrap();
+        assert_eq!(login.scopes, ["openid"]);
+        assert_eq!(authorize.scopes, ["im.session"]);
+        assert_eq!(login.user_id, authorize.user_id);
+        login.user_id
+    });
+    assert_ne!(users[0], users[1]);
 }
 
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.

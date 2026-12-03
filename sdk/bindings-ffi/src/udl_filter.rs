@@ -149,6 +149,24 @@ mod tests {
         }
     }
 
+    /// Developer grants are available to bound platform hosts without enabling IM.
+    #[test]
+    fn real_udl_exposes_bound_developer_auth_only_in_host_bindings() {
+        let platform = filter_api_udl(&set(&["host"])).unwrap();
+        let compat = filter_api_udl(&set(&["im", "legacy-client"])).unwrap();
+        for entry in [
+            "AuthClient auth()",
+            "interface AuthClient",
+            "AuthorizeResult authorize(sequence<string> scopes, AuthPrompt prompt)",
+            "AuthorizeResult login()",
+            "interface AuthorizeResult",
+        ] {
+            assert!(platform.contains(entry), "host UDL lacks {entry}");
+            assert!(!compat.contains(entry), "compatibility UDL exposes {entry}");
+        }
+        assert!(!platform.contains("dictionary AuthorizeResult"));
+    }
+
     /// The platform message stream belongs to the app, across replacement IM transports.
     #[test]
     fn real_udl_exposes_message_subscription_on_host_app_session() {

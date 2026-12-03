@@ -29,6 +29,9 @@ private enum ProbeError: Error {
     case staleHistoryAccepted
     case invalidStoreValue
     case staleStoreAccepted
+    case invalidDeveloperGrant
+    case localScopeCheckBypassed
+    case staleAuthAccepted
 }
 
 private final class Signer: PlatformDeviceSigner {
@@ -153,6 +156,30 @@ private func verifyStore(_ store: StoreClient) async throws {
     guard cleared.items.isEmpty else { throw ProbeError.invalidStoreValue }
 }
 
+/// Checks developer grants and reports only the public PKCE challenges for the database contract.
+private func verifyDeveloperAuth(_ auth: AuthClient) async throws {
+    do {
+        _ = try await auth.authorize(scopes: ["profile"], prompt: .none)
+        throw ProbeError.localScopeCheckBypassed
+    } catch NativeAccountError.Platform(code: 3412) {}
+
+    let login = try await auth.login()
+    let authorization = try await auth.authorize(scopes: ["im.session"], prompt: .consent)
+    guard login.grantedScopes() == ["openid"], authorization.grantedScopes() == ["im.session"],
+          login.expiresIn() == 60, authorization.expiresIn() == 60,
+          !login.code().isEmpty, !authorization.code().isEmpty,
+          login.code() != authorization.code() else { throw ProbeError.invalidDeveloperGrant }
+    let challenges = [login, authorization].map {
+        Data(SHA256.hash(data: Data($0.codeVerifier().utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    guard challenges[0] != challenges[1] else { throw ProbeError.invalidDeveloperGrant }
+    let payload = try JSONEncoder().encode(challenges)
+    Reporter.shared.send("SWIFT_IM_DEVELOPER_AUTH", String(decoding: payload, as: UTF8.self))
+}
+
 @main
 private struct ImPlatformProbe {
     /// Drives one generated Swift host for a seeded, isolated application account.
@@ -182,6 +209,8 @@ private struct ImPlatformProbe {
             appId: fixture.app_id,
             options: BindOptions(launchTicket: ticket, hostUserToken: fixture.host_user_token)
         )
+        let auth = try app.auth()
+        try await verifyDeveloperAuth(auth)
         let store = try app.store()
         try await verifyStore(store)
         Reporter.shared.send("SWIFT_IM_STORE")
@@ -219,6 +248,12 @@ private struct ImPlatformProbe {
             case "logout":
                 guard let conversation = command.conversation else { throw ProbeError.unexpectedCommand }
                 try await sdk.onHostLogout()
+                do {
+                    _ = try await auth.login()
+                    throw ProbeError.staleAuthAccepted
+                } catch NativeAccountError.Platform(code: 9010) {
+                    Reporter.shared.send("SWIFT_IM_DEVELOPER_AUTH_CLOSED")
+                }
                 do {
                     _ = try await store.get(key: "native-probe")
                     throw ProbeError.staleStoreAccepted

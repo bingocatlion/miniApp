@@ -1,4 +1,6 @@
 // Compile with the generated Kotlin bindings to exercise their JNA callbacks and suspend calls.
+import co.mp.sdk.AuthClient
+import co.mp.sdk.AuthPrompt
 import co.mp.sdk.BindOptions
 import co.mp.sdk.EventListener
 import co.mp.sdk.ImClient
@@ -9,11 +11,14 @@ import co.mp.sdk.ImSendState
 import co.mp.sdk.MpConfig
 import co.mp.sdk.MpSdkBuilder
 import co.mp.sdk.MpWire2Config
+import co.mp.sdk.NativeAccountException
 import co.mp.sdk.PlatformDeviceSigner
 import co.mp.sdk.SdkException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.coroutines.delay
 
 private class Messages(private val report: (String, String) -> Unit) : ImMessageListener {
@@ -65,6 +70,31 @@ private suspend fun receipt(client: ImClient, id: String): Long {
     error("Kotlin IM receipt timed out")
 }
 
+/** Checks the native developer grants without writing the code or verifier to stdout. */
+private suspend fun verifyDeveloperAuth(auth: AuthClient): String {
+    try {
+        auth.authorize(listOf("profile"), AuthPrompt.NONE).close()
+        error("unapproved scope was accepted")
+    } catch (error: NativeAccountException.Platform) {
+        check(error.code == 3412)
+    }
+    return auth.login().use { login ->
+        auth.authorize(listOf("im.session"), AuthPrompt.CONSENT).use { authorization ->
+            check(login.grantedScopes() == listOf("openid"))
+            check(authorization.grantedScopes() == listOf("im.session"))
+            check(login.expiresIn() == 60L && authorization.expiresIn() == 60L)
+            check(login.code().isNotEmpty() && authorization.code().isNotEmpty())
+            check(login.code() != authorization.code())
+            val challenges = listOf(login, authorization).map { grant ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(grant.codeVerifier().toByteArray())
+                Base64.getUrlEncoder().withoutPadding().encodeToString(hash)
+            }
+            check(challenges[0] != challenges[1])
+            JSONArray(challenges).toString()
+        }
+    }
+}
+
 /** Drives one independent SDK instance through the common native host command protocol. */
 internal suspend fun driveImPlatformProbe(
     fixture: JSONObject,
@@ -100,6 +130,8 @@ internal suspend fun driveImPlatformProbe(
         val ticket = requireNotNull(plan.ticket)
         sdk.verifyLaunchTicket(ticket, appId)
         val app = sdk.bindApp(appId, BindOptions(ticket, fixture.getString("host_user_token")))
+        val auth = if (runtime == "KOTLIN") app.auth() else null
+        auth?.let { report("DEVELOPER_AUTH", verifyDeveloperAuth(it)) }
         val messages = app.subscribeImMessages(Messages(::report))
         val metadata = JSONObject(mapOf(
             "v" to 1, "appId" to appId, "ticket" to ticket,
@@ -127,6 +159,15 @@ internal suspend fun driveImPlatformProbe(
                 }
                 "logout" -> {
                     sdk.onHostLogout()
+                    auth?.use {
+                        try {
+                            it.login().close()
+                            error("logged-out Kotlin auth handle could still request a grant")
+                        } catch (error: NativeAccountException.Platform) {
+                            check(error.code == 9010)
+                            report("DEVELOPER_AUTH_CLOSED")
+                        }
+                    }
                     try {
                         client.history(command.getString("conversation"), latest)
                         error("logged-out Kotlin IM handle could still read history")

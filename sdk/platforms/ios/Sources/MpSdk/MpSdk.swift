@@ -877,6 +877,8 @@ public protocol AppSessionProtocol : AnyObject {
     
     func appId()  -> String
     
+    func auth() throws  -> AuthClient
+    
     func im() async throws  -> ImClient
     
     func imWithConsent() async throws  -> ImClient
@@ -944,6 +946,13 @@ open class AppSession:
 open func appId() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_mp_sdk_ffi_fn_method_appsession_app_id(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func auth()throws  -> AuthClient {
+    return try  FfiConverterTypeAuthClient.lift(try rustCallWithError(FfiConverterTypeNativeAccountError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_auth(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -1073,6 +1082,155 @@ public func FfiConverterTypeAppSession_lift(_ pointer: UnsafeMutableRawPointer) 
 #endif
 public func FfiConverterTypeAppSession_lower(_ value: AppSession) -> UnsafeMutableRawPointer {
     return FfiConverterTypeAppSession.lower(value)
+}
+
+
+
+
+public protocol AuthClientProtocol : AnyObject {
+    
+    func authorize(scopes: [String], prompt: AuthPrompt) async throws  -> AuthorizeResult
+    
+    func login() async throws  -> AuthorizeResult
+    
+}
+
+open class AuthClient:
+    AuthClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_authclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_authclient(pointer, $0) }
+    }
+
+    
+
+    
+open func authorize(scopes: [String], prompt: AuthPrompt)async throws  -> AuthorizeResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_authorize(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceString.lower(scopes),FfiConverterTypeAuthPrompt.lower(prompt)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+    
+open func login()async throws  -> AuthorizeResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_login(
+                    self.uniffiClonePointer()
+                    
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+    
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = AuthClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthClient {
+        return AuthClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: AuthClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: AuthClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthClient {
+    return try FfiConverterTypeAuthClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthClient_lower(_ value: AuthClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAuthClient.lower(value)
 }
 
 
@@ -1874,6 +2032,153 @@ public func FfiConverterTypeAuthManager_lift(_ pointer: UnsafeMutableRawPointer)
 #endif
 public func FfiConverterTypeAuthManager_lower(_ value: AuthManager) -> UnsafeMutableRawPointer {
     return FfiConverterTypeAuthManager.lower(value)
+}
+
+
+
+
+public protocol AuthorizeResultProtocol : AnyObject {
+    
+    func code()  -> String
+    
+    func codeVerifier()  -> String
+    
+    func expiresIn()  -> Int64
+    
+    func grantedScopes()  -> [String]
+    
+}
+
+open class AuthorizeResult:
+    AuthorizeResultProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_authorizeresult(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_authorizeresult(pointer, $0) }
+    }
+
+    
+
+    
+open func code() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_code(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func codeVerifier() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_code_verifier(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func expiresIn() -> Int64 {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_expires_in(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func grantedScopes() -> [String] {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_authorizeresult_granted_scopes(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthorizeResult: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = AuthorizeResult
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthorizeResult {
+        return AuthorizeResult(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: AuthorizeResult) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthorizeResult {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: AuthorizeResult, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorizeResult_lift(_ pointer: UnsafeMutableRawPointer) throws -> AuthorizeResult {
+    return try FfiConverterTypeAuthorizeResult.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthorizeResult_lower(_ value: AuthorizeResult) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAuthorizeResult.lower(value)
 }
 
 
@@ -15897,6 +16202,70 @@ public func FfiConverterTypeStorageStats_lower(_ value: StorageStats) -> RustBuf
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum AuthPrompt {
+    
+    case none
+    case consent
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAuthPrompt: FfiConverterRustBuffer {
+    typealias SwiftType = AuthPrompt
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AuthPrompt {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .none
+        
+        case 2: return .consent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AuthPrompt, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .none:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .consent:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthPrompt_lift(_ buf: RustBuffer) throws -> AuthPrompt {
+    return try FfiConverterTypeAuthPrompt.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAuthPrompt_lower(_ value: AuthPrompt) -> RustBuffer {
+    return FfiConverterTypeAuthPrompt.lower(value)
+}
+
+
+
+extension AuthPrompt: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum AuthStatus {
     
     case notAuthenticated
@@ -19129,6 +19498,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_app_id() != 7260) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_auth() != 62904) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_im() != 14740) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19145,6 +19517,12 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref() != 55654) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_authorize() != 49646) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_login() != 56318) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065) {
@@ -19232,6 +19610,18 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code() != 36916) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code() != 20314) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code_verifier() != 36431) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_expires_in() != 65025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authorizeresult_granted_scopes() != 23629) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_connection_error() != 27496) {

@@ -827,6 +827,11 @@ void uniffi_mp_sdk_ffi_fn_free_appsession(void*_Nonnull ptr, RustCallStatus *_No
 RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_app_id(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_AUTH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_AUTH
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_auth(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_IM
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_im(void*_Nonnull ptr
@@ -855,6 +860,26 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(void*
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_USER_REF
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_USER_REF
 RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_user_ref(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_authclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHCLIENT
+void uniffi_mp_sdk_ffi_fn_free_authclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_AUTHORIZE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_AUTHORIZE
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_authorize(void*_Nonnull ptr, RustBuffer scopes, RustBuffer prompt
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_login(void*_Nonnull ptr
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHEVENTLISTENER
@@ -1035,6 +1060,36 @@ void uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(void*_Nonnull 
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
 void uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(void*_Nonnull ptr, RustBuffer code, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHORIZERESULT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHORIZERESULT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_authorizeresult(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHORIZERESULT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_AUTHORIZERESULT
+void uniffi_mp_sdk_ffi_fn_free_authorizeresult(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_code(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_code_verifier(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_EXPIRES_IN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_EXPIRES_IN
+int64_t uniffi_mp_sdk_ffi_fn_method_authorizeresult_expires_in(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+RustBuffer uniffi_mp_sdk_ffi_fn_method_authorizeresult_granted_scopes(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_CONNECTIONSTATELISTENER
@@ -3739,6 +3794,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_app_id(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_AUTH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_AUTH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_auth(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_IM
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_im(void
@@ -3772,6 +3833,18 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_USER_REF
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_USER_REF
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_authorize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_LOGIN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_LOGIN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_login(void
     
 );
 #endif
@@ -3946,6 +4019,30 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_validate_credentials(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHMANAGER_VERIFY_MFA_CODE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_authmanager_verify_mfa_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_CODE_VERIFIER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_code_verifier(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_EXPIRES_IN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_EXPIRES_IN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_expires_in(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHORIZERESULT_GRANTED_SCOPES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authorizeresult_granted_scopes(void
     
 );
 #endif

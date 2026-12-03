@@ -18,9 +18,11 @@ use zeroize::Zeroizing;
 
 use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
+mod auth;
 mod consent;
 mod credential_store;
 mod store;
+pub use auth::{AuthClient, AuthPrompt, AuthorizeResult};
 use consent::NativeConsentUi;
 pub use consent::{
     ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,
@@ -375,7 +377,6 @@ pub struct MpSdk {
 /// An admitted native application on the current host.
 pub struct AppSession {
     core: CoreAppSession,
-    #[cfg(feature = "im")]
     runtime: InstanceRuntime,
 }
 
@@ -471,7 +472,6 @@ impl MpSdk {
         Ok(core.map(|core| {
             Arc::new(AppSession {
                 core,
-                #[cfg(feature = "im")]
                 runtime: self.runtime.clone(),
             })
         }))
@@ -693,6 +693,15 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Opens developer OAuth for the current bound application and launch ticket.
+    pub fn auth(&self) -> Result<Arc<AuthClient>, NativeAccountError> {
+        self.core.user_ref()?;
+        Ok(Arc::new(AuthClient::new(
+            self.core.clone(),
+            self.runtime.clone(),
+        )))
+    }
+
     /// Opens the local Store allowed by the application's current launch ticket.
     pub fn store(&self) -> FfiResult<Arc<StoreClient>> {
         Ok(Arc::new(StoreClient::new(self.core.store()?)))
