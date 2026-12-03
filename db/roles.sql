@@ -213,6 +213,8 @@ END $$;
 -- Identity registration reads only the plan fields required to enforce its host allowance.
 GRANT USAGE ON SCHEMA mp_saas TO mp_identity_app;
 GRANT SELECT (id, is_default, max_host_apps) ON mp_saas.tenant_plan TO mp_identity_app;
+-- The console reads display-only locale overrides under the authenticated tenant transaction.
+GRANT SELECT (tenant_id, locale, key, value) ON mp_saas.tenant_i18n_override TO mp_identity_app;
 
 -- Device registration verifies an active host in the caller's tenant scope.
 GRANT USAGE ON SCHEMA mp_identity TO mp_auth_app;

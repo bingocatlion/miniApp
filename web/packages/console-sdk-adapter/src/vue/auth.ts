@@ -14,6 +14,7 @@ export interface ConsoleUserInfo {
   buttons: string[];
   homePath: string;
   locale: string;
+  i18nOverrideEtag: string;
   orgs: ConsoleProfile['orgs'];
 }
 
@@ -42,7 +43,7 @@ export interface ConsoleAuthOptions {
 
 /** Supplies independent defaults for each instance and each reset. */
 function emptyProfile(): ConsoleUserInfo {
-  return { userId: '', userName: '', roles: [], buttons: [], homePath: '/', locale: '', orgs: [] };
+  return { userId: '', userName: '', roles: [], buttons: [], homePath: '/', locale: '', i18nOverrideEtag: '', orgs: [] };
 }
 
 /** Manages one console's sign-in, MFA, profile refresh and revocation lifecycle. */
@@ -168,7 +169,7 @@ export function useAuth({ api, storage, effects }: ConsoleAuthOptions) {
       if (!info?.user_ref || version !== sessionVersion || !storage.accessToken()) return false;
       Object.assign(userInfo, {
         userId: info.user_ref, userName: info.username, roles: info.roles, buttons: info.buttons,
-        homePath: info.home_path, locale: info.locale, orgs: info.orgs
+        homePath: info.home_path, locale: info.locale, i18nOverrideEtag: info.i18n_override_etag ?? '', orgs: info.orgs
       });
       effects.profileLocale(info.locale);
       return true;

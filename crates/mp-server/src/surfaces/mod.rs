@@ -173,6 +173,11 @@ pub fn configure(
                 #[cfg(feature = "diesel-backend")]
                 if *surface == Surface::Tenant {
                     tenant_inbox::mount(c, prefix, chains.console.permissions.clone());
+                    console_navigation::mount_locale_overrides(
+                        c,
+                        prefix,
+                        chains.console.permissions.clone(),
+                    );
                 }
                 #[cfg(feature = "miniapp-sdk-oauth")]
                 if *surface == Surface::Tenant {

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 const workspace = fileURLToPath(new URL('.', import.meta.url));
 const consoles = ['developer', 'tenant', 'operations'];
@@ -32,7 +32,8 @@ function application(name: string) {
       environment: 'jsdom',
       dir: join(workspace, 'tests', name === 'website' ? 'website' : 'console'),
       setupFiles: name === 'website' ? [] : [join(workspace, 'tests/console/setup.ts')],
-      include: ['**/*.test.ts']
+      include: ['**/*.test.ts'],
+      exclude: name === 'tenant' ? configDefaults.exclude : [...configDefaults.exclude, '**/tenant-overrides.test.ts']
     }
   };
 }

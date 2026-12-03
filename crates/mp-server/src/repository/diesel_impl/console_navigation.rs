@@ -24,6 +24,15 @@ pub(crate) struct ProfileRow {
     pub i18n_override_etag: Option<String>,
 }
 
+/// Translation payload and revision read in the same PostgreSQL statement.
+#[derive(QueryableByName)]
+pub(crate) struct LocaleOverrideRow {
+    #[diesel(sql_type = Text)]
+    pub etag: String,
+    #[diesel(sql_type = Jsonb)]
+    pub messages: serde_json::Value,
+}
+
 /// Reads navigation data through the API's restricted PostgreSQL pool.
 pub(crate) struct PgConsoleNavigation {
     pool: DbPool,
@@ -52,6 +61,38 @@ impl PgConsoleNavigation {
                 .bind::<BigInt, _>(identity.user_id)
                 .bind::<SqlUuid, _>(identity.public_id)
                 .bind::<Text, _>(identity.kind.as_str())
+                .get_result(conn)
+                .optional()?)
+            })
+        })
+        .await
+        .map_err(|error| RepositoryError::Internal(error.to_string()))?
+    }
+
+    /// Reads display-only overrides for the signed staff member's tenant and language.
+    pub(crate) async fn locale_overrides(
+        &self,
+        identity: ConsoleIdentity,
+        locale: String,
+    ) -> Result<Option<LocaleOverrideRow>, RepositoryError> {
+        let pool = self.pool.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run(&mut conn, identity.tenant_id, |conn| {
+                Ok(diesel::sql_query(
+                    "SELECT profile.i18n_override_etag AS etag,
+                       coalesce(jsonb_object_agg(entry.key, entry.value)
+                         FILTER (WHERE entry.key IS NOT NULL), '{}'::jsonb) AS messages
+                     FROM mp_identity.console_navigation_profile($1,$2,$3,'tenant_staff') profile
+                     LEFT JOIN mp_saas.tenant_i18n_override entry
+                       ON entry.tenant_id = $1 AND entry.locale = $4
+                       AND (starts_with(entry.key,'page.') OR starts_with(entry.key,'labels.'))
+                     GROUP BY profile.i18n_override_etag",
+                )
+                .bind::<SqlUuid, _>(identity.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<SqlUuid, _>(identity.public_id)
+                .bind::<Text, _>(locale)
                 .get_result(conn)
                 .optional()?)
             })

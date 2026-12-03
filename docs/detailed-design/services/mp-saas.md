@@ -113,7 +113,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 
 ## 8. i18n 覆盖
 
-`tenant_i18n_override(tenant_id, locale, key, value)`：`key` 必须在平台词条清单（前端 `web/shared/locales` 导出的 key 集合，随构建写入 `platform_settings.i18n_keys`）内；每租户每语言 ≤ 2000 条。读取：`GET /api/v1/public/tenant-branding` 不含；控制台启动时 `auth.user_info` 返回 `i18n_override_etag`，前端按 etag 拉 `tenant.i18n_overrides.list`（catalog §4）。后端消息词条（`error.*`）与邮件模板不允许租户经此覆盖（邮件模板见 `mp-notify.md` §5）。
+`tenant_i18n_override(tenant_id, locale, key, value)` 的 `key` 必须在平台词条清单内，每租户每语言最多 2000 条。平台词条清单由 `@mp/web-locales` 提供，发布时写入 `platform_settings.i18n_keys`。控制台启动时 `auth.user_info` 返回 `i18n_override_etag`。`tenant.i18n_overrides.list?locale=en-US` 在当前租户的 `TenantTx` 内读取 `{locale, etag, messages}`，其中 `messages` 是从词条键到文本的映射，仅含 `page.*` 和 `labels.*`。ETag 与同一条语句返回的词条共享 PostgreSQL 快照。公开品牌接口只提供品牌资料，邮件模板由独立的通知模块管理。 [邮件模板](mp-notify.md#5-邮件模板)
 
 ## 8a. 推荐位与 auth_policy 接口
 

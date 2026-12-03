@@ -11,7 +11,7 @@ export const initialLanguageQuery = new URLSearchParams(
 const i18n = createI18n({
   locale: resolveWebLocale({ query: initialLanguageQuery, browser: browserLanguages() }),
   fallbackLocale: 'en-US',
-  messages,
+  messages: structuredClone(messages),
   legacy: false
 });
 
@@ -40,4 +40,26 @@ export function getLocale(): App.I18n.LangType {
 /** Translates the public error key in the active console language. */
 export function translateError(key: string) {
   return errorMessage(getLocale(), key);
+}
+
+/** Copies an override onto a known string leaf in an allowed namespace. */
+function replaceDisplayMessage(bundle: object, path: string, value: string) {
+  const [namespace, ...segments] = path.split('.');
+  if ((namespace !== 'page' && namespace !== 'labels') || !segments.length) return;
+  const leaf = segments.pop()!;
+  let branch = bundle as Record<string, unknown>;
+  for (const segment of [namespace, ...segments]) {
+    if (!Object.hasOwn(branch, segment)) return;
+    const next = branch[segment];
+    if (!next || typeof next !== 'object' || Array.isArray(next)) return;
+    branch = next as Record<string, unknown>;
+  }
+  if (Object.hasOwn(branch, leaf) && typeof branch[leaf] === 'string') branch[leaf] = value;
+}
+
+/** Rebuilds one locale from built-in copy before applying the active tenant's display messages. */
+export function setTenantLocaleOverrides(locale: App.I18n.LangType, overrides: Record<string, string> = {}) {
+  const bundle = structuredClone(messages[locale]);
+  for (const [path, value] of Object.entries(overrides)) replaceDisplayMessage(bundle, path, value);
+  i18n.global.setLocaleMessage(locale, bundle);
 }

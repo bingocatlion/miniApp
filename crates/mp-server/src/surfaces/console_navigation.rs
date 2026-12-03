@@ -5,21 +5,24 @@ use casbin::{CoreApi, Enforcer};
 use mp_contract::{
     server::Handle, AuthMenuAdmin, AuthMenuDev, AuthMenuRequest, AuthMenuResponse, AuthMenuTenant,
     AuthUserInfoAdmin, AuthUserInfoDev, AuthUserInfoRequest, AuthUserInfoResponse,
-    AuthUserInfoTenant, MethodSpec, Surface, ALL_METHOD_IDS,
+    AuthUserInfoTenant, MethodSpec, Surface, TenantI18nOverridesList,
+    TenantI18nOverridesListRequest, ALL_METHOD_IDS,
 };
 use mp_kernel::ids::PublicIdKind;
+use serde::Deserialize;
 use std::{collections::BTreeSet, sync::Arc};
 use tokio::sync::RwLock;
 
 use crate::{
     errors::{ErrorCode, JsonApiError},
+    i18n::SUPPORTED_LOCALES,
     middleware::{i18n::get_locale, TenantContext},
     repository::{diesel_impl::console_navigation::PgConsoleNavigation, RepositoryError},
     services::MenuService,
 };
 
 use super::{
-    console::{casbin_subject, ConsolePrincipal, CASBIN_ACT},
+    console::{casbin_subject, ConsolePrincipal, Guarded, PermissionChecker, CASBIN_ACT},
     mount_method, surface_name,
 };
 
@@ -39,6 +42,60 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, surface: Surface, prefix: &str
             mount_method::<AuthMenuAdmin, _>(cfg, prefix, Menu);
         }
         _ => {}
+    }
+}
+
+/// Mounts the tenant-only list behind the catalog's staff role check.
+pub(super) fn mount_locale_overrides(
+    cfg: &mut web::ServiceConfig,
+    prefix: &str,
+    permissions: Arc<dyn PermissionChecker>,
+) {
+    mount_method::<TenantI18nOverridesList, _>(
+        cfg,
+        prefix,
+        Guarded::new(ListLocaleOverrides, permissions),
+    );
+}
+
+#[derive(Deserialize)]
+struct LocaleQuery {
+    locale: String,
+}
+
+#[derive(Clone, Copy)]
+struct ListLocaleOverrides;
+
+impl Handle<TenantI18nOverridesList> for ListLocaleOverrides {
+    type Error = JsonApiError;
+
+    /// Lists overrides for the authenticated staff member and returns the corresponding ETag.
+    async fn handle(
+        &self,
+        req: HttpRequest,
+        _path: Vec<String>,
+        _body: TenantI18nOverridesListRequest,
+    ) -> Result<serde_json::Value, JsonApiError> {
+        let LocaleQuery { locale } = web::Query::<LocaleQuery>::from_query(req.query_string())
+            .map_err(|_| JsonApiError::invalid_fields(&[("locale", "invalid")]))?
+            .into_inner();
+        if !SUPPORTED_LOCALES.contains(&locale.as_str()) {
+            return Err(JsonApiError::invalid_fields(&[("locale", "unsupported")]));
+        }
+        let identity = req
+            .extensions()
+            .get::<ConsolePrincipal>()
+            .and_then(|actor| actor.identity)
+            .ok_or_else(|| JsonApiError::new(ErrorCode::TokenInvalid))?;
+        let result = navigation(&req)?
+            .locale_overrides(identity, locale.clone())
+            .await
+            .map_err(navigation_error)?
+            .ok_or_else(|| JsonApiError::new(ErrorCode::TokenInvalid))?;
+        tracing::debug!(%locale, "tenant display overrides listed");
+        Ok(
+            serde_json::json!({ "locale": locale, "etag": result.etag, "messages": result.messages }),
+        )
     }
 }
 

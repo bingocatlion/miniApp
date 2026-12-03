@@ -115,7 +115,7 @@ const menu = await flat(() => api.auth.menu());
 | `Api.Auth.UserInfo` | `{userId, userName, roles, buttons}` | `auth.user_info` 返回 `{user_ref, username, roles[], buttons[], home_path, locale, orgs[]}`；映射 `userId=user_ref, userName=username`，新增 `homePath`、`locale`、`orgs`（developer 用） |
 | `login(userName, password)` | 两参数 | `login({username, password, captcha?, totp?})`；`1104 MfaRequired` → 保留 `details.challenge_id`，登录页切到 `totp` 子模块（§6.1） |
 | `isStaticSuper` | 读 `VITE_STATIC_SUPER_ROLE` | 保留，仅 static 模式 |
-| 语言 | 无 | 登录成功后 `appStore.changeLocale(userInfo.locale)`；tenant app 再按 `auth.user_info.i18n_override_etag`（与 `services/mp-saas.md` 一致）与本地 `localStg.i18nOverrideEtag` 比较，不同则调 `tenant.i18n_overrides.list?locale=` 并 `i18n.mergeLocaleMessage`；developer / operations 不加载租户覆盖 |
+| 语言 | 无 | 加载资料后按 §9 选择语言。租户台用当前员工账号、语言和 `auth.user_info.i18n_override_etag` 匹配缓存。缓存未命中时调用 `tenant.i18n_overrides.list?locale=`。 |
 | developer 当前组织 | 无 | 新 store `useOrgStore`（§8），`orgs[]` 为空时路由到 `orgs_create` 引导页 |
 | ops 当前租户 | 无 | 新 store `useOpsTenantStore`：`tenantRef \| null`；变更时 `sdk.setTenant(tenantRef)` + `routeStore.resetRouteCache()`，并写 `localStg.opsTenant` |
 
@@ -409,7 +409,7 @@ const result = await rotation.run(undefined);
 - 三个控制台的 Vue I18n 配置调用 `@mp/web-locales` 的 `createConsoleMessages`。公共词条集中维护，控制台按独立路由集合取词。NaiveUI 使用对应的组件与日期语言包，包括 `jaJP` 和 `dateJaJP`。官网从 `@mp/web-locales/website` 读取当前路由的标题与导航文案，页面导航保留用户选定的语言。
 - 命名空间：`route.<key>`（菜单）、`page.<module>.<field>`（页面）、`common.*` `[搬]`、`labels.<enum>.<value>`（状态枚举，如 `labels.version_state.tenant_review`，枚举值不得直出）、`error.<key>`（与 `error-codes.md` i18n key 同名，CI 校验词典全部码存在于三种语言；SDK 本地 9000–9099 码的 `sdk.*` key 同样纳入）、`perm.<methodId>`（按钮名与门控原因）。
 - `scripts/gen-sdk.mjs` 从错误码目录、SDK 本地错误表和 API catalog 生成必需的词条键。页面通过 `translateError(errorKey)` 渲染公开错误文案，未知错误键回退至当前语言的 `error.general`。可直接使用 `$t('labels.version_state.tenant_review')` 和 `$t('perm.admin.signing_keys.rotate')` 读取状态与权限标签。
-- 租户覆盖：`tenant.i18n_overrides` 随 `auth.user_info` 下发为 `{locale: {key: text}}`，登录后 `mergeLocaleMessage`；只允许覆盖 `page.* / labels.*`，`error.*` 不可覆盖。
+- 租户覆盖：`auth.user_info` 返回 ETag，`tenant.i18n_overrides.list?locale=` 返回 `{locale, etag, messages}`。例如 `messages` 中的 `page.login.common.signIn` 只能替换同名的内置文本。每次从内置词条重新应用 `page.*` 和 `labels.*` 覆盖，退出或切换账号时恢复内置词条。切换语言会取消上一语言的请求。缓存使用词条响应里的 ETag，确保修订与词条来自同一读取快照。
 - 语言按 `?lang=`、`userInfo.locale`、浏览器首个受支持语言、租户默认语言和 `zh-CN` 的顺序确定。控制台认证链在返回资料时已将租户默认语言纳入服务端协商。手动切换写入页面的 `lang` 参数，登录跳转和站内导航保留显式语言。切换会同步文档标题、菜单、标签页和日期格式。
 
 ## 10. 租户品牌注入（tenant）

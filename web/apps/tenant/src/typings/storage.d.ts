@@ -12,6 +12,11 @@ declare namespace StorageType {
   interface Local {
     /** The i18n language */
     lang: App.I18n.LangType;
+    /** Staff-specific display messages keyed by language and server ETag. */
+    localeOverrides: {
+      actor: string;
+      locales: Partial<Record<App.I18n.LangType, import('@/locales/tenant-overrides').TenantLocaleOverrides>>;
+    };
     /** The token */
     token: string;
     /** Fixed sider with mix-menu */

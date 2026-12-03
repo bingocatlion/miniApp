@@ -822,6 +822,80 @@ async fn should_hide_settings_menu_for_tenant_reviewer() {
     captcha.stop(true).await;
 }
 
+/// Tenant staff only receive the allowed display keys for the requested language and signed tenant.
+#[actix_web::test]
+async fn tenant_locale_overrides_read_is_scoped() {
+    let (database_url, mut db, tenant) = fixture();
+    let rival = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain) VALUES ('{rival}','Rival','rival.invalid');
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:83','tenant_auditor','{tenant}');
+         INSERT INTO mp_saas.tenant_i18n_override (tenant_id,locale,key,value) VALUES
+           ('{tenant}','en-US','page.login.common.signIn','Console sign-in'),
+           ('{tenant}','en-US','labels.version_state.dev','Work in progress'),
+           ('{tenant}','en-US','error.general','Unapproved replacement'),
+           ('{tenant}','ja-JP','page.login.common.signIn','ログイン'),
+           ('{rival}','en-US','page.home.todo','Rival value');"
+    ))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let login = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (_, profile) = get_console(&client, &origin, "tenant/user/info", token).await;
+    let etag = profile["data"]["i18n_override_etag"].as_str().unwrap();
+
+    let (status, overrides) =
+        get_console(&client, &origin, "tenant/i18n?locale=en-US", token).await;
+    assert_eq!(
+        (status, overrides["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{overrides}"
+    );
+    assert_eq!(
+        overrides["data"],
+        json!({"locale":"en-US", "etag":etag, "messages":{
+            "page.login.common.signIn":"Console sign-in", "labels.version_state.dev":"Work in progress"
+        }})
+    );
+
+    db.batch_execute(&format!(
+        "DELETE FROM mp_saas.tenant_i18n_override
+         WHERE tenant_id='{tenant}' AND locale='en-US' AND starts_with(key,'page.');"
+    ))
+    .unwrap();
+    let (_, refreshed) = get_console(&client, &origin, "tenant/i18n?locale=ja-JP", token).await;
+    assert_eq!(
+        refreshed["data"]["messages"],
+        json!({"page.login.common.signIn":"ログイン"})
+    );
+    assert_ne!(refreshed["data"]["etag"], etag);
+
+    let (status, invalid) = get_console(&client, &origin, "tenant/i18n?locale=zz-ZZ", token).await;
+    assert_eq!(
+        (status, invalid["code"].as_u64()),
+        (StatusCode::BAD_REQUEST, Some(1001))
+    );
+    let (status, denied) = get_console(&client, &origin, "admin/i18n?locale=en-US", token).await;
+    assert_eq!(
+        (status, denied["code"].as_u64()),
+        (StatusCode::UNAUTHORIZED, Some(1102))
+    );
+
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Developer profile retains per-organization roles and excludes other tenants and inactive memberships.
 #[actix_web::test]
 async fn developer_user_info_keeps_roles_per_org() {

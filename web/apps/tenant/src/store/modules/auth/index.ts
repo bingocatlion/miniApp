@@ -5,6 +5,7 @@ import { useAuth } from '@mp/console-sdk-adapter/vue';
 import { localStg } from '@/utils/storage';
 import { fetchGetUserInfo, fetchLogin, fetchLogout, fetchMfaEnrollment, fetchVerifyMfa } from '@/service/api';
 import { $t } from '@/locales';
+import { useTenantLocaleOverrides } from '@/locales/tenant-overrides';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
 import { useAppStore } from '../app';
@@ -70,6 +71,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       }
     }
   });
+
+  useTenantLocaleOverrides(auth.userInfo);
 
   const isStaticSuper = computed(() => {
     const { VITE_AUTH_ROUTE_MODE, VITE_STATIC_SUPER_ROLE } = import.meta.env;

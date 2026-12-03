@@ -84,7 +84,7 @@
 
 - [x] 8.1 建 `@mp/web-locales`（zh-CN / en-US / ja-JP；`route.*`、`page.*`、`labels.*`、`error.*`、`perm.*`、`sdk.*`），NaiveUI 语言包加 `jaJP`；验证：契约测试三语 key 集合相等、`error.*` 覆盖错误码词典与 9000–9099 段。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-locales.md)
 - [x] 8.2 语言优先级（`?lang=` → `userInfo.locale` → 浏览器 → 租户默认 → `zh-CN`）与 `updateGlobalMenusByLocale`；验证：vitest 优先级用例通过。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-locale-priority.md)
-- [ ] 8.3 tenant 应用登录后按 `i18n_override_etag` 比较并拉取 `tenant.i18n_overrides.list`，只合并 `page.*` / `labels.*`；验证：vitest etag 未变不请求、`error.*` 覆盖被忽略
+- [x] 8.3 tenant 应用登录后按 `i18n_override_etag` 比较并拉取 `tenant.i18n_overrides.list`，只合并 `page.*` / `labels.*`；验证：vitest etag 未变不请求、`error.*` 覆盖被忽略。[验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-tenant-locale-overrides.md)
 
 ## 9. 品牌、运营租户上下文、版本提示与官网（第 8–10 周，FE）
 
