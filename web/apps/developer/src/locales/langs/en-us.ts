@@ -263,8 +263,6 @@ const local: App.I18n.Schema = {
       },
       pwdLogin: {
         authFailed: 'Sign-in failed. Check your username and password.',
-        enrollmentRequired: 'Set up two-step verification to continue.',
-        mfaRequired: 'This account requires two-step verification.',
         title: 'Password Login',
         rememberMe: 'Remember me',
         forgetPassword: 'Forget password?',
@@ -274,6 +272,21 @@ const local: App.I18n.Schema = {
         superAdmin: 'Super Admin',
         admin: 'Admin',
         user: 'User'
+      },
+      mfa: {
+        challengeTitle: 'Two-step verification',
+        enrollmentTitle: 'Set up two-step verification',
+        code: 'Six-digit authenticator code',
+        recoveryCode: 'Recovery code',
+        useAuthenticator: 'Use an authenticator',
+        useRecovery: 'Use a recovery code',
+        verify: 'Verify',
+        verifyFailed: 'Verification failed. Try again or return to sign in.',
+        scan: 'Scan this QR code in your authenticator app.',
+        qrCode: 'Authenticator setup QR code',
+        recoveryCodes: 'Recovery codes',
+        saveRecovery: 'Save these codes now. Each code can be used once.',
+        newSetup: 'Generate a new setup'
       },
       codeLogin: {
         title: 'Verification Code Login',

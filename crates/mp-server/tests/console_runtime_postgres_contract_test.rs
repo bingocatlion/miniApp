@@ -1121,7 +1121,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         &origin,
         "admin/auth/mfa:enroll",
         Some(ops_access),
-        json!({}),
+        json!({"request_id":Uuid::new_v4()}),
         StatusCode::OK,
         0,
     )
@@ -1137,7 +1137,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         &origin,
         "admin/auth/mfa:verify",
         Some(ops_access),
-        json!({"challenge_id":enrollment["challenge_id"], "totp":code}),
+        json!({"challenge_id":enrollment["challenge_id"], "totp":code, "request_id":Uuid::new_v4()}),
         StatusCode::OK,
         0,
     )
@@ -1154,7 +1154,7 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     .await;
     let new_ops = post(
         &client, &origin, "admin/auth/mfa:verify", None,
-        json!({"challenge_id":challenge["challenge_id"],"recovery_code":enrollment["recovery_codes"][0]}),
+        json!({"challenge_id":challenge["challenge_id"],"recovery_code":enrollment["recovery_codes"][0],"request_id":Uuid::new_v4()}),
         StatusCode::OK, 0,
     ).await;
     assert!(new_ops["refresh_token"]

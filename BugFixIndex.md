@@ -632,3 +632,4 @@
 | 2026-12-03 | BF-20261203-F8-04 | 权限过滤详情页后列表无法进入 | F8 / 控制台动态菜单 | 移除子路由后，Elegant Router 缺少列表对应的视图 | 用三端实际路由转换验证独立列表仍可进入 | [详情](docs/bugfix/BugFix-20261203-console-menu-filtered-children.md) |
 | 2026-12-03 | BF-20261203-F8-05 | 控制台退出未撤销服务端会话 | F8 / 控制台认证 | 退出入口只重置本地状态，SDK 路径接入时还需处理代理和迟到刷新 | 回归三端退出、过期令牌重放与新会话隔离 | [详情](docs/bugfix/BugFix-20261203-console-logout.md) |
 | 2026-12-03 | BF-20261203-F8-06 | 密码表单拦截开发者邮箱及有效密码 | F8 / 控制台认证 | 表单沿用模板自有账号和密码正则 | 用本地浏览器验证原始凭据提交、身份资料及动态侧栏 | [详情](docs/bugfix/BugFix-20261203-console-login-validation.md) |
+| 2026-12-03 | BF-20261203-F8-07 | SDK 调用 MFA 登记返回 1001 | F8 / 控制台 MFA | MFA 载荷校验把 SDK 的 `request_id` 当作业务字段 | 在独立 PostgreSQL 和 Redis 中运行带请求 ID 的登记、确认与挑战验证 | [详情](docs/bugfix/BugFix-20261203-console-mfa-request-metadata.md) |

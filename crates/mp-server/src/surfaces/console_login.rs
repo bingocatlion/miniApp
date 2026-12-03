@@ -14,7 +14,7 @@ use mp_contract::{
     AuthMfaVerifyAdmin, AuthMfaVerifyDev, AuthMfaVerifyTenant, AuthRefreshAdmin, AuthRefreshDev,
     AuthRefreshRequest, AuthRefreshResponse, AuthRefreshTenant, MethodSpec,
 };
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -103,6 +103,22 @@ impl Wrap for CredentialEnvelope {
     }
 }
 
+/// Reads a secret-bearing MFA body after validating the SDK's optional request metadata.
+pub(super) fn parse_mfa_body<T: DeserializeOwned>(mut body: Value) -> Result<T, JsonApiError> {
+    let invalid = || JsonApiError::invalid_fields(&[("body", "invalid")]);
+    let fields = body.as_object_mut().ok_or_else(invalid)?;
+    if let Some(value) = fields.remove("request_id") {
+        if value
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .is_none()
+        {
+            return Err(invalid());
+        }
+    }
+    serde_json::from_value(body).map_err(|_| invalid())
+}
+
 #[derive(Clone, Copy)]
 struct Login;
 
@@ -133,8 +149,7 @@ where
         _path: Vec<String>,
         body: Value,
     ) -> Result<Value, JsonApiError> {
-        let input: VerifyLoginInput = serde_json::from_value(body)
-            .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
+        let input: VerifyLoginInput = parse_mfa_body(body)?;
         let totp = input.totp.map(Zeroizing::new);
         let recovery = input.recovery_code.map(Zeroizing::new);
         let code = match (totp, recovery) {

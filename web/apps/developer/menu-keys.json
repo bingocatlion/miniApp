@@ -47,7 +47,7 @@
     },
     {
       "key": "login",
-      "path": "/login/:module(pwd-login)?",
+      "path": "/login/:module(pwd-login|totp|mfa-enroll)?",
       "parent": null,
       "i18n_key": "route.login",
       "icon": "mdi:login",

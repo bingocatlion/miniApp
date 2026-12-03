@@ -180,7 +180,7 @@ const routeMap: RouteMap = {
   "home": "/home",
   "i18n": "/i18n",
   "iframe-page": "/iframe-page/:url",
-  "login": "/login/:module(pwd-login)?",
+  "login": "/login/:module(pwd-login|totp|mfa-enroll)?",
   "notify-templates": "/notify-templates",
   "oauth": "/oauth",
   "oauth_keys": "/oauth/keys",

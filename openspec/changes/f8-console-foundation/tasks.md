@@ -53,7 +53,9 @@
 - [x] 5.1 改造 `store/modules/auth`：`login({username,password,captcha?,totp?})`、token 映射与 `tokenExpiresAt`、`userInfo` 映射（`user_ref`、`homePath`、`locale`、`orgs`）、登录后切语言；验证：vitest store 用例通过
   - 2026-12-03 三端 store 验证了正式凭据字段、到期时间、用户资料和语言同步。1104 保留挑战 ID，MFA 页面的提交与登记由 5.2、5.3 跟踪。
 - [ ] 5.2 登录页：去掉 `code-login`、`bind-wechat`，新增 `totp`（1104 携 `challenge_id`）与 developer 的 `register`、`verify-email` 子模块；验证：组件测试覆盖 1104 切换
-- [ ] 5.3 登录页 `mfa-enroll` 子模块：`auth.menu` 返回 1103 且 `user_info` 成功时进入，`auth.mfa.enroll` 显示二维码与恢复码，`auth.mfa.verify` 后重载路由；验证：Playwright 对 mock 的受限会话旅程通过
+  - 2026-12-03 三端 TOTP 子模块已接通，支持验证器和恢复码。开发者自助注册与邮箱验证后端及页面继续由 MVP1 3.1 跟踪。 [MVP1 任务](../mvp1-web-pages/tasks.md)
+- [x] 5.3 登录页 `mfa-enroll` 子模块：`auth.menu` 返回 1103 且 `user_info` 成功时进入，`auth.mfa.enroll` 显示二维码与恢复码，`auth.mfa.verify` 后重载路由；验证：Playwright 对 mock 的受限会话旅程通过
+  - 2026-12-03 三端本地 Playwright 验证受限会话登记、二维码与恢复码、确认后菜单重载。后端接收 SDK 公用请求 ID 的合约回归通过。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-mfa.md)
 - [x] 5.4 退出：先 `auth.logout`（失败不阻塞）再 `resetStore()`；验证：vitest 断言 logout 失败时本地状态仍被清空
   - 2026-12-03 三端主动退出使用生成的 SDK 方法，服务端请求失败后仍清理本地状态。过期令牌刷新、迟到退出隔离和三个开发代理的转发均已验证。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-logout.md)
 - [ ] 5.5 实现 `useAuth` composable（`login` / `verifyMfa` / `logout` / `refreshUser`）并让 store 调用它；验证：vitest 覆盖 `'ok' | 'mfa_required'` 两种返回

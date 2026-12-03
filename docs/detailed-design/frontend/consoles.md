@@ -125,6 +125,8 @@ const menu = await flat(() => api.auth.menu());
 
 三个控制台的密码表单校验账号和密码必填，账号标识及密码格式由认证服务校验。表单把 `username` 与原始密码交给生成的 `auth.login`。认证 store 记录令牌有效期，把 `auth.user_info` 的公开 ID、权限、首页、语言和组织列表映射到本地状态，并在当前语言包可用时切换。1104 的 `challenge_id` 保存在当前登录流程内。
 
+三端收到 1104 后进入 `/login/totp`，向 `auth.mfa.verify` 提交当前 `challenge_id` 与动态验证码或恢复码，换取完整登录凭据。已获取资料但菜单返回 1103 的受限会话进入 `/login/mfa-enroll`，由 `auth.mfa.enroll` 生成本地渲染的验证器二维码和恢复码。绑定确认只替换访问令牌与有效期，复用原刷新令牌并重新加载菜单。二维码配置和恢复码留在登记组件的内存中，页面退出时清除。MFA 写请求接受 SDK 的公用 `request_id` 元数据，其余载荷按操作验证。
+
 ## 5. 路由：elegant-router + 动态菜单
 
 ### 5.1 静态 / 动态模式与后端菜单

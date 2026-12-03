@@ -4,10 +4,13 @@ import { createMpApi, type CreateMpApiOptions, type MpApi } from './request';
 export type ConsoleLoginInput = NonNullable<Parameters<MpApi<'dev'>['api']['auth']['login']>[0]>;
 export type ConsoleProfile = Awaited<ReturnType<MpApi<'dev'>['api']['auth']['userInfo']>>;
 
-export interface ConsoleSessionTokens {
+interface ConsoleAccessToken {
   accessToken: string;
-  refreshToken: string;
   expiresAt: number;
+}
+
+export interface ConsoleSessionTokens extends ConsoleAccessToken {
+  refreshToken: string;
 }
 
 interface ConsoleSessionOptions<S extends Surface> extends Omit<CreateMpApiOptions<S>, 'refresh'> {
@@ -15,14 +18,21 @@ interface ConsoleSessionOptions<S extends Surface> extends Omit<CreateMpApiOptio
   saveRotation(tokens: ConsoleSessionTokens): void;
 }
 
-/** Reads the token fields common to login and refresh responses. */
-export function readConsoleTokens(value: unknown): ConsoleSessionTokens | null {
+/** Reads a signed access token and its absolute expiry, including a partial MFA grant. */
+export function readConsoleAccessToken(value: unknown): ConsoleAccessToken | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { access_token, refresh_token, expires_in } = value as Record<string, unknown>;
-  if (typeof access_token !== 'string' || !access_token || typeof refresh_token !== 'string' || !refresh_token) return null;
+  const { access_token, expires_in } = value as Record<string, unknown>;
+  if (typeof access_token !== 'string' || !access_token) return null;
   if (typeof expires_in !== 'number' || !Number.isSafeInteger(expires_in) || expires_in <= 0) return null;
   const expiresAt = Date.now() + expires_in * 1000;
-  return Number.isSafeInteger(expiresAt) ? { accessToken: access_token, refreshToken: refresh_token, expiresAt } : null;
+  return Number.isSafeInteger(expiresAt) ? { accessToken: access_token, expiresAt } : null;
+}
+
+/** Reads the token fields common to login and refresh responses. */
+export function readConsoleTokens(value: unknown): ConsoleSessionTokens | null {
+  const access = readConsoleAccessToken(value);
+  const refresh = (value as { refresh_token?: unknown } | null)?.refresh_token;
+  return access && typeof refresh === 'string' && refresh ? { ...access, refreshToken: refresh } : null;
 }
 
 /** Lazily opens a console surface and wires its SDK refresh gate to session storage. */

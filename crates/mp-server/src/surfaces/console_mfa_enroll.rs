@@ -22,7 +22,10 @@ use crate::{
 
 pub use crate::services::auth::console_mfa_enrollment::ConsoleMfaEnrollment;
 
-use super::{console::ConsolePrincipal, console_login::CredentialEnvelope};
+use super::{
+    console::ConsolePrincipal,
+    console_login::{parse_mfa_body, CredentialEnvelope},
+};
 
 /// Registers MFA operations inside the protected scope of each console surface.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, surface: Surface, prefix: &str) {
@@ -60,6 +63,10 @@ where
 #[derive(Clone, Copy)]
 struct Enroll;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BeginEnrollment {}
+
 impl<M> Handle<M> for Enroll
 where
     M: MethodSpec<Req = Value, Resp = Value>,
@@ -73,9 +80,7 @@ where
         _path: Vec<String>,
         body: Value,
     ) -> Result<Value, JsonApiError> {
-        if !body.as_object().is_some_and(|object| object.is_empty()) {
-            return Err(JsonApiError::invalid_fields(&[("body", "invalid")]));
-        }
+        let _: BeginEnrollment = parse_mfa_body(body)?;
         let (runtime, audience, identity) = mfa_context::<M>(&req)?;
         let setup = audit::scope(&req, runtime.begin(audience, identity))
             .await
@@ -108,8 +113,7 @@ where
         body: Value,
     ) -> Result<Value, JsonApiError> {
         let (runtime, audience, identity) = mfa_context::<M>(&req)?;
-        let input: VerifyEnrollment = serde_json::from_value(body)
-            .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
+        let input: VerifyEnrollment = parse_mfa_body(body)?;
         let code = Zeroizing::new(input.totp);
         let confirmed = audit::scope(
             &req,
@@ -145,8 +149,7 @@ where
         body: Value,
     ) -> Result<Value, JsonApiError> {
         let (runtime, audience, identity) = mfa_context::<M>(&req)?;
-        let input: DisableMfa = serde_json::from_value(body)
-            .map_err(|_| JsonApiError::invalid_fields(&[("body", "invalid")]))?;
+        let input: DisableMfa = parse_mfa_body(body)?;
         let password = Zeroizing::new(input.password);
         let code = Zeroizing::new(input.totp);
         let updated = audit::scope(

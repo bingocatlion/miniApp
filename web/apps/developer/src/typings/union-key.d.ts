@@ -4,12 +4,10 @@ declare namespace UnionKey {
    * The login module
    *
    * - pwd-login: password login
-   * - code-login: phone code login
-   * - register: register
-   * - reset-pwd: reset password
-   * - bind-wechat: bind wechat
+   * - totp: authenticator or recovery code
+   * - mfa-enroll: first-time authenticator setup
    */
-  type LoginModule = 'pwd-login';
+  type LoginModule = 'pwd-login' | 'totp' | 'mfa-enroll';
 
   /** Theme scheme */
   type ThemeScheme = 'light' | 'dark' | 'auto';

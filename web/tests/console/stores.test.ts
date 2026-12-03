@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { $t } from '@/locales';
 import { useAuth } from '@/hooks/business/auth';
 import { router } from '@/router';
-import { fetchGetUserInfo, fetchGetUserRoutes, fetchLogin, fetchLogout } from '@/service/api';
+import { fetchGetUserInfo, fetchGetUserRoutes, fetchLogin, fetchLogout, fetchMfaEnrollment, fetchVerifyMfa } from '@/service/api';
 import { useAppStore } from '@/store/modules/app';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouteStore } from '@/store/modules/route';
@@ -59,6 +59,65 @@ describe('authentication and routing', () => {
     expect(auth.isLogin).toBe(false);
     expect(localStg.get('token')).toBeNull();
     expect(fetchGetUserInfo).not.toHaveBeenCalled();
+  });
+
+  it('retries an incorrect factor against the same challenge and completes sign-in on success', async () => {
+    const auth = useAuthStore();
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: null, error: { code: 1104, errorKey: 'error.auth.mfa_required', state: 'error', details: { challenge_id: 'fixture-challenge' } }
+    });
+    vi.mocked(fetchVerifyMfa).mockResolvedValueOnce({
+      data: null, error: { code: 1100, errorKey: 'error.auth.failed', state: 'error' }
+    }).mockResolvedValueOnce({
+      data: { access_token: 'signed-in', refresh_token: 'verified-refresh', expires_in: 900, user: 'u1' }, error: null
+    });
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
+
+    await auth.login({ username: 'Ada', password: 'local-test-password' });
+    await auth.verifyMfa({ totp: '000000' });
+    expect(auth.loginChallenge).toBe('fixture-challenge');
+    expect(auth.loginError?.code).toBe(1100);
+    expect(localStg.get('token')).toBeNull();
+
+    await expect(auth.verifyMfa({ totp: '123456' })).resolves.toBe('ok');
+    expect(fetchVerifyMfa).toHaveBeenNthCalledWith(2, { challenge_id: 'fixture-challenge', totp: '123456' });
+    expect(auth.loginChallenge).toBeNull();
+    expect(localStg.get('token')).toBe('signed-in');
+    expect(localStg.get('refreshToken')).toBe('verified-refresh');
+  });
+
+  it('upgrades a restricted session after enrolling and reloads its authorized menu', async () => {
+    vi.stubEnv('VITE_AUTH_ROUTE_MODE', 'dynamic');
+    const auth = useAuthStore();
+    const setup = {
+      challenge_id: 'enrollment-challenge',
+      otpauth_uri: 'otpauth://totp/Fixture?secret=JBSWY3DPEHPK3PXP',
+      recovery_codes: ['fixture-code'],
+      expires_in: 600
+    };
+    vi.mocked(fetchLogin).mockResolvedValue({
+      data: { access_token: 'restricted', refresh_token: 'same-refresh', expires_in: 900, user: 'u1' }, error: null
+    });
+    vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
+    vi.mocked(fetchGetUserRoutes).mockResolvedValueOnce({
+      data: null, error: { code: 1103, errorKey: 'error.permission.denied', state: 'forbidden' }
+    }).mockResolvedValueOnce({
+      data: [{ id: 1, name: 'home', path: '/home', component: 'view.home', meta: { title: 'Home' } }], error: null
+    });
+    vi.mocked(fetchMfaEnrollment).mockResolvedValue({ data: setup, error: null });
+    vi.mocked(fetchVerifyMfa).mockResolvedValue({ data: { access_token: 'upgraded', expires_in: 900 }, error: null });
+
+    await expect(auth.login({ username: 'Ada', password: 'local-test-password' })).resolves.toBe('enrollment_required');
+    expect(auth.requiresEnrollment).toBe(true);
+    await expect(auth.beginMfaEnrollment()).resolves.toMatchObject({ challengeId: setup.challenge_id, recoveryCodes: setup.recovery_codes });
+    await expect(auth.confirmMfaEnrollment(setup.challenge_id, '123456')).resolves.toBe('ok');
+
+    expect(fetchVerifyMfa).toHaveBeenCalledWith({ challenge_id: setup.challenge_id, totp: '123456' });
+    expect(auth.requiresEnrollment).toBe(false);
+    expect(localStg.get('token')).toBe('upgraded');
+    expect(localStg.get('refreshToken')).toBe('same-refresh');
+    expect(fetchGetUserRoutes).toHaveBeenCalledTimes(2);
+    expect(useRouteStore().isInitAuthRoute).toBe(true);
   });
 
   it('discards a login response when the session was reset during the request', async () => {

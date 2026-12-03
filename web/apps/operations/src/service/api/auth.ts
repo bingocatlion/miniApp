@@ -1,4 +1,4 @@
-import type { ConsoleLoginInput } from '@mp/console-sdk-adapter';
+import type { ConsoleLoginInput, ConsoleMfaChallenge } from '@mp/console-sdk-adapter';
 import { getConsoleApi } from '../request';
 import { getToken } from '@/store/modules/auth/shared';
 
@@ -18,4 +18,16 @@ export async function fetchLogin(credentials: ConsoleLoginInput) {
 export async function fetchGetUserInfo() {
   const { api, flat } = await getConsoleApi();
   return flat(() => api.auth.userInfo());
+}
+
+/** Begins authenticator enrollment for the current restricted session. */
+export async function fetchMfaEnrollment() {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.mfa.enroll({}));
+}
+
+/** Verifies login challenges or upgrades a restricted enrollment session. */
+export async function fetchVerifyMfa(challenge: ConsoleMfaChallenge) {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.mfa.verify(challenge));
 }

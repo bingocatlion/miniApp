@@ -178,7 +178,7 @@ const routeMap: RouteMap = {
   "host-apps_detail": "/host-apps/detail/:host",
   "host-bindings": "/host-bindings",
   "iframe-page": "/iframe-page/:url",
-  "login": "/login/:module(pwd-login)?",
+  "login": "/login/:module(pwd-login|totp|mfa-enroll)?",
   "members": "/members",
   "review-templates": "/review-templates",
   "reviews": "/reviews",

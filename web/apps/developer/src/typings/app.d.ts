@@ -500,8 +500,6 @@ declare namespace App {
           pwdLogin: {
             title: string;
             authFailed: string;
-            enrollmentRequired: string;
-            mfaRequired: string;
             rememberMe: string;
             forgetPassword: string;
             register: string;
@@ -510,6 +508,21 @@ declare namespace App {
             superAdmin: string;
             admin: string;
             user: string;
+          };
+          mfa: {
+            challengeTitle: string;
+            enrollmentTitle: string;
+            code: string;
+            recoveryCode: string;
+            useAuthenticator: string;
+            useRecovery: string;
+            verify: string;
+            verifyFailed: string;
+            scan: string;
+            qrCode: string;
+            recoveryCodes: string;
+            saveRecovery: string;
+            newSetup: string;
           };
           codeLogin: {
             title: string;

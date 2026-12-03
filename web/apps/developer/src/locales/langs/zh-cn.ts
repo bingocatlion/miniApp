@@ -259,8 +259,6 @@ const local: App.I18n.Schema = {
       },
       pwdLogin: {
         authFailed: '登录失败，请检查账号和密码。',
-        enrollmentRequired: '请为此会话设置双重验证。',
-        mfaRequired: '此账号需要双重验证。',
         title: '密码登录',
         rememberMe: '记住我',
         forgetPassword: '忘记密码？',
@@ -270,6 +268,21 @@ const local: App.I18n.Schema = {
         superAdmin: '超级管理员',
         admin: '管理员',
         user: '普通用户'
+      },
+      mfa: {
+        challengeTitle: '双重验证',
+        enrollmentTitle: '设置双重验证',
+        code: '六位动态验证码',
+        recoveryCode: '恢复码',
+        useAuthenticator: '使用验证器',
+        useRecovery: '使用恢复码',
+        verify: '验证',
+        verifyFailed: '验证失败，请重试或返回登录。',
+        scan: '请使用验证器应用扫描二维码。',
+        qrCode: '验证器设置二维码',
+        recoveryCodes: '恢复码',
+        saveRecovery: '请现在保存以下恢复码。每个恢复码只能使用一次。',
+        newSetup: '重新生成二维码'
       },
       codeLogin: {
         title: '验证码登录',

@@ -2,10 +2,10 @@ import { computed, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { defineStore } from 'pinia';
 import { useLoading } from '@sa/hooks';
-import { mapSdkError, readConsoleTokens } from '@mp/console-sdk-adapter';
-import type { ConsoleLoginInput, MpFlatError } from '@mp/console-sdk-adapter';
+import { mapSdkError, readConsoleAccessToken, readConsoleMfaSetup, readConsoleTokens } from '@mp/console-sdk-adapter';
+import type { ConsoleLoginInput, ConsoleMfaProof, FlatResult, MpFlatError } from '@mp/console-sdk-adapter';
 import { localStg } from '@/utils/storage';
-import { fetchGetUserInfo, fetchLogin, fetchLogout } from '@/service/api';
+import { fetchGetUserInfo, fetchLogin, fetchLogout, fetchMfaEnrollment, fetchVerifyMfa } from '@/service/api';
 import { $t } from '@/locales';
 import { useRouterPush } from '@/hooks/common/router';
 import { SetupStoreId } from '@/enum';
@@ -103,16 +103,36 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return false;
   }
 
-  /** Opens a console session or retains the pending MFA challenge for the login form. */
-  async function login(credentials: ConsoleLoginInput, redirect = true) {
+  /** Submits the password and starts the authorized sign-in flow. */
+  function login(credentials: ConsoleLoginInput, redirect = true) {
+    if (loginLoading.value) return;
+    loginChallenge.value = null;
+    return authenticate(() => fetchLogin(credentials), redirect);
+  }
+
+  /** Exchanges a second factor for the full grant associated with the pending login. */
+  function verifyMfa(proof: ConsoleMfaProof, redirect = true) {
+    const challengeId = loginChallenge.value;
+    if (!challengeId || getToken()) return;
+    return authenticate(() => fetchVerifyMfa({ ...proof, challenge_id: challengeId }), redirect);
+  }
+
+  /** Returns to the password form and discards the pending challenge. */
+  function cancelMfaChallenge() {
+    if (loginLoading.value) return;
+    loginChallenge.value = null;
+    loginError.value = null;
+  }
+
+  /** Handles either a password or factor submission with the same session installation rules. */
+  async function authenticate(request: () => Promise<FlatResult<unknown>>, redirect: boolean) {
     if (loginLoading.value) return;
     const attempt = Symbol();
     activeLogin = attempt;
     startLoading();
     loginError.value = null;
-    loginChallenge.value = null;
     try {
-      const { data, error } = await fetchLogin(credentials);
+      const { data, error } = await request();
       if (activeLogin !== attempt) return;
       if (error) {
         const challenge = error.details?.challenge_id;
@@ -124,18 +144,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         return;
       }
       if (await loginByToken(data) && activeLogin === attempt) {
-        if (import.meta.env.VITE_AUTH_ROUTE_MODE === 'dynamic') {
-          await routeStore.initAuthRoute();
-          if (requiresEnrollment.value) return 'enrollment_required' as const;
-          if (activeLogin !== attempt || !token.value) return;
-        }
-        await redirectFromLogin(!checkTabClear() && redirect);
-        window.$notification?.success({
-          title: $t('page.login.common.loginSuccess'),
-          content: $t('page.login.common.welcomeBack', { userName: userInfo.userName }),
-          duration: 4500
-        });
-        return 'ok' as const;
+        loginChallenge.value = null;
+        return await finishSignIn(redirect);
       }
     } catch (cause) {
       if (activeLogin === attempt) loginError.value = mapSdkError(cause);
@@ -145,6 +155,24 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         endLoading();
       }
     }
+  }
+
+  /** Loads the current session's menu and navigates only after permission checks pass. */
+  async function finishSignIn(redirect: boolean) {
+    const version = sessionVersion;
+    if (import.meta.env.VITE_AUTH_ROUTE_MODE === 'dynamic') {
+      await routeStore.initAuthRoute();
+      if (version !== sessionVersion || !token.value) return;
+      if (requiresEnrollment.value) return 'enrollment_required' as const;
+    }
+    await redirectFromLogin(!checkTabClear() && redirect);
+    if (version !== sessionVersion) return;
+    window.$notification?.success({
+      title: $t('page.login.common.loginSuccess'),
+      content: $t('page.login.common.welcomeBack', { userName: userInfo.userName }),
+      duration: 4500
+    });
+    return 'ok' as const;
   }
 
   /** Installs the grant for the profile request and clears it if profile validation fails. */
@@ -205,6 +233,50 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     return sessionVersion;
   }
 
+  /** Requests setup details for the login component to hold in memory. */
+  function beginMfaEnrollment() {
+    return runEnrollment(async version => {
+      const { data, error } = await fetchMfaEnrollment();
+      if (version !== sessionVersion) return;
+      const setup = readConsoleMfaSetup(data);
+      if (!setup) loginError.value = error ?? mapSdkError(null);
+      return setup ?? undefined;
+    });
+  }
+
+  /** Confirms the authenticator for a restricted session. */
+  function confirmMfaEnrollment(challengeId: string, code: string) {
+    return runEnrollment(async version => {
+      const { data, error } = await fetchVerifyMfa({ challenge_id: challengeId, totp: code });
+      if (version !== sessionVersion) return;
+      const access = readConsoleAccessToken(data);
+      const refreshToken = localStg.get('refreshToken');
+      if (!access || !refreshToken) {
+        loginError.value = error ?? mapSdkError(null);
+        return;
+      }
+      saveConsoleTokens({ ...access, refreshToken });
+      token.value = access.accessToken;
+      requiresEnrollment.value = false;
+      return finishSignIn(true);
+    });
+  }
+
+  /** Serializes enrollment actions and ignores responses after sign-out. */
+  async function runEnrollment<T>(action: (version: number) => Promise<T>) {
+    if (loginLoading.value || !requiresEnrollment.value || !getToken()) return;
+    const version = sessionVersion;
+    startLoading();
+    loginError.value = null;
+    try {
+      return await action(version);
+    } catch (cause) {
+      if (version === sessionVersion) loginError.value = mapSdkError(cause);
+    } finally {
+      if (version === sessionVersion) endLoading();
+    }
+  }
+
   /** Revokes the active session before clearing its local state, even if the request fails. */
   function logout(): Promise<void> {
     if (logoutRequest) return logoutRequest;
@@ -233,6 +305,10 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     logout,
     login,
     initUserInfo,
+    beginMfaEnrollment,
+    confirmMfaEnrollment,
+    verifyMfa,
+    cancelMfaChallenge,
     getSessionVersion
   };
 });

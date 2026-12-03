@@ -4,5 +4,7 @@ export { mapSdkError } from './sdk-error';
 export type { MpErrorState, MpFlatError } from './sdk-error';
 export { getConstantRoutes, menuToElegant } from './menu-to-elegant';
 export type { ConsoleCatalogMenuNode, ConsoleMenuNode, ConsoleMenuPayload, ElegantMenuRoute } from './menu-to-elegant';
-export { createConsoleSession, readConsoleTokens } from './session';
+export { createConsoleSession, readConsoleAccessToken, readConsoleTokens } from './session';
 export type { ConsoleLoginInput, ConsoleProfile, ConsoleSessionTokens } from './session';
+export { readConsoleMfaSetup } from './mfa';
+export type { ConsoleMfaChallenge, ConsoleMfaProof, ConsoleMfaSetup } from './mfa';
