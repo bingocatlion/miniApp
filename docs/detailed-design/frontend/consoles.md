@@ -471,7 +471,7 @@ const result = await rotation.run(undefined);
 ### 13.1 构建
 
 - `pnpm -r --filter './apps/*' build`（`vp build --mode prod` `[搬]`），产物 `apps/<x>/dist`；`VITE_SOURCE_MAP=N`；wasm（`@mp/console-sdk/wasm/mp_console_{dev,tenant,ops}_bg.wasm`，每个 app 只打包自己面的一份，`sdk/console-sdk.md` §9）作为静态资源随 app 打包，`import()` 延迟加载，首屏不阻塞；`VITE_AUTOMATICALLY_DETECT_UPDATE=Y` `[搬]` 保留。
-- 契约版本：构建时写入 `contract_release_id`（`docs/contracts/catalog.json`），运行时与 `GET /api/v1/version` 比较，不一致显示"控制台版本过旧"横幅。
+- 契约版本：三个控制台在入口 HTML 写入 `contract_release_id`。发布构建调用 `node scripts/contract/release-id.mjs`，也可由发布任务向服务端和前端传入同一个 `MP_CONTRACT_RELEASE_ID`。本地开发使用服务端的默认形式 `dev-<contract_hash>`。界面挂载后匿名读取同源 `GET /api/v1/version`，有效的版本值不一致时显示“控制台版本过旧”横幅。读取期间和失败后可以继续登录与使用控制台。
 - 网站：Vue app + `pnpm --filter website docs:build`（VitePress）两份产物合并到同一 dist。
 
 ### 13.2 Nginx（每个 app 一个 server，`deploy/nginx/<app>.conf` `[新]`）
@@ -490,6 +490,7 @@ server {
 }
 ```
 
+- 控制台业务接口直连独立 API 域名时，控制台域名仍代理 `/api/v1/version` 到同一套 API 服务。本地开发由 Vite 将同一请求转发到当前管理面的网关。
 - operations 额外 `allow <企业网段>; deny all;`。
 - website 的 `/docs/` 指向 VitePress 产物，`/account/authorizations` 允许 `frame-ancestors 'none'`（只在宿主 WebView 顶层打开）。
 

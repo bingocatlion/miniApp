@@ -2,6 +2,7 @@ import type { ProxyOptions } from 'vite';
 import { consola } from 'consola';
 import { bgRed, bgYellow, green, lightBlue } from 'kolorist';
 import { rewriteConsoleProxyPath } from '@mp/console-sdk-adapter/proxy';
+import { contractVersionProxy } from '../../../../build/contract-version.mjs';
 import { createServiceConfig } from '../../src/utils/service';
 
 /**
@@ -19,7 +20,10 @@ export function createViteProxy(env: Env.ImportMeta, enable: boolean) {
 
   const { baseURL, proxyPattern, other } = createServiceConfig(env);
 
-  const proxy: Record<string, ProxyOptions> = createProxyItem({ baseURL, proxyPattern }, isEnableProxyLog);
+  const proxy: Record<string, ProxyOptions> = {
+    ...contractVersionProxy(baseURL),
+    ...createProxyItem({ baseURL, proxyPattern }, isEnableProxyLog)
+  };
 
   other.forEach(item => {
     Object.assign(proxy, createProxyItem(item, isEnableProxyLog));

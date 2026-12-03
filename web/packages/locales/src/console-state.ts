@@ -17,7 +17,8 @@ const zhCN = {
   usage: '查看用量',
   forbidden: '权限不足',
   notFound: '找不到此资源',
-  offline: '当前离线。恢复网络后可继续提交。'
+  offline: '当前离线。恢复网络后可继续提交。',
+  contractOutdated: '控制台版本过旧'
 };
 
 const enUS: typeof zhCN = {
@@ -39,7 +40,8 @@ const enUS: typeof zhCN = {
   usage: 'View usage',
   forbidden: 'Permission required',
   notFound: 'Resource not found',
-  offline: 'You’re offline. Reconnect to submit changes.'
+  offline: 'You’re offline. Reconnect to submit changes.',
+  contractOutdated: 'The console version is out of date'
 };
 
 const jaJP: typeof zhCN = {
@@ -61,7 +63,8 @@ const jaJP: typeof zhCN = {
   usage: '使用状況を表示',
   forbidden: '権限が必要です',
   notFound: 'リソースが見つかりません',
-  offline: 'オフラインです。再接続すると変更を送信できます。'
+  offline: 'オフラインです。再接続すると変更を送信できます。',
+  contractOutdated: 'コンソールのバージョンが古くなっています'
 };
 
 /** Returns the copy for the console's shared state components. */

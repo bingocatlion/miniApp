@@ -2,6 +2,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite-plus';
 import { fmt, lint } from '@soybeanjs/oxc-config';
+import { contractVersionPlugin } from '../../build/contract-version.mjs';
 import { createViteProxy, getBuildTime } from './build/config';
 import { setupVitePlugins } from './build/plugins';
 import { getMenuIcons } from './build/plugins/router';
@@ -46,7 +47,10 @@ export default defineConfig(configEnv => {
         }
       }
     },
-    plugins: setupVitePlugins(viteEnv, buildTime),
+    plugins: [
+      ...setupVitePlugins(viteEnv, buildTime),
+      contractVersionPlugin(configEnv.command === 'build' && configEnv.mode !== 'test')
+    ],
     define: {
       BUILD_TIME: JSON.stringify(buildTime),
       MENU_ICONS: JSON.stringify(getMenuIcons())

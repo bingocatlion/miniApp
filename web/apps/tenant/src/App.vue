@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { NConfigProvider, darkTheme } from 'naive-ui';
 import type { WatermarkProps } from 'naive-ui';
 import { useConsoleOnline } from '@mp/console-sdk-adapter/vue';
-import { OfflineBanner } from '@mp/web-shared/async-state';
+import { ContractVersionBanner, OfflineBanner } from '@mp/web-shared/async-state';
 import { naiveDateLocales, naiveLocales } from './locales/naive';
 import { useAppStore } from './store/modules/app';
 import { useThemeStore } from './store/modules/theme';
@@ -55,6 +55,7 @@ const watermarkProps = computed<WatermarkProps>(() => {
     class="h-full"
   >
     <AppProvider>
+      <ContractVersionBanner :locale="appStore.locale" />
       <main v-if="branding.status === 'unbound'" class="size-full flex-col-center gap-12px text-center">
         <h1 class="text-24px font-medium">{{ $t('page.branding.unbound') }}</h1>
       </main>
