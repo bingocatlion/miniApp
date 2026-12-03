@@ -162,7 +162,7 @@ macro_rules! oauth_app {
                 .configure(|cfg| {
                     surfaces::configure(
                         cfg,
-                        &BTreeSet::from([Surface::OAuth, Surface::WellKnown]),
+                        &BTreeSet::from([Surface::OAuth, Surface::WellKnown, Surface::Open]),
                         &surfaces::SurfaceChains::offline(),
                         surfaces::mount_all,
                     );
@@ -239,6 +239,107 @@ fn userinfo_request(host: &str, token: &OpaqueToken) -> test::TestRequest {
         .uri("/oauth2/userinfo")
         .insert_header(("Host", host))
         .insert_header(("Authorization", format!("Bearer {}", token.expose())))
+}
+
+/// Lists only this app in SDK view, and only this user in the host account view.
+#[actix_web::test]
+async fn should_scope_authorizations_to_the_sdk_user_and_requested_view() {
+    use mp_server::{pagination::CursorCodec, surfaces::oauth_jwks::JwksRuntime};
+
+    let (fixture, developer, keys, _kms) = userinfo_fixture();
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        session,
+        verifier,
+        pool,
+        ..
+    } = fixture;
+    let other_app = Uuid::now_v7();
+    let other_user = Uuid::now_v7();
+    let own_ref = client_id.strip_suffix(".sdk").unwrap();
+    let other_ref = PublicIdKind::MiniApp.encode(other_app.as_u128());
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.scope_catalog (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+            VALUES ('openid','{{}}','{{}}',false,false) ON CONFLICT (scope) DO NOTHING;
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,state)
+            SELECT '{other_app}',tenant_id,org_id,'{other_ref}','Second fixture app','active' FROM mp_miniapp.miniapp WHERE id='{miniapp}';
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source)
+            VALUES ('{other_user}','{tenant}','sdk-unrelated-fixture-user','native');
+         INSERT INTO mp_auth.consent (tenant_id,user_id,miniapp_id,scopes,granted_at)
+            VALUES ('{tenant}','{user}','{other_app}',ARRAY['openid'],now() + interval '1 second'),
+              ('{tenant}','{other_user}','{miniapp}',ARRAY['phone'],now() + interval '2 seconds');"
+    )).unwrap();
+    let app = oauth_app!(
+        verifier,
+        keys,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None),
+        CursorCodec::from_server_secret(b"authorization pagination fixture")
+    );
+    let (status, grant) = authorize!(
+        &app,
+        session,
+        json!({"client_id": client_id, "scope": "openid", "prompt": "none",
+               "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+    );
+    assert_eq!(status, 200);
+    let code = grant["data"]["code"].as_str().unwrap();
+    let receipt =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(receipt.status(), 200);
+    let receipt: Value = test::read_body_json(receipt).await;
+    let sdk = receipt["access_token"].as_str().unwrap();
+    let request = |uri: &str, token: &str| {
+        test::TestRequest::get()
+            .uri(uri)
+            .insert_header(("Host", DEVELOPER_ISSUER))
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request()
+    };
+    let response = test::call_service(&app, request("/v1/open/authorizations?view=app", sdk)).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    let body: Value = test::read_body_json(response).await;
+    let own = body["data"]["items"].as_array().unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0]["app_id"], own_ref);
+    assert_eq!(
+        own[0]["scopes"],
+        json!(["im.session", "profile", "unionid"])
+    );
+
+    let response = test::call_service(&app, request("/v1/open/authorizations?limit=1", sdk)).await;
+    assert_eq!(response.status(), 200);
+    let first: Value = test::read_body_json(response).await;
+    assert_eq!(first["data"]["items"][0]["app_id"], other_ref);
+    let cursor = first["data"]["next_cursor"].as_str().unwrap();
+    let url = format!("/v1/open/authorizations?limit=1&cursor={cursor}");
+    let second: Value = test::call_and_read_body_json(&app, request(&url, sdk)).await;
+    assert_eq!(second["data"]["items"][0]["app_id"], own_ref);
+    assert_eq!(second["data"]["next_cursor"], Value::Null);
+    let other_view = format!("/v1/open/authorizations?view=app&cursor={cursor}");
+    let invalid: Value = test::call_and_read_body_json(&app, request(&other_view, sdk)).await;
+    assert_eq!(invalid["code"], 1004);
+
+    let wrong: Value =
+        test::call_and_read_body_json(&app, request("/v1/open/authorizations", developer.expose()))
+            .await;
+    assert_eq!(wrong["code"], 1103);
+
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.consent SET revoked_at = now()
+             WHERE tenant_id = '{tenant}' AND user_id = '{user}' AND miniapp_id = '{other_app}';"
+        ))
+        .unwrap();
+    let after_revoke: Value =
+        test::call_and_read_body_json(&app, request("/v1/open/authorizations", sdk)).await;
+    let active = after_revoke["data"]["items"].as_array().unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["app_id"], own_ref);
 }
 
 /// Uses the bearer application scope to reveal profile fields without contact details.

@@ -100,7 +100,7 @@ impl Handle<OauthUserinfo> for ReadUserInfo {
 }
 
 /// Hashes exactly one Authorization bearer without retaining the presented value.
-fn bearer_digest(request: &HttpRequest) -> Option<[u8; 32]> {
+pub(super) fn bearer_digest(request: &HttpRequest) -> Option<[u8; 32]> {
     let mut headers = request.headers().get_all(AUTHORIZATION);
     let token = headers.next()?.to_str().ok()?.strip_prefix("Bearer ")?;
     if headers.next().is_some() {
@@ -110,7 +110,7 @@ fn bearer_digest(request: &HttpRequest) -> Option<[u8; 32]> {
 }
 
 /// Maps expiration and rejection to separate platform codes.
-fn rejected(denial: UserInfoDenial) -> JsonApiError {
+pub(super) fn rejected(denial: UserInfoDenial) -> JsonApiError {
     JsonApiError::new(match denial {
         UserInfoDenial::Revoked => ErrorCode::OAuthTokenRevoked,
         UserInfoDenial::Expired => ErrorCode::TokenExpired,

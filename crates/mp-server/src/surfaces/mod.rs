@@ -206,6 +206,11 @@ pub fn configure(
 /// Mounts every catalog method this build implements (the domain modules add theirs here from
 /// f3 on); `surface` / `scope_prefix` select the scope being built.
 pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    if surface == Surface::Open {
+        sdk_token::authorizations::mount(_cfg, scope_prefix);
+        return;
+    }
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Dist {
         #[cfg(feature = "miniapp-distribution")]

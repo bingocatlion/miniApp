@@ -1,5 +1,6 @@
 //! Platform tenant, session and outbox adapter for SDK token grants.
 
+pub(crate) mod authorizations;
 mod developer;
 pub(crate) use developer::{exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest};
 pub(crate) use mp_miniapp::sdk_oauth::token::{

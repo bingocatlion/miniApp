@@ -191,6 +191,8 @@
 | `open.authorizations.list`、`open.authorizations.revoke` | `GET /authorizations`、`DELETE /authorizations/{id}` | user | — | 我的授权（SDK 页 + 账户 H5） |
 | `open.authorizations.webhook_events` | — | — | — | 事件目录：`user.authorized`、`authorization.revoked`、`user.profile.updated`、`user.deleted`、`file.uploaded`、`im.message.received`、`review.decided`、`release.published`、`release.rolled_back`、`app.listing_changed`、`ping` |
 
+授权列表的 `.sdk` 用户 Bearer、`view` 及游标约定见 [Auth 服务详细设计](../services/mp-auth.md#14-userinfo-与开放-api-鉴权)。
+
 Webhook 载荷：`{event_id, event, occurred_at, tenant_ref, app_id, data{…}}`；头 `X-MP-Signature: t=<ts>,v1=<hex HMAC-SHA256(secret, ts ‖ "." ‖ body)>`、`X-MP-Event-Id`；重试 1m/5m/30m/2h/12h/24h 共 6 次后 `failed`；连续 50 次失败 `disabled` 并通知。
 
 ## 8b. 站内信（三个控制台共用，路径前缀随面）

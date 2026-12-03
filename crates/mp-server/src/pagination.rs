@@ -195,6 +195,19 @@ impl CursorCodec {
         mac
     }
 
+    /// Derives an independent cursor signer for an endpoint, principal and query view.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(crate) fn scoped(&self, parts: &[&[u8]]) -> Self {
+        let mut mac = self.mac(b"mp-cursor-scope-v1");
+        for part in parts {
+            mac.update(&(part.len() as u64).to_be_bytes());
+            mac.update(part);
+        }
+        Self {
+            key: mac.finalize().into_bytes().to_vec(),
+        }
+    }
+
     /// Encodes `pos` issued at `now` (unix seconds).
     pub fn encode(&self, pos: &CursorPosition, now: i64) -> String {
         let payload = serde_json::to_vec(&CursorPayload {

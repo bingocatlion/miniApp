@@ -1,5 +1,6 @@
 //! OAuth form grants for authenticated mini-app SDK clients.
 
+pub(super) mod authorizations;
 mod developer;
 mod identity;
 pub(super) mod userinfo;

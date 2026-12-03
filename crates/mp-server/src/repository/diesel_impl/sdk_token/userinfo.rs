@@ -50,15 +50,23 @@ pub(crate) fn authenticate(
     digest: &[u8; 32],
     now: DateTime<Utc>,
 ) -> Result<Result<Uuid, UserInfoDenial>, RepositoryError> {
-    let Some(issuer) = resolve_issuer(conn, host, platform_base_domain)? else {
+    let Some(tenant) = active_issuer(conn, host, platform_base_domain)? else {
         return Ok(Err(UserInfoDenial::Revoked));
     };
-    if issuer.tenant_state != "active" {
-        return Ok(Err(UserInfoDenial::Revoked));
-    }
-    TenantTx::run(conn, issuer.tenant_id, |conn| {
-        Ok(load_access(conn, issuer.tenant_id, digest, now)?.map(|_| issuer.tenant_id))
+    TenantTx::run(conn, tenant, |conn| {
+        Ok(load_access(conn, tenant, digest, now)?.map(|_| tenant))
     })
+}
+
+/// Returns the tenant of the configured issuer only while it is active.
+pub(crate) fn active_issuer(
+    conn: &mut PgConnection,
+    host: &str,
+    platform_base_domain: Option<&str>,
+) -> Result<Option<Uuid>, RepositoryError> {
+    Ok(resolve_issuer(conn, host, platform_base_domain)?
+        .filter(|issuer| issuer.tenant_state == "active")
+        .map(|issuer| issuer.tenant_id))
 }
 
 /// Revalidates the bearer and commits required disclosure audit rows before returning claims.
@@ -140,11 +148,12 @@ struct ContactFields {
     email: Option<String>,
 }
 
-struct UserGrant {
-    app: Uuid,
+pub(crate) struct UserGrant {
+    pub(crate) app: Uuid,
     app_ref: String,
-    user: Uuid,
-    scopes: Vec<String>,
+    pub(crate) user: Uuid,
+    pub(crate) scopes: Vec<String>,
+    pub(crate) sdk: bool,
 }
 
 #[derive(QueryableByName)]
@@ -161,12 +170,14 @@ struct AccessRow {
     expires_at: DateTime<Utc>,
     #[diesel(sql_type = Bool)]
     active: bool,
+    #[diesel(sql_type = Bool)]
+    sdk: bool,
     #[diesel(sql_type = Array<Text>)]
     scopes: Vec<String>,
 }
 
 /// Validates the bearer within its issuer and projects only currently effective scopes.
-fn load_access(
+pub(crate) fn load_access(
     conn: &mut PgConnection,
     tenant: Uuid,
     digest: &[u8; 32],
@@ -174,6 +185,7 @@ fn load_access(
 ) -> Result<Result<UserGrant, UserInfoDenial>, RepositoryError> {
     let mut rows = diesel::sql_query(
         "SELECT m.id AS app, m.app_id AS app_ref, a.user_id, a.kind, a.expires_at,
+                (client.id IS NULL AND a.client_id = m.app_id || '.sdk') AS sdk,
                 (a.revoked_at IS NULL AND t.state = 'active' AND m.state = 'active'
                  AND m.listing NOT IN ('tenant_offline','platform_offline','delisted')
                  AND u.state IS NOT DISTINCT FROM 'active' AND c.revoked_at IS NULL
@@ -221,5 +233,6 @@ fn load_access(
         app_ref: row.app_ref,
         user,
         scopes: row.scopes,
+        sdk: row.sdk,
     }))
 }

@@ -372,7 +372,8 @@ pub trait KmsSigner: Send + Sync {
 - `/v1/open/*`：`OAuthBearer` 解析 → `OpenContext{tenant_id, client_id, miniapp_id, kind, user_id?, scopes}` 并注入 `TenantContext`；`Scope` 中间件按路由声明的 scope 校验，缺失 → `OAuthInsufficientScope`（3419，403，`WWW-Authenticate: Bearer error="insufficient_scope"`）；3412 只用于 authorize / token 端点。`kind` 不符（如 user 路由用 client token）→ `PermissionDenied`。
 - `open.users.me`（user）→ `{openid, unionid?(scope unionid), profile?(scope profile)}`；`open.users.get`（client，`openid`）：openid 必须属本小程序（`openid_mapping`）且该用户 consent 未撤销，否则 `ResourceNotFound`。
 - `open.users.phone`（client，`phone`）"二次确认"判定：`phone` 是 `reconfirm_each_time` scope，不进持久 consent；因此要求存在本小程序（任一环境客户端）为该用户签发的、`'phone' = ANY(scopes)`、`created_at > now − 10 分钟` 的 `access_token(kind=user)` 行（即用户 10 分钟内刚确认过）；否则 `OAuthConsentRequired`（3413，`details.scopes=["phone"]`）。每次披露写审计 `pii.reveal`。
-- `open.authorizations.list/revoke`（user token，"我的授权"）：列出该用户全部未撤销 consent（跨小程序）；revoke → R1（`revoked_by='user'`）。
+- `GET /v1/open/authorizations` 接受当前租户签发、带 `openid` 的 `.sdk` 用户 Bearer。宿主「我的授权」使用默认的 `view=account`，列出该账号在本租户的未撤销授权。小程序调用使用 `view=app`，由令牌锁定当前小程序。响应带 `Cache-Control: no-store`，返回 `data.items`（`id`、`app_id`、`name`、`scopes`、`granted_at`、`last_used_at`）及 `data.next_cursor`。`limit` 为 1–100，默认 20。续页游标绑定租户、账号与视图，跨视图或过期游标返回 1004。开发者 OAuth Bearer 领取资料使用 UserInfo，其访问授权列表返回 1103。
+- `open.authorizations.revoke` 按 R1 撤销授权（`revoked_by='user'`）。
 
 ## 14a. 控制台侧接口（本模块属主）
 
