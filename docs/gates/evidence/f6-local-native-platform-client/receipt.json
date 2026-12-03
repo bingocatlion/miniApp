@@ -41,6 +41,15 @@
     "managementPathsPresent": false,
     "swiftPmTests": { "passed": 35, "skipped": 4, "failed": 0 }
   },
+  "wire2SwiftRegression": {
+    "sourceCommit": "9996d630",
+    "test": "should_reconnect_bound_swift_im_over_wss",
+    "postgres": "17.12",
+    "environment": "A disposable local Docker database with loopback Auth and WSS",
+    "program": "Two independently launched Swift processes linked with the regenerated macOS library",
+    "receipt": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "logoutInvalidatesOldClient": true
+  },
   "pendingUnderTask7_2": [
     "Strongly typed native AuthClient and StoreClient bindings",
     "Migration of file and messaging adapters that still expose AuthManager"
