@@ -17,7 +17,7 @@ use crate::middleware::casbin::uses_tenant_uuid;
 use crate::middleware::i18n::get_locale;
 use crate::middleware::{AuthenticatedUser, Permission, TenantContext};
 use crate::models::{NewRouter, RouterQuery, UpdateRouter};
-use crate::repository::{CasbinFilter, DelegatingCasbinRepository};
+use crate::repository::{casbin_catalog, CasbinFilter, DelegatingCasbinRepository};
 use crate::services::casbin::{AddPolicyRequest, CasbinService, RemovePolicyRequest};
 use crate::services::{MenuService, TenantService};
 
@@ -88,7 +88,7 @@ pub async fn get_menu_tree(
 
     match menu_service
         .get_user_menu_tree(
-            user.user_id,
+            casbin_catalog::account_subject(user.user_id, uses_tenant_uuid(&req)),
             if tenant_ctx.is_system_admin {
                 None
             } else {
@@ -128,7 +128,7 @@ pub async fn get_all_menus(
 
     match menu_service
         .get_user_menu_tree(
-            user.user_id,
+            casbin_catalog::account_subject(user.user_id, uses_tenant_uuid(&req)),
             if tenant_ctx.is_system_admin {
                 None
             } else {

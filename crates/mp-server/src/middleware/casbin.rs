@@ -40,7 +40,7 @@ use tokio::sync::RwLock;
 
 use crate::errors::JsonApiError;
 use crate::middleware::AuthenticatedUser;
-use crate::repository::DatabaseBackend;
+use crate::repository::{casbin_catalog, DatabaseBackend};
 use crate::services::TenantService;
 
 /// 操作类型映射
@@ -127,10 +127,10 @@ impl FromRequest for Permission {
                     ErrorForbidden("Permission check unavailable")
                 })?;
 
-            let user_id = user.user_id.to_string();
+            let use_uuid = uses_tenant_uuid(&req);
+            let user_id = casbin_catalog::account_subject(user.user_id, use_uuid);
             let tenant_service = req.app_data::<web::Data<Arc<TenantService>>>();
-            let domain =
-                resolve_casbin_domain(uses_tenant_uuid(&req), tenant_service, user.tenant_id).await;
+            let domain = resolve_casbin_domain(use_uuid, tenant_service, user.tenant_id).await;
             let resource = req.path().to_string();
             let action = request_to_action(req.method(), &resource).to_string();
 
@@ -270,7 +270,7 @@ where
                 }
             };
 
-            let user_id = user.user_id.to_string();
+            let user_id = casbin_catalog::account_subject(user.user_id, use_uuid);
             let domain =
                 resolve_casbin_domain(use_uuid, tenant_service.as_ref(), user.tenant_id).await;
 

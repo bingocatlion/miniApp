@@ -10,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use uuid::Uuid;
 
 use crate::errors::ErrorCode;
+use crate::repository::casbin_catalog;
 use crate::repository::{
     casbin_domain_matches, CasbinFilter, CasbinRepository, CasbinRule, DatabaseBackend,
 };
@@ -478,6 +480,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
                     && rule.v1.trim() == role
                     && rule.v2.trim() == domain
                     && !is_role_meta_subject(&rule.v0)
+                    && (!self.use_uuid_domains || rule.v0.starts_with("u:"))
             })
             .map(|rule| rule.v0.trim().to_string())
             .filter(|item| !item.is_empty())
@@ -923,7 +926,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         if disabled_roles.contains(&role) {
             return Err(ErrorCode::InvalidParams);
         }
-        let user_id = req.user_id.to_string();
+        let user_id = casbin_catalog::account_subject(req.user_id, self.use_uuid_domains);
 
         let mut enforcer = self.enforcer.write().await;
         let added = enforcer
@@ -950,7 +953,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
     /// 移除用户角色
     pub async fn remove_role(&self, req: RoleAssignmentRequest) -> Result<bool, ErrorCode> {
         let (role, domain) = normalize_role_domain(&req.role, &req.domain)?;
-        let user_id = req.user_id.to_string();
+        let user_id = casbin_catalog::account_subject(req.user_id, self.use_uuid_domains);
 
         let mut enforcer = self.enforcer.write().await;
         let removed = enforcer
@@ -1164,7 +1167,7 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
         user_id: i64,
         domain: &str,
     ) -> Result<UserRolesResponse, ErrorCode> {
-        let user_id_str = user_id.to_string();
+        let user_id_str = casbin_catalog::account_subject(user_id, self.use_uuid_domains);
 
         let roles = self
             .repository
@@ -1215,7 +1218,10 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
                 .unwrap_or_default();
             let active_users = users
                 .into_iter()
-                .filter(|user_id| !is_role_meta_subject(user_id))
+                .filter(|user_id| {
+                    !is_role_meta_subject(user_id)
+                        && (!self.use_uuid_domains || user_id.starts_with("u:"))
+                })
                 .collect::<Vec<_>>();
 
             let policies = self
@@ -1338,12 +1344,48 @@ impl<R: CasbinRepository + 'static> CasbinService<R> {
             domain: "*".to_string(),
         })
         .await?;
+        if self.use_uuid_domains {
+            self.sync_catalog("*").await?;
+        }
         Ok(())
+    }
+
+    /// Writes a complete domain baseline before making it visible to the enforcer.
+    async fn sync_catalog(&self, domain: &str) -> Result<(), ErrorCode> {
+        self.repository
+            .save_policies(casbin_catalog::rules(domain))
+            .await
+            .map_err(|error| {
+                tracing::error!(%domain, %error, "Casbin catalog policy load failed");
+                ErrorCode::General
+            })?;
+        self.reload_policies().await
+    }
+
+    /// Seeds existing PostgreSQL tenants in bounded batches and reloads the enforcer once.
+    pub async fn init_catalog_for_tenants(&self, tenants: &[Uuid]) -> Result<(), ErrorCode> {
+        for batch in tenants.chunks(16) {
+            let rules = batch
+                .iter()
+                .flat_map(|tenant| casbin_catalog::rules(&tenant.to_string()))
+                .collect();
+            self.repository
+                .save_policies(rules)
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "Casbin tenant catalog initialization failed");
+                    ErrorCode::General
+                })?;
+        }
+        self.reload_policies().await
     }
 
     /// Ensures the platform defaults and the legacy baseline for one tenant.
     pub async fn init_default_policies(&self, domain: &str) -> Result<(), ErrorCode> {
         self.validate_domain(domain)?;
+        if self.use_uuid_domains {
+            return self.sync_catalog(domain).await;
+        }
         let existing = self.repository.load_policies().await.map_err(|e| {
             log::error!("Failed to load policies: {:?}", e);
             ErrorCode::General

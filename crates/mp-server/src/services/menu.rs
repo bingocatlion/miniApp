@@ -323,11 +323,11 @@ impl MenuService {
     pub fn filter_by_permission(
         &self,
         menus: Vec<MenuTreeNode>,
-        user_id: i64,
+        subject: impl ToString,
         tenant_domain: &str,
         enforcer: &Enforcer,
     ) -> Vec<MenuTreeNode> {
-        let user_id_str = user_id.to_string();
+        let user_id_str = subject.to_string();
         // 超级管理员（或具备全局删除权限的等效角色）直接返回全部菜单。
         // 使用探针资源避免管理员的 read/** 基线策略被误判为“全菜单”。
         let is_super_admin = enforcer
@@ -347,14 +347,14 @@ impl MenuService {
     /// 获取用户菜单树
     pub async fn get_user_menu_tree(
         &self,
-        user_id: i64,
+        subject: impl ToString,
         tenant_id: Option<Uuid>,
         tenant_domain: &str,
         enforcer: &Enforcer,
     ) -> Result<Vec<MenuTreeNode>, ErrorCode> {
         let menus = self.get_all_menus(tenant_id).await?;
         let tree = Self::build_tree(menus);
-        Ok(self.filter_by_permission(tree, user_id, tenant_domain, enforcer))
+        Ok(self.filter_by_permission(tree, subject, tenant_domain, enforcer))
     }
 
     /// 获取菜单列表 (管理接口)

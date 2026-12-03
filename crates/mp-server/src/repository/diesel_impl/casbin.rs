@@ -1,8 +1,12 @@
 //! Diesel Casbin Repository 实现
 
 use async_trait::async_trait;
+use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
+use diesel::sql_types::{BigInt, Jsonb, Uuid as SqlUuid};
+use uuid::Uuid;
 
+use super::tenant_tx::{SystemScope, TenantTx};
 use crate::db::DbPool;
 use crate::repository::{
     casbin_dedup_sorted_rules, casbin_dedup_sorted_strings, casbin_domain_candidates,
@@ -11,6 +15,32 @@ use crate::repository::{
     RepositoryError,
 };
 use crate::schema::casbin_rule;
+
+/// Inserts only missing rows. Callers serialize writes to existing domains in their transaction.
+pub(super) fn insert_policy_batch(
+    conn: &mut PgConnection,
+    rules: &[CasbinRule],
+) -> Result<(), RepositoryError> {
+    let payload = serde_json::to_value(rules)
+        .map_err(|error| RepositoryError::Serialization(error.to_string()))?;
+    diesel::sql_query(
+        "WITH incoming AS (
+             SELECT DISTINCT * FROM jsonb_to_recordset($1)
+                 AS rule(ptype text, v0 text, v1 text, v2 text, v3 text, v4 text, v5 text)
+         )
+         INSERT INTO public.casbin_rule (app_id, ptype, v0, v1, v2, v3, v4, v5)
+         SELECT $2, rule.* FROM incoming rule
+         WHERE NOT EXISTS (
+             SELECT 1 FROM public.casbin_rule existing
+             WHERE (existing.ptype, existing.v0, existing.v1, existing.v2, existing.v3, existing.v4, existing.v5)
+                 = (rule.ptype, rule.v0, rule.v1, rule.v2, rule.v3, rule.v4, rule.v5)
+         )",
+    )
+    .bind::<Jsonb, _>(payload)
+    .bind::<BigInt, _>(crate::config::get_default_app_id())
+    .execute(conn)?;
+    Ok(())
+}
 
 /// Casbin 规则 ORM 模型
 #[derive(Debug, Clone, Queryable, Selectable)]
@@ -80,6 +110,36 @@ pub struct DieselCasbinRepository {
 impl DieselCasbinRepository {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
+    }
+
+    /// Lists only the tenant identifiers whose catalog policy must be initialized.
+    pub async fn catalog_tenants(pool: DbPool) -> Result<Vec<Uuid>, RepositoryError> {
+        #[derive(QueryableByName)]
+        struct TenantId {
+            #[diesel(sql_type = SqlUuid)]
+            tenant_id: Uuid,
+        }
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run_system(&mut conn, SystemScope::IdentityLookup, |conn| {
+                let mut ids = Vec::new();
+                let mut after = Uuid::nil();
+                loop {
+                    let page = diesel::sql_query(
+                        "SELECT tenant_id FROM mp_identity.casbin_catalog_tenants($1,$2)",
+                    )
+                    .bind::<SqlUuid, _>(after)
+                    .bind::<BigInt, _>(1000)
+                    .load::<TenantId>(conn)?;
+                    let Some(last) = page.last() else { break };
+                    after = last.tenant_id;
+                    ids.extend(page.into_iter().map(|row| row.tenant_id));
+                }
+                Ok(ids)
+            })
+        })
+        .await
+        .map_err(|error| RepositoryError::Internal(error.to_string()))?
     }
 
     async fn observe_slow_query<T>(
@@ -269,11 +329,22 @@ impl CasbinRepository for DieselCasbinRepository {
     }
 
     async fn save_policies(&self, rules: Vec<CasbinRule>) -> Result<(), RepositoryError> {
+        if rules.is_empty() {
+            return Ok(());
+        }
         self.observe_slow_query("casbin_repository.diesel.save_policies", async move {
-            for rule in rules {
-                self.save_policy(rule).await?;
-            }
-            Ok(())
+            let pool = self.pool.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                conn.transaction::<_, RepositoryError, _>(|conn| {
+                    conn.batch_execute(
+                        "LOCK TABLE public.casbin_rule IN SHARE ROW EXCLUSIVE MODE",
+                    )?;
+                    insert_policy_batch(conn, &rules)
+                })
+            })
+            .await
+            .map_err(|error| RepositoryError::Internal(error.to_string()))?
         })
         .await
     }

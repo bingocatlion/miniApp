@@ -149,6 +149,8 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 
 判定顺序（架构 §Y）：面匹配 → 租户状态 → 套餐配额（`mp-saas.md` QuotaGuard）→ Casbin → 资源归属 → 附加条件（非本人审核、第二审批人）。
 
+`scripts/gen-sdk.mjs` 会从权限单源生成方法策略和内置角色继承。PostgreSQL 启动时先初始化平台 `*` 域，再通过身份库的受限分页入口为已有租户填充策略。创建租户时，租户记录与生成的策略在同一事务提交。控制台按 `u:{id}`、租户 UUID 或平台 `*`、方法 ID 与 `call` 执行授权。
+
 策略缓存：每实例内存 enforcer；`admin.policies/roles.*`、成员变更写库后 `PUBLISH mp:casbin:reload`，各实例收到后重载；Redis 不可用时每 30s 以 `SELECT count(*), max(id) FROM casbin_rule` 指纹比对，变化即重载。
 
 `init_default_policies(domain)` [搬: `CasbinService`]：对每个新租户写入 `permissions.json` 中租户面角色 → 方法 ID 的 `p` 行；平台面角色只在 `"*"` 域写一次。

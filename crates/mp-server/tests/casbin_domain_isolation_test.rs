@@ -1,15 +1,20 @@
 //! f2 task 7.7 (`tenant-isolation` spec「Casbin 域隔离」): a role in tenant A's domain grants nothing in tenant B's;
-//! platform roles live in the `*` domain. Runs the console chain with the real Casbin enforcer loaded from
-//! `casbin/model.conf` and fixture policies (the real seeds arrive with f3 task 3.2, which re-runs CT-04).
+//! platform roles live in the `*` domain. The PostgreSQL build runs the console chain with the generated
+//! production catalog. Builds without PostgreSQL use equivalent in-memory fixtures.
 
 #[path = "support/console_doubles.rs"]
 mod console_doubles;
+#[cfg(feature = "diesel-backend")]
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
 
 use actix_web::{test as atest, web, App, HttpRequest};
-use casbin::{CoreApi, DefaultModel, Enforcer, MemoryAdapter, MgmtApi, RbacApi};
+use casbin::{CoreApi, DefaultModel, Enforcer};
+#[cfg(not(feature = "diesel-backend"))]
+use casbin::{MemoryAdapter, MgmtApi, RbacApi};
 use console_doubles::{Tenants, TokenTable, SYSTEM};
 use mp_contract::server::Handle;
-use mp_contract::{AdminTenantsList, MethodSpec, Surface, TenantSettingsUpdate};
+use mp_contract::{AdminTenantsList, DevAppsGet, MethodSpec, Surface, TenantSettingsUpdate};
 use mp_server::errors::JsonApiError;
 use mp_server::roles::Surface as RoleSurface;
 use mp_server::surfaces::console::{ConsolePrincipal, Guarded, PermissionChecker};
@@ -50,10 +55,63 @@ impl Handle<AdminTenantsList> for Ok200 {
     }
 }
 
+impl Handle<DevAppsGet> for Ok200 {
+    type Error = JsonApiError;
+    async fn handle(
+        &self,
+        _: HttpRequest,
+        _: Vec<String>,
+        _: <DevAppsGet as MethodSpec>::Req,
+    ) -> Result<<DevAppsGet as MethodSpec>::Resp, JsonApiError> {
+        Ok(serde_json::json!({}))
+    }
+}
+
+/// Loads the production policy generator and persists the test principals' actual role assignments.
+#[cfg(feature = "diesel-backend")]
+async fn enforcer() -> Arc<RwLock<Enforcer>> {
+    use mp_server::repository::{diesel_impl::DieselCasbinRepository, DatabaseBackend};
+    use mp_server::services::casbin::{CasbinService, RoleAssignmentRequest};
+    use mp_server::services::casbin_adapter::DatabaseAdapter;
+
+    let repo = Arc::new(DieselCasbinRepository::new(pg_test_db::fresh_pool(
+        "ct04_catalog",
+        2,
+    )));
+    let model = DefaultModel::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/casbin/model.conf"))
+        .await
+        .unwrap();
+    let enforcer = Arc::new(RwLock::new(
+        Enforcer::new(model, DatabaseAdapter::new(repo.clone()))
+            .await
+            .unwrap(),
+    ));
+    let policies = CasbinService::new(enforcer.clone(), repo).with_backend(DatabaseBackend::Diesel);
+    policies.init_platform_policies().await.unwrap();
+    policies.init_catalog_for_tenants(&[A, B]).await.unwrap();
+    for (user_id, role, domain) in [
+        (1, "tenant_admin", A.to_string()),
+        (2, "tenant_admin", B.to_string()),
+        (3, "developer_account", A.to_string()),
+        (9, "platform_admin", "*".to_string()),
+    ] {
+        policies
+            .assign_role(RoleAssignmentRequest {
+                user_id,
+                role: role.into(),
+                domain,
+            })
+            .await
+            .unwrap();
+    }
+    enforcer
+}
+
 /// Enforcer from the shipped model with fixture policies:
 /// - each tenant domain grants `tenant_admin` `tenant.settings.update` (as `init_default_policies` will);
 /// - `u:1` is `tenant_admin` in A only, `u:2` in B;
 /// - `platform_admin` in `*` may call `admin.tenants.list`; `u:9` (system tenant operator) holds it.
+#[cfg(not(feature = "diesel-backend"))]
 async fn enforcer() -> Arc<RwLock<Enforcer>> {
     let model = DefaultModel::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/casbin/model.conf"))
         .await
@@ -88,6 +146,17 @@ async fn enforcer() -> Arc<RwLock<Enforcer>> {
     e.add_role_for_user("u:9", "platform_admin", Some("*"))
         .await
         .unwrap();
+    e.add_policy(vec![
+        "developer_account".into(),
+        A.to_string(),
+        DevAppsGet::ID.into(),
+        "call".into(),
+    ])
+    .await
+    .unwrap();
+    e.add_role_for_user("u:3", "developer_account", Some(&A.to_string()))
+        .await
+        .unwrap();
     Arc::new(RwLock::new(e))
 }
 
@@ -110,6 +179,8 @@ async fn call(method: actix_web::http::Method, uri: &str, token: &str) -> (u16, 
                 // u:1 holds tenant_admin in A but is acting with a tenant-B identity.
                 ("u1-in-b", principal(1, B, "mp-tenant")),
                 ("u2-in-b", principal(2, B, "mp-tenant")),
+                ("developer-in-a", principal(3, A, "mp-dev")),
+                ("developer-in-b", principal(3, B, "mp-dev")),
                 ("u1-in-a-ops", principal(1, A, "mp-ops")),
                 ("operator", principal(9, SYSTEM, "mp-ops")),
             ]))),
@@ -124,6 +195,11 @@ async fn call(method: actix_web::http::Method, uri: &str, token: &str) -> (u16, 
         App::new()
             .configure(|cfg| {
                 surfaces::configure(cfg, &served, &chains, |surface, prefix, c| match surface {
+                    Surface::Dev => surfaces::mount_method::<DevAppsGet, _>(
+                        c,
+                        prefix,
+                        Guarded::new(Ok200, checker.clone()),
+                    ),
                     Surface::Tenant => surfaces::mount_method::<TenantSettingsUpdate, _>(
                         c,
                         prefix,
@@ -149,6 +225,15 @@ async fn call(method: actix_web::http::Method, uri: &str, token: &str) -> (u16, 
     let res = atest::call_service(&app, req).await;
     let status = res.status().as_u16();
     (status, atest::read_body_json(res).await)
+}
+
+#[actix_web::test]
+async fn developer_account_uses_its_owned_tenant_domain() {
+    let path = "/api/v1/dev/apps/app_1";
+    let (status, body) = call(actix_web::http::Method::GET, path, "developer-in-a").await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = call(actix_web::http::Method::GET, path, "developer-in-b").await;
+    assert_eq!((status, body["code"].as_i64()), (403, Some(1103)), "{body}");
 }
 
 #[actix_web::test]

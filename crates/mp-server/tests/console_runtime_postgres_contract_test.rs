@@ -239,17 +239,25 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
         platform: i64,
         #[diesel(sql_type = BigInt)]
         synthetic_default: i64,
+        #[diesel(sql_type = BigInt)]
+        tenant_methods: i64,
     }
     let policies = diesel::sql_query(
         "SELECT count(*) FILTER (WHERE ptype='p' AND v1='*') AS platform,
                 count(*) FILTER (WHERE (ptype='p' AND v1='default')
-                     OR (ptype IN ('g','g2') AND v2='default')) AS synthetic_default
+                     OR (ptype IN ('g','g2') AND v2='default')) AS synthetic_default,
+                count(DISTINCT v2) FILTER (WHERE ptype='p' AND v1=$1::text AND v3='call') AS tenant_methods
          FROM public.casbin_rule",
     )
+    .bind::<SqlUuid, _>(tenant)
     .get_result::<PolicyCounts>(&mut audit_db)
     .unwrap();
     assert!(policies.platform > 0);
     assert_eq!(policies.synthetic_default, 0);
+    assert!(
+        policies.tenant_methods > 0,
+        "tenant had no policies before startup"
+    );
 
     for _ in 0..5 {
         post(

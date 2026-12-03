@@ -49,8 +49,10 @@
 
 - [x] 3.1 编写数据迁移 `0001b_casbin_domain_uuid`（up 改写域名为 UUID，存在无法映射值时整体失败；down 反向），登记 `migrations.lock.json`；依赖：f2 任务 6.3、6.8；验证：CT-04 新增用例 `should_rewrite_domain_to_uuid_and_leave_no_text_domain` 通过
   - 2026-12-03 迁移 0080 改写各类策略和元数据中的域值，保留 `*`。PG17 验证无映射及歧义时原值全部保留，反向迁移恢复域名。从上一提交升级并往返全部 81 条核心迁移后，数据库结构指纹一致。实际 API 使用受限登录启动并验证平台规则、未生成 `default` 域及控制台登录回归。三面真实种子策略和权限元组继续由 3.2、3.3 验收。
-- [ ] 3.2 `resolve_casbin_domain` 改为返回 `tenant_id.to_string()`，`sub` 统一 `u:{id}`，`act` 固定 `call`；依赖：f2 任务 4.2、7.7（以真实种子复跑）；验证：CT-04 `casbin_integration_test` 三 aud 种子策略、跨域拒绝、`*` 域平台角色全部通过
-- [ ] 3.3 从 `docs/product/permissions.json` 生成种子 `p` / `g` 行并接入 `init_default_policies`（新租户）与启动期逐域执行；依赖：f1 任务 4.7、4.9（生成器与 `permissions.json` 漂移检查，G1）；验证：L1 `should_cover_every_method_id_with_at_least_one_role` 通过
+- [x] 3.2 `resolve_casbin_domain` 改为返回 `tenant_id.to_string()`，`sub` 统一 `u:{id}`，`act` 固定 `call`；依赖：f2 任务 4.2、7.7（以真实种子复跑）；验证：CT-04 `casbin_integration_test` 三 aud 种子策略、跨域拒绝、`*` 域平台角色全部通过
+  - 2026-12-03 使用 PG17 落库的实际策略复跑三面授权，包含开发者和租户跨域拒绝、平台 `*` 和角色继承。0081 转换历史数字绑定，回滚保留原已采用 `u:` 的规则。
+- [x] 3.3 从 `docs/product/permissions.json` 生成种子 `p` / `g` 行并接入 `init_default_policies`（新租户）与启动期逐域执行；依赖：f1 任务 4.7、4.9（生成器与 `permissions.json` 漂移检查，G1）；验证：L1 `should_cover_every_method_id_with_at_least_one_role` 通过
+  - 2026-12-03 生成物纳入现有漂移检查，隔离探针确认改动会被拒绝并点名文件。所有 Casbin 方法都有种子角色。实际 API 使用受限账号补齐空租户域，新租户策略写入失败时建档一并回滚，重试后生效。相关 46 项本地合同通过。
 - [ ] 3.4 实现 `auth.user_info`（`buttons[]`、dev 面全部 `dev.*` 与 `orgs[].my_role`）与 `auth.menu`（按 `surface` 与 `permission_code` 过滤）；验证：L2 `should_hide_settings_menu_for_tenant_reviewer` 与开发者 `orgs` 用例通过
 - [ ] 3.5 策略变更广播 `mp:casbin:reload` 与 Redis 不可用时 30s 指纹轮询重载；验证：L2 双 enforcer 实例测试 `should_reload_policy_within_30s_when_redis_down` 通过
 - [ ] 3.6 更新 `menu/seeds` 为三控制台菜单 key 并提供 dev / tenant / ops 三个种子账号（口令 `local_dev_only`，仅 development）；依赖：f8 任务 1.7（菜单 key 清单）；验证：f8 三控制台以种子账号登录并拉到 `auth.menu` 非空树（手工联调记录附 PR）

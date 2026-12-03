@@ -2,7 +2,9 @@
 
 //! 租户服务模块
 
+use casbin::{CoreApi, Enforcer};
 use std::sync::Arc;
+use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::errors::ErrorCode;
@@ -16,11 +18,21 @@ use crate::repository::{
 #[derive(Clone)]
 pub struct TenantService {
     repository: Arc<dyn TenantRepository>,
+    policy_enforcer: Option<Arc<RwLock<Enforcer>>>,
 }
 
 impl TenantService {
     pub fn new(repository: Arc<dyn TenantRepository>) -> Self {
-        Self { repository }
+        Self {
+            repository,
+            policy_enforcer: None,
+        }
+    }
+
+    /// Initializes catalog policies for tenants created by the platform API.
+    pub fn with_policy_catalog(mut self, enforcer: Arc<RwLock<Enforcer>>) -> Self {
+        self.policy_enforcer = Some(enforcer);
+        self
     }
 
     fn to_model(entity: TenantEntity) -> Tenant {
@@ -57,17 +69,29 @@ impl TenantService {
             return Err(ErrorCode::InvalidParams);
         }
 
-        let tenant = self
-            .repository
-            .create(NewTenantEntity {
-                id: Uuid::new_v4(),
-                name: new_tenant.name,
-                domain: new_tenant.domain,
-                config: new_tenant.config,
-                status: new_tenant.status,
-            })
-            .await
-            .map_err(Self::map_repository_error)?;
+        let tenant = NewTenantEntity {
+            id: Uuid::new_v4(),
+            name: new_tenant.name,
+            domain: new_tenant.domain,
+            config: new_tenant.config,
+            status: new_tenant.status,
+        };
+        let tenant = if let Some(enforcer) = &self.policy_enforcer {
+            let created = self
+                .repository
+                .create_with_policy_catalog(tenant)
+                .await
+                .map_err(Self::map_repository_error)?;
+            if let Err(error) = enforcer.write().await.load_policy().await {
+                tracing::error!(tenant_id = %created.id, %error, "reload Casbin after tenant creation failed");
+            }
+            created
+        } else {
+            self.repository
+                .create(tenant)
+                .await
+                .map_err(Self::map_repository_error)?
+        };
 
         Ok(tenant.id)
     }

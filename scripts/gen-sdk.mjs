@@ -10,6 +10,7 @@ import { loadErrorCodes, ERROR_CODES_JSON } from './contract/error-codes.mjs';
 import { buildPermissions, checkPermissions, appendixSkeleton, loadPermissions, PERMISSIONS_JSON } from './contract/permissions.mjs';
 import { CATALOG_MD } from './contract/parse-catalog.mjs';
 import { renderRust } from './contract/gen-rust.mjs';
+import { renderCasbinSeeds } from './contract/gen-casbin.mjs';
 import { renderOpenApi } from './contract/gen-openapi.mjs';
 import { renderContractTest } from './contract/gen-contract-test.mjs';
 import { renderConsoleWasm, renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
@@ -36,6 +37,7 @@ export function renderAll() {
     [LOG_FIELDS_JSON, buildLogFields(doc)],
     [ERROR_CODES_JSON, JSON.stringify({ contract_hash: doc.contract_hash, ...errors }, null, 2) + '\n'],
     [PERMISSIONS_JSON, JSON.stringify(permissions, null, 2) + '\n'],
+    ['crates/mp-server/src/repository/casbin_catalog_generated.rs', renderCasbinSeeds(permissions)],
     [RUST_GENERATED, renderRust(doc)],
     [OPENAPI_JSON, JSON.stringify(renderOpenApi(doc, errors), null, 2) + '\n'],
     [CONTRACT_TEST, renderContractTest(doc)],

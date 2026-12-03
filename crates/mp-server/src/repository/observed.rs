@@ -649,6 +649,14 @@ impl TenantRepository for ObservedTenantRepository {
         self.observe("write", self.inner.create(tenant)).await
     }
 
+    async fn create_with_policy_catalog(
+        &self,
+        tenant: NewTenantEntity,
+    ) -> Result<TenantEntity, RepositoryError> {
+        self.observe("write", self.inner.create_with_policy_catalog(tenant))
+            .await
+    }
+
     async fn update(
         &self,
         id: uuid::Uuid,

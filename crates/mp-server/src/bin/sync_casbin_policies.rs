@@ -5,7 +5,7 @@ use std::sync::Arc;
 use casbin::{CoreApi, DefaultModel, Enforcer};
 use dotenvy::dotenv;
 use mp_server::repository::{
-    DatabaseBackend, DatabaseManager, DelegatingCasbinRepository, Pagination, TenantFilter,
+    DatabaseManager, DelegatingCasbinRepository, Pagination, TenantFilter,
 };
 use mp_server::services::casbin::CasbinService;
 use mp_server::services::casbin_adapter::DatabaseAdapter;
@@ -42,18 +42,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let backend = db_manager.backend();
     let casbin_service = CasbinService::new(enforcer, casbin_repo).with_backend(backend);
-    let use_uuid = backend == DatabaseBackend::Diesel;
-
-    let mut domains = BTreeSet::new();
-    if use_uuid {
+    #[cfg(feature = "diesel-backend")]
+    if let Some(pool) = db_manager.diesel_pool().cloned() {
+        use mp_server::repository::diesel_impl::DieselCasbinRepository;
+        let tenants = DieselCasbinRepository::catalog_tenants(pool).await?;
         casbin_service
             .init_platform_policies()
             .await
             .map_err(|err| format!("Failed to sync global Casbin policies: {err:?}"))?;
-    } else {
-        domains.insert("default".to_string());
+        casbin_service
+            .init_catalog_for_tenants(&tenants)
+            .await
+            .map_err(|err| format!("Failed to sync tenant Casbin policies: {err:?}"))?;
+        println!(
+            "Casbin policy sync completed for {} tenants.",
+            tenants.len()
+        );
+        return Ok(());
     }
 
+    let mut domains = BTreeSet::new();
+    domains.insert("default".to_string());
     match casbin_service.list_domains().await {
         Ok(list) => {
             for domain in list {
@@ -96,9 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         for item in paged.items {
-            if use_uuid {
-                domains.insert(item.id.to_string());
-            } else if let Some(domain) = normalize_domain(&item.domain) {
+            if let Some(domain) = normalize_domain(&item.domain) {
                 domains.insert(domain);
             }
         }

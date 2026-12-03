@@ -15,6 +15,197 @@ mod pg_test_db;
 use mp_server::repository::diesel_impl::DieselCasbinRepository;
 use mp_server::repository::{CasbinFilter, CasbinRepository, CasbinRule};
 
+/// Undoing this conversion restores legacy rows while preserving existing canonical assignments.
+#[cfg(feature = "diesel-backend")]
+#[test]
+fn rolling_back_catalog_subjects_preserves_preexisting_console_roles() {
+    use diesel::connection::SimpleConnection;
+    use diesel::{Connection, PgConnection};
+
+    let url = pg_test_db::fresh_database_url_before_migration(
+        "casbin_subject_upgrade",
+        "2026-12-03-000081_0081_casbin_catalog_scope",
+    );
+    let mut conn = PgConnection::establish(&url).unwrap();
+    conn.batch_execute(
+        "INSERT INTO public.casbin_rule (id,ptype,v0,v1,v2) VALUES
+            (101,'g','42','legacy_admin','*'),
+            (102,'g','u:43','platform_reviewer','*'),
+            (103,'g','platform_admin','platform_reviewer','*');",
+    )
+    .unwrap();
+    let up = include_str!(
+        "../../../db/migrations/core/2026-12-03-000081_0081_casbin_catalog_scope/up.sql"
+    );
+    let down = include_str!(
+        "../../../db/migrations/core/2026-12-03-000081_0081_casbin_catalog_scope/down.sql"
+    );
+    conn.transaction(|conn| conn.batch_execute(up)).unwrap();
+    conn.batch_execute(
+        "DO $$ BEGIN
+            ASSERT (SELECT v0 FROM public.casbin_rule WHERE id=101) = 'u:42';
+            ASSERT (SELECT v0 FROM public.casbin_rule WHERE id=103) = 'platform_admin';
+         END $$;",
+    )
+    .unwrap();
+    conn.transaction(|conn| conn.batch_execute(down)).unwrap();
+    conn.batch_execute(
+        "DO $$ BEGIN
+            ASSERT (SELECT v0 FROM public.casbin_rule WHERE id=101) = '42';
+            ASSERT (SELECT v0 FROM public.casbin_rule WHERE id=102) = 'u:43',
+                'preexisting canonical binding changed';
+         END $$;",
+    )
+    .unwrap();
+}
+
+/// A failed catalog write rolls back the new tenant; a retry seeds its live enforcer.
+#[cfg(feature = "diesel-backend")]
+#[actix_web::test]
+async fn new_tenant_and_policy_catalog_commit_together() {
+    use casbin::{CoreApi, DefaultModel, Enforcer};
+    use diesel::connection::SimpleConnection;
+    use mp_server::models::NewTenant;
+    use mp_server::repository::diesel_impl::DieselTenantRepository;
+    use mp_server::services::casbin_adapter::DatabaseAdapter;
+    use mp_server::services::TenantService;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    let pool = pg_test_db::fresh_pool("casbin_new_tenant", 2);
+    let tenant_repo = Arc::new(DieselTenantRepository::new(pool.clone()));
+    let policy_repo = Arc::new(DieselCasbinRepository::new(pool.clone()));
+    let model = DefaultModel::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/casbin/model.conf"))
+        .await
+        .unwrap();
+    let enforcer = Arc::new(RwLock::new(
+        Enforcer::new(model, DatabaseAdapter::new(policy_repo.clone()))
+            .await
+            .unwrap(),
+    ));
+    let service = TenantService::new(tenant_repo).with_policy_catalog(enforcer.clone());
+    let tenant = NewTenant {
+        name: "New catalog tenant".into(),
+        domain: "new.catalog.invalid".into(),
+        config: None,
+        status: Some("active".into()),
+    };
+    pool.get()
+        .unwrap()
+        .batch_execute(
+            "CREATE FUNCTION public.reject_catalog_fixture() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'fixture seed write rejected'; END $$;
+         CREATE TRIGGER reject_catalog_fixture BEFORE INSERT ON public.casbin_rule
+            FOR EACH ROW EXECUTE FUNCTION public.reject_catalog_fixture();",
+        )
+        .unwrap();
+    assert!(service.create_tenant(tenant.clone()).await.is_err());
+    assert!(service.get_tenant_by_domain(&tenant.domain).await.is_err());
+    pool.get()
+        .unwrap()
+        .batch_execute(
+            "DROP TRIGGER reject_catalog_fixture ON public.casbin_rule;
+         DROP FUNCTION public.reject_catalog_fixture();",
+        )
+        .unwrap();
+    let id = service.create_tenant(tenant).await.unwrap();
+    let domain = id.to_string();
+    assert!(policy_repo
+        .load_policies()
+        .await
+        .unwrap()
+        .iter()
+        .any(|rule| rule.ptype == "g"
+            && rule.v0 == "tenant_owner"
+            && rule.v1 == "tenant_admin"
+            && rule.v2 == domain));
+    assert!(enforcer
+        .read()
+        .await
+        .enforce((
+            "tenant_owner",
+            domain.as_str(),
+            "tenant.settings.update",
+            "call"
+        ))
+        .unwrap());
+}
+
+/// PostgreSQL seeds the catalog for the three console audiences and enforces their real method IDs.
+#[cfg(feature = "diesel-backend")]
+#[actix_web::test]
+async fn should_cover_every_method_id_with_at_least_one_role() {
+    use casbin::{CoreApi, DefaultModel, Enforcer};
+    use mp_server::repository::DatabaseBackend;
+    use mp_server::services::casbin::{CasbinService, RoleAssignmentRequest};
+    use mp_server::services::casbin_adapter::DatabaseAdapter;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    let pool = pg_test_db::fresh_pool("casbin_catalog_seed", 2);
+    let repository = Arc::new(DieselCasbinRepository::new(pool));
+    let model = DefaultModel::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/casbin/model.conf"))
+        .await
+        .unwrap();
+    let enforcer = Enforcer::new(model, DatabaseAdapter::new(repository.clone()))
+        .await
+        .unwrap();
+    let enforcer = Arc::new(RwLock::new(enforcer));
+    let service = CasbinService::new(enforcer.clone(), repository.clone())
+        .with_backend(DatabaseBackend::Diesel);
+    let a = "019a0000-0000-7000-8000-000000000009";
+    let b = "019a0000-0000-7000-8000-000000000010";
+    service.init_platform_policies().await.unwrap();
+    service.init_default_policies(a).await.unwrap();
+    service.init_default_policies(b).await.unwrap();
+
+    let rules = repository.load_policies().await.unwrap();
+    let source: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/product/permissions.json")).unwrap();
+    for (method, policy) in source["methods"].as_object().unwrap() {
+        if policy["casbin"] == false {
+            continue;
+        }
+        let domain = if method.starts_with("admin.") { "*" } else { a };
+        assert!(
+            rules
+                .iter()
+                .any(|r| r.ptype == "p" && r.v1 == domain && r.v2 == *method && r.v3 == "call"),
+            "missing catalog policy for {method} in {domain}",
+        );
+    }
+
+    for (user_id, role, domain) in [
+        (81, "developer_account", a),
+        (82, "tenant_reviewer", a),
+        (83, "platform_admin", "*"),
+    ] {
+        service
+            .assign_role(RoleAssignmentRequest {
+                user_id,
+                role: role.into(),
+                domain: domain.into(),
+            })
+            .await
+            .unwrap();
+    }
+    let e = enforcer.read().await;
+    assert!(e.enforce(("u:81", a, "dev.apps.delete", "call")).unwrap());
+    assert!(!e.enforce(("u:81", b, "dev.apps.delete", "call")).unwrap());
+    assert!(e
+        .enforce(("u:82", a, "tenant.reviews.decide", "call"))
+        .unwrap());
+    assert!(!e
+        .enforce(("u:82", a, "tenant.settings.update", "call"))
+        .unwrap());
+    assert!(e
+        .enforce(("u:83", "*", "admin.analytics.backend.get", "call"))
+        .unwrap());
+    assert!(!e
+        .enforce(("u:82", "*", "admin.analytics.backend.get", "call"))
+        .unwrap());
+}
+
 /// Up rewrites all known domain columns, leaves wildcard rules intact and down restores tenant names.
 #[cfg(feature = "diesel-backend")]
 #[test]
@@ -146,7 +337,7 @@ async fn postgres_legacy_http_permission_uses_the_migrated_tenant_uuid() {
         .await
         .unwrap();
     enforcer
-        .add_role_for_user("42", "tenant_admin", Some(&tenant_id.to_string()))
+        .add_role_for_user("u:42", "tenant_admin", Some(&tenant_id.to_string()))
         .await
         .unwrap();
     let enforcer = Arc::new(RwLock::new(enforcer));

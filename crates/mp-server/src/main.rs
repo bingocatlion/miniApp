@@ -605,7 +605,7 @@ async fn main() -> std::io::Result<()> {
     };
 
     // 初始化租户服务（统一通过 Repository 选路，避免运行时写死 Diesel）
-    let tenant_service = Arc::new(services::TenantService::new(db_manager.tenant_repository()));
+    let tenant_service = services::TenantService::new(db_manager.tenant_repository());
 
     // 初始化菜单服务（统一通过 Repository 选路，避免运行时写死 Diesel）
     let menu_service = Arc::new(services::MenuService::new(db_manager.menu_repository()));
@@ -670,36 +670,54 @@ async fn main() -> std::io::Result<()> {
 
     let policy_backend = db_manager.backend();
     let casbin_svc = CasbinService::new(enforcer.clone(), casbin_repo).with_backend(policy_backend);
-    let baseline = if policy_backend == repository::DatabaseBackend::Diesel {
-        casbin_svc.init_platform_policies().await
+    let tenant_service = if policy_backend == repository::DatabaseBackend::Diesel {
+        #[cfg(feature = "diesel-backend")]
+        {
+            let pg_pool = db_manager
+                .diesel_pool()
+                .cloned()
+                .ok_or_else(|| std::io::Error::other("PostgreSQL policy pool is unavailable"))?;
+            let tenants = repository::diesel_impl::DieselCasbinRepository::catalog_tenants(pg_pool)
+                .await
+                .map_err(std::io::Error::other)?;
+            casbin_svc.init_platform_policies().await.map_err(|error| {
+                std::io::Error::other(format!("initialize platform policies: {error:?}"))
+            })?;
+            casbin_svc
+                .init_catalog_for_tenants(&tenants)
+                .await
+                .map_err(|error| {
+                    std::io::Error::other(format!("initialize tenant policies: {error:?}"))
+                })?;
+            Arc::new(tenant_service.with_policy_catalog(enforcer.clone()))
+        }
+        #[cfg(not(feature = "diesel-backend"))]
+        return Err(std::io::Error::other(
+            "PostgreSQL policy backend is unavailable",
+        ));
     } else {
-        casbin_svc.init_default_policies("default").await
-    };
-    if let Err(e) = baseline {
-        log::warn!("Failed to initialize default policies: {:?}", e);
-    }
-    match casbin_svc.list_domains().await {
-        Ok(domains) => {
-            for domain in domains {
-                if domain == "default" {
-                    continue;
-                }
-                if let Err(e) = casbin_svc.init_default_policies(&domain).await {
-                    log::warn!(
-                        "Failed to ensure baseline policies for domain {}: {:?}",
-                        domain,
-                        e
-                    );
+        if let Err(e) = casbin_svc.init_default_policies("default").await {
+            log::warn!("Failed to initialize default policies: {:?}", e);
+        }
+        match casbin_svc.list_domains().await {
+            Ok(domains) => {
+                for domain in domains.iter().filter(|domain| domain.as_str() != "default") {
+                    if let Err(e) = casbin_svc.init_default_policies(domain).await {
+                        log::warn!(
+                            "Failed to ensure baseline policies for domain {}: {:?}",
+                            domain,
+                            e
+                        );
+                    }
                 }
             }
-        }
-        Err(e) => {
-            log::warn!(
+            Err(e) => log::warn!(
                 "Failed to list domains when ensuring baseline policies: {:?}",
                 e
-            );
+            ),
         }
-    }
+        Arc::new(tenant_service)
+    };
     let casbin_service = Arc::new(RwLock::new(casbin_svc));
 
     log::info!("Casbin enforcer initialized with database adapter");

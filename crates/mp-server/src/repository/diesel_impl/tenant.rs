@@ -25,6 +25,43 @@ impl DieselTenantRepository {
         Self { pool }
     }
 
+    /// Applies the optional catalog in the same transaction as the new tenant.
+    async fn create_tenant(
+        &self,
+        tenant: NewTenantEntity,
+        with_policy: bool,
+    ) -> Result<TenantEntity, RepositoryError> {
+        self.observe_slow_query("tenant_repository.diesel.create", async move {
+            let pool = self.pool.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut conn = pool.get()?;
+                let db_id = crate::db_types::as_db_uuid(tenant.id);
+                let new_tenant = NewTenant {
+                    name: tenant.name,
+                    domain: tenant.domain,
+                    config: tenant.config,
+                    status: tenant.status,
+                };
+                TenantTx::run(&mut conn, tenant.id, |conn| {
+                    let created = diesel::insert_into(tenants::table)
+                        .values((tenants::id.eq(db_id), &new_tenant))
+                        .returning(Tenant::as_returning())
+                        .get_result(conn)?;
+                    if with_policy {
+                        super::casbin::insert_policy_batch(
+                            conn,
+                            &crate::repository::casbin_catalog::rules(&tenant.id.to_string()),
+                        )?;
+                    }
+                    Ok(TenantEntity::from(created))
+                })
+            })
+            .await
+            .map_err(|e| RepositoryError::Internal(e.to_string()))?
+        })
+        .await
+    }
+
     async fn observe_slow_query<T>(
         &self,
         op_name: &'static str,
@@ -95,36 +132,14 @@ impl TenantRepository for DieselTenantRepository {
     }
 
     async fn create(&self, tenant: NewTenantEntity) -> Result<TenantEntity, RepositoryError> {
-        self.observe_slow_query("tenant_repository.diesel.create", async move {
-            let pool = self.pool.clone();
+        self.create_tenant(tenant, false).await
+    }
 
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get()?;
-
-                // D-SCY-03 (storage parity, ADR-0022): honour the caller-allocated tenant id like the
-                // ScyllaDB repository does; previously the PostgreSQL default silently replaced it.
-                let db_id = crate::db_types::as_db_uuid(tenant.id);
-                let new_tenant = NewTenant {
-                    name: tenant.name,
-                    domain: tenant.domain,
-                    config: tenant.config,
-                    status: tenant.status,
-                };
-
-                // Inserted inside the new tenant's own transaction so RLS WITH CHECK (id = tenant) holds.
-                let created: Tenant = TenantTx::run(&mut conn, tenant.id, |c| {
-                    Ok(diesel::insert_into(tenants::table)
-                        .values((tenants::id.eq(db_id), &new_tenant))
-                        .returning(Tenant::as_returning())
-                        .get_result(c)?)
-                })?;
-
-                Ok(TenantEntity::from(created))
-            })
-            .await
-            .map_err(|e| RepositoryError::Internal(e.to_string()))?
-        })
-        .await
+    async fn create_with_policy_catalog(
+        &self,
+        tenant: NewTenantEntity,
+    ) -> Result<TenantEntity, RepositoryError> {
+        self.create_tenant(tenant, true).await
     }
 
     async fn update(
