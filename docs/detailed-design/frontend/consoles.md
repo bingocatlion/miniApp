@@ -136,6 +136,8 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | `children[]` | `children` | 递归 |
 | `home` | `UserRoute.home` | 菜单响应顶层 `home` 缺省取 `auth.user_info.home_path` 去 `/` |
 
+`mp-server` 当前 `auth.menu` 直接返回菜单节点数组。适配器也读取这套字段 `id`、`name`、`path`、`component`、`redirect`、`meta.title`、`meta.icon`、`meta.hide_menu` 和 `children`，并将数字 ID 转成字符串。`home_path` 当前为 `/`，适配器从获准路由中选择 `home`，缺少该路由时使用第一条可见且无需参数的路由。空菜单返回空路由及缺省首页。顶层列表的详情被权限过滤后，适配器为仍获准的列表补上所属视图，三端路由转换读取已有的列表视图映射。
+
 规则：
 
 1. 三控制台 `VITE_AUTH_ROUTE_MODE=dynamic`；本地开发可切 `static`（`pnpm gen-route` 由 `src/views` 目录生成 `src/router/elegant/routes.ts` `[搬]`），两种模式的 route key 必须一致——CI 任务 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与后端 `api/menu/<app>_menu_seeds.json`（`[参: crates/backend/src/api/menu/admin_feature_menu_seeds.json]`）的 key 集合。

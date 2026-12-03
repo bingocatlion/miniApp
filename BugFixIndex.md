@@ -629,3 +629,4 @@
 | 2026-12-03 | BF-20261203-F8-01 | 匿名登录页访问旧菜单与外部图标服务 | F8 / 开发者控制台 | 模板在动态模式拉取常量路由，主题和语言图标由运行时按需下载 | 使用本地生成的路由和构建期图标，复验登录、首页跳转与 404 | [详情](docs/bugfix/BugFix-20261203-developer-shell-bootstrap.md) |
 | 2026-12-03 | BF-20261203-F8-02 | 列表父路由无法保留自己的页面 | F8 / 控制台路由 | Elegant Router 同时将父目录判作叶子视图和布局路由 | 三面菜单契约测试检查父路径、参数详情和类型检查 | [详情](docs/bugfix/BugFix-20261203-console-menu-index-views.md) |
 | 2026-12-03 | BF-20261203-F8-03 | Node 直接导入构建后的 Console SDK 失败 | F8 / 控制台 SDK | ESM 产物的本地模块路径缺少扩展名 | 在无构建产物的检出中编译并直接导入两个现有入口 | [详情](docs/bugfix/BugFix-20261203-console-sdk-esm-imports.md) |
+| 2026-12-03 | BF-20261203-F8-04 | 权限过滤详情页后列表无法进入 | F8 / 控制台动态菜单 | 移除子路由后，Elegant Router 缺少列表对应的视图 | 用三端实际路由转换验证独立列表仍可进入 | [详情](docs/bugfix/BugFix-20261203-console-menu-filtered-children.md) |

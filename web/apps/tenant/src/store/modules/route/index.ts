@@ -3,6 +3,7 @@ import type { RouteRecordRaw } from 'vue-router';
 import { defineStore } from 'pinia';
 import type { CustomRoute, ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types';
 import { useBoolean } from '@sa/hooks';
+import { getConstantRoutes } from '@mp/console-sdk-adapter/menu-to-elegant';
 import { fetchGetUserRoutes, fetchIsRouteExist } from '@/service/api';
 import { router } from '@/router';
 import { SetupStoreId } from '@/enum';
@@ -153,7 +154,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   async function initConstantRoute() {
     if (isInitConstantRoute.value) return;
 
-    addConstantRoutes(createStaticRoutes().constantRoutes);
+    addConstantRoutes(getConstantRoutes(createStaticRoutes));
 
     handleConstantAndAuthRoutes();
 

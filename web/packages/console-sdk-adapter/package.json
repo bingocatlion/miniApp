@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./menu-to-elegant": "./src/menu-to-elegant.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

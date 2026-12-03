@@ -61,7 +61,7 @@ export function createStaticRoutes() {
  */
 export function getAuthVueRoutes(routes: ElegantConstRoute[]) {
   const indexNames = routes.filter(route => route.children?.length && !route.redirect).map(route => route.name);
-  const vueRoutes = transformElegantRoutesToVueRoutes(routes, layouts, views);
+  const vueRoutes = transformElegantRoutesToVueRoutes(routes, layouts, { ...views, ...indexViews });
 
   return restoreMenuIndexViews(vueRoutes, indexViews, indexNames);
 }

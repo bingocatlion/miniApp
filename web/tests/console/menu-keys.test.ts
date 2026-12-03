@@ -5,6 +5,7 @@ import type { RouteMeta } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 import { generatedRoutes } from '@/router/elegant/routes';
 import { createStaticRoutes, getAuthVueRoutes } from '@/router/routes';
+import { getConstantRoutes, menuToElegant } from '../../packages/console-sdk-adapter/src/menu-to-elegant';
 
 const requirements = {
   developer: {
@@ -61,8 +62,22 @@ const application = { dev: 'developer', tenant: 'tenant', ops: 'operations' }[im
 const design = requirements[application];
 
 describe('console menu handoff', () => {
+  it('keeps the backend-authorized index page when permissions remove its detail pages', () => {
+    const { routes, home } = menuToElegant([{
+      id: 1, name: design.list, path: `/${design.list}`, component: 'layout.base', meta: { title: design.list }
+    }], '/');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: getAuthVueRoutes(routes as Parameters<typeof getAuthVueRoutes>[0])
+    });
+    expect(home).toBe(design.list);
+    expect(router.resolve({ name: home! }).matched.at(-1)?.components?.default).toBeDefined();
+    expect(router.hasRoute(design.detail)).toBe(false);
+  });
+
   it('registers the local constant routes and keeps list and detail URLs independently addressable', () => {
-    const { authRoutes, constantRoutes } = createStaticRoutes();
+    const { authRoutes } = createStaticRoutes();
+    const constantRoutes = getConstantRoutes(createStaticRoutes);
     expect(constantRoutes.map(route => route.name).sort()).toEqual([...design.constant].sort());
     const router = createRouter({ history: createMemoryHistory(), routes: getAuthVueRoutes(authRoutes) });
     const list = router.resolve({ name: design.list });

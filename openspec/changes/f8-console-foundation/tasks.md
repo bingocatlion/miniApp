@@ -57,7 +57,8 @@
 
 ## 6. 动态菜单与按钮码（第 6–8 周，FE）
 
-- [ ] 6.1 实现 `menu-to-elegant.ts`（字段映射、`component` 按层级补 `layout.base$`、`home` 缺省取 `home_path`）与 `getConstantRoutes()`；验证：vitest `menu-to-elegant` 后端菜单 fixture ↔ elegant 路由用例通过
+- [x] 6.1 实现 `menu-to-elegant.ts`（字段映射、`component` 按层级补 `layout.base$`、`home` 缺省取 `home_path`）与 `getConstantRoutes()`；验证：vitest `menu-to-elegant` 后端菜单 fixture ↔ elegant 路由用例通过
+  - 2026-12-03 已覆盖 `auth.menu` 数组、设计中的菜单对象、根首页回退以及三端在权限过滤后保留列表的路由解析。常量路由继续通过本地路由工厂初始化。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-menu-adapter.md)
 - [ ] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
 - [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
   - 2026-12-03 已接入前端 CI。三端由同一命令检查路由 key、路径、父级和菜单种子的 catalog 方法。隔离副本移除 `reviews` 后，以状态码 1 退出并报告 `missing: reviews`。GitHub 仍手动停用 `frontend.yml`，远程作业验收待运行记录。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
