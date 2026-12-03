@@ -58,6 +58,7 @@
 - [ ] 6.1 实现 `menu-to-elegant.ts`（字段映射、`component` 按层级补 `layout.base$`、`home` 缺省取 `home_path`）与 `getConstantRoutes()`；验证：vitest `menu-to-elegant` 后端菜单 fixture ↔ elegant 路由用例通过
 - [ ] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
 - [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
+  - 2026-12-03 已接入前端 CI。三端由同一命令检查路由 key、路径、父级和菜单种子的 catalog 方法。隔离副本移除 `reviews` 后，以状态码 1 退出并报告 `missing: reviews`。GitHub 仍手动停用 `frontend.yml`，远程作业验收待运行记录。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
 - [ ] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过
 - [ ] 6.5 ESLint 规则 `mp/no-literal-perm-code` 与 `VITE_MP_UI_GATES`（N 时 `hasAuth` 恒真；生产构建断言 Y）；验证：lint 对字面量报错；生产构建以 N 运行时 CI 失败
 

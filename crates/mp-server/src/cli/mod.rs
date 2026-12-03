@@ -108,6 +108,8 @@ pub enum Commands {
 #[cfg(feature = "diesel-backend")]
 #[derive(Subcommand, Clone)]
 pub enum SeedCommands {
+    /// Provision local developer, tenant, and operations consoles with seeded menus.
+    ConsoleDemo,
     /// Provision the Dimina sample app's tenant, host, and optional sample release.
     SampleApp {
         /// Publish the compiled sample ZIP with its adjacent config.json.

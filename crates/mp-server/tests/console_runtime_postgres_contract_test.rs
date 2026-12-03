@@ -7,7 +7,7 @@ mod adapter_startup;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use std::{fs, net::TcpListener, time::Duration};
+use std::{fs, net::TcpListener, path::Path, time::Duration};
 
 use actix_web::{web, App, HttpRequest, HttpResponse, HttpServer};
 use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
@@ -23,6 +23,244 @@ use sha1::Sha1;
 use uuid::Uuid;
 
 const PASSWORD: &str = "fixture-console-password";
+
+/// Executes the regular development bootstrap binary with no inherited environment.
+async fn seed_consoles(url: &str, directory: &Path, mode: Option<&str>) -> std::process::Output {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_mp-server"));
+    command
+        .env_clear()
+        .env("DATABASE_URL", url)
+        .current_dir(directory)
+        .args(["--env", "development", "seed", "console-demo"]);
+    if let Some(mode) = mode {
+        command.env("RUN_MODE", mode);
+    }
+    command.output().await.unwrap()
+}
+
+/// Reads only the public seed receipt, allowing startup log lines before it.
+fn seed_receipt(output: std::process::Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    serde_json::from_str(stdout.lines().last().unwrap()).unwrap()
+}
+
+/// A successful password login on an MFA-required surface must enroll before reading menus.
+async fn enroll_seeded_console(
+    client: &reqwest::Client,
+    origin: &str,
+    surface: &str,
+    access: &str,
+) -> Value {
+    let (status, menu) = get_console(client, origin, &format!("{surface}/menu/user"), access).await;
+    assert_eq!(
+        (status, menu["code"].as_u64()),
+        (StatusCode::FORBIDDEN, Some(1103))
+    );
+    let enrollment = post(
+        client,
+        origin,
+        &format!("{surface}/auth/mfa:enroll"),
+        Some(access),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let totp = enrollment_totp(enrollment["otpauth_uri"].as_str().unwrap(), 0);
+    post(
+        client,
+        origin,
+        &format!("{surface}/auth/mfa:verify"),
+        Some(access),
+        json!({"challenge_id":enrollment["challenge_id"],"totp":totp}),
+        StatusCode::OK,
+        0,
+    )
+    .await
+}
+
+/// Finds a menu by its frontend key in the API response.
+fn seeded_menu<'a>(nodes: &'a Value, name: &str) -> Option<&'a Value> {
+    nodes.as_array()?.iter().find_map(|node| {
+        if node["name"] == name {
+            Some(node)
+        } else {
+            seeded_menu(&node["children"], name)
+        }
+    })
+}
+
+/// Fixture accounts are installed atomically and can sign in through the actual guarded endpoints.
+#[actix_web::test]
+async fn development_seed_logs_in_all_surfaces_and_serves_the_current_menu_keys() {
+    let owner_url = pg_test_db::fresh_database_url_with_runner("console_seeds");
+    let mut owner = PgConnection::establish(&owner_url).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (first, second) = tokio::join!(
+        seed_consoles(&owner_url, directory.path(), Some("development")),
+        seed_consoles(&owner_url, directory.path(), Some("development")),
+    );
+    let receipt = seed_receipt(first);
+    assert_eq!(receipt, seed_receipt(second));
+    assert_eq!(receipt["installed_menu_rows"], 58);
+
+    let writer = format!("console_seed_{}", Uuid::new_v4().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {writer} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_identity_app, mp_audit_readonly TO {writer};"
+        ))
+        .unwrap();
+    let mut runtime = reqwest::Url::parse(&owner_url).unwrap();
+    runtime.set_username(&writer).unwrap();
+    runtime.set_password(None).unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(runtime.as_str(), directory.path()).await;
+
+    let developer = post(&client, &origin, "dev/auth/login", None,
+        json!({"username":receipt["developer_login"],"password":"local_dev_only","captcha":"fixture-accepted"}),
+        StatusCode::OK, 0).await;
+    let token = developer["access_token"].as_str().unwrap();
+    let (status, profile) = get_console(&client, &origin, "dev/user/info", token).await;
+    assert_eq!(
+        (status, profile["code"].as_u64()),
+        (StatusCode::OK, Some(0))
+    );
+    assert_eq!(profile["data"]["orgs"][0]["my_role"], "owner");
+    let developer = enroll_seeded_console(&client, &origin, "dev", token).await;
+    let (status, menu) = get_console(
+        &client,
+        &origin,
+        "dev/menu/user",
+        developer["access_token"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!((status, menu["code"].as_u64()), (StatusCode::OK, Some(0)));
+    let apps = seeded_menu(&menu["data"], "apps").unwrap();
+    assert_eq!(
+        seeded_menu(&apps["children"], "apps_detail").unwrap()["path"],
+        "/apps/detail/:app"
+    );
+    assert!(seeded_menu(&menu["data"], "login").is_none());
+
+    let host = receipt["tenant_domain"].as_str().unwrap();
+    let response = client
+        .post(format!("{origin}/api/v1/tenant/auth/login"))
+        .header("host", host)
+        .json(&json!({"username":receipt["tenant_login"],"password":"local_dev_only"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let staff: Value = response.json().await.unwrap();
+    assert_eq!(staff["code"], 0);
+    let response = client
+        .get(format!("{origin}/api/v1/tenant/menu/user"))
+        .header("host", host)
+        .bearer_auth(staff["data"]["access_token"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let tenant_menu: Value = response.json().await.unwrap();
+    assert_eq!(tenant_menu["code"], 0);
+    assert!(seeded_menu(&tenant_menu["data"], "reviews_detail").is_some());
+    assert!(seeded_menu(&tenant_menu["data"], "settings").is_none());
+    assert!(seeded_menu(&tenant_menu["data"], "review-templates").is_none());
+
+    let operator = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":receipt["operations_login"],"password":"local_dev_only"}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let operator = enroll_seeded_console(
+        &client,
+        &origin,
+        "admin",
+        operator["access_token"].as_str().unwrap(),
+    )
+    .await;
+    let (status, menu) = get_console(
+        &client,
+        &origin,
+        "admin/menu/user",
+        operator["access_token"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!((status, menu["code"].as_u64()), (StatusCode::OK, Some(0)));
+    assert!(seeded_menu(&menu["data"], "access_roles").is_some());
+    assert!(seeded_menu(&menu["data"], "tenants_detail").is_some());
+    assert!(seeded_menu(&menu["data"], "search-ops").is_some());
+    let (status, cross_surface) = get_console(
+        &client,
+        &origin,
+        "admin/menu/user",
+        developer["access_token"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (status, cross_surface["code"].as_u64()),
+        (StatusCode::UNAUTHORIZED, Some(1102))
+    );
+    assert_eq!(
+        receipt,
+        seed_receipt(seed_consoles(&owner_url, directory.path(), Some("development")).await)
+    );
+    let challenged = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":receipt["operations_login"],"password":"local_dev_only"}),
+        StatusCode::UNAUTHORIZED,
+        1104,
+    )
+    .await;
+    assert!(challenged["challenge_id"].is_string());
+
+    owner.batch_execute("DELETE FROM public.routers WHERE surface='dev' AND name='docs';
+                         UPDATE public.routers SET path='/tenant-conflict' WHERE surface='admin' AND name='tenants';").unwrap();
+    let conflict = seed_consoles(&owner_url, directory.path(), Some("development")).await;
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("admin/tenants"));
+    let after: Value = client
+        .get(format!("{origin}/api/v1/dev/menu/user"))
+        .bearer_auth(developer["access_token"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after["code"], 0);
+    assert!(
+        seeded_menu(&after["data"], "docs").is_none(),
+        "failed seed must roll back the inserted menu"
+    );
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
+/// A command-line development switch cannot enable the predictable fixture credentials elsewhere.
+#[actix_web::test]
+async fn console_seed_rejects_non_development_before_connecting() {
+    let directory = tempfile::tempdir().unwrap();
+    for mode in [None, Some("production"), Some("staging"), Some("test")] {
+        let denied = seed_consoles("invalid-db-url", directory.path(), mode).await;
+        assert!(!denied.status.success());
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("requires RUN_MODE=development"));
+    }
+}
 
 /// Creates real console accounts and a non-owner serving login.
 fn fixture() -> (String, PgConnection, Uuid) {

@@ -163,6 +163,8 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 
 控制台资料按签发会话的账号标识读取。开发者面下发全部 `dev.*` 按钮和活跃组织中该账号的角色，组织权限由成员关系决定。租户和运营按当面方法 ID 执行同一 Casbin 判定以计算按钮。租户 i18n 覆盖摘要随词条内容变化。菜单查询只读取当前面、当前租户及全局菜单，按 `permission_code` 过滤，并保留有可见子项的目录。
 
+开发种子使用三个前端 `menu-keys.json` 生成随服务编译的 `*_menu_seeds.json`，校验与 Elegant Router 的 key、层级及路径一致。菜单可见性由各节点绑定的 catalog 方法决定，清单里的前端角色不会产生后端授权。纯目录由有权限的子项决定是否显示，常量路由由客户端注册。开发账号通过 `mp-server seed console-demo` 安装到指定的开发库。开发者归属示例租户及其组织，租户员工为审核员，运营账号归属系统租户并按现有流程完成 MFA。种子在一个事务内写入，并校验环境、既有账号身份与菜单字段，重复执行时保留账号密码和 MFA 状态。
+
 ## 7. `TenantContext`、`TenantTx` 使用规则与 system tenant
 
 [搬: `middleware/tenant.rs`]。`TenantContext{tenant_id, tenant_domain, tenant_status, is_system_admin}` 保留；`SYSTEM_ADMIN_TENANT_ID = 0000…` [搬]。

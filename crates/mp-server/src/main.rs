@@ -373,9 +373,15 @@ async fn main() -> std::io::Result<()> {
     }
 
     #[cfg(feature = "diesel-backend")]
-    let is_seed = matches!(cli.command, Some(Commands::Seed { .. }));
+    let seed_label = match &cli.command {
+        Some(Commands::Seed { command }) => Some(match command {
+            cli::SeedCommands::ConsoleDemo => "console demo seed",
+            cli::SeedCommands::SampleApp { .. } => "sample app seed",
+        }),
+        _ => None,
+    };
     #[cfg(not(feature = "diesel-backend"))]
-    let is_seed = false;
+    let seed_label: Option<&str> = None;
 
     // 设置日志级别并初始化 tracing
     env::set_var("RUST_LOG", &cli.log_level);
@@ -410,7 +416,7 @@ async fn main() -> std::io::Result<()> {
     // 初始化 tracing 日志系统
     let mut log_config = tracing_setup::load_log_config_from_env();
     // Reserve stdout for the machine-readable seed receipt.
-    if is_seed {
+    if seed_label.is_some() {
         log_config.console_enabled = false;
     }
     if let Err(e) = tracing_setup::init_tracing(&log_config) {
@@ -425,8 +431,8 @@ async fn main() -> std::io::Result<()> {
     match executor.execute().await {
         Ok(()) => return Ok(()),
         Err(e) => {
-            if is_seed {
-                eprintln!("sample app seed failed: {e}");
+            if let Some(label) = seed_label {
+                eprintln!("{label} failed: {e}");
                 std::process::exit(1);
             }
             // 如果是服务器启动标记，继续启动服务器

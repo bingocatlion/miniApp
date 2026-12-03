@@ -12,6 +12,7 @@ use mp_kernel::ids::PublicIdKind;
 use serde::Serialize;
 use uuid::Uuid;
 
+mod console;
 #[cfg(feature = "miniapp-distribution")]
 mod publication;
 
@@ -131,7 +132,10 @@ pub(super) async fn execute(
         package,
         #[cfg(feature = "im")]
         with_im,
-    } = command;
+    } = command
+    else {
+        return console::execute(cli_mode).await;
+    };
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
     #[cfg(feature = "miniapp-distribution")]
     let archive = match package {
