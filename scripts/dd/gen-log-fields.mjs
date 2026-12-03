@@ -25,6 +25,8 @@ const PERSON_ID = /(_ref|_refs|_id|_ids|_account|_accounts|^handle|_handle|^emai
 const PERSON_BARE = /^(account|tenant|app|user|member|sender|recipient|owner|actor|principal|peer|contact|login|email|phone|ip|handle|username|nickname|participants|recipients|mentions|openid|unionid)$/;
 const STRUCTURED_NAME = /(_at|_count|_ms|_seconds|_minutes|_days|_minor|_bytes|_size|_percent|_ratio|_rate)$|^(state|status|kind|mode|type|code|version|revision|outcome|phase|role|scope|scopes|surface|region|env|environment|locale|locales|currency|request_id|idempotency_key|expected_revision|enabled|limit|ratio|cursor|page_size)$|(_state|_status|_kind|_mode|_type|_code|_version|_revision|_id|_ids|_ref|_refs|_enabled|_flag|_flags|_level|_unit|_class)$/;
 const STRUCTURED_TYPES = new Set(['integer', 'number', 'boolean']);
+// These names are the legacy wire fields for a credential change.
+const PASSWORD_CHANGE_FIELDS = new Set(['old', 'new']);
 
 /** JSON-Schema type of a property (`type` may be a list; `format: date-time` counts as structured). */
 function schemaKind(schema) {
@@ -41,7 +43,7 @@ function schemaKind(schema) {
 
 /** Classifies one field name with its schema kind (null when unknown); returns {class, rule}. */
 export function classify(name, kind = null) {
-  if (name === 'consent_ref' || (SECRET.test(name) && !NOT_SECRET.test(name))) {
+  if (PASSWORD_CHANGE_FIELDS.has(name) || name === 'consent_ref' || (SECRET.test(name) && !NOT_SECRET.test(name))) {
     return { class: 'D', rule: 'name:secret' };
   }
   if (name.endsWith('_hash') || name.endsWith('_hashes')) return { class: 'A', rule: 'name:already-hashed' };

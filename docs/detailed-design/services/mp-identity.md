@@ -108,7 +108,9 @@ let grant = sessions.rotate(Audience::Tenant, presented_refresh).await?;
 let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 ```
 
-口令：`auth.password.change{old, new}` 校验旧口令后吊销该用户其他全部会话；`auth.password.reset` 两步：请求发邮件 token（Redis `mp:pwreset:{sha256}` 30 分钟，一次性），提交 token + 新口令后吊销全部会话。`auth.verify_email`：token 见 §10。`auth.menu` 见 §6。
+`auth.password.change` 接收 `{old, new}`，按签名会话定位当前账号。新口令至少六个字符，沿用注册校验规则。服务在事务外校验旧口令并生成带随机盐的 Argon2id 散列，随后在账号锁内复核散列和当前会话。同一事务更新口令并吊销其他会话，其访问令牌和刷新令牌立即失效。当前会话可继续访问和刷新。如果两次改密同时使用同一份旧口令，只有第一个提交可成功。
+
+`auth.password.reset` 先发送邮件 token（Redis `mp:pwreset:{sha256}`，30 分钟有效，一次性），再接受 token 和新口令并吊销全部会话。`auth.verify_email` 见 §10，`auth.menu` 见 §6。
 
 ## 4. MFA / TOTP
 

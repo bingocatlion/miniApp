@@ -23,6 +23,7 @@
 - [ ] 2.5 Auth 中间件校验 `sid` 会话存在性并加 Redis `revoked:sid` 负缓存 60s；`auth.logout`、`auth.password.change`、账号禁用吊销会话；验证：L2 `should_reject_access_token_within_60s_after_logout` 通过
   - JWT 认证适配器可查询持久化会话并验证同面、租户、账号、公开标识和 MFA 状态。正式进程接线、负缓存以及登出、改密和账号操作继续跟踪。
   - 2026-12-03 三面控制台登出和 60 秒 Redis 撤销缓存已接入会话目录。本地 HTTP 合同验证受限会话可登出、旧 access/refresh 令牌立即失效、写入回滚、缓存不可用回退 PostgreSQL，以及 MFA 状态变更只使旧令牌失效。改密、账号禁用与生产装配继续跟踪。
+  - 2026-12-03 三面改密路由接收 `{old, new}`，在同一 PostgreSQL 事务中更新散列并吊销其他会话。受限 PG17 HTTP 合同覆盖错误旧口令、写入失败回滚、并发改密只提交一次、当前会话继续访问和刷新，以及其他会话的 access/refresh 立即失效。账号禁用与生产装配继续跟踪。
 - [x] 2.6 实现每面并发会话上限（10/5/2）与最旧会话下线；验证：L1 用例 `should_evict_oldest_session_when_ops_third_login` 通过
   - 2026-12-03 受限 PG17 验证运营第三次签发吊销最早会话，即使该会话刚刷新。三面并发签发保留 10、5、2 个有效会话，空闲过期会话和其他账号保持各自的状态，首代摘要写入失败会回滚淘汰。
 - [x] 2.7 MFA：登录路径 `mfa_challenge`（5 分钟）与 1104、`mfa=false` 受限会话放行白名单；验证：L2 `should_restrict_session_when_mfa_not_enrolled` 断言 `auth.menu` 1103、`auth.mfa.enroll` 200

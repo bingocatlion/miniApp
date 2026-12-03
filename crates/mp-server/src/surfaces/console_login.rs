@@ -47,7 +47,7 @@ where
         cfg,
         "",
         VerifyLoginChallenge(service),
-        LoginEnvelope,
+        CredentialEnvelope,
         |resource| {
             resource
                 .guard(guard::fn_guard(|ctx| {
@@ -63,16 +63,16 @@ fn mount<M>(cfg: &mut web::ServiceConfig, service: Arc<ConsoleLogin>)
 where
     M: MethodSpec<Req = AuthLoginRequest, Resp = AuthLoginResponse> + 'static,
 {
-    mount_scoped_resource::<M, _, _, _>(cfg, "", Login(service), LoginEnvelope, |resource| {
+    mount_scoped_resource::<M, _, _, _>(cfg, "", Login(service), CredentialEnvelope, |resource| {
         resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store")))
     });
 }
 
 /// Keeps credential payloads out of malformed-request diagnostics.
 #[derive(Clone, Copy)]
-struct LoginEnvelope;
+pub(super) struct CredentialEnvelope;
 
-impl Wrap for LoginEnvelope {
+impl Wrap for CredentialEnvelope {
     fn wrap<T: Serialize>(&self, value: T) -> HttpResponse {
         Envelope.wrap(value)
     }

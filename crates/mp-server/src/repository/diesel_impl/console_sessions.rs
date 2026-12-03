@@ -12,11 +12,13 @@ use mp_kernel::{
     ids::{OpaqueToken, TokenPrefix},
 };
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
     db::DbPool,
     errors::ErrorCode,
     repository::RepositoryError,
+    security::password::{hash_argon2id, verify_argon2id},
     services::auth::console::{Audience, ConsoleIdentity, ConsoleSessionAccess},
 };
 
@@ -31,8 +33,6 @@ use super::{
 use crate::services::auth::console::PendingConsoleEnrollment;
 #[cfg(feature = "redis-cache")]
 use crate::services::auth::console_revocations::ConsoleRevocations;
-#[cfg(feature = "redis-cache")]
-use zeroize::Zeroizing;
 
 /// A usable session identity and its new refresh credential.
 #[derive(Debug)]
@@ -501,6 +501,89 @@ impl PgConsoleSessions {
         if let Some(cache) = &self.revocations {
             cache.remember(audience, identity).await;
         }
+        Ok(())
+    }
+
+    /// Changes the signed actor's password and revokes its other sessions in the same commit.
+    pub(crate) async fn change_password(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        old: Zeroizing<String>,
+        new: Zeroizing<String>,
+    ) -> Result<(), ErrorCode> {
+        #[derive(QueryableByName)]
+        struct PasswordHash {
+            #[diesel(sql_type = Text)]
+            password_hash: String,
+        }
+
+        identity.validate(audience)?;
+        let tenant = identity.tenant_id;
+        let user = identity.user_id;
+        let sid = identity.session_id;
+        let expected = self
+            .run(move |conn, clock| {
+                let key = SessionKey {
+                    tenant_id: tenant,
+                    session_id: sid,
+                };
+                TenantTx::run_with(conn, tenant, |conn| {
+                    let account = key.active_account(conn, audience, &identity, clock, false)?;
+                    check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                    let credential = diesel::sql_query(
+                        "SELECT password_hash FROM public.users WHERE tenant_id=$1 AND id=$2",
+                    )
+                    .bind::<SqlUuid, _>(tenant)
+                    .bind::<BigInt, _>(user)
+                    .get_result::<PasswordHash>(conn)?;
+                    Ok(Zeroizing::new(credential.password_hash))
+                })
+            })
+            .await?;
+        let (expected, replacement) = actix_web::web::block(move || {
+            if !verify_argon2id(old.as_str(), Some(expected.as_str())) {
+                return Err(ErrorCode::PasswordWrong);
+            }
+            Ok((expected, Zeroizing::new(hash_argon2id(new.as_str())?)))
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)??;
+
+        self.run(move |conn, clock| {
+            let key = SessionKey {
+                tenant_id: tenant,
+                session_id: sid,
+            };
+            TenantTx::run_with(conn, tenant, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock, true)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                let changed = diesel::sql_query(
+                    "UPDATE public.users SET password_hash=$3
+                     WHERE tenant_id=$1 AND id=$2 AND password_hash=$4",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .bind::<Text, _>(RedactedBind(replacement.as_str()))
+                .bind::<Text, _>(RedactedBind(expected.as_str()))
+                .execute(conn)?;
+                if changed != 1 {
+                    return Err(ErrorCode::PasswordWrong.into());
+                }
+                diesel::sql_query(
+                    "UPDATE mp_identity.console_session SET revoked_at=$4
+                     WHERE tenant_id=$1 AND user_id=$2 AND id<>$3 AND revoked_at IS NULL",
+                )
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(user)
+                .bind::<SqlUuid, _>(sid)
+                .bind::<Timestamptz, _>(clock.now())
+                .execute(conn)?;
+                Ok(())
+            })
+        })
+        .await?;
+        tracing::debug!(tenant_id = %identity.tenant_id, user_id = identity.user_id, "console password changed");
         Ok(())
     }
 

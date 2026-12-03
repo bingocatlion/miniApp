@@ -45,6 +45,185 @@ struct Check {
 
 const EPOCH: i64 = 1_900_000_000;
 
+/// A successful password change preserves its signed session and revokes the user's other sessions.
+#[actix_web::test]
+async fn password_change_revokes_other_sessions_atomically() {
+    use actix_web::{test, web, App, HttpResponse};
+    use argon2::{
+        password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
+    };
+    use mp_contract::Surface;
+    use mp_server::{roles::Surface as RoleSurface, surfaces};
+    use serde_json::{json, Value};
+    use std::collections::BTreeSet;
+
+    #[derive(QueryableByName)]
+    struct PasswordRow {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        password_hash: String,
+    }
+
+    let Fixture {
+        mut owner,
+        pool,
+        clock,
+        ..
+    } = fixture();
+    let old = "fixture-old-console-password";
+    let old_hash = Argon2::default()
+        .hash_password(
+            old.as_bytes(),
+            &SaltString::encode_b64(b"console-change-fixture").unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    diesel::sql_query("UPDATE public.users SET password_hash=$1 WHERE id=73")
+        .bind::<diesel::sql_types::Text, _>(&old_hash)
+        .execute(&mut owner)
+        .unwrap();
+    let sessions = PgConsoleSessions::new(pool, clock.clone());
+    let directory = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_from(
+        directory.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(&config.jwt.console, clock)
+        .unwrap()
+        .unwrap();
+    let current = sessions
+        .issue(Audience::Ops, Uuid::nil(), 73, true)
+        .await
+        .unwrap();
+    let other = sessions
+        .issue(Audience::Ops, Uuid::nil(), 73, true)
+        .await
+        .unwrap();
+    let unrelated = sessions
+        .issue(Audience::Ops, Uuid::nil(), 75, true)
+        .await
+        .unwrap();
+    let token = jwt.issue_access(Audience::Ops, &current.identity).unwrap();
+    let other_token = jwt.issue_access(Audience::Ops, &other.identity).unwrap();
+    let unrelated_token = jwt
+        .issue_access(Audience::Ops, &unrelated.identity)
+        .unwrap();
+    let mut chains = surfaces::SurfaceChains::offline();
+    chains.console.verifier = Arc::new(JwtConsoleTokens::new(jwt, Arc::new(sessions.clone())));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(sessions.clone()))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([RoleSurface::Console]),
+                    &chains,
+                    |surface, prefix, cfg| {
+                        surfaces::mount_all(surface, prefix, cfg);
+                        if surface == Surface::Admin {
+                            cfg.route(
+                                "/user/info",
+                                web::get().to(|| async { HttpResponse::Ok().finish() }),
+                            );
+                        }
+                    },
+                )
+            }),
+    )
+    .await;
+    let change = |existing: &str, new: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/v1/admin/auth/password:change")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .set_json(json!({ "old": existing, "new": new }))
+                .to_request(),
+        )
+    };
+    let user_info = |bearer: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/v1/admin/user/info")
+                .insert_header(("Authorization", format!("Bearer {bearer}")))
+                .to_request(),
+        )
+    };
+    let denied = change("wrong password", "fixture-new-console-password").await;
+    assert_eq!(denied.status().as_u16(), 400);
+    assert_eq!(test::read_body_json::<Value, _>(denied).await["code"], 1203);
+
+    owner.batch_execute(
+        "CREATE FUNCTION public.reject_password_revocations() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fixture rejects session invalidation'; END;
+         $$;
+         CREATE TRIGGER reject_password_revocations BEFORE UPDATE OF revoked_at ON mp_identity.console_session
+           FOR EACH ROW WHEN (NEW.user_id=73) EXECUTE FUNCTION public.reject_password_revocations();",
+    ).unwrap();
+    let rolled_back = change(old, "fixture-new-console-password").await;
+    assert_eq!(rolled_back.status().as_u16(), 503);
+    assert_eq!(user_info(&other_token).await.status().as_u16(), 200);
+    let load_hash = |connection: &mut PgConnection| {
+        diesel::sql_query("SELECT password_hash FROM public.users WHERE id=73")
+            .get_result::<PasswordRow>(connection)
+            .unwrap()
+            .password_hash
+    };
+    assert_eq!(load_hash(&mut owner), old_hash);
+    owner
+        .batch_execute("DROP TRIGGER reject_password_revocations ON mp_identity.console_session;")
+        .unwrap();
+
+    let first_new = "fixture-first-console-password";
+    let second_new = "fixture-second-console-password";
+    let (first, second) =
+        futures_util::future::join(change(old, first_new), change(old, second_new)).await;
+    let (accepted, refused, winner) = if first.status().as_u16() == 200 {
+        (first, second, first_new)
+    } else {
+        (second, first, second_new)
+    };
+    assert_eq!(accepted.status().as_u16(), 200);
+    assert_eq!(accepted.headers().get("Cache-Control").unwrap(), "no-store");
+    assert_eq!(test::read_body_json::<Value, _>(accepted).await["code"], 0);
+    assert_eq!(refused.status().as_u16(), 400);
+    assert_eq!(
+        test::read_body_json::<Value, _>(refused).await["code"],
+        1203
+    );
+    let saved_hash = load_hash(&mut owner);
+    let saved = PasswordHash::new(&saved_hash).unwrap();
+    Argon2::default()
+        .verify_password(winner.as_bytes(), &saved)
+        .unwrap();
+    assert!(Argon2::default()
+        .verify_password(old.as_bytes(), &saved)
+        .is_err());
+    assert_eq!(user_info(&token).await.status().as_u16(), 200);
+    assert_eq!(user_info(&unrelated_token).await.status().as_u16(), 200);
+    let evicted = user_info(&other_token).await;
+    assert_eq!(evicted.status().as_u16(), 401);
+    assert_eq!(
+        test::read_body_json::<Value, _>(evicted).await["code"],
+        1102
+    );
+    assert!(matches!(
+        sessions.rotate(Audience::Ops, other.refresh.expose()).await,
+        Err(ErrorCode::TokenInvalid)
+    ));
+    let surviving = sessions
+        .rotate(Audience::Ops, current.refresh.expose())
+        .await
+        .unwrap();
+    assert_eq!(surviving.identity.session_id, current.identity.session_id);
+}
+
 /// The real console logout route revokes both credentials for the signed session.
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]

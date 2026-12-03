@@ -7,9 +7,9 @@
 
 pub mod console;
 #[cfg(feature = "diesel-backend")]
-pub mod console_login;
+mod console_account;
 #[cfg(feature = "diesel-backend")]
-mod console_logout;
+pub mod console_login;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod console_mfa_enroll;
 pub mod credentials;
@@ -220,7 +220,7 @@ pub fn configure(
 pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
     #[cfg(feature = "diesel-backend")]
     if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {
-        console_logout::mount(_cfg, surface, scope_prefix);
+        console_account::mount(_cfg, surface, scope_prefix);
         #[cfg(feature = "redis-cache")]
         console_mfa_enroll::mount(_cfg, surface, scope_prefix);
         return;

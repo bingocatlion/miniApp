@@ -3,6 +3,18 @@
 use std::sync::LazyLock;
 
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use rand::rngs::OsRng;
+
+use crate::errors::ErrorCode;
+
+/// Creates an Argon2id credential verifier using an independent random salt.
+pub(crate) fn hash_argon2id(password: &str) -> Result<String, ErrorCode> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| ErrorCode::General)
+}
 
 /// Performs an Argon2id check, including when the account or its Argon2id hash is absent.
 pub(crate) fn verify_argon2id(password: &str, saved: Option<&str>) -> bool {

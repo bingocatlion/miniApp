@@ -1,5 +1,5 @@
 {
-  "contract_hash": "663e7545",
+  "contract_hash": "8fd379fc",
   "methods": [
     {
       "http": {
@@ -2772,7 +2772,21 @@
       "id": "auth.password.change",
       "idempotent": false,
       "paginated": false,
-      "request_schema": null,
+      "request_schema": {
+        "properties": {
+          "new": {
+            "type": "string"
+          },
+          "old": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object"
+      },
       "response_schema": null,
       "revisioned": false,
       "roles": [],

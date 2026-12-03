@@ -25,7 +25,8 @@
 | `auth.refresh` | `POST /auth/refresh` | `{refresh_token}` | 单飞 |
 | `auth.logout` | `POST /auth/logout` | — | 吊销会话 [搬: `auth_refresh_sessions`] |
 | `auth.mfa.enroll`、`auth.mfa.verify`、`auth.mfa.disable` | `POST /auth/mfa:enroll`、`POST /auth/mfa:verify`、`POST /auth/mfa:disable` | TOTP | Owner/Admin/运营强制 |
-| `auth.password.change`、`auth.password.reset` | `POST /auth/password:change`、`POST /auth/password:reset` | | |
+| `auth.password.change` | `POST /auth/password:change` | `{old, new}` | 修改当前账号口令，保留当前会话 |
+| `auth.password.reset` | `POST /auth/password:reset` | | |
 | `auth.user_info` | `GET /user/info` | → `{user_ref, username, roles[], buttons[], home_path, locale, orgs[{org_ref, name, my_role}], i18n_override_etag?}`；开发者面 `buttons[]` 是该账号可调用的全部 `dev.*` 方法 ID，按组织的按钮可见性再按 `orgs[].my_role` 与方法最低角色过滤 [搬: `api/user.rs`] | 前端 `AuthUserDTO`；租户面带 `i18n_override_etag`，变化时前端重拉覆盖词条 |
 | `auth.menu` | `GET /menu/user` | → 菜单树 [搬: `api/menu`] | 动态路由 |
 

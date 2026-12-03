@@ -13,7 +13,7 @@ pub mod console_throttle;
 mod console_totp;
 
 use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHash, PasswordVerifier},
     Argon2,
 };
 use chrono::{Duration, Utc};
@@ -22,7 +22,6 @@ use jsonwebtoken::{
     errors::{Error as JwtError, ErrorKind as JwtErrorKind},
     DecodingKey, EncodingKey, Header, Validation,
 };
-use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::env;
@@ -830,13 +829,7 @@ impl AuthService {
 
     /// 密码哈希 (使用 Argon2)
     pub fn hash_password(&self, password: &str) -> Result<String, ErrorCode> {
-        let salt = SaltString::generate(&mut OsRng);
-        let argon2 = Argon2::default();
-
-        argon2
-            .hash_password(password.as_bytes(), &salt)
-            .map(|hash| hash.to_string())
-            .map_err(|_| ErrorCode::General)
+        crate::security::password::hash_argon2id(password)
     }
 
     /// 验证密码
