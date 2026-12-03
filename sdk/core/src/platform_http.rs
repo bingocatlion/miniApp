@@ -8,6 +8,7 @@ use zeroize::Zeroizing;
 use crate::{SdkError, SdkResult};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_PLATFORM_GET_BYTES: usize = 64 * 1024;
 
 /// Raw result of a signed platform request.
 pub(crate) struct PlatformReply {
@@ -100,10 +101,39 @@ impl PlatformOrigin {
         body: Zeroizing<Vec<u8>>,
         runtime: &tokio::runtime::Handle,
     ) -> SdkResult<PlatformReply> {
+        let request = self.client.post(url).body(bytes::Bytes::from_owner(body));
+        self.send_native(request, headers, runtime, None).await
+    }
+
+    /// Sends a bounded GET on the same redirect-free platform transport.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn get(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<PlatformReply> {
+        self.send_native(
+            self.client.get(url),
+            headers,
+            runtime,
+            Some(MAX_PLATFORM_GET_BYTES),
+        )
+        .await
+    }
+
+    /// Executes an origin-bound request with credentials marked as sensitive.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn send_native(
+        &self,
+        mut request: reqwest::RequestBuilder,
+        headers: &[(&'static str, &str)],
+        runtime: &tokio::runtime::Handle,
+        max_bytes: Option<usize>,
+    ) -> SdkResult<PlatformReply> {
         use reqwest::header::HeaderValue;
         use tokio_util::task::AbortOnDropHandle;
 
-        let mut request = self.client.post(url).body(bytes::Bytes::from_owner(body));
         for &(name, value) in headers {
             let mut value = HeaderValue::from_str(value).map_err(|_| transport_error())?;
             value.set_sensitive(matches!(
@@ -117,7 +147,7 @@ impl PlatformOrigin {
             request = request.header(name, value);
         }
         AbortOnDropHandle::new(runtime.spawn(async move {
-            let response = request.send().await.map_err(|_| transport_error())?;
+            let mut response = request.send().await.map_err(|_| transport_error())?;
             let status = response.status().as_u16();
             #[cfg(feature = "updates")]
             let retry_after = response
@@ -125,10 +155,22 @@ impl PlatformOrigin {
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
-            let bytes = response.bytes().await.map_err(|_| transport_error())?;
+            let body = if let Some(max_bytes) = max_bytes {
+                let mut body = Zeroizing::new(Vec::new());
+                while let Some(chunk) = response.chunk().await.map_err(|_| transport_error())? {
+                    if chunk.len() > max_bytes - body.len() {
+                        return Err(response_too_large());
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                body
+            } else {
+                let bytes = response.bytes().await.map_err(|_| transport_error())?;
+                Zeroizing::new(bytes.to_vec())
+            };
             Ok(PlatformReply {
                 status,
-                body: Zeroizing::new(bytes.to_vec()),
+                body,
                 #[cfg(feature = "updates")]
                 retry_after,
             })
@@ -145,6 +187,27 @@ impl PlatformOrigin {
         headers: &[(&'static str, &str)],
         body: Zeroizing<Vec<u8>>,
     ) -> SdkResult<PlatformReply> {
+        self.fetch_browser(url, headers, Some(body)).await
+    }
+
+    /// Sends a browser GET with no ambient cookies or redirect forwarding.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn get(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+    ) -> SdkResult<PlatformReply> {
+        self.fetch_browser(url, headers, None).await
+    }
+
+    /// Uses the browser's native async transport for platform GET and POST.
+    #[cfg(target_arch = "wasm32")]
+    async fn fetch_browser(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        body: Option<Zeroizing<Vec<u8>>>,
+    ) -> SdkResult<PlatformReply> {
         use wasm_bindgen::JsCast;
         use wasm_bindgen_futures::JsFuture;
         use web_sys::{
@@ -152,9 +215,14 @@ impl PlatformOrigin {
         };
 
         let options = RequestInit::new();
-        options.set_method("POST");
-        let body = js_sys::Uint8Array::from(body.as_slice());
-        options.set_body(body.as_ref());
+        let is_get = body.is_none();
+        if let Some(body) = body {
+            options.set_method("POST");
+            let body = js_sys::Uint8Array::from(body.as_slice());
+            options.set_body(body.as_ref());
+        } else {
+            options.set_method("GET");
+        }
         options.set_mode(RequestMode::Cors);
         options.set_redirect(RequestRedirect::Error);
         options.set_credentials(RequestCredentials::Omit);
@@ -176,9 +244,13 @@ impl PlatformOrigin {
             let bytes = JsFuture::from(response.array_buffer().map_err(|_| transport_error())?)
                 .await
                 .map_err(|_| transport_error())?;
+            let bytes = js_sys::Uint8Array::new(&bytes);
+            if is_get && bytes.length() as usize > MAX_PLATFORM_GET_BYTES {
+                return Err(response_too_large());
+            }
             Ok(PlatformReply {
                 status: response.status(),
-                body: Zeroizing::new(js_sys::Uint8Array::new(&bytes).to_vec()),
+                body: Zeroizing::new(bytes.to_vec()),
                 #[cfg(feature = "updates")]
                 retry_after: response.headers().get("retry-after").ok().flatten(),
             })
@@ -186,6 +258,11 @@ impl PlatformOrigin {
         .await
         .map_err(|_| SdkError::Timeout)?
     }
+}
+
+/// Reports a response limit without keeping the payload.
+fn response_too_large() -> SdkError {
+    SdkError::SerializationError("platform HTTP response is too large".into())
 }
 
 const TRANSPORT_FAILURE: &str = "platform HTTP request failed";

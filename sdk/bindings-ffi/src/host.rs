@@ -22,7 +22,7 @@ mod auth;
 mod consent;
 mod credential_store;
 mod store;
-pub use auth::{AuthClient, AuthPrompt, AuthorizeResult};
+pub use auth::{AuthClient, AuthPrompt, AuthorizeResult, UserInfo};
 use consent::NativeConsentUi;
 pub use consent::{
     ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,

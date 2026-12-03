@@ -269,6 +269,19 @@ interface AuthClient {
 
     [Async, Throws=NativeAccountError]
     AuthorizeResult login();
+
+    [Async, Throws=NativeAccountError]
+    UserInfo get_user_info(sequence<string> with_scopes);
+};
+
+interface UserInfo {
+    string openid();
+    string? unionid();
+    string? nickname();
+    string? avatar_url();
+    string? locale();
+    string? phone_number();
+    string? email();
 };
 
 dictionary KvEntry {

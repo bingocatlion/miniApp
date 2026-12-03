@@ -1633,6 +1633,67 @@ async fn should_isolate_equal_scope_tokens_across_applications_and_foundations()
     .expect("independent credential exchanges should finish");
 }
 
+/// Obtains a fresh app bearer after 1101 and projects only the requested UserInfo fields.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_read_userinfo_with_a_fresh_bearer_and_drop_unrequested_claims() {
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app = fixture.bind_launch(Some(&device), &[]).await;
+    let simulate = async {
+        for attempt in 0..2 {
+            let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+            let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+            let (mut stream, headers, data) =
+                read_request(&fixture.server, "/oauth2/authorize").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let request: Value = serde_json::from_slice(&data).unwrap();
+            assert_eq!(request["scope"], "openid");
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({"code":0,"data":{
+                    "status":"code","code":code.expose(),"expires_in":60
+                }}),
+            )
+            .await;
+            let (mut stream, headers, _) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            reply(&mut stream, "200 OK", json!({
+                "access_token":access.expose(),"token_type":"Bearer","scope":"openid","expires_in":900
+            })).await;
+            let (mut stream, headers, bytes) =
+                signed_host::read_request_with_method(&fixture.server, "GET", "/oauth2/userinfo")
+                    .await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert!(bytes.is_empty());
+            if attempt == 0 {
+                reply(&mut stream, "401 Unauthorized", json!({"code":1101})).await;
+            } else {
+                reply(
+                    &mut stream,
+                    "200 OK",
+                    json!({
+                        "sub":"o_fixture_profile","name":"Unexpected profile",
+                        "phone_number":"+12025550123","email":"fixture@example.test"
+                    }),
+                )
+                .await;
+            }
+        }
+    };
+    let ((), profile) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(simulate, app.get_user_info(&[]))
+    })
+    .await
+    .unwrap();
+    let profile = profile.unwrap();
+    assert_eq!(profile.openid, "o_fixture_profile");
+    assert!(profile.nickname.is_none());
+    assert!(profile.phone_number.is_none());
+    assert!(profile.email.is_none());
+}
+
 /// A transport failure can admit another container without reviving the closed launch ticket.
 #[cfg(feature = "updates")]
 #[tokio::test]

@@ -2,6 +2,7 @@
 
 mod developer;
 mod identity;
+pub(super) mod userinfo;
 pub use identity::IdTokenRuntime;
 
 use actix_web::{

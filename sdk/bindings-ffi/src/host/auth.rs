@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use mp_sdk_core::{app_session::AppSession, developer_auth::AuthorizeResult as CoreGrant};
+use mp_sdk_core::{
+    app_session::AppSession,
+    developer_auth::{AuthorizeResult as CoreGrant, UserInfo as CoreUserInfo},
+};
 
 use super::NativeAccountError;
 use crate::runtime::InstanceRuntime;
@@ -34,6 +37,46 @@ impl AuthorizeResult {
     /// Returns the grant's lifetime in seconds at issuance.
     pub fn expires_in(&self) -> i64 {
         self.0.expires_in
+    }
+}
+
+/// Scope-filtered UserInfo. Personal fields are available only through explicit accessors.
+pub struct UserInfo(CoreUserInfo);
+
+impl UserInfo {
+    /// Returns the subject scoped to this application.
+    pub fn openid(&self) -> String {
+        self.0.openid.clone()
+    }
+
+    /// Returns the organization-scoped identifier when granted.
+    pub fn unionid(&self) -> Option<String> {
+        self.0.unionid.clone()
+    }
+
+    /// Returns the authorized profile name.
+    pub fn nickname(&self) -> Option<String> {
+        self.0.nickname.clone()
+    }
+
+    /// Returns the authorized profile picture URL.
+    pub fn avatar_url(&self) -> Option<String> {
+        self.0.avatar_url.clone()
+    }
+
+    /// Returns the authorized profile locale.
+    pub fn locale(&self) -> Option<String> {
+        self.0.locale.clone()
+    }
+
+    /// Returns the phone number when the issuer allowed and audited its disclosure.
+    pub fn phone_number(&self) -> Option<String> {
+        self.0.phone_number.clone()
+    }
+
+    /// Returns the email address when the issuer allowed and audited its disclosure.
+    pub fn email(&self) -> Option<String> {
+        self.0.email.clone()
     }
 }
 
@@ -70,5 +113,21 @@ impl AuthClient {
     pub async fn login(&self) -> Result<Arc<AuthorizeResult>, NativeAccountError> {
         self.authorize(vec!["openid".into()], AuthPrompt::None)
             .await
+    }
+
+    /// Reads the requested UserInfo fields with the SDK-only application bearer.
+    pub async fn get_user_info(
+        &self,
+        with_scopes: Vec<String>,
+    ) -> Result<Arc<UserInfo>, NativeAccountError> {
+        let app = self.app.clone();
+        let claims = self
+            .runtime
+            .run_local(move || async move {
+                let scopes: Vec<_> = with_scopes.iter().map(String::as_str).collect();
+                app.get_user_info(&scopes).await
+            })
+            .await??;
+        Ok(Arc::new(UserInfo(claims)))
     }
 }

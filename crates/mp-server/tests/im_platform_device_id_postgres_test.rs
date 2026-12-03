@@ -2020,6 +2020,16 @@ async fn exercise_bound_platform_credentials(
         },
     )
     .unwrap();
+    let userinfo_keys = web::Data::new(TenantKeyService::new(
+        pool.clone(),
+        kms.clone(),
+        FIXTURE_TENANT_WRAP_REF,
+    ));
+    let oauth_issuer = web::Data::new(mp_server::surfaces::oauth_jwks::JwksRuntime::new(
+        pool.clone(),
+        clock.clone(),
+        None,
+    ));
     let issuer = ImCredentialService::new(
         pool.clone(),
         TenantKeyService::new(pool.clone(), kms, FIXTURE_TENANT_WRAP_REF),
@@ -2052,7 +2062,9 @@ async fn exercise_bound_platform_credentials(
              VALUES ('{tenant}', '{miniapp}', 'production', '{miniapp_id}');
              INSERT INTO mp_auth.scope_catalog
                 (scope, title_i18n, description_i18n, consent_required, tenant_disableable)
-             VALUES ('openid', '{{}}', '{{}}', false, false) ON CONFLICT (scope) DO NOTHING;"
+             VALUES ('openid', '{{}}', '{{}}', false, false) ON CONFLICT (scope) DO NOTHING;
+             INSERT INTO mp_saas.tenant_domain (tenant_id,domain,kind,state,verify_token)
+             VALUES ('{tenant}','userinfo.fixture.invalid','auth_issuer','active','local-only');"
         ))
         .unwrap();
     }
@@ -2103,6 +2115,7 @@ async fn exercise_bound_platform_credentials(
     let devices = Arc::new(devices);
     let publish_foreign_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let http = {
+        use actix_web::{dev::Service, http::header};
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
         let verifier = verifier.clone();
@@ -2124,6 +2137,18 @@ async fn exercise_bound_platform_credentials(
             App::new()
                 .app_data(verifier.clone())
                 .app_data(issuer.clone())
+                .app_data(userinfo_keys.clone())
+                .app_data(oauth_issuer.clone())
+                .wrap_fn(move |mut request, service| {
+                    // The local probe connects to a random loopback port. Simulate the issuer's
+                    // edge routing for UserInfo while keeping the production handler unchanged.
+                    if developer_auth && request.path() == "/oauth2/userinfo" {
+                        request.headers_mut().insert(
+                            header::HOST, header::HeaderValue::from_static("userinfo.fixture.invalid"),
+                        );
+                    }
+                    service.call(request)
+                })
                 .configure(|cfg| {
                     if !devices.is_empty() {
                         AppImBindingFixture::mount(cfg, &devices);

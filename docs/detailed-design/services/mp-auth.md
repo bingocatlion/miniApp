@@ -368,7 +368,7 @@ pub trait KmsSigner: Send + Sync {
 
 ## 14. userinfo 与开放 API 鉴权
 
-- `GET /oauth2/userinfo`（user token）：`sub`；`profile` → `name, picture, locale`；`phone` → `phone_number`（且写审计 `user.phone_revealed`）；`email` → `email`；`unionid` → `unionid`。
+- `GET /oauth2/userinfo` 用签发域名确定租户，仅接受该租户当前有效的用户 Bearer。响应是带 `Cache-Control: no-store` 的 OIDC JSON，`sub` 为当前小程序的 OpenID。有效的 `profile`、`phone`、`email`、`unionid` 分别允许返回 `name, picture, locale`、`phone_number`、`email`、`unionid`。手机号和邮箱披露在同一租户事务内先写入 `pii.reveal`，审计仅记录字段名。过期令牌返回 1101，已撤销或跨签发域令牌返回 3414。
 - `/v1/open/*`：`OAuthBearer` 解析 → `OpenContext{tenant_id, client_id, miniapp_id, kind, user_id?, scopes}` 并注入 `TenantContext`；`Scope` 中间件按路由声明的 scope 校验，缺失 → `OAuthInsufficientScope`（3419，403，`WWW-Authenticate: Bearer error="insufficient_scope"`）；3412 只用于 authorize / token 端点。`kind` 不符（如 user 路由用 client token）→ `PermissionDenied`。
 - `open.users.me`（user）→ `{openid, unionid?(scope unionid), profile?(scope profile)}`；`open.users.get`（client，`openid`）：openid 必须属本小程序（`openid_mapping`）且该用户 consent 未撤销，否则 `ResourceNotFound`。
 - `open.users.phone`（client，`phone`）"二次确认"判定：`phone` 是 `reconfirm_each_time` scope，不进持久 consent；因此要求存在本小程序（任一环境客户端）为该用户签发的、`'phone' = ANY(scopes)`、`created_at > now − 10 分钟` 的 `access_token(kind=user)` 行（即用户 10 分钟内刚确认过）；否则 `OAuthConsentRequired`（3413，`details.scopes=["phone"]`）。每次披露写审计 `pii.reveal`。

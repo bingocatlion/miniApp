@@ -62,16 +62,21 @@ if let ticket = plan.ticket {
 
 `AuthorizeResult` 是原生句柄。宿主使用 `code()` 和 `codeVerifier()` 显式取出一次性凭据交给开发者服务端兑换，通过 `grantedScopes()` 和 `expiresIn()` 读取授权结果。该入口在纯宿主和带 IM 的宿主构建中均可生成。
 
+`getUserInfo(withScopes)` 使用 SDK 自己的应用 Bearer 访问受信 Auth issuer。`withScopes` 为空时只读取应用 OpenID。可请求 `profile`、`unionid`、`phone`、`email`，未获授权的可选字段为空。收到 1101 时 SDK 用新令牌重试一次。原生 `UserInfo` 句柄通过显式访问器返回字段，宿主可按需要释放句柄。
+
 ```swift
 let auth = try appSession.auth()
 let grant = try await auth.authorize(scopes: ["openid", "profile"], prompt: .consent)
 let scopes = grant.grantedScopes()
+let profile = try await auth.getUserInfo(withScopes: ["profile"])
+let nickname = profile.nickname()
 ```
 
 ```kotlin
 val auth = appSession.auth()
 val login = auth.login()
 val lifetimeSeconds = login.expiresIn()
+val openid = auth.getUserInfo(emptyList()).use { it.openid() }
 ```
 
 ### Swift 和 Kotlin 的应用本地 Store

@@ -78,6 +78,10 @@ private suspend fun verifyDeveloperAuth(auth: AuthClient): String {
     } catch (error: NativeAccountException.Platform) {
         check(error.code == 3412)
     }
+    auth.getUserInfo(emptyList()).use {
+        check(it.openid().startsWith("o_"))
+        check(it.nickname() == null && it.email() == null && it.phoneNumber() == null)
+    }
     return auth.login().use { login ->
         auth.authorize(listOf("im.session"), AuthPrompt.CONSENT).use { authorization ->
             check(login.grantedScopes() == listOf("openid"))

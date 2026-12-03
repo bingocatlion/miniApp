@@ -877,6 +877,11 @@ void uniffi_mp_sdk_ffi_fn_free_authclient(void*_Nonnull ptr, RustCallStatus *_No
 uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_authorize(void*_Nonnull ptr, RustBuffer scopes, RustBuffer prompt
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_GET_USER_INFO
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(void*_Nonnull ptr, RustBuffer with_scopes
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_LOGIN
 uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_login(void*_Nonnull ptr
@@ -3377,6 +3382,51 @@ void uniffi_mp_sdk_ffi_fn_free_subscription(void*_Nonnull ptr, RustCallStatus *_
 void uniffi_mp_sdk_ffi_fn_method_subscription_cancel(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_userinfo(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_USERINFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_USERINFO
+void uniffi_mp_sdk_ffi_fn_free_userinfo(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_AVATAR_URL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_AVATAR_URL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_avatar_url(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_EMAIL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_email(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_LOCALE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_locale(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_NICKNAME
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_NICKNAME
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_nickname(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_OPENID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_OPENID
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_openid(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_PHONE_NUMBER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_PHONE_NUMBER
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_phone_number(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
+RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_unionid(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_INIT_LOGGING
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_INIT_LOGGING
 void uniffi_mp_sdk_ffi_fn_func_init_logging(RustBuffer level, RustCallStatus *_Nonnull out_status
@@ -3839,6 +3889,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_AUTHORIZE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_authorize(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_USER_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_GET_USER_INFO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info(void
     
 );
 #endif
@@ -6365,6 +6421,48 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_set(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL
 uint16_t uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_AVATAR_URL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_AVATAR_URL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_EMAIL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_email(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_LOCALE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_locale(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_NICKNAME
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_NICKNAME
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_nickname(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_OPENID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_OPENID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_openid(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_PHONE_NUMBER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_PHONE_NUMBER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_phone_number(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_UNIONID
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_UNIONID
+uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid(void
     
 );
 #endif

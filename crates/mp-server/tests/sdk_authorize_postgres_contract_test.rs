@@ -178,6 +178,220 @@ const DEVELOPER_SECRET: &str = "local-fixture-client-credential";
 const DEVELOPER_ISSUER: &str = "developer-auth.fixture.invalid";
 const DEVELOPER_REDIRECT: &str = "https://local-client.fixture.invalid/callback";
 
+/// Configures real issuer authority, a scoped user bearer and an isolated KMS key.
+fn userinfo_fixture() -> (
+    Fixture,
+    OpaqueToken,
+    mp_server::services::tenant_key::TenantKeyService,
+    tempfile::TempDir,
+) {
+    use mp_server::{security::kms::LocalKmsEnvelope, services::tenant_key::TenantKeyService};
+    let mut fixture = fixture();
+    let Fixture {
+        owner,
+        tenant,
+        user,
+        miniapp,
+        client_id,
+        pool,
+        ..
+    } = &mut fixture;
+    let developer = client_id.strip_suffix(".sdk").unwrap();
+    let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let digest = hex::encode(access.hash());
+    let tenant_ref = PublicIdKind::Tenant.encode(tenant.as_u128());
+    register_developer_client(owner, *tenant, *miniapp, developer, "client_secret_post");
+    owner
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET tenant_ref = '{tenant_ref}' WHERE id = '{tenant}';
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['profile','phone','email','unionid']
+          WHERE id = '{miniapp}';
+         UPDATE mp_auth.mp_user SET nickname = 'Fixture profile', locale = 'en',
+           avatar_url = 'https://assets.fixture.invalid/avatar', email = 'fixture@example.test',
+           phone_e164 = '+12025550123' WHERE id = '{user}';
+         INSERT INTO mp_auth.scope_catalog
+            (scope,title_i18n,description_i18n,consent_required,tenant_disableable)
+         VALUES ('profile','{{}}','{{}}',true,true),
+                ('unionid','{{}}','{{}}',true,true) ON CONFLICT (scope) DO NOTHING;
+         UPDATE mp_auth.consent SET scopes = ARRAY['im.session','profile','unionid']
+         WHERE tenant_id = '{tenant}' AND miniapp_id = '{miniapp}' AND user_id = '{user}';
+         INSERT INTO mp_auth.scope_catalog
+            (scope,title_i18n,description_i18n,consent_required,tenant_disableable,reconfirm_each_time)
+         VALUES ('phone','{{}}','{{}}',true,true,true),
+                ('email','{{}}','{{}}',true,true,true) ON CONFLICT (scope) DO NOTHING;
+         INSERT INTO mp_auth.access_token
+             (token_hash,tenant_id,kind,user_id,client_id,scopes,expires_at)
+         VALUES (decode('{digest}','hex'),'{tenant}','user','{user}','{developer}',
+                 ARRAY['openid','profile'], now() + interval '10 minutes');"
+        ))
+        .unwrap();
+    let keys = tempfile::tempdir().unwrap();
+    let wrapping_key = keys.path().join("wrap-key");
+    std::fs::write(&wrapping_key, [0x29; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &wrapping_key).unwrap());
+    let tenant_keys = TenantKeyService::new(pool.clone(), kms, "local:userinfo-test");
+    (fixture, access, tenant_keys, keys)
+}
+
+/// Builds UserInfo requests without sending a cookie or accepting a caller-selected user.
+fn userinfo_request(host: &str, token: &OpaqueToken) -> test::TestRequest {
+    test::TestRequest::get()
+        .uri("/oauth2/userinfo")
+        .insert_header(("Host", host))
+        .insert_header(("Authorization", format!("Bearer {}", token.expose())))
+}
+
+/// Uses the bearer application scope to reveal profile fields without contact details.
+#[actix_web::test]
+async fn should_return_pairwise_userinfo_with_only_the_bearers_profile_fields() {
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let (fixture, access, keys, _kms) = userinfo_fixture();
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        verifier,
+        pool,
+        ..
+    } = fixture;
+    let app = oauth_app!(
+        verifier,
+        keys,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None)
+    );
+    let response = test::call_service(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &access).to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    let body: Value = test::read_body_json(response).await;
+    let subject = body["sub"].as_str().unwrap();
+    assert_ne!(subject, user.to_string());
+    assert_eq!(
+        body,
+        json!({
+            "sub": subject, "name": "Fixture profile",
+            "picture": "https://assets.fixture.invalid/avatar", "locale": "en"
+        })
+    );
+    assert!(diesel::sql_query(
+        "SELECT count(*) = 0 AS ok FROM mp_audit.audit_log WHERE tenant_id = $1 AND action = 'pii.reveal'",
+    ).bind::<diesel::sql_types::Uuid, _>(tenant).get_result::<Check>(&mut owner).unwrap().ok);
+
+    let other = Uuid::now_v7();
+    let other_issuer = "other-tenant.fixture.invalid";
+    owner.batch_execute(&format!(
+        "INSERT INTO public.tenants (id,name,domain) VALUES ('{other}','Other tenant','other-tenant');
+         INSERT INTO mp_saas.tenant_domain (tenant_id,domain,kind,state,verify_token)
+         VALUES ('{other}','{other_issuer}','auth_issuer','active','local-issuer-fixture');"
+    )).unwrap();
+    let response =
+        test::call_service(&app, userinfo_request(other_issuer, &access).to_request()).await;
+    assert_eq!(response.status(), 401);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3414);
+}
+
+/// Audits contact disclosure without putting contact values in the audit log.
+#[actix_web::test]
+async fn should_audit_userinfo_contacts_and_stop_disclosing_after_revocation() {
+    use mp_server::surfaces::oauth_jwks::JwksRuntime;
+
+    let (fixture, access, keys, _kms) = userinfo_fixture();
+    let Fixture {
+        mut owner,
+        tenant,
+        verifier,
+        pool,
+        ..
+    } = fixture;
+    let app = oauth_app!(
+        verifier,
+        keys,
+        JwksRuntime::new(pool, Arc::new(SystemClock), None)
+    );
+    let digest = hex::encode(access.hash());
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.access_token SET scopes = ARRAY['openid','phone','email','unionid']
+         WHERE tenant_id = '{tenant}' AND token_hash = decode('{digest}','hex');"
+        ))
+        .unwrap();
+    let response = test::call_service(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &access).to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    let claims: Value = test::read_body_json(response).await;
+    assert_eq!(claims["phone_number"], "+12025550123");
+    assert_eq!(claims["email"], "fixture@example.test");
+    assert!(claims["unionid"].is_string());
+    assert!(claims.get("name").is_none());
+    let audited = || {
+        diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(after = '{\"fields\":[\"phone_number\",\"email\"]}'::jsonb) AS ok
+         FROM mp_audit.audit_log WHERE tenant_id = $1 AND action = 'pii.reveal'",
+    ).bind::<diesel::sql_types::Uuid, _>(tenant)
+    };
+    assert!(audited().get_result::<Check>(&mut owner).unwrap().ok);
+
+    owner
+        .batch_execute(
+            "CREATE FUNCTION mp_audit.fail_userinfo_fixture_audit() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.action = 'pii.reveal' THEN RAISE EXCEPTION 'fixture audit unavailable'; END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER fail_userinfo_fixture_audit BEFORE INSERT ON mp_audit.audit_log
+         FOR EACH ROW EXECUTE FUNCTION mp_audit.fail_userinfo_fixture_audit();",
+        )
+        .unwrap();
+    let response = test::call_service(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &access).to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 503);
+    let body: Value = test::read_body_json(response).await;
+    assert!(body.get("phone_number").is_none() && body.get("email").is_none());
+    assert!(audited().get_result::<Check>(&mut owner).unwrap().ok);
+
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.access_token SET expires_at = now()
+         WHERE tenant_id = '{tenant}' AND token_hash = decode('{digest}','hex');"
+        ))
+        .unwrap();
+    let response = test::call_service(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &access).to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 401);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 1101);
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.access_token SET revoked_at = now()
+         WHERE tenant_id = '{tenant}' AND token_hash = decode('{digest}','hex');"
+        ))
+        .unwrap();
+    let response = test::call_service(
+        &app,
+        userinfo_request(DEVELOPER_ISSUER, &access).to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 401);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3414);
+    assert!(audited().get_result::<Check>(&mut owner).unwrap().ok);
+}
+
 /// Runs the real browser worker against production OAuth handlers and restricted PG/Redis fixtures.
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]

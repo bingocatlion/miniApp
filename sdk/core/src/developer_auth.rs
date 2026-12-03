@@ -4,7 +4,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 pub use mp_contract::OauthAuthorizeResponseConsent as ConsentPrompt;
 use mp_contract::{
     MethodSpec, OauthAuthorize, OauthAuthorizeConsent, OauthAuthorizeConsentRequest,
-    OauthAuthorizeConsentResponse, OauthAuthorizeRequest, OauthAuthorizeResponse,
+    OauthAuthorizeConsentResponse, OauthAuthorizeRequest, OauthAuthorizeResponse, OauthUserinfo,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::{
     app_session::AppSession,
     app_token::{
-        auth_body, auth_json, auth_rejected, invalid_receipt, normalize_scopes, pkce_proof,
+        auth_body, auth_json, auth_rejected, decode, invalid_receipt, normalize_scopes, pkce_proof,
         CODE_TTL_MAX,
     },
     device_session::DeviceSession,
@@ -53,6 +53,21 @@ pub struct AuthorizeResult {
     pub expires_in: i64,
 }
 
+/// Fields released by UserInfo for one authorized application.
+#[derive(Deserialize)]
+pub struct UserInfo {
+    #[serde(rename = "sub")]
+    pub openid: String,
+    pub unionid: Option<String>,
+    #[serde(rename = "name")]
+    pub nickname: Option<String>,
+    #[serde(rename = "picture")]
+    pub avatar_url: Option<String>,
+    pub locale: Option<String>,
+    pub phone_number: Option<String>,
+    pub email: Option<String>,
+}
+
 impl AuthorizeResult {
     /// Borrows the short-lived developer authorization code.
     pub fn code(&self) -> &str {
@@ -66,6 +81,53 @@ impl AuthorizeResult {
 }
 
 impl AppSession {
+    /// Reads application-scoped user information via the issuer's UserInfo route.
+    pub async fn get_user_info(&self, with_scopes: &[&str]) -> SdkResult<UserInfo> {
+        if with_scopes
+            .iter()
+            .any(|scope| !matches!(*scope, "openid" | "profile" | "unionid" | "phone" | "email"))
+        {
+            return Err(auth_rejected(3412));
+        }
+        let mut scopes = vec!["openid"];
+        scopes.extend(
+            with_scopes
+                .iter()
+                .copied()
+                .filter(|scope| *scope != "openid"),
+        );
+        let approved = normalize_scopes(&scopes)?;
+        let (sdk, _) = self.oauth_context(&approved)?;
+        let lifetime = self.lifetime(&sdk)?;
+        let provider = self.token_provider(&scopes)?;
+        let operation = async {
+            let mut claims = provider
+                .with_access(async |receipt| {
+                    self.oauth_context(&approved)?;
+                    let origin = sdk.auth();
+                    let mut url = origin.url().clone();
+                    url.set_path(OauthUserinfo::PATH);
+                    let bearer = Zeroizing::new(format!("Bearer {}", receipt.access_token()));
+                    let headers = [("authorization", bearer.as_str())];
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let reply = origin.get(url, &headers, sdk.runtime()).await?;
+                    #[cfg(target_arch = "wasm32")]
+                    let reply = origin.get(url, &headers).await?;
+                    decode::<UserInfo>(reply.status, &reply.body)
+                })
+                .await?;
+            self.oauth_context(&approved)?;
+            lifetime.check()?;
+            claims.retain_requested(with_scopes)?;
+            Ok(claims)
+        };
+        tokio::select! {
+            biased;
+            () = lifetime.ended() => lifetime.check().and(Err(auth_rejected(9010))),
+            result = operation => result,
+        }
+    }
+
     /// Gets a one-time grant for the developer client bound to this exact app launch.
     pub async fn authorize(&self, scopes: &[&str], prompt: Prompt) -> SdkResult<AuthorizeResult> {
         let scopes = normalize_scopes(scopes)?;
@@ -122,6 +184,30 @@ impl AppSession {
             () = lifetime.ended() => lifetime.check().and(Err(auth_rejected(9011))),
             result = operation => result,
         }
+    }
+}
+
+impl UserInfo {
+    /// Enforces caller-side projection even if an issuer response includes extra fields.
+    fn retain_requested(&mut self, scopes: &[&str]) -> SdkResult<()> {
+        if self.openid.is_empty() {
+            return Err(invalid_receipt());
+        }
+        if !scopes.contains(&"profile") {
+            self.nickname = None;
+            self.avatar_url = None;
+            self.locale = None;
+        }
+        if !scopes.contains(&"unionid") {
+            self.unionid = None;
+        }
+        if !scopes.contains(&"phone") {
+            self.phone_number = None;
+        }
+        if !scopes.contains(&"email") {
+            self.email = None;
+        }
+        Ok(())
     }
 }
 

@@ -225,6 +225,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         {
             sdk_authorize::mount(_cfg, scope_prefix);
             sdk_token::mount(_cfg, scope_prefix);
+            sdk_token::userinfo::mount(_cfg, scope_prefix);
             native_account::mount(_cfg, scope_prefix);
         }
         device_session::mount(_cfg, scope_prefix);

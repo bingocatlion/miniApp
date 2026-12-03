@@ -90,7 +90,7 @@ pub use host::{
     HostTokenRefreshReason, LaunchCheckError, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
     NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose, PlatformConsentUi,
     PlatformDeviceSigner, PlatformHostUserTokenProvider, PlatformSecureCredentialStore,
-    StoreClient, Subscription,
+    StoreClient, Subscription, UserInfo,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

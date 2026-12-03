@@ -160,6 +160,8 @@ mod tests {
             "AuthorizeResult authorize(sequence<string> scopes, AuthPrompt prompt)",
             "AuthorizeResult login()",
             "interface AuthorizeResult",
+            "UserInfo get_user_info(sequence<string> with_scopes)",
+            "interface UserInfo",
         ] {
             assert!(platform.contains(entry), "host UDL lacks {entry}");
             assert!(!compat.contains(entry), "compatibility UDL exposes {entry}");

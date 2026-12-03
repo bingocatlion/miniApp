@@ -1091,6 +1091,8 @@ public protocol AuthClientProtocol : AnyObject {
     
     func authorize(scopes: [String], prompt: AuthPrompt) async throws  -> AuthorizeResult
     
+    func getUserInfo(withScopes: [String]) async throws  -> UserInfo
+    
     func login() async throws  -> AuthorizeResult
     
 }
@@ -1158,6 +1160,23 @@ open func authorize(scopes: [String], prompt: AuthPrompt)async throws  -> Author
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
             liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+    
+open func getUserInfo(withScopes: [String])async throws  -> UserInfo {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceString.lower(withScopes)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeUserInfo.lift,
             errorHandler: FfiConverterTypeNativeAccountError.lift
         )
 }
@@ -12878,6 +12897,180 @@ public func FfiConverterTypeSubscription_lower(_ value: Subscription) -> UnsafeM
 }
 
 
+
+
+public protocol UserInfoProtocol : AnyObject {
+    
+    func avatarUrl()  -> String?
+    
+    func email()  -> String?
+    
+    func locale()  -> String?
+    
+    func nickname()  -> String?
+    
+    func openid()  -> String
+    
+    func phoneNumber()  -> String?
+    
+    func unionid()  -> String?
+    
+}
+
+open class UserInfo:
+    UserInfoProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_userinfo(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_userinfo(pointer, $0) }
+    }
+
+    
+
+    
+open func avatarUrl() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_avatar_url(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func email() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_email(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func locale() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_locale(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func nickname() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_nickname(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func openid() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_openid(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func phoneNumber() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_phone_number(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func unionid() -> String? {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_userinfo_unionid(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUserInfo: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = UserInfo
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> UserInfo {
+        return UserInfo(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: UserInfo) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UserInfo {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: UserInfo, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUserInfo_lift(_ pointer: UnsafeMutableRawPointer) throws -> UserInfo {
+    return try FfiConverterTypeUserInfo.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUserInfo_lower(_ value: UserInfo) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeUserInfo.lower(value)
+}
+
+
 public struct AuthToken {
     public var accessToken: String
     public var refreshToken: String?
@@ -19522,6 +19715,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_authclient_authorize() != 49646) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info() != 36767) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_authclient_login() != 56318) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20783,6 +20979,27 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url() != 36291) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_email() != 54329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_locale() != 31439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_nickname() != 37151) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_openid() != 65199) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_phone_number() != 40820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid() != 15081) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880) {

@@ -99,11 +99,24 @@ pub(super) async fn read_request(
     HashMap<String, String>,
     Vec<u8>,
 ) {
+    read_request_with_method(listener, "POST", path).await
+}
+
+/// Captures an HTTP request with an explicit method, allowing an empty GET body.
+pub(super) async fn read_request_with_method(
+    listener: &TcpListener,
+    method: &str,
+    path: &str,
+) -> (
+    BufReader<tokio::net::TcpStream>,
+    HashMap<String, String>,
+    Vec<u8>,
+) {
     let (socket, _) = listener.accept().await.unwrap();
     let mut stream = BufReader::new(socket);
     let mut line = String::new();
     stream.read_line(&mut line).await.unwrap();
-    assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+    assert_eq!(line, format!("{method} {path} HTTP/1.1\r\n"));
     let mut headers = HashMap::new();
     loop {
         line.clear();
@@ -116,7 +129,15 @@ pub(super) async fn read_request(
             .insert(name.to_ascii_lowercase(), value.to_owned())
             .is_none());
     }
-    let mut bytes = vec![0; headers["content-length"].parse().unwrap()];
+    let content_length = if method == "GET" {
+        headers
+            .get("content-length")
+            .map(|value| value.parse().unwrap())
+            .unwrap_or(0)
+    } else {
+        headers["content-length"].parse().unwrap()
+    };
+    let mut bytes = vec![0; content_length];
     stream.read_exact(&mut bytes).await.unwrap();
     (stream, headers, bytes)
 }

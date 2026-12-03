@@ -49,43 +49,66 @@ pub(crate) fn load_identity_subject(
     tenant_key: &[u8; 32],
 ) -> Result<IdentitySubject, RepositoryError> {
     TenantTx::run(conn, context.tenant, |conn| {
-        let row = diesel::sql_query(
-            "SELECT t.tenant_ref, m.org_id, u.nickname, u.avatar_url AS picture, u.locale
+        project_identity(
+            conn,
+            context.tenant,
+            context.miniapp,
+            context.user,
+            &context.scopes,
+            tenant_key,
+        )
+    })
+}
+
+/// Projects the same pairwise identity for ID tokens and UserInfo within a tenant transaction.
+pub(super) fn project_identity(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    app: Uuid,
+    user: Uuid,
+    scopes: &[String],
+    tenant_key: &[u8; 32],
+) -> Result<IdentitySubject, RepositoryError> {
+    let profile = scopes.iter().any(|scope| scope == "profile");
+    let row = diesel::sql_query(
+        "SELECT t.tenant_ref, m.org_id,
+                    CASE WHEN $4 THEN u.nickname END AS nickname,
+                    CASE WHEN $4 THEN u.avatar_url END AS picture,
+                    CASE WHEN $4 THEN u.locale END AS locale
              FROM public.tenants t
              JOIN mp_miniapp.miniapp m ON m.tenant_id = t.id AND m.id = $2 AND m.state = 'active'
              JOIN mp_auth.mp_user u ON u.tenant_id = t.id AND u.id = $3 AND u.state = 'active'
              WHERE t.id = $1 AND t.state = 'active' AND t.tenant_ref IS NOT NULL",
-        )
-        .bind::<SqlUuid, _>(context.tenant)
-        .bind::<SqlUuid, _>(context.miniapp)
-        .bind::<SqlUuid, _>(context.user)
-        .get_result::<SubjectRow>(conn)?;
-        let openid = SubjectMappingRepository::get_or_create(
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(app)
+    .bind::<SqlUuid, _>(user)
+    .bind::<diesel::sql_types::Bool, _>(profile)
+    .get_result::<SubjectRow>(conn)?;
+    let openid = SubjectMappingRepository::get_or_create(
+        conn,
+        tenant,
+        user,
+        SubjectTarget::Miniapp(app),
+        tenant_key,
+    )?;
+    let unionid = if scopes.iter().any(|scope| scope == "unionid") {
+        Some(SubjectMappingRepository::get_or_create(
             conn,
-            context.tenant,
-            context.user,
-            SubjectTarget::Miniapp(context.miniapp),
+            tenant,
+            user,
+            SubjectTarget::Organization(row.org_id),
             tenant_key,
-        )?;
-        let unionid = if context.scopes.iter().any(|scope| scope == "unionid") {
-            Some(SubjectMappingRepository::get_or_create(
-                conn,
-                context.tenant,
-                context.user,
-                SubjectTarget::Organization(row.org_id),
-                tenant_key,
-            )?)
-        } else {
-            None
-        };
-        let profile = context.scopes.iter().any(|scope| scope == "profile");
-        Ok(IdentitySubject {
-            openid,
-            unionid,
-            tenant_ref: row.tenant_ref,
-            name: row.nickname.filter(|_| profile),
-            picture: row.picture.filter(|_| profile),
-            locale: row.locale.filter(|_| profile),
-        })
+        )?)
+    } else {
+        None
+    };
+    Ok(IdentitySubject {
+        openid,
+        unionid,
+        tenant_ref: row.tenant_ref,
+        name: row.nickname,
+        picture: row.picture,
+        locale: row.locale,
     })
 }

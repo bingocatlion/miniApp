@@ -163,6 +163,11 @@ private func verifyDeveloperAuth(_ auth: AuthClient) async throws {
         throw ProbeError.localScopeCheckBypassed
     } catch NativeAccountError.Platform(code: 3412) {}
 
+    let profile = try await auth.getUserInfo(withScopes: [])
+    guard profile.openid().hasPrefix("o_"), profile.nickname() == nil,
+          profile.email() == nil, profile.phoneNumber() == nil else {
+        throw ProbeError.invalidDeveloperGrant
+    }
     let login = try await auth.login()
     let authorization = try await auth.authorize(scopes: ["im.session"], prompt: .consent)
     guard login.grantedScopes() == ["openid"], authorization.grantedScopes() == ["im.session"],
