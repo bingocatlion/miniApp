@@ -10,7 +10,8 @@
     "dev": "vp dev --mode test",
     "build": "vp build --mode prod",
     "preview": "vp preview --mode prod",
-    "typecheck": "vue-tsc --noEmit --skipLibCheck"
+    "typecheck": "vue-tsc --noEmit --skipLibCheck",
+    "lint": "vp lint src"
   },
   "dependencies": {
     "vue": "catalog:",

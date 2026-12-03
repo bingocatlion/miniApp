@@ -13,6 +13,7 @@
 - [x] 1.5 建立空包 `packages/{console-sdk-adapter,shared,locales}` 与 `sdk/console-sdk`（`link:` 引用）；接入 `dependency-cruiser` 规则禁止 apps 互相 import；验证：故意跨应用 import 的分支 CI 失败
   - 2026-12-03 三个包入口与 SDK 相对链接已建立，实际 Vite 构建能从适配包解析 SDK 导出。CI 的依赖检查在本地隔离检出中复验，正常源码通过，在租户应用中加入开发者组件引用后以状态码 1 退出。Vue 动态导入、TypeScript 类型与别名、包名导入和共享包反向引用均有回归用例。 [工作区设计](../../../docs/detailed-design/frontend/workspace.md#共享包与依赖方向)
 - [ ] 1.6 接入 f1 的前端 CI（build / typecheck / lint / vitest，覆盖率阈值 composables 与 store ≥ 70%）；依赖：f1 任务 2.8（`frontend.yml`）；验证：PR 上前端作业全绿
+  - 2026-12-03 完成工作流接线并通过本地构建、类型检查、Lint 和 46 项 Vitest。三个控制台的 store 行覆盖率均为 82.46%，组合函数均为 73.89%。缺覆盖的样例、类型错误和 Lint 错误均被拒绝。GitHub 将 `frontend.yml` 标为 `disabled_manually`，PR 验收待工作流运行记录。 [前端质量门禁快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-frontend-quality.md)
 - [ ] 1.7 按 `frontend/consoles.md` §6 输出三个控制台的路由 key 清单 `web/apps/<app>/menu-keys.json`（含层级、`i18n_key`、`icon`、`order`、`roles`）交给后端菜单种子；验证：清单 key 与各应用 `src/views` 目录生成的 elegant 路由 key 一致，并在 f3 任务 3.6 的 PR 中被引用
 - [ ] 1.8 **G1 检查（第 3 周）**：四个应用 `pnpm -r --filter './apps/*' build` 成功且各自可启动；验证：G1 评审记录附构建日志与四个页面截图
 

@@ -15,8 +15,9 @@ jobs:
       - id: list
         run: |
           apps=$(git ls-files 'web/apps/*/package.json' |
-            sed -nE 's@^web/apps/(developer|tenant|operations|website)/package.json$@\1@p' |
+            sed -nE '\@^web/apps/im/@d; s@^web/apps/([a-zA-Z0-9][a-zA-Z0-9_-]*)/package.json$@\1@p' |
             jq -R . | jq -cs .)
+          if [ "$apps" = '[]' ]; then echo NOT_YET_PRESENT web/apps; fi
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
 
   check:
@@ -31,13 +32,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: typecheck
         run: |
-          if [ -z "$(ls -A web/apps 2>/dev/null | grep -v .gitkeep)" ]; then echo NOT_YET_PRESENT web/apps; fi
           pnpm exec tsc -p scripts/contract/tsconfig.generated.json
           pnpm -r --if-present typecheck
-      - name: unit tests (vitest; coverage thresholds 70% on composables and stores, set per app)
-        run: pnpm -r --if-present test:unit
+      - name: Console SDK unit tests
+        run: pnpm -F @mp/console-sdk test
 
   dependency-boundaries:
+    needs: apps
+    if: needs.apps.outputs.apps != '[]' && needs.apps.outputs.apps != ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +53,16 @@ jobs:
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web check:dependencies
       - run: pnpm --dir web test:dependencies
+      - run: pnpm --dir web typecheck
+      - run: pnpm --dir web lint
+      - run: pnpm --dir web test:unit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: |
+            web/coverage/coverage-summary.json
+            web/coverage/lcov.info
+          if-no-files-found: error
 
   build:
     needs: [apps, dependency-boundaries]
@@ -69,5 +81,4 @@ jobs:
         with:
           node-version: 22
       - run: pnpm --dir web install --frozen-lockfile
-      - run: pnpm --dir web -F "@mp/${{ matrix.app }}" typecheck
       - run: pnpm --dir web -F "@mp/${{ matrix.app }}" build

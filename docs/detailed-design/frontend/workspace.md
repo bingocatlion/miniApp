@@ -29,3 +29,9 @@
 `@mp/console-sdk-adapter` 通过相对 `link:` 引用仓库中的 `sdk/console-sdk`。`@mp/web-shared` 对外提供现有生成权限码，`@mp/web-locales` 为后续共享词条保留入口。SDK 在根工作区构建，控制台依赖在 `web/` 安装。
 
 控制台依赖检查使用各应用自己的 TypeScript 配置，覆盖 Vue 单文件组件、静态和动态导入以及只导入类型的依赖。四个应用之间禁止互相导入，复用包禁止反向引用应用。独立 Web IM 的源码由其工作流处理。CI 运行 `pnpm --dir web check:dependencies`，并用隔离的测试工作区验证规则能拒绝跨应用引用。 [dependency-cruiser 的 Vue 与 TypeScript 说明](https://github.com/sverweij/dependency-cruiser/blob/main/doc/faq.md)
+
+## 前端质量门禁
+
+CI 在 `web/` 安装冻结依赖，运行依赖边界、类型检查、Lint 和 Vitest 后再按应用构建。构建矩阵从 Git 跟踪的应用清单生成，遵循 `pnpm-workspace.yaml` 对独立 Web IM 的排除规则。空应用目录会跳过前端工作区与构建矩阵作业，根工作区的契约类型检查和 Console SDK 测试继续运行。
+
+开发者、租户和运营分别运行同一套回归测试，每次加载该应用的实际路由、组合函数与 store。覆盖率计入未执行的 `src/store`、`src/hooks` 与 `src/composables` 文件，按应用分别约束 store 和组合函数的行覆盖率不低于 70%。官网运行静态路由测试，目前没有这三类目录。CI 保存 JSON 摘要和 LCOV 报告。本地运行 `pnpm --dir web lint` 和 `pnpm --dir web test:unit` 可复现这两项检查。 [Vitest 覆盖率配置](https://vitest.dev/config/coverage)

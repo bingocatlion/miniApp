@@ -1,0 +1,47 @@
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vue from '@vitejs/plugin-vue';
+import { defineConfig } from 'vitest/config';
+
+const workspace = fileURLToPath(new URL('.', import.meta.url));
+const consoles = ['developer', 'tenant', 'operations'];
+const apps = [...consoles, 'website'];
+const coverageGroups = apps.flatMap(app => [
+  `apps/${app}/src/store/**/*.{js,jsx,ts,tsx,vue}`,
+  `apps/${app}/src/{composables,hooks}/**/*.{js,jsx,ts,tsx,vue}`
+]);
+
+/** Runs each suite against the actual application and its own environment. */
+function application(name: string) {
+  const root = join(workspace, 'apps', name);
+
+  return {
+    root,
+    resolve: {
+      alias: { '@': join(root, 'src'), '~': root },
+      dedupe: ['vue', 'pinia']
+    },
+    define: { BUILD_TIME: JSON.stringify('vitest') },
+    plugins: [vue()],
+    test: {
+      name,
+      environment: 'jsdom',
+      dir: join(workspace, 'tests', name === 'website' ? 'website' : 'console'),
+      setupFiles: name === 'website' ? [] : [join(workspace, 'tests/console/setup.ts')],
+      include: ['**/*.test.ts']
+    }
+  };
+}
+
+export default defineConfig({
+  root: workspace,
+  test: {
+    projects: apps.map(application),
+    coverage: {
+      provider: 'v8',
+      include: coverageGroups,
+      reporter: ['text', 'json-summary', 'lcov'],
+      thresholds: Object.fromEntries(coverageGroups.map(group => [group, { lines: 70 }]))
+    }
+  }
+});

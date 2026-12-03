@@ -20,3 +20,4 @@
 
 # CI artifacts
 /contracts/
+/web/coverage/

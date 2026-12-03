@@ -11,7 +11,8 @@
     "build": "vp build --mode prod",
     "gen-route": "pnpm sa gen-route",
     "preview": "vp preview",
-    "typecheck": "vue-tsc --noEmit --skipLibCheck"
+    "typecheck": "vue-tsc --noEmit --skipLibCheck",
+    "lint": "vp lint src"
   },
   "dependencies": {
     "@better-scroll/core": "2.5.1",
