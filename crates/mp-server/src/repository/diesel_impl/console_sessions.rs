@@ -5,7 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, Utc};
 use diesel::{
     sql_types::{BigInt, Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
-    PgConnection, QueryableByName, RunQueryDsl,
+    OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::{
     clock::Clock,
@@ -22,12 +22,11 @@ use crate::{
 
 use super::{
     console_accounts::{check_sign_in, VerifiedConsolePassword},
-    console_throttle::ThrottleState,
+    console_throttle::{ConsoleThrottleSubject, ThrottleState},
+    host_app::RedactedBind,
     TenantTx,
 };
 
-#[cfg(feature = "redis-cache")]
-use super::host_app::RedactedBind;
 #[cfg(feature = "redis-cache")]
 use crate::services::auth::console::PendingConsoleEnrollment;
 
@@ -39,9 +38,41 @@ pub struct ConsoleRefreshGrant {
 }
 
 /// Records whether a second-factor attempt issued a session or left a pending challenge.
-pub(crate) enum ConsoleTotpSignIn {
+pub(crate) enum ConsoleMfaSignIn {
     Approved(ConsoleRefreshGrant),
     Required(Uuid),
+}
+
+/// A usable challenge plus the protected factors needed for off-transaction verification.
+pub(crate) struct PendingConsoleLogin {
+    key: LoginChallengeKey,
+    host: Option<String>,
+    account: LoginChallengeAccount,
+    pub envelope: Option<Vec<u8>>,
+    pub recovery_hashes: Vec<String>,
+    pub unix_seconds: i64,
+}
+
+/// Identifies the sign-in factor that was tested and its optional verified value.
+pub(crate) enum ConsoleLoginFactor {
+    Totp(Option<i64>),
+    Recovery(Option<String>),
+}
+
+#[derive(Clone, Copy)]
+struct LoginChallengeKey {
+    id: Uuid,
+    audience: Audience,
+}
+
+#[derive(PartialEq, Eq, QueryableByName)]
+struct LoginChallengeAccount {
+    #[diesel(sql_type = SqlUuid)]
+    tenant_id: Uuid,
+    #[diesel(sql_type = BigInt)]
+    user_id: i64,
+    #[diesel(sql_type = Text)]
+    throttle_subject: String,
 }
 
 /// PostgreSQL session authority shared by issue, refresh and access validation.
@@ -127,13 +158,7 @@ impl PgConsoleSessions {
         proof: VerifiedConsolePassword,
         envelope: Vec<u8>,
         step: Option<i64>,
-    ) -> Result<ConsoleTotpSignIn, ErrorCode> {
-        #[derive(QueryableByName)]
-        struct Verification {
-            #[diesel(sql_type = Bool)]
-            verified: bool,
-        }
-
+    ) -> Result<ConsoleMfaSignIn, ErrorCode> {
         let tenant = proof.account.tenant_id;
         let user_id = proof.account.user_id;
         let audience = proof.audience;
@@ -147,27 +172,125 @@ impl PgConsoleSessions {
                 }
                 let now = clock.now();
                 let challenge = start_challenge(conn, &proof, now)?;
-                let verification = diesel::sql_query(
-                    "SELECT mp_identity.verify_console_totp_step($1,$2,$3,$4,$5,$6) AS verified",
-                )
-                .bind::<SqlUuid, _>(tenant)
-                .bind::<BigInt, _>(user_id)
-                .bind::<Text, _>(audience.as_str())
-                .bind::<SqlUuid, _>(challenge)
-                .bind::<Timestamptz, _>(now)
-                .bind::<Nullable<BigInt>, _>(step)
-                .get_result::<Verification>(conn)?;
-                if !verification.verified {
-                    return Ok(ConsoleTotpSignIn::Required(challenge));
+                let key = LoginChallengeKey {
+                    id: challenge,
+                    audience,
+                };
+                if !verify_login_factor(
+                    conn,
+                    key,
+                    tenant,
+                    user_id,
+                    now,
+                    ConsoleLoginFactor::Totp(step),
+                )? {
+                    return Ok(ConsoleMfaSignIn::Required(challenge));
                 }
                 let identity = account.new_identity(audience, tenant, user_id, true);
                 let grant = create_session(conn, audience, identity, now)?;
                 proof.subject.record(conn, now, true)?;
-                Ok(ConsoleTotpSignIn::Approved(grant))
+                Ok(ConsoleMfaSignIn::Approved(grant))
             })
         })
         .await
         .map_err(password_error)
+    }
+
+    /// Loads the designated account's factors only after resolving a usable primary challenge.
+    pub(crate) async fn load_mfa_login_challenge(
+        &self,
+        audience: Audience,
+        host: Option<String>,
+        challenge: Uuid,
+    ) -> Result<PendingConsoleLogin, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Factors {
+            #[diesel(sql_type = Nullable<Binary>)]
+            mfa_secret_enc: Option<Vec<u8>>,
+            #[diesel(sql_type = diesel::sql_types::Array<Nullable<Text>>)]
+            mfa_recovery_hashes: Vec<Option<String>>,
+        }
+
+        let key = LoginChallengeKey {
+            id: challenge,
+            audience,
+        };
+        self.run(move |conn, clock| {
+            let account = key
+                .locate(conn, host.as_deref(), clock.now())?
+                .ok_or(ErrorCode::MfaRequired)?;
+            TenantTx::run_with(conn, account.tenant_id, |conn| {
+                let current =
+                    Account::load(conn, account.tenant_id, account.user_id, audience, false)?;
+                check_sign_in(current.is_active, &current.tenant_state, audience)?;
+                let subject = ConsoleThrottleSubject(account.throttle_subject.clone());
+                if subject.state(conn, clock.now())? == ThrottleState::Locked {
+                    return Err(ErrorCode::AuthFailed.into());
+                }
+                let factors = diesel::sql_query(
+                    "SELECT mfa_secret_enc, mfa_recovery_hashes FROM public.users
+                     WHERE tenant_id=$1 AND id=$2 AND mfa_enabled",
+                )
+                .bind::<SqlUuid, _>(account.tenant_id)
+                .bind::<BigInt, _>(account.user_id)
+                .get_result::<Factors>(conn)?;
+                Ok(PendingConsoleLogin {
+                    key,
+                    host,
+                    account,
+                    envelope: factors.mfa_secret_enc,
+                    recovery_hashes: factors.mfa_recovery_hashes.into_iter().flatten().collect(),
+                    unix_seconds: clock.now().timestamp(),
+                })
+            })
+        })
+        .await
+    }
+
+    /// Rechecks the primary challenge under locks and commits factor consumption with issuance.
+    pub(crate) async fn finish_mfa_login_challenge(
+        &self,
+        pending: PendingConsoleLogin,
+        factor: ConsoleLoginFactor,
+    ) -> Result<ConsoleMfaSignIn, ErrorCode> {
+        let PendingConsoleLogin {
+            key,
+            host,
+            account,
+            envelope,
+            ..
+        } = pending;
+        let tenant = account.tenant_id;
+        let user_id = account.user_id;
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, tenant, |conn| {
+                let subject = ConsoleThrottleSubject(account.throttle_subject.clone());
+                subject.lock(conn)?;
+                let current = Account::load(conn, tenant, user_id, key.audience, true)?;
+                let now = clock.now();
+                if subject.state(conn, now)? == ThrottleState::Locked {
+                    return Err(ErrorCode::AuthFailed.into());
+                }
+                let challenge = key.locate(conn, host.as_deref(), now)?;
+                if challenge.as_ref() != Some(&account) {
+                    return Ok(ConsoleMfaSignIn::Required(key.id));
+                }
+                check_sign_in(current.is_active, &current.tenant_state, key.audience)?;
+                if matches!(&factor, ConsoleLoginFactor::Totp(_))
+                    && account_mfa_envelope(conn, tenant, user_id)? != envelope
+                {
+                    return Ok(ConsoleMfaSignIn::Required(key.id));
+                }
+                if !verify_login_factor(conn, key, tenant, user_id, now, factor)? {
+                    return Ok(ConsoleMfaSignIn::Required(key.id));
+                }
+                let identity = current.new_identity(key.audience, tenant, user_id, true);
+                let grant = create_session(conn, key.audience, identity, now)?;
+                subject.record(conn, now, true)?;
+                Ok(ConsoleMfaSignIn::Approved(grant))
+            })
+        })
+        .await
     }
 
     /// Holds the account lock across the credential recheck, any eviction, and new issuance.
@@ -480,14 +603,74 @@ fn start_challenge(
         #[diesel(sql_type = Nullable<SqlUuid>)]
         id: Option<Uuid>,
     }
-    let challenge =
-        diesel::sql_query("SELECT mp_identity.start_console_mfa_challenge($1,$2,$3,$4) AS id")
-            .bind::<SqlUuid, _>(proof.account.tenant_id)
-            .bind::<BigInt, _>(proof.account.user_id)
-            .bind::<Text, _>(proof.audience.as_str())
-            .bind::<Timestamptz, _>(now)
-            .get_result::<Challenge>(conn)?;
+    let challenge = diesel::sql_query(
+        "SELECT mp_identity.start_bound_console_mfa_challenge($1,$2,$3,$4,$5) AS id",
+    )
+    .bind::<SqlUuid, _>(proof.account.tenant_id)
+    .bind::<BigInt, _>(proof.account.user_id)
+    .bind::<Text, _>(proof.audience.as_str())
+    .bind::<Timestamptz, _>(now)
+    .bind::<Text, _>(&proof.subject.0)
+    .get_result::<Challenge>(conn)?;
     challenge.id.ok_or(ErrorCode::AuthFailed.into())
+}
+
+impl LoginChallengeKey {
+    /// Resolves the single account whose primary credential still matches this challenge.
+    fn locate(
+        self,
+        conn: &mut PgConnection,
+        host: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<Option<LoginChallengeAccount>, diesel::result::Error> {
+        diesel::sql_query("SELECT * FROM mp_identity.locate_console_mfa_login($1,$2,$3,$4)")
+            .bind::<SqlUuid, _>(self.id)
+            .bind::<Text, _>(self.audience.as_str())
+            .bind::<Nullable<Text>, _>(host)
+            .bind::<Timestamptz, _>(now)
+            .get_result(conn)
+            .optional()
+    }
+}
+
+/// Consumes a valid factor or records a failed attempt against one login challenge.
+fn verify_login_factor(
+    conn: &mut PgConnection,
+    key: LoginChallengeKey,
+    tenant_id: Uuid,
+    user_id: i64,
+    now: DateTime<Utc>,
+    factor: ConsoleLoginFactor,
+) -> Result<bool, diesel::result::Error> {
+    #[derive(QueryableByName)]
+    struct Verification {
+        #[diesel(sql_type = Bool)]
+        verified: bool,
+    }
+
+    let sql = match &factor {
+        ConsoleLoginFactor::Totp(_) => {
+            "SELECT mp_identity.verify_console_totp_step($1,$2,$3,$4,$5,$6) AS verified"
+        }
+        ConsoleLoginFactor::Recovery(_) => {
+            "SELECT mp_identity.verify_console_recovery_code($1,$2,$3,$4,$5,$6) AS verified"
+        }
+    };
+    let query = diesel::sql_query(sql)
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<BigInt, _>(user_id)
+        .bind::<Text, _>(key.audience.as_str())
+        .bind::<SqlUuid, _>(key.id)
+        .bind::<Timestamptz, _>(now);
+    let result = match factor {
+        ConsoleLoginFactor::Totp(step) => query
+            .bind::<Nullable<BigInt>, _>(step)
+            .get_result::<Verification>(conn)?,
+        ConsoleLoginFactor::Recovery(hash) => query
+            .bind::<Nullable<Text>, _>(hash.as_deref().map(RedactedBind))
+            .get_result::<Verification>(conn)?,
+    };
+    Ok(result.verified)
 }
 
 /// Evicts excess sessions and writes the new session with its initial credential.

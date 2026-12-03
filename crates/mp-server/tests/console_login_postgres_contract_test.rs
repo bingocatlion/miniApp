@@ -208,8 +208,17 @@ async fn it_console_login() {
     let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
     let key_ref = "console-totp-fixture";
     let sealed = kms.wrap(key_ref, b"12345678901234567890").await.unwrap();
-    diesel::sql_query("UPDATE public.users SET mfa_secret_enc = $1 WHERE id = 300")
+    let recovery_code = "ABCDEFGHIJKLMNOPQRSTUVWXYA";
+    let recovery_hash = Argon2::default()
+        .hash_password(
+            recovery_code.as_bytes(),
+            &SaltString::encode_b64(b"fixture-recovery-code").unwrap(),
+        )
+        .unwrap()
+        .to_string();
+    diesel::sql_query("UPDATE public.users SET mfa_secret_enc = $1, mfa_recovery_hashes = ARRAY[$2] WHERE id = 300")
         .bind::<Binary, _>(sealed)
+        .bind::<diesel::sql_types::Text, _>(recovery_hash)
         .execute(&mut owner)
         .unwrap();
     let service = Arc::new(
@@ -490,6 +499,118 @@ async fn it_console_login() {
     );
     let (status, replay) = valid_totp().await;
     assert_eq!((status, replay["code"].as_i64()), (401, Some(1104)));
+    let recovery_challenge: Uuid =
+        serde_json::from_value(replay["details"]["challenge_id"].clone()).unwrap();
+    let verify_factor_at = |surface: &str, host: &str, body: Value| {
+        let request = test::TestRequest::post()
+            .uri(&format!("/api/v1/{surface}/auth/mfa:verify"))
+            .insert_header(("Host", host))
+            .insert_header(("X-Forwarded-Host", "console-0.fixture.invalid"))
+            .set_json(body)
+            .to_request();
+        async {
+            let response = test::call_service(&app, request).await;
+            let status = response.status().as_u16();
+            let payload = test::read_body_json::<Value, _>(response).await;
+            (status, payload)
+        }
+    };
+    let verify_factor =
+        |surface: &str, body: Value| verify_factor_at(surface, "api.fixture.invalid", body);
+    let recover = || {
+        verify_factor(
+            "admin",
+            json!({
+                "challenge_id": recovery_challenge,
+                "recovery_code": recovery_code,
+            }),
+        )
+    };
+    owner
+        .batch_execute(
+            "CREATE TRIGGER reject_recovery_session BEFORE INSERT ON mp_identity.console_session
+           FOR EACH ROW WHEN (NEW.user_id = 300) EXECUTE FUNCTION public.reject_totp_session();",
+        )
+        .unwrap();
+    let (status, rejected) = recover().await;
+    assert_eq!((status, rejected["code"].as_i64()), (503, Some(1003)));
+    owner
+        .batch_execute("DROP TRIGGER reject_recovery_session ON mp_identity.console_session;")
+        .unwrap();
+    let (first, second) = futures_util::future::join(recover(), recover()).await;
+    let ((status, recovered), (repeat_status, _)) = if first.0 == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(status, 200, "{recovered}");
+    assert_eq!(repeat_status, 401);
+    assert!(
+        !verifier
+            .verify(
+                Audience::Ops,
+                recovered["data"]["access_token"].as_str().unwrap()
+            )
+            .await
+            .unwrap()
+            .mfa_restricted
+    );
+    let (_, new_challenge) =
+        login("admin", "api.fixture.invalid", "ops", password, None, None).await;
+    let new_challenge = new_challenge["details"]["challenge_id"].clone();
+    assert_ne!(new_challenge, recovery_challenge.to_string());
+    let (status, repeated_code) = verify_factor(
+        "admin",
+        json!({
+            "challenge_id": new_challenge,
+            "recovery_code": recovery_code,
+        }),
+    )
+    .await;
+    assert_eq!((status, repeated_code["code"].as_i64()), (401, Some(1104)));
+    let remaining = diesel::sql_query(
+        "SELECT cardinality(mfa_recovery_hashes) = 0 AS ok FROM public.users WHERE id=300",
+    )
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(remaining.ok);
+    clock
+        .0
+        .store(now + 630, std::sync::atomic::Ordering::Relaxed);
+    let (status, wrong_surface) = verify_factor(
+        "dev",
+        json!({
+            "challenge_id": new_challenge, "totp": "415348",
+        }),
+    )
+    .await;
+    assert_eq!((status, wrong_surface["code"].as_i64()), (401, Some(1104)));
+    let (status, totp_verified) = verify_factor(
+        "admin",
+        json!({
+            "challenge_id": new_challenge, "totp": "415348",
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{totp_verified}");
+    let (_, pending_before_change) =
+        login("admin", "api.fixture.invalid", "ops", password, None, None).await;
+    let stale_challenge = pending_before_change["details"]["challenge_id"].clone();
+    assert!(stale_challenge.is_string());
+    owner
+        .batch_execute(
+            "UPDATE public.users SET password_hash='changed after challenge' WHERE id=300",
+        )
+        .unwrap();
+    clock
+        .0
+        .store(now + 660, std::sync::atomic::Ordering::Relaxed);
+    let (status, stale_factor) = verify_factor(
+        "admin",
+        json!({"challenge_id": stale_challenge, "totp": "800287"}),
+    )
+    .await;
+    assert_eq!((status, stale_factor["code"].as_i64()), (401, Some(1104)));
     let (status, setup) = login(
         "admin",
         "api.fixture.invalid",
@@ -528,6 +649,37 @@ async fn it_console_login() {
     .bind::<SqlUuid, _>(active_tenant)
     .get_result::<Check>(&mut owner).unwrap();
     assert!(stale_session.ok);
+
+    diesel::sql_query(
+        "UPDATE public.users SET password_hash=$1, mfa_enabled=true,
+             mfa_secret_enc=(SELECT mfa_secret_enc FROM public.users WHERE id=300) WHERE id=100",
+    )
+    .bind::<diesel::sql_types::Text, _>(&hash)
+    .execute(&mut owner)
+    .unwrap();
+    let (status, tenant_challenge) = login(
+        "tenant",
+        "console-0.fixture.invalid",
+        "staff",
+        password,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, tenant_challenge["code"].as_i64()),
+        (401, Some(1104))
+    );
+    let tenant_code = json!({
+        "challenge_id": tenant_challenge["details"]["challenge_id"],
+        "totp": "800287",
+    });
+    let (status, wrong_host) =
+        verify_factor_at("tenant", "console-1.fixture.invalid", tenant_code.clone()).await;
+    assert_eq!((status, wrong_host["code"].as_i64()), (401, Some(1104)));
+    let (status, verified_tenant) =
+        verify_factor_at("tenant", "console-0.fixture.invalid", tenant_code).await;
+    assert_eq!(status, 200, "{verified_tenant}");
 }
 
 /// Verifies the shared threshold, correct-password denial, expiry, and success reset.

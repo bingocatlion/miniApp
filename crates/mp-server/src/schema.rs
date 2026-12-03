@@ -447,6 +447,7 @@ pub mod mp_auth {
             updated_at -> Timestamptz,
             console_tenant_id -> Nullable<Uuid>,
             console_audience -> Nullable<Text>,
+            console_throttle_subject -> Nullable<Text>,
         }
     }
 

@@ -12,7 +12,10 @@ use zeroize::Zeroizing;
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
-    repository::diesel_impl::console_sessions::{ConsoleTotpSignIn, PgConsoleSessions},
+    repository::diesel_impl::console_sessions::{
+        ConsoleLoginFactor, ConsoleMfaSignIn, ConsoleRefreshGrant, PgConsoleSessions,
+    },
+    security::password::verify_argon2id,
 };
 
 use super::console::{Audience, ConsoleJwt};
@@ -20,6 +23,12 @@ use super::console_throttle::ConsoleSignInThrottle;
 use super::console_totp::ConsoleTotp;
 
 pub use crate::repository::diesel_impl::console_accounts::ConsoleLoginAccount;
+
+/// Input factor for a second request after successful primary authentication.
+pub(crate) enum LoginMfaCode {
+    Totp(Zeroizing<String>),
+    Recovery(Zeroizing<String>),
+}
 
 /// Supplies deployment-specific policy before a console session can be issued.
 #[async_trait]
@@ -131,8 +140,8 @@ impl ConsoleLogin {
                 .await
                 .map_err(JsonApiError::new)?
             {
-                ConsoleTotpSignIn::Approved(grant) => grant,
-                ConsoleTotpSignIn::Required(challenge) => return Err(mfa_required(challenge)),
+                ConsoleMfaSignIn::Approved(grant) => grant,
+                ConsoleMfaSignIn::Required(challenge) => return Err(mfa_required(challenge)),
             }
         } else {
             let mfa = if proof.account.mfa_enabled && code.is_none() {
@@ -156,6 +165,64 @@ impl ConsoleLogin {
                 .await
                 .map_err(JsonApiError::new)?
         };
+        self.login_response(audience, grant)
+    }
+
+    /// Exchanges a primary challenge and a verified second factor for console credentials.
+    pub(crate) async fn verify_challenge(
+        &self,
+        audience: Audience,
+        host: Option<String>,
+        challenge: Uuid,
+        code: LoginMfaCode,
+    ) -> Result<AuthLoginResponse, JsonApiError> {
+        let verifier = self
+            .totp
+            .as_ref()
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+        let mut pending = self
+            .sessions
+            .load_mfa_login_challenge(audience, host, challenge)
+            .await
+            .map_err(JsonApiError::new)?;
+        let verified = match code {
+            LoginMfaCode::Totp(code) => {
+                let envelope = pending
+                    .envelope
+                    .as_deref()
+                    .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+                let step = verifier
+                    .verify(envelope, pending.unix_seconds, code.as_str())
+                    .await
+                    .map_err(JsonApiError::new)?;
+                ConsoleLoginFactor::Totp(step)
+            }
+            LoginMfaCode::Recovery(code) => {
+                let hashes = std::mem::take(&mut pending.recovery_hashes);
+                let hash =
+                    actix_web::web::block(move || match_recovery_code(code.as_str(), hashes))
+                        .await
+                        .map_err(|_| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+                ConsoleLoginFactor::Recovery(hash)
+            }
+        };
+        match self
+            .sessions
+            .finish_mfa_login_challenge(pending, verified)
+            .await
+            .map_err(JsonApiError::new)?
+        {
+            ConsoleMfaSignIn::Approved(grant) => self.login_response(audience, grant),
+            ConsoleMfaSignIn::Required(challenge) => Err(mfa_required(challenge)),
+        }
+    }
+
+    /// Signs an access token for a committed session and returns the initial refresh credential.
+    fn login_response(
+        &self,
+        audience: Audience,
+        grant: ConsoleRefreshGrant,
+    ) -> Result<AuthLoginResponse, JsonApiError> {
         let access_token = self
             .jwt
             .issue_access(audience, &grant.identity)
@@ -167,6 +234,20 @@ impl ConsoleLogin {
             user: PublicIdKind::EndUser.encode(grant.identity.public_id.as_u128()),
         })
     }
+}
+
+/// Verifies the issued Base32 recovery code against its stored Argon2id hash.
+fn match_recovery_code(code: &str, hashes: Vec<String>) -> Option<String> {
+    if code.len() != 26
+        || !code
+            .bytes()
+            .all(|byte| matches!(byte, b'A'..=b'Z' | b'2'..=b'7'))
+    {
+        return None;
+    }
+    hashes
+        .into_iter()
+        .find(|hash| verify_argon2id(code, Some(hash)))
 }
 
 /// Returns the public challenge response without exposing the submitted authenticator value.
