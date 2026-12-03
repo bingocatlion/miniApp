@@ -2,7 +2,8 @@
 
 ## 1. 工作区与四个应用骨架（第 1–3 周，FE）
 
-- [ ] 1.1 以 soybean `origin/main`（v2.3.0，提交 `d2dfefd`）建 `web/` 工作区：`package.json`、`pnpm-workspace.yaml`（`apps/*`、`packages/*`）、搬迁 `packages/{axios,hooks,materials,color,utils,uno-preset,scripts}`；验证：`pnpm install` 与 `pnpm -r typecheck` 通过
+- [x] 1.1 以 soybean `origin/main`（v2.3.0，提交 `d2dfefd`）建 `web/` 工作区：`package.json`、`pnpm-workspace.yaml`（`apps/*`、`packages/*`）、搬迁 `packages/{axios,hooks,materials,color,utils,uno-preset,scripts}`；验证：`pnpm install` 与 `pnpm -r typecheck` 通过
+  - 2026-12-03 使用固定提交的源码和 MIT 授权，补齐包级依赖。使用 pnpm 12.10.1 从锁文件全新安装，七包类型检查通过。根工作区以 pnpm 10.22.0 复验 SDK 与契约生成物。 [工作区设计](../../../docs/detailed-design/frontend/workspace.md)
 - [ ] 1.2 复制 soybean `src/` 为 `apps/developer`，替换 `.env*`（§2 全部键，`VITE_SERVICE_SUCCESS_CODE=0`、登出三组码、`VITE_MP_*`）并补 `vite-env.d.ts`；验证：`pnpm -F developer dev` 打开登录页无报错
 - [ ] 1.3 同法建立 `apps/tenant`、`apps/operations`（`VITE_STORAGE_PREFIX` 各异）；验证：两个应用 `dev` 均打开登录页
 - [ ] 1.4 建立 `apps/website`（static 模式、blank 布局、`home/pricing/apply/announcements/account_authorizations/404` 空页面）；验证：`pnpm -F website build` 产物中无 `.wasm`
