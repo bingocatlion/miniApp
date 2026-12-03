@@ -4,7 +4,8 @@
 
 - [x] 1.1 以 soybean `origin/main`（v2.3.0，提交 `d2dfefd`）建 `web/` 工作区：`package.json`、`pnpm-workspace.yaml`（`apps/*`、`packages/*`）、搬迁 `packages/{axios,hooks,materials,color,utils,uno-preset,scripts}`；验证：`pnpm install` 与 `pnpm -r typecheck` 通过
   - 2026-12-03 使用固定提交的源码和 MIT 授权，补齐包级依赖。使用 pnpm 12.10.1 从锁文件全新安装，七包类型检查通过。根工作区以 pnpm 10.22.0 复验 SDK 与契约生成物。 [工作区设计](../../../docs/detailed-design/frontend/workspace.md)
-- [ ] 1.2 复制 soybean `src/` 为 `apps/developer`，替换 `.env*`（§2 全部键，`VITE_SERVICE_SUCCESS_CODE=0`、登出三组码、`VITE_MP_*`）并补 `vite-env.d.ts`；验证：`pnpm -F developer dev` 打开登录页无报错
+- [x] 1.2 复制 soybean `src/` 为 `apps/developer`，替换 `.env*`（§2 全部键，`VITE_SERVICE_SUCCESS_CODE=0`、登出三组码、`VITE_MP_*`）并补 `vite-env.d.ts`；验证：`pnpm -F developer dev` 打开登录页无报错
+  - 2026-12-03 开发者控制台锁文件安装、八包类型检查和生产构建通过。开发服务器与生产预览均通过桌面登录页、移动端从首页跳转登录及 404 的本地 Chrome 验收。匿名页面未发起 API 或外部资源请求，空表单只触发本地校验。 [启动回归](../../../docs/bugfix/BugFix-20261203-developer-shell-bootstrap.md)
 - [ ] 1.3 同法建立 `apps/tenant`、`apps/operations`（`VITE_STORAGE_PREFIX` 各异）；验证：两个应用 `dev` 均打开登录页
 - [ ] 1.4 建立 `apps/website`（static 模式、blank 布局、`home/pricing/apply/announcements/account_authorizations/404` 空页面）；验证：`pnpm -F website build` 产物中无 `.wasm`
 - [ ] 1.5 建立空包 `packages/{console-sdk-adapter,shared,locales}` 与 `sdk/console-sdk`（`link:` 引用）；接入 `dependency-cruiser` 规则禁止 apps 互相 import；验证：故意跨应用 import 的分支 CI 失败

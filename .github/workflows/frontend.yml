@@ -13,7 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: list
-        run: echo "apps=$(ls -d web/apps/*/ 2>/dev/null | xargs -n1 basename 2>/dev/null | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+        run: |
+          apps=$(git ls-files 'web/apps/*/package.json' |
+            sed -nE 's@^web/apps/(developer|tenant|operations|website)/package.json$@\1@p' |
+            jq -R . | jq -cs .)
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
 
   check:
     runs-on: ubuntu-24.04
@@ -43,9 +47,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+          standalone: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -F "@mp/${{ matrix.app }}" build
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web -F "@mp/${{ matrix.app }}" typecheck
+      - run: pnpm --dir web -F "@mp/${{ matrix.app }}" build
