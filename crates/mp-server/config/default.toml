@@ -7,6 +7,8 @@
 [server]
 host = "127.0.0.1"
 port = 8080
+# 可选的每 HTTP worker 阻塞线程上限。APP__SERVER__WORKER_MAX_BLOCKING_THREADS 可覆盖。
+# 省略时使用 Actix 默认设置。
 # 平台默认 app_id（多租户 IM 数据隔离标识）
 # 单租户部署保持 0；多租户部署需设置为具体 app_id 值
 # 也可通过环境变量 APP__SERVER__DEFAULT_APP_ID 覆盖

@@ -18,6 +18,48 @@ fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
     AppConfig::load_from(dir, &env).unwrap()
 }
 
+/// Invalid blocking thread caps must be rejected before the Actix runtime starts.
+#[test]
+fn should_reject_zero_http_worker_blocking_threads() {
+    let directory = tempfile::tempdir().unwrap();
+    let env = HashMap::from([(
+        "APP__SERVER__WORKER_MAX_BLOCKING_THREADS".into(),
+        "0".into(),
+    )]);
+
+    let result = AppConfig::load_from(directory.path(), &env);
+
+    let Err(error) = result else {
+        panic!("zero blocking thread cap must fail");
+    };
+    let message = error.to_string();
+    assert!(
+        message.contains("server.worker_max_blocking_threads"),
+        "{message}"
+    );
+}
+
+/// File and environment settings share the standard server configuration precedence.
+#[test]
+fn should_load_http_worker_blocking_thread_cap_from_file_and_environment() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    assert_eq!(load(path, &[]).server.worker_max_blocking_threads, None);
+
+    fs::write(
+        path.join("default.toml"),
+        "[server]\nworker_max_blocking_threads = 12\n",
+    )
+    .unwrap();
+    assert_eq!(load(path, &[]).server.worker_max_blocking_threads, Some(12));
+    assert_eq!(
+        load(path, &[("APP__SERVER__WORKER_MAX_BLOCKING_THREADS", "8")])
+            .server
+            .worker_max_blocking_threads,
+        Some(8)
+    );
+}
+
 /// An incomplete, shared, or short signing key set cannot configure the console.
 #[test]
 fn should_fail_startup_when_jwt_secret_shorter_than_32_bytes() {

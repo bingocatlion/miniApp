@@ -399,6 +399,7 @@ cargo build --locked -p mp-server --no-default-features \
 | `WORKER_LEASE_TTL_SECS` | 30 | §8 |
 | `WORKER_BATCH_LIMIT` | 1000 | 有界批上限 |
 | `SHUTDOWN_DRAIN_SECS` / `SHUTDOWN_TIMEOUT_SECS` | 5 / 15 | §10 |
+| `APP__SERVER__WORKER_MAX_BLOCKING_THREADS` | Actix 默认设置 | 对应 `[server].worker_max_blocking_threads`。接受正整数，限制每个 HTTP worker 的阻塞任务线程数。HTTP 和 HTTPS 共用该配置。 |
 | `CASBIN_MODEL_PATH` | `casbin/model.conf` | [搬] |
 | `CORS_ALLOWED_ORIGINS` 等 5 项 | [搬: main.rs:689-703] | 控制台域名白名单 |
 | `APP_TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` | false | [搬] |

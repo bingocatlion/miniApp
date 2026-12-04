@@ -1477,6 +1477,7 @@ async fn main() -> std::io::Result<()> {
 
     let shutdown_timeout = app_config.shutdown.timeout_secs.min(15);
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
+    let worker_max_blocking_threads = app_config.server.worker_max_blocking_threads;
     let shutdown_state = shutdown::ShutdownState::default();
     let http_shutdown_state = shutdown_state.clone();
     let im_http = im_host.clone();
@@ -1650,6 +1651,13 @@ async fn main() -> std::io::Result<()> {
     })
     .disable_signals()
     .shutdown_timeout(shutdown_timeout);
+
+    let server = if let Some(limit) = worker_max_blocking_threads {
+        log::info!("Maximum blocking threads per HTTP worker: {limit}");
+        server.worker_max_blocking_threads(limit)
+    } else {
+        server
+    };
 
     let tls_enabled = env::var("APP_TLS_ENABLED")
         .ok()

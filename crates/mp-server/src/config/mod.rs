@@ -267,6 +267,11 @@ impl AppConfig {
             .clone()
             .try_deserialize()
             .map_err(|error| DistConfig::credential_setting_error(&config).unwrap_or(error))?;
+        if app.server.worker_max_blocking_threads == Some(0) {
+            return Err(config::ConfigError::Message(
+                "server.worker_max_blocking_threads must be greater than zero".into(),
+            ));
+        }
         adapters::apply_selectors(&config, &mut app);
         app.jwt.console.signing_keys()?;
         app.search.validate_worker_settings()?;
@@ -735,6 +740,8 @@ impl Default for ShutdownConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
+    /// Optional maximum for the blocking task pool of each Actix HTTP worker.
+    pub worker_max_blocking_threads: Option<usize>,
     /// 平台默认 app_id（多租户 IM 数据隔离标识）
     /// 单租户部署可保持默认值 0；多租户部署需在配置文件中设置
     pub default_app_id: i64,
@@ -748,6 +755,7 @@ impl Default for ServerConfig {
                 .ok()
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(8080),
+            worker_max_blocking_threads: None,
             default_app_id: std::env::var("DEFAULT_APP_ID")
                 .ok()
                 .and_then(|s| s.parse().ok())

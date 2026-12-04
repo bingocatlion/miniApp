@@ -15,4 +15,8 @@
 
 正式阶段第 120 秒三个 API 各有 53–59 个线程，第 140 秒各达到 522 个。第 130–140 秒 WAL 平均同步耗时为 13.32 ms，第 231–242 秒达到本轮采样区间峰值 20.60 ms。第 262.85 秒首次观察到容器内存上限事件。末次样本的 API 匿名常驻内存合计 2.88 GiB，k6 为 1.47 GiB。线程扩张与 WAL 等待同时出现，后续复验将核对 Actix 阻塞线程和 PostgreSQL 连接池之间的并发限制。
 
+## HTTP 阻塞线程上限
+
+服务已接入每 HTTP worker 的可选阻塞线程上限。配置合同 19 项通过，实际进程接受正整数并在启动时拒绝零值。对照将使用 `APP__SERVER__WORKER_MAX_BLOCKING_THREADS=8` 与原 5 GiB 内存和混合负载配置，复验线程数、内存增长和吞吐。 [配置与回归](../bugfix/BugFix-20261205-http-worker-blocking-limit.md)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
