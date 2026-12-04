@@ -142,7 +142,7 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
     );
     let users = TerminalUserService::new(pool, Arc::new(FixedClock(now)));
     #[cfg(feature = "redis-cache")]
-    let (verifier, users, mut redis, hints) = {
+    let (verifier, users, mut redis, hints, access_hints) = {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
         use mp_server::monitoring::SystemMetrics;
 
@@ -153,15 +153,23 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
             CacheKeyspace::new("test", Some(&namespace)).unwrap(),
         )
         .unwrap();
-        let redis = cache.connect().await.unwrap();
+        let mut redis = cache.connect().await.unwrap();
         let metrics = Arc::new(SystemMetrics::default());
         let hints = [&first, &second, &native_session]
             .map(|session| format!("mp:dv:{}", hex::encode(session.token.hash())));
+        let access_hints = ["01", "02", "03"].map(|byte| format!("mp:at:{}", byte.repeat(32)));
+        for address in &access_hints {
+            redis
+                .set(address, b"credential binding", Some(60))
+                .await
+                .unwrap();
+        }
         (
             verifier.with_redis(cache.clone(), metrics.clone()),
             users.with_redis(cache, metrics),
             redis,
             hints,
+            access_hints,
         )
     };
     let app = test::init_service(
@@ -261,14 +269,14 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
                 "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_r2_cache_fixture",
             )
             .unwrap();
-        for address in &hints {
+        for address in hints.iter().chain(&access_hints) {
             assert!(
                 redis
                     .get::<Option<String>>(address)
                     .await
                     .unwrap()
                     .is_some(),
-                "R2 rollback must keep already cached sessions"
+                "R2 rollback must keep already cached credentials"
             );
         }
     }
@@ -293,6 +301,18 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
             .await
             .unwrap()
             .is_some());
+        for address in &access_hints[..2] {
+            assert!(redis.get::<Option<String>>(address).await.unwrap().is_none(),
+                "R2 ban must remove family-bound and standalone access-token hints before returning");
+        }
+        assert!(
+            redis
+                .get::<Option<String>>(&access_hints[2])
+                .await
+                .unwrap()
+                .is_some(),
+            "R2 must keep another user's access token in the same tenant"
+        );
     }
     assert!(!users
         .transition(tenant, user, TerminalUserState::Banned)
@@ -367,6 +387,15 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
             .unwrap()
             .is_none(),
         "R2 delete must remove the user's revoked session hint before returning"
+    );
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<String>>(&access_hints[2])
+            .await
+            .unwrap()
+            .is_none(),
+        "R2 delete must evict the deleted user's access-token hint before returning"
     );
     let deleted_session = test::call_service(&app, request(native_session.token.expose())).await;
     assert_eq!(deleted_session.status().as_u16(), 401);

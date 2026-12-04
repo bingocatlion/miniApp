@@ -128,6 +128,34 @@ impl CredentialDigestRow {
             RepositoryError::Internal("invalid stored credential digest length".into())
         })
     }
+
+    /// Validates each digest returned by an aggregate of SQL write effects.
+    pub(crate) fn decode_hashes(hashes: Vec<Vec<u8>>) -> Result<Vec<[u8; 32]>, RepositoryError> {
+        hashes
+            .into_iter()
+            .map(|token_hash| Self { token_hash }.into_digest())
+            .collect()
+    }
+}
+
+/// Access and device-session cache identities returned by the same credential write.
+#[derive(QueryableByName)]
+pub(crate) struct AuthRevocationRows {
+    #[diesel(sql_type = Array<Binary>)]
+    access_tokens: Vec<Vec<u8>>,
+    #[diesel(sql_type = Array<Binary>)]
+    device_sessions: Vec<Vec<u8>>,
+}
+
+impl AuthRevocationRows {
+    /// Converts the affected rows to exact cache addresses for post-commit eviction.
+    pub(crate) fn into_digests(self) -> Result<RevokedCredentialDigests, RepositoryError> {
+        Ok(RevokedCredentialDigests {
+            access_tokens: CredentialDigestRow::decode_hashes(self.access_tokens)?,
+            device_sessions: CredentialDigestRow::decode_hashes(self.device_sessions)?,
+            ..Default::default()
+        })
+    }
 }
 
 #[derive(QueryableByName)]
@@ -177,7 +205,7 @@ impl RevocationChain {
                 changed
             }
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
-                digests.device_sessions = revoke_user(conn, tenant_id, user_id, reason, now)?;
+                digests = revoke_user(conn, tenant_id, user_id, reason, now)?;
                 true
             }
             RevocationCause::DeviceRevoked {
@@ -314,7 +342,7 @@ fn revoke_user(
     user_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<Vec<[u8; 32]>, RepositoryError> {
+) -> Result<RevokedCredentialDigests, RepositoryError> {
     // Match the device-before-credentials order of R4, including previous user bindings.
     diesel::sql_query(
         "SELECT d.id FROM mp_auth.device_key d
@@ -350,22 +378,21 @@ fn revoke_user(
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $4
              WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND revoked_at IS NULL
+             RETURNING token_hash, expires_at
          ), revoked_sessions AS (
             UPDATE mp_auth.device_session SET revoked_at = $4
             WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
             RETURNING token_hash, expires_at
          )
-         SELECT token_hash::bytea AS token_hash FROM revoked_sessions WHERE expires_at > $4",
+         SELECT ARRAY(SELECT token_hash::bytea FROM revoked_access WHERE expires_at > $4) AS access_tokens,
+                ARRAY(SELECT token_hash::bytea FROM revoked_sessions WHERE expires_at > $4) AS device_sessions",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(user_id)
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
-    .load::<CredentialDigestRow>(conn)?;
-    revoked
-        .into_iter()
-        .map(CredentialDigestRow::into_digest)
-        .collect()
+    .get_result::<AuthRevocationRows>(conn)?;
+    revoked.into_digests()
 }
 
 /// Invalidates credentials of one device after revocation or key replacement (R4).
@@ -476,11 +503,7 @@ fn revoke_host(
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
     .get_result::<ChangedCredentials>(conn)?;
-    let device_sessions = credentials
-        .device_sessions
-        .into_iter()
-        .map(|token_hash| CredentialDigestRow { token_hash }.into_digest())
-        .collect::<Result<Vec<_>, _>>()?;
+    let device_sessions = CredentialDigestRow::decode_hashes(credentials.device_sessions)?;
     Ok((
         host_sessions.deleted != 0 || credentials.changed,
         device_sessions,

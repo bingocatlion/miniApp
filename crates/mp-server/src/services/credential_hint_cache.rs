@@ -3,6 +3,7 @@
 use std::{future::Future, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
+use futures_util::{stream, TryStreamExt};
 use mp_infra::cache::{CacheClient, CacheOperationError};
 use serde::Serialize;
 
@@ -13,6 +14,7 @@ use crate::{
 
 const REDIS_TIMEOUT: Duration = Duration::from_millis(500);
 const MAX_TTL_SECS: i64 = 60;
+const DELETE_CONCURRENCY: usize = 32;
 
 /// Deletes affected credential hints after a service commits their revocation.
 pub struct CredentialCacheInvalidator {
@@ -69,7 +71,7 @@ pub(crate) enum CredentialHintKind {
 
 impl CredentialHintKind {
     /// Returns the stable cache type used by metrics.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::ManifestToken => "manifest_token",
             Self::DeviceSession => "device_session",
@@ -203,15 +205,17 @@ impl CredentialHintCache {
     }
 }
 
-/// Deletes only the supplied credential digests in the client's deployment namespace.
+/// Overlaps individual scoped deletes so a batch can span Redis Cluster slots.
 pub(crate) async fn delete_hints(
     client: &CacheClient,
     kind: CredentialHintKind,
     digests: &[[u8; 32]],
 ) -> Result<(), CacheOperationError> {
-    let mut connection = client.connect().await?;
-    for digest in digests {
-        connection.delete(&kind.address(digest)).await?;
-    }
-    Ok(())
+    let connection = client.connect().await?;
+    stream::iter(digests.iter().map(Ok::<_, CacheOperationError>))
+        .try_for_each_concurrent(DELETE_CONCURRENCY, |digest| {
+            let mut connection = connection.clone();
+            async move { connection.delete(&kind.address(digest)).await }
+        })
+        .await
 }

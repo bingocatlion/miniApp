@@ -46,6 +46,29 @@ struct Check {
     ok: bool,
 }
 
+/// Lists the exact Redis addresses of fixture tokens in the worker's family order.
+#[cfg(feature = "redis-cache")]
+fn access_addresses(conn: &mut PgConnection, client_ids: &[&str]) -> Vec<String> {
+    use diesel::sql_types::{Array, Text};
+
+    #[derive(QueryableByName)]
+    struct Address {
+        #[diesel(sql_type = Text)]
+        address: String,
+    }
+
+    diesel::sql_query(
+        "SELECT 'mp:at:' || encode(token_hash, 'hex') AS address FROM mp_auth.access_token
+         WHERE client_id = ANY($1) ORDER BY refresh_family_id, token_hash",
+    )
+    .bind::<Array<Text>, _>(client_ids)
+    .load::<Address>(conn)
+    .unwrap()
+    .into_iter()
+    .map(|row| row.address)
+    .collect()
+}
+
 /// Creates a login that can take leases and enter the auth worker role.
 fn worker_pool(owner: &mut PgConnection, url: &str) -> (DbPool, String) {
     let role = format!("oauth_revocation_{}", Uuid::new_v4().simple());
@@ -110,6 +133,8 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
          INSERT INTO mp_auth.refresh_family(tenant_id,client_id,device_key_id,created_at,absolute_expires_at)
          VALUES ('{tenant}','renewed','{device}',now()+interval '20 seconds',now()+interval '90 days'),
                 ('{tenant}','sibling','{sibling_device}',now()-interval '10 seconds',now()+interval '90 days');
+         INSERT INTO mp_auth.refresh_family(tenant_id,client_id,device_key_id,created_at,absolute_expires_at,state)
+         VALUES ('{tenant}','retired','{device}',now()-interval '10 seconds',now()+interval '90 days','revoked');
          INSERT INTO mp_auth.access_token(token_hash,tenant_id,kind,client_id,scopes,refresh_family_id,created_at,expires_at)
            SELECT decode(md5(id::text)||md5(id::text),'hex'), tenant_id, 'user', client_id, ARRAY['profile'],
                   id, created_at, now()+interval '15 minutes'
@@ -129,7 +154,7 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     let (pool, _worker_url) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
     #[cfg(feature = "redis-cache")]
-    let (worker, mut redis, hints, device_hints) = {
+    let (worker, mut redis, hints, device_hints, access, final_access, retained_access) = {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
 
         let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -143,7 +168,20 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
         let hashes = ["11", "12", "13"].map(|byte| byte.repeat(32));
         let hints = hashes.each_ref().map(|hash| format!("mp:mt:{hash}"));
         let device_hints = hashes.each_ref().map(|hash| format!("mp:dv:{hash}"));
-        for address in hints.iter().chain(&device_hints) {
+        let access = access_addresses(&mut owner, &["older"]);
+        let final_access = access_addresses(&mut owner, &["retired"]).pop().unwrap();
+        let retained_access = [
+            access_addresses(&mut owner, &["sibling"]).pop().unwrap(),
+            access_addresses(&mut owner, &["renewed"]).pop().unwrap(),
+        ];
+        assert_eq!(access.len(), 2500);
+        for address in hints
+            .iter()
+            .chain(&device_hints)
+            .chain(&access)
+            .chain(std::iter::once(&final_access))
+            .chain(&retained_access)
+        {
             redis
                 .set(address, b"credential binding", Some(60))
                 .await
@@ -154,6 +192,9 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
             redis,
             hints,
             device_hints,
+            access,
+            final_access,
+            retained_access,
         )
     };
     let acquire = |holder| take_lease(&worker, &pool, holder);
@@ -177,6 +218,20 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
         (first.families, first.access_tokens, first.done),
         (1000, 1000, false)
     );
+    #[cfg(feature = "redis-cache")]
+    {
+        for key in &access[..1000] {
+            assert!(
+                redis.get::<Option<String>>(key).await.unwrap().is_none(),
+                "R8 must evict access-token hints when the first batch commits"
+            );
+        }
+        assert!(redis
+            .get::<Option<String>>(&access[1000])
+            .await
+            .unwrap()
+            .is_some());
+    }
 
     lease::release(
         &mut pool.get().unwrap(),
@@ -199,6 +254,21 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     );
     #[cfg(feature = "redis-cache")]
     {
+        for address in &access[1000..2000] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R8 must also evict access-token hints when the second batch commits"
+            );
+        }
+        assert!(redis
+            .get::<Option<String>>(&access[2000])
+            .await
+            .unwrap()
+            .is_some());
         owner
             .batch_execute(
                 "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_r8_cache_fixture
@@ -212,7 +282,12 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
             )
             .unwrap();
         assert_eq!(progress(&mut owner).families, 2000);
-        for address in hints.iter().chain(&device_hints) {
+        for address in hints
+            .iter()
+            .chain(&device_hints)
+            .chain(&access[2000..])
+            .chain(std::iter::once(&final_access))
+        {
             assert!(
                 redis
                     .get::<Option<String>>(address)
@@ -226,6 +301,23 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     assert_eq!(worker.tick(&context).await.unwrap(), 500);
     #[cfg(feature = "redis-cache")]
     {
+        for address in access[1000..].iter().chain(std::iter::once(&final_access)) {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R8 must evict remaining access-token hints and those found during completion"
+            );
+        }
+        for address in &retained_access {
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
         assert!(
             redis
                 .get::<Option<String>>(&hints[0])
@@ -256,7 +348,7 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     let third = progress(&mut owner);
     assert_eq!(
         (third.families, third.access_tokens, third.done),
-        (2500, 2500, true)
+        (2500, 2501, true)
     );
     assert_eq!(worker.tick(&context).await.unwrap(), 0);
 
@@ -351,7 +443,15 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
     let (pool, _worker_url) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
     #[cfg(feature = "redis-cache")]
-    let (worker, mut redis, revoked_hints, retained_hints) = {
+    let (
+        worker,
+        mut redis,
+        revoked_hints,
+        retained_hints,
+        first_access,
+        final_access,
+        retained_access,
+    ) = {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
 
         let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -372,7 +472,22 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
             format!("mp:mt:{}", "21".repeat(32)),
             format!("mp:mt:{}", "22".repeat(32)),
         ];
-        for address in revoked.iter().chain(&retained) {
+        let mut first_access = access_addresses(&mut owner, &["older", "no-device"]);
+        let mut final_access = first_access.split_off(1000);
+        final_access.extend(access_addresses(&mut owner, &["standalone"]));
+        let retained_access = [
+            access_addresses(&mut owner, &["renewed"]).pop().unwrap(),
+            access_addresses(&mut owner, &["other"]).pop().unwrap(),
+        ];
+        assert_eq!(first_access.len(), 1000);
+        assert_eq!(final_access.len(), 3);
+        for address in revoked
+            .iter()
+            .chain(&retained)
+            .chain(&first_access)
+            .chain(&final_access)
+            .chain(&retained_access)
+        {
             redis
                 .set(address, b"credential binding", Some(60))
                 .await
@@ -383,10 +498,33 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
             redis,
             revoked,
             retained,
+            first_access,
+            final_access,
+            retained_access,
         )
     };
     let context = take_lease(&worker, &pool, "tenant-revocation-worker");
     assert_eq!(worker.tick(&context).await.unwrap(), 1000);
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &first_access {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R7 must evict its first batch of access tokens before the job is done"
+            );
+        }
+        for address in final_access.iter().chain(&retained_access) {
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+    }
     owner
         .batch_execute(&format!(
             "UPDATE public.tenants SET state='active' WHERE id='{tenant}';"
@@ -413,6 +551,26 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
                     .unwrap()
                     .is_some(),
                 "R7 must preserve manifest, newer and foreign-tenant hints"
+            );
+        }
+        for address in &final_access {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R7 must evict standalone and final-batch access tokens on completion"
+            );
+        }
+        for address in &retained_access {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "R7 must keep newer and foreign-tenant access hints"
             );
         }
     }

@@ -68,6 +68,7 @@ impl RevocationNotifications {
         tokio::join!(
             self.evict_kind(CredentialHintKind::ManifestToken, &revoked.manifests),
             self.evict_kind(CredentialHintKind::DeviceSession, &revoked.device_sessions),
+            self.evict_kind(CredentialHintKind::AccessToken, &revoked.access_tokens),
         );
     }
 
@@ -81,6 +82,7 @@ impl RevocationNotifications {
             Ok(Ok(()))
         );
         tracing::debug!(
+            kind = kind.name(),
             count = digests.len(),
             deleted,
             "OAuth revocation cache eviction processed"

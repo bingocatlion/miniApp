@@ -310,11 +310,13 @@ R7 由同一 worker 执行。任务原因是 `tenant_suspended`，范围包含 `
 
 R7、R8 从最后一批 PostgreSQL 撤销写入取得受影响的设备会话摘要。事务提交后，worker 删除这些 `mp:dv:{hash}` 键，保留任务创建后的会话及范围外的缓存。R8 同时删除对应的清单缓存。原生设备登出与宿主用户撤销在成功响应前执行同样的精确删键。回滚保留缓存，Redis 超时后设备会话仍以实时数据库确认结果为准。
 
+Worker 在每批刷新族事务提交后删除该批实际撤销的 `mp:at:{hash}` 键。最后一批同时清除补扫影响的访问令牌缓存，包括 R7 撤销的独立用户和客户端令牌。任务之后签发的独立令牌、其他租户和 R8 下其他宿主的令牌缓存继续有效。
+
 Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成通知到本环境的 `mp:revocation`。例如，订阅端收到 `{"job_id":42,"reason":"host_session_revoked"}`，再用任务 ID 回查影响范围。回滚和对完成任务的重复写入均无通知。Redis 抖动时数据库撤销结果保持生效。
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 
-`TerminalUserService::transition` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。服务在提交后删除受影响的设备会话缓存。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。解封后宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。
+`TerminalUserService::transition` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。服务在提交后删除受影响的设备会话与访问令牌缓存。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。解封后宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。
 
 ```rust,ignore
 let users = TerminalUserService::new(auth_pool, clock).with_redis(cache_client, metrics);
