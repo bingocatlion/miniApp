@@ -279,9 +279,17 @@ const local = {
       },
       register: {
         title: 'Register',
+        email: 'Email address',
+        displayName: 'Display name',
+        password: 'Password',
         agreement: 'I have read and agree to',
         protocol: '《User Agreement》',
         policy: '《Privacy Policy》'
+      },
+      verifyEmail: {
+        waiting: 'Check your email for a verification link.',
+        loading: 'Verifying your email address…',
+        success: 'Your email address is verified.'
       },
       resetPwd: {
         title: 'Reset Password'

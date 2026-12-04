@@ -536,9 +536,17 @@ declare namespace App {
           };
           register: {
             title: string;
+            email: string;
+            displayName: string;
+            password: string;
             agreement: string;
             protocol: string;
             policy: string;
+          };
+          verifyEmail: {
+            waiting: string;
+            loading: string;
+            success: string;
           };
           resetPwd: {
             title: string;

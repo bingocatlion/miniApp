@@ -6,8 +6,9 @@ declare namespace UnionKey {
    * - pwd-login: password login
    * - totp: authenticator or recovery code
    * - mfa-enroll: first-time authenticator setup
+   * - register and verify-email: developer account onboarding
    */
-  type LoginModule = 'pwd-login' | 'totp' | 'mfa-enroll';
+  type LoginModule = 'pwd-login' | 'totp' | 'mfa-enroll' | 'register' | 'verify-email';
 
   /** Theme scheme */
   type ThemeScheme = 'light' | 'dark' | 'auto';

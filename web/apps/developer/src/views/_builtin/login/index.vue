@@ -9,6 +9,8 @@ import { useThemeStore } from '@/store/modules/theme';
 import PwdLogin from './modules/pwd-login.vue';
 import Totp from './modules/totp.vue';
 import MfaEnroll from './modules/mfa-enroll.vue';
+import Register from './modules/register.vue';
+import VerifyEmail from './modules/verify-email.vue';
 
 interface Props {
   /** The login module */
@@ -25,10 +27,14 @@ const router = useRouter();
 
 const loginModule = computed<UnionKey.LoginModule>(() => {
   if (authStore.requiresEnrollment) return 'mfa-enroll';
-  return authStore.loginChallenge ? 'totp' : 'pwd-login';
+  if (authStore.loginChallenge) return 'totp';
+  const module = route.params.module;
+  return module === 'register' || module === 'verify-email' ? module : 'pwd-login';
 });
 const title = computed(() => {
   if (loginModule.value === 'mfa-enroll') return $t('page.login.mfa.enrollmentTitle');
+  if (loginModule.value === 'register') return $t('page.login.register.title');
+  if (loginModule.value === 'verify-email') return $t('route.verify-email');
   return $t(loginModule.value === 'totp' ? 'page.login.mfa.challengeTitle' : 'page.login.pwdLogin.title');
 });
 
@@ -81,6 +87,8 @@ const bgColor = computed(() => {
             <Transition :name="themeStore.page.animateMode" mode="out-in" appear>
               <MfaEnroll v-if="loginModule === 'mfa-enroll'" />
               <Totp v-else-if="loginModule === 'totp'" />
+              <Register v-else-if="loginModule === 'register'" />
+              <VerifyEmail v-else-if="loginModule === 'verify-email'" />
               <PwdLogin v-else />
             </Transition>
           </div>

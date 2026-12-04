@@ -192,6 +192,8 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 
 ### 6.1 developer（`apps/developer`）
 
+开发者注册与邮箱验证使用 `/login/register` 和 `/login/verify-email`。旧 `/verify-email` 链接保留参数并转到登录子模块，验证成功后从地址栏清除令牌。注册页面使用 catalog 表单规则，并将 `1201` 和 `1001` 字段错误显示在相应输入框。 [本地验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-developer-registration.md)
+
 | key | path | 页面 | 角色 | 按钮码 | 组件 / store |
 |---|---|---|---|---|---|
 | `login` | `/login/:module(pwd-login\|register\|reset-pwd\|totp\|verify-email)?` | 登录（constant，blank） `[搬: views/_builtin/login]`，去掉 `code-login`、`bind-wechat`，新增 `totp`、`verify-email` | — | `auth.login`、`auth.register`、`auth.verify_email`、`auth.password.reset` | NForm、NInput、useCaptcha `[搬]`；authStore |

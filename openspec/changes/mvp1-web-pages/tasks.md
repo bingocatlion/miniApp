@@ -46,6 +46,7 @@
 ## 3. 开发者后台（第 2–8 周，FE-D）
 
 - [ ] 3.1 D1.1 登录子模块业务字段：`views/_builtin/login/modules/{register,reset-pwd,verify-email}.vue` 接 `auth.register`、`auth.password.reset`、`auth.verify_email`，未验证邮箱只能停留验证页；依赖：任务 1.17；MVP1 后端 `auth.register`、`auth.password.reset`、`auth.verify_email`（后端 change 待建）；验证：Playwright 注册 → 验证 → 登录旅程、1201 字段回填用例通过
+  - 2026-12-04 F8 已交付注册与邮箱验证子模块。真实 Chrome 使用本地模拟服务验证注册、1201 字段回填、未验证登录被拒、邮件链接兑换及验证后登录。真实邮件签发、未验证账号限制及找回口令继续由本任务跟踪。 [F8 验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-developer-registration.md)
 - [ ] 3.2 D1.2 `views/invites-accept/index.vue`：未登录跳 `login?redirect=`，`dev.invites.accept` 成功后刷新 `orgs[]`，1002 / 1304 结果页；依赖：MVP1 后端 `dev.invites.accept`（后端 change 待建）；验证：Playwright 覆盖未登录跳转、过期、席位满三种情形
 - [ ] 3.3 D1.3 `views/home/index.vue`：我的组织、最近版本、待办（invalid / rejected / gray），`orgs[]` 为空时空状态跳 `orgs` 创建表单（D-12 裁决）；依赖：任务 1.22；MVP1 后端 `dev.orgs.list`、`dev.apps.list`（后端 change 待建）；验证：Playwright 空组织与有待办两种状态通过
 - [ ] 3.4 D1.4 `views/orgs/index.vue` 与 `views/orgs/detail/[org].vue`（资料、成员、邀请页签）：创建组织（pending 提示）、资料 3901、邀请（admin 仅 Owner）、改角色、移除（禁用不隐藏）、转让（Owner + step-up）、删除（Owner，3103 守卫）、邀请列表与撤销；依赖：任务 1.16、1.18；MVP1 后端 `dev.orgs.*`、`dev.members.*`、`dev.invites.list/revoke`（后端 change 待建）；验证：Playwright 以 Owner / Admin / Editor 参数化断言按钮隐藏或禁用、成员页签对 Editor 403

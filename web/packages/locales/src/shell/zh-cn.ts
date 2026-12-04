@@ -275,9 +275,17 @@ const local = {
       },
       register: {
         title: '注册账号',
+        email: '邮箱地址',
+        displayName: '显示名称',
+        password: '密码',
         agreement: '我已经仔细阅读并接受',
         protocol: '《用户协议》',
         policy: '《隐私权政策》'
+      },
+      verifyEmail: {
+        waiting: '请查收邮件并打开验证链接。',
+        loading: '正在验证邮箱地址…',
+        success: '邮箱地址已验证。'
       },
       resetPwd: {
         title: '重置密码'

@@ -2,6 +2,8 @@ import type { ConsoleLoginInput, ConsoleMfaChallenge } from '@mp/console-sdk-ada
 import { getConsoleApi } from '../request';
 import { getToken } from '@/store/modules/auth/shared';
 
+type RegisterRequest = NonNullable<Parameters<Awaited<ReturnType<typeof getConsoleApi>>['api']['auth']['register']>[0]>;
+
 /** Revokes the current console session using its generated surface method. */
 export async function fetchLogout(expectedToken: string) {
   const { api, flat } = await getConsoleApi();
@@ -12,6 +14,18 @@ export async function fetchLogout(expectedToken: string) {
 export async function fetchLogin(credentials: ConsoleLoginInput) {
   const { api, flat } = await getConsoleApi();
   return flat(() => api.auth.login(credentials));
+}
+
+/** Starts developer registration and requests the verification link. */
+export async function fetchRegister(body: RegisterRequest, signal: AbortSignal) {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.register(body, { signal }));
+}
+
+/** Redeems the email verification link for the developer audience. */
+export async function fetchVerifyEmail(token: string, signal: AbortSignal) {
+  const { api, flat } = await getConsoleApi();
+  return flat(() => api.auth.verifyEmail({ token }, { signal }));
 }
 
 /** Get user info */

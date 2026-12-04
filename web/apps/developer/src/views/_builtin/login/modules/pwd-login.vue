@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
+import { useRoute } from 'vue-router';
 import { $t, translateError } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 import { useNaiveForm } from '@/hooks/common/form';
@@ -7,6 +8,7 @@ import { useNaiveForm } from '@/hooks/common/form';
 defineOptions({ name: 'PwdLogin' });
 
 const authStore = useAuthStore();
+const route = useRoute();
 const { formRef, validate } = useNaiveForm();
 const model = reactive({ userName: '', password: '' });
 
@@ -48,5 +50,11 @@ async function handleSubmit() {
     <NButton type="primary" attr-type="submit" size="large" round block :loading="authStore.loginLoading">
       {{ $t('page.login.common.signIn') }}
     </NButton>
+    <RouterLink
+      class="mt-16px block text-center text-primary"
+      :to="{ name: 'login', params: { module: 'register' }, query: { lang: route.query.lang, redirect: route.query.redirect } }"
+    >
+      {{ $t('page.login.pwdLogin.register') }}
+    </RouterLink>
   </NForm>
 </template>

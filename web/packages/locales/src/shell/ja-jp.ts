@@ -274,9 +274,17 @@ const local = {
       },
       register: {
         title: '登録',
+        email: 'メールアドレス',
+        displayName: '表示名',
+        password: 'パスワード',
         agreement: '次の内容を読み、同意します',
         protocol: '利用規約',
         policy: 'プライバシーポリシー'
+      },
+      verifyEmail: {
+        waiting: 'メールを確認し、認証リンクを開いてください。',
+        loading: 'メールアドレスを確認しています…',
+        success: 'メールアドレスを確認しました。'
       },
       resetPwd: {
         title: 'パスワードを再設定'

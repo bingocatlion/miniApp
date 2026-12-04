@@ -174,7 +174,7 @@ const routeMap: RouteMap = {
   "home": "/home",
   "iframe-page": "/iframe-page/:url",
   "invites-accept": "/invites/accept",
-  "login": "/login/:module(pwd-login|totp|mfa-enroll)?",
+  "login": "/login/:module(pwd-login|totp|mfa-enroll|register|verify-email)?",
   "orgs": "/orgs",
   "orgs_detail": "/orgs/detail/:org",
   "search": "/search",

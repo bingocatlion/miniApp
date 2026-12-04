@@ -166,7 +166,7 @@ export const generatedRoutes: GeneratedRoute[] = [
   },
   {
     name: 'login',
-    path: '/login/:module(pwd-login|totp|mfa-enroll)?',
+    path: '/login/:module(pwd-login|totp|mfa-enroll|register|verify-email)?',
     component: 'layout.blank$view.login',
     props: true,
     meta: {
