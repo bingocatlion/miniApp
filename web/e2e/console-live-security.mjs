@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { preview } from 'vite';
 import { PERM } from '../../sdk/console-sdk/dist/index.js';
-import { chromium, signIn } from './console-app.mjs';
+import { chromium, signIn, submitCredentials } from './console-app.mjs';
 import { startLiveStack, startTenantBrowserOrigin } from './console-live-stack.mjs';
 
 const exec = promisify(execFile);
@@ -17,6 +17,7 @@ const tenantApp = fileURLToPath(new URL('../apps/tenant/', import.meta.url));
 const config = fileURLToPath(new URL('../apps/tenant/tests/fixtures/security.vite.config.ts', import.meta.url));
 const prefix = '/api/v1/tenant';
 const profilePath = prefix + '/user/info';
+const loginPath = prefix + '/auth/login';
 const refreshPath = prefix + '/auth/refresh';
 const logoutPath = prefix + '/auth/logout';
 let stack;
@@ -91,6 +92,39 @@ function sessionKeys(page) {
 async function assertSignedOut(page) {
   await page.locator('input[autocomplete=current-password]').waitFor();
   assert.deepEqual(await sessionKeys(page), []);
+}
+
+/** Waits for both SDK reads and verifies the modal before and after confirmation. */
+async function checkModalSignOut(page, code, message) {
+  const responses = ['0', '1'].map(probe => page.waitForResponse(reply => {
+    const url = new URL(reply.url());
+    return url.pathname === profilePath && url.searchParams.get('probe') === probe;
+  }));
+  const [first, second] = await Promise.all([...responses, page.getByRole('button', { name: 'Read profile pair' }).click()]);
+  for (const denied of [first, second]) {
+    assert.equal(denied.status(), 403);
+    assert.equal((await denied.json()).code, code);
+  }
+  const dialog = page.locator('.n-dialog');
+  await dialog.getByText(message).waitFor();
+  assert.equal(await dialog.count(), 1);
+  assert.equal(new URL(page.url()).pathname, '/home');
+  assert.equal(await page.locator('input[autocomplete=current-password]').count(), 0);
+  assert.equal((await sessionKeys(page)).length, 3);
+  await dialog.getByRole('button', { name: /^(Confirm|确认|確定)$/ }).click();
+  await Promise.all([assertSignedOut(page), dialog.waitFor({ state: 'detached' })]);
+}
+
+/** Waits for the real tenant directory to observe the fixture's persisted state. */
+async function waitForProfileCode(token, expected) {
+  let code;
+  for (let attempt = 0; attempt < 36; attempt++) {
+    const reply = await fetch(stack.tenantOrigin + profilePath, { headers: { Authorization: `Bearer ${token}` } });
+    code = (await reply.json()).code;
+    if (code === expected) return;
+    await delay(1_000);
+  }
+  assert.equal(code, expected, 'The server tenant directory must observe the fixture state');
 }
 
 test('J09 leaves the revoke control enabled in the test build and displays the API denial', async t => {
@@ -193,32 +227,75 @@ test('an actual revoked console session returns 1102 and signs out without a dia
   });
 });
 
-test('a suspended fixture tenant returns 1301, shows one dialog, then signs out on confirmation', { timeout: 90_000 }, async t => {
-  await withAuditor(t, async (page, token) => {
-    await stack.suspendFixtureTenant();
-    let state;
-    for (let attempt = 0; attempt < 36; attempt++) {
-      const reply = await fetch(stack.tenantOrigin + profilePath, { headers: { Authorization: `Bearer ${token}` } });
-      state = (await reply.json()).code;
-      if (state === 1301) break;
-      await delay(1_000);
+test('real 1100 and 1203 credential failures show an error and preserve the authenticated session', async t => {
+  await withAuditor(t, async page => {
+    const checks = [
+      { path: loginPath, code: 1100, button: 'Check rejected sign-in', message: /登录失败|sign-in failed/i },
+      { path: prefix + '/auth/password:change', code: 1203, button: 'Check rejected password change', message: /密码不正确|password is incorrect/i }
+    ];
+    for (const { path, code, button, message } of checks) {
+      const [response] = await Promise.all([
+        page.waitForResponse(reply => new URL(reply.url()).pathname === path),
+        page.getByRole('button', { name: button }).click()
+      ]);
+      assert.equal((await response.json()).code, code);
+      await page.getByRole('alert').filter({ hasText: message }).waitFor();
+      assert.equal(await page.locator('.n-dialog').count(), 0);
+      assert.equal((await sessionKeys(page)).length, 3);
     }
-    assert.equal(state, 1301, 'The server tenant directory must observe the suspended state');
-    const responses = ['0', '1'].map(probe => page.waitForResponse(reply => {
-      const url = new URL(reply.url());
-      return url.pathname === profilePath && url.searchParams.get('probe') === probe;
-    }));
-    const [first, second] = await Promise.all([...responses, page.getByRole('button', { name: 'Read profile pair' }).click()]);
-    for (const denied of [first, second]) {
-      assert.equal(denied.status(), 403);
-      assert.equal((await denied.json()).code, 1301);
-    }
-    const dialog = page.locator('.n-dialog');
-    await dialog.getByText(/租户已暂停服务|tenant has been suspended/).waitFor();
-    assert.equal(await dialog.count(), 1);
+    await page.getByRole('button', { name: 'Read profile pair' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="profile-results"]')?.textContent === 'wasm:2/2');
     assert.equal(new URL(page.url()).pathname, '/home');
-    assert.equal(await page.locator('input[autocomplete=current-password]').count(), 0);
-    await dialog.getByRole('button', { name: /^(Confirm|确认|確定)$/ }).click();
-    await Promise.all([assertSignedOut(page), dialog.waitFor({ state: 'detached' })]);
   });
 });
+
+test('the login UI renders a real 1200 after account disable atomically revokes the previous session', async t => {
+  await withAuditor(t, async page => {
+    await stack.setFixtureAuditorActive(false);
+    try {
+      const [revoked] = await Promise.all([
+        page.waitForResponse(reply => new URL(reply.url()).pathname === profilePath),
+        page.getByRole('button', { name: 'Read profile pair' }).click()
+      ]);
+      assert.equal(revoked.status(), 401);
+      assert.equal((await revoked.json()).code, 1102);
+      await assertSignedOut(page);
+      const [denied] = await Promise.all([
+        page.waitForResponse(reply => new URL(reply.url()).pathname === loginPath),
+        submitCredentials(page, stack.receipt.tenant_auditor_login, 'local_dev_only')
+      ]);
+      assert.equal(denied.status(), 403);
+      assert.equal((await denied.json()).code, 1200);
+      await page.getByRole('alert').filter({ hasText: /当前账号已停用|account has been disabled/i }).waitFor();
+      await assertSignedOut(page);
+    } finally {
+      await stack.setFixtureAuditorActive(true);
+    }
+  });
+});
+
+test('the console displays one 1200 dialog if an authenticated request reports a disabled account', async t => {
+  await withAuditor(t, async page => {
+    await page.route(url => url.pathname === profilePath && url.searchParams.has('probe'), route =>
+      route.fulfill({ status: 403, json: { code: 1200, message: 'Fixture account disabled' } }));
+    await checkModalSignOut(page, 1200, /当前账号已停用|account has been disabled/i);
+  });
+});
+
+for (const { state, code, message } of [
+  { state: 'pending', code: 1303, message: /当前租户尚未启用|tenant is inactive/i },
+  { state: 'suspended', code: 1301, message: /租户已暂停服务|tenant has been suspended/i }
+]) {
+  test(`a ${state} fixture tenant returns ${code}, shows one dialog, then signs out on confirmation`, { timeout: 90_000 }, async t => {
+    await withAuditor(t, async (page, token) => {
+      await stack.setFixtureTenantState(state);
+      try {
+        await waitForProfileCode(token, code);
+        await checkModalSignOut(page, code, message);
+      } finally {
+        await stack.setFixtureTenantState('active');
+        await waitForProfileCode(token, 0);
+      }
+    });
+  });
+}

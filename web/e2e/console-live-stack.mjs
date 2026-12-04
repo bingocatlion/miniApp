@@ -193,17 +193,32 @@ export async function startLiveStack() {
     }, 'F3 API');
     const tenant = await tenantGateway(apiOrigin, receipt.tenant_domain);
     listeners.push(tenant.relay);
-    /** Puts only the tenant seeded in this disposable database into the suspended state. */
-    async function suspendFixtureTenant() {
+    /** Updates only the tenant seeded in this disposable database. */
+    async function setFixtureTenantState(state) {
+      assert.ok(['active', 'pending', 'suspended'].includes(state));
       assert.match(receipt.tenant_domain, /^[a-z0-9.-]+$/);
       const { stdout } = await sql(
-        `UPDATE public.tenants SET state = 'suspended' WHERE id IN (
+        `UPDATE public.tenants SET state = '${state}' WHERE id IN (
            SELECT tenant_id FROM mp_saas.tenant_domain WHERE domain = '${receipt.tenant_domain}'
          )`, 'console_fixture'
       );
       assert.match(stdout, /^UPDATE 1\s*$/);
     }
-    return { apiOrigin, tenantOrigin: tenant.origin, receipt, close, suspendFixtureTenant };
+
+    /** Changes the seeded auditor's status and lets the actual revocation trigger run. */
+    async function setFixtureAuditorActive(active) {
+      assert.equal(typeof active, 'boolean');
+      assert.match(receipt.tenant_auditor_login, /^[a-z0-9-]+$/);
+      assert.match(receipt.tenant_domain, /^[a-z0-9.-]+$/);
+      const { stdout } = await sql(
+        `UPDATE public.users SET is_active = ${active}
+         WHERE username = '${receipt.tenant_auditor_login}' AND account_kind = 'tenant_staff' AND tenant_id IN (
+           SELECT tenant_id FROM mp_saas.tenant_domain WHERE domain = '${receipt.tenant_domain}'
+         )`, 'console_fixture'
+      );
+      assert.match(stdout, /^UPDATE 1\s*$/);
+    }
+    return { apiOrigin, tenantOrigin: tenant.origin, receipt, close, setFixtureTenantState, setFixtureAuditorActive };
   } catch (error) {
     try {
       await close();

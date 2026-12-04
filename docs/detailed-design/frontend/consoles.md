@@ -525,6 +525,8 @@ node --test web/e2e/console-live-login.mjs
 
 同样的本地依赖可运行 `node --test web/e2e/console-live-security.mjs`。脚本先在临时目录构建租户控制台测试版，再验证 J09 的真实服务端权限拒绝、J10 的并发重放和两种登出行为。J10 在浏览器边界安排初始 `1101` 的到达顺序，刷新与重放发往真实 F3 API。服务端令牌到期边界由 `console_chain_order_test` 的固定时钟场景单独验证。 [安全旅程脚本](../../../web/e2e/console-live-security.mjs)
 
+G4 安全用例验证真实 `1100` 与 `1203` 仍保留会话，真实 `1102` 静默退出，租户暂停和待启用返回 `1301`、`1303` 并各显示一个确认弹窗。真实账号停用触发数据库会话吊销，旧会话返回 `1102`，重新登录返回 `1200`。测试另在浏览器边界供应已认证请求的 `1200`，验证兼容弹窗确认路径。 [G4 验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-g4.md)
+
 使用同一套真实登录依赖，在仓库根目录运行 `node --test web/e2e/console-live-accessibility.mjs`。脚本构建三面应用，在 1280 × 900 和 768 × 900 视口检查登录页及完成真实认证后的首页。Axe 扫描整页，发现 serious 或 critical 问题时测试失败。JSON 报告默认写入 `output/console-accessibility.json`，可通过 `MP_TEST_CONSOLE_A11Y_REPORT` 指定路径。 [无障碍验收脚本](../../../web/e2e/console-live-accessibility.mjs)
 
 使用 `node --test web/e2e/console-performance.mjs` 对三个发布构建各执行三次冷启动测量。报告记录登录首屏、首次认证操作加载 WASM 的耗时以及静态发布产物的字节数。 [性能基线和测量方法](performance-baseline.md)
