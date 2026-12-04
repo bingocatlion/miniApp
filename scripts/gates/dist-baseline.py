@@ -387,13 +387,17 @@ def parse_cpu_seconds(duration):
     return sum(float(part) * 60 ** place for place, part in enumerate(reversed(duration.split(':'))))
 
 
-def cgroup_sample():
-    """Read numeric cgroup v2 CPU, memory and I/O pressure counters when available."""
-    root = Path('/sys/fs/cgroup')
+def cgroup_sample(root=Path('/sys/fs/cgroup')):
+    """Read cgroup v2 CPU, memory composition and pressure counters when available."""
     if not (root / 'cpu.stat').is_file():
         return None
     cpu = dict(line.split() for line in (root / 'cpu.stat').read_text().splitlines())
     memory = dict(line.split() for line in (root / 'memory.events').read_text().splitlines())
+    memory_fields = {'anon', 'file', 'shmem', 'kernel', 'sock', 'inactive_file'}
+    # Linux counts tmpfs and shared memory in both 'file' and its 'shmem' breakdown.
+    memory_stat = {key: int(value) for key, value in (
+        line.split() for line in (root / 'memory.stat').read_text().splitlines()
+    ) if key in memory_fields}
     pressure = {}
     for resource in ('cpu', 'memory', 'io'):
         path = root / f'{resource}.pressure'
@@ -404,6 +408,7 @@ def cgroup_sample():
         'cpuUsageUsec': int(cpu['usage_usec']),
         'cpuThrottledUsec': int(cpu.get('throttled_usec', 0)),
         'memoryCurrentBytes': int((root / 'memory.current').read_text()),
+        'memoryStatBytes': memory_stat,
         'memoryEvents': {name: int(count) for name, count in memory.items()},
         'pressureTotalUsec': pressure,
     }

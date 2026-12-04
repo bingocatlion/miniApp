@@ -13,3 +13,9 @@ Docker 恢复响应后，六分钟短测的容器事件记录显示 `oom`，k6 �
 加上容器内存上限后，三分钟混合短测零 OOM 和零传输错误，清单仍丢弃 187 次迭代，请求缺口集中在最后一分钟。清单场景原有固定预分配系数，报告也没有保存其配置。增加 `--manifest-vu-buffer-ms` 后，用 k6 `inspect` 验证默认的清单预分配为 450/50，800 ms 配置下为 720/80。两套配置的三个场景速率与启动检查分配一致。 [回环与配置探针](../../perf/k6/dist-diagnostic-probe.py) · [k6 丢弃迭代](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/)
 
 800 ms 的本地实测验证了预分配与峰值并发字段。三分钟混合场景零传输失败、零 OOM，丢弃 1,531 次迭代。默认值继续为 500 ms，F3 正式长测仍须满足持续负载要求。 [对照结果](../handoff/TASK-SNAPSHOT-2026-12-04-f3-dist-baseline.md#内存隔离与清单并发)
+
+## 容器内存构成
+
+同配置的正式复跑在暖阶段触发 OOM。最后一次资源采样在 752.993 秒，73 条资源记录的峰值为 4,256,718,848 字节，k6 最终退出 `-9`。该轮生成了冷阶段回执。 [退出回执](../gates/evidence/f3-dist-20261204-oom-attempt/receipt.json)
+
+诊断的 `containerCgroup.memoryStatBytes` 读取 cgroup v2 的匿名内存、文件页、共享内存、内核内存、套接字和非活跃文件页。Linux 的 `shmem` 属于 `file` 的细分，两者单独记录。测试夹具验证了内存总量、OOM 和构成字段。下一轮保持镜像、限额和负载配置，使用磁盘支撑的容器临时目录，观察文件页和共享内存。 [运行器](../../scripts/gates/dist-baseline.py)
