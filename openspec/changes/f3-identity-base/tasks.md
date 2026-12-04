@@ -141,7 +141,8 @@
   - 完成事件已在实际 PG17 和 Redis 验证。提交后只转发任务 ID 与原因，回滚和重复完成无通知。令牌正缓存与同步失效继续跟踪。
 - [x] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
   - RB-13 记录凭据范围、恢复行为、只读任务核对及完成通知。详细设计链接检查通过。
-- [ ] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token
+- [x] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token
+  - 2026-12-04 本地真实控制台合同 18/18。分析事件与成功会话、审计一起提交。载荷限于 `aud`、`uid_hash`，失败登录无事件。注入 outbox 错误后会话与审计回滚，重试成功。 [验收回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-console-login-analytics.md)
 
 ## 10. 设备证书（第 8–9 周，BE2）
 

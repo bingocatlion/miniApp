@@ -74,13 +74,15 @@ impl ConsoleRuntime {
             .filter(|key| key.len() >= 32 && !key.trim().is_empty())
             .ok_or_else(|| invalid("CONSOLE_THROTTLE_KEY must contain at least 32 bytes"))?;
         let captcha = Arc::new(HttpCaptchaVerifier::from_config(config, run_mode)?);
+        let console_key = Sha256::digest(subject_key.as_bytes()).into();
         let throttle = Arc::new(ConsoleSignInThrottle::new(
-            Sha256::digest(subject_key.as_bytes()).into(),
+            console_key,
             clock.clone(),
             captcha,
         ));
-        let sessions =
-            PgConsoleSessions::new(pool.clone(), clock).with_revocation_cache(cache.clone());
+        let sessions = PgConsoleSessions::new(pool.clone(), clock)
+            .with_revocation_cache(cache.clone())
+            .with_login_analytics_key(console_key);
         let navigation = web::Data::new(PgConsoleNavigation::new(pool.clone()));
         let jwt = Arc::new(jwt);
         let verifier = Arc::new(JwtConsoleTokens::new(

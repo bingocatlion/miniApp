@@ -7,10 +7,12 @@ use diesel::{
     sql_types::{BigInt, Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
+use hmac::{Hmac, Mac};
 use mp_kernel::{
     clock::Clock,
     ids::{OpaqueToken, TokenPrefix},
 };
+use sha2::Sha256;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -18,6 +20,7 @@ use crate::{
     audit::console::{Action as AuditAction, ConsoleAudit},
     db::DbPool,
     errors::ErrorCode,
+    outbox::{NewAnalyticsOutbox, OutboxWriter, PostgresOutboxWriter, TenantTxConn},
     repository::RepositoryError,
     security::password::{hash_argon2id, verify_argon2id},
     services::auth::console::{Audience, ConsoleIdentity, ConsoleSessionAccess},
@@ -95,6 +98,7 @@ pub(crate) struct ConsoleMfaDisableProof {
 pub struct PgConsoleSessions {
     pool: DbPool,
     clock: Arc<dyn Clock>,
+    login_analytics_key: Option<Arc<Zeroizing<[u8; 32]>>>,
     #[cfg(feature = "redis-cache")]
     revocations: Option<ConsoleRevocations>,
 }
@@ -105,9 +109,17 @@ impl PgConsoleSessions {
         Self {
             pool,
             clock,
+            login_analytics_key: None,
             #[cfg(feature = "redis-cache")]
             revocations: None,
         }
+    }
+
+    /// Configures the secret that pseudonymizes users in console login analytics.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn with_login_analytics_key(mut self, key: [u8; 32]) -> Self {
+        self.login_analytics_key = Some(Arc::new(Zeroizing::new(key)));
+        self
     }
 
     /// Enables the optional cache for sessions confirmed revoked by PostgreSQL.
@@ -202,6 +214,7 @@ impl PgConsoleSessions {
         let user_id = proof.account.user_id;
         let audience = proof.audience;
         let audit = ConsoleAudit::capture();
+        let analytics_key = self.login_analytics_key.clone();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let account = Account::lock_for_password(conn, &proof, clock.now())?;
@@ -245,12 +258,12 @@ impl PgConsoleSessions {
                     0,
                     now,
                 )?;
-                audit.record(
+                record_successful_login(
                     conn,
+                    &audit,
+                    analytics_key.as_deref(),
                     audience,
-                    (tenant, user_id),
-                    AuditAction::Login,
-                    0,
+                    identity,
                     now,
                 )?;
                 Ok(ConsoleMfaSignIn::Approved {
@@ -330,6 +343,7 @@ impl PgConsoleSessions {
         let tenant = account.tenant_id;
         let user_id = account.user_id;
         let audit = ConsoleAudit::capture();
+        let analytics_key = self.login_analytics_key.clone();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let subject = ConsoleThrottleSubject(account.throttle_subject.clone());
@@ -370,12 +384,12 @@ impl PgConsoleSessions {
                     0,
                     now,
                 )?;
-                audit.record(
+                record_successful_login(
                     conn,
+                    &audit,
+                    analytics_key.as_deref(),
                     key.audience,
-                    (tenant, user_id),
-                    AuditAction::Login,
-                    0,
+                    identity,
                     now,
                 )?;
                 Ok(ConsoleMfaSignIn::Approved {
@@ -397,6 +411,7 @@ impl PgConsoleSessions {
         proof: Option<VerifiedConsolePassword>,
     ) -> Result<ConsoleRefreshGrant, ErrorCode> {
         let audit = ConsoleAudit::capture();
+        let analytics_key = self.login_analytics_key.clone();
         self.run(move |conn, clock| {
             TenantTx::run_with(conn, tenant, |conn| {
                 let account = if let Some(proof) = &proof {
@@ -411,12 +426,12 @@ impl PgConsoleSessions {
                 let grant = create_session(conn, audience, identity, now)?;
                 if let Some(proof) = proof {
                     proof.subject.record(conn, now, true)?;
-                    audit.record(
+                    record_successful_login(
                         conn,
+                        &audit,
+                        analytics_key.as_deref(),
                         audience,
-                        (tenant, user_id),
-                        AuditAction::Login,
-                        0,
+                        identity,
                         now,
                     )?;
                 }
@@ -1264,6 +1279,45 @@ fn verify_login_factor(
             .get_result::<Verification>(conn)?,
     };
     Ok(result.verified)
+}
+
+/// Adds audit and pseudonymized analytics to the transaction that issued a login session.
+fn record_successful_login(
+    conn: &mut PgConnection,
+    audit: &ConsoleAudit,
+    analytics_key: Option<&Zeroizing<[u8; 32]>>,
+    audience: Audience,
+    identity: ConsoleIdentity,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    audit.record(
+        conn,
+        audience,
+        (identity.tenant_id, identity.user_id),
+        AuditAction::Login,
+        0,
+        now,
+    )?;
+    if let Some(key) = analytics_key {
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(key.as_slice()).expect("valid console analytics key");
+        mac.update(b"console-login-analytics:v1\0");
+        mac.update(identity.tenant_id.as_bytes());
+        mac.update(&identity.user_id.to_be_bytes());
+        PostgresOutboxWriter.write_analytics(
+            &mut TenantTxConn::new(conn, identity.tenant_id),
+            NewAnalyticsOutbox {
+                event: "ConsoleLogin".into(),
+                ts: now,
+                payload: serde_json::json!({
+                    "aud": audience.as_str(),
+                    "uid_hash": hex::encode(mac.finalize().into_bytes()),
+                }),
+                dedup_key: None,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Evicts excess sessions and writes the new session with its initial credential.

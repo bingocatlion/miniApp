@@ -1074,6 +1074,136 @@ async fn developer_user_info_keeps_roles_per_org() {
     captcha.stop(true).await;
 }
 
+/// Successful HTTP logins commit private analytics with their sessions and audit rows.
+#[actix_web::test]
+async fn should_commit_console_login_analytics_with_the_session() {
+    #[derive(QueryableByName)]
+    struct LoginEvent {
+        #[diesel(sql_type = Jsonb)]
+        payload: Value,
+    }
+    #[derive(QueryableByName)]
+    struct SessionCount {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+
+    let (database_url, mut owner, tenant) = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let events = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT payload FROM mp_analytics.analytics_outbox
+             WHERE tenant_id=$1 AND event='ConsoleLogin' ORDER BY id",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .load::<LoginEvent>(conn)
+        .unwrap()
+    };
+    let sessions = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT count(*) AS count FROM mp_identity.console_session
+             WHERE tenant_id=$1 AND user_id=81 AND audience='mp-dev'",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<SessionCount>(conn)
+        .unwrap()
+        .count
+    };
+    post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        json!({"username":"dev@fixture.invalid","password":"wrong"}),
+        StatusCode::UNAUTHORIZED,
+        1100,
+    )
+    .await;
+    assert!(
+        events(&mut owner).is_empty(),
+        "a failed login emitted analytics"
+    );
+
+    let credentials = json!({"username":"dev@fixture.invalid","password":PASSWORD});
+    let login = post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        credentials.clone(),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let initial = events(&mut owner);
+    assert_eq!(
+        initial.len(),
+        1,
+        "the login and its analytics must commit together"
+    );
+    assert_eq!(sessions(&mut owner), 1);
+    let payload = &initial[0].payload;
+    assert_eq!(payload.as_object().unwrap().len(), 2);
+    assert_eq!(payload["aud"], "mp-dev");
+    let hash = payload["uid_hash"].as_str().unwrap();
+    assert_eq!(hex::decode(hash).unwrap().len(), 32);
+    assert!(!payload.to_string().contains(PASSWORD));
+    assert!(!payload
+        .to_string()
+        .contains(login["access_token"].as_str().unwrap()));
+    assert!(!payload
+        .to_string()
+        .contains(login["refresh_token"].as_str().unwrap()));
+
+    owner.batch_execute(
+        "CREATE FUNCTION mp_analytics.fail_console_login_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN RAISE EXCEPTION 'fixture rejects login outbox'; END $$;
+         CREATE TRIGGER fail_console_login_fixture BEFORE INSERT ON mp_analytics.analytics_outbox
+         FOR EACH ROW WHEN (NEW.event='ConsoleLogin') EXECUTE FUNCTION mp_analytics.fail_console_login_fixture();"
+    ).unwrap();
+    post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        credentials.clone(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        1003,
+    )
+    .await;
+    assert_eq!(events(&mut owner).len(), 1);
+    assert_eq!(sessions(&mut owner), 1);
+    assert_eq!(
+        audit_count(&mut owner, tenant, "dev", "81", "auth.login", 0),
+        1
+    );
+    owner
+        .batch_execute("DROP TRIGGER fail_console_login_fixture ON mp_analytics.analytics_outbox")
+        .unwrap();
+    post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        credentials,
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let retried = events(&mut owner);
+    assert_eq!(retried.len(), 2);
+    assert_eq!(sessions(&mut owner), 2);
+    assert_eq!(retried[1].payload, *payload);
+    assert_eq!(
+        audit_count(&mut owner, tenant, "dev", "81", "auth.login", 0),
+        2
+    );
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Verifies the authentication adapters and persisted sessions through the shipping binary.
 #[actix_web::test]
 async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
