@@ -5580,6 +5580,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "image",
  "jsonwebtoken",
  "log",
  "md5 0.8.1",

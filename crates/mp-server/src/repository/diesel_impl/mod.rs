@@ -13,6 +13,8 @@ mod authorization_policy_postgres;
 mod casbin;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub(crate) use casbin::PolicyFingerprint;
+#[cfg(feature = "miniapp-distribution")]
+pub mod app_metadata;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod chat_channel;
 #[cfg(feature = "diesel-backend")]

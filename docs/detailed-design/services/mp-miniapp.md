@@ -74,6 +74,9 @@ SDK 事件入口用 `mp-miniapp::events::SdkEvent::parse` 校验应用 ID、事�
 5. 返回 `{app_id, app_secret}`。
 
 `dev.apps.update`：`expected_revision`；改名同样检查唯一；变更名称 / 描述 / 图标 / 类目写 search outbox。
+
+更新时，`platform_settings.categories` 是平台允许的类目编码数组。图标输入接受上传接口返回的公开 `file_id` 和已有记录使用的文件 UUID。应用以内部 UUID 保存，响应返回可供文件接口使用的公开 `file_id`。图标必须是当前租户已完成的未加密上传，通过实际图片头和尺寸校验后才能附加到应用。
+
 `dev.apps.i18n.put{locale}`：upsert；`dev.apps.capabilities.request{capabilities[], scopes[], purpose}`：写入 `mp_miniapp.capability_request`（schema §6），同一小程序同时只允许一条 `pending`（再次申请合并到该行），由 `tenant.apps.capabilities.decide` 批准后合并入 `miniapp.capabilities` / `approved_scopes`；scope 必须在 `scope_catalog` 且 `min_auth_tier ≤ 套餐 auth_tier`，否则 `OAuthInvalidScope`（3412）。
 `tenant.apps.list/get/suspend/unsuspend`、`admin.apps.list/get/suspend`（属主本模块）：见 state-machines §3；suspend 同事务写 `mp_auth.revocation_job(reason='miniapp_suspended', scope={miniapp_id})`（撤销链 R3，`mp-auth.md` §10）与审计 `miniapp.suspend{reason}`，提交后发布快照失效；`tenant.apps.capabilities.decide{capabilities[], scopes[], decision}` 把 `pending` 申请置 `approved|rejected`，approve 时并入 `miniapp.capabilities` / `approved_scopes` 并失效发布快照。
 `DELETE`（Owner）：守卫无活动 release 或 `listing ∈ {delisted,…_offline}`；`tombstoned`；30 天后 `ttl_cleaner` 删包与文件并 `QuotaGuard::release(StorageBytes)`。

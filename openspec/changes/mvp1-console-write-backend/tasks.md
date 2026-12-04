@@ -4,7 +4,8 @@
 
 - [x] 1.1 按小程序服务详设补齐 `dev.apps.update` 的修订、元数据请求字段及响应声明，更新生成物。验证 `node scripts/gen-sdk.mjs --check` 和 SDK 类型检查，现有调用路径保持可用。
   - 2026-12-04 新增 catalog 断言先复现 `revisioned=false`。生成同步后通过 50 项契约脚本、284 项 Rust 路由合同和 213 项 SDK 测试。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-dev-app-metadata-contract.md)
-- [ ] 1.2 在租户事务中读取小程序与所属组织，校验 Editor+、组织状态、修订、名称唯一及图标。验证 PostgreSQL 过期修订、跨组织与跨租户拒绝，同修订并发两笔仅一笔成功。
+- [x] 1.2 在租户事务中读取小程序与所属组织，校验 Editor+、组织状态、修订、名称唯一及图标。验证 PostgreSQL 过期修订、跨组织与跨租户拒绝，同修订并发两笔仅一笔成功。
+  - 2026-12-04 本地 Docker PG17 共 14 项合同通过，包含受限角色下的 5 项元数据写入合同。同修订并发一笔成功，另一笔返回 3901。验证公开文件 ID、已有 UUID、PNG/JPEG 和过期图标校验结果。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-dev-app-metadata-transaction.md)
 - [ ] 1.3 挂载实际管理面路由，在同事务更新修订、审计、搜索 outbox 及幂等结果。验证本地真实 HTTP 成功、3901、同键重放、变更内容冲突和 outbox 写失败回滚，并归档 F8 开发者面回执。
 
 ## 2. 租户审核裁决

@@ -261,6 +261,11 @@ GRANT USAGE ON SCHEMA mp_miniapp, mp_developer TO mp_auth_app;
 GRANT SELECT (id, tenant_id) ON mp_miniapp.miniapp, mp_developer.developer_org TO mp_auth_app;
 GRANT SELECT (org_id) ON mp_miniapp.miniapp TO mp_auth_app;
 
+-- Metadata changes authorize the caller against the owning organization under tenant RLS.
+GRANT USAGE ON SCHEMA mp_developer TO mp_miniapp_app;
+GRANT SELECT (id, tenant_id, state) ON mp_developer.developer_org TO mp_miniapp_app;
+GRANT SELECT (org_id, user_id, role, state) ON mp_developer.developer_member TO mp_miniapp_app;
+
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;
 GRANT SELECT (app_id, state, listing, approved_scopes, name) ON mp_miniapp.miniapp TO mp_auth_app;

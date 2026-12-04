@@ -174,6 +174,8 @@
     "core/2026-12-04-000084_0084_public_tenant_branding/up.sql": "ea41a4007d181a08985892dd0ef55dfb5755183ce6eb115a29435cf947a7c69f",
     "core/2026-12-04-000085_0085_public_website_directory/down.sql": "c2234f00b472b190ce11de18e866d2f1c5e71957935c102188d0a1add2caabc1",
     "core/2026-12-04-000085_0085_public_website_directory/up.sql": "55b1e77f915fa74fa7b5642f3e7c1ae9db06503e39cbdc6dcc6570c268d03446",
+    "core/2026-12-04-000086_0086_miniapp_categories/down.sql": "19e0962af48edee94439199f518d004b78d1a5fb7fe0725bca09e1a3b2db9e02",
+    "core/2026-12-04-000086_0086_miniapp_categories/up.sql": "41f1a6016422ecb60c59d66a745707a315d40b99f6dedffc1b4624f1a1c7cb59",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",
