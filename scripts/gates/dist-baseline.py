@@ -19,6 +19,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
+from typing import Callable, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 PERF = ROOT / 'perf/k6'
@@ -26,6 +27,15 @@ SERVER = ROOT / 'crates/mp-server'
 SAMPLE = ROOT / 'dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip'
 ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 COUNTS = {'tenants': 200, 'apps': 20000, 'devices': 100000, 'launchDevices': 5000}
+
+
+class TestServices(NamedTuple):
+    """Local database endpoints and measurement entry points."""
+
+    database_url: str
+    redis_url: str
+    redis_cli: list[str]
+    sample_postgres_cpu: Callable[[], float]
 
 
 def run(args, **kwargs):
@@ -69,7 +79,89 @@ def docker_services():
                      container], capture_output=True).stdout.strip()
         if label != '1' or not container.startswith(os.environ['MP_TEST_ENV_ID'] + '-'):
             raise ValueError('The load fixture requires disposable test-env containers')
-    return parent.geturl(), redis.geturl(), pg, redis_container
+    def sample_postgres_cpu():
+        """Get aggregate CPU for the separate PostgreSQL container."""
+        percent = run(['docker', 'stats', '--no-stream', '--format', '{{.CPUPerc}}', pg],
+                      capture_output=True).stdout.strip()
+        return float(percent.removesuffix('%'))
+
+    return TestServices(parent.geturl(), redis.geturl(),
+                        ['docker', 'exec', '-i', redis_container, 'redis-cli'], sample_postgres_cpu)
+
+
+def postgres_cpu_sampler(pid):
+    """Measure postmaster and backend CPU inside the isolated Linux container."""
+    ticks_per_second = os.sysconf('SC_CLK_TCK')
+
+    def snapshot():
+        """Count current workers and CPU of workers already reaped by the postmaster."""
+        proc = Path('/proc') / str(pid)
+        workers = (proc / 'task' / str(pid) / 'children').read_text().split()
+        fields = (proc / 'stat').read_text().rsplit(')', 1)[1].split()
+        ticks = sum(map(int, fields[11:15]))
+        for worker in workers:
+            try:
+                fields = (Path('/proc') / worker / 'stat').read_text().rsplit(')', 1)[1].split()
+            except FileNotFoundError:
+                continue
+            ticks += sum(map(int, fields[11:13]))
+        return time.monotonic(), ticks
+
+    previous_time, previous_ticks = snapshot()
+
+    def sample():
+        """Return interval CPU as a percentage of one logical core."""
+        nonlocal previous_time, previous_ticks
+        now, ticks = snapshot()
+        percent = 100 * (ticks - previous_ticks) / ((now - previous_time) * ticks_per_second)
+        previous_time, previous_ticks = now, ticks
+        return round(max(0, percent), 2)
+
+    return sample
+
+
+@contextlib.contextmanager
+def isolated_services(private):
+    """Start both services next to k6 and the API inside one dedicated container."""
+    if not Path('/.dockerenv').is_file():
+        raise ValueError('The shared loopback fixture must run inside Docker')
+    if any(name != 'lo' and int((Path('/sys/class/net') / name / 'flags').read_text(), 16) & 1
+           for _, name in socket.if_nameindex()):
+        raise ValueError('The shared loopback fixture requires docker run --network none')
+    pg_data = private / 'postgres'
+    run(['initdb', '-D', pg_data, '-U', 'postgres', '-A', 'trust', '--no-locale', '--encoding=UTF8'],
+        stdout=subprocess.DEVNULL)
+    with contextlib.ExitStack() as cleanup:
+        for name, command in (
+            ('postgres', ['postgres', '-D', pg_data, '-h', '127.0.0.1', '-k', '',
+                          '-c', 'shared_preload_libraries=pg_stat_statements']),
+            ('redis', ['redis-server', '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no',
+                       '--dir', private]),
+        ):
+            log = cleanup.enter_context((private / f'{name}.log').open('w'))
+            process = subprocess.Popen(command, stdout=log, stderr=log)
+            cleanup.callback(stop, process)
+            probe = (['pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+                     if name == 'postgres' else ['redis-cli', 'ping'])
+            deadline = time.monotonic() + 15
+            while subprocess.run(probe, capture_output=True).returncode:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError(f'{name} startup failed; see {name}.log')
+                time.sleep(0.15)
+            if name == 'postgres':
+                pg_cpu = postgres_cpu_sampler(process.pid)
+        yield TestServices('postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable',
+                           'redis://127.0.0.1:6379', ['redis-cli'], pg_cpu)
+
+
+@contextlib.contextmanager
+def test_services(private, inside_container):
+    """Choose the dedicated Linux fixture or the published-port Desktop fixture."""
+    if inside_container:
+        with isolated_services(private) as services:
+            yield services
+    else:
+        yield docker_services()
 
 
 def storage_env(args, private, database_url, redis_url):
@@ -104,6 +196,7 @@ def storage_env(args, private, database_url, redis_url):
         'LOG_CONSOLE_ENABLED': 'true',
         'HTTP_RATE_LIMIT_MAX_REQUESTS': '120000',
         'HTTP_RATE_LIMIT_BACKEND': 'redis', 'DIST_MANIFEST_RPM_PER_IP': '120000',
+        'DIST_BENCHMARK_SHARED_SNAPSHOTS': '1',
     }
     return owner, env
 
@@ -239,13 +332,13 @@ def stop(proc):
             proc.wait()
 
 
-def warm_up(origins, layout, apps, tokens):
+def warm_up(origins, layout, apps, tokens, origin_offset=0):
     """Populate the process and Redis caches for the known hot releases."""
     from concurrent.futures import ThreadPoolExecutor
     def fetch(tenant):
         app = apps[tenant * layout['appsPerTenant']]
         token = tokens[layout['offsets'][tenant]]
-        origin = origins[tenant % len(origins)]
+        origin = origins[(tenant + origin_offset) % len(origins)]
         with urllib.request.urlopen(f'{origin}/v1/dist/apps/{app}/manifest?mt={token}', timeout=5) as reply:
             if not json.load(reply)['data'].get('packageUrl'):
                 raise RuntimeError('Warmup did not produce a signed package URL')
@@ -294,19 +387,27 @@ def parse_cpu_seconds(duration):
     return sum(float(part) * 60 ** place for place, part in enumerate(reversed(duration.split(':'))))
 
 
-def run_phase(args, private, database, redis_cli, postgres, servers, prefix, fixture, phase, duration):
+def run_phase(args, private, database, services, servers, prefix, fixture, phase, duration):
     """Run one timed scenario and collect its database and process CPU deltas."""
     layout, apps, tokens, cold_keys = fixture
     target = args.output / (phase + '-k6.json')
     origins, processes = servers
+    redis_cli = services.redis_cli
     write_json(private / 'config.json', layout | {'origins': origins})
     if phase == 'warm':
         # Remove cold Redis entries and allow the 10s process TTL from PF-02 to expire.
         evict_cold(redis_cli, prefix, cold_keys)
         time.sleep(11)
         warm_up(origins, layout, apps, tokens)
+        before_peer_warmup = snapshot_loads(database)
+        warm_up(origins, layout, apps, tokens, origin_offset=1)
+        peer_loads = snapshot_loads(database) - before_peer_warmup
+        if peer_loads:
+            raise RuntimeError(f'Peer API reloaded {peer_loads} warm release snapshots from PostgreSQL')
+        print(f'Peer API reused {COUNTS["tenants"]} release snapshots without PostgreSQL reloads', flush=True)
     queries_before = snapshot_loads(database)
     redis_connections_before = int(redis_info(redis_cli, 'stats', 'total_connections_received'))
+    services.sample_postgres_cpu()
     before = cpu_seconds(processes)
     started = time.monotonic()
     pg_cpu = []
@@ -324,9 +425,7 @@ def run_phase(args, private, database, redis_cli, postgres, servers, prefix, fix
                 try:
                     status = load.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    percent = run(['docker', 'stats', '--no-stream', '--format', '{{.CPUPerc}}',
-                                   postgres], capture_output=True).stdout.strip()
-                    pg_cpu.append(float(percent.removesuffix('%')))
+                    pg_cpu.append(services.sample_postgres_cpu())
                     if phase == 'warm' and time.monotonic() - last_eviction >= 150:
                         evict_cold(redis_cli, prefix, cold_keys)
                         last_eviction = time.monotonic()
@@ -369,6 +468,8 @@ def main():
     parser.add_argument('--warm-seconds', type=int, default=1800)
     parser.add_argument('--cold-seconds', type=int, default=60, choices=range(1, 67), metavar='1..66')
     parser.add_argument('--scale', type=float, default=1)
+    parser.add_argument('--inside-container', action='store_true',
+                        help='start private PostgreSQL and Redis in the dedicated benchmark container')
     args = parser.parse_args()
     if args.warm_seconds < 1 or not 0 < args.scale <= 1:
         parser.error('invalid workload duration or rate scale')
@@ -379,36 +480,45 @@ def main():
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory(prefix='miniapp-dist-perf-') as directory:
         private = Path(directory)
-        for relative in ('config', 'locales'):
-            (private / relative).symlink_to(SERVER / relative, target_is_directory=True)
-        database_url, redis_url, postgres, redis = docker_services()
-        redis_cli = ['docker', 'exec', '-i', redis, 'redis-cli']
-        database, env = storage_env(args, private, database_url, redis_url)
-        environment = {
-            'architecture': os.uname().machine,
-            'logicalCpus': os.cpu_count(),
-            'postgresVersion': sql(database, 'SHOW server_version;'),
-            'redisVersion': redis_info(redis_cli, 'server', 'redis_version'),
-            'k6Version': run([args.k6, 'version'], capture_output=True).stdout.strip(),
-            'apiBinarySha256': hashlib.sha256(args.server.read_bytes()).hexdigest(),
-        }
-        receipt = seed_sample(args, private, env)
-        prefix = f'dist-perf-{secrets.token_hex(6)}:'
-        # Bring up API workers before creating the bulk distribution-only tenants.
-        with start_servers(args, private, env, prefix) as servers:
-            fixture = seed_fixture(private, database, receipt)
-            phases = {}
-            for phase, duration in (('cold', args.cold_seconds), ('warm', args.warm_seconds)):
-                print(f'Running {phase} distribution phase for {duration}s at scale {args.scale}', flush=True)
-                phases[phase] = run_phase(args, private, database, redis_cli, postgres, servers, prefix,
-                                          fixture, phase, duration)
-                write_json(args.output / 'receipt.json', {
-                    'harnessRevision': run(['git', 'rev-parse', 'HEAD'], capture_output=True).stdout.strip(),
-                    'environment': environment,
-                    'fixture': COUNTS, 'rateScale': args.scale, 'apiProcesses': 3,
-                    'databaseServices': 'docker', 'phases': phases,
-                })
-                print(f'Completed {phase}: {json.dumps(phases[phase])}', flush=True)
+        with test_services(private, args.inside_container) as services:
+            run_benchmark(args, private, services)
+
+
+def run_benchmark(args, private, services):
+    """Provision the fixture and persist each completed phase in the aggregate receipt."""
+    source_revision = (os.environ['DIST_HARNESS_REVISION'] if args.inside_container
+                       else run(['git', 'rev-parse', 'HEAD'], capture_output=True).stdout.strip())
+    for relative in ('config', 'locales'):
+        (private / relative).symlink_to(SERVER / relative, target_is_directory=True)
+    database, env = storage_env(args, private, services.database_url, services.redis_url)
+    environment = {
+        'architecture': os.uname().machine,
+        'logicalCpus': os.cpu_count(),
+        'postgresVersion': sql(database, 'SHOW server_version;'),
+        'redisVersion': redis_info(services.redis_cli, 'server', 'redis_version'),
+        'k6Version': run([args.k6, 'version'], capture_output=True).stdout.strip(),
+        'apiBinarySha256': hashlib.sha256(args.server.read_bytes()).hexdigest(),
+    }
+    receipt = seed_sample(args, private, env)
+    prefix = f'dist-perf-{secrets.token_hex(6)}:'
+    # Bring up API workers before creating the bulk distribution-only tenants.
+    with start_servers(args, private, env, prefix) as servers:
+        fixture = seed_fixture(private, database, receipt)
+        phases = {}
+        for phase, duration in (('cold', args.cold_seconds), ('warm', args.warm_seconds)):
+            print(f'Running {phase} distribution phase for {duration}s at scale {args.scale}', flush=True)
+            phases[phase] = run_phase(args, private, database, services, servers, prefix,
+                                      fixture, phase, duration)
+            write_json(args.output / 'receipt.json', {
+                'harnessRevision': source_revision,
+                'environment': environment,
+                'fixture': COUNTS, 'rateScale': args.scale, 'apiProcesses': 3,
+                'databaseServices': 'docker',
+                'networkTopology': 'shared-loopback' if args.inside_container else 'published-ports',
+                'phases': phases,
+            })
+            print(f'Completed {phase}: {json.dumps(phases[phase])}', flush=True)
+
 
 if __name__ == '__main__':
     main()

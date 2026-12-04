@@ -1358,6 +1358,20 @@ async fn main() -> std::io::Result<()> {
         }
         handles
     };
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let dist_snapshots = if kms_run_mode == "development"
+        && matches!(
+            env::var("DIST_BENCHMARK_SHARED_SNAPSHOTS").as_deref(),
+            Ok("1")
+        ) {
+        // The benchmark uses an immutable release fixture with explicit cache eviction.
+        // General serving awaits commit-time invalidation for the remaining publication writers.
+        snapshot_invalidator
+            .as_ref()
+            .map(|reader| reader.get_ref().clone())
+    } else {
+        dist_snapshots
+    };
     #[cfg(feature = "miniapp-distribution")]
     let launch_runtime = db_pool
         .clone()

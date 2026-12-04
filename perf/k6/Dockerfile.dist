@@ -1,0 +1,39 @@
+FROM redis:7 AS redis
+
+FROM pgvector/pgvector:pg17 AS services
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o postgres -g postgres /output
+COPY --from=redis /usr/local/bin/redis-server /usr/local/bin/redis-cli /usr/local/bin/
+
+FROM rust:1.96.0-bookworm AS build
+ENV RUSTUP_TOOLCHAIN=1.96.0
+RUN if ! pkg-config --exists libpq; then \
+        apt-get update && apt-get install -y --no-install-recommends libpq-dev pkg-config \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+WORKDIR /workspace
+COPY . .
+RUN --mount=type=cache,id=f3-dist-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=f3-dist-cargo-target,target=/workspace/target,sharing=locked \
+    cargo build --locked --release -j 2 -p mp-server --no-default-features \
+      --features miniapp-distribution,redis-cache --bin mp-server \
+    && cargo build --locked --release -j 2 -p mp-migrate --bin mp-migrate \
+    && install -D target/release/mp-server /opt/dist-bin/mp-server \
+    && install -D target/release/mp-migrate /opt/dist-bin/mp-migrate
+
+FROM services AS benchmark
+ARG SOURCE_REVISION
+ENV DIST_HARNESS_REVISION=$SOURCE_REVISION
+WORKDIR /workspace
+COPY --from=build /opt/dist-bin/ /usr/local/bin/
+COPY --from=k6 /k6 /usr/local/bin/k6
+COPY crates/mp-server/config crates/mp-server/config
+COPY crates/mp-server/locales crates/mp-server/locales
+COPY crates/mp-server/casbin crates/mp-server/casbin
+COPY dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip dimina/shared/jsapp/wx92269e3b2f304afc/
+COPY perf/k6 perf/k6
+COPY scripts/gates/dist-baseline.py scripts/gates/dist-baseline.py
+USER postgres
+ENTRYPOINT ["python3", "scripts/gates/dist-baseline.py", "--inside-container", "--server", "/usr/local/bin/mp-server", "--migrate", "/usr/local/bin/mp-migrate", "--k6", "/usr/local/bin/k6", "--output", "/output"]

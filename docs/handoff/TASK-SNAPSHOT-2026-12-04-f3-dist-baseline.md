@@ -16,6 +16,10 @@ F3 15.4 使用本机 Docker 的一次性 PostgreSQL 和 Redis，配合三台监�
 
 35 秒混合阶段清单为 901.14 请求/秒，启动检查为 466.06 请求/秒。k6 丢弃 4,650 次迭代，成功清单的快照命中下界为 83.28%。该轮定位并验证了 Redis 短连接修复。F3 15.4 仍需在实发负载达到设计速率后完成 30 分钟记录。 [Redis 修复](../bugfix/BugFix-20261204-standalone-cache-connection-reuse.md)
 
+## 跨实例缓存预热
+
+开发基准入口启用共享快照，并在计时前从另一实例读取全部 200 份热清单。旧构建在同行预热中新增 200 次 PostgreSQL 发布快照查询。运行器要求同行预热的回源增量为零。常规发布写路径的共享缓存启用按设计文档的失效接线前置条件管理。 [跨实例回归](../bugfix/BugFix-20261204-dist-benchmark-shared-snapshots.md)
+
 ## 本机复跑
 
 需要 k6 2.4.0、Python 3.9 或更新版本、`psql` 和 Docker。示例使用独立 Cargo 目标目录与 dev profile，关闭调试符号。
@@ -25,7 +29,7 @@ export CARGO_TARGET_DIR="$PWD/target/f3-dist-baseline"
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 cargo build --locked -p mp-server --no-default-features \
   --features miniapp-distribution,redis-cache --bin mp-server
-cargo build --locked -p mp-migrations --bin mp-migrate
+cargo build --locked -p mp-migrate --bin mp-migrate
 MP_TEST_PG_STAT_STATEMENTS=1 scripts/migrate/test-env.sh run -- \
   python3 scripts/gates/dist-baseline.py \
   --server "$CARGO_TARGET_DIR/debug/mp-server" \
@@ -34,3 +38,32 @@ MP_TEST_PG_STAT_STATEMENTS=1 scripts/migrate/test-env.sh run -- \
 ```
 
 回执写入输出目录的 `receipt.json`，每个场景完成后更新一次。夹具与 API 进程退出后清理。使用 `--warm-seconds`、`--cold-seconds` 或 `--scale` 可缩短诊断试跑。
+
+## 容器内回环复跑
+
+经 Docker Desktop 发布端口运行的 Release 短测仍有大量传输超时。容器内回环路径让三台 API、k6、PostgreSQL 和 Redis 在同一个 Linux 网络命名空间运行。运行时使用 `--network none`，仅开放容器内回环。服务冒烟已核对 PostgreSQL 17 与 `pg_stat_statements`、进程 CPU 采样、Redis 7，以及删除冷键后保留热键。使用桥接网络启动时，夹具在写入数据库前拒绝执行。
+
+准备已校验的 与镜像架构一致的 k6 2.4.0 Linux 二进制，将 `k6_dir` 指向存放该 `k6` 文件的目录。工作区的 Dimina 样例 ZIP 随构建上下文拷入，源自现有 Dimina 样例检出。
+
+```sh
+k6_dir=/path/to/unpacked/k6-linux
+context_dir="$(mktemp -d)"
+revision="$(git rev-parse HEAD)"
+git archive "$revision" Cargo.toml Cargo.lock rust-toolchain.toml crates db \
+  sdk/core sdk/bindings-ffi sdk/bindings-dart/native sdk/bindings-wasm \
+  sdk/c-abi-core sdk/bindings-harmony sdk/third_party tools \
+  docs/contracts/catalog.json docs/detailed-design/db/rls-exempt.json \
+  scripts/gates/dist-baseline.py perf/k6 | tar -x -C "$context_dir"
+sample_dir=dimina/shared/jsapp/wx92269e3b2f304afc
+mkdir -p "$context_dir/$sample_dir" output/f3-dist-baseline
+cp "$sample_dir/wx92269e3b2f304afc.zip" "$context_dir/$sample_dir/"
+docker build --build-context k6="$k6_dir" --build-arg SOURCE_REVISION="$revision" \
+  -t miniapp-f3-dist-benchmark:local -f "$context_dir/perf/k6/Dockerfile.dist" "$context_dir"
+container="$(docker create --network none --tmpfs /tmp:size=3g,mode=1777 \
+  miniapp-f3-dist-benchmark:local)"
+docker start -a "$container"
+docker cp "$container:/output/." output/f3-dist-baseline/
+docker rm -v "$container"
+```
+
+容器内的 PostgreSQL CPU 由 Linux 进程计数器计算，涵盖 postmaster 及其工作进程。Docker 构建阶段安装工具依赖，压测流量限于容器内部。
