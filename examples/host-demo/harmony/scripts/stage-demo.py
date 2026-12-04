@@ -6,12 +6,17 @@ import json
 from pathlib import Path
 import shutil
 import struct
+import subprocess
+import sys
 import tempfile
 import zlib
 
 
 DEMO = Path(__file__).resolve().parents[1]
 REPO = DEMO.parents[2]
+sys.path.insert(0, str(REPO / "scripts/ci"))
+from verify_sdk_versions import read_workspace_versions, verify_version
+
 SDK = REPO / "sdk/bindings-harmony/ets"
 LIBRARY = "libmp_sdk_napi.so"
 ABIS = {"arm64-v8a": 183, "x86_64": 62}
@@ -39,24 +44,24 @@ def hvigor_tasks(path, task):
     )
 
 
-def module_defaults(path, deps, task, main=""):
+def module_defaults(path, deps, task, *, main="", version="0.1.0"):
     """Writes the module package manifest and stage-mode build profile."""
     hvigor_tasks(path, task)
     write_json(path / "build-profile.json5", {"apiType": "stageMode", "targets": [{"name": "default"}]})
     write_json(path / "oh-package.json5", {
         "name": path.name if not main else f"@mp/{path.name[3:].replace('_', '-')}",
-        "version": "0.1.0",
+        "version": version,
         "main": main,
         "dependencies": deps,
     })
 
 
-def stage_har(project, name, files, deps):
+def stage_har(project, name, files, deps, version):
     """Assembles an ArkTS HAR source module and exports its public SDK files."""
     module = project / name
     ets = module / "src/main/ets"
     ets.mkdir(parents=True)
-    module_defaults(module, deps, "harTasks", "Index.ets")
+    module_defaults(module, deps, "harTasks", main="Index.ets", version=version)
     write_json(module / "src/main/module.json5", {
         "module": {"name": name, "type": "har", "deviceTypes": ["default", "tablet"]},
     })
@@ -69,21 +74,27 @@ def stage_har(project, name, files, deps):
     return module
 
 
-def stage_sdk(project, libraries):
+def stage_sdk(project, libraries, version):
     """Separates the independent SDK HAR from the optional Dimina integration HAR."""
     sdk = stage_har(
         project, "mp_sdk", ("MpSdk.ets", "HarmonySecureStorage.ets", "BridgeEvents.ets"),
         {LIBRARY: "file:./src/main/cpp/types/libmp_sdk_napi"},
+        version,
     )
     types = sdk / "src/main/cpp/types"
     types.mkdir(parents=True)
     shutil.copytree(SDK / "types/libmp_sdk_napi", types / "libmp_sdk_napi")
+    native_manifest = types / "libmp_sdk_napi/oh-package.json5"
+    metadata = json.loads(native_manifest.read_text(encoding="utf-8"))
+    metadata["version"] = version
+    write_json(native_manifest, metadata)
     for abi, library in libraries.items():
         destination = sdk / "libs" / abi
         destination.mkdir(parents=True)
         shutil.copy2(library, destination)
     integration = stage_har(
         project, "mp_sdk_dimina", ("MpMiniProgramHost.ets", "MpExtModules.ets"), HAR_DEPENDENCIES,
+        version,
     )
     extensions = integration / "src/main/ets/MpExtModules.ets"
     source = extensions.read_text(encoding="utf-8")
@@ -167,7 +178,7 @@ def stage_entry(project):
     stage_launcher_icon(project / "AppScope/resources/base/media/app_icon.png")
 
 
-def stage_project(vendor, libraries, output):
+def stage_project(vendor, libraries, output, version):
     """Constructs the project while retaining the upstream relative CMake layout."""
     project = output / "harmony"
     project.mkdir()
@@ -192,7 +203,7 @@ def stage_project(vendor, libraries, output):
         "name": "entry", "srcPath": "./entry", "targets": [{"name": "default", "applyToProducts": ["default"]}],
     })
     write_json(project / "build-profile.json5", profile)
-    stage_sdk(project, libraries)
+    stage_sdk(project, libraries, version)
     stage_entry(project)
 
 
@@ -224,12 +235,16 @@ def main():
         if not (args.dimina_source / "shared/jssdk/main.zip").is_file():
             raise ValueError("Dimina's shared/jssdk/main.zip is absent")
         libraries = native_libraries(args.napi_out)
+        versions = read_workspace_versions(REPO)
+        version = versions["mp-sdk-core"]
+        for package in ("mp-sdk-c-abi-core", "mp-sdk-harmony"):
+            verify_version(package, version, versions.get(package))
         with tempfile.TemporaryDirectory(prefix=".mp-harmony-", dir=args.out.parent) as temporary:
             candidate = Path(temporary) / "project"
             candidate.mkdir()
-            stage_project(args.dimina_source, libraries, candidate)
+            stage_project(args.dimina_source, libraries, candidate, version)
             candidate.rename(args.out)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
     print(args.out / "harmony")
 

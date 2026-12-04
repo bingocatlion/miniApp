@@ -684,3 +684,4 @@
 | 2026-12-04 | BF-20261204-F3-LAUNCH-TX-01 | 启动票据签发多开一层同租户事务 | F3 / 启动性能 | 授权事务内的票据插入再次调用租户事务包装 | 实库事务深度 RED/GREEN、并发吊销和注入插入失败 | [详情](docs/bugfix/BugFix-20261204-launch-ticket-transaction.md) |
 | 2026-12-05 | BF-20261205-F1-SOURCE-GATES-01 | SDK 检查及前端矩阵容许已交付源码缺失 | F1 / CI | SDK shell 保留骨架回退，前端仅按剩余清单生成矩阵 | 执行工作流实际 shell，复现缺失步骤成功并验证修复后失败 | [详情](docs/bugfix/BugFix-20261205-f1-source-gates.md) |
 | 2026-12-05 | BF-20261205-F3-HTTP-BLOCKING-LIMIT-01 | HTTP 阻塞任务线程上限无法随部署配置 | F3 / 服务装配 | 服务器直接采用 Actix 的默认阻塞池 | 复现零值被忽略，覆盖环境覆盖、文件配置和缺省行为 | [详情](docs/bugfix/BugFix-20261205-http-worker-blocking-limit.md) |
+| 2026-12-05 | BF-20261205-F7-HAR-VERSION-01 | Harmony HAR 工程清单固定为旧版本 | F7 / Harmony 工程装配 | 两个 HAR 模块和 NAPI 类型清单各自固定版本 | 非 0.1.0 夹具、版本不一致拒绝及双 ABI 实物装配 | [详情](docs/bugfix/BugFix-20261205-harmony-har-version.md) |

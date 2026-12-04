@@ -176,6 +176,7 @@
 - [ ] 10.4 启动包装：`DMPAppConfig.updateManifestUrl`、`DMPLaunchConfig.query['__mpt']`、注册早于 `launch`；卸载 / 安装 Promise 队列串行化；验证：单测 100 ms 内两次卸载均成功且无 `operation is in progress`
   - 2026-12-02 本机 TypeScript 和 Node 使用 Dimina 1.8.0 的配置类及 DMPMap 验证规范身份、启动完成回调、确切票据撤销和并发包队列，6 项通过。真实 Rust/NAPI 的扩展回归 4 项通过。同一轮提交的两次卸载均成功，Harmony HAR、真机启动和日志验收待补齐。 [Harmony 启动回执](../../../docs/gates/evidence/f7-local-harmony-launch-wrapper/receipt.json)
 - [ ] 10.5 打包 `@mp/sdk` 与 `@mp/sdk-dimina` 两个 har（版本同 core），接入 CI（两 target 编译、`hvigorw test`、`block_on` grep、fixture），并通知 f1 把 `sdk-harmony` 改为阻断；依赖：f1 任务 2.9；完成后交付 f1 任务 6.2（把 `sdk-harmony` 作业改为阻断）；验证：CI Harmony 作业全绿且无 `continue-on-error`
+  - 2026-12-05 双 HAR 模块和 NAPI 类型包的清单改用 Cargo 的 core 版本。拒绝原生 crate 版本漂移，版本回归已接入 `sdk-static`。用 Dimina 1.8.0 和既有双 ABI 原生库验证了本机工程装配。HAR 编译、Hvigor 执行和设备验证仍待完成。 [工程装配回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f7-harmony-har-version.md)
 - [ ] 10.6 **G3 检查（第 10 周）**：Harmony 模拟器上 ArkTS 经 NAPI 调真实内核 `MPAuth.__hello` 成功（hello 级 NAPI 可调用）；验证：G3 评审记录附 `hvigorw` 测试报告
 
 ## 11. 接入 staging 与示例小程序（第 11–12 周，C2）

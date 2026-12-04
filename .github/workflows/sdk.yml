@@ -19,6 +19,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_android_jitpack_release.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_swiftpm_release.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_web_sdk_release.py
+      - run: python3 -m unittest discover -s scripts/ci -p test_stage_harmony_demo.py
 
   sdk-bridge-fixtures:
     runs-on: ubuntu-24.04

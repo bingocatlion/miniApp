@@ -14,6 +14,8 @@ python3 examples/host-demo/harmony/scripts/stage-demo.py \
 
 `napi_out` 下需要 `arm64-v8a/libmp_sdk_napi.so` 和 `x86_64/libmp_sdk_napi.so`。脚本同时校验 ABI，且要求 `demo_out` 为不存在的路径。打开生成的 `demo_out/harmony`。此处包含四个模块。
 
+装配脚本通过 `cargo metadata --locked --no-deps` 读取 SDK 版本。两个 HAR 模块及 NAPI 类型包使用 `mp-sdk-core` 的版本。若 Harmony 或共享 C ABI crate 的版本不同，脚本会在生成工程前退出。
+
 | 模块 | 用途 |
 | --- | --- |
 | `mp_sdk` | 可独立构建的原生 SDK HAR，含 ArkTS API、Asset Store 适配和原生库 |
