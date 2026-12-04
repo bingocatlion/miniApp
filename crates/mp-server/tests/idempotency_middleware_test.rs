@@ -12,11 +12,14 @@ use actix_web::{test as atest, web, App, HttpRequest, HttpResponse};
 use chrono::Utc;
 use futures_util::future::LocalBoxFuture;
 use mp_contract::server::Handle;
-use mp_contract::{DistHostSessionsRevoke, MethodSpec, Surface};
+use mp_contract::{AdminTenantsSuspend, DistHostSessionsRevoke, MethodSpec, Surface};
 use mp_server::errors::{ErrorCode, JsonApiError};
-use mp_server::idempotency::{IdempotencyDeps, IdempotencyKey, IdempotencyStore, StoredResponse};
+use mp_server::idempotency::{
+    fingerprint, IdempotencyDeps, IdempotencyKey, IdempotencyStore, StoredResponse,
+};
 use mp_server::middleware::RequestIdMiddleware;
 use mp_server::roles::Surface as RoleSurface;
+use mp_server::surfaces::console::Guarded;
 use mp_server::surfaces::credentials::{
     Credential, CredentialKind, CredentialVerifier, WithCredential,
 };
@@ -567,4 +570,84 @@ async fn oversized_body_runs_without_idempotency() {
         assert!(!r.replay);
     }
     assert_eq!(h.runs.load(Ordering::SeqCst), 2);
+}
+
+#[derive(Clone, Copy)]
+struct ApprovalProbe;
+
+impl Handle<AdminTenantsSuspend> for ApprovalProbe {
+    type Error = JsonApiError;
+
+    /// The revoked operator may reach the permission check but may never execute the command.
+    async fn handle(
+        &self,
+        _: HttpRequest,
+        _: Vec<String>,
+        _: <AdminTenantsSuspend as MethodSpec>::Req,
+    ) -> Result<serde_json::Value, JsonApiError> {
+        panic!("a denied operator must not reach the approval command");
+    }
+}
+
+/// An operator loses access to an earlier approval response when authorization is revoked.
+#[actix_web::test]
+async fn must_authorize_before_replaying_an_operations_approval() {
+    let h = Harness::new();
+    let denied = Arc::new(console_doubles::RecordingChecker::default());
+    let chains = SurfaceChains {
+        idempotency: Some(h.deps()),
+        ..console_doubles::chains(denied.clone())
+    };
+    let path = "/api/v1/admin/tenants/example:suspend";
+    let body = r#"{"reason":"fixture"}"#;
+    let id = v7();
+    let fp = fingerprint("POST", path, "application/json", body.as_bytes(), Some(&id)).unwrap();
+    h.store.save(
+        IdempotencyKey {
+            tenant_id: console_doubles::SYSTEM,
+            surface: "admin".into(),
+            principal: "u:9".into(),
+            request_id: fp.request_id,
+        },
+        fp.request_hash.to_vec(),
+        202,
+        serde_json::json!({"code":3902,"details":{"approval_id":"previously-authorized"}}),
+    );
+    let app = atest::init_service(App::new().configure(|cfg| {
+        surfaces::configure(
+            cfg,
+            &BTreeSet::from([RoleSurface::Console]),
+            &chains,
+            |surface, prefix, cfg| {
+                if surface == Surface::Admin {
+                    surfaces::mount_method::<AdminTenantsSuspend, _>(
+                        cfg,
+                        prefix,
+                        Guarded::new(ApprovalProbe, denied.clone()),
+                    );
+                }
+            },
+        );
+    }))
+    .await;
+    let response = atest::call_service(
+        &app,
+        atest::TestRequest::post()
+            .uri(path)
+            .insert_header(("Authorization", "Bearer operator"))
+            .insert_header(("X-Request-Id", id))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(body)
+            .to_request(),
+    )
+    .await;
+    let status = response.status();
+    assert!(
+        response.headers().get(REPLAY_HEADER).is_none(),
+        "received a stored HTTP {status}"
+    );
+    assert_eq!(status.as_u16(), 403);
+    let response: serde_json::Value = atest::read_body_json(response).await;
+    assert_eq!(response["code"], 1103);
+    assert_eq!(denied.calls().len(), 1);
 }

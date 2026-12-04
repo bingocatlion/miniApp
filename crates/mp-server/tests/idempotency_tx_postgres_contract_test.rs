@@ -7,7 +7,7 @@ mod console_doubles;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use actix_web::{test as atest, App, HttpRequest};
+use actix_web::{http::StatusCode, test as atest, App, HttpRequest};
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use diesel::{QueryableByName, RunQueryDsl};
 use mp_contract::server::Handle;
@@ -20,7 +20,7 @@ use mp_server::middleware::RequestIdMiddleware;
 use mp_server::repository::diesel_impl::TenantTx;
 use mp_server::repository::RepositoryError;
 use mp_server::roles::Surface as RoleSurface;
-use mp_server::surfaces::idempotent::{settle, tx_context, REPLAY_HEADER};
+use mp_server::surfaces::idempotent::{replay_response, settle, tx_context, REPLAY_HEADER};
 use mp_server::surfaces::{self, SurfaceChains};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -296,4 +296,66 @@ fn reuse_after_expiry_is_conflict_until_cleaned() {
         0,
         "the late duplicate's write rolled back"
     );
+}
+
+/// Saves the approval creation and the exact pending response together.
+#[actix_web::test]
+async fn should_replay_accepted_approval_envelope() {
+    let pool = pool("idem_tx_approval_pending", 2);
+    let tenant = console_doubles::TENANT;
+    let ctx = ctx(tenant, 11);
+    let approval_id = Uuid::now_v7();
+    let pending = serde_json::json!({
+        "code": 3902,
+        "error_key": "error.request.second_approval",
+        "message": "Requires a second approver",
+        "request_id": ctx.key.request_id,
+        "details": {"approval_id": approval_id}
+    });
+    let mut conn = pool.get().unwrap();
+    let first = tx::run_http(&mut conn, tenant, Some(&ctx), |c| {
+        insert_probe(c, tenant, "new approval")?;
+        Ok(tx::HttpWriteResponse {
+            status: StatusCode::ACCEPTED,
+            body: pending.clone(),
+        })
+    })
+    .unwrap();
+    let TxOutcome::Done(first) = first else {
+        panic!("the first request must commit");
+    };
+    assert_eq!(first.status, StatusCode::ACCEPTED);
+    assert_eq!(first.body, pending);
+    let retry = |c: &mut diesel::pg::PgConnection| {
+        insert_probe(c, tenant, "duplicate approval")?;
+        Ok(tx::HttpWriteResponse {
+            status: StatusCode::ACCEPTED,
+            body: serde_json::json!({}),
+        })
+    };
+    let replay = tx::run_http(&mut conn, tenant, Some(&ctx), retry).unwrap();
+    let TxOutcome::Replay(replay) = replay else {
+        panic!("same request must replay the persisted approval response");
+    };
+    assert_eq!(replay.status_code, 202);
+    assert_eq!(replay.response, pending);
+    let response = replay_response(&replay);
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    assert_eq!(response.headers().get(REPLAY_HEADER).unwrap(), "true");
+    let body = actix_web::body::to_bytes(response.into_body())
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        pending
+    );
+    let changed_request = IdempotencyCtx {
+        request_hash: vec![12; 32],
+        ..ctx
+    };
+    assert!(matches!(
+        tx::run_http(&mut conn, tenant, Some(&changed_request), retry).unwrap(),
+        TxOutcome::Conflict
+    ));
+    assert_eq!(probe_rows(&pool), 1);
 }
