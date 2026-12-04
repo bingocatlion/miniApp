@@ -269,6 +269,7 @@
   - 进展（2026-12-04）：版本预检已覆盖 Kotlin、Swift 和 Dart 所用的 Rust 组件、Android Maven 配置、Dart/Flutter、WASM 和 Web 宿主清单。本机通过 `0.1.0` 检查和版本漂移回归。SwiftPM 本地证实纯语义化标签可满足精确依赖。待验收实际渠道产物和真实请求版本头。 [回归记录](../../../docs/bugfix/BugFix-20261204-sdk-release-preflight.md)
   - 进展（2026-12-04）：从当前源码编译并离线打包 `@mp/host-web@0.1.0`，在独立目录安装并成功导入公共入口。现有本机 Maven POM 也为 `co.mp:mp-sdk:0.1.0`。Web 清单仍启用 `private`，私有 registry 发布配置待验收。 [本机包回执](../../../docs/gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
   - 进展（2026-12-04）：补齐平台 GET 与 DELETE 的运行时版本头，原生回环核对签名 POST、资料读取、授权撤销与 IM 凭据兑换。新编译的 Web 宿主在 Chrome、WebKit 分别发出 14 个 `0.1.0` 请求，匹配 WASM 导出的版本与 npm 清单。发布渠道实物仍待验收。 [请求头回归](../../../docs/bugfix/BugFix-20261204-sdk-platform-version-header.md)
+  - 进展（2026-12-04）：新增 SwiftPM 制品打包和 CI 产物步骤。历史三切片 xcframework 与同版 Swift 绑定在本机打包，实际 SwiftPM 解析产品、URL 与 SHA-256 通过。拒绝当前工作区中头文件不匹配的旧本地二进制。SwiftPM 远程下载和其余渠道发布继续验收。 [本机回执](../../../docs/gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
 

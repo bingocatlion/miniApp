@@ -987,6 +987,20 @@ python3 scripts/ci/verify_sdk_versions.py
 
 SwiftPM 从发布 Git 仓库根目录的 `Package.swift` 读取产品，并用 Git 标签选择版本。Swift 6.4.2 的本地解析探针使用同一提交验证，只有 `ios-v0.1.0` 时精确依赖 `0.1.0` 解析失败，增加 `0.1.0` 标签后解析成功。 [回归记录](../../bugfix/BugFix-20261204-sdk-release-preflight.md)
 
+### SwiftPM 发布制品
+
+在同一次构建中生成 xcframework 并同步 Swift 绑定，然后将 `SWIFTPM_ARTIFACT_URL` 设为本次 Release 附件的 HTTPS 下载地址。使用新的输出目录执行以下命令。
+
+```sh
+sdk/scripts/build-xcframework.sh --sync-swift
+python3 scripts/ci/stage_swiftpm_release.py \
+  --artifact-url "$SWIFTPM_ARTIFACT_URL" \
+  --output output/swiftpm-release
+swift package --package-path output/swiftpm-release/package dump-package
+```
+
+`package/` 提供发布仓库根目录内容，其 `Package.swift` 将 `MpSdkFFI` 指向 ZIP 与 SHA-256。`artifacts/MpSdk.xcframework.zip` 用作 Release 附件，`receipt.json` 记录与 Cargo 同号的语义化 Git 标签。打包前核对三种 Apple 切片、UniFFI 头文件和管理面路径零命中。配置仓库变量 `MP_SDK_SWIFTPM_ARTIFACT_URL` 后，`sdk-ios` 将同一组文件上传为 CI 产物。 [本机验证](../../gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
+
 ### Android 发布产物校验
 
 `sdk-android` 作业使用 JDK 17、Android SDK 34 和固定的 NDK r27c 版本，调用 `build-android.sh --all-abis`。Gradle 从同一 NDK 的 `source.properties` 取得版本，用该工具链处理原生符号。作业执行 Debug 与 Release 单测并生成发布 POM。校验器核对包内的三个 ABI、ELF 架构、生成绑定所需的全部 UniFFI 导出及宿主 Kotlin 类。Maven 版本须与 `mp-sdk-core`、`mp-sdk-ffi` 一致。两份文件作为同一个 CI 产物上传。 [Ubuntu runner 的 Android 工具](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#android)

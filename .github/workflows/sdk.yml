@@ -16,6 +16,7 @@ jobs:
       - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs
       - run: node scripts/ci/sdk-static.mjs
       - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
+      - run: python3 -m unittest discover -s scripts/ci -p test_stage_swiftpm_release.py
 
   sdk-bridge-fixtures:
     runs-on: ubuntu-24.04
@@ -155,8 +156,22 @@ jobs:
         env:
           MP_SDK_FFI_FEATURES: native-tls,host,im-group,animation
         run: |
-          sdk/scripts/build-xcframework.sh
+          sdk/scripts/build-xcframework.sh --sync-swift
           python3 scripts/ci/verify_native_sdk_surface.py sdk/platforms/ios/MpSdk.xcframework
+      - name: Stage the SwiftPM release
+        if: ${{ vars.MP_SDK_SWIFTPM_ARTIFACT_URL != '' }}
+        env:
+          SWIFTPM_ARTIFACT_URL: ${{ vars.MP_SDK_SWIFTPM_ARTIFACT_URL }}
+        run: |
+          output="$RUNNER_TEMP/mp-sdk-swiftpm"
+          python3 scripts/ci/stage_swiftpm_release.py --artifact-url "$SWIFTPM_ARTIFACT_URL" --output "$output"
+          swift package --package-path "$output/package" dump-package > "$output/swiftpm-manifest.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ vars.MP_SDK_SWIFTPM_ARTIFACT_URL != '' }}
+        with:
+          name: sdk-swiftpm-${{ github.sha }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/mp-sdk-swiftpm
 
   sdk-dart-native-surface:
     runs-on: ubuntu-24.04

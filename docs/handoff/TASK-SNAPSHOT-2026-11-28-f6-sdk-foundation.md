@@ -1183,3 +1183,4 @@
 - SwiftPM 在本地 Git 夹具中解析纯语义化标签成功，原文档的 `ios-v` 标签无法满足精确版本依赖。F6 当前为 48/73。7.9 继续跟踪发布渠道实物和运行时请求头。 [验收记录](../bugfix/BugFix-20261204-sdk-release-preflight.md)
 - 从 `6f51d1bc` 编译并生成 Web 宿主 npm 包。独立消费者离线安装成功，公共导出和类型入口均在包中。包版本与现有 Maven POM 同为 `0.1.0`。 [本机包回执](../gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
 - 原生 SDK 的资料 GET 与授权 DELETE 补齐 `X-SDK-Version`。回环验证包括原有签名 POST 和 IM 凭据兑换。Chrome 和 WebKit 各捕获 14 个版本为 `0.1.0` 的平台请求，与 WASM 导出版本和 npm 清单一致。7.9 保持待实际发布验收。 [请求头回归](../bugfix/BugFix-20261204-sdk-platform-version-header.md)
+- SwiftPM 预发布打包生成含远程二进制配置的仓库目录、独立三切片 ZIP 与语义化标签回执。SwiftPM 本机解析和真实 ZIP 校验通过。当前工作区头文件与旧二进制不符时，打包命令拒绝生成产物。 [打包命令](../detailed-design/sdk/bindings.md#swiftpm-发布制品) · [本机回执](../gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
