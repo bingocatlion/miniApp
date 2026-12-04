@@ -15,7 +15,7 @@
 
 回环网关用于复现精确的错误时序。真实 API 处理会话签发、刷新、资料获取与退出。两个环境的签发密钥和数据库在本次进程退出后销毁。 [完整管线对照](../../web/e2e/console-engine-parity.mjs) · [安全旅程验收](TASK-SNAPSHOT-2026-12-04-f8-console-live-security.md)
 
-用平台管理员完成真实 MFA 后探测服务，`GET /api/v1/admin/user/info` 返回 200、`code=0`，`GET /api/v1/admin/approvals` 返回 404、`code=1002`。当前 `mp-server` 未挂载该审批查询、运营租户封禁及参考矩阵中的开发者小程序更新和租户审核决定写路由。CS-08 的真实修订冲突、待审批及轮询继续待验收。 [MVP1 审批依赖](../../openspec/changes/mvp1-web-pages/tasks.md) · [运营路由实现](../../crates/mp-server/src/surfaces/ops_tenants.rs)
+用平台管理员完成真实 MFA 后探测服务，`GET /api/v1/admin/user/info` 返回 200、`code=0`，`GET /api/v1/admin/approvals` 返回 404、`code=1002`。首次矩阵运行时，审批查询、运营租户封禁、开发者小程序更新和租户审核裁决路由仍待挂载。开发者元数据更新后来通过真实 HTTP 验证，包含 CS-08 的 3901。跨引擎写入、待审批及轮询继续由后端实施计划跟踪。 [开发者面回执](TASK-SNAPSHOT-2026-12-04-f8-dev-app-metadata-http.md) · [后端实施计划](../../openspec/changes/mvp1-console-write-backend/tasks.md)
 
 首次归档的真实 F3 子矩阵 6/6 通过，三面原有管线对照 3/3 通过。每组浏览器在收到 20 条初始 `1101` 后完成一次真实刷新、20 条真实重放和两个真实 `1102`。真实退出的重试复用同一个 UUIDv7，延迟响应的真实退出只向服务端发出一次。当时 F8 进度为 **42/56**，11.4 保留待办。 [F8 任务](../../openspec/changes/f8-console-foundation/tasks.md)
 

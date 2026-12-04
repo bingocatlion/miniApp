@@ -15,6 +15,8 @@ pub mod console_mfa_enroll;
 #[cfg(feature = "diesel-backend")]
 mod console_navigation;
 pub mod credentials;
+#[cfg(feature = "miniapp-distribution")]
+mod dev_app_metadata;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod device_challenge;
 #[cfg(feature = "diesel-backend")]
@@ -239,6 +241,10 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     }
     #[cfg(feature = "diesel-backend")]
     if matches!(surface, Surface::Dev | Surface::Tenant | Surface::Admin) {
+        #[cfg(feature = "miniapp-distribution")]
+        if surface == Surface::Dev {
+            dev_app_metadata::mount(_cfg, scope_prefix);
+        }
         if surface == Surface::Admin {
             ops_tenants::mount(_cfg, scope_prefix);
         }

@@ -11,6 +11,8 @@
 //! - dist / OAuth / open API: credentials are per-method decorators, so the [`Idempotent`]
 //!   decorator (mounted after `WithCredential`) resolves the key from the verified credential.
 //!
+//! Writes guarded by resource membership defer the record lookup to the handler's tenant transaction.
+//!
 //! A live record with the same hash is replayed (same status and body, `X-Idempotent-Replay: true`)
 //! without running the handler; a different hash answers 3900. Otherwise the slot keeps the key so
 //! the handler's transaction can save the response before commit (task 9.3): the handler takes
@@ -149,6 +151,23 @@ fn is_write(method: &Method) -> bool {
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     )
+}
+
+/// Defers lookups for methods whose authorization depends on the current resource.
+fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -> bool {
+    #[cfg(feature = "miniapp-distribution")]
+    if surface == Surface::Dev && *method == Method::PATCH {
+        let scope = super::SURFACE_PREFIXES
+            .iter()
+            .find_map(|(candidate, prefix)| (*candidate == surface).then_some(*prefix));
+        let resource_prefix = mp_contract::DevAppsUpdate::PATH.strip_suffix("{app}");
+        return scope
+            .zip(resource_prefix)
+            .and_then(|(scope, resource)| path.strip_prefix(scope)?.strip_prefix(resource))
+            .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'));
+    }
+    let _ = (surface, method, path);
+    false
 }
 
 fn system_tenant() -> Uuid {
@@ -312,16 +331,19 @@ where
             let slot = IdempotencySlot::new(fp.clone());
             req.extensions_mut().insert(slot.clone());
             if let Some(key) = scope_key(&req, surface, &deps, fp.request_id) {
-                match deps.lookup(key.clone(), &fp.request_hash).await {
-                    Err(code) => return reject(req, code),
-                    Ok(Decision::Conflict) => return reject(req, ErrorCode::RequestConflict),
-                    Ok(Decision::Replay(stored)) => {
-                        return Ok(req
-                            .into_response(replay_response(&stored))
-                            .map_into_right_body());
+                if !needs_resource_authorization(surface, req.method(), req.path()) {
+                    match deps.lookup(key.clone(), &fp.request_hash).await {
+                        Err(code) => return reject(req, code),
+                        Ok(Decision::Conflict) => return reject(req, ErrorCode::RequestConflict),
+                        Ok(Decision::Replay(stored)) => {
+                            return Ok(req
+                                .into_response(replay_response(&stored))
+                                .map_into_right_body());
+                        }
+                        Ok(Decision::Execute) => {}
                     }
-                    Ok(Decision::Execute) => slot.set_key(key),
                 }
+                slot.set_key(key);
             }
             let res = service.call(req).await?;
             match slot.take_replay() {

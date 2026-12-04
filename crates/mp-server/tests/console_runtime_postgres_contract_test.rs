@@ -1524,6 +1524,272 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     captcha_handle.stop(true).await;
 }
 
+/// Sends a real developer PATCH and records the replay header alongside the envelope.
+#[cfg(feature = "miniapp-distribution")]
+async fn patch_metadata(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    key: Uuid,
+    payload: &Value,
+) -> (StatusCode, Value, bool) {
+    let response = client
+        .patch(url)
+        .bearer_auth(token)
+        .header("x-request-id", key.to_string())
+        .json(payload)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let replay = response
+        .headers()
+        .get("x-idempotent-replay")
+        .is_some_and(|value| value == "true");
+    (status, response.json().await.unwrap(), replay)
+}
+
+/// Verifies developer metadata, protected replays and rollback through the serving process.
+#[cfg(feature = "miniapp-distribution")]
+#[actix_web::test]
+async fn should_commit_app_metadata_and_its_side_effects_when_editor_patches_app() {
+    let (database_url, mut db, tenant) = fixture();
+    let org = Uuid::now_v7();
+    let app = Uuid::now_v7();
+    let app_ref = mp_kernel::ids::PublicIdKind::MiniApp.encode(app.as_u128());
+    let role_url = reqwest::Url::parse(&database_url).unwrap();
+    let writer = role_url.username();
+    db.batch_execute(&format!(
+        "GRANT mp_miniapp_app TO {writer};
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:81','developer_account','{tenant}');
+         INSERT INTO mp_developer.developer_org (id,tenant_id,org_ref,name,owner_user_id,state)
+           VALUES ('{org}','{tenant}','org_metadata','Metadata',81,'active');
+         INSERT INTO mp_developer.developer_member (org_id,user_id,role)
+           VALUES ('{org}',81,'editor');
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,revision)
+           VALUES ('{app}','{tenant}','{org}','{app_ref}','Original',4);"
+    ))
+    .unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let login = post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        json!({"username":"dev@fixture.invalid","password":PASSWORD,"captcha":"fixture-accepted"}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let restricted = login["access_token"].as_str().unwrap();
+    let enrollment = post(
+        &client,
+        &origin,
+        "dev/auth/mfa:enroll",
+        Some(restricted),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let authenticated = post(
+        &client,
+        &origin,
+        "dev/auth/mfa:verify",
+        Some(restricted),
+        json!({"challenge_id":enrollment["challenge_id"],
+               "totp":enrollment_totp(enrollment["otpauth_uri"].as_str().unwrap(), 0)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = authenticated["access_token"].as_str().unwrap();
+    let key = Uuid::now_v7();
+    let url = format!("{origin}/api/v1/dev/apps/{app_ref}");
+    let payload = json!({"expected_revision":4,"name":"Updated"});
+    let (status, body, replay) = patch_metadata(&client, &url, token, key, &payload).await;
+    assert_eq!(
+        (status, body["code"].as_u64()),
+        (StatusCode::OK, Some(0)),
+        "{body}"
+    );
+    assert_eq!(
+        body["data"],
+        json!({"app_id":app_ref,"name":"Updated","revision":5})
+    );
+    assert!(!replay);
+    assert_eq!(
+        patch_metadata(&client, &url, token, key, &payload).await,
+        (StatusCode::OK, body.clone(), true)
+    );
+    let (status, stale, replay) =
+        patch_metadata(&client, &url, token, Uuid::now_v7(), &payload).await;
+    assert_eq!(
+        (status, stale["code"].as_u64(), replay),
+        (StatusCode::CONFLICT, Some(3901), false)
+    );
+    assert_eq!(stale["details"]["current_revision"], 5);
+    let different = json!({"expected_revision":5,"name":"Conflicting"});
+    let (status, conflict, replay) = patch_metadata(&client, &url, token, key, &different).await;
+    assert_eq!(
+        (status, conflict["code"].as_u64(), replay),
+        (StatusCode::CONFLICT, Some(3900), false)
+    );
+
+    #[derive(QueryableByName)]
+    struct DurableWrite {
+        #[diesel(sql_type = BigInt)]
+        revision: i64,
+        #[diesel(sql_type = BigInt)]
+        audits: i64,
+        #[diesel(sql_type = BigInt)]
+        intents: i64,
+        #[diesel(sql_type = BigInt)]
+        receipts: i64,
+    }
+    let persisted = diesel::sql_query(
+        "SELECT (SELECT revision FROM mp_miniapp.miniapp WHERE tenant_id=$1 AND id=$2 AND name='Updated') AS revision,
+                (SELECT count(*) FROM mp_audit.audit_log WHERE tenant_id=$1 AND action='dev.apps.update'
+                     AND request_id=$3 AND before->>'revision'='4' AND after->>'revision'='5') AS audits,
+                (SELECT count(*) FROM mp_search.search_outbox WHERE tenant_id=$1 AND doc_id=$2::uuid::text
+                     AND op='upsert') AS intents,
+                (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND surface='dev'
+                     AND principal='u:81' AND request_id=$3 AND status_code=200 AND response=$4) AS receipts",
+    )
+    .bind::<SqlUuid,_>(tenant)
+    .bind::<SqlUuid,_>(app)
+    .bind::<SqlUuid,_>(key)
+    .bind::<Jsonb,_>(body)
+    .get_result::<DurableWrite>(&mut db)
+    .unwrap();
+    assert_eq!(
+        (
+            persisted.revision,
+            persisted.audits,
+            persisted.intents,
+            persisted.receipts
+        ),
+        (5, 1, 1, 1)
+    );
+
+    db.batch_execute(&format!(
+        "UPDATE mp_developer.developer_member SET state='removed' WHERE org_id='{org}' AND user_id=81"
+    )).unwrap();
+    let (status, denied, replay) = patch_metadata(&client, &url, token, key, &payload).await;
+    assert_eq!(
+        (status, denied["code"].as_u64(), replay),
+        (StatusCode::NOT_FOUND, Some(3000), false)
+    );
+    assert!(denied.get("data").is_none());
+    assert!(denied.get("details").is_none());
+    db.batch_execute(&format!(
+        "UPDATE mp_developer.developer_member SET state='active' WHERE org_id='{org}' AND user_id=81"
+    )).unwrap();
+
+    use image::ImageEncoder;
+    use mp_server::{
+        config::LocalStorageConfig,
+        storage::{LocalStorageBackend, StorageBackend},
+    };
+    let file_id = "metadata-runtime-icon";
+    let base_path = directory.path().join("uploads");
+    let storage = LocalStorageBackend::new(LocalStorageConfig {
+        base_path: base_path.to_str().unwrap().into(),
+        ..LocalStorageConfig::default()
+    });
+    storage.init().await.unwrap();
+    let mut icon = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut icon)
+        .write_image(&vec![0; 144 * 144], 144, 144, image::ExtendedColorType::L8)
+        .unwrap();
+    let size = icon.len();
+    storage
+        .upload("private", file_id, icon, Some("image/png"))
+        .await
+        .unwrap();
+    db.batch_execute(&format!(
+        "INSERT INTO public.files
+          (tenant_id,file_id,original_name,file_size,md5_hash,mime_type,bucket,storage_path,upload_status,uploader_id)
+         VALUES ('{tenant}','{file_id}','icon.png',{size},'fixture','image/png','private','private/{file_id}','completed',81);
+         ALTER TABLE mp_search.search_outbox ADD CONSTRAINT reject_metadata_projection
+           CHECK (doc_id <> '{app}') NOT VALID;"
+    )).unwrap();
+
+    let retry_key = Uuid::now_v7();
+    let with_icon = json!({"expected_revision":5,"icon_file_id":file_id});
+    let (status, failed, replay) =
+        patch_metadata(&client, &url, token, retry_key, &with_icon).await;
+    assert_eq!(
+        (status, failed["code"].as_u64(), replay),
+        (StatusCode::SERVICE_UNAVAILABLE, Some(1003), false),
+        "{failed}"
+    );
+    let after_rollback = diesel::sql_query(
+        "SELECT (SELECT revision FROM mp_miniapp.miniapp WHERE tenant_id=$1 AND id=$2 AND icon_file_id IS NULL) AS revision,
+                (SELECT count(*) FROM mp_audit.audit_log WHERE tenant_id=$1 AND action='dev.apps.update') AS audits,
+                (SELECT count(*) FROM mp_search.search_outbox WHERE tenant_id=$1 AND doc_id=$2::uuid::text) AS intents,
+                (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND request_id=$3) AS receipts",
+    )
+    .bind::<SqlUuid,_>(tenant)
+    .bind::<SqlUuid,_>(app)
+    .bind::<SqlUuid,_>(retry_key)
+    .get_result::<DurableWrite>(&mut db)
+    .unwrap();
+    assert_eq!(
+        (
+            after_rollback.revision,
+            after_rollback.audits,
+            after_rollback.intents,
+            after_rollback.receipts
+        ),
+        (5, 1, 1, 0)
+    );
+    db.batch_execute(
+        "ALTER TABLE mp_search.search_outbox DROP CONSTRAINT reject_metadata_projection",
+    )
+    .unwrap();
+
+    let (first, second) = tokio::join!(
+        patch_metadata(&client, &url, token, retry_key, &with_icon),
+        patch_metadata(&client, &url, token, retry_key, &with_icon),
+    );
+    assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(first.1, second.1);
+    assert_ne!(
+        first.2, second.2,
+        "one request must replay the committed response"
+    );
+    assert_eq!(first.1["data"]["revision"], 6);
+    assert_eq!(first.1["data"]["icon_file_id"], file_id);
+    let committed = diesel::sql_query(
+        "SELECT (SELECT revision FROM mp_miniapp.miniapp a JOIN public.files f ON f.id=a.icon_file_id
+                  WHERE a.tenant_id=$1 AND a.id=$2 AND f.file_id=$4) AS revision,
+                (SELECT count(*) FROM mp_audit.audit_log WHERE tenant_id=$1 AND action='dev.apps.update') AS audits,
+                (SELECT count(*) FROM mp_search.search_outbox WHERE tenant_id=$1 AND doc_id=$2::uuid::text) AS intents,
+                (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND request_id=$3) AS receipts",
+    )
+    .bind::<SqlUuid,_>(tenant)
+    .bind::<SqlUuid,_>(app)
+    .bind::<SqlUuid,_>(retry_key)
+    .bind::<Text,_>(file_id)
+    .get_result::<DurableWrite>(&mut db)
+    .unwrap();
+    assert_eq!(
+        (
+            committed.revision,
+            committed.audits,
+            committed.intents,
+            committed.receipts
+        ),
+        (6, 2, 2, 1)
+    );
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Lists tenant references through the guarded operations surface and resolves them in the same runtime.
 #[actix_web::test]
 async fn should_select_an_active_tenant_using_the_operations_directory() {

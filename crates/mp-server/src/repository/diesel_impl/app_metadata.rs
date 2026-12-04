@@ -42,16 +42,29 @@ impl From<JsonApiError> for AppMetadataError {
     }
 }
 
+impl From<RepositoryError> for AppMetadataError {
+    /// Carries transactional audit, outbox and pool errors to the response boundary.
+    fn from(error: RepositoryError) -> Self {
+        Self::Database(error)
+    }
+}
+
 #[derive(QueryableByName)]
 struct AuthorizedApp {
     #[diesel(sql_type = SqlUuid)]
     id: Uuid,
-    #[diesel(sql_type = BigInt)]
-    revision: i64,
+    #[diesel(embed)]
+    metadata: MetadataRow,
     #[diesel(sql_type = Text)]
     org_state: String,
     #[diesel(sql_type = Text)]
     role: String,
+}
+
+/// Current metadata of an authorized app locked on the caller's connection.
+pub(crate) struct LockedApp {
+    pub id: Uuid,
+    pub before: DevAppsUpdateResponse,
 }
 
 #[derive(QueryableByName)]
@@ -159,7 +172,7 @@ pub fn prepare_icon_in(
     request: &DevAppsUpdateRequest,
 ) -> Result<AppIconSource, AppMetadataError> {
     let app = authorized_app_in(conn, tenant, actor, app_ref, false)?;
-    check_revision(request.expected_revision, app.revision)?;
+    check_revision(request.expected_revision, app.metadata.revision)?;
     let file_ref = request
         .icon_file_id
         .as_deref()
@@ -216,7 +229,10 @@ fn authorized_app_in(
     let alias = (!app_ref.starts_with("mp_app_")).then_some(app_ref);
     let lock_clause = if lock { " FOR UPDATE OF app" } else { "" };
     let app = diesel::sql_query(format!(
-        "SELECT app.id, app.revision, org.state AS org_state, member.role
+        "SELECT app.id, app.app_id, app.name, app.description, app.category, app.revision,
+                org.state AS org_state, member.role,
+                (SELECT f.file_id::text FROM public.files f
+                  WHERE f.tenant_id = $1 AND f.id = app.icon_file_id AND f.deleted_at IS NULL) AS icon_file_id
            FROM mp_miniapp.miniapp app
            JOIN mp_developer.developer_org org ON org.id = app.org_id AND org.tenant_id = app.tenant_id
            JOIN mp_developer.developer_member member ON member.org_id = org.id
@@ -238,6 +254,20 @@ fn authorized_app_in(
     Ok(app)
 }
 
+/// Locks the target after checking current tenant and organization membership.
+pub(crate) fn lock_in(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    actor: i64,
+    app_ref: &str,
+) -> Result<LockedApp, AppMetadataError> {
+    let app = authorized_app_in(conn, tenant, actor, app_ref, true)?;
+    Ok(LockedApp {
+        id: app.id,
+        before: app.metadata.into(),
+    })
+}
+
 /// Updates the app under the caller's tenant transaction, using a proof for any new icon.
 pub fn update_in(
     conn: &mut PgConnection,
@@ -247,9 +277,21 @@ pub fn update_in(
     request: &DevAppsUpdateRequest,
     icon: Option<&VerifiedAppIcon>,
 ) -> Result<DevAppsUpdateResponse, AppMetadataError> {
-    let app = authorized_app_in(conn, tenant, actor, app_ref, true)?;
+    let app = lock_in(conn, tenant, actor, app_ref)?;
+    update_locked_in(conn, tenant, actor, &app, request, icon)
+}
+
+/// Updates the app already locked on this tenant transaction.
+pub(crate) fn update_locked_in(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    actor: i64,
+    app: &LockedApp,
+    request: &DevAppsUpdateRequest,
+    icon: Option<&VerifiedAppIcon>,
+) -> Result<DevAppsUpdateResponse, AppMetadataError> {
     tracing::debug!(tenant_id = %tenant, app_id = %app.id, expected_revision = request.expected_revision, "checking mini-app metadata update");
-    check_revision(request.expected_revision, app.revision)?;
+    check_revision(request.expected_revision, app.before.revision)?;
     if request
         .name
         .as_deref()
