@@ -1273,7 +1273,22 @@ fn create_session(
     identity: ConsoleIdentity,
     now: DateTime<Utc>,
 ) -> Result<ConsoleRefreshGrant, SessionError> {
+    #[derive(QueryableByName)]
+    struct TenantState {
+        #[diesel(sql_type = Text)]
+        state: String,
+    }
+
     identity.validate(audience)?;
+    diesel::sql_query(
+        "SELECT pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtextextended($1::text, 91))",
+    )
+    .bind::<SqlUuid, _>(identity.tenant_id)
+    .execute(conn)?;
+    let tenant = diesel::sql_query("SELECT state FROM public.tenants WHERE id=$1")
+        .bind::<SqlUuid, _>(identity.tenant_id)
+        .get_result::<TenantState>(conn)?;
+    check_sign_in(true, &tenant.state, audience)?;
     evict_excess_sessions(conn, identity.tenant_id, identity.user_id, audience, now)?;
     diesel::sql_query(
         "INSERT INTO mp_identity.console_session
@@ -1289,6 +1304,27 @@ fn create_session(
     .bind::<Timestamptz, _>(now + absolute_ttl(audience))
     .execute(conn)?;
     issue_token(conn, identity)
+}
+
+/// Invalidates every console session after concurrent issuers have committed or rolled back.
+#[cfg(feature = "redis-cache")]
+pub(super) fn revoke_tenant_sessions(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), diesel::result::Error> {
+    diesel::sql_query(
+        "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1::text, 91))",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .execute(conn)?;
+    diesel::sql_query(
+        "UPDATE mp_identity.console_session SET revoked_at=$2 WHERE tenant_id=$1 AND revoked_at IS NULL",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Timestamptz, _>(now)
+    .execute(conn)?;
+    Ok(())
 }
 
 /// Reads the MFA requirement for one account under its tenant transaction.

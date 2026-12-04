@@ -102,7 +102,7 @@ impl NativeAccountStack {
         let role = format!("native_sdk_{}", Uuid::new_v4().simple());
         admin.batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_auth_app, mp_dist_app, mp_identity_readonly, mp_platform_app TO {role};
+             GRANT mp_auth_app, mp_dist_app, mp_identity_app, mp_platform_app TO {role};
              GRANT mp_auth_worker, mp_dist_worker, mp_notify_worker, mp_analytics_worker,
                    mp_audit_worker, mp_platform_worker, mp_identity_worker TO {role} WITH INHERIT FALSE, SET TRUE;
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};

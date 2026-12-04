@@ -13,9 +13,12 @@ pub struct TenantCache {
 impl TenantCache {
     /// Bind cache operations to the tenant already resolved by middleware.
     pub fn for_tenant(context: &TenantContext) -> Self {
-        Self {
-            tenant_id: context.tenant_id,
-        }
+        Self::for_tenant_id(context.tenant_id)
+    }
+
+    /// Binds maintenance operations to their database-resolved tenant.
+    pub(crate) fn for_tenant_id(tenant_id: Uuid) -> Self {
+        Self { tenant_id }
     }
 
     /// Read an entry by domain and resource ID within this tenant.

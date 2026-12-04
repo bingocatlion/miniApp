@@ -31,8 +31,17 @@ pub(crate) enum TenantApprovalAction {
 }
 
 impl TenantApprovalAction {
+    /// Resolves an action stored in an approval row.
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "tenant.suspend" => Some(Self::Suspend),
+            "tenant.unsuspend" => Some(Self::Unsuspend),
+            _ => None,
+        }
+    }
+
     /// Returns the durable executor key and required source state.
-    fn contract(self) -> (&'static str, &'static str) {
+    pub(super) fn contract(self) -> (&'static str, &'static str) {
         match self {
             Self::Suspend => ("tenant.suspend", "active"),
             Self::Unsuspend => ("tenant.unsuspend", "suspended"),
@@ -66,11 +75,11 @@ impl From<diesel::result::Error> for ApprovalRequestError {
 }
 
 #[derive(QueryableByName)]
-struct Target {
+pub(super) struct Target {
     #[diesel(sql_type = Text)]
-    state: String,
+    pub state: String,
     #[diesel(sql_type = BigInt)]
-    revision: i64,
+    pub revision: i64,
 }
 
 #[derive(QueryableByName)]
@@ -98,13 +107,7 @@ pub(crate) fn submit(
     audit: Option<&AuditLogManager>,
 ) -> Result<TxOutcome<tx::HttpWriteResponse>, ApprovalRequestError> {
     TenantTx::run_with(conn, request.tenant, |conn| {
-        let target = diesel::sql_query(
-            "SELECT state,revision FROM public.tenants WHERE id=$1 FOR NO KEY UPDATE",
-        )
-        .bind::<SqlUuid, _>(request.tenant)
-        .get_result::<Target>(conn)
-        .optional()?
-        .ok_or_else(|| JsonApiError::new(ErrorCode::TenantNotFound))?;
+        let target = lock_target(conn, request.tenant)?;
         let role = current_role(conn, request.actor)?
             .ok_or_else(|| JsonApiError::new(ErrorCode::PermissionDenied))?;
         if let Some(ctx) = idempotency {
@@ -139,8 +142,23 @@ pub(crate) fn submit(
     })
 }
 
+/// Reads the tenant state and serializes approval changes for that tenant.
+pub(super) fn lock_target(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+) -> Result<Target, ApprovalRequestError> {
+    diesel::sql_query("SELECT state,revision FROM public.tenants WHERE id=$1 FOR NO KEY UPDATE")
+        .bind::<SqlUuid, _>(tenant)
+        .get_result::<Target>(conn)
+        .optional()?
+        .ok_or_else(|| JsonApiError::new(ErrorCode::TenantNotFound).into())
+}
+
 /// Reads the operator's highest currently applicable platform role.
-fn current_role(conn: &mut PgConnection, actor: i64) -> Result<Option<String>, RepositoryError> {
+pub(super) fn current_role(
+    conn: &mut PgConnection,
+    actor: i64,
+) -> Result<Option<String>, RepositoryError> {
     Ok(diesel::sql_query(
         "SELECT v1 AS name FROM public.casbin_rule
          WHERE ptype='g' AND v0=$1 AND v2='*' AND v1 IN ('platform_admin','platform_security')

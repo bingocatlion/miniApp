@@ -4,6 +4,9 @@
 #[allow(dead_code)]
 #[path = "support/adapter_startup.rs"]
 mod adapter_startup;
+#[cfg(feature = "miniapp-distribution")]
+#[path = "support/manifest_fixture.rs"]
+mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -458,29 +461,33 @@ async fn running_console_with_cache(
         .local_addr()
         .unwrap()
         .port();
-    let mut server = adapter_startup::spawn_server(
-        directory,
-        database_url,
-        port,
-        &[
-            ("JWT_SECRET_DEV", "console-runtime-dev-signing-key-01"),
-            ("JWT_SECRET_TENANT", "console-runtime-tenant-signing-key-01"),
-            ("JWT_SECRET_OPS", "console-runtime-ops-signing-key-01"),
-            (
-                "CONSOLE_THROTTLE_KEY",
-                "local-fixture-console-throttle-key-01",
-            ),
-            ("CONSOLE_CAPTCHA_VERIFY_URL", &captcha_url),
-            ("CONSOLE_CAPTCHA_VERIFY_BEARER", "fixture-captcha-secret"),
-            ("KMS_BACKEND", "local"),
-            ("KMS_LOCAL_KEY_FILE", key.to_str().unwrap()),
-            ("KMS_CONSOLE_MFA_WRAP_REF", "console-runtime-fixture"),
-            ("CACHE_BACKEND", "redis"),
-            ("REDIS_URL", redis),
-            ("REDIS_KEY_PREFIX", redis_prefix),
-            ("AUDIT_BACKEND", "db"),
-        ],
-    );
+    let mut settings = vec![
+        ("JWT_SECRET_DEV", "console-runtime-dev-signing-key-01"),
+        ("JWT_SECRET_TENANT", "console-runtime-tenant-signing-key-01"),
+        ("JWT_SECRET_OPS", "console-runtime-ops-signing-key-01"),
+        (
+            "CONSOLE_THROTTLE_KEY",
+            "local-fixture-console-throttle-key-01",
+        ),
+        ("CONSOLE_CAPTCHA_VERIFY_URL", &captcha_url),
+        ("CONSOLE_CAPTCHA_VERIFY_BEARER", "fixture-captcha-secret"),
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", key.to_str().unwrap()),
+        ("KMS_CONSOLE_MFA_WRAP_REF", "console-runtime-fixture"),
+        ("CACHE_BACKEND", "redis"),
+        ("REDIS_URL", redis),
+        ("REDIS_KEY_PREFIX", redis_prefix),
+        ("AUDIT_BACKEND", "db"),
+    ];
+    let cdn_envelope = directory.join("cdn.envelope");
+    if cdn_envelope.is_file() {
+        settings.extend([
+            ("MANIFEST_CDN_BASE", "https://cdn.fixture.invalid/dist"),
+            ("CDN_SIGN_KEY_REF", "console-fixture-cdn"),
+            ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
+        ]);
+    }
+    let mut server = adapter_startup::spawn_server(directory, database_url, port, &settings);
     let client = reqwest::Client::builder()
         .no_proxy()
         .user_agent("console-audit-fixture")
@@ -2708,4 +2715,459 @@ async fn should_submit_tenant_approval_without_changing_tenant_state() {
     assert_eq!(revoked.json::<Value>().await.unwrap()["code"], 1103);
     server.kill().await.unwrap();
     captcha.stop(true).await;
+}
+
+/// Exercises two-person decisions and the atomic tenant transition over the real operations API.
+#[actix_web::test]
+async fn should_apply_only_one_authorized_tenant_approval() {
+    use mp_kernel::{
+        ids::PublicIdKind,
+        kms::{KmsEnvelope, LocalKmsEnvelope},
+    };
+
+    let (database_url, mut owner, tenant) = fixture();
+    let writer = reqwest::Url::parse(&database_url)
+        .unwrap()
+        .username()
+        .to_owned();
+    let other = Uuid::now_v7();
+    let expired = Uuid::now_v7();
+    let stale = Uuid::now_v7();
+    let forbidden = Uuid::now_v7();
+    let race = Uuid::now_v7();
+    let target = PublicIdKind::Tenant.encode(tenant.as_u128());
+    let race_target = PublicIdKind::Tenant.encode(other.as_u128());
+    owner.batch_execute(&format!(
+        "GRANT mp_audit_app, mp_saas_app, mp_auth_app, mp_dist_app, mp_ops_readonly TO {writer};
+         INSERT INTO public.tenants (id,name,domain,state,revision)
+           VALUES ('{other}','Race','approval-decision-race.invalid','active',9);
+         UPDATE public.tenants SET revision=7 WHERE id='{tenant}';
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind)
+           SELECT new.id,u.tenant_id,new.name,new.name||'@fixture.invalid',u.password_hash,u.account_kind
+             FROM public.users u CROSS JOIN (VALUES (84,'approval-admin'),(85,'approval-security')) new(id,name)
+            WHERE u.id=82;
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES
+           ('g','u:82','platform_security','*'),('g','u:84','platform_admin','*'),('g','u:85','platform_security','*'),
+           ('g','u:83','tenant_owner','{tenant}');
+         INSERT INTO mp_audit.approval (id,tenant_id,action,resource_ref,payload,requested_by,expires_at)
+           VALUES ('{expired}','{tenant}','tenant.suspend','{target}',
+                   jsonb_build_object('expected_revision',7,'requester_role','platform_security','reason','expired'),82,now()-interval '1 second'),
+                  ('{stale}','{tenant}','tenant.suspend','{target}',
+                   jsonb_build_object('expected_revision',6,'requester_role','platform_security','reason','stale'),82,now()+interval '1 hour'),
+                  ('{forbidden}','{tenant}','tenant.suspend','{target}',
+                   jsonb_build_object('expected_revision',7,'requester_role','platform_admin','reason','admin request'),84,now()+interval '1 hour'),
+                  ('{race}','{other}','tenant.suspend','{race_target}',
+                   jsonb_build_object('expected_revision',9,'requester_role','platform_security','reason','race'),82,now()+interval '1 hour');"
+    )).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    fs::write(&kms_key, [91; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    #[cfg(feature = "miniapp-distribution")]
+    let manifest = {
+        fs::write(
+            directory.path().join("cdn.envelope"),
+            kms.wrap("console-fixture-cdn", &[61; 32]).await.unwrap(),
+        )
+        .unwrap();
+        seed_approval_distribution(&mut owner, &database_url, tenant)
+    };
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let secret = b"12345678901234567890";
+    let envelope = kms.wrap("console-runtime-fixture", secret).await.unwrap();
+    diesel::sql_query(
+        "UPDATE public.users SET mfa_enabled=true,mfa_secret_enc=$1 WHERE id IN (82,84,85)",
+    )
+    .bind::<diesel::sql_types::Binary, _>(envelope)
+    .execute(&mut owner)
+    .unwrap();
+    let uri = format!(
+        "otpauth://totp/fixture?secret={}",
+        data_encoding::BASE32_NOPAD.encode(secret)
+    );
+    let mut ops = Vec::new();
+    for username in ["fixture-ops", "approval-admin", "approval-security"] {
+        let login = post(
+            &client,
+            &origin,
+            "admin/auth/login",
+            None,
+            json!({"username":username,"password":PASSWORD,"totp":enrollment_totp(&uri,0)}),
+            StatusCode::OK,
+            0,
+        )
+        .await;
+        ops.push(login["access_token"].as_str().unwrap().to_owned());
+    }
+    let (requester, admin, security) = (&ops[0], &ops[1], &ops[2]);
+    let staff = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let decide = |id: Uuid, action: &str, actor: &str, key: Uuid, scope: Option<&str>| {
+        let mut req = client
+            .post(format!("{origin}/api/v1/admin/approvals/{id}:{action}"))
+            .bearer_auth(actor)
+            .header("X-Request-Id", key.to_string())
+            .json(&json!({}));
+        if let Some(scope) = scope {
+            req = req.header("X-Tenant-Id", scope);
+        }
+        req.send()
+    };
+    let submit = |action: &str, revision: i64| {
+        client
+            .post(format!("{origin}/api/v1/admin/tenants/{target}:{action}"))
+            .bearer_auth(requester)
+            .header("X-Tenant-Id", &target)
+            .header("X-Request-Id", Uuid::now_v7().to_string())
+            .json(&json!({"expected_revision":revision,"reason":"Security review"}))
+            .send()
+    };
+    let response = submit("suspend", 7).await.unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let data: Value = response.json().await.unwrap();
+    let approval: Uuid = data["details"]["approval_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    for (id, actor, action, scope, status, code) in [
+        (
+            approval,
+            requester,
+            "approve",
+            None,
+            StatusCode::FORBIDDEN,
+            1103,
+        ),
+        (
+            approval,
+            requester,
+            "reject",
+            None,
+            StatusCode::FORBIDDEN,
+            1103,
+        ),
+        (
+            forbidden,
+            security,
+            "approve",
+            None,
+            StatusCode::FORBIDDEN,
+            1103,
+        ),
+        (
+            forbidden,
+            security,
+            "reject",
+            None,
+            StatusCode::FORBIDDEN,
+            1103,
+        ),
+        (
+            approval,
+            admin,
+            "approve",
+            Some(race_target.as_str()),
+            StatusCode::FORBIDDEN,
+            1103,
+        ),
+        (expired, admin, "approve", None, StatusCode::CONFLICT, 3900),
+        (expired, admin, "reject", None, StatusCode::CONFLICT, 3900),
+        (stale, admin, "approve", None, StatusCode::CONFLICT, 3901),
+    ] {
+        let res = decide(id, action, actor, Uuid::now_v7(), scope)
+            .await
+            .unwrap();
+        let actual_status = res.status();
+        let body: Value = res.json().await.unwrap();
+        assert_eq!(
+            (actual_status, body["code"].as_i64()),
+            (status, Some(code)),
+            "{action} {id}: {body}"
+        );
+    }
+
+    #[derive(QueryableByName)]
+    struct Evidence {
+        #[diesel(sql_type = Jsonb)]
+        proof: Value,
+    }
+    let inspect = |owner: &mut PgConnection, tenant: Uuid, approval: Uuid| {
+        diesel::sql_query(
+            "SELECT jsonb_build_object('state',t.state,'revision',t.revision,'approval',a.state,
+                 'actor',a.approved_by,'jobs',(SELECT count(*) FROM mp_auth.revocation_job
+                   WHERE tenant_id=t.id AND reason='tenant_suspended'),
+                 'audit',(SELECT count(*) FROM mp_audit.audit_log
+                   WHERE tenant_id=t.id AND action IN ('approval.rejected','approval.executed')
+                     AND after->>'approval_id'=a.id::text)
+                 ) AS proof
+               FROM public.tenants t JOIN mp_audit.approval a ON a.tenant_id=t.id WHERE t.id=$1 AND a.id=$2",
+        )
+        .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(approval)
+        .get_result::<Evidence>(owner).unwrap().proof
+    };
+    let before = inspect(&mut owner, tenant, approval);
+    assert_eq!(
+        before,
+        json!({"state":"active","revision":7,"approval":"pending","actor":null,"jobs":0,"audit":0})
+    );
+    #[cfg(feature = "miniapp-distribution")]
+    assert_approval_manifest(&client, &origin, &manifest, StatusCode::OK, 0).await;
+    let key = Uuid::now_v7();
+    owner.batch_execute(
+        "CREATE FUNCTION public.fail_tenant_revocation() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION 'fixture blocked revocation'; END $$;
+         CREATE TRIGGER fail_tenant_revocation BEFORE INSERT ON mp_auth.revocation_job
+           FOR EACH ROW WHEN (NEW.reason='tenant_suspended') EXECUTE FUNCTION public.fail_tenant_revocation();"
+    ).unwrap();
+    let failed = decide(approval, "approve", admin, key, Some(&target))
+        .await
+        .unwrap();
+    assert_eq!(failed.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(failed.json::<Value>().await.unwrap()["code"], 1003);
+    assert_eq!(inspect(&mut owner, tenant, approval), before);
+    owner
+        .batch_execute("DROP TRIGGER fail_tenant_revocation ON mp_auth.revocation_job")
+        .unwrap();
+
+    let applied = decide(approval, "approve", admin, key, Some(&target))
+        .await
+        .unwrap();
+    assert_eq!(applied.status(), StatusCode::OK);
+    let applied: Value = applied.json().await.unwrap();
+    assert_eq!(applied["data"]["state"], "executed");
+    let replayed = decide(approval, "approve", admin, key, Some(&target))
+        .await
+        .unwrap();
+    assert_eq!(replayed.status(), StatusCode::OK);
+    assert_eq!(replayed.headers()["x-idempotent-replay"], "true");
+    assert_eq!(replayed.json::<Value>().await.unwrap(), applied);
+    assert_eq!(
+        inspect(&mut owner, tenant, approval),
+        json!({"state":"suspended","revision":8,"approval":"executed","actor":84,"jobs":1,"audit":1})
+    );
+    #[cfg(feature = "miniapp-distribution")]
+    {
+        assert_approval_manifest(&client, &origin, &manifest, StatusCode::NOT_FOUND, 3301).await;
+        consume_approval_revocation(&mut owner, &database_url).await;
+    }
+
+    let restore = submit("unsuspend", 8).await.unwrap();
+    assert_eq!(restore.status(), StatusCode::ACCEPTED);
+    let restored: Value = restore.json().await.unwrap();
+    let restored_id: Uuid = restored["details"]["approval_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let restored = decide(restored_id, "approve", admin, Uuid::now_v7(), Some(&target))
+        .await
+        .unwrap();
+    assert_eq!(restored.status(), StatusCode::OK);
+    post(
+        &client,
+        &origin,
+        "tenant/auth/refresh",
+        None,
+        json!({"refresh_token":staff["refresh_token"]}),
+        StatusCode::UNAUTHORIZED,
+        1102,
+    )
+    .await;
+    assert_eq!(
+        inspect(&mut owner, tenant, restored_id),
+        json!({"state":"active","revision":9,"approval":"executed","actor":84,"jobs":1,"audit":1})
+    );
+    #[cfg(feature = "miniapp-distribution")]
+    {
+        assert_approval_manifest(&client, &origin, &manifest, StatusCode::OK, 0).await;
+        assert_approval_effects(&mut owner, tenant, manifest.expires_at);
+    }
+
+    let (accept, reject) = tokio::join!(
+        decide(race, "approve", admin, Uuid::now_v7(), Some(&race_target)),
+        decide(race, "reject", security, Uuid::now_v7(), Some(&race_target)),
+    );
+    let accept = accept.unwrap().status();
+    let reject = reject.unwrap().status();
+    let race_proof = inspect(&mut owner, other, race);
+    if accept == StatusCode::OK {
+        assert_eq!(reject, StatusCode::CONFLICT);
+        assert_eq!(
+            race_proof,
+            json!({"state":"suspended","revision":10,"approval":"executed","actor":84,"jobs":1,"audit":1})
+        );
+    } else {
+        assert_eq!((accept, reject), (StatusCode::CONFLICT, StatusCode::OK));
+        assert_eq!(
+            race_proof,
+            json!({"state":"active","revision":9,"approval":"rejected","actor":null,"jobs":0,"audit":1})
+        );
+    }
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
+/// Creates an eligible release and the credentials used across the suspend/restore cycle.
+#[cfg(feature = "miniapp-distribution")]
+fn seed_approval_distribution(
+    owner: &mut PgConnection,
+    database_url: &str,
+    tenant: Uuid,
+) -> mp_server::repository::diesel_impl::manifest_token::IssuedManifestToken {
+    use mp_server::repository::diesel_impl::manifest_token::ManifestTokenRepository;
+
+    let host = Uuid::now_v7();
+    let id = Uuid::now_v7();
+    let app = Uuid::now_v7();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+         VALUES ('{host}','{tenant}','approval-host','Approval Host',ARRAY['ios']);
+         INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key,platform)
+         VALUES ('{id}','{tenant}','{host}',decode(repeat('ab',32),'hex'),decode(repeat('cd',32),'hex'),'ios');"
+    )).unwrap();
+    let device = manifest_fixture::Device { tenant, host, id };
+    manifest_fixture::seed_manifest_release(owner, &device, app, "stable", 7200, "1.8.0");
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.oauth_client(tenant_id,miniapp_id,environment,client_id,webhook_url,webhook_events)
+         VALUES ('{tenant}','{app}','production','approval-client','https://webhook.fixture.invalid',ARRAY['app.listing_changed']),
+                ('{tenant}','{app}','sandbox','unsubscribed-client','https://webhook.fixture.invalid',ARRAY['version.published']);
+         INSERT INTO mp_auth.refresh_family(tenant_id,client_id,device_key_id,absolute_expires_at)
+         VALUES ('{tenant}','approval-client','{id}',now()+interval '1 day');
+         INSERT INTO mp_auth.access_token(token_hash,tenant_id,kind,client_id,scopes,refresh_family_id,expires_at)
+         SELECT decode(repeat('ab',32),'hex'),tenant_id,'user',client_id,ARRAY['profile'],id,now()+interval '15 minutes'
+           FROM mp_auth.refresh_family WHERE tenant_id='{tenant}';
+         INSERT INTO mp_auth.device_session(token_hash,tenant_id,device_key_id,expires_at)
+         VALUES (decode(repeat('bc',32),'hex'),'{tenant}','{id}',now()+interval '1 day');"
+    )).unwrap();
+    let mut restricted = PgConnection::establish(database_url).unwrap();
+    ManifestTokenRepository::issue(
+        &mut restricted,
+        device.tenant,
+        device.host,
+        device.id,
+        chrono::Utc::now(),
+    )
+    .unwrap()
+}
+
+/// Checks the serving binary with the same issued credential before and after a state change.
+#[cfg(feature = "miniapp-distribution")]
+async fn assert_approval_manifest(
+    client: &reqwest::Client,
+    origin: &str,
+    manifest: &mp_server::repository::diesel_impl::manifest_token::IssuedManifestToken,
+    status: StatusCode,
+    code: i64,
+) {
+    let response = client
+        .get(format!("{origin}/v1/dist/apps/alias_7200/manifest"))
+        .query(&[("mt", manifest.token.expose())])
+        .send()
+        .await
+        .unwrap();
+    let actual = response.status();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(
+        (actual, body["code"].as_i64()),
+        (status, Some(code)),
+        "{body}"
+    );
+    if status.is_success() {
+        assert_eq!(body["data"]["appId"], "alias_7200");
+    }
+}
+
+/// Processes the actual API-created job using the restricted worker and a real lease.
+#[cfg(feature = "miniapp-distribution")]
+async fn consume_approval_revocation(owner: &mut PgConnection, database_url: &str) {
+    use mp_server::{
+        db::DbPool,
+        oauth_revocation::OAuthRevocationWorker,
+        worker::{lease, SystemClock, Worker, WorkerCtx},
+    };
+
+    let role = format!("approval_worker_{}", Uuid::new_v4().simple());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_platform_app, mp_auth_worker TO {role};"
+        ))
+        .unwrap();
+    let mut url = reqwest::Url::parse(database_url).unwrap();
+    url.set_username(&role).unwrap();
+    let pool = DbPool::builder()
+        .max_size(2)
+        .build(diesel::r2d2::ConnectionManager::new(url.as_str()))
+        .unwrap();
+    let worker = OAuthRevocationWorker::new(std::sync::Arc::new(SystemClock));
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        worker.name(),
+        &role,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    let context = WorkerCtx {
+        pool,
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: role,
+        fencing,
+        cancel: tokio_util::sync::CancellationToken::new(),
+    };
+    assert_eq!(worker.tick(&context).await.unwrap(), 1);
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+}
+
+/// Verifies the committed, scoped effects after the original manifest credential serves again.
+#[cfg(feature = "miniapp-distribution")]
+fn assert_approval_effects(
+    owner: &mut PgConnection,
+    tenant: Uuid,
+    expiry: chrono::DateTime<chrono::Utc>,
+) {
+    #[derive(QueryableByName)]
+    struct Effects {
+        #[diesel(sql_type = Jsonb)]
+        receipt: Value,
+    }
+    let effects = diesel::sql_query(
+        "SELECT jsonb_build_object(
+           'refresh',(SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id=$1 AND state='revoked'),
+           'access',(SELECT count(*) FROM mp_auth.access_token WHERE tenant_id=$1 AND revoked_at IS NOT NULL),
+           'device',(SELECT count(*) FROM mp_auth.device_session WHERE tenant_id=$1 AND revoked_at IS NOT NULL),
+           'manifest',(SELECT count(*) FROM mp_dist.manifest_token WHERE tenant_id=$1 AND expires_at=$2 AND revoked_at IS NULL),
+           'r7_done',(SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id=$1 AND reason='tenant_suspended' AND state='done'),
+           'inbox',(SELECT jsonb_agg(recipient_user_id ORDER BY recipient_user_id) FROM mp_notify.inbox_item
+                    WHERE kind='tenant.suspended' AND params->>'tenant_id'=$1::text),
+           'mail',(SELECT jsonb_agg(to_addr ORDER BY to_addr) FROM mp_notify.mail_queue
+                   WHERE template='tenant.suspended' AND params->>'tenant_id'=$1::text),
+           'webhooks',(SELECT jsonb_agg(jsonb_build_array(client_id,payload->>'listing') ORDER BY id)
+                       FROM mp_notify.webhook_delivery WHERE tenant_id=$1 AND event='app.listing_changed')
+         ) AS receipt",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<diesel::sql_types::Timestamptz, _>(expiry)
+    .get_result::<Effects>(owner)
+    .unwrap();
+    assert_eq!(
+        effects.receipt,
+        json!({
+            "refresh":1,"access":1,"device":1,"manifest":1,"r7_done":1,"inbox":[83,84],
+            "mail":["approval-admin@fixture.invalid","staff@fixture.invalid"],
+            "webhooks":[["approval-client","delisted"],["approval-client","listed"]]
+        })
+    );
 }

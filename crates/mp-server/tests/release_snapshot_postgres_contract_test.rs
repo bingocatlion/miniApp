@@ -430,8 +430,15 @@ async fn should_read_both_cache_levels_and_evict_peer_after_invalidation() {
     inspect.set_bytes(&key, &encoded).unwrap();
     inspect.set_expiry(&key, 300).unwrap();
 
-    reader.invalidate(&a_context, a.app).await;
+    let sibling = reader.read(&b_context, b.app).await.unwrap().unwrap();
+    let sibling_key = format!("{prefix}{}:manifest:{}", b.tenant, b.app);
+    reader.invalidate_tenant(a.tenant).await.unwrap();
     assert!(!inspect.exists(&key).unwrap());
+    assert!(inspect.exists(&sibling_key).unwrap());
+    assert!(Arc::ptr_eq(
+        &reader.read(&b_context, b.app).await.unwrap().unwrap(),
+        &sibling
+    ));
     assert!(
         tokio::time::timeout(Duration::from_secs(2), subscription.apply_next())
             .await

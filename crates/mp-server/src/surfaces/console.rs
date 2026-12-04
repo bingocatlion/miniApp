@@ -243,15 +243,18 @@ fn system_tenant() -> Uuid {
     Uuid::parse_str(SYSTEM_ADMIN_TENANT_ID).expect("valid system tenant id")
 }
 
-/// Allows a system operator to name the suspended tenant being considered for restoration.
+/// Allows system operators to inspect and adjudicate tenant approvals during a suspension.
 fn allows_suspended_target(req: &ServiceRequest, code: ErrorCode) -> bool {
     cfg!(all(feature = "diesel-backend", feature = "redis-cache"))
         && code == ErrorCode::TenantSuspended
-        && req.method() == Method::POST
-        && super::idempotent::matches_resource::<mp_contract::AdminTenantsUnsuspend>(
-            req.path(),
-            "{tnt}",
-        )
+        && match *req.method() {
+            Method::POST => super::idempotent::matches_tenant_approval_write(req.path()),
+            Method::GET => {
+                req.path().strip_prefix(Surface::Admin.prefix())
+                    == Some(mp_contract::AdminApprovalsList::PATH)
+            }
+            _ => false,
+        }
 }
 
 /// Short-circuits with the error envelope (rendered inside the request context, so it carries

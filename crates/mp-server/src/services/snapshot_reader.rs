@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     cache::TenantCache,
     monitoring::{redis_metrics::CacheOperation, SystemMetrics},
+    repository::diesel_impl::release_snapshot::tenant_snapshot_keys,
 };
 
 use crate::{
@@ -126,6 +127,27 @@ impl SnapshotReader {
         }))
     }
 
+    /// Keeps the local cache subscribed until shutdown, reconnecting after an outage.
+    #[cfg(feature = "redis-cache")]
+    pub async fn run_invalidations(&self, shutdown: tokio_util::sync::CancellationToken) {
+        let receive = async {
+            loop {
+                match tokio::time::timeout(REDIS_TIMEOUT, self.subscribe_invalidations()).await {
+                    Ok(Ok(Some(mut subscription))) => {
+                        while matches!(subscription.apply_next().await, Ok(true)) {}
+                    }
+                    Ok(Ok(None)) => return,
+                    _ => tracing::debug!("release snapshot cache subscription unavailable"),
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        };
+        tokio::select! {
+            _ = shutdown.cancelled() => {},
+            _ = receive => {},
+        }
+    }
+
     /// Read a release snapshot in the authenticated request tenant.
     pub async fn read(
         &self,
@@ -160,12 +182,35 @@ impl SnapshotReader {
 
     /// Invalidate the snapshot after the source transaction commits.
     pub async fn invalidate(&self, context: &TenantContext, miniapp_id: Uuid) {
-        let key = (context.tenant_id, miniapp_id);
+        self.invalidate_key(context.tenant_id, miniapp_id).await;
+    }
+
+    /// Evicts every snapshot addressed by a committed tenant state change.
+    #[cfg(feature = "redis-cache")]
+    pub async fn invalidate_tenant(&self, tenant: Uuid) -> Result<(), RepositoryError> {
+        let pool = self.pool.clone();
+        let keys = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            tenant_snapshot_keys(&mut conn, tenant)
+        })
+        .await
+        .map_err(|error| {
+            RepositoryError::Internal(format!("tenant snapshot invalidation failed: {error}"))
+        })??;
+        for key in keys {
+            self.invalidate_key(tenant, key).await;
+        }
+        Ok(())
+    }
+
+    /// Serializes eviction with a local cache fill for the same key.
+    async fn invalidate_key(&self, tenant: Uuid, miniapp_id: Uuid) {
+        let key = (tenant, miniapp_id);
         self.local
             .entry(key)
             .and_compute_with(|_| async {
                 #[cfg(feature = "redis-cache")]
-                self.invalidate_shared(context, miniapp_id).await;
+                self.invalidate_shared(tenant, miniapp_id).await;
                 Op::Remove
             })
             .await;
@@ -283,7 +328,7 @@ impl SnapshotReader {
 
     /// Delete the shared entry before notifying peers to evict their process entries.
     #[cfg(feature = "redis-cache")]
-    async fn invalidate_shared(&self, context: &TenantContext, miniapp_id: Uuid) {
+    async fn invalidate_shared(&self, tenant: Uuid, miniapp_id: Uuid) {
         let Some(redis) = &self.redis else {
             return;
         };
@@ -293,7 +338,7 @@ impl SnapshotReader {
         else {
             return;
         };
-        let cache = TenantCache::for_tenant(context);
+        let cache = TenantCache::for_tenant_id(tenant);
         let resource = miniapp_id.to_string();
         if redis
             .attempt(
@@ -305,10 +350,7 @@ impl SnapshotReader {
         {
             return;
         }
-        let event = Invalidation {
-            tenant: context.tenant_id,
-            miniapp_id,
-        };
+        let event = Invalidation { tenant, miniapp_id };
         if let Ok(payload) = serde_json::to_vec(&event) {
             redis
                 .attempt(

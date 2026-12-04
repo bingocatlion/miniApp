@@ -1079,7 +1079,7 @@ async fn main() -> std::io::Result<()> {
         version::CONTRACT_RELEASE_ID
     );
     // 租户目录：public.tenants，30 秒进程内缓存（f2 任务 7.1）；无 Diesel 连接池时一律 1003
-    let tenant_directory: Arc<dyn surfaces::console::TenantDirectory> = {
+    let tenant_directory = {
         #[cfg(feature = "diesel-backend")]
         let inner: Arc<dyn surfaces::console::TenantDirectory> = match db_pool.clone() {
             Some(pool) => Arc::new(surfaces::tenancy::PgTenantDirectory::new(pool)),
@@ -1313,6 +1313,26 @@ async fn main() -> std::io::Result<()> {
         .clone()
         .filter(|_| serves_dist)
         .map(services::snapshot_reader::SnapshotReader::new);
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let snapshot_invalidator = dist_snapshots.clone().map(|reader| {
+        // Share the serving process's local entries and publish committed evictions to peers.
+        let reader = match surface_cache.clone() {
+            Some(cache) => reader.with_redis(cache, system_metrics.clone()),
+            None => reader,
+        };
+        web::Data::new(reader)
+    });
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let worker_handles = {
+        let mut handles = worker_handles;
+        if let Some(reader) = snapshot_invalidator.clone() {
+            let shutdown = worker_shutdown.clone();
+            handles.push(tokio::spawn(async move {
+                reader.run_invalidations(shutdown).await
+            }));
+        }
+        handles
+    };
     #[cfg(feature = "miniapp-distribution")]
     let launch_runtime = db_pool
         .clone()
@@ -1410,6 +1430,7 @@ async fn main() -> std::io::Result<()> {
     let server = HttpServer::new(move || {
         let mut app = App::new()
             .app_data(web::Data::from(app_state.clone()))
+            .app_data(web::Data::from(tenant_directory.clone()))
             .app_data(web::Data::new(cursor_codec.clone()))
             .app_data(web::Data::new(i18n.clone()))
             .app_data(web::Data::new(enforcer.clone()))
@@ -1425,6 +1446,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(branding) = &tenant_branding_runtime {
             app = app.app_data(branding.clone());
+        }
+        #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+        if let Some(reader) = &snapshot_invalidator {
+            app = app.app_data(reader.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(website) = &public_website_runtime {

@@ -538,6 +538,17 @@ pub trait ApprovalExecutor: Send + Sync {
 5. PlatformAdmin、PlatformSecurity 或 PlatformAuditor 可通过 `GET /api/v1/admin/approvals?page=1&page_size=20` 读取审批列表。提供 `X-Tenant-Id` 时使用中间件核验的租户选择，否则读取全平台审批。默认按 `created_at DESC, id DESC` 分页。每项包含 `approval_id`、`action`、`resource_ref`、`requested_by`、`state`、`reason`、`created_at`、`expires_at`、`executed_at`。理由仅投影执行载荷中的字符串字段，其他载荷内容保留在服务端。
 6. `idempotency::tx::run_http` 将业务提交和原始 HTTP 状态及完整信封保存到同一事务。审批相关写入在处理器确认当前权限和资源范围后，才可读取或重放业务回执。待审批记录重放 HTTP 202、3902 和同一审批标识。
 7. `POST /api/v1/admin/tenants/{tnt}:suspend` 与 `:unsuspend` 接收 `reason` 和可选的 `expected_revision`。申请包含近期 TOTP 证明，锁定并保存实际目标修订号及申请人最高适用角色。请求 ID 按目标租户和签名运营主体绑定，显式 `X-Tenant-Id` 须与路径一致。解封申请允许选择处于封禁状态的目标。待审批提交一并保存审计、合格审批人的通知及幂等回执，租户维持申请前的状态。
+8. 裁决端点接受 `{}` 或带 `reason` 的 JSON。成功信封的 `data` 包含 `approval_id` 和 `state`，批准返回 `executed`，驳回返回 `rejected`。HTTP 409 的 3900 表示审批已过期或状态已变化，3901 提供当前目标修订。客户端可复用同一请求 ID 重试相同裁决，并继续通过审批列表读取状态。
+9. 裁决按租户、审批的顺序加锁。封禁同时撤销控制台会话并登记 R7。控制台签发在租户事务中持共享锁并复核状态，使封禁涵盖并发签发的会话。审批提交后逐一清除目标租户的发布快照，并通过 Redis 通知其他进程清除本地条目。分发每次验证凭据时读取实时租户状态。
+
+```http
+POST /api/v1/admin/approvals/018f0000-0000-7000-8000-000000000001:approve
+Authorization: Bearer <ops-access-token>
+X-Request-Id: 018f0000-0000-7000-8000-000000000002
+Content-Type: application/json
+
+{"reason":"确认封禁范围和恢复条件"}
+```
 
 ### 14.7 平台设置与系统（`admin.system.*`、`admin.i18n.messages.*`、`public.locales.get`、`public.announcements.list`）
 

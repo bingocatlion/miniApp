@@ -156,10 +156,7 @@ fn is_write(method: &Method) -> bool {
 /// Defers lookups until the handler validates the current resource and write permission.
 fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -> bool {
     if surface == Surface::Admin && *method == Method::POST {
-        return matches_resource::<mp_contract::AdminTenantsSuspend>(path, "{tnt}")
-            || matches_resource::<mp_contract::AdminTenantsUnsuspend>(path, "{tnt}")
-            || matches_resource::<mp_contract::AdminApprovalsApprove>(path, "{id}")
-            || matches_resource::<mp_contract::AdminApprovalsReject>(path, "{id}");
+        return matches_tenant_approval_write(path);
     }
     #[cfg(feature = "miniapp-distribution")]
     {
@@ -171,6 +168,14 @@ fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -
         }
     }
     false
+}
+
+/// Matches the tenant-state commands whose handlers bind the target under lock.
+pub(super) fn matches_tenant_approval_write(path: &str) -> bool {
+    matches_resource::<mp_contract::AdminTenantsSuspend>(path, "{tnt}")
+        || matches_resource::<mp_contract::AdminTenantsUnsuspend>(path, "{tnt}")
+        || matches_resource::<mp_contract::AdminApprovalsApprove>(path, "{id}")
+        || matches_resource::<mp_contract::AdminApprovalsReject>(path, "{id}")
 }
 
 /// Matches a catalog path with a single resource placeholder and optional action suffix.
