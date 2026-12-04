@@ -325,7 +325,7 @@ soybean 的 `routeStore.initAuthRoute()` `[搬: src/store/modules/route/index.ts
 | 队列 | NDataTable，列：小程序、版本、提交人、提交时间、`due_at` 倒计时（NCountdown，过期标红 `expired`）、状态（pending / claimed + 领取人头像）、是否抽审（ops）。筛选 `state`、关键字；默认 `created_at DESC`。行操作：**领取**（`pending` 且 `hasAuth('tenant.reviews.claim')`）、**释放**（`claimed_by = me` 或 Admin）、**进入** |
 | 自审拦截 | 行内 `submitted_by === me` 时领取按钮禁用，title "不能审核本人提交（3202）" |
 | 工作台左栏 | 版本信息（NDescriptions）、校验报告（复用 §7.1 组件）、包结构 NTree、声明能力 / scope 与小程序已批准集合的差异（NTag 高亮新增项）、历史审核 NTimeline（`dev.reviews.get` 同形数据） |
-| 工作台右栏 | 审核模板 checklist（`tenant.review_templates.list` 取 `is_default` 模板，可切换；NCheckbox 列表，`required` 项必须勾选）；裁决 NRadioGroup `approve / reject`；`reason`（reject 必填，≥ 5 字 ≤ 500 字）；`expected_revision` 隐藏字段 |
+| 工作台右栏 | 审核模板 checklist（`tenant.review_templates.list` 取 `is_default` 模板，可切换；NCheckbox 列表，`required` 项必须勾选）；裁决 NRadioGroup `approve / reject`；`reason`（reject 必填，至少 10 字，前端最多输入 500 字，最短长度遵循 [审核服务详设](../services/mp-review.md#5-领取--释放--裁决)）；`expected_revision` 隐藏字段 |
 | 领取状态 | 未领取时右栏整体禁用并提示"先领取"（`3204 ReviewNotClaimed`）；他人领取时显示领取人与 2h 自动释放倒计时 |
 | 提交 | `tenant.reviews.decide`；成功 toast，队列 query 失效；`3201 ReviewAlreadyDecided` → 刷新并只读；`3901` → 冲突态；approve 后若进入平台复核显示"已转平台复核（抽审命中）" |
 | 实时窗（ops，可选） | `VITE_MP_REALTIME=Y` 时右上角 NDrawer 接 realtime 面，显示该租户审核员的实时领取 / 裁决事件；默认构建不含 |
