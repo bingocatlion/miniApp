@@ -62,6 +62,10 @@ F3 15.4 使用本机 Docker 的一次性 PostgreSQL 和 Redis，配合三台监�
 
 `MALLOC_ARENA_MAX=2` 的 600 秒对照无 OOM，冷阶段达到 300.02 请求/秒且零迭代丢弃。暖阶段清单与启动检查实发 989.93 和 495.23 请求/秒，清单命中下界 89.94%，共丢弃 8,908 次迭代。继续用独立 Docker 数据卷对照临时数据库的文件系统，保留 PostgreSQL 持久化设置。 [对照回执](../gates/evidence/f3-dist-20261204-arena-pilot/receipt.json)
 
+独立 Docker 数据卷对照出包达到每秒 995.41 次清单和 499.14 次启动检查，暖阶段在前两分钟出现速率缺口。新增单独存档的混合预热阶段，并以 60 秒冷测、120 秒预热和 1,800 秒正式暖测发起下一轮。 [数据卷回执](../gates/evidence/f3-dist-20261204-volume-pilot/receipt.json)
+
+新一轮已进入独立预热。冷阶段记录 17,301 次清单、700 次迭代丢弃、零传输错误，实发 288.35 请求/秒。该轮继续采集正式暖阶段数据，F3 15.4 持续负载验收保持待完成。
+
 ## 本机复跑
 
 需要 k6 2.4.0、Python 3.9 或更新版本、`psql` 和 Docker。示例使用独立 Cargo 目标目录与 dev profile，关闭调试符号。
@@ -79,7 +83,7 @@ MP_TEST_PG_STAT_STATEMENTS=1 scripts/migrate/test-env.sh run -- \
   --k6 "$(command -v k6)" --output output/f3-dist-baseline
 ```
 
-回执写入输出目录的 `receipt.json`，每个场景完成后更新一次。夹具与 API 进程退出后清理。使用 `--warm-seconds`、`--cold-seconds` 或 `--scale` 可缩短诊断试跑。
+回执写入输出目录的 `receipt.json`，每个场景完成后更新一次。夹具与 API 进程退出后清理。使用 `--warm-seconds`、`--cold-seconds` 或 `--scale` 可缩短诊断试跑。使用 `--warmup-seconds 120` 追加单独记录的混合预热，正式暖阶段仍使用 `--warm-seconds` 指定的完整时长。
 
 ## 容器内回环复跑
 

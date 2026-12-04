@@ -1,0 +1,288 @@
+{
+  "environment": {
+    "architecture": "aarch64",
+    "logicalCpus": 12,
+    "postgresVersion": "17.12 (Debian 17.12-1.pgdg12+1)",
+    "redisVersion": "7.4.12",
+    "k6Version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/arm64)",
+    "serverBinarySha256": "9942695913bcdcc438193923a0b25c8a4d7efbcfc8ceac550b1dd8f415866ac1",
+    "harnessSha256": "7cd1454351204dee4f6ee8b4a48a844c9d30cd0b391b2f808ec9c311b0011ed7",
+    "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79"
+  },
+  "network": "shared-loopback",
+  "storage": "Docker ext4 volume",
+  "durability": {
+    "fsync": true,
+    "synchronous_commit": true,
+    "wal_sync_method": "fdatasync"
+  },
+  "containerExit": {
+    "exitCode": 0,
+    "oomKilled": false
+  },
+  "cold": {
+    "configuredDurationSeconds": 60,
+    "manifest": {
+      "requests": 18001,
+      "p50Ms": 1.959667,
+      "p95Ms": 30.82825,
+      "p99Ms": 73.741333,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 300.02
+    },
+    "droppedIterations": 0
+  },
+  "warm": {
+    "configuredDurationSeconds": 600,
+    "manifest": {
+      "requests": 597246,
+      "p50Ms": 1.2794794999999999,
+      "p95Ms": 34.0669687499999,
+      "p99Ms": 1098.2993007,
+      "failed": 1,
+      "errorRate": 1.6743519420808177e-06,
+      "transportErrors": 1,
+      "requestsPerSecond": 995.41
+    },
+    "launch": {
+      "requests": 299485,
+      "p50Ms": 2.853458,
+      "p95Ms": 44.27218379999999,
+      "p99Ms": 563.0633467199998,
+      "failed": 0,
+      "errorRate": 0,
+      "transportErrors": 0,
+      "requestsPerSecond": 499.14
+    },
+    "droppedIterations": 3272,
+    "manifestSnapshotHitRateLowerBound": 0.8994683923682911,
+    "apiCpuPctOfOneCore": [
+      41.43,
+      41.6,
+      40.93
+    ],
+    "peakActiveVUs": 2163,
+    "requestWindows": [
+      {
+        "startSeconds": 0,
+        "endSeconds": 60,
+        "scenarios": {
+          "hot": {
+            "requests": 52893,
+            "waitingP95Ms": 620.5140256,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 5927,
+            "waitingP95Ms": 744.1330250999999,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 29886,
+            "waitingP95Ms": 322.86772975,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 60,
+        "endSeconds": 120,
+        "scenarios": {
+          "hot": {
+            "requests": 52519,
+            "waitingP95Ms": 1604.1917387999993,
+            "transportErrorCounts": {
+              "1050": 1
+            }
+          },
+          "cold": {
+            "requests": 5905,
+            "waitingP95Ms": 1803.5072087999988,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 29598,
+            "waitingP95Ms": 851.8383418999999,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 120,
+        "endSeconds": 180,
+        "scenarios": {
+          "hot": {
+            "requests": 53999,
+            "waitingP95Ms": 65.85583779999988,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 78.91683124999997,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 64.947399,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 180,
+        "endSeconds": 240,
+        "scenarios": {
+          "hot": {
+            "requests": 54000,
+            "waitingP95Ms": 5.178621149999996,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 8.59856664999999,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 14.34939165,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 240,
+        "endSeconds": 300,
+        "scenarios": {
+          "hot": {
+            "requests": 54000,
+            "waitingP95Ms": 7.647347899999995,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 12.114960099999994,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 29999,
+            "waitingP95Ms": 15.513691699999988,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 300,
+        "endSeconds": 360,
+        "scenarios": {
+          "hot": {
+            "requests": 54000,
+            "waitingP95Ms": 9.78837884999999,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 14.293194049999999,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 17.04210174999999,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 360,
+        "endSeconds": 420,
+        "scenarios": {
+          "hot": {
+            "requests": 54000,
+            "waitingP95Ms": 1.3896312499999999,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 2.7733624999999993,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 2.9456271000000003,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 420,
+        "endSeconds": 480,
+        "scenarios": {
+          "hot": {
+            "requests": 53999,
+            "waitingP95Ms": 20.81475839999994,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 26.455960449999974,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 38.97159104999997,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 480,
+        "endSeconds": 540,
+        "scenarios": {
+          "hot": {
+            "requests": 54000,
+            "waitingP95Ms": 1.43075,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6000,
+            "waitingP95Ms": 2.8957916999999997,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30000,
+            "waitingP95Ms": 8.006177399999999,
+            "transportErrorCounts": {}
+          }
+        }
+      },
+      {
+        "startSeconds": 540,
+        "endSeconds": 600,
+        "scenarios": {
+          "hot": {
+            "requests": 54003,
+            "waitingP95Ms": 1.4863130999999996,
+            "transportErrorCounts": {}
+          },
+          "cold": {
+            "requests": 6001,
+            "waitingP95Ms": 2.983542,
+            "transportErrorCounts": {}
+          },
+          "launch": {
+            "requests": 30002,
+            "waitingP95Ms": 8.09173895,
+            "transportErrorCounts": {}
+          }
+        }
+      }
+    ]
+  },
+  "resources": {
+    "peakContainerMemoryBytes": 3182772224,
+    "oomEvents": 0,
+    "resourceSamplesSha256": "6ab36f5a283de44c6886c12765334c9511790366abd9601273e99f6d2c60e292"
+  },
+  "sustainedLoadAudit": "failed"
+}

@@ -13,6 +13,18 @@ baseline = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(baseline)
 
 
+class BenchmarkPhases(unittest.TestCase):
+    """Keep every timed phase visible without shortening the recorded benchmark."""
+
+    def test_warmup_is_optional_and_adds_its_own_phase(self):
+        """Record startup load separately while preserving the full cold and warm windows."""
+        self.assertEqual(baseline.benchmark_phases(60, 0, 1800), [("cold", 60), ("warm", 1800)])
+        self.assertEqual(
+            baseline.benchmark_phases(60, 120, 1800),
+            [("cold", 60), ("warmup", 120), ("warm", 1800)],
+        )
+
+
 class ResourceSamples(unittest.TestCase):
     """Verify memory observations distinguish anonymous memory from tmpfs."""
 

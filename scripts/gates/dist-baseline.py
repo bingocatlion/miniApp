@@ -468,12 +468,13 @@ def resource_sample(database, started, postgres_cpu, inside_container, load, api
 
 def run_phase(args, private, database, services, servers, prefix, fixture, phase, duration):
     """Run one timed scenario and collect its database and process CPU deltas."""
+    workload = 'cold' if phase == 'cold' else 'warm'
     layout, apps, tokens, cold_keys = fixture
     target = args.output / (phase + '-k6.json')
     origins, processes = servers
     redis_cli = services.redis_cli
     write_json(private / 'config.json', layout | {'origins': origins})
-    if phase == 'warm':
+    if workload == 'warm':
         # Remove cold Redis entries and allow the 10s process TTL from PF-02 to expire.
         evict_cold(redis_cli, prefix, cold_keys)
         time.sleep(11)
@@ -501,7 +502,7 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
              PERF / 'dist.js'],
             env=os.environ | {
                 'DIST_FIXTURE': str(private), 'DIST_SUMMARY': str(target),
-                'DIST_PHASE': phase, 'DIST_DURATION': f'{duration}s', 'DIST_SCALE': str(args.scale),
+                'DIST_PHASE': workload, 'DIST_DURATION': f'{duration}s', 'DIST_SCALE': str(args.scale),
                 'DIST_DIAGNOSTICS': '1' if args.diagnostics else '0',
                 'DIST_MANIFEST_VU_BUFFER_MS': str(args.manifest_vu_buffer_ms),
             }, stdout=log, stderr=log)
@@ -511,10 +512,10 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
                     status = load.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     pg_cpu.append(services.sample_postgres_cpu())
-                    if phase == 'warm' and time.monotonic() - last_eviction >= 150:
+                    if workload == 'warm' and time.monotonic() - last_eviction >= 150:
                         evict_cold(redis_cli, prefix, cold_keys)
                         last_eviction = time.monotonic()
-                        print(f'warm phase at {round(last_eviction - started)}s', flush=True)
+                        print(f'{phase} phase at {round(last_eviction - started)}s', flush=True)
                     if samples_log is not None:
                         sample = resource_sample(database, started, pg_cpu[-1], args.inside_container,
                                                  load, processes)
@@ -557,6 +558,8 @@ def main():
     for tool in ('server', 'migrate', 'k6', 'output'):
         parser.add_argument(f'--{tool}', type=Path, required=True)
     parser.add_argument('--warm-seconds', type=int, default=1800)
+    parser.add_argument('--warmup-seconds', type=int, default=0,
+                        help='add a separately reported mixed-load warmup before the timed warm phase')
     parser.add_argument('--cold-seconds', type=int, default=60, choices=range(1, 67), metavar='1..66')
     parser.add_argument('--scale', type=float, default=1)
     parser.add_argument('--diagnostics', action='store_true',
@@ -566,7 +569,7 @@ def main():
     parser.add_argument('--inside-container', action='store_true',
                         help='start private PostgreSQL and Redis in the dedicated benchmark container')
     args = parser.parse_args()
-    if args.warm_seconds < 1 or not 0 < args.scale <= 1:
+    if args.warm_seconds < 1 or args.warmup_seconds < 0 or not 0 < args.scale <= 1:
         parser.error('invalid workload duration or rate scale')
     for tool in ('server', 'migrate', 'k6', 'output'):
         setattr(args, tool, getattr(args, tool).resolve())
@@ -577,6 +580,15 @@ def main():
         private = Path(directory)
         with test_services(private, args.inside_container) as services:
             run_benchmark(args, private, services)
+
+
+def benchmark_phases(cold_seconds, warmup_seconds, warm_seconds):
+    """Return the timed benchmark phases in execution order."""
+    phases = [('cold', cold_seconds)]
+    if warmup_seconds:
+        phases.append(('warmup', warmup_seconds))
+    phases.append(('warm', warm_seconds))
+    return phases
 
 
 def run_benchmark(args, private, services):
@@ -602,7 +614,7 @@ def run_benchmark(args, private, services):
     with start_servers(args, private, env, prefix) as servers:
         fixture = seed_fixture(private, database, receipt)
         phases = {}
-        for phase, duration in (('cold', args.cold_seconds), ('warm', args.warm_seconds)):
+        for phase, duration in benchmark_phases(args.cold_seconds, args.warmup_seconds, args.warm_seconds):
             print(f'Running {phase} distribution phase for {duration}s at scale {args.scale}', flush=True)
             phases[phase] = run_phase(args, private, database, services, servers, prefix,
                                       fixture, phase, duration)
