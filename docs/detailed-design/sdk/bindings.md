@@ -964,7 +964,7 @@ Dart 的存储接口返回 Future，并按顺序完成已排队的操作。宿�
 | 产物 | 渠道 | 坐标 | 版本 |
 |---|---|---|---|
 | Android | Maven（JitPack 首版，后迁私有 Maven / Central） | `co.mp:mp-sdk`、`co.mp:mp-sdk-dimina` | 与 `mp-sdk-core` 同号，如 `0.3.2` |
-| iOS / macOS | SwiftPM（二进制 target 指向 Release 附件的 xcframework.zip + checksum） | `MpSdk`、`MpSdkDimina` | 同上，git tag `ios-v0.3.2` |
+| iOS / macOS | SwiftPM（二进制 target 指向 Release 附件的 xcframework.zip + checksum） | `MpSdk`、`MpSdkDimina` | 同上，SwiftPM 发布仓库使用语义化 Git 标签，例如 `0.3.2` |
 | Harmony | ohpm | `@mp/sdk`、`@mp/sdk-dimina`（.har） | 同上 |
 | Web 宿主 | npm | `@mp/host-web` | 同上 |
 | 控制台 | npm | `@mp/console-sdk` | 独立号，随 `contract_release_id` |
@@ -972,6 +972,18 @@ Dart 的存储接口返回 Future，并按顺序完成已排队的操作。宿�
 | Flutter | pub.dev（私有 hosted） | `mp_sdk` | 同 core |
 
 兼容：服务端按 `X-SDK-Version` 保证最近 4 个 minor（api-conventions §8）；`mp-sdk-dimina` 声明支持的 dimina 版本区间（首版 `[1.8.0, 1.9.0)`），宿主启动时检查 `Dimina` 版本不在区间内打 warn 并上报。
+
+### SDK 版本预检
+
+在仓库根目录运行以下命令。脚本以 Cargo 工作区的 `mp-sdk-core` 版本为准，核对绑定 crate、Android Maven 发布配置、Dart 与 Flutter 清单、Dart Android 版本声明、共享构建配置以及 WASM 和 Web 宿主包清单。控制台和小程序 JS 包各自维护版本。
+
+```sh
+python3 scripts/ci/verify_sdk_versions.py
+```
+
+`sdk-core` CI 作业在运行 Rust 测试前执行同一检查。发布验收还需读取 JitPack POM、实际 SwiftPM 解析版本和 npm 包元数据，并比对真实 SDK 请求的 `X-SDK-Version`。
+
+SwiftPM 从发布 Git 仓库根目录的 `Package.swift` 读取产品，并用 Git 标签选择版本。Swift 6.4.2 的本地解析探针使用同一提交验证，只有 `ios-v0.1.0` 时精确依赖 `0.1.0` 解析失败，增加 `0.1.0` 标签后解析成功。 [回归记录](../../bugfix/BugFix-20261204-sdk-release-preflight.md)
 
 ### Android 发布产物校验
 

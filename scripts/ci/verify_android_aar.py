@@ -2,7 +2,6 @@
 
 import argparse
 from io import BytesIO
-import json
 from pathlib import Path
 import re
 import shutil
@@ -11,6 +10,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import ZipFile
+
+from verify_sdk_versions import read_workspace_versions
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -70,12 +71,7 @@ def verify_pom(pom, sdk_version):
 
 def read_sdk_version():
     """Derive the release version from Cargo and check both native crates agree."""
-    metadata = subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
-        cwd=REPO,
-        text=True,
-    )
-    versions = {item["name"]: item["version"] for item in json.loads(metadata)["packages"]}
+    versions = read_workspace_versions(REPO)
     version = versions["mp-sdk-core"]
     if versions["mp-sdk-ffi"] != version:
         raise ValueError("mp-sdk-core and mp-sdk-ffi release versions differ")

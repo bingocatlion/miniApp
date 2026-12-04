@@ -673,3 +673,4 @@
 | 2026-12-04 | BF-20261204-F1-PR-GATES-01 | PR 证据段、分支名及 ADR 检查与契约不一致 | F1 / CI | 空白证据段吞入下一标题，分支规则少两种前缀，ADR 检查未区分新增与编辑 | LF、CRLF、Git PR 三点差异及本地工作流命令 | [详情](docs/bugfix/BugFix-20261204-f1-pr-gates.md) |
 | 2026-12-04 | BF-20261204-F3-DIST-DIAGNOSTICS-01 | 混合负载传输失败缺少分段定位信息 | F3 / 分发基准 | k6 只保留全程故障计数，无法关联请求类型、失败时间和资源压力 | 回环连接拒绝按三类场景计数，实库采样核对窗口总量及资源记录 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md) |
 | 2026-12-04 | BF-20261204-F3-VU-ALLOCATION-01 | 清单压测无法单独调节虚拟用户预分配 | F3 / 压测 | 固定比例用于所有场景，汇总缺少虚拟用户配置 | k6 inspect 比对 500 ms 与 800 ms 配置的清单虚拟用户和三路速率 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#清单虚拟用户的预分配) |
+| 2026-12-04 | BF-20261204-F6-SDK-RELEASE-PREFLIGHT-01 | SDK 发布缺少跨平台版本预检，Swift 工具链夹具过期 | F6 / SDK CI | 版本分散在各平台，Cargo 夹具缺少当前打包脚本读取的工作区信息 | 版本漂移回归、四目标 SDKROOT 断言、SwiftPM 本地精确版本解析 | [详情](docs/bugfix/BugFix-20261204-sdk-release-preflight.md) |

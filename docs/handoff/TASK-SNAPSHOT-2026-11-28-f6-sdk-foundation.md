@@ -1176,3 +1176,8 @@
 - 完整 Swift Release xcframework 通过三切片架构和路径扫描。SwiftPM 本机 35 项通过、4 项跳过。标准 macOS 动态库打包、Dart Linux 和 CI 验收继续跟踪。
 - 标准 Dart macOS ARM64 Release 打包已通过。修复 Cargo 产物目录及 Darwin 后置裁剪，包内库保留 1,175 个外部定义符号，三个管理面路径均为零。七项 Dart 原生测试通过。F6 仍为 45/73，7.8 的 Dart Linux 和 SDK 工作流继续跟踪。 [Dart Release 回执](../gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
 - Dart Linux x86-64 Release 通过本机离线 Docker 构建、C ABI 加载、管理面路径扫描和七项 Dart 原生测试。F6 仍为 45/73，7.8 的 GitHub SDK 工作流门禁仍需验收。 [Linux Release 回执](../gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
+
+## 2026-12-04 · F6 7.9 宿主 SDK 版本预检
+
+- SDK 发布候选源码版本统一为 `0.1.0`。CI 已配置检查，本机 12 项 Python 检查、6 项静态和工具链测试通过。修复了 Swift 打包测试中的 Cargo 模拟输出，继续验证四个 Apple 目标的 SDKROOT。
+- SwiftPM 在本地 Git 夹具中解析纯语义化标签成功，原文档的 `ios-v` 标签无法满足精确版本依赖。F6 当前为 48/73。7.9 继续跟踪发布渠道实物和运行时请求头。 [验收记录](../bugfix/BugFix-20261204-sdk-release-preflight.md)

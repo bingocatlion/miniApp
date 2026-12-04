@@ -51,6 +51,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Verify host SDK version alignment
+        run: |
+          python3 -m unittest discover -s scripts/ci -p test_verify_sdk_versions.py
+          python3 scripts/ci/verify_sdk_versions.py
       - run: |
           if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; cargo build -p mp-contract --example sdk_stub; exit 0; fi
           cargo test -p mp-sdk-core --features management
