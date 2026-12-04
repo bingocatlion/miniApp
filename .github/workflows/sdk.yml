@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs
+      - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/verify-feature-matrix.test.mjs
       - run: node scripts/ci/sdk-static.mjs
       - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_swiftpm_release.py
@@ -80,6 +80,8 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/ci -p test_verify_sdk_versions.py
           python3 scripts/ci/verify_sdk_versions.py
+      - name: Check native SDK management isolation
+        run: MATRIX_ONLY=no-management bash sdk/scripts/verify-feature-matrix.sh
       - run: |
           if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; cargo build -p mp-contract --example sdk_stub; exit 0; fi
           cargo test -p mp-sdk-core --features management
@@ -97,6 +99,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Test console WASM route and size checks
         run: node --test sdk/scripts/check-console-wasm.test.mjs
+      - name: Verify the explicit Web host feature builds
+        run: MATRIX_ONLY=bindings-wasm/host- bash sdk/scripts/verify-feature-matrix.sh
       - run: |
           if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
           cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev

@@ -1185,3 +1185,8 @@
 - 原生 SDK 的资料 GET 与授权 DELETE 补齐 `X-SDK-Version`。回环验证包括原有签名 POST 和 IM 凭据兑换。Chrome 和 WebKit 各捕获 14 个版本为 `0.1.0` 的平台请求，与 WASM 导出版本和 npm 清单一致。7.9 保持待实际发布验收。 [请求头回归](../bugfix/BugFix-20261204-sdk-platform-version-header.md)
 - SwiftPM 预发布打包生成含远程二进制配置的仓库目录、独立三切片 ZIP 与语义化标签回执。SwiftPM 本机解析和真实 ZIP 校验通过。当前工作区头文件与旧二进制不符时，打包命令拒绝生成产物。 [打包命令](../detailed-design/sdk/bindings.md#swiftpm-发布制品) · [本机回执](../gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
 - Web 宿主 npm 预发布制品已按核心版本重建。在带鉴权的回环 registry 验证受限发布、`next` 标签、下载以及独立消费者导入。匿名读取被拒绝。 [打包命令](../detailed-design/sdk/bindings.md#web-宿主-npm-制品) · [本机回执](../gates/evidence/f6-local-npm-stage-20261204/receipt.json)
+
+## 2026-12-04 · F6 2.9 Web 宿主与原生隔离矩阵
+
+- 显式验证带 IM 和基础版 Web 宿主，两个 WASM 构建通过。基础版不解析 `mp-im-protocol`，选配 IM 的构建包含协议依赖。三种原生管理 feature 均以约定的编译诊断拒绝。
+- SC-04 现在正确记录 Cargo 依赖图读取失败。现有 Web 宿主与 native 隔离检查已加入 SDK CI 配置，完整移动端与控制台矩阵待验。 [矩阵回归](../bugfix/BugFix-20261204-sdk-feature-matrix.md)

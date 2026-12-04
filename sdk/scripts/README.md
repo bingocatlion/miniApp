@@ -689,15 +689,10 @@ Runs strict wasm checks with `RUSTFLAGS='-D warnings'`:
 - `STRICT_TOTAL_DURATION`, `STRICT_EXIT_CODE`
 
 #### `verify-feature-matrix.sh` - Feature Matrix Validation
-Runs a repeatable feature-flag compile matrix across core and bindings:
-- Required matrix:
-  - `mp-sdk-core` default/native-tls/rustls-tls/client-storage-redb
-  - `mp-sdk-core` wasm (`js,client-storage-indexeddb`)
-  - `mp-sdk-ffi` (`native-tls,client-storage-redb`)
-  - `mp-sdk-wasm` wasm (`js,indexeddb,client-storage-indexeddb,single-threaded`)
-- Optional non-blocking matrix:
-  - `mp-sdk-core` wasm (`js,sqlite,client-storage-indexeddb`) for environments with clang wasm target support.
-- Auto-installs Rust target `wasm32-unknown-unknown` when missing.
+
+Runs the SDK's native, mobile and Web feature matrix. The Web host release has explicit build rows with and without IM. The script verifies that non-IM release graphs exclude `mp-im-protocol`, native defaults exclude console management features, and prohibited configurations fail with the expected diagnostic.
+
+Use `MATRIX_ONLY=bindings-wasm/host- bash sdk/scripts/verify-feature-matrix.sh` to run the Web host rows. The script reports skipped rows when a target or platform toolchain is missing. [Supported feature combinations](../../docs/detailed-design/migration/sdk-fork-plan.md#5-编译矩阵)
 
 #### `run-wasm-preflight.sh` - Unified WASM Preflight Gate
 Runs the full wasm CI preflight sequence through one entry:

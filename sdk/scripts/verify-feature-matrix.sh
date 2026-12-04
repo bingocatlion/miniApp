@@ -173,13 +173,13 @@ check "core/wasm/console-dev" "$WASM" -- -p mp-sdk-core --no-default-features --
 check "core/wasm/console-tenant" "$WASM" -- -p mp-sdk-core --no-default-features --features management-tenant,js
 check "core/wasm/console-ops" "$WASM" -- -p mp-sdk-core --no-default-features --features management-ops,js
 check "core/wasm/management-all" "$WASM" -- -p mp-sdk-core --no-default-features --features management,js
-# fork-plan §5 host row verbatim. NOTE: client-storage-indexeddb implies `im` (sdk-fork-plan §1:
-# im-protocol client storage), so this row links mp-im-protocol; the non-IM web host set follows.
-check "core/wasm/host(fork-plan row, implies im)" "$WASM" -- -p mp-sdk-core --no-default-features --features file,media,store,request,updates,client-storage-indexeddb,js
+check "core/wasm/host-im" "$WASM" -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,im,client-storage-indexeddb,js"
 check "core/wasm/host-non-im" "$WASM" -- -p mp-sdk-core --no-default-features --features "$NON_IM_CORE,indexeddb,js"
 
 # ---- negative rows ---------------------------------------------------------------------------
-check_fails "core/host/management-dev-must-fail" "management-* features are wasm32-only" host -- -p mp-sdk-core --no-default-features --features management-dev
+for surface in management-dev management-tenant management-ops; do
+    check_fails "core/host/$surface-must-fail" "management-* features are wasm32-only" host -- -p mp-sdk-core --no-default-features --features "$surface"
+done
 check_fails "core/host/e2ee-must-fail" "feature \`e2ee\` is reserved until MVP5 (D15)" host -- -p mp-sdk-core --features e2ee
 
 # ---- reverse assertions: non-IM builds do not link mp-im-protocol ----------------------------
@@ -212,8 +212,11 @@ if selected "tree/p2p-carrier"; then
 fi
 # SC-04: native default feature graph has no management feature.
 if selected "tree/host/no-management (SC-04)"; then
-    if cargo tree -q -p mp-sdk-core -e features 2>/dev/null | grep -q 'management'; then
-        record_fail "tree/host/no-management (SC-04)"
+    if ! native_features="$(cargo tree --locked -q -p mp-sdk-core -e features -i mp-sdk-core 2>&1)"; then
+        printf '%s\n' "$native_features"
+        record_fail "tree/host/no-management (SC-04): Cargo could not resolve the feature graph"
+    elif grep -Eq 'mp-sdk-core feature "management(-dev|-tenant|-ops)?"' <<<"$native_features"; then
+        record_fail "tree/host/no-management (SC-04): a management feature is enabled"
     else
         record_pass "tree/host/no-management (SC-04)"
     fi
@@ -231,6 +234,9 @@ check "bindings-ffi/host/client-storage-sqlite" host -- -p mp-sdk-ffi --no-defau
 check "bindings-ffi/android" aarch64-linux-android -- -p mp-sdk-ffi --no-default-features --features android,host,im-group,animation
 check "bindings-ffi/ios" aarch64-apple-ios -- -p mp-sdk-ffi
 check "bindings-wasm/default" "$WASM" -- -p mp-sdk-wasm
+check "bindings-wasm/host-non-im" "$WASM" -- -p mp-sdk-wasm --no-default-features --features host,js,single-threaded
+no_im_protocol "tree/bindings-wasm/host-non-im" "$WASM" mp-sdk-wasm -- --no-default-features --features host,js,single-threaded
+check "bindings-wasm/host-im" "$WASM" -- -p mp-sdk-wasm --no-default-features --features host,js,single-threaded,client-storage-indexeddb
 check "bindings-wasm/js+indexeddb+client-storage-indexeddb" "$WASM" -- -p mp-sdk-wasm --no-default-features --features js,indexeddb,client-storage-indexeddb,single-threaded
 for console in console-dev console-tenant console-ops; do
     check "bindings-wasm/$console" "$WASM" -- -p mp-sdk-wasm --no-default-features --features "$console"

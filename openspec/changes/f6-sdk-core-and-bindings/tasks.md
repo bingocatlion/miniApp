@@ -36,6 +36,7 @@
 - [ ] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
   - 进展（2026-11-02）：脚本已重写（新 crate 名 / feature；REQUIRED 编译行、`management-*` native 与 `e2ee` 的必败行、非 im 的 `cargo tree -i mp-im-protocol` 反向断言（host / android / ios / ohos / wasm）与 im 对照、SC-04 `-e features` 无 management；缺目标或 NDK / iphoneos SDK / OHOS NDK 时 SKIP）。本机结果：31 passed、0 failed、5 skipped（core 与 ffi 的 android / ios、core ohos：无 NDK / Xcode）、4 pending（`mp-sdk-wasm` 的 console-* 与非 im 的 ffi，归第 7 组），退出码 0。fork-plan §5 wasm host 行含 `client-storage-indexeddb`，按 §1 它隐含 `im`，所以脚本另加非 im 的 `host-non-im` 行（`indexeddb` 代替）；host 行定义待定。移动端行与 pending 行需 CI 补齐后勾选。
   - 进展（2026-11-29）：原生 FFI 无 IM 的编译与 `mp-im-protocol` 依赖树反向断言均通过。本条继续跟踪移动端与 console 构建矩阵。
+  - 进展（2026-12-04）：完成基础 Web 宿主及选配 IM 的实际 WASM 编译与依赖核对，原生三个管理 feature 均通过禁用反向编译。SC-04 现在对 Cargo 依赖图读取失败报错。完整移动端和控制台矩阵仍待验收。 [矩阵回归](../../../docs/bugfix/BugFix-20261204-sdk-feature-matrix.md)
 - [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）

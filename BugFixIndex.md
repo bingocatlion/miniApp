@@ -677,3 +677,4 @@
 | 2026-12-04 | BF-20261204-F3-DIST-MEMORY-STAT-01 | 分发压测内存总量无法区分匿名页、文件页和 tmpfs | F3 / 压测诊断 | cgroup 采样缺少 `memory.stat` 的组成计数 | 模拟 cgroup 组成回归、独立 Docker 实际采样 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#容器内存构成) |
 | 2026-12-04 | BF-20261204-F6-SDK-VERSION-HEADER-01 | SDK 查询资料和撤销授权缺少版本头 | F6 / 平台 SDK HTTP | 版本头由签名 POST 调用方添加，GET 和 DELETE 路径没有继承 | 原生回环三方法与 IM 凭据交换、Chrome 和 WebKit 请求抓取 | [详情](docs/bugfix/BugFix-20261204-sdk-platform-version-header.md) |
 | 2026-12-04 | BF-20261204-F3-DIST-PROCESS-MEMORY-01 | 分发长测无法关联 API 和 k6 的常驻内存 | F3 / 压测诊断 | 容器总量把不同工作进程的匿名页合并 | Linux 进程状态夹具、Docker 实际进程采样 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#进程内存归属) |
+| 2026-12-04 | BF-20261204-F6-SDK-MATRIX-01 | Cargo 依赖图读取失败时隔离检查误报通过 | F6 / SDK feature 矩阵 | SC-04 用同一分支处理无匹配与 Cargo 失败 | 失败及越界探针、真实依赖图和显式 Web 宿主组合 | [详情](docs/bugfix/BugFix-20261204-sdk-feature-matrix.md) |

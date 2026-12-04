@@ -113,7 +113,9 @@ cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features
 cargo check -p mp-sdk-ffi --target aarch64-linux-android --features android
 cargo check -p mp-sdk-ffi --target aarch64-apple-ios
 cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features console-dev   # console-tenant / console-ops 同理
-cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown                  # host 默认
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features host,js,single-threaded
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features host,js,single-threaded,client-storage-indexeddb
+cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown                  # 既有消息客户端兼容构建
 # 反向断言：非 im 构建不链接 im-protocol
 cargo tree -p mp-sdk-core --target aarch64-linux-android --no-default-features --features file,media,store,updates,request -i mp-im-protocol  # 期望：无输出 / 报错 not found
 bash sdk/scripts/verify-feature-matrix.sh
