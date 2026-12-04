@@ -496,6 +496,7 @@ async fn serve_revocation(
         &format!("/v1/open/authorizations/{id}?view=app"),
     )
     .await;
+    assert_eq!(headers["x-sdk-version"], env!("CARGO_PKG_VERSION"));
     assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
     assert!(body.is_empty());
     reply(&mut stream, status, response).await;

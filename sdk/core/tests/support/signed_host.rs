@@ -65,6 +65,7 @@ pub(super) async fn exchange_envelope(
     response: Value,
 ) -> CapturedRequest {
     let (mut stream, headers, bytes) = read_request(listener, path).await;
+    assert_eq!(headers["x-sdk-version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(headers["x-host-key"], host);
     let timestamp: i64 = headers["x-host-ts"].parse().unwrap();
     assert!(timestamp.abs_diff(chrono::Utc::now().timestamp()) < 15);

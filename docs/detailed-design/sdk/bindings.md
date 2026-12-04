@@ -983,6 +983,8 @@ python3 scripts/ci/verify_sdk_versions.py
 
 `sdk-core` CI 作业在运行 Rust 测试前执行同一检查。发布验收还需读取 JitPack POM、实际 SwiftPM 解析版本和 npm 包元数据，并比对真实 SDK 请求的 `X-SDK-Version`。
 
+平台 HTTP 传输统一为分发和 Auth 请求添加 `X-SDK-Version`。签名 POST、资料 GET 和授权 DELETE 使用同一个 Cargo 版本。独立的 Wire2 凭据交换复用该值。 [回环和浏览器验证](../../bugfix/BugFix-20261204-sdk-platform-version-header.md)
+
 SwiftPM 从发布 Git 仓库根目录的 `Package.swift` 读取产品，并用 Git 标签选择版本。Swift 6.4.2 的本地解析探针使用同一提交验证，只有 `ios-v0.1.0` 时精确依赖 `0.1.0` 解析失败，增加 `0.1.0` 标签后解析成功。 [回归记录](../../bugfix/BugFix-20261204-sdk-release-preflight.md)
 
 ### Android 发布产物校验

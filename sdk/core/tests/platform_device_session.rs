@@ -1666,6 +1666,10 @@ async fn should_read_userinfo_with_a_fresh_bearer_and_drop_unrequested_claims() 
                 signed_host::read_request_with_method(&fixture.server, "GET", "/oauth2/userinfo")
                     .await;
             assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert_eq!(
+                headers.get("x-sdk-version").map(String::as_str),
+                Some(env!("CARGO_PKG_VERSION"))
+            );
             assert!(bytes.is_empty());
             if attempt == 0 {
                 reply(&mut stream, "401 Unauthorized", json!({"code":1101})).await;

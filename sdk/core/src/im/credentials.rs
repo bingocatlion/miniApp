@@ -6,6 +6,7 @@ use super::adapter::{ProtocolClientRuntime, ReaderTask};
 use super::transport::manager::TransportConfig;
 use crate::errors::{Result, SdkError};
 use crate::platform_adapter::TransportType;
+use crate::platform_http::{SDK_VERSION, SDK_VERSION_HEADER};
 use im_protocol::{
     client::{ClientConfig, WireClientConfig},
     time::Instant,
@@ -309,7 +310,7 @@ impl ImCredentialProvider {
         let mut headers = vec![
             ("authorization", authorization.as_str()),
             ("content-type", "application/json"),
-            ("x-sdk-version", env!("CARGO_PKG_VERSION")),
+            (SDK_VERSION_HEADER, SDK_VERSION),
             ("x-wire2-device-key", noise_public_key.as_str()),
             ("x-wire2-device-proof", proof.as_str()),
         ];

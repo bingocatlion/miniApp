@@ -66,6 +66,13 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
   const fixture = await startNativeAccountFixture({ servePage: nativeAssets() })
   t.after(fixture.close)
   const { browserName, browser, page } = await openNativeBrowser(t, fixture.origin, nativeAccountSample)
+  const sdkVersion = await page.evaluate(async () => (await import('/wasm/mp_sdk_wasm.js')).sdk_version())
+  const requestVersions = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).origin === fixture.origin) {
+      requestVersions.push(request.headers()['x-sdk-version'])
+    }
+  })
   const result = await page.evaluate(async ({ app, login, password }) => {
     const sdk = window.nativeAccountSdk
     try {
@@ -104,7 +111,11 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
     invalid: [1001, 1001, 1001, 1001, 1001], throttled: 1005, registerTtl: 600, registered: nativeAccountSample.user,
     bound: 'authenticated', stale: 9010, mfa: 1104, loginTtl: 600, authenticated: nativeAccountSample.user, after: 'unbound',
   })
-  t.diagnostic(`${browserName} ${browser.version()} completed ${fixture.assertComplete()} native account requests`)
+  const requests = fixture.assertComplete()
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(sdkVersion, manifest.version)
+  assert.deepEqual(requestVersions, Array(requests).fill(sdkVersion))
+  t.diagnostic(`${browserName} ${browser.version()} completed ${requests} native account requests with X-SDK-Version ${sdkVersion}`)
 })
 
 if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the trusted native login preserves ticket checks and retires a late accepted login after cancellation', { timeout: 30_000 }, async t => {

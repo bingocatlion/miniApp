@@ -337,7 +337,6 @@ impl MpSdk {
             ("x-host-key", self.host_key.as_str()),
             ("x-host-ts", timestamp.as_str()),
             ("x-host-sign", signature.as_str()),
-            ("x-sdk-version", env!("CARGO_PKG_VERSION")),
             ("x-request-id", request_id.as_str()),
         ];
         headers.extend_from_slice(device_proof);

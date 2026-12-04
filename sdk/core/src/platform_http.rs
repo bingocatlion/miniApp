@@ -9,6 +9,8 @@ use crate::{SdkError, SdkResult};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PLATFORM_GET_BYTES: usize = 64 * 1024;
+pub(crate) const SDK_VERSION_HEADER: &str = "x-sdk-version";
+pub(crate) const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Raw result of a signed platform request.
 pub(crate) struct PlatformReply {
@@ -30,7 +32,13 @@ impl PlatformOrigin {
     pub(crate) fn new(url: Url) -> SdkResult<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let client = {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(
+                SDK_VERSION_HEADER,
+                reqwest::header::HeaderValue::from_static(SDK_VERSION),
+            );
             let builder = reqwest::Client::builder()
+                .default_headers(headers)
                 .timeout(REQUEST_TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none());
             let builder = if url.scheme() == "http" {
@@ -260,6 +268,10 @@ impl PlatformOrigin {
                 .set(name, value)
                 .map_err(|_| transport_error())?;
         }
+        request
+            .headers()
+            .set(SDK_VERSION_HEADER, SDK_VERSION)
+            .map_err(|_| transport_error())?;
         let window = web_sys::window().ok_or_else(transport_error)?;
         crate::time::timeout(REQUEST_TIMEOUT, async {
             let response = JsFuture::from(window.fetch_with_request(&request))

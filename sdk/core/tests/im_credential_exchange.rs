@@ -96,6 +96,7 @@ async fn should_pair_bearer_with_signed_device_session() {
             .unwrap()
             .1
     };
+    assert_eq!(header("x-sdk-version"), env!("CARGO_PKG_VERSION"));
     assert!(header("authorization") == format!("Bearer {}", access.expose()));
     assert!(header("x-device-session") == device.expose());
     assert_eq!(
