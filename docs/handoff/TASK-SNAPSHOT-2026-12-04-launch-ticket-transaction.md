@@ -17,6 +17,10 @@
 
 ## HTTP 阻塞线程上限
 
-服务已接入每 HTTP worker 的可选阻塞线程上限。配置合同 19 项通过，实际进程接受正整数并在启动时拒绝零值。对照将使用 `APP__SERVER__WORKER_MAX_BLOCKING_THREADS=8` 与原 5 GiB 内存和混合负载配置，复验线程数、内存增长和吞吐。 [配置与回归](../bugfix/BugFix-20261205-http-worker-blocking-limit.md)
+服务已接入每 HTTP worker 的可选阻塞线程上限。配置合同 19 项通过，实际进程接受正整数并在启动时拒绝零值。对照使用 `APP__SERVER__WORKER_MAX_BLOCKING_THREADS=8`、5 GiB 内存、原混合负载脚本和同样的 PostgreSQL 持久化设置。 [配置与回归](../bugfix/BugFix-20261205-http-worker-blocking-limit.md)
+
+120 秒预热实发清单 1,000.01 请求/秒、启动检查 500.01 请求/秒，零失败和丢弃。正式窗口在约 281 秒采到 3.02 GiB 内存，三个 API 各 114 个线程。上轮在接近同一时间采到 4.96 GiB 和每进程 522 个线程。当前轮最终仍触发 OOM，最后采样为第 574.05 秒。三个 API 的线程峰值为 115、114、114，最后的匿名常驻内存分别约 881、905、856 MiB，k6 约 1,512 MiB。第 553–564 秒平均 WAL 同步耗时为 29.98 ms。600 秒正式汇总缺失。 [线程限额对照回执](../gates/evidence/f3-dist-20261205-http-blocking-cap8-oom/receipt.json)
+
+同一镜像在空闲 ext4 临时数据卷执行 `pg_test_fsync`，每组 2 秒。单次 8 KiB 写入的 `fdatasync` 与 `fsync` 均值分别为 100 和 173 µs，两次写入分别为 1,015 和 186 µs。这个串行探针随写入次数出现排序变化，混合负载仍需独立测量。
 
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
