@@ -246,3 +246,4 @@
   - 2026-12-04 诊断样本加入 PostgreSQL WAL 写入与同步计数及累计耗时。压测容器使用一次性数据库启用 WAL 计时，按分时窗口定位写入等待。 [WAL 诊断](../../../docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#wal-写入诊断)
   - 2026-12-04 `perf/baseline/dist.json` 已入库，纳入正式暖测、同镜像 300.02 请求/秒的冷测及 297.17 请求/秒的独立复测。每项保留实际分位数、错误率、实例 CPU 和原始回执位置。持续混合负载仍待验收。 [F 阶段数据](../../../perf/baseline/dist.json)
   - 2026-12-04 WAL 计时短测零 OOM。暖测最后一分钟 11,753 次传输失败与同步耗时升高重叠，最后两个采样区间平均同步耗时约 9.66 ms 和 10.22 ms。保留具名 SQL 统计及原始阶段指纹。 [WAL 短测回执](../../../docs/gates/evidence/f3-dist-20261204-wal-timing-pilot/receipt.json)
+  - 2026-12-04 启动票据的授权确认和插入使用同一租户事务。PostgreSQL 17 合同验证签发事务深度 `[1]`、并发吊销拦截、失败回滚和原票据行为，三组 20 项测试通过。新版本吞吐待复验。 [启动事务回归](../../../docs/bugfix/BugFix-20261204-launch-ticket-transaction.md)

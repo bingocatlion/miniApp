@@ -90,7 +90,7 @@ impl LaunchTicketRepository {
                     .get_result::<LaunchAuthority>(conn)?;
             tracing::debug!(tenant_state = ?authority.tenant_state, "launch ticket authority locked");
             match authority.tenant_state.as_deref() {
-                Some("active") => Self::issue_with_ttl(
+                Some("active") => Self::insert_in_scope(
                     conn,
                     scope.tenant_id,
                     miniapp_id,
@@ -113,18 +113,20 @@ impl LaunchTicketRepository {
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<IssuedLaunchTicket, RepositoryError> {
-        Self::issue_with_ttl(
-            conn,
-            tenant_id,
-            miniapp_id,
-            device_key_id,
-            now,
-            DistConfig::LAUNCH_TICKET_TTL_HOURS,
-        )
+        TenantTx::run(conn, tenant_id, |conn| {
+            Self::insert_in_scope(
+                conn,
+                tenant_id,
+                miniapp_id,
+                device_key_id,
+                now,
+                DistConfig::LAUNCH_TICKET_TTL_HOURS,
+            )
+        })
     }
 
-    /// Stores the digest and the expiry derived from the selected ticket lifetime.
-    fn issue_with_ttl(
+    /// Stores the ticket digest and expiry on the caller's tenant-scoped transaction.
+    fn insert_in_scope(
         conn: &mut PgConnection,
         tenant_id: Uuid,
         miniapp_id: Uuid,
@@ -142,21 +144,19 @@ impl LaunchTicketRepository {
                 }
             })?;
         let digest = token.hash();
-        let binding = TenantTx::run(conn, tenant_id, |conn| {
-            Ok(sql_query(
-                "INSERT INTO mp_dist.launch_ticket
+        let binding = sql_query(
+            "INSERT INTO mp_dist.launch_ticket
                      (ticket_hash, tenant_id, miniapp_id, device_key_id, created_at, expires_at)
                  VALUES ($1, $2, $3, $4, $5, $6)
                  RETURNING tenant_id, miniapp_id, device_key_id, expires_at",
-            )
-            .bind::<Binary, _>(digest.as_slice())
-            .bind::<SqlUuid, _>(tenant_id)
-            .bind::<SqlUuid, _>(miniapp_id)
-            .bind::<SqlUuid, _>(device_key_id)
-            .bind::<Timestamptz, _>(now)
-            .bind::<Timestamptz, _>(expires_at)
-            .get_result::<LaunchTicketBinding>(conn)?)
-        })?;
+        )
+        .bind::<Binary, _>(digest.as_slice())
+        .bind::<SqlUuid, _>(tenant_id)
+        .bind::<SqlUuid, _>(miniapp_id)
+        .bind::<SqlUuid, _>(device_key_id)
+        .bind::<Timestamptz, _>(now)
+        .bind::<Timestamptz, _>(expires_at)
+        .get_result::<LaunchTicketBinding>(conn)?;
         tracing::debug!(expires_at = %binding.expires_at, "launch ticket issued");
         Ok(IssuedLaunchTicket { token, binding })
     }

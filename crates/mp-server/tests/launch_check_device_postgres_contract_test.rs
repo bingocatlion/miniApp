@@ -5,6 +5,8 @@ mod pg_test_db;
 
 #[cfg(feature = "miniapp-distribution")]
 use chrono::{DateTime, Utc};
+#[cfg(feature = "miniapp-distribution")]
+use diesel::connection::InstrumentationEvent;
 use diesel::{
     connection::SimpleConnection,
     sql_query,
@@ -17,7 +19,10 @@ use mp_server::repository::diesel_impl::launch_ticket::{
     LaunchTicketIssuance, LaunchTicketRepository,
 };
 #[cfg(feature = "miniapp-distribution")]
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 #[derive(QueryableByName)]
@@ -151,6 +156,90 @@ fn launch_waits_for_revocation(monitor: &mut PgConnection) -> bool {
         std::thread::yield_now();
     }
     false
+}
+
+/// The authority lock and ticket insert use the same tenant transaction without a savepoint.
+#[cfg(feature = "miniapp-distribution")]
+#[test]
+fn should_issue_authorized_launch_ticket_in_one_tenant_transaction() {
+    let (_, _, dist_url, scope, device_key_id) = launch_device_fixture();
+    let mut dist = PgConnection::establish(dist_url.as_str()).unwrap();
+    let depths = Arc::new(Mutex::new(Vec::new()));
+    let sink = depths.clone();
+    dist.set_instrumentation(move |event: InstrumentationEvent<'_>| {
+        if let InstrumentationEvent::BeginTransaction { depth, .. } = event {
+            sink.lock().unwrap().push(depth.get());
+        }
+    });
+    let miniapp = Uuid::now_v7();
+    let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
+
+    let issuance =
+        LaunchTicketRepository::issue_for_device(&mut dist, scope, miniapp, device_key_id, now)
+            .expect("authorized launch ticket");
+    let LaunchTicketIssuance::Issued(ticket) = issuance else {
+        panic!("expected an issued ticket");
+    };
+    assert_eq!(
+        *depths.lock().unwrap(),
+        [1],
+        "launch ticket should need one tenant transaction"
+    );
+    assert_eq!(
+        LaunchTicketRepository::lookup(
+            &mut dist,
+            scope.tenant_id,
+            device_key_id,
+            ticket.token.expose(),
+            now
+        )
+        .unwrap(),
+        Some(ticket.binding)
+    );
+}
+
+/// A failed insert rolls back the authorized transaction and releases its tenant scope.
+#[cfg(feature = "miniapp-distribution")]
+#[test]
+fn should_roll_back_failed_launch_ticket_and_reuse_the_connection() {
+    let (_, mut admin, dist_url, scope, device_key_id) = launch_device_fixture();
+    let rejected = Uuid::now_v7();
+    admin
+        .batch_execute(&format!(
+            "ALTER TABLE mp_dist.launch_ticket ADD CONSTRAINT launch_ticket_test_reject
+         CHECK (miniapp_id <> '{rejected}')"
+        ))
+        .unwrap();
+    let mut dist = PgConnection::establish(dist_url.as_str()).unwrap();
+    let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
+
+    let error =
+        LaunchTicketRepository::issue_for_device(&mut dist, scope, rejected, device_key_id, now)
+            .expect_err("database constraint must reject issuance");
+    assert!(
+        error.to_string().contains("launch_ticket_test_reject"),
+        "{error}"
+    );
+    let scope_is_clear =
+        sql_query("SELECT nullif(current_setting('ab.tenant_id', true), '') IS NULL AS allowed")
+            .get_result::<PermissionCheck>(&mut dist)
+            .unwrap();
+    assert!(scope_is_clear.allowed);
+    let no_ticket = sql_query("SELECT count(*) = 0 AS allowed FROM mp_dist.launch_ticket")
+        .get_result::<PermissionCheck>(&mut admin)
+        .unwrap();
+    assert!(no_ticket.allowed);
+    assert!(matches!(
+        LaunchTicketRepository::issue_for_device(
+            &mut dist,
+            scope,
+            Uuid::now_v7(),
+            device_key_id,
+            now
+        )
+        .unwrap(),
+        LaunchTicketIssuance::Issued(_)
+    ));
 }
 
 /// An already verified device may lose authority before the ticket write.
