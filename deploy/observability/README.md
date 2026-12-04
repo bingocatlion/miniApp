@@ -1,7 +1,7 @@
 # Observability stack (local)
 
 Migrated from UakWeb `backend/docker-compose.observability.yml` (code migration S2). Configuration is the backend's
-own: `crates/backend/config/{prometheus,monitoring,grafana/dashboards,tempo,loki,promtail,blackbox}` are mounted
+own: `crates/mp-server/config/{prometheus,monitoring,grafana/dashboards,tempo,loki,promtail,blackbox}` are mounted
 as-is. `config/` here holds deploy copies where the stack needed a change (each file names its source in line 1).
 
 ## Run
@@ -23,7 +23,11 @@ docker compose -f deploy/observability/docker-compose.yml down
 Point the backend at the collector: `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317`. File logs matching
 `backend*` in `OBS_BACKEND_LOG_DIR` (default `target/logs` at the repo root) are also tailed by the collector and
 promtail. Prometheus scrapes the backend at `host.docker.internal:8080/metrics`; edit
-`config/prometheus/prometheus.yml` if ab-server exposes metrics elsewhere.
+`config/prometheus/prometheus.yml` if mp-server exposes metrics elsewhere. The platform alert rules,
+IM compatibility alerts, and SLO recordings load through the same Prometheus configuration.
+
+Run `node --test scripts/ci/observability-compose.test.mjs` from the repository root to check the
+resolved Compose configuration and its rule mounts before starting containers.
 
 ## Endpoints (all bound to 127.0.0.1, overridable)
 

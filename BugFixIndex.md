@@ -680,3 +680,4 @@
 | 2026-12-04 | BF-20261204-F6-SDK-MATRIX-01 | Cargo 依赖图读取失败时隔离检查误报通过 | F6 / SDK feature 矩阵 | SC-04 用同一分支处理无匹配与 Cargo 失败 | 失败及越界探针、真实依赖图和显式 Web 宿主组合 | [详情](docs/bugfix/BugFix-20261204-sdk-feature-matrix.md) |
 | 2026-12-04 | BF-20261204-F6-JITPACK-01 | Android AAR 与 POM 缺少 JitPack 安装入口 | F6 / SDK 发布 | CI 产物尚未组装成可按标签安装的 Maven 发布单元 | 标签与摘要回归、三 ABI 拒绝回归、离线 Gradle 消费和 JNA AAR 解析 | [详情](docs/bugfix/BugFix-20261204-android-jitpack-stage.md) |
 | 2026-12-04 | BF-20261204-WIRE2-BRAND-01 | 品牌门禁误拒 Wire2 金样并漏查 SDK 的 Vben | F1 / F6 质量门禁 | 允许清单缺少兼容夹具和依赖锁文件，SDK 脚本漏掉一项规定品牌 | 979 条现存误报归零，新增夹具及 SDK 源码负向探针通过 | [详情](docs/bugfix/BugFix-20261204-wire2-brand-gate.md) |
+| 2026-12-04 | BF-20261204-F2-OBS-MOUNTS-01 | 本地 Prometheus 未装载平台告警，监控栈仍挂载旧目录 | F2 / CT-30 | 迁移后的路径与 Compose 不一致，平台规则文件未列入加载清单 | Compose 真实解析、`promtool` 规则测试、本机 API 核对 22 个告警 ID | [详情](docs/bugfix/BugFix-20261204-observability-alert-mounts.md) |

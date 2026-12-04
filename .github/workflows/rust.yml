@@ -28,6 +28,8 @@ jobs:
         run: node --test scripts/test/redis-dependency-boundary.test.mjs
       - name: Check Rust CI contract fixtures
         run: node --test scripts/ci/rust-ci-fixtures.test.mjs
+      - name: Check local observability configuration mounts
+        run: node --test scripts/ci/observability-compose.test.mjs
 
   clippy:
     runs-on: ubuntu-24.04

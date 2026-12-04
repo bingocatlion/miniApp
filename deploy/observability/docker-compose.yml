@@ -4,7 +4,7 @@
 #   docker compose -f deploy/observability/docker-compose.yml up -d
 #   docker compose -f deploy/observability/docker-compose.yml --profile quickwit up -d     # + optional Quickwit log search
 #
-# Config sources: crates/backend/config/{prometheus,monitoring,grafana/dashboards,tempo,loki,promtail,blackbox} are
+# Config sources: crates/mp-server/config/{prometheus,monitoring,grafana/dashboards,tempo,loki,promtail,blackbox} are
 # mounted as-is; deploy/observability/config/ holds deploy copies where the stack needs a change
 # (collector without Quickwit by default, Grafana datasources without the Quickwit plugin, agent-base labels).
 #
@@ -52,9 +52,10 @@ services:
       - "127.0.0.1:${PROMETHEUS_PORT:-29090}:9090"
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ../../crates/backend/config/prometheus/alerts.backend.rules.yml:/etc/prometheus/alerts.backend.rules.yml:ro
-      - ../../crates/backend/config/monitoring/alerts.updates.rules.yml:/etc/prometheus/alerts.updates.rules.yml:ro
-      - ../../crates/backend/config/prometheus/slo.rules.yml:/etc/prometheus/slo.rules.yml:ro
+      - ../../crates/mp-server/config/prometheus/alerts.backend.rules.yml:/etc/prometheus/alerts.backend.rules.yml:ro
+      - ../../crates/mp-server/config/monitoring/alerts.updates.rules.yml:/etc/prometheus/alerts.updates.rules.yml:ro
+      - ../../crates/mp-server/config/prometheus/alerts.mp.rules.yml:/etc/prometheus/alerts.mp.rules.yml:ro
+      - ../../crates/mp-server/config/prometheus/slo.rules.yml:/etc/prometheus/slo.rules.yml:ro
       - prometheus_data:/prometheus
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
@@ -82,9 +83,9 @@ services:
       # needs GRAFANA_INSTALL_PLUGINS=quickwit-quickwit-datasource).
       - ${GRAFANA_DATASOURCES_DIR:-./config/grafana/datasources/default}:/etc/grafana/provisioning/datasources:ro
       - ./config/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
-      - ../../crates/backend/config/grafana/dashboards:/etc/grafana/dashboards:ro
-      - ../../crates/backend/config/grafana/im-server-dashboard.json:/etc/grafana/legacy/im-server-dashboard.json:ro
-      - ../../crates/backend/config/grafana/analytics-dashboard.json:/etc/grafana/legacy/analytics-dashboard.json:ro
+      - ../../crates/mp-server/config/grafana/dashboards:/etc/grafana/dashboards:ro
+      - ../../crates/mp-server/config/grafana/im-server-dashboard.json:/etc/grafana/legacy/im-server-dashboard.json:ro
+      - ../../crates/mp-server/config/grafana/analytics-dashboard.json:/etc/grafana/legacy/analytics-dashboard.json:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health >/dev/null"]
       interval: 10s
@@ -102,7 +103,7 @@ services:
     ports:
       - "127.0.0.1:${TEMPO_PORT:-23200}:3200"
     volumes:
-      - ../../crates/backend/config/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - ../../crates/mp-server/config/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
       - tempo_data:/var/tempo
     restart: unless-stopped
 
@@ -112,7 +113,7 @@ services:
     ports:
       - "127.0.0.1:${LOKI_PORT:-23100}:3100"
     volumes:
-      - ../../crates/backend/config/loki/loki.yml:/etc/loki/loki.yml:ro
+      - ../../crates/mp-server/config/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki_data:/loki
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready >/dev/null"]
@@ -125,7 +126,7 @@ services:
     image: grafana/promtail:3.1.1
     command: ["-config.file=/etc/promtail/promtail.yml"]
     volumes:
-      - ../../crates/backend/config/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
+      - ../../crates/mp-server/config/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
       - ${OBS_BACKEND_LOG_DIR:-../../target/logs}:/backend-logs:ro
       - ${OBS_HOST_LOG_DIR:-/var/log}:/var/log:ro
       # docker_sd_configs job `docker-containers` (container stdout/stderr through the Docker API).
@@ -168,7 +169,7 @@ services:
     ports:
       - "127.0.0.1:${BLACKBOX_EXPORTER_PORT:-29115}:9115"
     volumes:
-      - ../../crates/backend/config/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+      - ../../crates/mp-server/config/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
     restart: unless-stopped
 
   # Scrapes the Redis started by deploy/local (REDIS_PORT default 26379). Point REDIS_EXPORTER_ADDR elsewhere as needed.

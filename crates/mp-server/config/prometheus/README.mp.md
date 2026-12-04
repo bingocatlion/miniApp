@@ -1,6 +1,6 @@
 # mp-server 告警规则
 
-`alerts.mp.rules.yml` 包含 [可观测性设计 §6](../../../../docs/detailed-design/ops/observability.md#6-告警规则阈值均为默认值) 的 21 个告警。告警的 `runbook` 标签对应 [部署手册 §13](../../../../docs/detailed-design/ops/deployment.md#13-事故分级与-runbook-索引)。
+`alerts.mp.rules.yml` 包含 [可观测性设计 §6](../../../../docs/detailed-design/ops/observability.md#6-告警规则阈值均为默认值) 的 22 个告警。告警的 `runbook` 标签对应 [部署手册 §13](../../../../docs/detailed-design/ops/deployment.md#13-事故分级与-runbook-索引)。本地 Compose 与服务端的 Prometheus 配置均加载平台规则、IM 兼容告警及 SLO 记录。
 
 在 Prometheus 加载之前，先核对规则和运行数据：
 
