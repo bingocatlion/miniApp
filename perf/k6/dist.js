@@ -4,7 +4,7 @@ import crypto from 'k6/crypto';
 import encoding from 'k6/encoding';
 import exec from 'k6/execution';
 import { SharedArray } from 'k6/data';
-import { Rate, Trend } from 'k6/metrics';
+import { Counter, Rate, Trend } from 'k6/metrics';
 
 const { origins, offsets, appsPerTenant, launch } = JSON.parse(open(__ENV.DIST_FIXTURE + '/config.json'));
 const apps = new SharedArray('distribution apps', () => JSON.parse(open(__ENV.DIST_FIXTURE + '/apps.json')));
@@ -49,12 +49,38 @@ const workload = phase === 'cold' ? { cold: 300 } : { hot: 900, cold: 100, launc
 const configuredRates = Object.fromEntries(Object.entries(workload)
   .map(([name, rate]) => [name, Math.max(1, Math.round(rate * scale))]));
 const handlers = { hot: 'hotManifest', cold: 'coldManifest', launch: 'launchCheck' };
+const diagnosticEnabled = __ENV.DIST_DIAGNOSTICS === '1';
+const durationSeconds = Number(duration?.slice(0, -1));
+if (diagnosticEnabled && (!/^\d+s$/.test(duration ?? '') || !Number.isSafeInteger(durationSeconds) || durationSeconds < 1)) {
+  throw new Error('Distribution diagnostics require a positive duration in seconds');
+}
+const windowSeconds = Math.max(60, Math.ceil(durationSeconds / 30));
+const windowCount = diagnosticEnabled ? Math.ceil(durationSeconds / windowSeconds) : 0;
+const requests = diagnosticEnabled ? new Counter('dist_window_requests') : null;
+const waiting = diagnosticEnabled ? new Trend('dist_window_waiting_ms', true) : null;
+const transportErrors = diagnosticEnabled ? new Counter('dist_window_transport_errors') : null;
+const transportCodes = ['1050', '1201', '1211', '1212', '1220', 'other'];
+
+// A threshold registers a tagged submetric in k6's summary. These selectors only capture data.
+const metricKey = (name, scenario, window, code) =>
+  `${name}{workload:${scenario},window:${window}${code ? `,code:${code}` : ''}}`;
+const diagnosticThresholds = {};
+for (let window = 0; window < windowCount; window++) {
+  for (const scenario of Object.keys(configuredRates)) {
+    diagnosticThresholds[metricKey('dist_window_requests', scenario, window)] = ['count>=0'];
+    diagnosticThresholds[metricKey('dist_window_waiting_ms', scenario, window)] = ['p(95)>=0'];
+    for (const code of transportCodes) {
+      diagnosticThresholds[metricKey('dist_window_transport_errors', scenario, window, code)] = ['count>=0'];
+    }
+  }
+}
 
 export const options = {
   scenarios: Object.fromEntries(Object.entries(configuredRates)
     .map(([name, rate]) => [name, scenario(handlers[name], rate)])),
   summaryTrendStats: ['count', 'p(50)', 'p(95)', 'p(99)'],
   systemTags: ['status', 'name', 'scenario', 'method', 'expected_response', 'error_code'],
+  thresholds: diagnosticThresholds,
 };
 
 // Count malformed success envelopes as workload errors without logging their contents.
@@ -68,6 +94,19 @@ function responseData(response) {
   }
 }
 
+/** Record the start window and a bounded, credential-free transport error code. */
+function observeRequest(scenario, startedAt, response) {
+  const elapsedSeconds = (startedAt - exec.scenario.startTime) / 1000;
+  const window = String(Math.max(0, Math.min(windowCount - 1, Math.floor(elapsedSeconds / windowSeconds))));
+  const tags = { workload: scenario, window };
+  requests.add(1, tags);
+  waiting.add(response.timings.waiting, tags);
+  if (response.status === 0) {
+    const code = String(response.error_code);
+    transportErrors.add(1, { ...tags, code: transportCodes.includes(code) ? code : 'other' });
+  }
+}
+
 function manifest(hot) {
   const index = exec.scenario.iterationInTest;
   const tenant = index % tenantCount;
@@ -77,6 +116,7 @@ function manifest(hot) {
   const origin = origins[(exec.vu.idInTest - 1) % origins.length];
   const app = apps[tenant * appsPerTenant + appOffset];
   const token = tokens[offsets[tenant] + tokenOffset];
+  const startedAt = diagnosticEnabled ? Date.now() : 0;
   const response = http.get(`${origin}/v1/dist/apps/${app}/manifest?mt=${token}`, {
     tags: { name: 'dist.manifest.get' }, redirects: 0, timeout: '5s',
   });
@@ -84,6 +124,7 @@ function manifest(hot) {
   manifestLatency.add(response.timings.duration);
   manifestFailure.add(typeof data?.packageUrl !== 'string');
   manifestTransportFailure.add(response.status === 0);
+  if (diagnosticEnabled) observeRequest(hot ? 'hot' : 'cold', startedAt, response);
 }
 
 // Use the fixture's warm release and rotate devices within each tenant.
@@ -109,6 +150,7 @@ export function launchCheck() {
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
   const canonical = ['POST', launchPath, '', timestamp, crypto.sha256(payload, 'hex')].join('\n');
+  const startedAt = diagnosticEnabled ? Date.now() : 0;
   const response = http.post(origin + launchPath, payload, {
     headers: {
       'Content-Type': 'application/json', 'X-Host-Key': launch.hostKey, 'X-Host-Ts': timestamp,
@@ -122,6 +164,24 @@ export function launchCheck() {
   launchFailure.add(!(data?.allowed === true && data.app_id === apps[0] &&
     data.launch_ticket?.startsWith('mplt_')));
   launchTransportFailure.add(response.status === 0);
+  if (diagnosticEnabled) observeRequest('launch', startedAt, response);
+}
+
+/** Summarize each bounded window without exporting individual requests or response text. */
+function requestWindows(metrics) {
+  return Array.from({ length: windowCount }, (_, window) => ({
+    startSeconds: window * windowSeconds,
+    endSeconds: Math.min((window + 1) * windowSeconds, durationSeconds),
+    scenarios: Object.fromEntries(Object.keys(configuredRates).map((scenario) => {
+      const byCode = transportCodes.map((code) => [code,
+        metrics[metricKey('dist_window_transport_errors', scenario, window, code)]?.values.count ?? 0]);
+      return [scenario, {
+        requests: metrics[metricKey('dist_window_requests', scenario, window)]?.values.count ?? 0,
+        waitingP95Ms: metrics[metricKey('dist_window_waiting_ms', scenario, window)]?.values['p(95)'] ?? null,
+        transportErrorCounts: Object.fromEntries(byCode.filter(([, count]) => count > 0)),
+      }];
+    })),
+  }));
 }
 
 // Emit only aggregate values. The fixture and bearer credentials never enter the report.
@@ -145,6 +205,7 @@ export function handleSummary({ metrics, state }) {
       droppedIterations: metrics.dropped_iterations?.values.count ?? 0,
       durationMs: state.testRunDurationMs,
       configuredRates,
+      ...(diagnosticEnabled ? { requestWindows: requestWindows(metrics) } : {}),
     }),
   };
 }

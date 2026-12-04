@@ -234,3 +234,4 @@
   - 2026-12-04 本地 Docker 与真实 Chromium 复验三面 3/3。七个种子账号经实际认证读取动态菜单与按钮码，覆盖 MFA 和主动退出。 [F3 联调回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-console-exit.md)
 - [ ] 15.4 记录分发热路径性能基线：按 `testing/strategy.md` PF-01（清单 1,000 rps、90% 缓存命中）与 PF-02（冷缓存 300 rps）各跑一次，并压测 `launch.check`，结果写 `perf/baseline/dist.json`（F 只记录基线，阈值在 MVP4 验收）；验证：基线文件入库且含 p50 / p95 / p99、错误率与实例 CPU
   - 2026-12-04 完成一轮本地 Docker 30 分钟采样。PF-02 为 300.02 请求/秒、命中率 0%、零失败；PF-01 和 PF-09 实发为 964.26 和 485.34 请求/秒，混合阶段丢弃 90,727 次迭代，持续负载待复验。 [诊断记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-dist-baseline.md#30-分钟采样诊断)
+  - 2026-12-04 增加分时请求计数、传输错误码及资源采样。回环探针通过。六分钟短测冷阶段通过，暖阶段出现容器 `oom` 事件且 k6 退出 `-9`。资源采样支持逐条落盘。 [分段复跑](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-dist-baseline.md#分段复跑)

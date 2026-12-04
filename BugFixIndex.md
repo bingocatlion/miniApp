@@ -671,3 +671,4 @@
 | 2026-12-04 | BF-20261204-F3-CONTAINER-SEED-01 | 分发基准镜像缺少样例种子配置 | F3 / 压测夹具 | 镜像拷入 ZIP 时遗漏种子命令读取的同目录 config.json | 禁用容器外部网络，核心迁移后核对种子回执及稳定发布记录 | [详情](docs/bugfix/BugFix-20261204-dist-container-seed-config.md) |
 | 2026-12-04 | BF-20261204-F1-OPENAPI-01 | OpenAPI 缺鉴权声明且共用表单分支交叠 | F1 / 契约生成 | 生成器遗漏各面的凭据要求，且仅拼接两个共用请求体 | Redocly 零错误，逐条核对 283 个方法与 API 面组合及 `.sdk` 分支 | [详情](docs/bugfix/BugFix-20261204-openapi-security.md) |
 | 2026-12-04 | BF-20261204-F1-PR-GATES-01 | PR 证据段、分支名及 ADR 检查与契约不一致 | F1 / CI | 空白证据段吞入下一标题，分支规则少两种前缀，ADR 检查未区分新增与编辑 | LF、CRLF、Git PR 三点差异及本地工作流命令 | [详情](docs/bugfix/BugFix-20261204-f1-pr-gates.md) |
+| 2026-12-04 | BF-20261204-F3-DIST-DIAGNOSTICS-01 | 混合负载传输失败缺少分段定位信息 | F3 / 分发基准 | k6 只保留全程故障计数，无法关联请求类型、失败时间和资源压力 | 回环连接拒绝按三类场景计数，实库采样核对窗口总量及资源记录 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md) |

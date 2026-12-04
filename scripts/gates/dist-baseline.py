@@ -43,10 +43,10 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
 
-def sql(database, content):
+def sql(database, content, **run_options):
     """Run fixture SQL in one session without relying on the operator's psql config."""
     return run(['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-d', database], input=content,
-               capture_output=True).stdout.strip()
+               capture_output=True, **run_options).stdout.strip()
 
 
 def public_ref(prefix, identifier):
@@ -387,6 +387,54 @@ def parse_cpu_seconds(duration):
     return sum(float(part) * 60 ** place for place, part in enumerate(reversed(duration.split(':'))))
 
 
+def cgroup_sample():
+    """Read numeric cgroup v2 CPU, memory and I/O pressure counters when available."""
+    root = Path('/sys/fs/cgroup')
+    if not (root / 'cpu.stat').is_file():
+        return None
+    cpu = dict(line.split() for line in (root / 'cpu.stat').read_text().splitlines())
+    memory = dict(line.split() for line in (root / 'memory.events').read_text().splitlines())
+    pressure = {}
+    for resource in ('cpu', 'memory', 'io'):
+        path = root / f'{resource}.pressure'
+        if path.is_file():
+            pressure[resource] = {parts[0]: int(parts[-1].removeprefix('total='))
+                                  for parts in map(str.split, path.read_text().splitlines())}
+    return {
+        'cpuUsageUsec': int(cpu['usage_usec']),
+        'cpuThrottledUsec': int(cpu.get('throttled_usec', 0)),
+        'memoryCurrentBytes': int((root / 'memory.current').read_text()),
+        'memoryEvents': {name: int(count) for name, count in memory.items()},
+        'pressureTotalUsec': pressure,
+    }
+
+
+def resource_sample(database, started, postgres_cpu, inside_container):
+    """Timestamp aggregate PostgreSQL waits and resource pressure without logging queries."""
+    sample = {
+        'elapsedSeconds': round(time.monotonic() - started, 3),
+        'postgresCpuPctOfOneCore': postgres_cpu,
+        'containerCgroup': cgroup_sample() if inside_container else None,
+    }
+    try:
+        observed = sql(database, """
+          SELECT COALESCE(json_object_agg(wait_kind, backends), '{}'::json)
+          FROM (
+            SELECT COALESCE(wait_event_type || ':' || wait_event, 'running') AS wait_kind,
+                   count(*) AS backends
+            FROM pg_stat_activity
+            WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()
+            GROUP BY 1
+          ) AS active_waits;
+        """, timeout=3)
+        sample['postgresActiveWaits'] = json.loads(observed)
+    except subprocess.TimeoutExpired:
+        sample['postgresSampleError'] = 'timeout'
+    except subprocess.CalledProcessError:
+        sample['postgresSampleError'] = 'query_failed'
+    return sample
+
+
 def run_phase(args, private, database, services, servers, prefix, fixture, phase, duration):
     """Run one timed scenario and collect its database and process CPU deltas."""
     layout, apps, tokens, cold_keys = fixture
@@ -411,14 +459,19 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
     before = cpu_seconds(processes)
     started = time.monotonic()
     pg_cpu = []
+    resources = []
     last_eviction = started
-    with (args.output / (phase + '-k6.log')).open('w') as log:
+    with contextlib.ExitStack() as output:
+        log = output.enter_context((args.output / (phase + '-k6.log')).open('w'))
+        samples_log = (output.enter_context((args.output / (phase + '-resources.jsonl')).open('w', buffering=1))
+                       if args.diagnostics else None)
         load = subprocess.Popen(
             [args.k6, 'run', '--quiet', '--no-color', '--no-usage-report', '--log-output', 'none',
              PERF / 'dist.js'],
             env=os.environ | {
                 'DIST_FIXTURE': str(private), 'DIST_SUMMARY': str(target),
                 'DIST_PHASE': phase, 'DIST_DURATION': f'{duration}s', 'DIST_SCALE': str(args.scale),
+                'DIST_DIAGNOSTICS': '1' if args.diagnostics else '0',
             }, stdout=log, stderr=log)
         try:
             while True:
@@ -430,6 +483,10 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
                         evict_cold(redis_cli, prefix, cold_keys)
                         last_eviction = time.monotonic()
                         print(f'warm phase at {round(last_eviction - started)}s', flush=True)
+                    if samples_log is not None:
+                        sample = resource_sample(database, started, pg_cpu[-1], args.inside_container)
+                        samples_log.write(json.dumps(sample) + '\n')
+                        resources.append(sample)
                 else:
                     if status:
                         raise RuntimeError(f'k6 {phase} exited {status}; see {log.name}')
@@ -457,6 +514,7 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
         'apiCpuPctOfOneCore': [round(100 * (end - start) / elapsed, 2)
                                for start, end in zip(before, after)],
         'postgresCpuPctOfOneCoreSamples': pg_cpu,
+        **({'resourceSamples': resources} if args.diagnostics else {}),
     }
 
 
@@ -468,6 +526,8 @@ def main():
     parser.add_argument('--warm-seconds', type=int, default=1800)
     parser.add_argument('--cold-seconds', type=int, default=60, choices=range(1, 67), metavar='1..66')
     parser.add_argument('--scale', type=float, default=1)
+    parser.add_argument('--diagnostics', action='store_true',
+                        help='include request windows and PostgreSQL and container resource samples')
     parser.add_argument('--inside-container', action='store_true',
                         help='start private PostgreSQL and Redis in the dedicated benchmark container')
     args = parser.parse_args()
@@ -497,7 +557,9 @@ def run_benchmark(args, private, services):
         'postgresVersion': sql(database, 'SHOW server_version;'),
         'redisVersion': redis_info(services.redis_cli, 'server', 'redis_version'),
         'k6Version': run([args.k6, 'version'], capture_output=True).stdout.strip(),
-        'apiBinarySha256': hashlib.sha256(args.server.read_bytes()).hexdigest(),
+        'serverBinarySha256': hashlib.sha256(args.server.read_bytes()).hexdigest(),
+        'harnessSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        'workloadSha256': hashlib.sha256((PERF / 'dist.js').read_bytes()).hexdigest(),
     }
     receipt = seed_sample(args, private, env)
     prefix = f'dist-perf-{secrets.token_hex(6)}:'
