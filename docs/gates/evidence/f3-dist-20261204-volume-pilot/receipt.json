@@ -32,7 +32,19 @@
       "transportErrors": 0,
       "requestsPerSecond": 300.02
     },
-    "droppedIterations": 0
+    "droppedIterations": 0,
+    "configuredRates": {
+      "cold": 300
+    },
+    "manifestSnapshotHitRateLowerBound": 0,
+    "snapshotPostgresLoads": 18001,
+    "apiCpuPctOfOneCore": [
+      9.97,
+      9.97,
+      9.97
+    ],
+    "postgresPeakCpuPctOfOneCore": 74.41,
+    "rawAggregateSha256": "155edba39f9c8bcd83e2297409d521f979ac6a3cb214a847671f0c39adaf0196"
   },
   "warm": {
     "configuredDurationSeconds": 600,

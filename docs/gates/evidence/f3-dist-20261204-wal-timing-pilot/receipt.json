@@ -1,0 +1,355 @@
+{
+  "date": "2026-12-04",
+  "scope": "F3 isolated PostgreSQL WAL timing diagnostic",
+  "serverBinarySha256": "9942695913bcdcc438193923a0b25c8a4d7efbcfc8ceac550b1dd8f415866ac1",
+  "workloadSha256": "fb961a1be96a2f60d89b775645d1bb3f880cc9311b68459a70be15efc1ff6d79",
+  "harnessRevision": "84db6938c5bf4184f994b5af6514029fc0adfb31",
+  "rawAggregateSha256": "605f7268f301044ac13f6daab38cfd59611645997433d5b1c8603195d3c3b62d",
+  "postgresSettings": {
+    "fsync": "on",
+    "synchronous_commit": "on",
+    "track_wal_io_timing": "on",
+    "wal_sync_method": "fdatasync"
+  },
+  "containerExit": {
+    "code": 0,
+    "oomKilled": false
+  },
+  "phases": {
+    "warmup": {
+      "durationSeconds": 120,
+      "manifest": {
+        "requests": 120001,
+        "p50Ms": 1.107416,
+        "p95Ms": 2.641666,
+        "p99Ms": 21.885625,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 1000.01
+      },
+      "launch": {
+        "requests": 60001,
+        "p50Ms": 2.68525,
+        "p95Ms": 9.825541,
+        "p99Ms": 28.527542,
+        "failed": 0,
+        "errorRate": 0,
+        "transportErrors": 0,
+        "requestsPerSecond": 500.01
+      },
+      "droppedIterations": 0,
+      "requestWindows": [
+        {
+          "startSeconds": 0,
+          "endSeconds": 60,
+          "requests": 90000,
+          "transportErrors": 0
+        },
+        {
+          "startSeconds": 60,
+          "endSeconds": 120,
+          "requests": 90002,
+          "transportErrors": 0
+        }
+      ],
+      "postgresWalIntervals": [
+        {
+          "startSeconds": 10.001,
+          "endSeconds": 20.019,
+          "syncs": 4749,
+          "syncTotalMs": 4058.182,
+          "meanSyncMs": 0.855,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 20.019,
+          "endSeconds": 30.038,
+          "syncs": 5053,
+          "syncTotalMs": 3870.923,
+          "meanSyncMs": 0.766,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 30.038,
+          "endSeconds": 40.059,
+          "syncs": 5224,
+          "syncTotalMs": 3987.558,
+          "meanSyncMs": 0.763,
+          "walWriteWaitersAtEnd": 2
+        },
+        {
+          "startSeconds": 40.059,
+          "endSeconds": 50.077,
+          "syncs": 5053,
+          "syncTotalMs": 3121.352,
+          "meanSyncMs": 0.618,
+          "walWriteWaitersAtEnd": 1
+        },
+        {
+          "startSeconds": 50.077,
+          "endSeconds": 60.094,
+          "syncs": 5432,
+          "syncTotalMs": 3199.773,
+          "meanSyncMs": 0.589,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 60.094,
+          "endSeconds": 70.113,
+          "syncs": 7328,
+          "syncTotalMs": 2419.933,
+          "meanSyncMs": 0.33,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 70.113,
+          "endSeconds": 80.138,
+          "syncs": 4768,
+          "syncTotalMs": 7109.128,
+          "meanSyncMs": 1.491,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 80.138,
+          "endSeconds": 90.157,
+          "syncs": 5392,
+          "syncTotalMs": 3697.016,
+          "meanSyncMs": 0.686,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 90.157,
+          "endSeconds": 100.175,
+          "syncs": 6032,
+          "syncTotalMs": 1773.676,
+          "meanSyncMs": 0.294,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 100.175,
+          "endSeconds": 110.192,
+          "syncs": 5904,
+          "syncTotalMs": 1591.726,
+          "meanSyncMs": 0.27,
+          "walWriteWaitersAtEnd": 1
+        },
+        {
+          "startSeconds": 110.192,
+          "endSeconds": 120.211,
+          "syncs": 5610,
+          "syncTotalMs": 3254.478,
+          "meanSyncMs": 0.58,
+          "walWriteWaitersAtEnd": 0
+        }
+      ],
+      "resourceSamplesSha256": "d18c988195e1d0f7a975c110f58e6d8420e8b5a4eea7c5cac65cafcf1129952b"
+    },
+    "warm": {
+      "durationSeconds": 180,
+      "manifest": {
+        "requests": 170489,
+        "p50Ms": 1.081792,
+        "p95Ms": 4791.106977199994,
+        "p99Ms": 5005.90296708,
+        "failed": 8382,
+        "errorRate": 0.04916446222336925,
+        "transportErrors": 8382,
+        "requestsPerSecond": 947.16
+      },
+      "launch": {
+        "requests": 86039,
+        "p50Ms": 2.62375,
+        "p95Ms": 3280.170309899998,
+        "p99Ms": 5005.55343608,
+        "failed": 3371,
+        "errorRate": 0.0391799067864573,
+        "transportErrors": 3371,
+        "requestsPerSecond": 477.99
+      },
+      "droppedIterations": 13475,
+      "requestWindows": [
+        {
+          "startSeconds": 0,
+          "endSeconds": 60,
+          "requests": 90000,
+          "transportErrors": 0
+        },
+        {
+          "startSeconds": 60,
+          "endSeconds": 120,
+          "requests": 89999,
+          "transportErrors": 0
+        },
+        {
+          "startSeconds": 120,
+          "endSeconds": 180,
+          "requests": 76529,
+          "transportErrors": 11753
+        }
+      ],
+      "postgresWalIntervals": [
+        {
+          "startSeconds": 10.001,
+          "endSeconds": 20.018,
+          "syncs": 5837,
+          "syncTotalMs": 3623.779,
+          "meanSyncMs": 0.621,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 20.018,
+          "endSeconds": 30.037,
+          "syncs": 5670,
+          "syncTotalMs": 2090.397,
+          "meanSyncMs": 0.369,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 30.037,
+          "endSeconds": 40.055,
+          "syncs": 5401,
+          "syncTotalMs": 2593.564,
+          "meanSyncMs": 0.48,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 40.055,
+          "endSeconds": 50.072,
+          "syncs": 5795,
+          "syncTotalMs": 1328.464,
+          "meanSyncMs": 0.229,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 50.072,
+          "endSeconds": 60.09,
+          "syncs": 6203,
+          "syncTotalMs": 788.193,
+          "meanSyncMs": 0.127,
+          "walWriteWaitersAtEnd": 4
+        },
+        {
+          "startSeconds": 60.09,
+          "endSeconds": 70.109,
+          "syncs": 4534,
+          "syncTotalMs": 6147.798,
+          "meanSyncMs": 1.356,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 70.109,
+          "endSeconds": 80.126,
+          "syncs": 7479,
+          "syncTotalMs": 2196.143,
+          "meanSyncMs": 0.294,
+          "walWriteWaitersAtEnd": 3
+        },
+        {
+          "startSeconds": 80.126,
+          "endSeconds": 90.143,
+          "syncs": 4938,
+          "syncTotalMs": 5177.466,
+          "meanSyncMs": 1.048,
+          "walWriteWaitersAtEnd": 2
+        },
+        {
+          "startSeconds": 90.143,
+          "endSeconds": 100.161,
+          "syncs": 5002,
+          "syncTotalMs": 3943.321,
+          "meanSyncMs": 0.788,
+          "walWriteWaitersAtEnd": 1
+        },
+        {
+          "startSeconds": 100.161,
+          "endSeconds": 110.179,
+          "syncs": 5288,
+          "syncTotalMs": 3298.21,
+          "meanSyncMs": 0.624,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 110.179,
+          "endSeconds": 120.199,
+          "syncs": 5138,
+          "syncTotalMs": 3975.629,
+          "meanSyncMs": 0.774,
+          "walWriteWaitersAtEnd": 1
+        },
+        {
+          "startSeconds": 120.199,
+          "endSeconds": 130.215,
+          "syncs": 5485,
+          "syncTotalMs": 3255.653,
+          "meanSyncMs": 0.594,
+          "walWriteWaitersAtEnd": 4
+        },
+        {
+          "startSeconds": 130.215,
+          "endSeconds": 140.232,
+          "syncs": 5968,
+          "syncTotalMs": 3753.543,
+          "meanSyncMs": 0.629,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 140.232,
+          "endSeconds": 150.27,
+          "syncs": 7185,
+          "syncTotalMs": 1407.425,
+          "meanSyncMs": 0.196,
+          "walWriteWaitersAtEnd": 0
+        },
+        {
+          "startSeconds": 150.27,
+          "endSeconds": 160.286,
+          "syncs": 4496,
+          "syncTotalMs": 6527.064,
+          "meanSyncMs": 1.452,
+          "walWriteWaitersAtEnd": 3
+        },
+        {
+          "startSeconds": 160.286,
+          "endSeconds": 170.309,
+          "syncs": 933,
+          "syncTotalMs": 9015.453,
+          "meanSyncMs": 9.663,
+          "walWriteWaitersAtEnd": 4
+        },
+        {
+          "startSeconds": 170.309,
+          "endSeconds": 180.402,
+          "syncs": 871,
+          "syncTotalMs": 8902.033,
+          "meanSyncMs": 10.22,
+          "walWriteWaitersAtEnd": 2
+        }
+      ],
+      "resourceSamplesSha256": "3da6a4eb59e3fa23c8106c5c24df63709e88dea566e80d247945488a456335f8"
+    }
+  },
+  "postgresLaunchStatementWalObservedMidRun": [
+    {
+      "operation": "launch_authority_lock",
+      "calls": 128797,
+      "wal_records": 419592,
+      "wal_bytes": 22970956,
+      "execution_ms": 4183.67
+    },
+    {
+      "operation": "launch_ticket_insert",
+      "calls": 128797,
+      "wal_records": 388650,
+      "wal_bytes": 51860309,
+      "execution_ms": 1770.24
+    },
+    {
+      "operation": "other",
+      "calls": 5276221,
+      "wal_records": 1706934,
+      "wal_bytes": 261755690,
+      "execution_ms": 77723.55
+    }
+  ]
+}
