@@ -60,6 +60,8 @@ F3 15.4 使用本机 Docker 的一次性 PostgreSQL 和 Redis，配合三台监�
 
 磁盘版冷阶段 295.48 请求/秒、272 次迭代丢弃，暖阶段约 6 分 43 秒后因 OOM 终止。容器共享内存维持约 142–143 MiB，临近终止时匿名内存约 3.32 GiB。新增逐进程常驻内存与线程采样，启动 600 秒分配器参数诊断。F3 15.4 继续等待达标的完整运行。 [磁盘版回执](../gates/evidence/f3-dist-20261204-disk-backed-oom/receipt.json)
 
+`MALLOC_ARENA_MAX=2` 的 600 秒对照无 OOM，冷阶段达到 300.02 请求/秒且零迭代丢弃。暖阶段清单与启动检查实发 989.93 和 495.23 请求/秒，清单命中下界 89.94%，共丢弃 8,908 次迭代。继续用独立 Docker 数据卷对照临时数据库的文件系统，保留 PostgreSQL 持久化设置。 [对照回执](../gates/evidence/f3-dist-20261204-arena-pilot/receipt.json)
+
 ## 本机复跑
 
 需要 k6 2.4.0、Python 3.9 或更新版本、`psql` 和 Docker。示例使用独立 Cargo 目标目录与 dev profile，关闭调试符号。
