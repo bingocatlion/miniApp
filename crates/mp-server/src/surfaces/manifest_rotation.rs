@@ -30,6 +30,12 @@ use super::{
     device_registration::verified_device_scope, host_signature::verify_configured, Envelope,
 };
 
+#[cfg(feature = "redis-cache")]
+use {
+    crate::{monitoring::SystemMetrics, services::manifest_token_cache::ManifestTokenCache},
+    mp_infra::cache::CacheClient,
+};
+
 const PROOF_WINDOW_SECONDS: u64 = 300;
 
 /// Database and clock for the distribution write.
@@ -38,6 +44,8 @@ pub struct ManifestRotationRuntime {
     clock: Arc<dyn Clock>,
     ttl_days: NonZeroU16,
     overlap_days: u16,
+    #[cfg(feature = "redis-cache")]
+    cache: Option<ManifestTokenCache>,
 }
 
 impl ManifestRotationRuntime {
@@ -48,6 +56,8 @@ impl ManifestRotationRuntime {
             clock,
             ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
             overlap_days: DistConfig::MANIFEST_TOKEN_OVERLAP_DAYS,
+            #[cfg(feature = "redis-cache")]
+            cache: None,
         }
     }
 
@@ -55,6 +65,13 @@ impl ManifestRotationRuntime {
     pub fn with_lifetimes(mut self, ttl_days: NonZeroU16, overlap_days: u16) -> Self {
         self.ttl_days = ttl_days;
         self.overlap_days = overlap_days;
+        self
+    }
+
+    /// Shares post-commit invalidations with the distributed manifest reader.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.cache = Some(ManifestTokenCache::new(client, metrics));
         self
     }
 }
@@ -116,7 +133,7 @@ impl Handle<DistManifestTokenRotate> for RotateManifest {
         let pool = runtime.pool.clone();
         let ttl_days = runtime.ttl_days;
         let overlap_days = runtime.overlap_days;
-        let token = web::block(move || {
+        let rotation = web::block(move || {
             let mut conn = pool.get().map_err(|_| unavailable("pool"))?;
             ManifestTokenRepository::rotate_verified(
                 &mut conn,
@@ -138,6 +155,11 @@ impl Handle<DistManifestTokenRotate> for RotateManifest {
         })
         .await
         .map_err(|_| unavailable("database task"))??;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &runtime.cache {
+            cache.evict(&rotation.previous_digests).await;
+        }
+        let token = rotation.issued;
         tracing::debug!(tenant_id = %scope.tenant_id, device_key_id = %device, "rotated manifest credential");
         Ok(DistManifestTokenRotateResponse {
             expires_at: token

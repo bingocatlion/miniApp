@@ -534,19 +534,29 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
     let (host_key, sign_key) = seed_host_key(&mut owner, &kms, host).await;
     let client = reqwest::Client::new();
-    let (mut server, origin) = start_server(
-        &client,
-        directory.path(),
-        database.as_str(),
-        &[
-            ("KMS_BACKEND", "local"),
-            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
-            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
-            ("MANIFEST_TOKEN_TTL_DAYS", "11"),
-            ("MANIFEST_TOKEN_OVERLAP_DAYS", "5"),
-        ],
-    )
-    .await;
+    let settings = [
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+        ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+        ("MANIFEST_TOKEN_TTL_DAYS", "11"),
+        ("MANIFEST_TOKEN_OVERLAP_DAYS", "5"),
+    ];
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let namespace = format!("mp:rotate-cache:{}:", Uuid::new_v4());
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let settings = {
+        let mut settings = settings.to_vec();
+        settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
+            ("REDIS_KEY_PREFIX", namespace.as_str()),
+        ]);
+        settings
+    };
+    let (mut server, origin) =
+        start_server(&client, directory.path(), database.as_str(), &settings).await;
 
     let timestamp = Utc::now().timestamp();
     let send = |offset: i64, elapsed: i64, signer: &SigningKey| {
@@ -614,6 +624,36 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         matches!(status(&mut owner, original.token.hash()), ManifestTokenStatus::Active(binding) if binding.expires_at == original.expires_at)
     );
 
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let (mut redis, old_addresses, other_address) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let mut connection = cache.connect().await.unwrap();
+        let mut addresses = Vec::new();
+        for digest in [original.token.hash(), first_digest] {
+            let ManifestTokenStatus::Active(binding) = status(&mut owner, digest) else {
+                panic!("expected a valid prior manifest binding");
+            };
+            let address = format!("mp:mt:{}", hex::encode(digest));
+            connection
+                .set(&address, &serde_json::to_vec(&binding).unwrap(), Some(60))
+                .await
+                .unwrap();
+            addresses.push(address);
+        }
+        let other_address = format!("mp:mt:{}", hex::encode([0x7; 32]));
+        connection
+            .set(&other_address, b"other", Some(60))
+            .await
+            .unwrap();
+        (connection, addresses, other_address)
+    };
+
     for (offset, elapsed, signer) in [
         (1, -600, &device_signer),
         (2, 2, &SigningKey::from_bytes(&[0x48; 32])),
@@ -623,8 +663,49 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         let invalid: Value = invalid.json().await.unwrap();
         assert_eq!(invalid["code"], 3401);
     }
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    {
+        owner
+            .batch_execute(&format!(
+                "ALTER TABLE mp_dist.manifest_token ADD CONSTRAINT reject_rotation_cache_fixture
+             CHECK (host_app_id <> '{host}') NOT VALID",
+            ))
+            .unwrap();
+        let failing_rotation = send(6, 6, &device_signer).send().await.unwrap();
+        assert_eq!(failing_rotation.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_dist.manifest_token DROP CONSTRAINT reject_rotation_cache_fixture",
+            )
+            .unwrap();
+        for address in &old_addresses {
+            assert!(redis
+                .get::<Option<Vec<u8>>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+    }
     let second = send(3, 3, &device_signer).send().await.unwrap();
     assert_eq!(second.status().as_u16(), 200);
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    {
+        for address in &old_addresses {
+            assert_eq!(
+                redis.get::<Option<Vec<u8>>>(address).await.unwrap(),
+                None,
+                "a committed rotation must evict the preceding bindings",
+            );
+        }
+        assert_eq!(
+            redis
+                .get::<Option<String>>(&other_address)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("other"),
+        );
+    }
     let second: Value = second.json().await.unwrap();
     let second_digest = OpaqueToken::presented_hash(
         TokenPrefix::Manifest,

@@ -23,6 +23,7 @@ pub struct IssuedManifestToken {
 
 /// Binding resolved from an active manifest credential before the tenant is known.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, QueryableByName)]
+#[cfg_attr(feature = "redis-cache", derive(serde::Deserialize, serde::Serialize))]
 pub struct ManifestTokenBinding {
     #[diesel(sql_type = SqlUuid)]
     pub tenant_id: Uuid,
@@ -85,6 +86,21 @@ struct RotationKey {
     public_key: Option<Vec<u8>>,
 }
 
+/// Provides the issued credential and the preceding hints to evict after commit.
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) struct ManifestRotation {
+    pub(crate) issued: IssuedManifestToken,
+    #[cfg(feature = "redis-cache")]
+    pub(crate) previous_digests: Vec<[u8; 32]>,
+}
+
+#[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+#[derive(QueryableByName)]
+struct CachedDigest {
+    #[diesel(sql_type = Binary)]
+    token_hash: Vec<u8>,
+}
+
 #[derive(QueryableByName)]
 struct Issuance {
     #[diesel(sql_type = Nullable<Timestamptz>)]
@@ -122,6 +138,12 @@ impl Lookup {
 struct ContextLookup {
     #[diesel(embed)]
     lookup: Lookup,
+    #[diesel(embed)]
+    context: RequestContext,
+}
+
+#[derive(QueryableByName)]
+struct RequestContext {
     #[diesel(sql_type = Nullable<Text>)]
     tenant_domain: Option<String>,
     #[diesel(sql_type = Nullable<Text>)]
@@ -130,6 +152,30 @@ struct ContextLookup {
     device_hash: Option<Vec<u8>>,
     #[diesel(sql_type = Nullable<Text>)]
     platform: Option<String>,
+}
+
+impl RequestContext {
+    /// Converts the current database projection to trusted request context.
+    fn bind(
+        self,
+        binding: ManifestTokenBinding,
+    ) -> Result<Option<ManifestAuthContext>, RepositoryError> {
+        let (Some(tenant_domain), Some(tenant_state), Some(device_hash)) =
+            (self.tenant_domain, self.tenant_state, self.device_hash)
+        else {
+            return Ok(None);
+        };
+        let device_hash = device_hash
+            .try_into()
+            .map_err(|_| RepositoryError::Internal("invalid manifest device hash length".into()))?;
+        Ok(Some(ManifestAuthContext {
+            binding,
+            tenant_domain,
+            tenant_state,
+            device_hash,
+            platform: self.platform,
+        }))
+    }
 }
 
 impl ManifestTokenRepository {
@@ -174,21 +220,35 @@ impl ManifestTokenRepository {
         let ManifestTokenStatus::Active(binding) = status else {
             return Ok(Err(status));
         };
-        let (Some(tenant_domain), Some(tenant_state), Some(device_hash)) =
-            (row.tenant_domain, row.tenant_state, row.device_hash)
-        else {
-            return Ok(Err(ManifestTokenStatus::HostMismatch));
-        };
-        let device_hash = device_hash
-            .try_into()
-            .map_err(|_| RepositoryError::Internal("invalid manifest device hash length".into()))?;
-        Ok(Ok(ManifestAuthContext {
-            binding,
-            tenant_domain,
-            tenant_state,
-            device_hash,
-            platform: row.platform,
-        }))
+        Ok(row
+            .context
+            .bind(binding)?
+            .ok_or(ManifestTokenStatus::HostMismatch))
+    }
+
+    /// Confirms a cached binding without resolving the identity twice on the active path.
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    pub(crate) fn confirm_context(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        binding: ManifestTokenBinding,
+        now: DateTime<Utc>,
+    ) -> Result<Option<ManifestAuthContext>, RepositoryError> {
+        let row = diesel::sql_query(
+            "SELECT * FROM mp_dist.confirm_manifest_context($1, $2, $3, $4, $5, $6)",
+        )
+        .bind::<Binary, _>(digest.as_slice())
+        .bind::<SqlUuid, _>(binding.tenant_id)
+        .bind::<SqlUuid, _>(binding.host_app_id)
+        .bind::<SqlUuid, _>(binding.device_key_id)
+        .bind::<Timestamptz, _>(binding.expires_at)
+        .bind::<Timestamptz, _>(now)
+        .get_result::<RequestContext>(conn)
+        .optional()?;
+        match row {
+            Some(context) => context.bind(binding),
+            None => Ok(None),
+        }
     }
 
     /// Mark an active token as used at most once per minute across serving processes.
@@ -289,7 +349,7 @@ impl ManifestTokenRepository {
         ttl_days: NonZeroU16,
         overlap_days: u16,
         verify: impl FnOnce(&[u8; 32]) -> bool,
-    ) -> Result<IssuedManifestToken, ManifestRotationError> {
+    ) -> Result<ManifestRotation, ManifestRotationError> {
         TenantTx::run_with(conn, scope.tenant_id, |conn| {
             let key = diesel::sql_query(
                 "SELECT mp_dist.lock_manifest_rotation_device($1, $2, $3) AS public_key",
@@ -306,15 +366,49 @@ impl ManifestTokenRepository {
             if !verify(&key) {
                 return Err(ManifestRotationError::InvalidProof);
             }
-            Ok(Self::write_token(
+            #[cfg(feature = "redis-cache")]
+            let previous_digests = Self::find_live_digests(conn, scope, device_key_id, now)?;
+            let issued = Self::write_token(
                 conn,
                 scope,
                 device_key_id,
                 now,
                 ttl_days,
                 Some(overlap_days),
-            )?)
+            )?;
+            Ok(ManifestRotation {
+                issued,
+                #[cfg(feature = "redis-cache")]
+                previous_digests,
+            })
         })
+    }
+
+    /// Collects cache identities while the verified device is locked.
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    fn find_live_digests(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<[u8; 32]>, RepositoryError> {
+        diesel::sql_query(
+            "SELECT token_hash FROM mp_dist.manifest_token
+             WHERE tenant_id = $1 AND host_app_id = $2 AND device_key_id = $3
+               AND revoked_at IS NULL AND expires_at > $4",
+        )
+        .bind::<SqlUuid, _>(scope.tenant_id)
+        .bind::<SqlUuid, _>(scope.host_app_id)
+        .bind::<SqlUuid, _>(device_key_id)
+        .bind::<Timestamptz, _>(now)
+        .load::<CachedDigest>(conn)?
+        .into_iter()
+        .map(|row| {
+            row.token_hash.try_into().map_err(|_| {
+                RepositoryError::Internal("invalid stored manifest digest length".into())
+            })
+        })
+        .collect()
     }
 
     /// Issue a 30-day credential for an active device bound to the given host and tenant.

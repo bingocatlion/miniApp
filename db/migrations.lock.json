@@ -184,6 +184,8 @@
     "core/2026-12-04-000089_0089_console_step_up_verification/up.sql": "30f1b07b7f6dbbd793636fbd4868b51c6f15089ef290633600c1575f2d2f5d82",
     "core/2026-12-04-000090_0090_dist_manifest_token_lifetimes/down.sql": "60a1e87180db165b4080194757f9550089270257e39bbc0822d995e23cc0c0ba",
     "core/2026-12-04-000090_0090_dist_manifest_token_lifetimes/up.sql": "cb4aa9e257a952ce4a4969d498a250adc96c8507bfc79b8823a469714be91a57",
+    "core/2026-12-04-000091_0091_manifest_token_positive_cache/down.sql": "00e7179939463e2310695aee3da176426d456e1cd9388a3fb2391e2528875976",
+    "core/2026-12-04-000091_0091_manifest_token_positive_cache/up.sql": "60bd89000dc2a46e9f7ab5bf87a9c85b48c26dadacb7251bbb1846db36ccff9c",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

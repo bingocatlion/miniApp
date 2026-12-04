@@ -165,8 +165,9 @@
   - 2026-12-02 独立 IM CI 的 `feature-contracts (im)` 通过。`should_verify_the_shared_device_certificate_vectors` 与 PG 对等端注册测试全部通过，证书测试目标共 3 项，无跳过。证书样本、公共验签器及 PG 合同的变更均纳入独立门禁触发范围。 [CI 作业](https://github.com/bingocatlion/miniApp/actions/runs/46892005246/job/143498321867) [公开验签接口](../../../docs/detailed-design/services/mp-auth.md#设备证书编码)
 
 ## 11. 清单令牌与清单（第 9 周，BE2）
-- [ ] 11.1 实现 `ManifestToken` 中间件（`mp:mt:{hash}` 60s 正缓存、3404 五种 reason、3403、`last_used_at` 每分钟一次、忽略 `ts&sign`）；验证：MF-08 通过，MF-09 按 3404 断言（见 design.md 冲突说明）
+- [x] 11.1 实现 `ManifestToken` 中间件（`mp:mt:{hash}` 60s 正缓存、3404 五种 reason、3403、`last_used_at` 每分钟一次、忽略 `ts&sign`）；验证：MF-08 通过，MF-09 按 3404 断言（见 design.md 冲突说明）
   - PG 鉴权阶段已通过生成路由的请求验证。覆盖 `mt` 唯一性、忽略 `ts&sign`、五种 3404 原因、暂停宿主 3403、租户及设备上下文和 `last_used_at` 的 60 秒跨连接写入限制。Redis 正缓存与失效继续跟踪。
+  - 2026-12-04 本地双 API 验收共享正缓存、60 秒及原令牌截止约束、实时暂停与解封、旧令牌 3404。轮换提交后删除旧键，事务回滚不删。撤销链各原因的主动失效由 9.3 跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-manifest-binding-cache.md)
 - [x] 11.2 实现发布快照 `SnapshotReader`（moka 10s → Redis 300s → PG 单次 JOIN、单飞、`invalidate`）；验证：L1 `should_return_only_own_tenant_rows_under_rls` 与击穿单飞用例通过
   - 真实 PG17 和 Redis 验证了租户隔离、两级缓存的读取顺序、共享键 TTL、错租户数据回退与双读取器失效。并发测试验证同键冷读只加载一次，以及本地失效等待已开始的填充。
 - [x] 11.3 实现 `bucket()` 与 `select_slot()` 并生成 20 组 golden 向量文件供 f6 跨语言比对；验证：MF-01 – MF-06 通过，`cargo mutants -p mp-dist -- bucket` 存活率 ≤ 10%

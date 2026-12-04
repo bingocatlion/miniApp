@@ -1270,16 +1270,21 @@ async fn main() -> std::io::Result<()> {
         .clone()
         .filter(|_| serves_dist && host_signature_verifier.is_some())
         .map(|pool| {
-            web::Data::new(
-                surfaces::manifest_rotation::ManifestRotationRuntime::new(
-                    pool,
-                    Arc::new(worker::SystemClock),
-                )
-                .with_lifetimes(
-                    app_config.dist.manifest_token_ttl_days,
-                    app_config.dist.manifest_token_overlap_days,
-                ),
+            let runtime = surfaces::manifest_rotation::ManifestRotationRuntime::new(
+                pool,
+                Arc::new(worker::SystemClock),
             )
+            .with_lifetimes(
+                app_config.dist.manifest_token_ttl_days,
+                app_config.dist.manifest_token_overlap_days,
+            );
+            #[cfg(feature = "redis-cache")]
+            let runtime = if let Some(cache) = surface_cache.clone() {
+                runtime.with_redis(cache, system_metrics.clone())
+            } else {
+                runtime
+            };
+            web::Data::new(runtime)
         });
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let device_challenge_runtime = db_pool
@@ -1369,11 +1374,18 @@ async fn main() -> std::io::Result<()> {
             _kms_envelope.as_deref(),
         )
         .await?;
+        let verifier = surfaces::manifest_token::ManifestTokenVerifier::new(
+            pool,
+            Arc::new(worker::SystemClock),
+        );
+        #[cfg(feature = "redis-cache")]
+        let verifier = if let Some(cache) = surface_cache.clone() {
+            verifier.with_redis(cache, system_metrics.clone())
+        } else {
+            verifier
+        };
         let runtime = surfaces::manifest::ManifestRuntime::new(
-            surfaces::manifest_token::ManifestTokenVerifier::new(
-                pool.clone(),
-                Arc::new(worker::SystemClock),
-            ),
+            verifier,
             snapshots,
             signer,
             system_metrics.clone(),

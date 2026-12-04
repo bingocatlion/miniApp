@@ -944,6 +944,8 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     let settings = {
         let mut settings = settings;
         settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
             ("HTTP_RATE_LIMIT_BACKEND", "redis"),
             ("HTTP_RATE_LIMIT_REDIS_URL", redis_url.as_str()),
             ("REDIS_KEY_PREFIX", namespace.as_str()),
@@ -1007,6 +1009,34 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
         .path()
         .ends_with(key.as_str()));
 
+    #[cfg(feature = "redis-cache")]
+    {
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}mt:{}", hex::encode(issued.token.hash()));
+        let cached = redis
+            .get_bytes(&address)
+            .unwrap()
+            .expect("a successful manifest request must populate the deployment's token cache");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&cached).unwrap(),
+            serde_json::json!({
+                "tenant_id": device.tenant, "host_app_id": device.host,
+                "device_key_id": device.id,
+                "expires_at": token_times(&mut admin, issued.token.hash()).expires_at,
+            })
+        );
+        assert!((55..=60).contains(&redis.ttl(&address).unwrap()));
+        admin
+            .batch_execute(
+                "REVOKE EXECUTE ON FUNCTION mp_dist.lookup_manifest_context(bytea, timestamptz)
+              FROM mp_dist_app",
+            )
+            .unwrap();
+    }
+
     for request_index in 1..60 {
         let response = client
             .get(&nodes[request_index % node_count].1)
@@ -1043,6 +1073,68 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
     assert_eq!(error["code"], 1005);
     assert_eq!(error["error_key"], "error.rate_limited");
     assert!(mp_server::errors::ErrorCode::RateLimited.retryable());
+    #[cfg(feature = "redis-cache")]
+    {
+        admin
+            .batch_execute(
+                "GRANT EXECUTE ON FUNCTION mp_dist.lookup_manifest_context(bytea, timestamptz)
+              TO mp_dist_app",
+            )
+            .unwrap();
+        let peer = ManifestTokenRepository::issue(
+            &mut serving,
+            device.tenant,
+            device.host,
+            device.id,
+            Utc::now() - chrono::Duration::days(30) + chrono::Duration::seconds(35),
+        )
+        .unwrap();
+        let fetch = |node: usize| {
+            client
+                .get(&nodes[node].1)
+                .query(&[("mt", peer.token.expose())])
+        };
+        assert_eq!(fetch(0).send().await.unwrap().status().as_u16(), 200);
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}mt:{}", hex::encode(peer.token.hash()));
+        assert!((1..=35).contains(&redis.ttl(&address).unwrap()));
+        admin
+            .batch_execute(&format!(
+                "UPDATE public.tenants SET state='suspended' WHERE id='{}'",
+                device.tenant,
+            ))
+            .unwrap();
+        let suspended = fetch(1).send().await.unwrap();
+        assert_eq!(
+            suspended.json::<serde_json::Value>().await.unwrap()["code"],
+            3301
+        );
+        admin
+            .batch_execute(&format!(
+                "UPDATE public.tenants SET state='active' WHERE id='{}'",
+                device.tenant,
+            ))
+            .unwrap();
+        assert_eq!(fetch(1).send().await.unwrap().status().as_u16(), 200);
+
+        ManifestTokenRepository::revoke_for_device(
+            &mut serving,
+            device.tenant,
+            device.host,
+            device.id,
+            Utc::now(),
+        )
+        .unwrap();
+        let revoked = fetch(1).send().await.unwrap();
+        assert_eq!(revoked.status().as_u16(), 401);
+        let error: serde_json::Value = revoked.json().await.unwrap();
+        assert_eq!(error["code"], 3404);
+        assert_eq!(error["details"]["reason"], "revoked");
+        assert_eq!(redis.get_bytes(&address).unwrap(), None);
+    }
     for (mut server, _) in nodes {
         server.kill().await.unwrap();
     }

@@ -80,7 +80,7 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 
 - 格式：`mpmt_` + base64url(32 字节 CSPRNG)，无填充（只含 `[A-Za-z0-9_-]`，Android 不解码 query 也安全）；库内只存 `sha256`（`mp_dist.manifest_token`，schema §9）。绑定 `host_app_id` + `device_key_id`；允许的 appId 集合 = 该宿主 `miniapp_host_binding.state=approved` 的小程序（不存于令牌，按快照 `host_ids` 判定）。
 - `dist.device.register` 返回首个令牌，`dist.manifest_token.rotate` 换新，有效期均取 `MANIFEST_TOKEN_TTL_DAYS`，默认 30 天。宿主和 SDK 将令牌写入 dimina 的 `updateManifestUrl`，例如 `/v1/dist/apps/{appId}/manifest?mt=…&lang=…`。
-- 校验（`ManifestToken` 中间件）：`sha256(mt)` → Redis 正缓存 `mp:mt:{hash}` 60s（内容 `{tenant_id, host_app_id, device_key_id, expires_at}`；吊销时同步 `DEL`）→ miss 查 PG。不存在 / `revoked_at` 非空 / 过期 → `ManifestTokenInvalid`（3404，`details.reason ∈ {invalid, expired, revoked, device_revoked, host_mismatch}`）；`device_key.state=revoked` → 3404 `device_revoked`；`host_app.state=suspended` → `HostAppSuspended`（3403）。`last_used_at` 异步更新，每令牌每分钟最多一次。
+- `ManifestToken` 按 `sha256(mt)` 读取 Redis 正缓存 `mp:mt:{hash}`。缓存只保存 `{tenant_id, host_app_id, device_key_id, expires_at}`，有效期取 60 秒及令牌剩余时间中的较短值。命中时由 PostgreSQL 使用该摘要与绑定核对实时状态。缓存缺失、异常或与数据库不一致时按摘要完整查询，从而保留 3404 的 `invalid`、`expired`、`revoked`、`device_revoked`、`host_mismatch` 原因及宿主暂停的 3403。清单处理器使用实时租户状态，暂停期间返回 3301。异步更新 `last_used_at`，每令牌每分钟最多一次。
 - 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}` 需要 Host 头签名和设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。该设备其余未吊销令牌取原截止时刻和轮换时刻加 `MANIFEST_TOKEN_OVERLAP_DAYS` 中的较早值，默认重叠期为 7 天。同一设备未吊销令牌超过 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
 - 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
 - 租户封禁的 R7 保留清单令牌。清单在加载发布快照前检查实时租户状态，暂停时返回 3301。恢复后，仍有效的令牌按原到期时间使用。
@@ -95,7 +95,7 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 let issued = ManifestTokenRepository::issue(conn, tenant_id, host_app_id, device_key_id, now)?;
 ```
 
-`rotate` 保留新令牌和上一枚最新令牌。上一枚的期限最多为 168 小时，原期限更早时仍沿用原期限。`lookup` 按摘要点查，先判定已撤销和已过期，再校验设备和宿主。令牌在到期时刻立即失效。宿主暂停会使原先有效的令牌立即被点查拒绝，撤销链通过 `revoke_for_host` 持久化撤销时间。`revoke_for_device` 配合设备状态或公钥的事务更新，仅撤销该设备的令牌。
+`rotate` 保留新令牌和上一枚最新令牌。上一枚令牌的截止时间取原截止时间与轮换时刻加重叠期中的较早值，默认重叠期为 168 小时。HTTP 轮换事务提交后，按摘要删除被轮换设备的旧缓存键。`lookup` 按摘要点查，先判定已撤销和已过期，再校验设备和宿主。令牌在到期时刻失效。宿主暂停使有效令牌立即被拒绝，撤销链在数据库中记录持久撤销时间。设备状态或公钥更新触发的撤销限定在该设备范围内。
 
 正式轮换路由先校验 Host 签名，再解析唯一的设备时间戳和签名。迁移 0054 提供分发角色的租户内公钥锁，按租户、宿主、设备次序锁定当前有效的绑定。同事务验证 Ed25519 证明并签发新令牌。旧设备公钥在换钥后无法轮换。成功与业务错误响应使用 `Cache-Control: no-store`。 [轮换路由](../../../crates/mp-server/src/surfaces/manifest_rotation.rs)
 
