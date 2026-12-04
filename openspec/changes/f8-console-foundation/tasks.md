@@ -117,7 +117,8 @@
 - [x] 11.3 E-SEC-01 / J09 / J10：`VITE_MP_UI_GATES=N` 构建下服务端返回 1103；token 过期单飞刷新与重放；1102 静默登出、1301 弹窗登出；验证：Playwright 用例全绿
   - 2026-12-03 本机真实 API J09 夹具在 `N` 测试模式下提交受限会话的操作，收到 HTTP 403 与 1103 并显示禁止提示。组合验收仍由本任务跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
   - 2026-12-04 租户实际测试构建的四条 Playwright 旅程通过。J09 收到真实 API 的 403、1103；J10 在浏览器控制初始 1101，真实 API 只刷新一次并完成 20 条重放。真实会话撤销与租户暂停分别验证 1102 静默登出和 1301 单弹窗确认后登出。六项服务端契约、三面 TS/WASM 管线对照及三面生产构建门禁均通过。 [组合验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-security.md)
-- [ ] 11.4 控制台 SDK 面矩阵（http-only × {wasm, TS}）对真实测试实例跑 CS-01、CS-04–CS-09、CS-13；验证：矩阵报告全绿并归档
+- [x] 11.4 控制台 SDK 面矩阵（http-only × {wasm, TS}）对真实测试实例跑 CS-01、CS-04–CS-09、CS-13；验证：矩阵报告全绿并归档
+  - 2026-12-04 三面 TS/WASM 的本地真实矩阵 6/6，通过开发者修改、租户审核、运营两人审批和 PostgreSQL 提交次数回查。请求管线对照 3/3，安全旅程 8/8。 [完整矩阵](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-engine-matrix.md)
   - 2026-12-04 租户 `tenant.reviews.decide` 已完成真实审核员会话与 PostgreSQL 验收，覆盖同修订并发 3901、成功回执的持久化重放和领取关系变更后的拒绝。 [租户面回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-tenant-review-decision-http.md)
   - 2026-12-04 开发者 `dev.apps.update` 已完成真实 HTTP 和 PostgreSQL 验收。覆盖 CS-08 的 3901，以及同键重放、内容冲突、权限撤销后拒绝重放和事务回滚。双引擎和其余业务面由后端计划 5.1、5.2 验收。 [开发者面回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-dev-app-metadata-http.md)
   - 2026-12-04 真实写入的后端缺口已有独立 OpenSpec 实施计划，包含开发者更新、租户裁决、运营审批及二次认证。 [后端实施计划](../mvp1-console-write-backend/tasks.md)

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { listen } from './console-app.mjs';
+import { seedConsoleWriteFixture, verifyConsoleWriteFixture } from './console-live-write-fixture.mjs';
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -94,7 +95,7 @@ export async function startTenantBrowserOrigin(viteOrigin, host) {
 }
 
 /** Boots the shipping API with fresh Docker dependencies and a restricted runtime user. */
-export async function startLiveStack() {
+export async function startLiveStack({ writes = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'mp-console-live-'));
   const suffix = randomUUID().slice(0, 12);
   const postgres = 'mp-console-live-pg-' + suffix;
@@ -156,6 +157,10 @@ export async function startLiveStack() {
     const receipt = JSON.parse(seed.trim().split('\n').at(-1));
     assert.ok(receipt.tenant_domain);
     await sql('CREATE ROLE console_browser LOGIN NOSUPERUSER NOBYPASSRLS; GRANT mp_identity_app, mp_audit_readonly TO console_browser');
+    const writeFixture = writes ? await seedConsoleWriteFixture(statement => sql(statement, 'console_fixture'), receipt) : undefined;
+    if (writeFixture) {
+      await sql('GRANT mp_miniapp_app, mp_review_app, mp_saas_app, mp_auth_app, mp_dist_app, mp_audit_app, mp_ops_readonly TO console_browser');
+    }
 
     // Required by API startup. These fresh accounts complete sign-in below the CAPTCHA threshold.
     const captcha = createServer((req, res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"success":false}'));
@@ -218,7 +223,10 @@ export async function startLiveStack() {
       );
       assert.match(stdout, /^UPDATE 1\s*$/);
     }
-    return { apiOrigin, tenantOrigin: tenant.origin, receipt, close, setFixtureTenantState, setFixtureAuditorActive };
+    return {
+      apiOrigin, tenantOrigin: tenant.origin, receipt, close, setFixtureTenantState, setFixtureAuditorActive, writeFixture,
+      verifyWriteFixture: (surface, approval) => verifyConsoleWriteFixture(statement => sql(statement, 'console_fixture'), writeFixture, surface, approval)
+    };
   } catch (error) {
     try {
       await close();

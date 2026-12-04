@@ -27,7 +27,7 @@ before(async () => {
 after(async () => browser?.close());
 
 /** Uses the seeded account against the real surface and completes enrollment where required. */
-async function signIn(stack, surface) {
+async function signIn(stack, surface, username = stack.receipt[accounts[surface]], requireMfa = surface === 'ops') {
   const root = (surface === 'tenant' ? stack.tenantOrigin : stack.apiOrigin) + '/api/v1/' + surfaces[surface];
   async function post(path, body, token) {
     const headers = { 'Content-Type': 'application/json' };
@@ -37,8 +37,8 @@ async function signIn(stack, surface) {
     assert.equal(result.code, 0, `${surface} ${path} failed`);
     return result.data;
   }
-  const grant = await post('/auth/login', { username: stack.receipt[accounts[surface]], password: 'local_dev_only' });
-  if (surface === 'ops') {
+  const grant = await post('/auth/login', { username, password: 'local_dev_only' });
+  if (requireMfa) {
     const setup = await post('/auth/mfa:enroll', {}, grant.access_token);
     const { code } = await authenticatorCode(setup.otpauth_uri);
     const verified = await post('/auth/mfa:verify', { challenge_id: setup.challenge_id, totp: code }, grant.access_token);
@@ -62,6 +62,12 @@ async function startGateway(surface, primary, secondary, grants) {
   const firstReplay = Promise.withResolvers();
   const unknownCommitted = Promise.withResolvers();
   const allowed = new RegExp(`^/(primary|secondary|wrong)(/api/v1/${surfaces[surface]}/(?:user/info|auth/refresh|auth/logout))$`);
+  const mutations = {
+    dev: /^\/(writer)(\/api\/v1\/dev\/apps\/mp_app_[A-Z0-9]{26})$/,
+    tenant: /^\/(writer)(\/api\/v1\/tenant\/reviews\/[0-9a-f-]{36}:decide)$/,
+    ops: /^\/(primary|approver)(\/api\/v1\/admin\/(?:approvals(?:\/[0-9a-f-]{36}:approve)?|tenants\/mp_tnt_[A-Z0-9]{26}:suspend))$/
+  }[surface];
+  const writes = [];
   const server = createServer((req, res) => {
     void handle(req, res).catch(error => {
       stats.errors.push(error.message);
@@ -82,7 +88,8 @@ async function startGateway(surface, primary, secondary, grants) {
       if (binary) stats.assets.push(asset);
       return res.writeHead(200, { 'Content-Type': binary ? 'application/wasm' : 'text/javascript' }).end(await readFile(new URL(asset, wasm)));
     }
-    const [, mount, path] = url.pathname.match(allowed) ?? [];
+    const business = url.pathname.match(mutations);
+    const [, mount, path] = url.pathname.match(allowed) ?? business ?? [];
     assert.ok(path, 'Unexpected console route ' + url.pathname);
     const step = url.searchParams.get('step');
     const bearer = req.headers.authorization;
@@ -130,6 +137,10 @@ async function startGateway(surface, primary, secondary, grants) {
     if (logout && mount === 'secondary') stats.unknownWrites++;
     const response = await fetch(upstream + path + url.search, { method: req.method, headers, body });
     const data = await response.text();
+    if (business) {
+      const envelope = JSON.parse(data);
+      writes.push({ status: response.status, code: envelope.code, replay: response.headers.get('x-idempotent-replay') === 'true' });
+    }
     if (logout && mount === 'secondary') {
       assert.equal(response.status, 200);
       assert.equal(JSON.parse(data).code, 0);
@@ -148,7 +159,7 @@ async function startGateway(surface, primary, secondary, grants) {
   }
 
   return {
-    origin: await listen(server), stats, originals, replays, logoutIds, unknownCommitted: unknownCommitted.promise,
+    origin: await listen(server), stats, originals, replays, logoutIds, writes, unknownCommitted: unknownCommitted.promise,
     close() {
       originalWave.resolve();
       independentRead.resolve();
@@ -158,6 +169,32 @@ async function startGateway(surface, primary, secondary, grants) {
       server.closeAllConnections();
     }
   };
+}
+
+/** Asserts the application's normalized results and the upstream's actual HTTP receipts. */
+function verifyWrites(surface, result, receipts) {
+  if (surface === 'ops') {
+    const approval = result.submitted.pendingApproval?.approval_id;
+    assert.match(approval, /^[0-9a-f-]{36}$/i, JSON.stringify(result.submitted));
+    assert.deepEqual(result.replay, result.submitted);
+    assert.deepEqual(result.pending.approval, { approvalId: approval, state: 'pending' });
+    assert.equal(result.sameOperator.error?.code, 1103);
+    assert.deepEqual(result.executed.data, { approval_id: approval, state: 'executed' });
+    assert.deepEqual(result.executionReplay, result.executed);
+    assert.deepEqual(result.observed.approval, { approvalId: approval, state: 'executed' });
+    assert.deepEqual(receipts.map(({ status, code, replay }) => [status, code, replay]), [
+      [202, 3902, false], [202, 3902, true], [200, 0, false], [403, 1103, false],
+      [200, 0, false], [200, 0, true], [200, 0, false]
+    ]);
+    return approval;
+  }
+  assert.equal(result.conflict.error?.code, 3901, JSON.stringify(result.conflict));
+  assert.equal(result.conflict.error?.details?.current_revision, 4);
+  assert.equal(result.response.data?.revision, 5, JSON.stringify(result.response));
+  assert.deepEqual(result.replay, result.response);
+  assert.deepEqual(receipts.map(({ status, code, replay }) => [status, code, replay]), [
+    [409, 3901, false], [200, 0, false], [200, 0, true]
+  ]);
 }
 
 /** Compares only stable application fields from real responses across fresh database instances. */
@@ -171,7 +208,7 @@ function profile(result) {
 for (const surface of Object.keys(surfaces)) {
   test(`${surface} uses real F3 sessions in both HTTP-only browser engines`, { timeout: 180_000 }, async t => {
     async function run(engine) {
-      const primary = await startLiveStack();
+      const primary = await startLiveStack({ writes: true });
       try {
         const secondary = await startLiveStack();
         try {
@@ -179,7 +216,11 @@ for (const surface of Object.keys(surfaces)) {
             signIn(primary, surface), signIn(secondary, surface), signIn(primary, surface === 'tenant' ? 'dev' : 'tenant')
           ]);
           assert.ok(grantA.access_token !== grantB.access_token, 'Environment grants must be independent');
-          const grants = { primary: grantA, secondary: grantB, otherAudience: wrong };
+          const { writeFixture } = primary;
+          const writeGrant = surface === 'dev' ? await signIn(primary, surface, primary.receipt.developer_login, true)
+            : surface === 'tenant' ? await signIn(primary, surface, primary.receipt.tenant_login) : undefined;
+          const approverGrant = surface === 'ops' ? await signIn(primary, surface, writeFixture.approver) : undefined;
+          const grants = { primary: grantA, secondary: grantB, otherAudience: wrong, writeGrant, approverGrant };
           const gateway = await startGateway(surface, primary, secondary, grants);
           let context;
           try {
@@ -200,7 +241,7 @@ for (const surface of Object.keys(surfaces)) {
               } finally {
                 clearTimeout(timeout);
               }
-            }, { ...grants, surface, engine });
+            }, { ...grants, surface, engine, writeFixture });
             assert.deepEqual(result.engines, Array(3).fill(engine));
             assert.equal(result.realtime, false);
             assert.deepEqual(result.databases, []);
@@ -226,7 +267,9 @@ for (const surface of Object.keys(surfaces)) {
             const expected = result.warm.map(profile);
             assert.deepEqual(profile(result.isolated), expected[1]);
             assert.deepEqual(result.replays.map(profile), Array(20).fill(expected[0]));
-            t.diagnostic(`${surface}/${engine}: one refresh, 20 replays, isolated environment, write retry and timeout, two real 1102 responses`);
+            const approval = verifyWrites(surface, result.write, gateway.writes);
+            await primary.verifyWriteFixture(surface, approval);
+            t.diagnostic(`${surface}/${engine}: one refresh, 20 replays, two real 1102 responses and exact database write counts`);
             return expected[0];
           } finally {
             gateway.close();
