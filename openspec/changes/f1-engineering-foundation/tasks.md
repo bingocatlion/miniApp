@@ -12,12 +12,14 @@
 
 ## 2. CI 基础作业（第 1–3 周，BE3）
 - [ ] 2.1 编写 `rust.yml` 的 `fmt`、`clippy`（`-D warnings`，阻断）作业，对 `master` 与 `feature/**` push 及所有 PR 触发；验证：故意引入未使用变量的探针 PR 使 `clippy` 失败
+  - 2026-12-04 使用 Rust 1.96.0 和隔离探针仓库执行工作流的 `cargo fmt` 与 `cargo clippy` 命令。原样例通过，两条命令中的 Clippy 在添加未使用变量后非零退出并报告该变量。远端探针待验收。[本地证据](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f1-rust-gates.md)
 - [x] 2.2 编写 `deny.toml`（以参考文件为底：删 `duckdb`/`clickhouse` ban，加 `openssl-sys`、`sea-orm` ban，保留 `sqlx`；许可证白名单；只允许 crates.io）与 `deny`、`advisories` 作业；验证：`cargo deny check` 在骨架上通过，加入依赖 `openssl-sys` 的探针 crate 时失败
 - [x] 2.3 配置 gitleaks 自定义规则覆盖 `mpat_ mprt_ mpdv_ mpac_ mpcr_ hk_ mpmt_ mplt_ mps_ mphu_ whsec_` 前缀与 JWT，允许清单登记 `MP_SENTINEL_`；验证：fixture `tests/leak/fake_mps.txt` 被检出，`MP_SENTINEL_` 样例不被检出
 - [x] 2.4 搬参考仓库的 `scripts/migrate/{test-env.sh,run-tests.sh}`（原路径）与 `run-cargo-test-strict.sh`（到 `scripts/test/`）（PG17、Redis 7、MinIO 随机端口，结束销毁；`Skipping` → 退出码 86）；验证：探针测试打印 `Skipping` 时 `scripts/test/run-cargo-test-strict.sh` 退出码为 86
 - [x] 2.5 编写 `ignore-check`（拒绝无 `slow:` 理由的 `#[ignore]`）与 `test-default` 作业骨架（服务容器 PG17 + Redis 7 + MinIO）；验证：探针 `#[ignore]` 测试使 `ignore-check` 失败
 - [ ] 2.6 编写编译矩阵作业 `test-features`、`test-no-default`、`contract-pg17`、`scylla`、`migrations` 与 `log-leak`（注入 `MP_SENTINEL_` 语料后扫描日志 sink）骨架，目标目录不存在时输出 `NOT_YET_PRESENT` 并成功（豁免清单仅 `crates/mp-server`、`sdk/core`、`web/apps/*`）；验证：在骨架仓库上全部作业绿且日志含 `NOT_YET_PRESENT`
 - [ ] 2.7 编写 `coverage` 作业：`cargo llvm-cov` 按 diff 计算改动行覆盖率 ≥ 90%，上传报告；验证：探针 PR 新增 10 行仅覆盖 5 行时作业失败并列出未覆盖行
+  - 2026-12-04 隔离探针仓库新增 10 行可执行 Rust。实际 llvm-cov 生成的 LCOV 在仅执行一半时得到 50.0%（5/10），门禁退出 1 并列出 5 个未覆盖行；相同 diff 全覆盖时通过。远端探针和 LCOV 上传待验收。[本地证据](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f1-rust-gates.md)
 - [x] 2.8 编写 `frontend.yml`：frozen 安装 → `pnpm typecheck` → `pnpm test:unit`（vitest 覆盖率阈值 70% 作用于 composables 与 store）→ 按 `web/apps/*` 动态矩阵 `pnpm -F @mp/<app> build`；验证：在空 `web/apps` 上作业成功，加入一个类型错误的探针包后失败
   - 2026-12-03 本地隔离检出复验。空 `web/apps` 的发现步骤输出 `apps=[]`，根检查与 207 项 Console SDK 测试通过。加入应用探针后矩阵发现 `probe`，冻结安装后实际 `typecheck` 命令以 `TS2322` 退出。 [前端质量门禁快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-frontend-quality.md)
 - [x] 2.9 编写 `sdk.yml`：`sdk-core`、`sdk-wasm`、`sdk-android`（cargo-ndk arm64-v8a + x86_64）、`sdk-ios`（macos-14）、`sdk-harmony`（`aarch64-unknown-linux-ohos`，`continue-on-error` 直到 f7 合入 NAPI 壳）、`sdk-static`（`rg -n 'block_on' sdk/` 命中即失败）；验证：探针文件含 `block_on` 时 `sdk-static` 失败
