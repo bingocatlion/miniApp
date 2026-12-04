@@ -130,6 +130,7 @@ let access_token = jwt.issue_access(Audience::Tenant, &grant.identity)?;
 - step-up（`security/authn-authz.md` §7 敏感动作）：每次 TOTP 校验成功写 Redis `mp:stepup:{sid}`（TTL 300s）；敏感动作的 handler 检查该键，不存在 → 创建 `mfa_challenge` 并返回 `MfaRequired`（1104，`details.challenge_id`），前端用 `auth.mfa.verify{challenge_id, totp}` 完成后重放原请求。Redis 不可用时敏感动作一律要求 step-up（失败关闭）。
 - 敏感写入先检查同面、同身份租户、同账号与同会话的证明，再进入业务幂等事务。未通过时签发用途为 `step_up_totp` 的五分钟挑战，并发或重复签发沿用未到期挑战及其截止时间。客户端先完成 TOTP，再使用原 `X-Request-Id` 重放敏感操作。
 - 已通过 MFA 的会话调用 `auth.mfa.verify` 时，服务验证 Bearer 凭据及当前会话，再按挑战绑定读取 KMS 信封。数据库事务重新核对会话、账号和信封，沿用登录共用的账号 TOTP 时间步及挑战的五次尝试上限。挑战消费、账号时间步和审计提交成功后才写入 Redis 证明，并以原 `sid` 返回访问令牌。若 Redis 写入失败，返回 503/1003，已消费的挑战仍然有效阻止重放，客户端可重新发起挑战。
+- 登录直接提交 TOTP、通过无 Bearer 的登录挑战提交 TOTP、首次登记成功，均在会话事务提交后按该次验证时间保存五分钟证明。恢复码登录和刷新不会创建或续期证明。登录或登记后的证明写入失败时仍按原合同返回已提交会话的凭据，敏感操作继续要求有效证明。
 - `auth.mfa.disable` 要求当前口令和未使用的有效 TOTP。运营账号、租户 Owner 及活跃开发组织 Owner 返回 1103。口令或验证码失败共享五分钟内最多五次的验证预算。成功时在同一事务内清除密钥信封、恢复码哈希和 TOTP 步，将当前会话改为 `mfa=false`，并吊销该账号其他已通过 MFA 的会话。
 
 ## 5. Casbin 模型与策略命名

@@ -44,7 +44,10 @@ pub struct ConsoleRefreshGrant {
 
 /// Records whether a second-factor attempt issued a session or left a pending challenge.
 pub(crate) enum ConsoleMfaSignIn {
-    Approved(ConsoleRefreshGrant),
+    Approved {
+        grant: ConsoleRefreshGrant,
+        totp_verified_at: Option<i64>,
+    },
     Required(Uuid),
 }
 
@@ -250,7 +253,10 @@ impl PgConsoleSessions {
                     0,
                     now,
                 )?;
-                Ok(ConsoleMfaSignIn::Approved(grant))
+                Ok(ConsoleMfaSignIn::Approved {
+                    grant,
+                    totp_verified_at: Some(now.timestamp()),
+                })
             })
         })
         .await
@@ -338,9 +344,8 @@ impl PgConsoleSessions {
                     return Ok(ConsoleMfaSignIn::Required(key.id));
                 }
                 check_sign_in(current.is_active, &current.tenant_state, key.audience)?;
-                if matches!(&factor, ConsoleLoginFactor::Totp(_))
-                    && account_mfa_envelope(conn, tenant, user_id)? != envelope
-                {
+                let totp = matches!(&factor, ConsoleLoginFactor::Totp(_));
+                if totp && account_mfa_envelope(conn, tenant, user_id)? != envelope {
                     return Ok(ConsoleMfaSignIn::Required(key.id));
                 }
                 if !verify_login_factor(conn, key, tenant, user_id, now, factor)? {
@@ -373,7 +378,10 @@ impl PgConsoleSessions {
                     0,
                     now,
                 )?;
-                Ok(ConsoleMfaSignIn::Approved(grant))
+                Ok(ConsoleMfaSignIn::Approved {
+                    grant,
+                    totp_verified_at: totp.then(|| now.timestamp()),
+                })
             })
         })
         .await
@@ -888,7 +896,7 @@ impl PgConsoleSessions {
         identity: ConsoleIdentity,
         pending: PendingConsoleEnrollment,
         step: Option<i64>,
-    ) -> Result<Option<ConsoleIdentity>, ErrorCode> {
+    ) -> Result<Option<(ConsoleIdentity, i64)>, ErrorCode> {
         let audit = ConsoleAudit::capture();
         #[derive(QueryableByName)]
         struct Check {
@@ -948,7 +956,7 @@ impl PgConsoleSessions {
                     return Err(SessionError::Unavailable);
                 }
                 audit.record(conn, audience, actor, AuditAction::MfaVerify, 0, now)?;
-                Ok(Some(ConsoleIdentity { mfa: true, ..identity }))
+                Ok(Some((ConsoleIdentity { mfa: true, ..identity }, now.timestamp())))
             })
         })
         .await

@@ -126,37 +126,9 @@ impl ConsoleMfaEnrollment {
             .finish_step_up(audience, identity, challenge_id, envelope, step)
             .await?
             .ok_or(ErrorCode::MfaRequired)?;
-        self.store_step_up(audience, identity, verified_at).await?;
+        store_step_up(&self.cache, audience, identity, verified_at).await?;
         tracing::debug!(tenant_id=%identity.tenant_id, user_id=identity.user_id, "console step-up verified");
         self.updated_session(audience, identity)
-    }
-
-    /// Publishes a recent TOTP proof only after the owning session's PostgreSQL write commits.
-    async fn store_step_up(
-        &self,
-        audience: Audience,
-        identity: ConsoleIdentity,
-        verified_at: i64,
-    ) -> Result<(), ErrorCode> {
-        let proof = StepUpProof {
-            audience,
-            tenant_id: identity.tenant_id,
-            user_id: identity.user_id,
-            session_id: identity.session_id,
-            verified_at,
-        };
-        let encoded = serde_json::to_vec(&proof).map_err(|_| ErrorCode::General)?;
-        let key = step_up_key(identity.session_id);
-        tokio::time::timeout(CACHE_TIMEOUT, async {
-            self.cache
-                .connect()
-                .await?
-                .set(&key, &encoded, Some(STEP_UP_TTL_SECONDS))
-                .await
-        })
-        .await
-        .map_err(|_| ErrorCode::ServiceUnavailable)?
-        .map_err(|_| ErrorCode::ServiceUnavailable)
     }
 
     /// Configures the session authority, ephemeral store and KMS enrollment key.
@@ -255,7 +227,7 @@ impl ConsoleMfaEnrollment {
             .totp
             .verify(&pending.secret_enc, now.timestamp(), code)
             .await?;
-        let identity = self
+        let (identity, verified_at) = self
             .sessions
             .confirm_mfa_enrollment(audience, identity, pending, step)
             .await?
@@ -271,6 +243,7 @@ impl ConsoleMfaEnrollment {
         if !matches!(cleanup, Ok(Ok(_))) {
             tracing::warn!("pending console MFA enrollment will expire after activation");
         }
+        publish_sign_in_totp(&self.cache, audience, identity, verified_at).await;
         self.updated_session(audience, identity)
     }
 
@@ -325,6 +298,50 @@ impl ConsoleMfaEnrollment {
             expires_in: audience.access_ttl_seconds(),
         })
     }
+}
+
+/// Publishes proof for a committed login or enrollment without withholding the session on cache failure.
+pub(super) async fn publish_sign_in_totp(
+    cache: &CacheClient,
+    audience: Audience,
+    identity: ConsoleIdentity,
+    verified_at: i64,
+) {
+    if let Err(code) = store_step_up(cache, audience, identity, verified_at).await {
+        tracing::warn!(
+            surface = audience.as_str(),
+            error_code = code.code(),
+            "console TOTP proof unavailable after authentication"
+        );
+    }
+}
+
+/// Writes the same short-lived, session-bound proof for each successful TOTP flow.
+async fn store_step_up(
+    cache: &CacheClient,
+    audience: Audience,
+    identity: ConsoleIdentity,
+    verified_at: i64,
+) -> Result<(), ErrorCode> {
+    let proof = StepUpProof {
+        audience,
+        tenant_id: identity.tenant_id,
+        user_id: identity.user_id,
+        session_id: identity.session_id,
+        verified_at,
+    };
+    let encoded = serde_json::to_vec(&proof).map_err(|_| ErrorCode::General)?;
+    let key = step_up_key(identity.session_id);
+    tokio::time::timeout(CACHE_TIMEOUT, async {
+        cache
+            .connect()
+            .await?
+            .set(&key, &encoded, Some(STEP_UP_TTL_SECONDS))
+            .await
+    })
+    .await
+    .map_err(|_| ErrorCode::ServiceUnavailable)?
+    .map_err(|_| ErrorCode::ServiceUnavailable)
 }
 
 /// Uses the stable session identifier as the cache address of a recent TOTP proof.

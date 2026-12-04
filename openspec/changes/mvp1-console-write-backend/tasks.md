@@ -24,7 +24,8 @@
   - 2026-12-04 受限 PG17 与 Redis 合同通过。重复及并发签发保留原截止时间，错配和过期证明均无法通过，挑战签发不写业务幂等记录。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-console-step-up-challenge.md)
 - [x] 3.2 在真实 `auth.mfa.verify` 扩展二次认证分支，复用 KMS、TOTP 时间步和挑战失败次数，写入 Redis 五分钟会话证明。验证复制到不同会话、过期、重放、恢复码、Redis 不可用的拒绝，以及有效证明后原请求可重放。
   - 2026-12-04 本地 PostgreSQL 与 Redis 的 MFA 合同 3/3，验证真实 HTTP 端点、同请求 ID 重试和幂等回放。0089 通过 up/down/up。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-console-step-up-verification.md)
-- [ ] 3.3 在成功 TOTP 的登录和登记提交后保存同会话证明，复验真实 F3 三面登录、升级访问令牌、恢复码与退出。验证原有浏览器旅程和新二次认证会话例均通过，归档兼容性回执。
+- [x] 3.3 在成功 TOTP 的登录和登记提交后保存同会话证明，复验真实 F3 三面登录、升级访问令牌、恢复码与退出。验证原有浏览器旅程和新二次认证会话例均通过，归档兼容性回执。
+  - 2026-12-04 本地 PostgreSQL、Redis 与真实 API 17 项合同通过，三面真实浏览器登录 3/3、安全旅程 8/8，验证实际 TOTP 发布同会话证明。 [兼容性回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-console-totp-proof-origins.md)
 
 ## 4. 平台审批与租户状态执行
 

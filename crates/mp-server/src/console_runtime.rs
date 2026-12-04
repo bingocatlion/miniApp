@@ -94,7 +94,8 @@ impl ConsoleRuntime {
             throttle,
             Arc::new(KmsLoginPolicy),
         )
-        .with_totp(kms.clone(), wrap_ref.clone());
+        .with_totp(kms.clone(), wrap_ref.clone())
+        .with_step_up_cache(cache.clone());
         let enrollment =
             ConsoleMfaEnrollment::new(sessions.clone(), cache, kms, wrap_ref.clone(), jwt);
         tracing::debug!("configured PostgreSQL console sessions, Redis and KMS-backed MFA");

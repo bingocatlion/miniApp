@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mp_contract::{AuthLoginRequest, AuthLoginResponse};
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::CacheClient;
 use mp_kernel::ids::PublicIdKind;
 use mp_kernel::kms::KmsEnvelope;
 use uuid::Uuid;
@@ -19,6 +21,8 @@ use crate::{
 };
 
 use super::console::{Audience, ConsoleJwt};
+#[cfg(feature = "redis-cache")]
+use super::console_mfa_enrollment::publish_sign_in_totp;
 use super::console_throttle::ConsoleSignInThrottle;
 use super::console_totp::ConsoleTotp;
 
@@ -59,12 +63,21 @@ pub struct ConsoleLogin {
     throttle: Arc<ConsoleSignInThrottle>,
     policy: Arc<dyn ConsoleLoginPolicy>,
     totp: Option<ConsoleTotp>,
+    #[cfg(feature = "redis-cache")]
+    step_up_cache: Option<CacheClient>,
 }
 
 impl ConsoleLogin {
     /// Enables verification of KMS-wrapped console TOTP secrets.
     pub fn with_totp(mut self, kms: Arc<dyn KmsEnvelope>, key_ref: String) -> Self {
         self.totp = Some(ConsoleTotp::new(kms, key_ref));
+        self
+    }
+
+    /// Enables publication of recent TOTP proofs for committed login sessions.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_step_up_cache(mut self, cache: CacheClient) -> Self {
+        self.step_up_cache = Some(cache);
         self
     }
 
@@ -83,6 +96,8 @@ impl ConsoleLogin {
             throttle,
             policy,
             totp: None,
+            #[cfg(feature = "redis-cache")]
+            step_up_cache: None,
         }
     }
 
@@ -122,9 +137,7 @@ impl ConsoleLogin {
             .await
             .map_err(JsonApiError::new)?;
         let code = totp.as_deref().map(String::as_str);
-        let grant = if let (true, Some(code), Some(verifier)) =
-            (proof.account.mfa_enabled, code, &self.totp)
-        {
+        if let (true, Some(code), Some(verifier)) = (proof.account.mfa_enabled, code, &self.totp) {
             let (envelope, time) = self
                 .sessions
                 .load_totp_envelope(&proof)
@@ -134,37 +147,35 @@ impl ConsoleLogin {
                 .verify(&envelope, time, code)
                 .await
                 .map_err(JsonApiError::new)?;
-            match self
+            let result = self
                 .sessions
                 .finish_totp_sign_in(proof, envelope, step)
                 .await
-                .map_err(JsonApiError::new)?
-            {
-                ConsoleMfaSignIn::Approved(grant) => grant,
-                ConsoleMfaSignIn::Required(challenge) => return Err(mfa_required(challenge)),
-            }
+                .map_err(JsonApiError::new)?;
+            return self.finish_mfa_response(audience, result).await;
+        }
+
+        let mfa = if proof.account.mfa_enabled && code.is_none() {
+            false
         } else {
-            let mfa = if proof.account.mfa_enabled && code.is_none() {
-                false
-            } else {
-                self.policy
-                    .password_verified(audience, &login, &proof.account, code)
-                    .await?
-            };
-            if proof.account.mfa_enabled && !mfa {
-                let challenge = self
-                    .sessions
-                    .start_mfa_challenge(proof)
-                    .await
-                    .map_err(JsonApiError::new)?;
-                return Err(mfa_required(challenge));
-            }
-            let mfa = proof.account.mfa_enabled && mfa;
-            self.sessions
-                .issue_from_password(proof, mfa)
-                .await
-                .map_err(JsonApiError::new)?
+            self.policy
+                .password_verified(audience, &login, &proof.account, code)
+                .await?
         };
+        if proof.account.mfa_enabled && !mfa {
+            let challenge = self
+                .sessions
+                .start_mfa_challenge(proof)
+                .await
+                .map_err(JsonApiError::new)?;
+            return Err(mfa_required(challenge));
+        }
+        let mfa = proof.account.mfa_enabled && mfa;
+        let grant = self
+            .sessions
+            .issue_from_password(proof, mfa)
+            .await
+            .map_err(JsonApiError::new)?;
         self.login_response(audience, grant)
     }
 
@@ -220,15 +231,34 @@ impl ConsoleLogin {
                 ConsoleLoginFactor::Recovery(hash)
             }
         };
-        match self
+        let result = self
             .sessions
             .finish_mfa_login_challenge(pending, verified)
             .await
-            .map_err(JsonApiError::new)?
-        {
-            ConsoleMfaSignIn::Approved(grant) => self.login_response(audience, grant),
-            ConsoleMfaSignIn::Required(challenge) => Err(mfa_required(challenge)),
+            .map_err(JsonApiError::new)?;
+        self.finish_mfa_response(audience, result).await
+    }
+
+    /// Publishes proof only for a committed TOTP factor and returns the normal login response.
+    async fn finish_mfa_response(
+        &self,
+        audience: Audience,
+        result: ConsoleMfaSignIn,
+    ) -> Result<AuthLoginResponse, JsonApiError> {
+        let (grant, totp_verified_at) = match result {
+            ConsoleMfaSignIn::Approved {
+                grant,
+                totp_verified_at,
+            } => (grant, totp_verified_at),
+            ConsoleMfaSignIn::Required(challenge) => return Err(mfa_required(challenge)),
+        };
+        #[cfg(feature = "redis-cache")]
+        if let (Some(cache), Some(verified_at)) = (&self.step_up_cache, totp_verified_at) {
+            publish_sign_in_totp(cache, audience, grant.identity, verified_at).await;
         }
+        #[cfg(not(feature = "redis-cache"))]
+        let _ = totp_verified_at;
+        self.login_response(audience, grant)
     }
 
     /// Signs an access token for a committed session and returns the initial refresh credential.

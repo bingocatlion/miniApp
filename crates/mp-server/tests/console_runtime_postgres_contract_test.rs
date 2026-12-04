@@ -2060,3 +2060,198 @@ async fn should_serve_website_locales_and_active_announcements() {
     server.kill().await.unwrap();
     captcha.stop(true).await;
 }
+
+/// Reads test token claims to locate the Redis proof returned by the shipping API.
+fn console_token_claims(token: &Value) -> Value {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    let encoded = token.as_str().unwrap().split('.').nth(1).unwrap();
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(encoded).unwrap()).unwrap()
+}
+
+/// Publishes proof on each actual TOTP path without treating recovery or refresh as TOTP.
+#[actix_web::test]
+async fn should_publish_step_up_proof_only_for_committed_totp() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
+
+    let (database_url, mut owner, tenant) = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let redis = std::env::var("MP_TEST_REDIS_URL").unwrap();
+    let prefix = format!("console-step-up-origins-{}", Uuid::new_v4().simple());
+    let (mut server, captcha, client, origin) =
+        running_console_with_cache(&database_url, directory.path(), &redis, &prefix).await;
+    let cache = CacheClient::open(
+        &redis,
+        CacheKeyspace::new("development", Some(&prefix)).unwrap(),
+    )
+    .unwrap();
+    let mut cache = cache.connect().await.unwrap();
+    let proof_key = |token: &Value| {
+        let claims = console_token_claims(token);
+        format!("mp:stepup:{}", claims["sid"].as_str().unwrap())
+    };
+
+    let fixture_secret = b"12345678901234567890";
+    let kms =
+        LocalKmsEnvelope::from_file("development", &directory.path().join("kms.key")).unwrap();
+    let envelope = kms
+        .wrap("console-runtime-fixture", fixture_secret)
+        .await
+        .unwrap();
+    diesel::sql_query(
+        "UPDATE public.users SET mfa_enabled=true,mfa_secret_enc=$1 WHERE id IN (81,83)",
+    )
+    .bind::<diesel::sql_types::Binary, _>(envelope)
+    .execute(&mut owner)
+    .unwrap();
+    let uri = format!(
+        "otpauth://totp/fixture?secret={}",
+        data_encoding::BASE32_NOPAD.encode(fixture_secret)
+    );
+
+    let ops = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":"fixture-ops","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    assert_eq!(
+        cache
+            .get::<Option<Vec<u8>>>(&proof_key(&ops["access_token"]))
+            .await
+            .unwrap(),
+        None
+    );
+    let enrolled = post(
+        &client,
+        &origin,
+        "admin/auth/mfa:enroll",
+        ops["access_token"].as_str(),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let upgraded = post(&client, &origin, "admin/auth/mfa:verify", ops["access_token"].as_str(),
+        json!({"challenge_id":enrolled["challenge_id"],"totp":enrollment_totp(enrolled["otpauth_uri"].as_str().unwrap(),0)}),
+        StatusCode::OK, 0).await;
+    assert_eq!(
+        proof_key(&upgraded["access_token"]),
+        proof_key(&ops["access_token"])
+    );
+    let (status, profile) = get_console(
+        &client,
+        &origin,
+        "admin/user/info",
+        ops["access_token"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(
+        (status, profile["code"].as_u64()),
+        (StatusCode::UNAUTHORIZED, Some(1102))
+    );
+
+    let dev = post(&client, &origin, "dev/auth/login", None,
+        json!({"username":"dev@fixture.invalid","password":PASSWORD,"totp":enrollment_totp(&uri,0)}),
+        StatusCode::OK, 0).await;
+    let pending = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::UNAUTHORIZED,
+        1104,
+    )
+    .await;
+    let staff = post(
+        &client,
+        &origin,
+        "tenant/auth/mfa:verify",
+        None,
+        json!({"challenge_id":pending["challenge_id"],"totp":enrollment_totp(&uri,0)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+
+    for (surface, id, actor_tenant, token) in [
+        ("mp-ops", 82, Uuid::nil(), &upgraded["access_token"]),
+        ("mp-dev", 81, tenant, &dev["access_token"]),
+        ("mp-tenant", 83, tenant, &staff["access_token"]),
+    ] {
+        let raw = cache
+            .get::<Option<Vec<u8>>>(&proof_key(token))
+            .await
+            .unwrap()
+            .unwrap_or_else(|| panic!("a committed TOTP must publish the {surface} proof"));
+        let proof: Value = serde_json::from_slice(&raw).unwrap();
+        let claims = console_token_claims(token);
+        assert_eq!(proof["audience"], surface);
+        assert_eq!(proof["tenant_id"], json!(actor_tenant));
+        assert_eq!(proof["user_id"], id);
+        assert_eq!(proof["session_id"], claims["sid"]);
+        assert_eq!(claims["mfa"], true);
+        let age = chrono::Utc::now().timestamp() - proof["verified_at"].as_i64().unwrap();
+        assert!((0..300).contains(&age));
+    }
+
+    let pending = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":"fixture-ops","password":PASSWORD}),
+        StatusCode::UNAUTHORIZED,
+        1104,
+    )
+    .await;
+    let recovered = post(&client, &origin, "admin/auth/mfa:verify", None,
+        json!({"challenge_id":pending["challenge_id"], "recovery_code":enrolled["recovery_codes"][0]}),
+        StatusCode::OK, 0).await;
+    let recovered_key = proof_key(&recovered["access_token"]);
+    assert_ne!(recovered_key, proof_key(&upgraded["access_token"]));
+    assert_eq!(
+        cache.get::<Option<Vec<u8>>>(&recovered_key).await.unwrap(),
+        None
+    );
+
+    let refreshed = post(
+        &client,
+        &origin,
+        "admin/auth/refresh",
+        None,
+        json!({"refresh_token":recovered["refresh_token"]}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    assert_eq!(proof_key(&refreshed["access_token"]), recovered_key);
+    assert_eq!(
+        cache.get::<Option<Vec<u8>>>(&recovered_key).await.unwrap(),
+        None
+    );
+
+    let token = staff["access_token"].as_str().unwrap();
+    post(
+        &client,
+        &origin,
+        "tenant/auth/logout",
+        Some(token),
+        json!({}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let (status, profile) = get_console(&client, &origin, "tenant/user/info", token).await;
+    assert_eq!(
+        (status, profile["code"].as_u64()),
+        (StatusCode::UNAUTHORIZED, Some(1102))
+    );
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
