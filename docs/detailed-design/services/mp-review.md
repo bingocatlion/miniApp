@@ -72,6 +72,8 @@ pub fn sampled(version_id: Uuid, ratio: i32) -> bool {
 5. `approved` 时：把 `version.declared_capabilities/scopes` 中经 `tenant.apps.capabilities.decide` 已批的部分保持不变；未批部分保留为待批（发布门禁 `capabilities_approved` 会拦截）。
 6. outbox：webhook `review.decided{version_ref, stage, decision, reason}`（对两个环境的 oauth_client，按订阅）；notify 提交人 + 组织 Admin；平台 stage 新建时 notify 平台复核员组；analytics `ReviewDecided{stage, decision, duration_secs = decided_at − created_at}`；search `versions_` upsert；审计。
 
+租户审核员在当前域名的 `POST /api/v1/tenant/reviews/{id}:decide` 提交裁决。请求携带本次操作的 UUIDv7 `X-Request-Id`，例如 `{"decision":"approve","checklist":{"privacy_policy_present":true},"expected_revision":4}`。成功响应包含 `review_id`、审核修订 `revision`、`review_state`、`version_id`、`version_state` 和可空的 `platform_review_id`。相同请求 ID 和内容返回已提交的结果，权限和领取人校验在读取幂等回执前执行。
+
 ## 6. 审核模板
 
 `review_template(tenant_id NULL=平台, name, checklist jsonb, is_default)`；`checklist = {items:[{key:^[a-z_]{2,32}$, label_i18n:{locale:text}, required:bool, kind:"bool"|"text"|"choice", choices?}]}`，≤ 50 项。每租户每 stage 恰一个 default（服务层保证；模板加 `stage` 键存于 checklist 根）。平台内置默认项：`content_compliance`、`privacy_policy_present`、`scope_purpose_reasonable`、`no_external_payment`、`scan_warnings_reviewed`。

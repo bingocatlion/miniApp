@@ -1524,6 +1524,138 @@ async fn console_runtime_mounts_login_refresh_mfa_and_revokes_bearer() {
     captcha_handle.stop(true).await;
 }
 
+/// Uses a real tenant reviewer session to verify concurrent verdicts and their replay.
+#[cfg(feature = "miniapp-distribution")]
+#[actix_web::test]
+async fn should_submit_and_replay_one_verdict_when_tenant_reviewer_requests_concurrent_decisions() {
+    let (database_url, mut db, tenant) = fixture();
+    let [org, app, package, version, review] = std::array::from_fn(|_| Uuid::now_v7());
+    let runtime_url = reqwest::Url::parse(&database_url).unwrap();
+    let login_role = runtime_url.username();
+    db.batch_execute(&format!(
+        "GRANT mp_review_app,mp_miniapp_app TO {login_role};
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:83','tenant_reviewer','{tenant}');
+         INSERT INTO mp_developer.developer_org (id,tenant_id,org_ref,name,owner_user_id,state)
+           VALUES ('{org}','{tenant}','org_review','Review',81,'active');
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name)
+           VALUES ('{app}','{tenant}','{org}','mp_app_review_runtime','Review');
+         INSERT INTO mp_miniapp.package_artifact
+           (id,tenant_id,miniapp_id,storage_key,sha256,size_bytes,main_size_bytes,file_count,app_config,pages,uploaded_by)
+           VALUES ('{package}','{tenant}','{app}','fixture/package',decode(repeat('00',32),'hex'),
+                   1,1,1,'{{}}',ARRAY['index'],81);
+         INSERT INTO mp_miniapp.miniapp_version (id,tenant_id,miniapp_id,version_name,package_id,state,submitted_by)
+           VALUES ('{version}','{tenant}','{app}','1.0.0','{package}','tenant_review',81);
+         INSERT INTO mp_review.review (id,tenant_id,version_id,stage,state,claimed_by,claimed_at,checklist,due_at,revision)
+           VALUES ('{review}','{tenant}','{version}','tenant','claimed',83,now(),
+             '{{\"__mode\":\"tenant_only\",\"items\":[{{\"key\":\"privacy_policy\",\"required\":true,\"kind\":\"bool\",\"value\":null}}]}}',
+             now()+interval '1 day',4);"
+    )).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let credentials = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = credentials["access_token"].as_str().unwrap();
+    let body =
+        json!({"decision":"approve","checklist":{"privacy_policy":true},"expected_revision":4});
+    let url = format!("{origin}/api/v1/tenant/reviews/{review}:decide");
+    let send = |key: Uuid| {
+        let request = client
+            .post(&url)
+            .header("host", "console.invalid")
+            .header("x-request-id", key.to_string())
+            .bearer_auth(token)
+            .json(&body);
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            let replay = response
+                .headers()
+                .get("x-idempotent-replay")
+                .is_some_and(|value| value == "true");
+            (status, response.json::<Value>().await.unwrap(), replay)
+        }
+    };
+    let first_key = Uuid::now_v7();
+    let second_key = Uuid::now_v7();
+    let (first, second) = tokio::join!(send(first_key), send(second_key));
+    let (won_key, won, lost) = if first.0 == StatusCode::OK {
+        (first_key, first, second)
+    } else {
+        (second_key, second, first)
+    };
+    assert_eq!(
+        (won.0, won.1["code"].as_u64(), won.2),
+        (StatusCode::OK, Some(0), false),
+        "{won:?} {lost:?}"
+    );
+    assert_eq!(
+        (lost.0, lost.1["code"].as_u64(), lost.2),
+        (StatusCode::CONFLICT, Some(3901), false),
+        "{lost:?}"
+    );
+    assert_eq!(lost.1["details"]["current_revision"], 5);
+    assert_eq!(won.1["data"]["revision"], 5);
+    assert_eq!(won.1["data"]["version_state"], "approved");
+    assert_eq!(send(won_key).await, (StatusCode::OK, won.1.clone(), true));
+    #[derive(QueryableByName)]
+    struct Counts {
+        #[diesel(sql_type = BigInt)]
+        approvals: i64,
+        #[diesel(sql_type = BigInt)]
+        versions: i64,
+        #[diesel(sql_type = BigInt)]
+        audit: i64,
+        #[diesel(sql_type = BigInt)]
+        idempotency: i64,
+    }
+    let counts = diesel::sql_query(
+        "SELECT (SELECT count(*) FROM mp_review.review WHERE tenant_id=$1 AND id=$2
+                    AND state='approved' AND revision=5 AND decided_by=83) AS approvals,
+                (SELECT count(*) FROM mp_miniapp.miniapp_version WHERE tenant_id=$1 AND id=$3
+                    AND state='approved' AND revision=2) AS versions,
+                (SELECT count(*) FROM mp_audit.audit_log WHERE tenant_id=$1 AND action='tenant.reviews.decide'
+                    AND request_id=$4 AND resource_ref=$2::uuid::text) AS audit,
+                (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND surface='tenant'
+                    AND principal='u:83' AND request_id=$4 AND status_code=200 AND response=$6)
+                - (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND surface='tenant'
+                    AND principal='u:83' AND request_id=$5) AS idempotency",
+    )
+    .bind::<SqlUuid,_>(tenant).bind::<SqlUuid,_>(review).bind::<SqlUuid,_>(version)
+    .bind::<SqlUuid,_>(won_key)
+    .bind::<SqlUuid,_>(if won_key==first_key { second_key } else { first_key })
+    .bind::<Jsonb,_>(&won.1).get_result::<Counts>(&mut db).unwrap();
+    assert_eq!(
+        (
+            counts.approvals,
+            counts.versions,
+            counts.audit,
+            counts.idempotency
+        ),
+        (1, 1, 1, 1)
+    );
+    db.batch_execute(&format!(
+        "UPDATE mp_review.review SET claimed_by=81 WHERE id='{review}'"
+    ))
+    .unwrap();
+    let lost_access = send(won_key).await;
+    assert_eq!(
+        (lost_access.0, lost_access.1["code"].as_u64(), lost_access.2),
+        (StatusCode::CONFLICT, Some(3204), false)
+    );
+    assert!(lost_access.1.get("details").is_none());
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Sends a real developer PATCH and records the replay header alongside the envelope.
 #[cfg(feature = "miniapp-distribution")]
 async fn patch_metadata(

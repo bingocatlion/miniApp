@@ -15,7 +15,8 @@
   - 2026-12-04 本地 Docker PG17 验证租户及阶段边界、领取人与提交人、清单和修订。驳回原因去除首尾空白后 9 字拒绝，10 字通过。全部错误场景均读回审核单、版本及小程序原值。关联 PostgreSQL 回归 10 项通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-tenant-review-decision-gates.md)
 - [x] 2.2 事务内执行租户裁决与版本推进，按租户审核模式处理平台抽审，写入审计及适用 Webhook、通知、分析、搜索 outbox。验证通过、拒绝、单级模式、命中抽审、并发裁决及失败回滚。
   - 2026-12-04 本地 Docker PG17.12 执行 8 项审核及 outbox 合同，覆盖真实队列写入及回滚、两级抽审时的独立模板和 SLA。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-tenant-review-decision-transaction.md)
-- [ ] 2.3 在租户面挂载 `tenant.reviews.decide` 并接入事务幂等。用真实审核员凭据验证一次裁决、一份持续可重放的结果以及另一并发调用的 3901，归档 F8 租户面回执。
+- [x] 2.3 在租户面挂载 `tenant.reviews.decide` 并接入事务幂等。用真实审核员凭据验证一次裁决、一份持续可重放的结果以及另一并发调用的 3901，归档 F8 租户面回执。
+  - 2026-12-04 真实租户会话并发裁决一笔提交，另一笔 3901。已提交请求可原样重放，领取关系变更后拒绝。串行回归 37 项通过。 [租户面回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-tenant-review-decision-http.md)
 
 ## 3. 运营敏感操作的 TOTP 二次验证
 

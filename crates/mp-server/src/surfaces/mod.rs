@@ -68,6 +68,8 @@ mod tenant_authorizations;
 pub(crate) mod tenant_branding;
 #[cfg(feature = "diesel-backend")]
 mod tenant_inbox;
+#[cfg(feature = "miniapp-distribution")]
+mod tenant_review_decision;
 
 pub use console::ConsoleDeps;
 pub use state::AppState;
@@ -244,6 +246,10 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         #[cfg(feature = "miniapp-distribution")]
         if surface == Surface::Dev {
             dev_app_metadata::mount(_cfg, scope_prefix);
+        }
+        #[cfg(feature = "miniapp-distribution")]
+        if surface == Surface::Tenant {
+            tenant_review_decision::mount(_cfg, scope_prefix);
         }
         if surface == Surface::Admin {
             ops_tenants::mount(_cfg, scope_prefix);

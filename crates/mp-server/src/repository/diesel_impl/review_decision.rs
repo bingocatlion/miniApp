@@ -106,8 +106,24 @@ pub fn decide_in(
     request_id: Uuid,
     body: &Value,
 ) -> Result<DecisionResult, ReviewDecisionError> {
-    let locked = lock_in(conn, tenant, review_id)?;
-    let prepared = prepare_locked(tenant, actor, review_id, &locked, body)?;
+    let locked = lock_for_actor_in(conn, tenant, actor, review_id)?;
+    decide_locked_in(conn, locked, request_id, body)
+}
+
+/// Applies a verdict to the same rows locked for authorization and replay.
+pub(crate) fn decide_locked_in(
+    conn: &mut PgConnection,
+    locked: LockedReview,
+    request_id: Uuid,
+    body: &Value,
+) -> Result<DecisionResult, ReviewDecisionError> {
+    let LockedReview {
+        tenant,
+        actor,
+        id: review_id,
+        ..
+    } = locked;
+    let prepared = prepare_locked(&locked, body)?;
     let version_id = locked.target.version_id;
     let sampled = prepared.verdict == ReviewVerdict::Approve
         && needs_platform_review(conn, tenant, version_id, &locked.review.checklist)?;
@@ -226,7 +242,11 @@ struct ReviewLock {
     created_at: DateTime<Utc>,
 }
 
-struct LockedReview {
+/// Target and current reviewer resolved in a single tenant transaction.
+pub(crate) struct LockedReview {
+    tenant: Uuid,
+    actor: i64,
+    id: Uuid,
     target: Target,
     app: AppLock,
     version: VersionLock,
@@ -469,27 +489,22 @@ pub fn prepare_in(
     review_id: Uuid,
     body: &Value,
 ) -> Result<PreparedDecision, ReviewDecisionError> {
-    let locked = lock_in(conn, tenant, review_id)?;
-    prepare_locked(tenant, actor, review_id, &locked, body)
+    let locked = lock_for_actor_in(conn, tenant, actor, review_id)?;
+    prepare_locked(&locked, body)
 }
 
 /// Validates decision input against the rows already locked in this transaction.
 fn prepare_locked(
-    tenant: Uuid,
-    actor: i64,
-    review_id: Uuid,
     locked: &LockedReview,
     body: &Value,
 ) -> Result<PreparedDecision, ReviewDecisionError> {
     let LockedReview {
-        version, review, ..
+        tenant,
+        id: review_id,
+        version,
+        review,
+        ..
     } = locked;
-    if review.claimed_by != Some(actor) {
-        return Err(JsonApiError::new(ErrorCode::ReviewNotClaimed).into());
-    }
-    if version.submitted_by == actor {
-        return Err(JsonApiError::new(ErrorCode::ReviewerConflict).into());
-    }
     let expected = body["expected_revision"]
         .as_i64()
         .ok_or_else(|| invalid("expected_revision", "integer_required"))?;
@@ -528,10 +543,11 @@ fn prepare_locked(
     })
 }
 
-/// Resolves the tenant-only target then locks and rechecks each parent in workflow order.
-fn lock_in(
+/// Resolves the tenant-only target, locks it in workflow order and checks the current reviewer.
+pub(crate) fn lock_for_actor_in(
     conn: &mut PgConnection,
     tenant: Uuid,
+    actor: i64,
     review_id: Uuid,
 ) -> Result<LockedReview, ReviewDecisionError> {
     let target = diesel::sql_query(
@@ -574,7 +590,16 @@ fn lock_in(
     .get_result::<ReviewLock>(conn)
     .optional()?
     .ok_or_else(not_found)?;
+    if review.claimed_by != Some(actor) {
+        return Err(JsonApiError::new(ErrorCode::ReviewNotClaimed).into());
+    }
+    if version.submitted_by == actor {
+        return Err(JsonApiError::new(ErrorCode::ReviewerConflict).into());
+    }
     Ok(LockedReview {
+        tenant,
+        actor,
+        id: review_id,
         target,
         app,
         version,

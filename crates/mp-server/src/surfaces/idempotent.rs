@@ -156,18 +156,32 @@ fn is_write(method: &Method) -> bool {
 /// Defers lookups for methods whose authorization depends on the current resource.
 fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -> bool {
     #[cfg(feature = "miniapp-distribution")]
-    if surface == Surface::Dev && *method == Method::PATCH {
-        let scope = super::SURFACE_PREFIXES
-            .iter()
-            .find_map(|(candidate, prefix)| (*candidate == surface).then_some(*prefix));
-        let resource_prefix = mp_contract::DevAppsUpdate::PATH.strip_suffix("{app}");
-        return scope
-            .zip(resource_prefix)
-            .and_then(|(scope, resource)| path.strip_prefix(scope)?.strip_prefix(resource))
-            .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'));
+    {
+        if surface == Surface::Dev && *method == Method::PATCH {
+            return matches_resource::<mp_contract::DevAppsUpdate>(path, "{app}");
+        }
+        if surface == Surface::Tenant && *method == Method::POST {
+            return matches_resource::<mp_contract::TenantReviewsDecide>(path, "{id}");
+        }
     }
     let _ = (surface, method, path);
     false
+}
+
+/// Matches a catalog path with a single resource placeholder and optional action suffix.
+#[cfg(feature = "miniapp-distribution")]
+fn matches_resource<M: MethodSpec>(path: &str, parameter: &str) -> bool {
+    let scope = super::SURFACE_PREFIXES
+        .iter()
+        .find_map(|(surface, prefix)| (*surface == M::SURFACE).then_some(*prefix));
+    scope
+        .zip(M::PATH.split_once(parameter))
+        .and_then(|(scope, (prefix, suffix))| {
+            path.strip_prefix(scope)?
+                .strip_prefix(prefix)?
+                .strip_suffix(suffix)
+        })
+        .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
 }
 
 fn system_tenant() -> Uuid {
