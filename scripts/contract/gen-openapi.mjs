@@ -1,6 +1,7 @@
 // docs/contracts/openapi.json (f1 task 4.5): OpenAPI 3.1, one operation per (method, surface).
 // operationId = method id, plus `.dev/.tenant/.admin` when the method is shared across surfaces (design D6).
 import { pascal } from './gen-rust.mjs';
+import { bodyCredentialDescription, consoleSecurity, operationSecurity, securitySchemes } from './openapi-security.mjs';
 
 const toOas = (schema) => {
   if (!schema) return null;
@@ -14,6 +15,21 @@ const toOas = (schema) => {
   return s;
 };
 
+/** Separates SDK and confidential token submissions by the reserved SDK client ID suffix. */
+function sharedTokenRequest(confidential, device) {
+  const sdkClient = {
+    type: 'object',
+    required: ['client_id'],
+    properties: { client_id: { type: 'string', pattern: '\\.sdk$' } },
+  };
+  return {
+    oneOf: [
+      { allOf: [confidential, { type: 'object', not: sdkClient }] },
+      { allOf: [device, sdkClient] },
+    ],
+  };
+}
+
 export function renderOpenApi(doc, errors) {
   const paths = {}; const schemas = {};
   for (const m of doc.methods) {
@@ -24,15 +40,24 @@ export function renderOpenApi(doc, errors) {
     for (const r of m.routes) {
       const opId = m.surfaces.length > 1 ? `${m.id}.${r.surface}` : m.id;
       const params = [...r.path.matchAll(/\{([A-Za-z_]+)\}/g)].map((x) => ({ name: x[1], in: 'path', required: true, schema: { type: 'string' } }));
-      for (const q of m.http.query) params.push({ name: q, in: 'query', required: false, schema: { type: 'string' } });
+      const security = operationSecurity(m, r);
+      const authQuery = new Set((security ?? []).flatMap(Object.keys)
+        .map((name) => securitySchemes[name]).filter((scheme) => scheme.in === 'query').map((scheme) => scheme.name));
+      for (const q of m.http.query) {
+        if (!authQuery.has(q)) params.push({ name: q, in: 'query', required: false, schema: { type: 'string' } });
+      }
       const data = resp ? { $ref: `#/components/schemas/${base}Response` } : {};
       const isToken = r.path === '/oauth2/token';
-      const media = isToken ? 'application/x-www-form-urlencoded' : 'application/json';
+      const isForm = isToken || m.id === 'oauth.introspect' || m.id === 'oauth.revoke';
+      const media = isForm ? 'application/x-www-form-urlencoded' : 'application/json';
       const success = isToken ? data : { allOf: [{ $ref: '#/components/schemas/Envelope' }, { type: 'object', properties: { data } }] };
+      const description = bodyCredentialDescription(m.id);
       const op = {
         operationId: opId,
         summary: m.id,
+        ...(description ? { description } : {}),
         tags: [r.surface],
+        ...(security === undefined ? {} : { security }),
         'x-roles': m.roles,
         'x-idempotent': m.idempotent,
         'x-paginated': m.paginated,
@@ -47,16 +72,16 @@ export function renderOpenApi(doc, errors) {
       paths[key] ??= {};
       const existing = paths[key][r.method.toLowerCase()];
       if (existing) {
-        // ADR-0005: only oauth.* may share a route (oauth.token / oauth.token.device, told apart by client_id).
-        if (!m.id.startsWith('oauth.') || !existing.operationId.startsWith('oauth.')) throw new Error(`duplicate operation ${r.method} ${key} (${opId})`);
-        existing['x-shared-methods'] = [...(existing['x-shared-methods'] ?? []), opId];
-        const bodies = [existing.requestBody?.content[media]?.schema, op.requestBody?.content[media]?.schema].filter(Boolean);
-        if (bodies.length > 1) existing.requestBody.content[media].schema = { anyOf: bodies };
-        else if (bodies.length === 1 && !existing.requestBody) existing.requestBody = op.requestBody;
-        if (isToken) {
-          const response = existing.responses[200].content['application/json'];
-          response.schema = { anyOf: [response.schema, success] };
+        // ADR-0005 permits only the confidential and SDK grants to share their token route.
+        if (!isToken || r.method !== 'POST' || existing.operationId !== 'oauth.token' || opId !== 'oauth.token.device') {
+          throw new Error(`duplicate operation ${r.method} ${key} (${opId})`);
         }
+        existing['x-shared-methods'] = [opId];
+        existing.security = [...existing.security, ...op.security];
+        const body = existing.requestBody.content[media];
+        body.schema = sharedTokenRequest(body.schema, op.requestBody.content[media].schema);
+        const response = existing.responses[200].content['application/json'];
+        response.schema = { anyOf: [response.schema, success] };
         continue;
       }
       paths[key][r.method.toLowerCase()] = op;
@@ -66,8 +91,10 @@ export function renderOpenApi(doc, errors) {
     openapi: '3.1.0',
     info: { title: 'Owl API', version: doc.contract_hash, description: 'Generated from docs/detailed-design/api/catalog.md. Do not edit.', license: { name: 'Proprietary', identifier: 'LicenseRef-Proprietary' } },
     servers: [{ url: 'https://api.example.com' }],
+    security: consoleSecurity,
     paths,
     components: {
+      securitySchemes,
       schemas: {
         Envelope: { type: 'object', required: ['code', 'message'], properties: { code: { type: 'integer' }, message: { type: 'string' } } },
         ErrorEnvelope: { type: 'object', required: ['code', 'error_key', 'message', 'request_id'], properties: { code: { type: 'integer', enum: errors.codes.map((c) => c.code).filter((c) => c !== 0) }, error_key: { type: 'string' }, message: { type: 'string' }, details: {}, request_id: { type: 'string' } } },

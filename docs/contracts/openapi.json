@@ -14,6 +14,11 @@
       "url": "https://api.example.com"
     }
   ],
+  "security": [
+    {
+      "ConsoleBearer": []
+    }
+  ],
   "paths": {
     "/api/v1/admin/analytics/backend:backfill": {
       "post": {
@@ -4540,6 +4545,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -4596,6 +4602,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -4652,6 +4659,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5311,8 +5319,15 @@
       "post": {
         "operationId": "auth.mfa.verify.dev",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "dev"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5367,8 +5382,15 @@
       "post": {
         "operationId": "auth.mfa.verify.tenant",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "tenant"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5423,8 +5445,15 @@
       "post": {
         "operationId": "auth.mfa.verify.admin",
         "summary": "auth.mfa.verify",
+        "description": "Use the current session Bearer token to confirm enrollment. For login, present the challenge and verification code in the request body.",
         "tags": [
           "admin"
+        ],
+        "security": [
+          {
+            "ConsoleBearer": []
+          },
+          {}
         ],
         "x-roles": [],
         "x-idempotent": false,
@@ -5644,6 +5673,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5688,6 +5718,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5732,6 +5763,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5776,6 +5808,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5830,6 +5863,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5884,6 +5918,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -5938,6 +5973,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6130,6 +6166,7 @@
         "tags": [
           "dev"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6184,6 +6221,7 @@
         "tags": [
           "tenant"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -6238,6 +6276,7 @@
         "tags": [
           "admin"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -9526,18 +9565,17 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostQueryKey": [],
+            "HostQueryTimestamp": [],
+            "HostQuerySignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
         "parameters": [
-          {
-            "name": "host",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "cursor",
             "in": "query",
@@ -9603,9 +9641,11 @@
       "post": {
         "operationId": "dist.auth.code2session",
         "summary": "dist.auth.code2session",
+        "description": "Send the app_id, app_secret and authorization code in the request body.",
         "tags": [
           "dist"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9661,6 +9701,13 @@
         "summary": "dist.device.register",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9718,6 +9765,13 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9771,6 +9825,13 @@
         "summary": "dist.host_sessions.issue",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9828,6 +9889,13 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -9881,6 +9949,13 @@
         "summary": "dist.launch.check",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -9938,6 +10013,11 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "ManifestToken": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -9946,14 +10026,6 @@
             "name": "appId",
             "in": "path",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "mt",
-            "in": "query",
-            "required": false,
             "schema": {
               "type": "string"
             }
@@ -10009,6 +10081,15 @@
         "summary": "dist.manifest_token.rotate",
         "tags": [
           "dist"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": [],
+            "DeviceTimestamp": [],
+            "DeviceSignature": []
+          }
         ],
         "x-roles": [],
         "x-idempotent": true,
@@ -10066,18 +10147,17 @@
         "tags": [
           "dist"
         ],
+        "security": [
+          {
+            "HostQueryKey": [],
+            "HostQueryTimestamp": [],
+            "HostQuerySignature": []
+          }
+        ],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
         "parameters": [
-          {
-            "name": "host",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "q",
             "in": "query",
@@ -10154,6 +10234,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10211,6 +10296,11 @@
         "summary": "oauth.authorize.consent",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10270,6 +10360,13 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
+        ],
         "x-roles": [
           "Host Key 签名"
         ],
@@ -10327,6 +10424,13 @@
         "summary": "oauth.device.session",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "HostKey": [],
+            "HostTimestamp": [],
+            "HostSignature": []
+          }
         ],
         "x-roles": [
           "Host Key 签名 + 设备签名"
@@ -10386,6 +10490,7 @@
         "tags": [
           "oauth"
         ],
+        "security": [],
         "x-roles": [
           "匿名"
         ],
@@ -10434,6 +10539,19 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": [],
+            "Wire2Key": [],
+            "Wire2Proof": []
+          },
+          {
+            "OAuthBearer": [],
+            "BoundDeviceSession": [],
+            "Wire2Key": [],
+            "Wire2Proof": []
+          }
+        ],
         "x-roles": [
           "设备会话 `Device mpdv_…`或用户 token"
         ],
@@ -10479,8 +10597,15 @@
       "post": {
         "operationId": "oauth.introspect",
         "summary": "oauth.introspect",
+        "description": "Client authentication is required. Send HTTP Basic or the form credentials for the registered method (client_secret_post or an enterprise client assertion).",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {}
         ],
         "x-roles": [
           "客户端凭据"
@@ -10490,7 +10615,7 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/x-www-form-urlencoded": {
               "schema": {
                 "$ref": "#/components/schemas/OauthIntrospectRequest"
               }
@@ -10540,6 +10665,7 @@
         "tags": [
           "oauth"
         ],
+        "security": [],
         "x-roles": [
           "匿名"
         ],
@@ -10587,6 +10713,11 @@
         "summary": "oauth.native.login",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10646,6 +10777,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10704,6 +10840,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10759,8 +10900,15 @@
       "post": {
         "operationId": "oauth.revoke",
         "summary": "oauth.revoke",
+        "description": "Client authentication is required. Send HTTP Basic or the form credentials for the registered method (client_secret_post or an enterprise client assertion).",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {}
         ],
         "x-roles": [
           "客户端凭据"
@@ -10770,7 +10918,7 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "application/x-www-form-urlencoded": {
               "schema": {
                 "$ref": "#/components/schemas/OauthRevokeRequest"
               }
@@ -10817,6 +10965,11 @@
         "summary": "oauth.session.logout",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "设备会话"
@@ -10876,6 +11029,11 @@
         "tags": [
           "oauth"
         ],
+        "security": [
+          {
+            "DeviceSession": []
+          }
+        ],
         "x-roles": [
           "设备会话"
         ],
@@ -10921,8 +11079,18 @@
       "post": {
         "operationId": "oauth.token",
         "summary": "oauth.token",
+        "description": "Confidential clients authenticate with HTTP Basic or supply client_id and client_secret in the form. SDK clients send Authorization: Device and a .sdk client_id in the form.",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthClientBasic": []
+          },
+          {},
+          {
+            "DeviceSession": []
+          }
         ],
         "x-roles": [
           "客户端凭据"
@@ -10934,12 +11102,47 @@
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "anyOf": [
+                "oneOf": [
                   {
-                    "$ref": "#/components/schemas/OauthTokenRequest"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/OauthTokenRequest"
+                      },
+                      {
+                        "type": "object",
+                        "not": {
+                          "type": "object",
+                          "required": [
+                            "client_id"
+                          ],
+                          "properties": {
+                            "client_id": {
+                              "type": "string",
+                              "pattern": "\\.sdk$"
+                            }
+                          }
+                        }
+                      }
+                    ]
                   },
                   {
-                    "$ref": "#/components/schemas/OauthTokenDeviceRequest"
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/OauthTokenDeviceRequest"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "client_id"
+                        ],
+                        "properties": {
+                          "client_id": {
+                            "type": "string",
+                            "pattern": "\\.sdk$"
+                          }
+                        }
+                      }
+                    ]
                   }
                 ]
               }
@@ -10986,6 +11189,11 @@
         "summary": "oauth.userinfo",
         "tags": [
           "oauth"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "用户 token"
@@ -11035,6 +11243,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11082,6 +11295,11 @@
         "summary": "open.authorizations.revoke",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user"
@@ -11140,6 +11358,11 @@
         "summary": "open.files.complete",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11208,6 +11431,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11262,6 +11490,11 @@
         "summary": "open.files.get",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11320,6 +11553,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11377,6 +11615,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11433,6 +11676,11 @@
         "summary": "open.files.presign",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user",
@@ -11493,6 +11741,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "client"
         ],
@@ -11548,6 +11801,11 @@
         "summary": "open.notify.send",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "client"
@@ -11605,6 +11863,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user",
           "client"
@@ -11653,6 +11916,11 @@
         "summary": "open.store.sync.pull",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "user"
@@ -11712,6 +11980,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11769,6 +12042,11 @@
         "summary": "open.users.get",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "client"
@@ -11828,6 +12106,11 @@
         "tags": [
           "open"
         ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
+        ],
         "x-roles": [
           "user"
         ],
@@ -11875,6 +12158,11 @@
         "summary": "open.users.phone",
         "tags": [
           "open"
+        ],
+        "security": [
+          {
+            "OAuthBearer": []
+          }
         ],
         "x-roles": [
           "client"
@@ -11942,6 +12230,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": true,
@@ -11988,6 +12277,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -12034,6 +12324,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": true,
         "x-paginated": false,
@@ -12088,6 +12379,7 @@
         "tags": [
           "public"
         ],
+        "security": [],
         "x-roles": [],
         "x-idempotent": false,
         "x-paginated": false,
@@ -16188,6 +16480,102 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "ConsoleBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Console access token for the route audience."
+      },
+      "OAuthBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "OAuth access token of the kind and scope required by the method."
+      },
+      "OAuthClientBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "OAuth client authentication using client_secret_basic."
+      },
+      "DeviceSession": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Bound or anonymous device session, as required by the method. Send Device followed by the session token."
+      },
+      "BoundDeviceSession": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Session",
+        "description": "Current device session that accompanies a user Bearer token for IM credentials."
+      },
+      "ManifestToken": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "mt",
+        "description": "Manifest token issued for the host and device."
+      },
+      "HostKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Key",
+        "description": "Host Key identifier."
+      },
+      "HostTimestamp": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Ts",
+        "description": "Host signature timestamp."
+      },
+      "HostSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Host-Sign",
+        "description": "Signature over the request using the host signing key."
+      },
+      "HostQueryKey": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "host",
+        "description": "Host Key identifier for signed distribution GET requests."
+      },
+      "HostQueryTimestamp": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "ts",
+        "description": "Host signature timestamp."
+      },
+      "HostQuerySignature": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "sign",
+        "description": "Signature over the distribution GET request."
+      },
+      "DeviceTimestamp": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Ts",
+        "description": "Timestamp covered by the manifest-token rotation proof."
+      },
+      "DeviceSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Device-Sign",
+        "description": "Proof signed by the device key registered for manifest-token rotation."
+      },
+      "Wire2Key": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Wire2-Device-Key",
+        "description": "Hex-encoded Wire2 X25519 public key."
+      },
+      "Wire2Proof": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Wire2-Device-Proof",
+        "description": "Hex-encoded Ed25519 device proof binding the Wire2 key to the current session."
+      }
+    },
     "schemas": {
       "Envelope": {
         "type": "object",

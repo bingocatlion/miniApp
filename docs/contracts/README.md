@@ -38,6 +38,12 @@ node scripts/gen-sdk.mjs --check
 node scripts/dd/product-check.mjs
 ```
 
+OpenAPI 的安全声明描述请求头和查询参数中的凭据。通过正文认证的接口会说明所需字段。`POST /oauth2/token` 由两个方法共用，表单用 `.sdk` 客户端 ID 区分 SDK 分支，`x-shared-methods` 保留设备方法 ID。[OpenAPI](openapi.json) · [OAuth 客户端认证](../detailed-design/services/mp-auth.md#8-客户端认证oauthclientauth-中间件)
+
+```sh
+npx --yes @redocly/cli@2.87.0 lint docs/contracts/openapi.json
+```
+
 使用当前服务端的路由清单生成实现覆盖率。多面的 catalog 方法需挂载全部声明面才计入 `implemented`，没有 HTTP 路由的条目为 `no_route`。JSON 保留每个方法的面级状态，Markdown 提供计数摘要。[覆盖率脚本](../../scripts/contract/coverage.mjs)
 
 ```sh

@@ -40,7 +40,8 @@
 - [x] 4.2 生成每面 handler trait 族 `Handle<M>` 与挂载辅助 `mount::<M,H>()`（向进程内路由注册表登记方法 ID），未挂载方法不注册路由；验证：`crates/mp-contract/tests/mount_test.rs` 中只挂载 `auth.login` 的测试 App 对 `POST /api/v1/dev/orgs` 返回 404
 - [x] 4.3 生成 `sdk/core/src/management/generated/{dev,tenant,ops}.rs`（`management-dev/-tenant/-ops` feature 门控，`auth.*` 每命名空间一份，`admin.*` → `ops`）；验证：`cargo check -p mp-sdk-core --features management` 通过（依赖：f6 任务 1.1（mp-sdk-core crate 骨架）；骨架未到时以 `crates/mp-contract/examples/sdk_stub` 编译验证）
 - [x] 4.4 生成 `sdk/console-sdk/src/generated/{types,dev,tenant,ops,permissions,error-codes}.ts`、TS 回退客户端 `sdk/console-sdk/src/fallback/management.ts` 与 `web/packages/shared/src/perm-codes.ts`（路径按 `docs/detailed-design/sdk/console-sdk.md` §1；`x-loose` 字段为 `unknown`）；验证：`pnpm -F @mp/console-sdk typecheck` 通过（依赖：f8 任务 1.5（console-sdk 包骨架）；未到时用生成器自带的 `tsc --noEmit` 校验目录）
-- [ ] 4.5 生成 `docs/contracts/openapi.json`（OpenAPI 3.1，每“方法 × 面”一个 operation，`operationId` 规则见 design Decision 6）；验证：`npx @redocly/cli lint docs/contracts/openapi.json` 零错误，operation 数 + `x-shared-methods` 数 = 方法 × 面数（ADR-0005 共用路由）
+- [x] 4.5 生成 `docs/contracts/openapi.json`（OpenAPI 3.1，每“方法 × 面”一个 operation，`operationId` 规则见 design Decision 6）；验证：`npx @redocly/cli lint docs/contracts/openapi.json` 零错误，operation 数 + `x-shared-methods` 数 = 方法 × 面数（ADR-0005 共用路由）
+  - 2026-12-04 本地验收。Redocly CLI 2.87.0 为 0 错误、332 警告。逐个核对方法和 API 面，282 个 operation 加 1 个共用方法正好等于 283 条有路由的展开记录。凭据声明及共用表单分支的回归通过。[缺陷与复验](../../../docs/bugfix/BugFix-20261204-openapi-security.md)
 - [x] 4.6 解析 `_conventions/error-codes.md` 生成 `docs/contracts/error-codes.json`（码、名、HTTP、可重试、i18n key、保留段）；验证：单测断言含 3404、3419、1206，9000–9099 与 9100–9199 标为保留，码无重复
 - [x] 4.7 生成 / 校验 `docs/product/permissions.json`：dev / tenant 120 条以附录 A 骨架为初值，`admin.*` 与非 Casbin 面条目由生成器写入，`catalogVersion` = `contract_hash`（design D10）；验证：`node scripts/dd/product-check.mjs` 通过；删除一条 dev 方法或清空某方法 `roles` 时失败
 - [ ] 4.8 生成覆盖率报告 `contracts/coverage.json` 与 Markdown 摘要（`implemented | unimplemented | no_route`，已实现集合读自 `mp-server routes --json`，缺省读空集合）；验证：当前报告为 `implemented=0, unimplemented=261, no_route=1`，CI 产物中可下载
@@ -66,6 +67,6 @@
 
 - 需要 Actions 运行（账号计费失败，作业不启动）：2.1、2.6、2.7、2.8、2.12、4.8、4.9、4.12、5.1。
 - 需要 GitHub Pro 或公开仓库（私有仓库不能开分支保护）：2.13。
-- 需要允许通过 npx 下载外部工具：4.5（`@redocly/cli`）、2.11（`@mermaid-js/mermaid-cli`）。
+- 需要通过 npx 下载外部工具：2.11（`@mermaid-js/mermaid-cli`）。
 - 依赖其他 change 或第 14 周：6.1、6.2。
 - 4 个工作流已手动停用；恢复：`for w in rust frontend sdk dd; do gh workflow enable "$w"; done`，随后推送一次触发全量 CI。
