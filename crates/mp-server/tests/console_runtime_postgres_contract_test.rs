@@ -2401,3 +2401,258 @@ async fn should_list_scoped_approvals_with_only_public_fields() {
     server.kill().await.unwrap();
     captcha.stop(true).await;
 }
+
+/// Confirms that a real operator opens each approval once while the tenants retain their state.
+#[actix_web::test]
+async fn should_submit_tenant_approval_without_changing_tenant_state() {
+    use mp_kernel::{
+        ids::PublicIdKind,
+        kms::{KmsEnvelope, LocalKmsEnvelope},
+    };
+
+    let (database_url, mut owner, tenant) = fixture();
+    let suspended = Uuid::now_v7();
+    let writer = reqwest::Url::parse(&database_url)
+        .unwrap()
+        .username()
+        .to_owned();
+    owner
+        .batch_execute(&format!(
+            "GRANT mp_audit_app, mp_saas_app, mp_ops_readonly TO {writer};
+         INSERT INTO public.tenants (id,name,domain,state,revision)
+           VALUES ('{suspended}','Suspended','approval-suspended.invalid','suspended',12);
+         UPDATE public.tenants SET revision=7 WHERE id='{tenant}';
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind)
+           SELECT 84,tenant_id,'second-operator','second@fixture.invalid',password_hash,account_kind
+           FROM public.users WHERE id=82;
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES
+           ('g','u:82','platform_security','*'),('g','u:84','platform_admin','*');"
+        ))
+        .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let secret = b"12345678901234567890";
+    let kms =
+        LocalKmsEnvelope::from_file("development", &directory.path().join("kms.key")).unwrap();
+    let envelope = kms.wrap("console-runtime-fixture", secret).await.unwrap();
+    diesel::sql_query("UPDATE public.users SET mfa_enabled=true,mfa_secret_enc=$1 WHERE id=82")
+        .bind::<diesel::sql_types::Binary, _>(envelope)
+        .execute(&mut owner)
+        .unwrap();
+    let uri = format!(
+        "otpauth://totp/fixture?secret={}",
+        data_encoding::BASE32_NOPAD.encode(secret)
+    );
+    let login = post(
+        &client,
+        &origin,
+        "admin/auth/login",
+        None,
+        json!({"username":"fixture-ops","password":PASSWORD,"totp":enrollment_totp(&uri,0)}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let target = PublicIdKind::Tenant.encode(tenant.as_u128());
+    let other = PublicIdKind::Tenant.encode(suspended.as_u128());
+    let send = |target: &str,
+                action: &str,
+                selection: Option<&str>,
+                id: Uuid,
+                revision: i64,
+                reason: &str| {
+        let mut request = client
+            .post(format!("{origin}/api/v1/admin/tenants/{target}:{action}"))
+            .bearer_auth(token)
+            .header("X-Request-Id", id.to_string())
+            .json(&json!({"expected_revision":revision,"reason":reason}));
+        if let Some(selection) = selection {
+            request = request.header("X-Tenant-Id", selection);
+        }
+        request.send()
+    };
+    let id = Uuid::now_v7();
+    let (first, second) = tokio::join!(
+        send(
+            &target,
+            "suspend",
+            Some(&target),
+            id,
+            7,
+            "Security investigation"
+        ),
+        send(&target, "suspend", None, id, 7, "Security investigation"),
+    );
+    let first = first.unwrap();
+    let second = second.unwrap();
+    let first_status = first.status();
+    let second_status = second.status();
+    let replay_count = usize::from(first.headers().contains_key("x-idempotent-replay"))
+        + usize::from(second.headers().contains_key("x-idempotent-replay"));
+    let first: Value = first.json().await.unwrap();
+    let second: Value = second.json().await.unwrap();
+    assert_eq!(
+        (first_status, first["code"].as_i64()),
+        (StatusCode::ACCEPTED, Some(3902)),
+        "{first}"
+    );
+    assert_eq!(second_status, StatusCode::ACCEPTED, "{second}");
+    assert_eq!(first, second);
+    assert_eq!(replay_count, 1);
+    let approval = Uuid::parse_str(first["details"]["approval_id"].as_str().unwrap()).unwrap();
+
+    let mismatch = send(
+        &other,
+        "unsuspend",
+        Some(&target),
+        id,
+        12,
+        "Review completed",
+    )
+    .await
+    .unwrap();
+    assert_eq!(mismatch.status(), StatusCode::FORBIDDEN);
+    let mismatch: Value = mismatch.json().await.unwrap();
+    assert_eq!(mismatch["code"], 1103);
+    let changed = send(&target, "suspend", None, id, 7, "Changed reason")
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::CONFLICT);
+    assert_eq!(changed.json::<Value>().await.unwrap()["code"], 3900);
+    let stale = send(
+        &target,
+        "suspend",
+        None,
+        Uuid::now_v7(),
+        6,
+        "Security investigation",
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    let stale: Value = stale.json().await.unwrap();
+    assert_eq!(stale["code"], 3901);
+    assert_eq!(stale["details"]["current_revision"], 7);
+
+    let restore = send(
+        &other,
+        "unsuspend",
+        Some(&other),
+        id,
+        12,
+        "Review completed",
+    )
+    .await
+    .unwrap();
+    assert_eq!(restore.status(), StatusCode::ACCEPTED);
+    let restore: Value = restore.json().await.unwrap();
+    assert_eq!(restore["code"], 3902);
+    let restored = Uuid::parse_str(restore["details"]["approval_id"].as_str().unwrap()).unwrap();
+    assert_ne!(approval, restored);
+
+    #[derive(QueryableByName)]
+    struct Evidence {
+        #[diesel(sql_type = Jsonb)]
+        proof: Value,
+    }
+    let read = |owner: &mut PgConnection, target: Uuid, approval: Uuid| {
+        diesel::sql_query(
+            "SELECT jsonb_build_object(
+               'tenant_state', t.state, 'tenant_revision', t.revision,
+               'approval_state', a.state, 'approval_action', a.action,
+               'approval_payload', a.payload, 'requested_by', a.requested_by,
+               'validity', extract(epoch FROM a.expires_at - a.created_at)::bigint,
+               'approvals', (SELECT count(*) FROM mp_audit.approval WHERE tenant_id=$1),
+               'notifications', (SELECT count(*) FROM mp_notify.inbox_item
+                 WHERE kind='approval.requested' AND surface='admin' AND recipient_user_id=84
+                   AND tenant_id='00000000-0000-0000-0000-000000000000'
+                   AND params->>'approval_id'=$2::uuid::text),
+               'mail', (SELECT count(*) FROM mp_notify.mail_queue
+                 WHERE template='approval.requested' AND to_addr='second@fixture.invalid'
+                   AND params->>'approval_id'=$2::uuid::text),
+               'audit', (SELECT count(*) FROM mp_audit.audit_log
+                 WHERE tenant_id=$1 AND action='approval.requested' AND request_id=$3),
+               'revocations', (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id=$1)
+             ) AS proof
+             FROM public.tenants t JOIN mp_audit.approval a ON a.tenant_id=t.id WHERE t.id=$1 AND a.id=$2",
+        )
+        .bind::<SqlUuid, _>(target)
+        .bind::<SqlUuid, _>(approval)
+        .bind::<SqlUuid, _>(id)
+        .get_result::<Evidence>(owner).unwrap().proof
+    };
+    for (target, approval, state, revision, action) in [
+        (tenant, approval, "active", 7, "tenant.suspend"),
+        (suspended, restored, "suspended", 12, "tenant.unsuspend"),
+    ] {
+        let proof = read(&mut owner, target, approval);
+        assert_eq!(proof["tenant_state"], state, "{proof}");
+        assert_eq!(proof["tenant_revision"], revision);
+        assert_eq!(proof["approval_state"], "pending");
+        assert_eq!(proof["approval_action"], action);
+        assert_eq!(proof["approval_payload"]["expected_revision"], revision);
+        assert_eq!(
+            proof["approval_payload"]["requester_role"],
+            "platform_security"
+        );
+        assert_eq!(proof["requested_by"], 82);
+        assert_eq!(proof["validity"], 86400);
+        for key in ["approvals", "notifications", "mail", "audit"] {
+            assert_eq!(proof[key], 1, "{proof}");
+        }
+        assert_eq!(proof["revocations"], 0);
+    }
+
+    owner
+        .batch_execute(
+            "CREATE FUNCTION public.fail_approval_mail() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION 'fixture blocked email'; END $$;
+         CREATE TRIGGER fail_approval_mail BEFORE INSERT ON mp_notify.mail_queue
+         FOR EACH ROW WHEN (NEW.template='approval.requested')
+         EXECUTE FUNCTION public.fail_approval_mail();",
+        )
+        .unwrap();
+    let failed_id = Uuid::now_v7();
+    let failed = send(
+        &target,
+        "suspend",
+        None,
+        failed_id,
+        7,
+        "Rolled back with the outbox",
+    )
+    .await
+    .unwrap();
+    assert_eq!(failed.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(failed.json::<Value>().await.unwrap()["code"], 1003);
+    let rolled_back = diesel::sql_query(
+        "SELECT jsonb_build_object(
+            'approvals', (SELECT count(*) FROM mp_audit.approval),
+            'audit', (SELECT count(*) FROM mp_audit.audit_log WHERE action='approval.requested'),
+            'inbox', (SELECT count(*) FROM mp_notify.inbox_item WHERE kind='approval.requested'),
+            'mail', (SELECT count(*) FROM mp_notify.mail_queue WHERE template='approval.requested'),
+            'receipt', (SELECT count(*) FROM mp_platform.idempotency_key WHERE request_id=$1)
+         ) AS proof",
+    )
+    .bind::<SqlUuid, _>(failed_id)
+    .get_result::<Evidence>(&mut owner)
+    .unwrap()
+    .proof;
+    assert_eq!(
+        rolled_back,
+        json!({"approvals":2,"audit":2,"inbox":2,"mail":2,"receipt":0})
+    );
+
+    owner.batch_execute(
+        "DELETE FROM public.casbin_rule WHERE ptype='g' AND v0='u:82' AND v1='platform_security' AND v2='*';"
+    ).unwrap();
+    let revoked = send(&target, "suspend", None, id, 7, "Security investigation")
+        .await
+        .unwrap();
+    assert_eq!(revoked.status(), StatusCode::FORBIDDEN);
+    assert_eq!(revoked.json::<Value>().await.unwrap()["code"], 1103);
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}

@@ -60,6 +60,8 @@ pub mod push_credentials;
 mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_token;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+mod tenant_approval_request;
 #[cfg(feature = "miniapp-sdk-oauth")]
 pub use sdk_token::IdTokenRuntime;
 pub mod state;
@@ -255,6 +257,8 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         }
         if surface == Surface::Admin {
             ops_approvals::mount(_cfg, scope_prefix);
+            #[cfg(feature = "redis-cache")]
+            tenant_approval_request::mount(_cfg, scope_prefix);
             ops_tenants::mount(_cfg, scope_prefix);
         }
         console_account::mount(_cfg, surface, scope_prefix);

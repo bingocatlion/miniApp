@@ -112,6 +112,8 @@ mod tenant;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod tenant_app_mapping;
+#[cfg(feature = "redis-cache")]
+pub(crate) mod tenant_approval_request;
 pub(crate) mod tenant_branding;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod tenant_inbox;

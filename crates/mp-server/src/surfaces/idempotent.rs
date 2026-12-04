@@ -174,7 +174,7 @@ fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -
 }
 
 /// Matches a catalog path with a single resource placeholder and optional action suffix.
-fn matches_resource<M: MethodSpec>(path: &str, parameter: &str) -> bool {
+pub(super) fn matches_resource<M: MethodSpec>(path: &str, parameter: &str) -> bool {
     let scope = super::SURFACE_PREFIXES
         .iter()
         .find_map(|(surface, prefix)| (*surface == M::SURFACE).then_some(*prefix));

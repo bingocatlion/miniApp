@@ -129,7 +129,7 @@ F3 的宿主配额读取已分配套餐。未分配时使用数据库默认套�
 | `admin.tenants.create` | PlatformAdmin；`tenant_ref` 唯一 | 同 §7 approve |
 | Owner 接受邀请 | `pending` | → `active`；审计 |
 | `admin.tenants.suspend` | PlatformSecurity 或 PlatformAdmin 发起，一律第二审批（`approval`，`mp-server.md` §14.6；state-machines §5、§8） | → `suspended`；吊销租户所有控制台刷新会话；`mp-auth` 撤销链 R7（全部 mp_user token 族）；清单返回 `MiniAppDelisted`、`dist.launch.check` 返回 `allowed=false, reason='suspended', action='keep'`；对该租户全部发布快照执行缓存失效（`mp-release.md` §11）；Webhook `app.listing_changed{reason=tenant_suspended}` 对每个 oauth_client |
-| `admin.tenants.unsuspend` | PlatformAdmin | → `active`；不自动恢复被撤销的终端用户 token（需重新授权） |
+| `admin.tenants.unsuspend` | PlatformSecurity 或 PlatformAdmin 发起，一律第二审批（ADR-0006） | 执行后 → `active`。已撤销的终端用户令牌需要重新授权。 |
 | `admin.tenants.tombstone` | Owner 申请 + 双人审批 | → `tombstoned`；可选导出包任务；`tenant_retention` worker 90 天后：按域顺序删除 `mp_*` 所有带 tenant_id 的行、对象存储前缀 `packages/{tenant}/`、搜索索引、分析分区；审计保留 |
 
 ## 10. outbox 事件

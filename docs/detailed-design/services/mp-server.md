@@ -536,6 +536,7 @@ pub trait ApprovalExecutor: Send + Sync {
 4. 审计：申请、批准、拒绝、执行各一条（APPROVAL 类）。`mp_audit.approval` 行不随 `audit_log` 分区删除，永久保留（随租户删除）。
 5. PlatformAdmin、PlatformSecurity 或 PlatformAuditor 可通过 `GET /api/v1/admin/approvals?page=1&page_size=20` 读取审批列表。提供 `X-Tenant-Id` 时使用中间件核验的租户选择，否则读取全平台审批。默认按 `created_at DESC, id DESC` 分页。每项包含 `approval_id`、`action`、`resource_ref`、`requested_by`、`state`、`reason`、`created_at`、`expires_at`、`executed_at`。理由仅投影执行载荷中的字符串字段，其他载荷内容保留在服务端。
 6. `idempotency::tx::run_http` 将业务提交和原始 HTTP 状态及完整信封保存到同一事务。审批相关写入在处理器确认当前权限和资源范围后，才可读取或重放业务回执。待审批记录重放 HTTP 202、3902 和同一审批标识。
+7. `POST /api/v1/admin/tenants/{tnt}:suspend` 与 `:unsuspend` 接收 `reason` 和可选的 `expected_revision`。申请包含近期 TOTP 证明，锁定并保存实际目标修订号及申请人最高适用角色。请求 ID 按目标租户和签名运营主体绑定，显式 `X-Tenant-Id` 须与路径一致。解封申请允许选择处于封禁状态的目标。待审批提交一并保存审计、合格审批人的通知及幂等回执，租户维持申请前的状态。
 
 ### 14.7 平台设置与系统（`admin.system.*`、`admin.i18n.messages.*`、`public.locales.get`、`public.announcements.list`）
 

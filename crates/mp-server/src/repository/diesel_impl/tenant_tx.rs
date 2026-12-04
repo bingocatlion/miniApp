@@ -142,6 +142,28 @@ impl TenantTx {
         result
     }
 
+    /// Runs related writes in a second tenant scope on the same transaction and restores
+    /// the caller's bound scope before committing the savepoint.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn in_nested_scope<T, F>(
+        conn: &mut PgConnection,
+        original: Uuid,
+        tenant: Uuid,
+        f: F,
+    ) -> Result<T, RepositoryError>
+    where
+        F: FnOnce(&mut PgConnection) -> Result<T, RepositoryError>,
+    {
+        Self::run(conn, tenant, |conn| {
+            let value = f(conn)?;
+            diesel::sql_query("SELECT set_config($1, $2, true) AS value")
+                .bind::<Text, _>(TENANT_SETTING)
+                .bind::<Text, _>(original.to_string())
+                .load::<SettingRow>(conn)?;
+            Ok(value)
+        })
+    }
+
     /// Switches the current transaction to `mp_<domain>_worker` without setting a tenant: the worker RLS policy
     /// `p_worker_all` then covers every tenant (`tenant-isolation` spec「worker 跨租户清理」). This is not system
     /// mode — the system write whitelist does not apply; workers write their own domain's tables. Must run inside a
