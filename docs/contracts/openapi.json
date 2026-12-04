@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "878a1371",
+    "version": "d8b7153b",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -6626,7 +6626,6 @@
           "dev"
         ],
         "x-roles": [
-          "Viewer+",
           "Editor+"
         ],
         "x-idempotent": true,
@@ -6641,6 +6640,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevAppsUpdateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -6654,7 +6663,9 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
+                        "data": {
+                          "$ref": "#/components/schemas/DevAppsUpdateResponse"
+                        }
                       }
                     }
                   ]
@@ -16819,6 +16830,57 @@
         },
         "required": [
           "app_secret"
+        ],
+        "type": "object"
+      },
+      "DevAppsUpdateRequest": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "DevAppsUpdateResponse": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "revision"
         ],
         "type": "object"
       },

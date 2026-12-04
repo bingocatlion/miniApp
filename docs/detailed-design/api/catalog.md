@@ -52,7 +52,8 @@
 | `dev.members.list`、`dev.members.invite`、`dev.members.change_role`、`dev.members.remove` | `GET /orgs/{org}/members`、`POST /orgs/{org}/invites`、`PATCH /members/{id}`、`DELETE /members/{id}` | Admin+（授 admin 仅 Owner） | ✓ | 邀请 `{email, role}` 7 天 |
 | `dev.invites.accept` | `POST /invites:accept` | 任意登录 | ✓ | `{token}` |
 | `dev.apps.create` | `POST /orgs/{org}/apps` | Editor+ | ✓ | `{name, category, description, icon_file_id?, app_alias?, i18n?{locale:{name,description}}}` → `{app_id, app_secret}`（secret 仅此一次） |
-| `dev.apps.list`、`dev.apps.get`、`dev.apps.update` | `GET /apps?org=`、`GET /apps/{app}`、`PATCH /apps/{app}` | Viewer+ / Editor+ | ✓ | |
+| `dev.apps.list`、`dev.apps.get` | `GET /apps?org=`、`GET /apps/{app}` | Viewer+ / Editor+ | ✓ | |
+| `dev.apps.update` | `PATCH /apps/{app}` | Editor+ | ✓ | `{name?, description?, icon_file_id?, category?, expected_revision}` → `{app_id, name, description?, icon_file_id?, category?, revision}` |
 | `dev.apps.delete` | `DELETE /apps/{app}` | Owner | ✓ | |
 | `dev.apps.i18n.put` | `PUT /apps/{app}/i18n/{locale}` | Editor+ | ✓ | 套餐 `max_locales` |
 | `dev.apps.secret.rotate` | `POST /apps/{app}/secret:rotate` | Admin+ | ✓ | → `{app_secret}` |

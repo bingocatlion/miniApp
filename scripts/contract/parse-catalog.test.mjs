@@ -76,6 +76,20 @@ test('should_mark_release_create_idempotent_and_revisioned', () => {
   assert.equal(byId['dev.releases.create'].revisioned, true);
 });
 
+test('should_describe_the_revisioned_developer_metadata_patch_without_changing_its_route', () => {
+  const update = byId['dev.apps.update'];
+  assert.deepEqual(routes(update.id), ['PATCH /api/v1/dev/apps/{app}']);
+  assert.equal(update.idempotent, true);
+  assert.equal(update.revisioned, true);
+  assert.deepEqual(update.roles, ['Editor+']);
+  assert.deepEqual(update.request_schema.required, ['expected_revision']);
+  assert.equal(update.request_schema.properties.expected_revision.type, 'integer');
+  assert.deepEqual(Object.keys(update.request_schema.properties).sort(), [
+    'category', 'description', 'expected_revision', 'icon_file_id', 'name'
+  ]);
+  assert.equal(update.response_schema.properties.revision.type, 'integer');
+});
+
 test('should_mark_list_methods_paginated_and_not_idempotent', () => {
   assert.equal(byId['dev.apps.list'].paginated, true);
   assert.equal(byId['dev.apps.list'].idempotent, false);

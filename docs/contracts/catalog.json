@@ -1,5 +1,5 @@
 {
-  "contract_hash": "878a1371",
+  "contract_hash": "d8b7153b",
   "methods": [
     {
       "http": {
@@ -3556,11 +3556,59 @@
       "id": "dev.apps.update",
       "idempotent": true,
       "paginated": false,
-      "request_schema": null,
-      "response_schema": null,
-      "revisioned": false,
+      "request_schema": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon_file_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "revisioned": true,
       "roles": [
-        "Viewer+",
         "Editor+"
       ],
       "routes": [
