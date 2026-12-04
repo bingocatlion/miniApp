@@ -58,6 +58,8 @@ F3 15.4 使用本机 Docker 的一次性 PostgreSQL 和 Redis，配合三台监�
 
 为区分匿名内存和共享文件页，新增 cgroup v2 `memory.stat` 组成计数。下一轮复用同一镜像和负载参数，在 4 GiB 容器中将临时目录落到容器可写层。保留两轮分别采集的证据。 [诊断记录](../bugfix/BugFix-20261204-dist-diagnostic-windows.md#容器内存构成)
 
+磁盘版冷阶段 295.48 请求/秒、272 次迭代丢弃，暖阶段约 6 分 43 秒后因 OOM 终止。容器共享内存维持约 142–143 MiB，临近终止时匿名内存约 3.32 GiB。新增逐进程常驻内存与线程采样，启动 600 秒分配器参数诊断。F3 15.4 继续等待达标的完整运行。 [磁盘版回执](../gates/evidence/f3-dist-20261204-disk-backed-oom/receipt.json)
+
 ## 本机复跑
 
 需要 k6 2.4.0、Python 3.9 或更新版本、`psql` 和 Docker。示例使用独立 Cargo 目标目录与 dev profile，关闭调试符号。

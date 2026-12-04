@@ -28,3 +28,16 @@ class ResourceSamples(unittest.TestCase):
             self.assertEqual(sample["memoryCurrentBytes"], 2048)
             self.assertEqual(sample["memoryEvents"], {"oom": 1, "oom_kill": 1})
             self.assertEqual(sample.get("memoryStatBytes"), {"anon": 512, "file": 1024, "shmem": 768, "kernel": 128})
+
+    def test_process_sample_attributes_resident_memory_to_a_live_process(self):
+        """Keep only numeric memory and thread measurements for the tracked PID."""
+        with TemporaryDirectory() as directory:
+            processes = Path(directory)
+            status = processes / "42" / "status"
+            status.parent.mkdir()
+            status.write_text("Name:\tk6\nRssAnon:\t1024 kB\nRssFile:\t512 kB\nRssShmem:\t128 kB\nThreads:\t6\n")
+            self.assertEqual(
+                baseline.process_sample(42, processes),
+                {"anonymousRssBytes": 1048576, "fileRssBytes": 524288, "sharedRssBytes": 131072, "threads": 6},
+            )
+            self.assertIsNone(baseline.process_sample(43, processes))

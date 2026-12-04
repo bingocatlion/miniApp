@@ -414,13 +414,39 @@ def cgroup_sample(root=Path('/sys/fs/cgroup')):
     }
 
 
-def resource_sample(database, started, postgres_cpu, inside_container):
-    """Timestamp aggregate PostgreSQL waits and resource pressure without logging queries."""
+def process_sample(pid, root=Path('/proc')):
+    """Read resident memory and thread counts for one benchmark process."""
+    try:
+        status = (root / str(pid) / 'status').read_text()
+    except FileNotFoundError:
+        return None
+    counters = {
+        'RssAnon': ('anonymousRssBytes', 1024),
+        'RssFile': ('fileRssBytes', 1024),
+        'RssShmem': ('sharedRssBytes', 1024),
+        'Threads': ('threads', 1),
+    }
+    result = {}
+    for line in status.splitlines():
+        key, _, value = line.partition(':')
+        if key in counters:
+            field, scale = counters[key]
+            result[field] = int(value.split()[0]) * scale
+    return result
+
+
+def resource_sample(database, started, postgres_cpu, inside_container, load, api):
+    """Timestamp database waits, pressure and benchmark process memory."""
     sample = {
         'elapsedSeconds': round(time.monotonic() - started, 3),
         'postgresCpuPctOfOneCore': postgres_cpu,
         'containerCgroup': cgroup_sample() if inside_container else None,
     }
+    if inside_container:
+        sample['processResources'] = {
+            'k6': process_sample(load.pid),
+            'api': [process_sample(process.pid) for process in api],
+        }
     try:
         observed = sql(database, """
           SELECT COALESCE(json_object_agg(wait_kind, backends), '{}'::json)
@@ -490,7 +516,8 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
                         last_eviction = time.monotonic()
                         print(f'warm phase at {round(last_eviction - started)}s', flush=True)
                     if samples_log is not None:
-                        sample = resource_sample(database, started, pg_cpu[-1], args.inside_container)
+                        sample = resource_sample(database, started, pg_cpu[-1], args.inside_container,
+                                                 load, processes)
                         samples_log.write(json.dumps(sample) + '\n')
                         resources.append(sample)
                 else:
