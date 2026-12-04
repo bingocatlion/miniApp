@@ -218,6 +218,7 @@
 ## 14. G3 闸口：身份底层件与分发访问控制契约测试（第 10 周，BE2）
 
 - [ ] 14.1 汇总运行 CT-04、CT-07、CT-18、CT-31、CT-32、CT-33 与 MF-01 – MF-17（MF-18 除外）、SEQ-09 / SEQ-11 集成测试；验证：CI 任务 `g3-identity-dist` 全绿并归档报告
+  - 2026-12-04 已接入同一个本地与 CI 闸口。本地闸口通过 164 项 Rust 用例，Rust、Kotlin、Swift、TypeScript 分别通过 20 组分桶向量。5 项端侧原生账号用例保持既有跳过。Rust 工作流仍处于手动禁用状态，远端作业回执待验。 [本地验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-g3-identity-dist.md)
 - [ ] 14.2 生成器覆盖率报告确认本 change 实现的方法（`auth.login/refresh/logout/mfa.enroll/mfa.verify/mfa.disable/password.change/user_info/menu` 9 个、`dist.device.register`、`dist.host_sessions.issue/revoke`、`dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check`、`oauth.device.challenge/session`、`oauth.session.me`）标为已实现，其余未挂载返回 404；依赖：f1 任务 4.8（覆盖率报告，G1）；验证：CI 覆盖率报告对应条目为 implemented
   - 2026-12-04 本机用 `mp-server routes --json` 和 `scripts/contract/coverage.mjs` 确认该条所列 18 个方法均为 `implemented`。GitHub 的 `dd` 工作流仍处于手动禁用，CI 产物待验。
 - [ ] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单

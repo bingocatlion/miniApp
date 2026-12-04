@@ -219,6 +219,25 @@ jobs:
             cargo test -p mp-server $targets --test dev_app_metadata_postgres_contract_test \
               --test tenant_review_decision_postgres_contract_test
 
+  g3-identity-dist:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+      - name: Run identity and distribution acceptance
+        run: bash scripts/gates/g3-identity-dist.sh "$RUNNER_TEMP/g3-identity-dist-report"
+      - name: Archive acceptance logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: g3-identity-dist-report
+          path: ${{ runner.temp }}/g3-identity-dist-report/
+          if-no-files-found: error
+
   cache-topology-contract:
     runs-on: ubuntu-24.04
     env:

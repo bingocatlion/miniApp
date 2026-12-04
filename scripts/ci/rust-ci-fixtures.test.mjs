@@ -19,6 +19,14 @@ test('workspace tests and coverage provision the required test services', () => 
   assert.match(job('coverage'), /scripts\/migrate\/test-env\.sh run -- cargo llvm-cov --workspace/);
 });
 
+test('G3 identity and distribution runs the shared local gate and archives its evidence', () => {
+  const section = job('g3-identity-dist');
+  assert.match(section, /bash scripts\/gates\/g3-identity-dist\.sh/);
+  assert.match(section, /if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(section, /name: g3-identity-dist-report/);
+  assert.match(section, /if-no-files-found: error/);
+});
+
 test('the IM runtime gate uses real NATS and Scylla fixtures for the full inventory', () => {
   const section = job('im-runtime-contracts');
   assert.match(section, /MP_TEST_ENV_NATS: ['"]1['"]/);
