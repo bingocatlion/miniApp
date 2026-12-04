@@ -94,6 +94,8 @@ pub(crate) mod public_website;
 pub mod release_snapshot;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod report;
+#[cfg(feature = "miniapp-distribution")]
+pub mod review_decision;
 #[cfg(feature = "diesel-backend")]
 mod revocation;
 #[cfg(feature = "miniapp-sdk-oauth")]

@@ -653,3 +653,7 @@ required-features = ["miniapp-distribution"]
 [[test]]
 name = "dev_app_metadata_postgres_contract_test"
 required-features = ["miniapp-distribution"]
+
+[[test]]
+name = "tenant_review_decision_postgres_contract_test"
+required-features = ["miniapp-distribution"]

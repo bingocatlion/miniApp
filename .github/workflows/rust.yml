@@ -216,7 +216,8 @@ jobs:
           # Only targets whose required-features are on (a glob selecting an `im` target makes cargo error).
           targets=$(node scripts/test/contract-targets.mjs _postgres_contract_test)
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label contract-pg17 -- \
-            cargo test -p mp-server $targets --test dev_app_metadata_postgres_contract_test
+            cargo test -p mp-server $targets --test dev_app_metadata_postgres_contract_test \
+              --test tenant_review_decision_postgres_contract_test
 
   cache-topology-contract:
     runs-on: ubuntu-24.04

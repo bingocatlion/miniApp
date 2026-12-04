@@ -63,7 +63,7 @@ pub fn sampled(version_id: Uuid, ratio: i32) -> bool {
 
 `decide{decision, reason?, checklist, expected_revision}`：
 1. `state = claimed` 否则 `ReviewNotClaimed`（3204）；`decided_by = claimed_by = actor` 否则 `ReviewNotClaimed`；`actor ≠ submitted_by` 否则 `ReviewerConflict`（触发器 `trg_review_no_self` 兜底）。
-2. checklist：模板中 `required=true` 的 item 必须有值；`reject` 必须 `reason`（≥ 10 字）；否则 `InvalidParams{fields}`。
+2. `checklist` 以模板项的 `key` 为键提交答案。服务端校验已保存的模板快照及必填项，只合并答案。驳回原因去除首尾空白后至少 10 字。无效字段返回 `InvalidParams{fields}`，清单字段以 `checklist.<key>` 标识。
 3. 写 `state=approved|rejected, decided_by, decided_at, reason, checklist`。
 4. 版本推进（同事务，锁 `miniapp` → `version`）：
    - stage=tenant & reject → `version=rejected`。
