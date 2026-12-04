@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
+use chrono::Utc;
 use diesel::{
     pg::PgConnection,
     sql_types::{BigInt, Bool, Integer, Nullable, Text, Uuid as SqlUuid},
@@ -22,8 +23,10 @@ use zeroize::Zeroizing;
 use mp_infra::cache::CacheClient;
 
 use crate::{
+    audit::{AuditDetails, AuditEntry, AuditWriter},
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    outbox::TenantTxConn,
     repository::{
         diesel_impl::TenantTx, HostApp, HostAppRepository, HostKey, HostKeyTarget, NewHostApp,
         NewHostKey, RepositoryError,
@@ -121,6 +124,7 @@ impl HostAppService {
                     user_source: data.user_source,
                 },
             )?;
+            audit_host_creation(conn, &host)?;
             tracing::debug!(%tenant_id, host_app_id = %host.id, "host app registered");
             Ok(host)
         })
@@ -150,7 +154,31 @@ impl HostAppService {
     ) -> Result<bool, JsonApiError> {
         self.in_tenant_transaction(tenant_id, move |conn, repo| {
             match repo.set_suspended(conn, tenant_id, host_app_id, suspended) {
-                Ok(changed) => Ok(changed),
+                Ok(changed) => {
+                    if changed {
+                        let (action, from, to, reason) = if suspended {
+                            ("host_app.suspend", "active", "suspended", "host_suspended")
+                        } else {
+                            (
+                                "host_app.unsuspend",
+                                "suspended",
+                                "active",
+                                "host_unsuspended",
+                            )
+                        };
+                        write_audit(
+                            conn,
+                            tenant_id,
+                            action,
+                            PublicIdKind::Host.encode(host_app_id.as_u128()),
+                            AuditDetails::State {
+                                before: json!({"from": from}),
+                                after: json!({"to": to, "reason": reason}),
+                            },
+                        )?;
+                    }
+                    Ok(changed)
+                }
                 Err(RepositoryError::NotFound(_)) => {
                     Err(JsonApiError::new(ErrorCode::ResourceNotFound).into())
                 }
@@ -178,6 +206,7 @@ impl HostAppService {
             repo.lock_host(conn, tenant_id, host_app_id)?;
             require_open_key_slot(conn, repo, tenant_id, host_app_id, environment)?;
             let key = repo.insert_key(conn, tenant_id, host_app_id, &data)?;
+            audit_key_change(conn, tenant_id, "host_key.create", key.id, key.id)?;
             tracing::debug!(%tenant_id, %host_app_id, key_id = %key.id, environment, "host key issued");
             Ok(key)
         }).await?;
@@ -207,11 +236,15 @@ impl HostAppService {
                 require_rotation_target(&target)?;
                 let mut changed =
                     repo.retire_rotating_keys(conn, tenant_id, host_app_id, &data.environment)?;
+                for retired in &changed {
+                    audit_key_change(conn, tenant_id, "host_key.revoke", retired.id, retired.id)?;
+                }
                 if !repo.start_key_rotation(conn, tenant_id, key_id)? {
                     return Err(JsonApiError::new(ErrorCode::HostKeyInvalid).into());
                 }
                 changed.push(target.key);
                 let key = repo.insert_key(conn, tenant_id, host_app_id, &data)?;
+                audit_key_change(conn, tenant_id, "host_key.rotate", key_id, key.id)?;
                 Ok((key, changed))
             })
             .await?;
@@ -228,7 +261,9 @@ impl HostAppService {
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
                 repo.lock_host(conn, tenant_id, target.key.host_app_id)?;
                 let target = find_key_target(conn, repo, tenant_id, key_id)?;
-                repo.revoke_key(conn, tenant_id, key_id)?;
+                if repo.revoke_key(conn, tenant_id, key_id)? {
+                    audit_key_change(conn, tenant_id, "host_key.revoke", key_id, key_id)?;
+                }
                 Ok(target.key)
             })
             .await?;
@@ -312,6 +347,64 @@ impl HostAppService {
         .map_err(|_| unavailable("database task"))?
         .map_err(HostWriteError::into_api_error)
     }
+}
+
+/// Audits a newly registered host in the transaction that persisted it.
+pub(crate) fn audit_host_creation(
+    conn: &mut PgConnection,
+    host: &HostApp,
+) -> Result<(), RepositoryError> {
+    write_audit(
+        conn,
+        host.tenant_id,
+        "host_app.create",
+        host.host_ref.clone(),
+        AuditDetails::State {
+            before: json!({"from": "absent"}),
+            after: json!({"to": host.state, "reason": "host_registered"}),
+        },
+    )
+}
+
+/// Records only the internal key identifiers; the audit writer supplies the mask.
+fn audit_key_change(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    action: &'static str,
+    resource_id: Uuid,
+    key_id: Uuid,
+) -> Result<(), RepositoryError> {
+    write_audit(
+        conn,
+        tenant_id,
+        action,
+        format!("host_key:{resource_id}"),
+        AuditDetails::Secret {
+            key_id: key_id.to_string(),
+        },
+    )
+}
+
+/// Appends the authoritative audit row for an internal host operation.
+fn write_audit(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    action: &'static str,
+    resource_ref: String,
+    details: AuditDetails,
+) -> Result<(), RepositoryError> {
+    AuditWriter.write_in(
+        &mut TenantTxConn::new(conn, tenant_id),
+        AuditEntry {
+            surface: "admin".into(),
+            actor_kind: "system".into(),
+            actor_id: "host_identity".into(),
+            action: action.into(),
+            resource_ref,
+            created_at: Utc::now(),
+            details,
+        },
+    )
 }
 
 #[derive(Debug, thiserror::Error)]

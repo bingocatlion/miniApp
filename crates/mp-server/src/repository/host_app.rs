@@ -222,13 +222,13 @@ pub trait HostAppRepository: Send + Sync {
         key_id: Uuid,
     ) -> Result<bool, RepositoryError>;
 
-    /// Revoke a key while the caller holds its host lock.
+    /// Revoke a key while the caller holds its host lock, returning whether it changed.
     fn revoke_key(
         &self,
         conn: &mut PgConnection,
         tenant_id: Uuid,
         key_id: Uuid,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<bool, RepositoryError>;
 
     /// List metadata for a host's keys, including revoked keys.
     fn list_keys(

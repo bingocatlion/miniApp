@@ -92,6 +92,135 @@ struct StateCheck {
     ok: bool,
 }
 
+/// Lifecycle actions commit masked audit metadata, and an audit failure rolls back rotation.
+#[actix_web::test]
+async fn should_audit_host_and_key_changes_without_recording_credentials() {
+    use diesel::sql_types::{Jsonb, Uuid as SqlUuid};
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::services::host_app::HostKeyEnvironment::Production;
+    use serde_json::Value;
+
+    #[derive(QueryableByName)]
+    struct AuditRow {
+        #[diesel(sql_type = Jsonb)]
+        event: Value,
+    }
+
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let sink = log.reopen().unwrap();
+    tracing::subscriber::set_global_default(
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(std::sync::Mutex::new(sink))
+            .finish(),
+    )
+    .unwrap();
+    let (mut owner, pool, kms) = fixture("host_lifecycle_audit");
+    let repo = Arc::new(DieselHostAppRepository);
+    let service = HostAppService::new(pool, repo.clone(), kms, KEY_REF);
+    let host = service
+        .create(TENANT, profile("audited host"))
+        .await
+        .unwrap();
+    let first = service
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let audit = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT jsonb_build_object('action',action,'resource',resource_ref,
+                      'before',before,'after',after) AS event
+             FROM mp_audit.audit_log WHERE tenant_id=$1 ORDER BY id",
+        )
+        .bind::<SqlUuid, _>(TENANT)
+        .load::<AuditRow>(conn)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.event)
+        .collect::<Vec<_>>()
+    };
+    let rows = audit(&mut owner);
+    assert_eq!(
+        rows.len(),
+        2,
+        "host registration and key issuance must each be audited"
+    );
+    assert_eq!(rows[0]["action"], "host_app.create");
+    assert_eq!(rows[0]["resource"], host.host_ref);
+    assert_eq!(rows[0]["after"]["to"], "active");
+    assert_eq!(rows[1]["action"], "host_key.create");
+    assert_eq!(
+        rows[1]["after"],
+        json!({"key_id":first.key.id,"mask":"[REDACTED]"})
+    );
+
+    owner
+        .batch_execute(
+            "ALTER TABLE mp_audit.audit_log ADD CONSTRAINT fixture_deny_rotation
+           CHECK (action <> 'host_key.rotate')",
+        )
+        .unwrap();
+    let error = service
+        .rotate_key(TENANT, first.key.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::ServiceUnavailable);
+    let keys = repo.list_keys(&mut owner, TENANT, host.id).unwrap();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].state, "active");
+    assert_eq!(audit(&mut owner), rows);
+    owner
+        .batch_execute("ALTER TABLE mp_audit.audit_log DROP CONSTRAINT fixture_deny_rotation")
+        .unwrap();
+
+    let second = service.rotate_key(TENANT, first.key.id).await.unwrap();
+    for _ in 0..2 {
+        service.revoke_key(TENANT, first.key.id).await.unwrap();
+    }
+    assert!(service.suspend(TENANT, host.id).await.unwrap());
+    assert!(!service.suspend(TENANT, host.id).await.unwrap());
+    assert!(service.unsuspend(TENANT, host.id).await.unwrap());
+    assert!(!service.unsuspend(TENANT, host.id).await.unwrap());
+    let rows = audit(&mut owner);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[2]["action"], "host_key.rotate");
+    assert_eq!(
+        rows[2]["after"],
+        json!({"key_id":second.key.id,"mask":"[REDACTED]"})
+    );
+    assert_eq!(rows[3]["action"], "host_key.revoke");
+    assert_eq!(
+        rows[3]["after"],
+        json!({"key_id":first.key.id,"mask":"[REDACTED]"})
+    );
+    assert_eq!(rows[4]["action"], "host_app.suspend");
+    assert_eq!(rows[4]["before"]["from"], "active");
+    assert_eq!(rows[4]["after"]["to"], "suspended");
+    assert_eq!(rows[5]["action"], "host_app.unsuspend");
+    assert_eq!(rows[5]["before"]["from"], "suspended");
+    assert_eq!(rows[5]["after"]["to"], "active");
+
+    let observed = std::fs::read_to_string(log.path()).unwrap();
+    assert!(observed.contains("host key stored"));
+    let saved = Value::Array(rows).to_string();
+    for key in [first, second] {
+        let secret = key.secret.expose().as_str();
+        let sign_key = hex::encode(derive_sign_key(&key.key.host_key, secret).as_slice());
+        for material in [secret, sign_key.as_str(), key.key.host_key.as_str()] {
+            assert!(
+                !saved.contains(material),
+                "credential material leaked into audit"
+            );
+            assert!(
+                !observed.contains(material),
+                "credential material leaked into tracing"
+            );
+        }
+    }
+}
+
 /// Rolls back a host transition, then races two suspends and confirms one R8 job.
 #[actix_web::test]
 async fn should_queue_one_revocation_with_the_host_suspension() {

@@ -35,7 +35,15 @@ pub const SCHEMA_KEYS: &[&str] = &[
 pub fn class_of(name: &str) -> LogClass {
     if matches!(
         name.to_ascii_lowercase().as_str(),
-        "sign" | "x-host-sign" | "x_host_sign" | "totp" | "code" | "mt" | "s"
+        "sign"
+            | "sign_key"
+            | "sign_key_enc"
+            | "x-host-sign"
+            | "x_host_sign"
+            | "totp"
+            | "code"
+            | "mt"
+            | "s"
     ) {
         return LogClass::D;
     }

@@ -420,8 +420,8 @@ impl HostAppRepository for DieselHostAppRepository {
         conn: &mut PgConnection,
         tenant_id: Uuid,
         key_id: Uuid,
-    ) -> Result<(), RepositoryError> {
-        diesel::sql_query(
+    ) -> Result<bool, RepositoryError> {
+        let changed = diesel::sql_query(
             "UPDATE mp_identity.host_app_key AS k SET state = 'revoked'
                FROM mp_identity.host_app AS h
               WHERE h.tenant_id = $1 AND k.host_app_id = h.id AND k.id = $2
@@ -430,7 +430,7 @@ impl HostAppRepository for DieselHostAppRepository {
         .bind::<SqlUuid, _>(tenant_id)
         .bind::<SqlUuid, _>(key_id)
         .execute(conn)?;
-        Ok(())
+        Ok(changed == 1)
     }
 
     /// List metadata for a host's keys.

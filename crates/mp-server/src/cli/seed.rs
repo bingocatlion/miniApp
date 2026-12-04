@@ -25,7 +25,7 @@ use crate::{
         HostAppRepository, NewHostApp, RepositoryError,
     },
     services::{
-        host_app::{HostAppService, HostKeyEnvironment},
+        host_app::{audit_host_creation, HostAppService, HostKeyEnvironment},
         tenant_key::TenantKeyService,
     },
 };
@@ -373,6 +373,7 @@ fn ensure_host(conn: &mut PgConnection, tenant_id: Uuid) -> Result<SeedHost, See
             user_source: "host".to_owned(),
         },
     )?;
+    audit_host_creation(conn, &host)?;
     Ok(SeedHost {
         id: host.id,
         host_ref: host.host_ref,

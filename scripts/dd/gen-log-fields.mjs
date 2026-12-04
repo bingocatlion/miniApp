@@ -18,7 +18,7 @@ const CATALOG = path.join(root, 'docs/contracts/catalog.json');
 export const LOG_FIELDS_JSON = 'docs/contracts/log-fields.json';
 const OUT = path.join(root, LOG_FIELDS_JSON);
 
-const SECRET = /(^|_)(password|passwd|passphrase|secret|refresh|api_key|private_key|signature|usersig|jwt|otp|code_verifier|virtual_key|credential|cvv|card_number|pan|totp|captcha)$|(^|_)token$|^(access|refresh|id|bearer|session|page|resume|upload|download|ticket|data|manifest)_token|_secret$|^secret$|^sig$|^sign$|^mt$/;
+const SECRET = /(^|_)(password|passwd|passphrase|secret|refresh|api_key|private_key|signature|usersig|jwt|otp|code_verifier|virtual_key|credential|cvv|card_number|pan|totp|captcha)$|(^|_)token$|^(access|refresh|id|bearer|session|page|resume|upload|download|ticket|data|manifest)_token|_secret$|^secret$|^sig$|^sign(?:_key(?:_enc)?)?$|^mt$/;
 const NOT_SECRET = /(_ref|_refs|_hash|_count|_at|_id|_kind|_type|_state|_mode|_ttl_seconds|_seconds|_minutes|_days)$/;
 const PERSON = /(^|_)(account|accounts|device|devices|conversation|conversations|tenant|app|user|users|member|members|principal|actor|owner|sender|recipient|recipients|invitee|peer|contact|login|email|phone|ip|handle|username|nickname|operator|reviewer|requester|approver|assignee|participant|participants|author|creator|mention|mentions|openid|unionid)(_|$)/;
 const PERSON_ID = /(_ref|_refs|_id|_ids|_account|_accounts|^handle|_handle|^email|_email$|^phone|_phone$|^ip|_ip$|username|nickname|openid|unionid)/;

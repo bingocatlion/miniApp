@@ -651,3 +651,4 @@
 | 2026-12-04 | BF-20261204-F8-LOGIN-01 | 邮箱验证页的过渡拦住登录操作 | F8 / 开发者控制台 | 验证模块在 Vue Transition 下渲染多个根节点 | 使用单一根容器，在真实 Chrome 中点击返回登录并完成认证 | [详情](docs/bugfix/BugFix-20261204-developer-verify-email-transition.md) |
 | 2026-12-04 | BF-20261204-F3-MFA-01 | MFA 合同测试读取菜单时返回 503 | F3 / 控制台 MFA 测试 | 同路径的正式路由先注册，遮住夹具路由 | 保留真实鉴权链，将替代菜单路由提前，复验登记和停用流程 | [详情](docs/bugfix/BugFix-20261204-console-mfa-menu-fixture.md) |
 | 2026-12-04 | BF-20261204-DIST-RUNTIME-01 | 三项分发合同的 API 启动失败 | 分发 / 测试夹具 | 受限启动账号缺少策略引导所需的 `mp_identity_app` 成员资格 | 复跑签名清单、别名启动及原生账号合同 | [详情](docs/bugfix/BugFix-20261204-distribution-api-fixture-role.md) |
+| 2026-12-04 | BF-20261204-F3-HOST-KEY-01 | 宿主和密钥变更缺少审计，文件审计未遮盖 `sign_key` | F3 / 宿主身份 | 生命周期写入未调用审计，签名密钥字段未归入敏感分类 | 回归覆盖事务回滚、重试幂等及密钥明文缺失 | [详情](docs/bugfix/BugFix-20261204-host-key-audit-redaction.md) |

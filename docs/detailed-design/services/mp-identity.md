@@ -300,6 +300,8 @@ web::resource("/launch:check")
 
 其他审计动作包括 `user.create|disable`、`role.grant|revoke`、`host_app.create|suspend|unsuspend`、`host_key.create|rotate|revoke` 和 `push_credential.put|delete`。
 
+宿主注册、封禁和解封与 STATE 审计在同一 PostgreSQL 事务提交。样例播种也记录首次注册。服务签发、轮换或吊销 Host Key 时同事务写 SECRET 审计，载荷只有内部密钥 ID 和 `[REDACTED]`。轮换行以原密钥为资源，载荷记录新密钥 ID。同一轮换中提前吊销的旧宽限密钥另有吊销记录。重复封禁、解封或吊销保持幂等，只有实际状态变化产生记录。这些内部操作使用系统主体 `host_identity`。本次操作的审计写入失败时，业务写入和撤销任务一起回滚。审计及结构化日志将 `host_key_secret` 和 `sign_key` 遮盖。
+
 推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。登录分析 outbox 使用 `ConsoleLogin{tenant_id, aud, uid_hash}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
 
 `PUT /api/v1/tenant/host-apps/{host}/push/{provider}` 使用通道的 JSON 凭据对象。APNs 要求 `team_id`、`key_id`、`topic` 和 `private_key`。FCM 要求 `project_id`、`client_email` 和 `private_key`。Harmony NEXT 服务账号格式要求 `project_id`、`key_id`、`sub_account` 和 `private_key`。必填字段应为非空字符串，缺失返回 1001。宿主管理员只能管理登记在 `host_app_admin` 中的宿主，租户管理员和所有者限本租户，越权统一返回 1103。 [华为服务账号凭据](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)

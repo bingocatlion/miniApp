@@ -30,6 +30,8 @@ struct Inventory {
     #[diesel(sql_type = BigInt)]
     keys: i64,
     #[diesel(sql_type = BigInt)]
+    host_audits: i64,
+    #[diesel(sql_type = BigInt)]
     orgs: i64,
     #[diesel(sql_type = BigInt)]
     owners: i64,
@@ -51,6 +53,8 @@ fn inventory(conn: &mut PgConnection) -> Inventory {
                 (SELECT count(*) FROM mp_identity.host_app WHERE user_source = 'host') AS hosts,
                 (SELECT count(*) FROM mp_identity.host_app_key
                  WHERE environment = 'production' AND state = 'active') AS keys,
+                (SELECT count(*) FROM mp_audit.audit_log
+                 WHERE action IN ('host_app.create', 'host_key.create')) AS host_audits,
                 (SELECT count(*) FROM mp_developer.developer_org WHERE state = 'active') AS orgs,
                 (SELECT count(*) FROM mp_developer.developer_member
                  WHERE state = 'active' AND role = 'owner') AS owners",
@@ -356,6 +360,7 @@ async fn sample_identity_is_idempotent_and_prints_the_host_secret_once() {
             tenant_keys: before.tenant_keys + 1,
             hosts: before.hosts + 1,
             keys: before.keys + 1,
+            host_audits: before.host_audits + 2,
             orgs: before.orgs + 1,
             owners: before.owners + 1,
         }

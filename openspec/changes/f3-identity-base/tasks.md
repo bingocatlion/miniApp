@@ -73,7 +73,7 @@
   - PG17 和 Redis 验证审计回滚、租约栅栏和提交后失效。Actix 测试资源使用实际签名中间件和受限分发登录，七天后旧密钥返回 HTTP 401 和 3400，新密钥继续通过。
 - [x] 4.5 实现 `suspend/unsuspend` 并在封禁事务内写 `reason='host_app_suspended'` 的 `revocation_job` 行（执行见任务 9.2）；验证：L1 断言封禁后存在 pending 任务、事务回滚时无任务行；端到端 3403 / 3404 由任务 11.1 覆盖
   - 受限 PG17 验证跨租户拒绝、并发仅入队一次及状态与任务同事务回滚。实际 worker 消费后恢复宿主，原清单令牌保持撤销。
-- [ ] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：CT-27 `sensitive_logging_contract_test` 新增 Host Key secret 哨兵串不出现在审计与日志中
+- [x] 4.6 宿主与 key 操作写 SECRET / STATE 类审计且只含 key id 与掩码；验证：本地 PostgreSQL 宿主合同、种子幂等与 CT-27 凭据脱敏通过，参见 [验证快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-host-key-audit.md)
 
 ## 5. 分发面 HMAC 签名中间件（第 6–7 周，BE2）
 
