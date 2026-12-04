@@ -174,6 +174,49 @@ macro_rules! oauth_app {
     }};
 }
 
+/// Provides a separate Redis namespace for a token-revocation route fixture.
+#[cfg(feature = "redis-cache")]
+async fn grant_cache() -> (
+    mp_server::services::CredentialCacheInvalidator,
+    mp_infra::cache::CacheConnection,
+) {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{monitoring::SystemMetrics, services::CredentialCacheInvalidator};
+
+    let url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let namespace = format!("mp:grant-replay:{}:", Uuid::new_v4());
+    let cache =
+        CacheClient::open(&url, CacheKeyspace::new("test", Some(&namespace)).unwrap()).unwrap();
+    let redis = cache.connect().await.unwrap();
+    (
+        CredentialCacheInvalidator::new(cache, Arc::new(SystemMetrics::default())),
+        redis,
+    )
+}
+
+/// Seeds the eviction test with the same key UserInfo uses for this issued bearer.
+#[cfg(feature = "redis-cache")]
+async fn seed_access_hint(redis: &mut mp_infra::cache::CacheConnection, grant: &Value) -> String {
+    let token = grant["access_token"].as_str().unwrap();
+    let digest = OpaqueToken::presented_hash(TokenPrefix::AccessToken, token).unwrap();
+    let address = format!("mp:at:{}", hex::encode(digest));
+    redis
+        .set(&address, b"credential binding", Some(60))
+        .await
+        .unwrap();
+    address
+}
+
+/// Reads key presence without triggering authenticator cleanup of a stale value.
+#[cfg(feature = "redis-cache")]
+async fn has_access_hint(redis: &mut mp_infra::cache::CacheConnection, address: &str) -> bool {
+    redis
+        .get::<Option<String>>(address)
+        .await
+        .unwrap()
+        .is_some()
+}
+
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const DEVELOPER_SECRET: &str = "local-fixture-client-credential";
@@ -1239,6 +1282,12 @@ async fn should_redeem_registered_developer_code_with_basic_and_pkce() {
         "client_secret_basic",
     );
     let runtime = JwksRuntime::new(pool, Arc::new(SystemClock), None);
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis) = {
+        let (invalidator, redis) = grant_cache().await;
+        (oauth_app!(verifier, runtime, invalidator), redis)
+    };
+    #[cfg(not(feature = "redis-cache"))]
     let app = oauth_app!(verifier, runtime);
     let (status, response) = authorize!(
         &app,
@@ -1306,6 +1355,8 @@ async fn should_redeem_registered_developer_code_with_basic_and_pkce() {
     assert_eq!(headers.get("cache-control").unwrap(), "no-store");
     assert_eq!(body["expires_in"], 900);
     assert_eq!(body["scope"], "im.session offline_access");
+    #[cfg(feature = "redis-cache")]
+    let address = seed_access_hint(&mut redis, &body).await;
     let refresh_hash = hex::encode(
         OpaqueToken::presented_hash(
             TokenPrefix::RefreshToken,
@@ -1324,6 +1375,11 @@ async fn should_redeem_registered_developer_code_with_basic_and_pkce() {
     let replay: Value = test::read_body_json(replay).await;
     assert_eq!(replay["code"], 3411, "{replay}");
     assert_eq!(replay["details"]["reason"], "code_reused");
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        !has_access_hint(&mut redis, &address).await,
+        "developer code replay must evict the revoked access hint before returning"
+    );
     assert!(diesel::sql_query(format!(
         "SELECT EXISTS (SELECT 1 FROM mp_auth.access_token a
                          JOIN mp_auth.authorization_code c ON c.id = a.origin_code_id AND c.tenant_id = a.tenant_id
@@ -1653,10 +1709,14 @@ async fn should_rotate_developer_refresh_scope_and_revoke_the_family_on_reuse() 
            webhook_events = ARRAY['authorization.revoked'] WHERE client_id = '{developer}'"
         ))
         .unwrap();
-    let app = oauth_app!(
-        verifier,
-        JwksRuntime::new(pool, Arc::new(SystemClock), None)
-    );
+    let runtime = JwksRuntime::new(pool, Arc::new(SystemClock), None);
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis) = {
+        let (invalidator, redis) = grant_cache().await;
+        (oauth_app!(verifier, runtime, invalidator), redis)
+    };
+    #[cfg(not(feature = "redis-cache"))]
+    let app = oauth_app!(verifier, runtime);
     let (status, authorization) = authorize!(
         &app,
         session,
@@ -1738,9 +1798,40 @@ async fn should_rotate_developer_refresh_scope_and_revoke_the_family_on_reuse() 
     assert_eq!(second["scope"], "im.session");
     let newest = second["refresh_token"].as_str().unwrap();
 
+    #[cfg(feature = "redis-cache")]
+    let addresses =
+        {
+            let mut addresses = Vec::new();
+            for grant in [&body, &first, &second] {
+                addresses.push(seed_access_hint(&mut redis, grant).await);
+            }
+            owner.batch_execute(
+            "ALTER TABLE mp_notify.webhook_delivery ADD CONSTRAINT reject_refresh_reuse_fixture
+             CHECK (event <> 'authorization.revoked') NOT VALID"
+        ).unwrap();
+            let rejected = test::call_service(&app, rotate(initial, None)).await;
+            assert_eq!(rejected.status().as_u16(), 503);
+            owner.batch_execute(
+            "ALTER TABLE mp_notify.webhook_delivery DROP CONSTRAINT reject_refresh_reuse_fixture"
+        ).unwrap();
+            for address in &addresses {
+                assert!(
+                    has_access_hint(&mut redis, address).await,
+                    "rolling back refresh reuse must retain each existing cache key"
+                );
+            }
+            addresses
+        };
     let reused = test::call_service(&app, rotate(initial, None)).await;
     let reused: Value = test::read_body_json(reused).await;
     assert_eq!(reused["code"], 3415, "{reused}");
+    #[cfg(feature = "redis-cache")]
+    for address in &addresses {
+        assert!(
+            !has_access_hint(&mut redis, address).await,
+            "developer refresh reuse must evict every cached access token in the family"
+        );
+    }
     let revoked = test::call_service(&app, rotate(newest, None)).await;
     let revoked: Value = test::read_body_json(revoked).await;
     assert_eq!(revoked["code"], 3414, "{revoked}");
@@ -2563,6 +2654,12 @@ async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay()
         verifier,
         ..
     } = fixture();
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis) = {
+        let (invalidator, redis) = grant_cache().await;
+        (oauth_app!(verifier, invalidator), redis)
+    };
+    #[cfg(not(feature = "redis-cache"))]
     let app = oauth_app!(verifier);
     let other_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
     let other_device = Uuid::now_v7();
@@ -2603,12 +2700,30 @@ async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay()
     assert_eq!(accepted.status().as_u16(), 200);
     let accepted: Value = test::read_body_json(accepted).await;
     let access = accepted["access_token"].as_str().unwrap();
+    #[cfg(feature = "redis-cache")]
+    let address = seed_access_hint(&mut redis, &accepted).await;
+    #[cfg(feature = "redis-cache")]
+    {
+        let denied = test::call_service(
+            &app,
+            token_request(&other_session, &client_id, code, VERIFIER),
+        )
+        .await;
+        let denied: Value = test::read_body_json(denied).await;
+        assert_eq!(denied["details"]["reason"], "invalid_code");
+        assert!(has_access_hint(&mut redis, &address).await);
+    }
     let replay =
         test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
     let replay: Value = test::read_body_json(replay).await;
     assert_eq!(replay["code"], 3411);
     assert_eq!(replay["error"], "invalid_grant");
     assert_eq!(replay["details"]["reason"], "code_reused");
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        !has_access_hint(&mut redis, &address).await,
+        "SDK code replay must evict the revoked access hint before returning"
+    );
     let single_revoked = diesel::sql_query(
         "SELECT revoked_at IS NOT NULL AND refresh_family_id IS NULL AS ok
          FROM mp_auth.access_token WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
@@ -2730,6 +2845,12 @@ async fn should_rotate_the_sdk_refresh_token_and_keep_one_current_generation() {
         ..
     } = fixture();
     enable_offline_access(&mut owner, tenant, miniapp);
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis) = {
+        let (invalidator, redis) = grant_cache().await;
+        (oauth_app!(verifier, invalidator), redis)
+    };
+    #[cfg(not(feature = "redis-cache"))]
     let app = oauth_app!(verifier);
     let payload = json!({
         "client_id":client_id, "scope":"im.session offline_access",
@@ -2806,6 +2927,11 @@ async fn should_rotate_the_sdk_refresh_token_and_keep_one_current_generation() {
     let expanded: Value = test::read_body_json(expanded).await;
     assert_eq!(expanded["code"], 3412);
 
+    #[cfg(feature = "redis-cache")]
+    let addresses = [
+        seed_access_hint(&mut redis, &exchange).await,
+        seed_access_hint(&mut redis, &rotated).await,
+    ];
     let (first, second) = futures_util::join!(
         test::call_service(&app, refresh_request(&session, &client_id, new, None)),
         test::call_service(&app, refresh_request(&session, &client_id, new, None)),
@@ -2823,6 +2949,13 @@ async fn should_rotate_the_sdk_refresh_token_and_keep_one_current_generation() {
     let reuse: Value = test::read_body_json(reuse).await;
     assert_eq!(reuse["code"], 3415);
     assert_eq!(reuse["error"], "invalid_grant");
+    #[cfg(feature = "redis-cache")]
+    for address in &addresses {
+        assert!(
+            !has_access_hint(&mut redis, address).await,
+            "SDK refresh reuse must evict the cached access tokens of prior generations"
+        );
+    }
     let third = success["refresh_token"].as_str().unwrap();
     let denied = test::call_service(&app, refresh_request(&session, &client_id, third, None)).await;
     let denied: Value = test::read_body_json(denied).await;

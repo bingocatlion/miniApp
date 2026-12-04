@@ -147,6 +147,11 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
             DeveloperExchange::Quota(quota) => Err(quota.into()),
             DeveloperExchange::Grant(outcome) => match outcome {
                 DeveloperGrantOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+                DeveloperGrantOutcome::CodeReused(_revoked) => {
+                    #[cfg(feature = "redis-cache")]
+                    super::evict_replayed_access(&request, &_revoked).await;
+                    Err(grant_error("code_reused").into())
+                }
                 DeveloperGrantOutcome::RedirectMismatch => {
                     Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch).into())
                 }
@@ -156,7 +161,9 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                 DeveloperGrantOutcome::Revoked => {
                     Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into())
                 }
-                DeveloperGrantOutcome::RefreshReuse => {
+                DeveloperGrantOutcome::RefreshReuse(_revoked) => {
+                    #[cfg(feature = "redis-cache")]
+                    super::evict_replayed_access(&request, &_revoked).await;
                     tracing::info!("developer refresh reuse revoked a token family");
                     Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
                 }

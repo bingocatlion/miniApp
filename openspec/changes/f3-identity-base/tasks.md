@@ -149,6 +149,7 @@
   - 2026-12-04 UserInfo 已验证访问令牌正缓存的有效期和实时授权确认。用户侧与租户后台 R1 在提交后精确删键，回滚保留缓存，租户幂等重放返回原响应。其他访问令牌撤销入口与鉴权读取继续跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-cache-r1.md)
   - 2026-12-04 R7、R8 每批提交后删除本批的访问令牌缓存，终批覆盖补扫，回滚保留缓存。R2 封禁与删除精确清除目标用户的访问令牌键。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-worker-r2-cache.md)
   - 2026-12-04 R4 换钥、R5 宿主用户撤销和原生登出在成功响应前清除实际撤销的访问令牌缓存，事务回滚保留旧键。OAuth 重放与重用撤销以及剩余访问令牌鉴权入口继续跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-device-host-cache.md)
+  - 2026-12-04 SDK 和机密客户端的授权码重放、刷新令牌重用已验证提交后精确删键及原协议错误。刷新重用通知写入失败时回滚并保留历史代次的缓存。剩余访问令牌鉴权入口继续验收。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-grant-replay-cache.md)
 - [x] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
   - RB-13 记录凭据范围、恢复行为、只读任务核对及完成通知。详细设计链接检查通过。
 - [x] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token

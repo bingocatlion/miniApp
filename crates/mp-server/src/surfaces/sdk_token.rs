@@ -216,15 +216,32 @@ impl Handle<OauthTokenDevice> for DeviceGrant {
                 })
             }
             SdkTokenOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+            SdkTokenOutcome::CodeReused(_revoked) => {
+                #[cfg(feature = "redis-cache")]
+                evict_replayed_access(&req, &_revoked).await;
+                Err(grant_error("code_reused").into())
+            }
             SdkTokenOutcome::InvalidScope => {
                 Err(JsonApiError::new(ErrorCode::OAuthInvalidScope).into())
             }
             SdkTokenOutcome::Revoked => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into()),
-            SdkTokenOutcome::RefreshReuse => {
+            SdkTokenOutcome::RefreshReuse(_revoked) => {
+                #[cfg(feature = "redis-cache")]
+                evict_replayed_access(&req, &_revoked).await;
                 tracing::info!("SDK refresh reuse revoked a token family");
                 Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
             }
         }
+    }
+}
+
+/// Evicts the access keys of a replay denial after its transaction has committed.
+#[cfg(feature = "redis-cache")]
+async fn evict_replayed_access(request: &HttpRequest, digests: &[[u8; 32]]) {
+    use crate::services::CredentialCacheInvalidator;
+
+    if let Some(cache) = request.app_data::<web::Data<CredentialCacheInvalidator>>() {
+        cache.access_tokens().evict(digests).await;
     }
 }
 

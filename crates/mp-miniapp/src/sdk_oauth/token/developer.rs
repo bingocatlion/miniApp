@@ -75,10 +75,11 @@ pub enum DeveloperGrantOutcome {
         expires_in: i64,
     },
     InvalidGrant(&'static str),
+    CodeReused(Vec<[u8; 32]>),
     RedirectMismatch,
     InvalidScope,
     Revoked,
-    RefreshReuse,
+    RefreshReuse(Vec<[u8; 32]>),
     IdentityTokenRequired(IdentityContext),
     IdentityUnavailable,
 }
@@ -190,8 +191,8 @@ fn redeem_developer_code<E: From<diesel::result::Error>>(
     let now = clock.now();
     match code.state.as_str() {
         "consumed" => {
-            revoke_code_tokens(conn, grant.tenant, code.id, now)?;
-            return Ok(Outcome::InvalidGrant("code_reused"));
+            let revoked = revoke_code_tokens(conn, grant.tenant, code.id, now)?;
+            return Ok(Outcome::CodeReused(revoked));
         }
         "issued" if code.expires_at > now => {}
         _ => {
@@ -343,7 +344,7 @@ fn rotate_developer_refresh<E: From<diesel::result::Error> + From<RefreshGenerat
             .client
             .strip_suffix(".sandbox")
             .unwrap_or(grant.client);
-        revoke_refresh_family(
+        let revoked = revoke_refresh_family(
             conn,
             grant.tenant,
             app_id,
@@ -352,7 +353,7 @@ fn rotate_developer_refresh<E: From<diesel::result::Error> + From<RefreshGenerat
             now,
             write_event,
         )?;
-        return Ok(Outcome::RefreshReuse);
+        return Ok(Outcome::RefreshReuse(revoked));
     }
     if current.token_generation != current.generation {
         return Ok(Outcome::InvalidGrant("invalid_refresh_token"));
