@@ -140,7 +140,7 @@
   - 2026-12-03 租户控制台的授权列表及 R1 已进入正式路由目录。受限 PG17 契约验证同租户 Casbin 权限、跨域拒绝、审计失败回滚、撤销后 UserInfo 拒绝、幂等重放及 webhook。测试注入已验证的控制台主体，正式登录和策略种子仍由 2.x、3.3 跟踪。
 - [x] 9.2 实现 `oauth_revocation` worker 处理 R7/R8（每批 1000 族、`done_at`）；两个原因吊销设备会话，R8 同时永久吊销清单令牌；依赖：f2 任务 10.1–10.4；验证：L2 2500 族宿主封禁分 3 批完成
   - 受限 PG17 验证 R8 的 2,500 族三批撤销、旧租约拒绝和重启接续，以及 R7 的 1,001 族两批撤销、独立用户及客户端访问令牌、跨租户隔离和清单令牌保留。正式分发资源验证暂停时 3301、恢复后原令牌返回 200。
-- [ ] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
+- [x] 9.3 撤销时同步删除 `mp:mt:*`、`mp:at:*`、设备会话正缓存，任务完成后 `PUBLISH mp:revocation` 通知（供 f5 IM 断连，消息体只含 `job_id` 与原因）；验证：L2 `should_not_serve_cached_session_after_revocation` 通过，订阅端收到消息
   - 完成事件已在实际 PG17 和 Redis 验证。提交后只转发任务 ID 与原因，回滚和重复完成无通知。
   - 2026-12-04 实际设备换钥与 R8 worker 已验证清单缓存提交后精确删键、回滚保留、R8 截止时间与宿主隔离。R7 保留清单令牌。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-manifest-revocation-cache-keys.md)
   - 2026-12-04 设备会话正缓存及换钥主动失效通过实际 API 回归。命中走实时绑定确认，回滚保留缓存，迟到写入的旧绑定仍返回 3414 并被清除。其他撤销入口的设备会话主动失效和访问令牌缓存继续验收。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-device-session-positive-hints.md)
@@ -150,6 +150,7 @@
   - 2026-12-04 R7、R8 每批提交后删除本批的访问令牌缓存，终批覆盖补扫，回滚保留缓存。R2 封禁与删除精确清除目标用户的访问令牌键。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-worker-r2-cache.md)
   - 2026-12-04 R4 换钥、R5 宿主用户撤销和原生登出在成功响应前清除实际撤销的访问令牌缓存，事务回滚保留旧键。OAuth 重放与重用撤销以及剩余访问令牌鉴权入口继续跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-device-host-cache.md)
   - 2026-12-04 SDK 和机密客户端的授权码重放、刷新令牌重用已验证提交后精确删键及原协议错误。刷新重用通知写入失败时回滚并保留历史代次的缓存。剩余访问令牌鉴权入口继续验收。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-access-token-grant-replay-cache.md)
+  - 2026-12-04 显式设备吊销已通过指定的双实例用例。成功返回前删除三类缓存，迟到的旧会话缓存仍返回 3414。真实 worker 将提交的 R4 任务发布给 Redis 订阅端，回滚与重复请求没有额外消息。用户授权列表、撤销用例和 UserInfo 回归通过，IM 凭据兑换的事务内鉴权路径已核对。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-explicit-device-revocation.md)
 - [x] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
   - RB-13 记录凭据范围、恢复行为、只读任务核对及完成通知。详细设计链接检查通过。
 - [x] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token

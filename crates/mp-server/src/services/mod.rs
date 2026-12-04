@@ -34,6 +34,8 @@ pub mod authorization_policy_expiry_dispatcher;
 pub(crate) mod credential_hint_cache;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
+#[cfg(feature = "diesel-backend")]
+pub mod device_revocation;
 #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
 pub mod dimina_version;
 #[cfg(feature = "miniapp-distribution")]

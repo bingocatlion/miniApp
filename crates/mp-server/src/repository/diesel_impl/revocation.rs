@@ -173,17 +173,7 @@ struct ChangedCredentials {
 }
 
 impl RevocationChain {
-    /// Applies credential changes and writes their completion record under the caller's authority lock.
-    pub(super) fn execute(
-        conn: &mut PgConnection,
-        tenant_id: Uuid,
-        cause: RevocationCause,
-        now: DateTime<Utc>,
-    ) -> Result<bool, RepositoryError> {
-        Ok(Self::execute_with_effects(conn, tenant_id, cause, now)?.changed)
-    }
-
-    /// Returns the affected credential digests alongside the existing change result.
+    /// Applies revocation under the caller's authority lock and returns the affected digests.
     pub(super) fn execute_with_effects(
         conn: &mut PgConnection,
         tenant_id: Uuid,

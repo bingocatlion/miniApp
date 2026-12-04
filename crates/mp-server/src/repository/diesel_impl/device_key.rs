@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     manifest_token::{IssuedManifestToken, ManifestTokenRepository},
-    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
+    revocation::{RevocationCause, RevocationChain, RevocationOutcome, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::{config::DistConfig, repository::RepositoryError};
@@ -195,14 +195,25 @@ impl DeviceKeyRepository {
         })
     }
 
-    /// Revokes the scoped device and its credential family in one transaction.
+    /// Applies the database-only revocation within the caller's transaction boundary.
+    /// Serving callers use `DeviceRevocationService` for post-commit cache eviction.
     pub fn revoke(
         conn: &mut PgConnection,
         scope: DeviceScope,
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
-        let revoked = TenantTx::run(conn, scope.tenant_id, |conn| {
+        Ok(Self::revoke_with_effects(conn, scope, device_key_id, now)?.changed)
+    }
+
+    /// Returns only the credential digests affected by the scoped R4 transaction.
+    pub(crate) fn revoke_with_effects(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<RevocationOutcome, RepositoryError> {
+        let outcome = TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock the authority row before taking a fresh snapshot of its credentials.
             let changed = diesel::sql_query(
                 "UPDATE mp_auth.device_key SET state = 'revoked'
@@ -213,9 +224,12 @@ impl DeviceKeyRepository {
             .bind::<SqlUuid, _>(device_key_id)
             .execute(conn)?;
             if changed == 0 {
-                return Ok(false);
+                return Ok(RevocationOutcome {
+                    changed: false,
+                    digests: RevokedCredentialDigests::default(),
+                });
             }
-            RevocationChain::execute(
+            RevocationChain::execute_with_effects(
                 conn,
                 scope.tenant_id,
                 RevocationCause::DeviceRevoked {
@@ -226,8 +240,8 @@ impl DeviceKeyRepository {
             )
         })?;
         tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
-            %device_key_id, revoked, "platform device revocation resolved");
-        Ok(revoked)
+            %device_key_id, revoked = outcome.changed, "platform device revocation resolved");
+        Ok(outcome)
     }
 
     /// Creates a device or refreshes metadata for the same active public key.

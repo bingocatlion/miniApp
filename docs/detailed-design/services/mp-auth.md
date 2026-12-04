@@ -61,10 +61,12 @@ OAuth 会话验证和 IM 凭据兑换使用同一设备会话验证器。启用 
 curl -H "Authorization: Device ${DEVICE_SESSION}" "${AUTH_ORIGIN}/oauth2/session"
 ```
 
-`DeviceKeyRepository::revoke` 将设备与其 R4 凭据在同一事务中失效，并写入一条已完成的撤销任务。返回值表示本次是否将目标设备置为已吊销。调用方可用下列方式在已认证的宿主范围内执行。
+`DeviceRevocationService::revoke` 将设备与其 R4 凭据在同一事务中失效，并写入一条已完成的撤销任务。事务提交后按实际撤销的未过期凭据摘要清除共享缓存。返回值表示本次是否将目标设备置为已吊销。调用方提供已认证的租户和宿主范围。需要参与调用方外层事务的数据库操作由 `DeviceKeyRepository::revoke` 提供。
 
 ```rust,ignore
-let revoked = DeviceKeyRepository::revoke(conn, verified_device_scope, device_key_id, now)?;
+let device_revocations = DeviceRevocationService::new(auth_pool, clock)
+    .with_redis(cache_client, metrics);
+let revoked = device_revocations.revoke(verified_device_scope, device_key_id).await?;
 ```
 
 ### 租户派生密钥
@@ -304,7 +306,7 @@ pub enum RevocationCause {
 
 R4 与 R8 同时吊销相关设备的 `mp_dist.manifest_token`（`mp-dist.md` §4.1）。
 
-R2、R4、R5 的调用方在已加锁的租户事务内调用 `RevocationChain::execute`。撤销链按原因执行表中的动作，写入统一的完成记录。调用方事务失败时，令牌动作和任务记录一起回滚。
+R2、R4、R5 的调用方在已加锁的租户事务内调用 `RevocationChain::execute_with_effects`。撤销链按原因执行表中的动作，写入统一的完成记录，并返回提交后应删除的凭据摘要。调用方事务失败时，令牌动作和任务记录一起回滚。
 
 R8 任务由 `MP_ROLE=worker` 进程中的 `oauth_revocation` 执行。任务原因是 `host_app_suspended`，范围包含 `host_app_id`。例如，宿主有 2,500 个待处理 refresh 族时，worker 提交三批，分别处理 1,000、1,000、500 个族并吊销关联访问令牌。最后一批还撤销任务创建前的设备会话和清单令牌，并写入完成时间。重启后从尚未撤销的族继续。
 

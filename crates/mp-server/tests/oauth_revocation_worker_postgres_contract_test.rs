@@ -591,6 +591,259 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
     assert!(scope.ok);
 }
 
+/// Verifies R4 cache eviction on one instance and rejection of a late cache write on another.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_not_serve_cached_session_after_revocation() {
+    use std::collections::BTreeSet;
+
+    use actix_web::{test, web, App};
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_server::{
+        monitoring::SystemMetrics,
+        oauth_revocation::IM_REVOCATION_CHANNEL,
+        repository::diesel_impl::{
+            device_key::DeviceScope,
+            device_session::{DeviceSessionProof, DeviceSessionRepository},
+            manifest_token::ManifestTokenRepository,
+        },
+        roles::Surface,
+        services::device_revocation::DeviceRevocationService,
+        surfaces::{self, device_session::DeviceSessionVerifier},
+    };
+    use serde_json::{json, Value};
+
+    #[derive(QueryableByName)]
+    struct JobId {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+    }
+
+    let url = pg_test_db::fresh_database_url("r4_revocation_cache");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let family = Uuid::now_v7();
+    let role = format!("r4_cache_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_auth_app TO {role};
+         INSERT INTO public.tenants (id,name,domain)
+           VALUES ('{tenant}','R4 cache','r4-cache.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','r4-cache-host','R4 cache',ARRAY['web']);
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+           VALUES ('{device}','{tenant}','{host}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'));
+         INSERT INTO mp_auth.refresh_family (id,tenant_id,client_id,device_key_id,absolute_expires_at)
+           VALUES ('{family}','{tenant}','r4-cache-client','{device}',now()+interval '30 days');
+         INSERT INTO mp_auth.access_token (token_hash,tenant_id,kind,client_id,scopes,refresh_family_id,expires_at)
+           VALUES (decode(repeat('03',32),'hex'),'{tenant}','user','r4-cache-client',ARRAY['im.session'],
+                   '{family}',now()+interval '1 hour');"
+    )).unwrap();
+    let (workers, worker_url) = worker_pool(&mut owner, &url);
+    let mut auth_url = reqwest::Url::parse(&url).unwrap();
+    auth_url.set_username(&role).unwrap();
+    auth_url.set_password(None).unwrap();
+    let auth_pool = || {
+        Pool::builder()
+            .max_size(2)
+            .build(ConnectionManager::new(auth_url.as_str()))
+            .unwrap()
+    };
+    let scope = DeviceScope {
+        tenant_id: tenant,
+        host_app_id: host,
+    };
+    let issued_at = Utc::now();
+    let reader_pool = auth_pool();
+    let (session, manifest) = {
+        let mut conn = reader_pool.get().unwrap();
+        let session = DeviceSessionRepository::issue(
+            &mut conn,
+            scope,
+            DeviceSessionProof {
+                device_key_id: device,
+                public_key: &[2; 32],
+                host_session_id: None,
+                host_key_environment: "production",
+            },
+            issued_at,
+        )
+        .unwrap();
+        let manifest =
+            ManifestTokenRepository::issue(&mut conn, tenant, host, device, issued_at).unwrap();
+        (session.token, manifest.token)
+    };
+    let clock = Arc::new(FixedClock(issued_at + chrono::Duration::seconds(1)));
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let namespace = format!("r4-cache:{}:", Uuid::new_v4());
+    let cache = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+    )
+    .unwrap();
+    let mut redis = cache.connect().await.unwrap();
+    let mut subscriber = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
+    let worker =
+        OAuthRevocationWorker::new(clock.clone()).with_notifications(worker_url, cache.clone());
+    let ctx = take_lease(&worker, &workers, "r4-cache-fixture");
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+
+    let metrics = Arc::new(SystemMetrics::default());
+    let writer_pool = auth_pool();
+    let revocation = DeviceRevocationService::new(writer_pool.clone(), clock.clone())
+        .with_redis(cache.clone(), metrics.clone());
+    let init = |pool| {
+        test::init_service(
+            App::new()
+                .app_data(web::Data::new(
+                    DeviceSessionVerifier::new(pool, clock.clone())
+                        .with_redis(cache.clone(), metrics.clone()),
+                ))
+                .configure(|cfg| {
+                    surfaces::configure(
+                        cfg,
+                        &BTreeSet::from([Surface::OAuth]),
+                        &surfaces::SurfaceChains::offline(),
+                        surfaces::mount_all,
+                    );
+                }),
+        )
+    };
+    let first = init(writer_pool).await;
+    let peer = init(reader_pool).await;
+    let request = || {
+        test::TestRequest::get()
+            .uri("/oauth2/session")
+            .insert_header(("Authorization", format!("Device {}", session.expose())))
+            .to_request()
+    };
+    assert_eq!(
+        test::call_service(&first, request())
+            .await
+            .status()
+            .as_u16(),
+        200
+    );
+    let device_hint = format!("mp:dv:{}", hex::encode(session.hash()));
+    let (observed, expires_at) = redis
+        .get_expiring::<Vec<u8>>(&device_hint)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((1..=60_000).contains(&(expires_at - Utc::now().timestamp_millis())));
+    assert_eq!(
+        test::call_service(&peer, request()).await.status().as_u16(),
+        200
+    );
+    let manifest_hint = format!("mp:mt:{}", hex::encode(manifest.hash()));
+    let access_hint = format!("mp:at:{}", "03".repeat(32));
+    let unaffected_hint = format!("mp:at:{}", "04".repeat(32));
+    for address in [&manifest_hint, &access_hint, &unaffected_hint] {
+        redis
+            .set(address, b"fixture binding", Some(60))
+            .await
+            .unwrap();
+    }
+
+    owner
+        .batch_execute(
+            "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_device_revocation_fixture
+         CHECK (reason <> 'device_revoked') NOT VALID",
+        )
+        .unwrap();
+    assert!(revocation.revoke(scope, device).await.is_err());
+    owner
+        .batch_execute(
+            "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_device_revocation_fixture",
+        )
+        .unwrap();
+    for address in [&device_hint, &manifest_hint, &access_hint] {
+        assert!(
+            redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some(),
+            "rollback must retain {address}"
+        );
+    }
+    assert_eq!(
+        test::call_service(&peer, request()).await.status().as_u16(),
+        200
+    );
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), subscriber.next_payload())
+            .await
+            .is_err()
+    );
+
+    assert!(!revocation
+        .revoke(
+            DeviceScope {
+                host_app_id: Uuid::now_v7(),
+                ..scope
+            },
+            device
+        )
+        .await
+        .unwrap());
+    assert!(revocation.revoke(scope, device).await.unwrap());
+    for address in [&device_hint, &manifest_hint, &access_hint] {
+        assert!(
+            redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_none(),
+            "committed R4 must evict {address} before returning"
+        );
+    }
+    assert!(redis
+        .get::<Option<String>>(&unaffected_hint)
+        .await
+        .unwrap()
+        .is_some());
+    redis.set(&device_hint, &observed, Some(60)).await.unwrap();
+    let rejected =
+        tokio::time::timeout(Duration::from_secs(5), test::call_service(&peer, request()))
+            .await
+            .unwrap();
+    assert_eq!(rejected.status().as_u16(), 401);
+    let rejected: Value = test::read_body_json(rejected).await;
+    assert_eq!(rejected["code"], 3414);
+    assert!(redis
+        .get::<Option<String>>(&device_hint)
+        .await
+        .unwrap()
+        .is_none());
+
+    let job = diesel::sql_query(
+        "SELECT id FROM mp_auth.revocation_job WHERE state = 'done' AND reason = 'device_revoked'",
+    )
+    .get_result::<JobId>(&mut owner)
+    .unwrap();
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    let payload = tokio::time::timeout(Duration::from_secs(2), subscriber.next_payload())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&payload).unwrap(),
+        json!({ "job_id": job.id, "reason": "device_revoked" })
+    );
+    assert!(!revocation.revoke(scope, device).await.unwrap());
+    assert_eq!(worker.tick(&ctx).await.unwrap(), 0);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), subscriber.next_payload())
+            .await
+            .is_err()
+    );
+}
+
 /// Receives notifications for committed sync and worker completions, and none for rollback.
 #[cfg(feature = "redis-cache")]
 #[tokio::test]
