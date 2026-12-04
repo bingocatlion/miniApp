@@ -498,6 +498,8 @@ server {
 
 ### 13.3 测试
 
+G1 发布构建验收通过 `node --test web/e2e/frontend-release-smoke.mjs` 运行。脚本从 `web/` 执行四应用构建，使用各应用的 `dist` 运行 Chrome 启动检查，归档构建日志和四张截图。准备与真实登录验收相同的本地依赖。 [G1 评审记录](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-frontend-g1.md)
+
 | 层 | 工具 | 覆盖 |
 |---|---|---|
 | 单元 | vitest + `@vue/test-utils` | `menu-to-elegant` 适配器（后端菜单 fixture ↔ elegant 路由，含 `component` 补全）；`mapSdkError`（`error-codes.md` 全部码 → §11 状态分类，含 1102 静默登出、1200/1301/1303 弹窗登出、1100 不登出）；`hasAuth` / `gateReason`；`useOrgStore` 切换；上传预检（JSZip fixture：缺 `logic.js`、appid 不符、超限） |
