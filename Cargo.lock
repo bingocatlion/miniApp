@@ -5643,6 +5643,7 @@ dependencies = [
  "validator",
  "whatlang",
  "x509-parser",
+ "xxhash-rust",
  "yaml-rust",
  "zeroize",
  "zip",

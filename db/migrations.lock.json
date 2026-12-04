@@ -176,6 +176,8 @@
     "core/2026-12-04-000085_0085_public_website_directory/up.sql": "55b1e77f915fa74fa7b5642f3e7c1ae9db06503e39cbdc6dcc6570c268d03446",
     "core/2026-12-04-000086_0086_miniapp_categories/down.sql": "19e0962af48edee94439199f518d004b78d1a5fb7fe0725bca09e1a3b2db9e02",
     "core/2026-12-04-000086_0086_miniapp_categories/up.sql": "41f1a6016422ecb60c59d66a745707a315d40b99f6dedffc1b4624f1a1c7cb59",
+    "core/2026-12-04-000087_0087_review_notifications/down.sql": "08a5efd8d49c95f2d1d3c3434a16fed0ef1753e6307b7aaae540111a6f9422bb",
+    "core/2026-12-04-000087_0087_review_notifications/up.sql": "1b6c92baecb5ed74ca22a5ac70aa1257451fc982bec59b67dcf7e621098f372f",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

@@ -266,6 +266,13 @@ GRANT USAGE ON SCHEMA mp_developer TO mp_miniapp_app;
 GRANT SELECT (id, tenant_id, state) ON mp_developer.developer_org TO mp_miniapp_app;
 GRANT SELECT (org_id, user_id, role, state) ON mp_developer.developer_member TO mp_miniapp_app;
 
+-- Review decisions resolve subscription and plan metadata within the workflow tenant.
+GRANT USAGE ON SCHEMA mp_auth, mp_saas TO mp_review_app;
+GRANT SELECT (tenant_id, miniapp_id, client_id, webhook_url, webhook_events, webhook_disabled_at)
+  ON mp_auth.oauth_client TO mp_review_app;
+GRANT SELECT (id, is_default, review_mode, platform_sample_ratio) ON mp_saas.tenant_plan TO mp_review_app;
+GRANT SELECT (tenant_id, review_mode_override) ON mp_saas.tenant_settings TO mp_review_app;
+
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;
 GRANT SELECT (app_id, state, listing, approved_scopes, name) ON mp_miniapp.miniapp TO mp_auth_app;
