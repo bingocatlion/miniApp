@@ -67,7 +67,8 @@
   - 2026-12-03 已覆盖 `auth.menu` 数组、设计中的菜单对象、根首页回退以及三端在权限过滤后保留列表的路由解析。常量路由继续通过本地路由工厂初始化。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-menu-adapter.md)
 - [x] 6.2 接入 `routeStore.initAuthRoute()` 的 dynamic 模式与 `useMenus`；验证：Playwright 对 mock 登录后侧栏菜单与 fixture 一致
   - 2026-12-03 本地 Playwright 三端通过生成 SDK 登录、读取已授权菜单并点击对应侧栏项。隐藏详情未显示在侧栏。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-login.md)
-- [ ] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
+- [x] 6.3 编写 `scripts/check-menu-seed.mjs` 比对 `src/router/elegant/routes.ts` 与 `<app>_menu_seeds.json` key 集合并接入 CI；依赖：f3 任务 3.6（菜单种子）；验证：缺种子 key 的分支 CI 失败
+  - 2026-12-04 本地执行 `frontend.yml` 的同一门禁命令，三面现有种子校验通过。分别在隔离副本移除 `orgs`、`reviews` 和 `approvals`，命令报告相应缺失 key 并以状态码 1 退出。 [门禁验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-menu-seed-ci.md)
   - 2026-12-03 已接入前端 CI。三端由同一命令检查路由 key、路径、父级和菜单种子的 catalog 方法。隔离副本移除 `reviews` 后，以状态码 1 退出并报告 `missing: reviews`。GitHub 仍手动停用 `frontend.yml`，远程作业验收待运行记录。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
 - [x] 6.4 `hasAuth` / `gateReason`（读 `permissions.json` 的 `methods[code].roles`）、`useAccessCodes`、`v-auth` 指令、危险动作“禁用不隐藏”组件 `GatedButton`；验证：vitest CS-11 与 `gateReason` 文案用例通过
   - 2026-12-03 三端 Vitest 验证轮换密钥按钮可见、禁用并提示角色，以及普通控件按权限隐藏、在 Vue 样式更新后保持隐藏。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-permission-gates.md)
