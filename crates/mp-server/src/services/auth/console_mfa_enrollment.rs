@@ -8,12 +8,13 @@ use mp_infra::cache::CacheClient;
 use mp_kernel::kms::KmsEnvelope;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use rand::{rngs::OsRng, RngCore};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    errors::ErrorCode, repository::diesel_impl::console_sessions::PgConsoleSessions,
+    errors::{ErrorCode, JsonApiError},
+    repository::diesel_impl::console_sessions::PgConsoleSessions,
     security::password::verify_argon2id,
 };
 
@@ -25,6 +26,27 @@ use super::{
 const ENROLL_TTL: u64 = 600;
 const CACHE_TIMEOUT: Duration = Duration::from_millis(500);
 const RECOVERY_CODES: usize = 10;
+const STEP_UP_TTL_SECONDS: i64 = 300;
+
+/// Redis proof tied to a single verified TOTP session.
+#[derive(Deserialize)]
+struct StepUpProof {
+    audience: Audience,
+    tenant_id: Uuid,
+    user_id: i64,
+    session_id: Uuid,
+    verified_at: i64,
+}
+
+impl StepUpProof {
+    /// Checks session and account binding even if a cache value is copied to another key.
+    fn matches(&self, audience: Audience, identity: ConsoleIdentity) -> bool {
+        self.audience == audience
+            && self.tenant_id == identity.tenant_id
+            && self.user_id == identity.user_id
+            && self.session_id == identity.session_id
+    }
+}
 
 /// Prepares authenticator enrollment for a verified console session.
 pub struct ConsoleMfaEnrollment {
@@ -51,6 +73,38 @@ pub(crate) struct MfaSessionUpdate {
 }
 
 impl ConsoleMfaEnrollment {
+    /// Requires a fresh TOTP confirmation before entering a sensitive write transaction.
+    pub async fn require_recent(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+    ) -> Result<(), JsonApiError> {
+        identity.validate(audience).map_err(JsonApiError::new)?;
+        let key = step_up_key(identity.session_id);
+        let raw: Option<Vec<u8>> = tokio::time::timeout(CACHE_TIMEOUT, async {
+            self.cache.connect().await?.get(&key).await
+        })
+        .await
+        .map_err(|_| JsonApiError::new(ErrorCode::ServiceUnavailable))?
+        .map_err(|_| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
+        let verified_at = raw
+            .as_deref()
+            .and_then(|raw| serde_json::from_slice::<StepUpProof>(raw).ok())
+            .filter(|proof| proof.matches(audience, identity))
+            .map(|proof| proof.verified_at);
+        let challenge = self
+            .sessions
+            .check_step_up(audience, identity, verified_at, STEP_UP_TTL_SECONDS)
+            .await
+            .map_err(JsonApiError::new)?;
+        if let Some(challenge) = challenge {
+            tracing::debug!(tenant_id=%identity.tenant_id, user_id=identity.user_id, "console step-up required");
+            return Err(JsonApiError::new(ErrorCode::MfaRequired)
+                .with_details(serde_json::json!({"challenge_id": challenge})));
+        }
+        Ok(())
+    }
+
     /// Configures the session authority, ephemeral store and KMS enrollment key.
     pub fn new(
         sessions: PgConsoleSessions,
@@ -217,6 +271,11 @@ impl ConsoleMfaEnrollment {
             expires_in: audience.access_ttl_seconds(),
         })
     }
+}
+
+/// Uses the stable session identifier as the cache address of a recent TOTP proof.
+fn step_up_key(session: Uuid) -> String {
+    format!("mp:stepup:{session}")
 }
 
 /// Names enrollment state in the currently authenticated account and session.

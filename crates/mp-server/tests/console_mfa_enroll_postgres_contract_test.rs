@@ -31,7 +31,7 @@ use mp_server::{
     repository::diesel_impl::console_sessions::PgConsoleSessions,
     roles::Surface as RoleSurface,
     services::auth::{
-        console::{Audience, ConsoleJwt},
+        console::{AccountKind, Audience, ConsoleIdentity, ConsoleJwt},
         console_login::{ConsoleLogin, ConsoleLoginAccount, ConsoleLoginPolicy},
         console_throttle::{ConsoleCaptchaVerifier, ConsoleSignInThrottle},
     },
@@ -52,6 +52,162 @@ impl Clock for TestClock {
     fn now(&self) -> DateTime<Utc> {
         DateTime::from_timestamp(self.0.load(Ordering::Relaxed), 0).unwrap()
     }
+}
+
+/// A missing proof opens one fixed verification window for the verified console session.
+#[actix_web::test]
+async fn should_reuse_step_up_challenge_without_consuming_business_key() {
+    let url = pg_test_db::fresh_database_url("console_step_up");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let system = Uuid::nil();
+    let session = Uuid::now_v7();
+    let public_id = Uuid::now_v7();
+    let role = format!("step_up_{}", Uuid::new_v4().simple());
+    let epoch = 1_900_000_000;
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'step_up_fixture';
+         GRANT mp_identity_app TO {role};
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{system}','System','step-up.fixture.invalid')
+            ON CONFLICT (id) DO NOTHING;
+         INSERT INTO public.users
+             (id,tenant_id,public_id,username,email,password_hash,account_kind,mfa_enabled,mfa_secret_enc)
+             VALUES (330,'{system}','{public_id}','operator','step-up@fixture.invalid','fixture','operator',true,decode('00','hex'));
+         INSERT INTO mp_identity.console_session
+             (tenant_id,id,user_id,audience,mfa,created_at,last_seen_at,expires_at)
+             VALUES ('{system}','{session}',330,'mp-ops',true,to_timestamp({epoch}),to_timestamp({epoch}),to_timestamp({epoch}+3600));"
+    )).unwrap();
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted.set_password(Some("step_up_fixture")).unwrap();
+    let pool = Pool::builder()
+        .max_size(3)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let clock = Arc::new(TestClock(AtomicI64::new(epoch)));
+    let sessions = PgConsoleSessions::new(pool, clock.clone());
+    let directory = tempfile::tempdir().unwrap();
+    let key_path = directory.path().join("kms-key");
+    std::fs::write(&key_path, [0x52; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_path).unwrap());
+    let cfg = AppConfig::load_from(
+        directory.path(),
+        &[
+            ("JWT_SECRET_DEV".into(), "d".repeat(32)),
+            ("JWT_SECRET_TENANT".into(), "t".repeat(32)),
+            ("JWT_SECRET_OPS".into(), "o".repeat(32)),
+        ]
+        .into(),
+    )
+    .unwrap();
+    let jwt = ConsoleJwt::from_config(&cfg.jwt.console, clock.clone())
+        .unwrap()
+        .unwrap();
+    let cache = CacheClient::open(
+        &std::env::var("MP_TEST_REDIS_URL").unwrap(),
+        CacheKeyspace::new("test", Some(&format!("mp:stepup-test:{}:", Uuid::new_v4()))).unwrap(),
+    )
+    .unwrap();
+    let runtime = ConsoleMfaEnrollment::new(
+        sessions,
+        cache.clone(),
+        kms,
+        "step-up-fixture".into(),
+        Arc::new(jwt),
+    );
+    let identity = ConsoleIdentity {
+        tenant_id: system,
+        user_id: 330,
+        public_id,
+        session_id: session,
+        kind: AccountKind::Operator,
+        mfa: true,
+    };
+    let (first, simultaneous) = tokio::join!(
+        runtime.require_recent(Audience::Ops, identity),
+        runtime.require_recent(Audience::Ops, identity),
+    );
+    let first = first.unwrap_err();
+    assert_eq!(first.code, ErrorCode::MfaRequired);
+    let first_id = first.details.unwrap()["challenge_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        simultaneous.unwrap_err().details.unwrap()["challenge_id"],
+        first_id
+    );
+    clock.0.store(epoch + 120, Ordering::Relaxed);
+    let again = runtime
+        .require_recent(Audience::Ops, identity)
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, ErrorCode::MfaRequired);
+    assert_eq!(again.details.unwrap()["challenge_id"], first_id);
+
+    #[derive(QueryableByName)]
+    struct Evidence {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        challenges: i64,
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        deadline: i64,
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        business_keys: i64,
+    }
+    let evidence: Evidence = diesel::sql_query(
+        "SELECT count(*) AS challenges, max(extract(epoch FROM expires_at))::bigint AS deadline,
+                (SELECT count(*) FROM mp_platform.idempotency_key WHERE tenant_id=$1 AND principal='u:330') AS business_keys
+           FROM mp_auth.mfa_challenge WHERE console_tenant_id=$1 AND console_session_id=$2
+             AND console_audience='mp-ops' AND subject_id='330' AND method='step_up_totp'",
+    ).bind::<diesel::sql_types::Uuid,_>(system).bind::<diesel::sql_types::Uuid,_>(session)
+      .get_result(&mut owner).unwrap();
+    assert_eq!(
+        (
+            evidence.challenges,
+            evidence.deadline,
+            evidence.business_keys
+        ),
+        (1, epoch + 300, 0)
+    );
+    // Seed a proof from the upcoming verifier to exercise the write guard's timestamp and session checks.
+    let key = format!("mp:stepup:{session}");
+    let mut proof = json!({
+        "audience":"mp-ops", "tenant_id":system,"user_id":330,"session_id":Uuid::now_v7(),"verified_at":epoch,
+    });
+    let mut connection = cache.connect().await.unwrap();
+    connection
+        .set(&key, &serde_json::to_vec(&proof).unwrap(), Some(300))
+        .await
+        .unwrap();
+    let copied = runtime
+        .require_recent(Audience::Ops, identity)
+        .await
+        .unwrap_err();
+    assert_eq!(copied.details.unwrap()["challenge_id"], first_id);
+    proof["session_id"] = json!(session);
+    connection
+        .set(&key, &serde_json::to_vec(&proof).unwrap(), Some(300))
+        .await
+        .unwrap();
+    runtime
+        .require_recent(Audience::Ops, identity)
+        .await
+        .unwrap();
+    clock.0.store(epoch + 301, Ordering::Relaxed);
+    let expired = runtime
+        .require_recent(Audience::Ops, identity)
+        .await
+        .unwrap_err();
+    assert_eq!(expired.code, ErrorCode::MfaRequired);
+    assert_ne!(expired.details.unwrap()["challenge_id"], first_id);
+
+    owner.batch_execute(&format!(
+        "UPDATE mp_identity.console_session SET revoked_at=to_timestamp({epoch}+301) WHERE id='{session}'"
+    )).unwrap();
+    let revoked = runtime
+        .require_recent(Audience::Ops, identity)
+        .await
+        .unwrap_err();
+    assert_eq!(revoked.code, ErrorCode::TokenInvalid);
 }
 
 /// Supplies the login fixture policy for an account with no second factor yet.

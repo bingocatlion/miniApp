@@ -448,6 +448,7 @@ pub mod mp_auth {
             console_tenant_id -> Nullable<Uuid>,
             console_audience -> Nullable<Text>,
             console_throttle_subject -> Nullable<Text>,
+            console_session_id -> Nullable<Uuid>,
         }
     }
 

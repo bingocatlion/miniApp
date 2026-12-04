@@ -334,13 +334,15 @@ CREATE TABLE mp_auth.refresh_token (token_hash mp_platform.sha256 PRIMARY KEY, f
   expires_at timestamptz NOT NULL, used_at timestamptz, UNIQUE (family_id, generation));
 CREATE TABLE mp_auth.mfa_challenge (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), subject_kind text NOT NULL, subject_id text NOT NULL, method text NOT NULL,
   code_hash mp_platform.sha256, expires_at timestamptz NOT NULL, verified_at timestamptz, attempts int NOT NULL DEFAULT 0,
-  console_tenant_id uuid, console_audience text, console_throttle_subject text);
+  console_tenant_id uuid, console_audience text, console_throttle_subject text, console_session_id uuid);
 CREATE TABLE mp_auth.sign_in_throttle (subject text PRIMARY KEY, failures int NOT NULL DEFAULT 0, locked_until timestamptz, updated_at timestamptz NOT NULL DEFAULT now()); -- [搬: 0018]
 CREATE TABLE mp_auth.signing_key (kid text PRIMARY KEY, tenant_id uuid, alg text NOT NULL DEFAULT 'RS256', public_jwk jsonb NOT NULL, kms_ref text NOT NULL,
   state text NOT NULL CHECK (state IN ('next','current','retired')), activated_at timestamptz, retired_at timestamptz);
 ```
 
 迁移 0074 使用 `mfa_challenge.code_hash` 绑定登录挑战签发时的口令验证器、账号标识和认证器信封，并在 `console_throttle_subject` 中保留对应的口令限流键。
+
+迁移 0088 使用 `console_session_id` 将 `step_up_totp` 挑战绑定当前控制台会话。签发函数在当前租户事务中锁定会话行，并复用尚未验证且未到期的挑战。
 
 迁移 0065 为 `mp_auth.authorization_code` 增加 `(tenant_id, user_id, client_id)` 部分索引，覆盖 R1 撤销时仍处于 `issued` 状态的授权码。
 

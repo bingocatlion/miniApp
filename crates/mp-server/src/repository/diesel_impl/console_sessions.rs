@@ -701,6 +701,56 @@ impl PgConsoleSessions {
         self.clock.now()
     }
 
+    /// Revalidates the active session and returns a challenge only when recent TOTP is needed.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn check_step_up(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        verified_at: Option<i64>,
+        window_secs: i64,
+    ) -> Result<Option<Uuid>, ErrorCode> {
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock, false)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                if !identity.mfa {
+                    return Err(ErrorCode::MfaRequired.into());
+                }
+                let now = clock.now();
+                let recent = verified_at
+                    .and_then(|verified| now.timestamp().checked_sub(verified))
+                    .is_some_and(|age| (0..window_secs).contains(&age));
+                if recent {
+                    return Ok(None);
+                }
+                #[derive(QueryableByName)]
+                struct Challenge {
+                    #[diesel(sql_type = Nullable<SqlUuid>)]
+                    challenge_id: Option<Uuid>,
+                }
+                let row = diesel::sql_query(
+                    "SELECT mp_identity.start_console_step_up($1,$2,$3,$4,$5) AS challenge_id",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<Timestamptz, _>(now)
+                .get_result::<Challenge>(conn)?;
+                row.challenge_id
+                    .map(Some)
+                    .ok_or_else(|| ErrorCode::TokenInvalid.into())
+            })
+        })
+        .await
+    }
+
     /// Records issuance of a Redis enrollment challenge before returning its credentials.
     #[cfg(feature = "redis-cache")]
     pub(crate) async fn audit_mfa_enrollment(
