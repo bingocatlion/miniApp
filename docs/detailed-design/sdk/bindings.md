@@ -937,7 +937,7 @@ Dart 使用 `MpSdk.create(hostUserTokenProvider: ...)`。Harmony 使用 `MpSdk.c
 
 绑定或设备续期被 Auth 以 3414 拒绝时，宿主收到 `requestRefresh(rejected)`。宿主按自己的认证流程更新缓存，再调用 `updateHostUserToken(token)`。同一账号保留现有应用句柄。账号发生变化时，旧会话和票据被撤销，宿主需要重新启动及绑定应用。
 
-共享 C ABI 在 SDK 阻塞工作线程上调用 `auth.host_user_token.current` 和 `auth.host_user_token.refresh`。第一个端口接收空对象，返回 `{"token":"…"}` 或空值。第二个端口接收 `{"reason":"rejected"}`，属于通知端口。令牌提交使用宿主专用的 `mp_sdk_ffi_update_host_user_token`。 [本机合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
+共享 C ABI 在 SDK 阻塞工作线程上调用宿主端口。`ports.call("auth.host_user_token.current", "{}")` 返回 `{"token":"…"}` 或空值。`ports.call("auth.host_user_token.refresh", request)` 接收 `{"reason":"rejected"}` 通知。令牌提交使用宿主专用的 `mp_sdk_ffi_update_host_user_token`。 [本机合同与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-mapped-harmony-dart.md)
 
 ### Dart 与 Harmony 的应用凭据存储
 
