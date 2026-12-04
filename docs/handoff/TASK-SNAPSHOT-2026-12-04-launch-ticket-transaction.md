@@ -4,6 +4,7 @@
 
 - PostgreSQL 17 合同验证并发设备吊销、插入失败回滚、连接复用和票据回读。
 - 启动决策、设备授权和票据仓储三组共 20 项通过。
-- F3 15.4 继续跟踪新版 Linux 镜像的吞吐与延迟复验。
+- 本地 ARM64 Release 镜像使用 120 秒预热和 180 秒正式短测。正式窗口清单、启动检查实发 984.14、492.35 请求/秒，丢弃 4,233 次，零传输错误和零 OOM。
+- 预热第 30–40 秒 WAL 平均同步耗时为 21.26 ms。首次观察到内存上限事件在第 62.67 秒。同镜像 5 GiB 对照用于检验内存压力影响，F3 15.4 持续混合负载仍待验收。
 
-[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md)
+[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json)
