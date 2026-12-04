@@ -217,17 +217,33 @@ async fn development_seed_logs_in_all_surfaces_and_serves_the_current_menu_keys(
     assert!(seeded_menu(&menu["data"], "access_roles").is_some());
     assert!(seeded_menu(&menu["data"], "tenants_detail").is_some());
     assert!(seeded_menu(&menu["data"], "search-ops").is_some());
-    let (status, cross_surface) = get_console(
-        &client,
-        &origin,
-        "admin/menu/user",
-        developer["access_token"].as_str().unwrap(),
-    )
-    .await;
-    assert_eq!(
-        (status, cross_surface["code"].as_u64()),
-        (StatusCode::UNAUTHORIZED, Some(1102))
-    );
+    // Each token has already read its own menu. Check the other surfaces on the same API.
+    for (source, session) in [
+        ("dev", &developer),
+        ("tenant", &staff["data"]),
+        ("admin", &operator),
+    ] {
+        let token = session["access_token"].as_str().unwrap();
+        for destination in ["dev", "tenant", "admin"] {
+            if destination == source {
+                continue;
+            }
+            let mut request = client
+                .get(format!("{origin}/api/v1/{destination}/menu/user"))
+                .bearer_auth(token);
+            if destination == "tenant" {
+                request = request.header("host", host);
+            }
+            let denied = request.send().await.unwrap();
+            let status = denied.status();
+            let body: Value = denied.json().await.unwrap();
+            assert_eq!(
+                (status, body["code"].as_u64()),
+                (StatusCode::UNAUTHORIZED, Some(1102)),
+                "{source} token on the {destination} surface"
+            );
+        }
+    }
     assert_eq!(
         receipt,
         seed_receipt(seed_consoles(&owner_url, directory.path(), Some("development")).await)

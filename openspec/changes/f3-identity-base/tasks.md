@@ -223,6 +223,7 @@
 - [ ] 14.2 生成器覆盖率报告确认本 change 实现的方法（`auth.login/refresh/logout/mfa.enroll/mfa.verify/mfa.disable/password.change/user_info/menu` 9 个、`dist.device.register`、`dist.host_sessions.issue/revoke`、`dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check`、`oauth.device.challenge/session`、`oauth.session.me`）标为已实现，其余未挂载返回 404；依赖：f1 任务 4.8（覆盖率报告，G1）；验证：CI 覆盖率报告对应条目为 implemented
   - 2026-12-04 本机用 `mp-server routes --json` 和 `scripts/contract/coverage.mjs` 确认该条所列 18 个方法均为 `implemented`。GitHub 的 `dd` 工作流仍处于手动禁用，CI 产物待验。
 - [ ] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单
+  - 2026-12-04 本地 Docker 通过 CT-27、令牌摘要、会话撤销及签名重放合同。实际 API 验证三面本面访问与六种跨面 `401 / 1102`。评审清单和复跑命令已入库，交付分支仍待关联 PR。 [安全自查清单](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-security-review.md)
 
 ## 15. F 退出联调支持（第 13–14 周，BE2）
 
