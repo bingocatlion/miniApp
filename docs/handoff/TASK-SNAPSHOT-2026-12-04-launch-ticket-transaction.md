@@ -5,6 +5,8 @@
 - PostgreSQL 17 合同验证并发设备吊销、插入失败回滚、连接复用和票据回读。
 - 启动决策、设备授权和票据仓储三组共 20 项通过。
 - 本地 ARM64 Release 镜像使用 120 秒预热和 180 秒正式短测。正式窗口清单、启动检查实发 984.14、492.35 请求/秒，丢弃 4,233 次，零传输错误和零 OOM。
-- 预热第 30–40 秒 WAL 平均同步耗时为 21.26 ms。首次观察到内存上限事件在第 62.67 秒。同镜像 5 GiB 对照用于检验内存压力影响，F3 15.4 持续混合负载仍待验收。
+- 4 GiB 预热第 30–40 秒 WAL 平均同步耗时为 21.26 ms。首次观察到内存上限事件在第 62.67 秒。
+- 同镜像 5 GiB 对照复用夹具、负载配置和独立 ext4 数据卷。预热清单、启动检查实发 999.27、500.01 请求/秒，丢弃 90 次。正式 180 秒实发 999.37、499.72 请求/秒，清单和启动检查 p95 分别为 16.52、24.86 ms。前两分钟均达到配置速率，最后一分钟丢弃 166 次。全程零请求失败、零内存上限事件、零 OOM。
+- 5 GiB 预热内存峰值为 1.60 GiB，正式窗口峰值为 1.75 GiB，均低于两轮限额。预热采样区间最高平均 WAL 同步耗时为 0.78 ms。单轮对照无法说明内存限额对吞吐改善的贡献。F3 15.4 仍需 30 分钟正式采样。
 
-[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json)
+[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json)
