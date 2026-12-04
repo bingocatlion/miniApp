@@ -306,6 +306,8 @@ R8 任务由 `MP_ROLE=worker` 进程中的 `oauth_revocation` 执行。任务原
 
 R7 由同一 worker 执行。任务原因是 `tenant_suspended`，范围包含 `tenant_id`。租户封禁前的 refresh 族、用户与客户端访问令牌及设备会话会被撤销，清单令牌保留原有到期时间和撤销状态。租户暂停期间，分发面按实时租户状态返回 3301。租户恢复后，仍有效的清单令牌可以继续使用。
 
+R7、R8 从最后一批 PostgreSQL 撤销写入取得受影响的设备会话摘要。事务提交后，worker 删除这些 `mp:dv:{hash}` 键，保留任务创建后的会话及范围外的缓存。R8 同时删除对应的清单缓存。原生设备登出与宿主用户撤销在成功响应前执行同样的精确删键。回滚保留缓存，Redis 超时后设备会话仍以实时数据库确认结果为准。
+
 Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成通知到本环境的 `mp:revocation`。例如，订阅端收到 `{"job_id":42,"reason":"host_session_revoked"}`，再用任务 ID 回查影响范围。回滚和对完成任务的重复写入均无通知。Redis 抖动时数据库撤销结果保持生效。
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。

@@ -1,10 +1,8 @@
 //! Synchronous platform credential revocation in a caller-owned tenant transaction.
 
 use chrono::{DateTime, Utc};
-#[cfg(feature = "miniapp-sdk-oauth")]
-use diesel::sql_types::Array;
 use diesel::{
-    sql_types::{BigInt, Binary, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Array, BigInt, Binary, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName, RunQueryDsl,
 };
 use serde_json::{json, Value};
@@ -141,6 +139,8 @@ struct DeletedHostSessions {
 struct ChangedCredentials {
     #[diesel(sql_type = Bool)]
     changed: bool,
+    #[diesel(sql_type = Array<Binary>)]
+    device_sessions: Vec<Vec<u8>>,
 }
 
 impl RevocationChain {
@@ -189,7 +189,12 @@ impl RevocationChain {
             RevocationCause::HostSessionRevoked {
                 host_app_id,
                 user_id,
-            } => revoke_host(conn, tenant_id, host_app_id, user_id, reason, now)?,
+            } => {
+                let (changed, device_sessions) =
+                    revoke_host(conn, tenant_id, host_app_id, user_id, reason, now)?;
+                digests.device_sessions = device_sessions;
+                changed
+            }
         };
         if changed {
             diesel::sql_query(
@@ -411,7 +416,7 @@ fn revoke_host(
     user_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<bool, RepositoryError> {
+) -> Result<(bool, Vec<[u8; 32]>), RepositoryError> {
     let host_sessions =
         diesel::sql_query("SELECT mp_auth.delete_host_user_sessions($1, $2, $3) AS deleted")
             .bind::<SqlUuid, _>(tenant_id)
@@ -434,13 +439,14 @@ fn revoke_host(
          ), revoked_devices AS (
             UPDATE mp_auth.device_session SET revoked_at = $5
              WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
-               AND revoked_at IS NULL RETURNING 1
+               AND revoked_at IS NULL RETURNING token_hash, expires_at
          ), unbound AS (
             UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
              WHERE tenant_id = $1 AND host_app_id = $2 AND user_id = $3 RETURNING 1
          )
          SELECT EXISTS (SELECT 1 FROM revoked_families) OR EXISTS (SELECT 1 FROM revoked_access)
-             OR EXISTS (SELECT 1 FROM revoked_devices) OR EXISTS (SELECT 1 FROM unbound) AS changed",
+             OR EXISTS (SELECT 1 FROM revoked_devices) OR EXISTS (SELECT 1 FROM unbound) AS changed,
+             ARRAY(SELECT token_hash::bytea FROM revoked_devices WHERE expires_at > $5) AS device_sessions",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(host_app_id)
@@ -448,5 +454,13 @@ fn revoke_host(
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
     .get_result::<ChangedCredentials>(conn)?;
-    Ok(host_sessions.deleted != 0 || credentials.changed)
+    let device_sessions = credentials
+        .device_sessions
+        .into_iter()
+        .map(|token_hash| CredentialDigestRow { token_hash }.into_digest())
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((
+        host_sessions.deleted != 0 || credentials.changed,
+        device_sessions,
+    ))
 }

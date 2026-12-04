@@ -1410,11 +1410,45 @@ async fn should_be_idempotent_when_same_public_key() {
                 request_ts + offset,
             )
         };
+        let bound_digest =
+            OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bound_session).unwrap();
+        let bound_address = format!("{namespace}dv:{}", hex::encode(bound_digest));
+        let anonymous_address = format!("{namespace}dv:{}", hex::encode(digest));
+        assert!(raw.exists(&bound_address).unwrap());
+        let anonymous = client
+            .get(format!("{auth_origin}/oauth2/session"))
+            .header("Authorization", format!("Device {token}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status().as_u16(), 200);
+        assert!(raw.exists(&anonymous_address).unwrap());
+        owner.batch_execute(
+            "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_host_session_cache_fixture
+             CHECK (reason <> 'host_session_revoked') NOT VALID"
+        ).unwrap();
+        let failed = revoke(30).send().await.unwrap();
+        assert_eq!(failed.status().as_u16(), 503);
+        owner.batch_execute(
+            "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_host_session_cache_fixture"
+        ).unwrap();
+        assert!(
+            raw.exists(&bound_address).unwrap(),
+            "R5 rollback must retain the cached binding"
+        );
         for offset in [20, 21] {
             let revoked = revoke(offset).send().await.unwrap();
             assert_eq!(revoked.status().as_u16(), 200);
             let revoked: Value = revoked.json().await.unwrap();
             assert_eq!(revoked["code"], 0);
+            assert!(
+                !raw.exists(&bound_address).unwrap(),
+                "R5 must evict revoked session hints before returning"
+            );
+            assert!(
+                raw.exists(&anonymous_address).unwrap(),
+                "R5 must retain hints outside the revoked user scope"
+            );
         }
         let invalidated = client
             .get(format!("{auth_origin}/oauth2/session"))

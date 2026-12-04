@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use super::IM_REVOCATION_CHANNEL;
 use crate::{
-    repository::RepositoryError,
+    repository::{diesel_impl::revocation::RevokedCredentialDigests, RepositoryError},
     services::credential_hint_cache::{delete_hints, CredentialHintKind},
 };
 
@@ -63,23 +63,27 @@ impl RevocationNotifications {
         }
     }
 
-    /// Deletes committed manifest hints with a deadline, leaving PostgreSQL authoritative.
-    pub(super) async fn evict_manifest_hints(&self, digests: &[[u8; 32]]) {
+    /// Evicts the affected cache keys after the fenced transaction commits.
+    pub(super) async fn evict_hints(&self, revoked: &RevokedCredentialDigests) {
+        tokio::join!(
+            self.evict_kind(CredentialHintKind::ManifestToken, &revoked.manifests),
+            self.evict_kind(CredentialHintKind::DeviceSession, &revoked.device_sessions),
+        );
+    }
+
+    /// Deletes committed hints with a deadline, leaving PostgreSQL authoritative.
+    async fn evict_kind(&self, kind: CredentialHintKind, digests: &[[u8; 32]]) {
         if digests.is_empty() {
             return;
         }
         let deleted = matches!(
-            tokio::time::timeout(
-                DELIVERY_TIMEOUT,
-                delete_hints(&self.cache, CredentialHintKind::ManifestToken, digests)
-            )
-            .await,
+            tokio::time::timeout(DELIVERY_TIMEOUT, delete_hints(&self.cache, kind, digests)).await,
             Ok(Ok(()))
         );
         tracing::debug!(
             count = digests.len(),
             deleted,
-            "OAuth revocation manifest eviction processed"
+            "OAuth revocation cache eviction processed"
         );
     }
 

@@ -379,12 +379,33 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
         .max_size(2)
         .build(ConnectionManager::new(restricted.as_str()))
         .unwrap();
+    let verifier = DeviceSessionVerifier::new(pool, Arc::new(SystemClock));
+    #[cfg(feature = "redis-cache")]
+    let (verifier, mut redis, session_hints) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::monitoring::SystemMetrics;
+
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:native-logout:{}:", Uuid::new_v4());
+        let cache =
+            CacheClient::open(&url, CacheKeyspace::new("test", Some(&namespace)).unwrap()).unwrap();
+        let redis = cache.connect().await.unwrap();
+        let hints = [
+            &first_session,
+            &sibling_session,
+            &second_session,
+            &mapped_session,
+        ]
+        .map(|session| format!("mp:dv:{}", hex::encode(session.token.hash())));
+        (
+            verifier.with_redis(cache, Arc::new(SystemMetrics::default())),
+            redis,
+            hints,
+        )
+    };
     let app = test::init_service(
         App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(
-                pool,
-                Arc::new(SystemClock),
-            )))
+            .app_data(web::Data::new(verifier))
             .configure(|cfg| {
                 surfaces::configure(
                     cfg,
@@ -404,10 +425,83 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
     };
     let denied = test::call_service(&app, request(&mapped_session.token)).await;
     assert_eq!(denied.status().as_u16(), 403);
+    #[cfg(feature = "redis-cache")]
+    {
+        for (session, address) in [
+            &first_session,
+            &sibling_session,
+            &second_session,
+            &mapped_session,
+        ]
+        .into_iter()
+        .zip(&session_hints)
+        {
+            let lookup = test::TestRequest::get()
+                .uri("/oauth2/session")
+                .insert_header((
+                    "Authorization",
+                    format!("Device {}", session.token.expose()),
+                ))
+                .to_request();
+            let current = test::call_service(&app, lookup).await;
+            assert_eq!(current.status().as_u16(), 200);
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_logout_cache_fixture
+             CHECK (reason <> 'device_logout') NOT VALID",
+            )
+            .unwrap();
+        let rejected = test::call_service(&app, request(&first_session.token)).await;
+        assert_eq!(rejected.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_logout_cache_fixture",
+            )
+            .unwrap();
+        for address in &session_hints {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "rolling back logout must retain active session hints"
+            );
+        }
+    }
     let response = test::call_service(&app, request(&first_session.token)).await;
     assert_eq!(response.status().as_u16(), 200);
     let body: Value = test::read_body_json(response).await;
     assert_eq!(body["code"], 0);
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &session_hints[..2] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "native logout must evict every revoked device-session hint before returning"
+            );
+        }
+        for address in &session_hints[2..] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "native logout must preserve session hints for other devices"
+            );
+        }
+    }
     for expired in [&first_session, &sibling_session] {
         assert!(
             DeviceSessionRepository::lookup(&mut owner, expired.token.expose(), now)

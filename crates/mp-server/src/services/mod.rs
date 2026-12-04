@@ -76,6 +76,8 @@ pub use authorization_policy_event_outbox_dispatcher::{
 };
 #[cfg(feature = "im")]
 pub use authorization_policy_expiry_dispatcher::AuthorizationPolicyExpiryDispatcher;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub use credential_hint_cache::CredentialCacheInvalidator;
 #[cfg(feature = "im")]
 pub use device_token_endpoint_outbox_dispatcher::{
     DeviceTokenEndpointInvalidation, DeviceTokenEndpointInvalidationEnvelope,

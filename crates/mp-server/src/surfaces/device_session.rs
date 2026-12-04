@@ -222,11 +222,15 @@ impl Handle<OauthSessionLogout> for SessionEndpoint {
         path: Vec<String>,
         body: OauthSessionLogoutRequest,
     ) -> Result<OauthSessionLogoutResponse, Self::Error> {
-        let verifier = verifier(&request)?;
-        let (pool, clock) = verifier.authority();
-        WithCredential::new(LogoutSession { pool, clock }, verifier.into_inner())
-            .handle(request, path, body)
-            .await
+        let verifier = verifier(&request)?.into_inner();
+        WithCredential::new(
+            LogoutSession {
+                verifier: verifier.clone(),
+            },
+            verifier,
+        )
+        .handle(request, path, body)
+        .await
     }
 }
 
@@ -250,8 +254,7 @@ pub(super) fn verifier(
 
 #[derive(Clone)]
 struct LogoutSession {
-    pool: DbPool,
-    clock: Arc<dyn Clock>,
+    verifier: Arc<DeviceSessionVerifier>,
 }
 
 impl Handle<OauthSessionLogout> for LogoutSession {
@@ -271,8 +274,8 @@ impl Handle<OauthSessionLogout> for LogoutSession {
             .copied()
             .ok_or_else(inactive)?;
         let digest = session_digest(&request).ok_or_else(inactive)?;
-        let pool = self.pool.clone();
-        let now = self.clock.now();
+        let (pool, clock) = self.verifier.authority();
+        let now = clock.now();
         let outcome = web::block(move || {
             let mut connection = pool.get()?;
             DeviceSessionRepository::logout_native(&mut connection, binding, &digest, now)
@@ -281,7 +284,13 @@ impl Handle<OauthSessionLogout> for LogoutSession {
         .map_err(|_| JsonApiError::new(dependency_failure("logout task")))?
         .map_err(|_: RepositoryError| JsonApiError::new(dependency_failure("logout database")))?;
         match outcome {
-            DeviceLogout::Revoked => Ok(json!({})),
+            DeviceLogout::Revoked(_revoked) => {
+                #[cfg(feature = "redis-cache")]
+                if let Some(cache) = &self.verifier.cache {
+                    cache.evict(&_revoked.device_sessions).await;
+                }
+                Ok(json!({}))
+            }
             DeviceLogout::Inactive => Err(inactive()),
             DeviceLogout::NotNative => Err(JsonApiError::new(ErrorCode::PermissionDenied)),
         }

@@ -32,6 +32,9 @@ use crate::{
     worker::Clock,
 };
 
+#[cfg(feature = "redis-cache")]
+use crate::services::CredentialCacheInvalidator;
+
 /// Mounts the generated host session methods under original-body signature verification.
 pub fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<DistHostSessionsIssue, _, _, _>(
@@ -118,13 +121,22 @@ impl Handle<DistHostSessionsRevoke> for RevokeHostSession {
     ) -> Result<DistHostSessionsRevokeResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
         let (pool, clock) = serving_dependencies(&request)?;
-        web::block(move || {
+        let (_, _revoked) = web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;
-            HostSessionRepository::revoke(&mut connection, scope, &body.host_user_id, clock.now())
+            HostSessionRepository::revoke_with_effects(
+                &mut connection,
+                scope,
+                &body.host_user_id,
+                clock.now(),
+            )
         })
         .await
         .map_err(|_| unavailable("database task"))?
         .map_err(issue_error)?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = request.app_data::<web::Data<CredentialCacheInvalidator>>() {
+            cache.evict(&_revoked).await;
+        }
         Ok(json!({}))
     }
 }

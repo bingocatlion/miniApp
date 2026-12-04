@@ -129,7 +129,7 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
     let (pool, _worker_url) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
     #[cfg(feature = "redis-cache")]
-    let (worker, mut redis, hints) = {
+    let (worker, mut redis, hints, device_hints) = {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
 
         let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -140,14 +140,21 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
         )
         .unwrap();
         let mut redis = cache.connect().await.unwrap();
-        let hints = ["11", "12", "13"].map(|byte| format!("mp:mt:{}", byte.repeat(32)));
-        for address in &hints {
+        let hashes = ["11", "12", "13"].map(|byte| byte.repeat(32));
+        let hints = hashes.each_ref().map(|hash| format!("mp:mt:{hash}"));
+        let device_hints = hashes.each_ref().map(|hash| format!("mp:dv:{hash}"));
+        for address in hints.iter().chain(&device_hints) {
             redis
-                .set(address, b"manifest binding", Some(60))
+                .set(address, b"credential binding", Some(60))
                 .await
                 .unwrap();
         }
-        (worker.with_notifications(_worker_url, cache), redis, hints)
+        (
+            worker.with_notifications(_worker_url, cache),
+            redis,
+            hints,
+            device_hints,
+        )
     };
     let acquire = |holder| take_lease(&worker, &pool, holder);
     let mut context = acquire("revocation-worker-first");
@@ -205,14 +212,14 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
             )
             .unwrap();
         assert_eq!(progress(&mut owner).families, 2000);
-        for address in &hints {
+        for address in hints.iter().chain(&device_hints) {
             assert!(
                 redis
                     .get::<Option<String>>(address)
                     .await
                     .unwrap()
                     .is_some(),
-                "a failed job commit must retain the manifest hints"
+                "a failed job commit must retain both kinds of credential hints"
             );
         }
     }
@@ -227,14 +234,22 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
                 .is_none(),
             "a committed R8 job must evict the revoked manifest hint"
         );
-        for address in &hints[1..] {
+        assert!(
+            redis
+                .get::<Option<String>>(&device_hints[0])
+                .await
+                .unwrap()
+                .is_none(),
+            "a committed R8 job must evict the revoked device-session hint"
+        );
+        for address in hints[1..].iter().chain(&device_hints[1..]) {
             assert!(
                 redis
                     .get::<Option<String>>(address)
                     .await
                     .unwrap()
                     .is_some(),
-                "newer and sibling manifest hints must remain"
+                "newer and sibling credential hints must remain"
             );
         }
     }
@@ -289,8 +304,10 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
     let other = Uuid::now_v7();
     let host = Uuid::now_v7();
     let second_host = Uuid::now_v7();
+    let other_host = Uuid::now_v7();
     let device = Uuid::now_v7();
     let second_device = Uuid::now_v7();
+    let other_device = Uuid::now_v7();
     let end = Utc::now() + chrono::Duration::seconds(30);
     owner.batch_execute(&format!(
         "INSERT INTO public.tenants(id,name,domain,state) VALUES
@@ -298,10 +315,12 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
            ('{other}','Other','other-revocation.example','active');
          INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
            ('{host}','{tenant}','r7-first','First',ARRAY['web']),
-           ('{second_host}','{tenant}','r7-second','Second',ARRAY['web']);
+           ('{second_host}','{tenant}','r7-second','Second',ARRAY['web']),
+           ('{other_host}','{other}','r7-other','Other',ARRAY['web']);
          INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key) VALUES
            ('{device}','{tenant}','{host}',decode(repeat('21',32),'hex'),decode(repeat('22',32),'hex')),
-           ('{second_device}','{tenant}','{second_host}',decode(repeat('23',32),'hex'),decode(repeat('24',32),'hex'));
+           ('{second_device}','{tenant}','{second_host}',decode(repeat('23',32),'hex'),decode(repeat('24',32),'hex')),
+           ('{other_device}','{other}','{other_host}',decode(repeat('25',32),'hex'),decode(repeat('26',32),'hex'));
          INSERT INTO mp_auth.refresh_family(tenant_id,client_id,device_key_id,created_at,absolute_expires_at)
            SELECT '{tenant}', 'older', '{device}', now()-interval '10 seconds', now()+interval '90 days'
            FROM generate_series(1,1000);
@@ -321,15 +340,51 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
          INSERT INTO mp_auth.device_session(token_hash,tenant_id,device_key_id,created_at,expires_at) VALUES
            (decode(repeat('21',32),'hex'),'{tenant}','{device}',now()-interval '10 seconds',now()+interval '1 day'),
            (decode(repeat('22',32),'hex'),'{tenant}','{second_device}',now()-interval '10 seconds',now()+interval '1 day'),
-           (decode(repeat('23',32),'hex'),'{tenant}','{device}',now()+interval '20 seconds',now()+interval '1 day');
+           (decode(repeat('23',32),'hex'),'{tenant}','{device}',now()+interval '20 seconds',now()+interval '1 day'),
+           (decode(repeat('24',32),'hex'),'{other}','{other_device}',now()-interval '10 seconds',now()+interval '1 day');
          INSERT INTO mp_dist.manifest_token(token_hash,tenant_id,host_app_id,device_key_id,created_at,expires_at) VALUES
            (decode(repeat('21',32),'hex'),'{tenant}','{host}','{device}',now()-interval '10 seconds',now()+interval '30 days'),
            (decode(repeat('22',32),'hex'),'{tenant}','{second_host}','{second_device}',now()-interval '10 seconds',now()+interval '30 days');
          INSERT INTO mp_auth.revocation_job(tenant_id,reason,scope) VALUES
            ('{tenant}','tenant_suspended',jsonb_build_object('tenant_id','{tenant}'::uuid));"
     )).unwrap();
-    let (pool, _) = worker_pool(&mut owner, &url);
+    let (pool, _worker_url) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
+    #[cfg(feature = "redis-cache")]
+    let (worker, mut redis, revoked_hints, retained_hints) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:r7-hints:{}:", Uuid::new_v4());
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let mut redis = cache.connect().await.unwrap();
+        let revoked = [
+            format!("mp:dv:{}", "21".repeat(32)),
+            format!("mp:dv:{}", "22".repeat(32)),
+        ];
+        let retained = [
+            format!("mp:dv:{}", "23".repeat(32)),
+            format!("mp:dv:{}", "24".repeat(32)),
+            format!("mp:mt:{}", "21".repeat(32)),
+            format!("mp:mt:{}", "22".repeat(32)),
+        ];
+        for address in revoked.iter().chain(&retained) {
+            redis
+                .set(address, b"credential binding", Some(60))
+                .await
+                .unwrap();
+        }
+        (
+            worker.with_notifications(_worker_url, cache),
+            redis,
+            revoked,
+            retained,
+        )
+    };
     let context = take_lease(&worker, &pool, "tenant-revocation-worker");
     assert_eq!(worker.tick(&context).await.unwrap(), 1000);
     owner
@@ -338,6 +393,29 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
         ))
         .unwrap();
     assert_eq!(worker.tick(&context).await.unwrap(), 1);
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &revoked_hints {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "a committed R7 job must evict the tenant's revoked device-session hints"
+            );
+        }
+        for address in &retained_hints {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "R7 must preserve manifest, newer and foreign-tenant hints"
+            );
+        }
+    }
     assert_eq!(worker.tick(&context).await.unwrap(), 0);
     let scope = diesel::sql_query(format!(
         "SELECT (SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id='{tenant}'
@@ -346,7 +424,7 @@ async fn should_revoke_tenant_credentials_without_revoking_manifest_tokens() {
              AND (SELECT count(*) FROM mp_auth.access_token WHERE revoked_at IS NOT NULL) = 1003
              AND (SELECT count(*) FROM mp_auth.access_token WHERE revoked_at IS NULL) = 2
              AND (SELECT count(*) FROM mp_auth.device_session WHERE revoked_at IS NOT NULL) = 2
-             AND (SELECT count(*) FROM mp_auth.device_session WHERE revoked_at IS NULL) = 1
+             AND (SELECT count(*) FROM mp_auth.device_session WHERE revoked_at IS NULL) = 2
              AND (SELECT count(*) FROM mp_dist.manifest_token
                    WHERE revoked_at IS NULL AND expires_at - created_at = interval '30 days 10 seconds') = 2
              AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id='{tenant}'

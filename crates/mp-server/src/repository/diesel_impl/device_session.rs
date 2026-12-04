@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     device_key::DeviceScope,
     host_app::RedactedBind,
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::repository::RepositoryError;
@@ -101,7 +101,7 @@ pub struct DeviceSessionRepository;
 
 /// Authorization result for a logout by the currently bound native device.
 pub(crate) enum DeviceLogout {
-    Revoked,
+    Revoked(RevokedCredentialDigests),
     Inactive,
     NotNative,
 }
@@ -315,7 +315,7 @@ impl DeviceSessionRepository {
             .bind::<SqlUuid, _>(binding.device_key_id)
             .bind::<SqlUuid, _>(user_id)
             .execute(conn)?;
-            RevocationChain::execute(
+            let outcome = RevocationChain::execute_with_effects(
                 conn,
                 binding.tenant_id,
                 RevocationCause::DeviceLoggedOut {
@@ -323,7 +323,7 @@ impl DeviceSessionRepository {
                 },
                 now,
             )?;
-            Ok(DeviceLogout::Revoked)
+            Ok(DeviceLogout::Revoked(outcome.digests))
         })
     }
 

@@ -19,7 +19,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    repository::{diesel_impl::revocation::CredentialDigestRow, RepositoryError},
+    repository::{
+        diesel_impl::revocation::{CredentialDigestRow, RevokedCredentialDigests},
+        RepositoryError,
+    },
     worker::{Clock, Worker, WorkerCtx, WorkerError},
 };
 
@@ -142,12 +145,12 @@ impl Worker for OAuthRevocationWorker {
             None => Vec::new(),
         };
         let now = self.clock.now();
-        let (processed, _manifest_digests) = ctx
+        let (processed, _revoked) = ctx
             .tx_blocking(move |conn| process_batch(conn, now))
             .await?;
         #[cfg(feature = "redis-cache")]
         if let Some(notifications) = &self.notifications {
-            notifications.evict_manifest_hints(&_manifest_digests).await;
+            notifications.evict_hints(&_revoked).await;
             notifications.forward(receipts).await;
         }
         Ok(processed)
@@ -158,7 +161,7 @@ impl Worker for OAuthRevocationWorker {
 fn process_batch(
     conn: &mut PgConnection,
     now: DateTime<Utc>,
-) -> Result<(usize, Vec<[u8; 32]>), RepositoryError> {
+) -> Result<(usize, RevokedCredentialDigests), RepositoryError> {
     let job = diesel::sql_query(
         "SELECT id, tenant_id, reason, scope, created_at FROM mp_auth.revocation_job
          WHERE state = 'pending' AND reason IN ('tenant_suspended', 'host_app_suspended')
@@ -167,20 +170,20 @@ fn process_batch(
     .get_result::<PendingJob>(conn)
     .optional()?;
     let Some(job) = job else {
-        return Ok((0, Vec::new()));
+        return Ok((0, RevokedCredentialDigests::default()));
     };
     let host = job.host_scope()?;
     let candidates = revoke_families(conn, &job, host, now)?;
     let complete = candidates <= FAMILY_BATCH;
-    let manifest_digests = if complete {
+    let revoked = if complete {
         finish_job(conn, &job, host, now)?
     } else {
-        Vec::new()
+        RevokedCredentialDigests::default()
     };
     let families = candidates.min(FAMILY_BATCH) as usize;
     tracing::debug!(job_id = job.id, tenant_id = %job.tenant_id, reason = %job.reason,
         families, complete, "OAuth revocation batch applied");
-    Ok((families.max(1), manifest_digests))
+    Ok((families.max(1), revoked))
 }
 
 /// Revokes a bounded set of families and their access tokens, with one extra candidate for completion.
@@ -219,14 +222,14 @@ fn revoke_families(
     Ok(row.candidates)
 }
 
-/// Revokes remaining credentials, completes the job, and returns revoked manifest digests.
+/// Revokes remaining credentials, completes the job, and returns affected cache identities.
 fn finish_job(
     conn: &mut PgConnection,
     job: &PendingJob,
     host_app_id: Option<Uuid>,
     now: DateTime<Utc>,
-) -> Result<Vec<[u8; 32]>, RepositoryError> {
-    let manifest_digests = if host_app_id.is_some() {
+) -> Result<RevokedCredentialDigests, RepositoryError> {
+    let manifests = if host_app_id.is_some() {
         diesel::sql_query(
             "SELECT token_hash FROM mp_dist.revoke_host_manifest_cache_keys_for_job($1, $2)",
         )
@@ -239,7 +242,7 @@ fn finish_job(
     } else {
         Vec::new()
     };
-    diesel::sql_query(
+    let device_sessions = diesel::sql_query(
         "WITH devices AS MATERIALIZED (
             SELECT id FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2
          ), revoked_access AS (
@@ -249,16 +252,22 @@ fn finish_job(
                 SELECT id FROM mp_auth.refresh_family
                 WHERE tenant_id = $1 AND created_at <= $3
                   AND ($2 IS NULL OR device_key_id IN (SELECT id FROM devices))))
+         ), revoked_sessions AS (
+            UPDATE mp_auth.device_session SET revoked_at = $4
+            WHERE tenant_id = $1 AND created_at <= $3 AND revoked_at IS NULL
+              AND ($2 IS NULL OR device_key_id IN (SELECT id FROM devices))
+            RETURNING token_hash, expires_at
          )
-         UPDATE mp_auth.device_session SET revoked_at = $4
-         WHERE tenant_id = $1 AND created_at <= $3 AND revoked_at IS NULL
-           AND ($2 IS NULL OR device_key_id IN (SELECT id FROM devices))",
+         SELECT token_hash::bytea AS token_hash FROM revoked_sessions WHERE expires_at > $4",
     )
     .bind::<SqlUuid, _>(job.tenant_id)
     .bind::<Nullable<SqlUuid>, _>(host_app_id)
     .bind::<Timestamptz, _>(job.created_at)
     .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
+    .load::<CredentialDigestRow>(conn)?
+    .into_iter()
+    .map(CredentialDigestRow::into_digest)
+    .collect::<Result<Vec<_>, _>>()?;
     diesel::sql_query(
         "UPDATE mp_auth.revocation_job SET state = 'done', done_at = $3
          WHERE tenant_id = $1 AND id = $2 AND state = 'pending'",
@@ -267,5 +276,8 @@ fn finish_job(
     .bind::<BigInt, _>(job.id)
     .bind::<Timestamptz, _>(now)
     .execute(conn)?;
-    Ok(manifest_digests)
+    Ok(RevokedCredentialDigests {
+        manifests,
+        device_sessions,
+    })
 }

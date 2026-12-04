@@ -38,10 +38,7 @@ use super::{
 
 #[cfg(feature = "redis-cache")]
 use {
-    crate::{
-        monitoring::SystemMetrics,
-        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
-    },
+    crate::{monitoring::SystemMetrics, services::CredentialCacheInvalidator},
     mp_infra::cache::CacheClient,
 };
 
@@ -52,7 +49,7 @@ pub struct DeviceRegistrationRuntime {
     pub(crate) clock: Arc<dyn Clock>,
     manifest_token_ttl_days: NonZeroU16,
     #[cfg(feature = "redis-cache")]
-    credential_caches: Option<(CredentialHintCache, CredentialHintCache)>,
+    credential_cache: Option<CredentialCacheInvalidator>,
 }
 
 impl DeviceRegistrationRuntime {
@@ -64,21 +61,14 @@ impl DeviceRegistrationRuntime {
             clock,
             manifest_token_ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
             #[cfg(feature = "redis-cache")]
-            credential_caches: None,
+            credential_cache: None,
         }
     }
 
     /// Enables post-commit invalidation of the previous device key's credential hints.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
-        self.credential_caches = Some((
-            CredentialHintCache::new(
-                CredentialHintKind::ManifestToken,
-                client.clone(),
-                metrics.clone(),
-            ),
-            CredentialHintCache::new(CredentialHintKind::DeviceSession, client, metrics),
-        ));
+        self.credential_cache = Some(CredentialCacheInvalidator::new(client, metrics));
         self
     }
 
@@ -163,11 +153,8 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
             _ => unavailable("database"),
         })?;
         #[cfg(feature = "redis-cache")]
-        if let Some((manifest_cache, session_cache)) = &runtime.credential_caches {
-            tokio::join!(
-                manifest_cache.evict(&_revoked_credentials.manifests),
-                session_cache.evict(&_revoked_credentials.device_sessions),
-            );
+        if let Some(cache) = &runtime.credential_cache {
+            cache.evict(&_revoked_credentials).await;
         }
         Ok(DistDeviceRegisterResponse {
             device_key_ref: PublicIdKind::DeviceKey.encode(result.device_key_id.as_u128()),

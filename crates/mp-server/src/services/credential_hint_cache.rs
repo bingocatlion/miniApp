@@ -6,10 +6,45 @@ use chrono::{DateTime, Utc};
 use mp_infra::cache::{CacheClient, CacheOperationError};
 use serde::Serialize;
 
-use crate::monitoring::{redis_metrics::CacheOperation, SystemMetrics};
+use crate::{
+    monitoring::{redis_metrics::CacheOperation, SystemMetrics},
+    repository::diesel_impl::revocation::RevokedCredentialDigests,
+};
 
 const REDIS_TIMEOUT: Duration = Duration::from_millis(500);
 const MAX_TTL_SECS: i64 = 60;
+
+/// Deletes affected credential hints after a service commits their revocation.
+pub struct CredentialCacheInvalidator {
+    manifests: CredentialHintCache,
+    device_sessions: CredentialHintCache,
+}
+
+impl CredentialCacheInvalidator {
+    /// Uses the deployment's shared Redis namespace independently of the metrics HTTP endpoint.
+    pub fn new(client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        Self {
+            manifests: CredentialHintCache::new(
+                CredentialHintKind::ManifestToken,
+                client.clone(),
+                metrics.clone(),
+            ),
+            device_sessions: CredentialHintCache::new(
+                CredentialHintKind::DeviceSession,
+                client,
+                metrics,
+            ),
+        }
+    }
+
+    /// Waits for exact-key invalidation of the credentials affected by the transaction.
+    pub(crate) async fn evict(&self, revoked: &RevokedCredentialDigests) {
+        tokio::join!(
+            self.manifests.evict(&revoked.manifests),
+            self.device_sessions.evict(&revoked.device_sessions),
+        );
+    }
+}
 
 /// Distinct cache keys and metric names for each credential format.
 #[derive(Clone, Copy)]

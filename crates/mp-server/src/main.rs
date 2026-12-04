@@ -1242,6 +1242,13 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let host_session_revocations = surface_cache.clone().filter(|_| serves_dist).map(|cache| {
+        web::Data::new(services::CredentialCacheInvalidator::new(
+            cache,
+            system_metrics.clone(),
+        ))
+    });
     #[cfg(feature = "diesel-backend")]
     let registration_runtime = if serves_dist && host_signature_verifier.is_some() {
         match (
@@ -1495,6 +1502,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(registration) = &registration_runtime {
             app = app.app_data(registration.clone());
+        }
+        #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+        if let Some(revocations) = &host_session_revocations {
+            app = app.app_data(revocations.clone());
         }
         #[cfg(feature = "miniapp-distribution")]
         if let Some(rotation) = &manifest_rotation_runtime {
