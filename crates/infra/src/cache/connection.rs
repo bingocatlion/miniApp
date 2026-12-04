@@ -86,14 +86,20 @@ impl CacheClient {
                 Transport::Standalone(client.get_multiplexed_async_connection().await?)
             }
             #[cfg(feature = "redis-runtime")]
-            Backend::Topology(client) => match client.get_connection().await? {
-                UnifiedRedisConnection::Standalone { connection, .. } => {
-                    Transport::Standalone(connection)
+            Backend::Topology(client) => {
+                if let Some(connection) = client.shared_standalone_cache_connection().await? {
+                    Transport::ManagedStandalone(connection)
+                } else {
+                    match client.get_connection().await? {
+                        UnifiedRedisConnection::Standalone { connection, .. } => {
+                            Transport::Standalone(connection)
+                        }
+                        UnifiedRedisConnection::Cluster { connection, .. } => {
+                            Transport::Cluster(connection)
+                        }
+                    }
                 }
-                UnifiedRedisConnection::Cluster { connection, .. } => {
-                    Transport::Cluster(connection)
-                }
-            },
+            }
         };
         Ok(CacheConnection::new(
             CacheTransport(transport),
@@ -151,6 +157,8 @@ pub struct CacheTransport(Transport);
 enum Transport {
     Standalone(MultiplexedConnection),
     #[cfg(feature = "redis-runtime")]
+    ManagedStandalone(redis::aio::ConnectionManager),
+    #[cfg(feature = "redis-runtime")]
     Cluster(redis::cluster_async::ClusterConnection),
 }
 
@@ -158,6 +166,8 @@ impl ConnectionLike for CacheTransport {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
         match &mut self.0 {
             Transport::Standalone(connection) => connection.req_packed_command(cmd),
+            #[cfg(feature = "redis-runtime")]
+            Transport::ManagedStandalone(connection) => connection.req_packed_command(cmd),
             #[cfg(feature = "redis-runtime")]
             Transport::Cluster(connection) => connection.req_packed_command(cmd),
         }
@@ -174,6 +184,10 @@ impl ConnectionLike for CacheTransport {
                 connection.req_packed_commands(pipeline, offset, count)
             }
             #[cfg(feature = "redis-runtime")]
+            Transport::ManagedStandalone(connection) => {
+                connection.req_packed_commands(pipeline, offset, count)
+            }
+            #[cfg(feature = "redis-runtime")]
             Transport::Cluster(connection) => {
                 connection.req_packed_commands(pipeline, offset, count)
             }
@@ -183,6 +197,8 @@ impl ConnectionLike for CacheTransport {
     fn get_db(&self) -> i64 {
         match &self.0 {
             Transport::Standalone(connection) => connection.get_db(),
+            #[cfg(feature = "redis-runtime")]
+            Transport::ManagedStandalone(connection) => connection.get_db(),
             #[cfg(feature = "redis-runtime")]
             Transport::Cluster(connection) => connection.get_db(),
         }
@@ -409,6 +425,59 @@ mod tests {
     use redis::{Cmd, Pipeline, RedisFuture, Value};
 
     use super::*;
+
+    /// The standalone topology reuses one connection across cache requests and reconnects after loss.
+    #[cfg(feature = "redis-runtime")]
+    #[tokio::test]
+    #[ignore = "requires the disposable test-env Redis"]
+    async fn standalone_cache_reuses_connections_and_recovers() {
+        let url = std::env::var("MP_TEST_REDIS_URL").expect("disposable Redis URL");
+        assert!(url.starts_with("redis://127.0.0.1:"));
+        let keys = CacheKeyspace::new("test", None).expect("test namespace");
+        let client = CacheClient::from_topology(RedisConfig::standalone(&url), keys)
+            .expect("standalone cache configuration");
+
+        let ids = futures_util::future::join_all((0..32).map(|_| async {
+            let mut connection = client.connect().await.expect("cache connection");
+            redis::cmd("CLIENT")
+                .arg("ID")
+                .query_async::<i64>(&mut connection.transport)
+                .await
+                .expect("cache connection ID")
+        }))
+        .await;
+        let original = ids[0];
+        assert!(ids.iter().all(|id| *id == original), "Redis IDs: {ids:?}");
+
+        let mut control = redis::Client::open(url)
+            .expect("Redis client")
+            .get_multiplexed_async_connection()
+            .await
+            .expect("separate test connection");
+        let killed: i64 = redis::cmd("CLIENT")
+            .arg(("KILL", "ID", original))
+            .query_async(&mut control)
+            .await
+            .expect("close the test cache connection");
+        assert_eq!(killed, 1);
+
+        let recovered = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let mut connection = client.connect().await.expect("cache connection");
+                if let Ok(id) = redis::cmd("CLIENT")
+                    .arg("ID")
+                    .query_async::<i64>(&mut connection.transport)
+                    .await
+                {
+                    break id;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("connection should recover");
+        assert_ne!(recovered, original);
+    }
 
     /// Records the commands that would cross the Redis transport boundary.
     #[derive(Default)]

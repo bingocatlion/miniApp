@@ -666,3 +666,4 @@
 | 2026-12-04 | BF-20261204-F3-DEVICE-REVOKE-CACHE-01 | 显式设备吊销后残留三类凭据缓存 | F3 / 撤销链 | 数据库入口只返回状态变化，调用方缺少精确缓存键 | 双 HTTP 实例验证提交后删键、迟到会话缓存拒绝、回滚与 Redis 完成通知 | [详情](docs/bugfix/BugFix-20261204-device-revoke-cache.md) |
 | 2026-12-04 | BF-20261204-F3-CASBIN-REVISION-CHECK-01 | 本地迁移就绪检查拒绝 Casbin 全局修订号表 | F3 / 数据库就绪检查 | 0083 的全局单行计数表缺少 RLS 分类登记 | 空库迁移后受限登录通过检查，修订号可读且直接更新被拒 | [详情](docs/bugfix/BugFix-20261204-casbin-revision-readiness.md) |
 | 2026-12-04 | BF-20261204-F3-CONSOLE-SESSION-FIXTURE-01 | 改密和登出测试的会话探针返回 503 | F3 / 控制台测试 | 正式资料路由先于夹具探针注册，测试进程缺少导航依赖 | 保留鉴权栈，复验事务回滚、会话撤销和缓存标记 | [详情](docs/bugfix/BugFix-20261204-console-session-fixture.md) |
+| 2026-12-04 | BF-20261204-F3-REDIS-CONNECTION-01 | 单节点分发缓存随请求新建 Redis 连接 | F3 / Redis 缓存 | 每次获取缓存句柄都重新拨号，负载下产生大量短连接 | 32 个并发句柄使用同一连接，关闭后同一客户端恢复，Redis 单元测试通过 31 项 | [详情](docs/bugfix/BugFix-20261204-standalone-cache-connection-reuse.md) |
