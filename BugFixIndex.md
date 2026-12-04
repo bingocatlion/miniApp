@@ -679,3 +679,4 @@
 | 2026-12-04 | BF-20261204-F3-DIST-PROCESS-MEMORY-01 | 分发长测无法关联 API 和 k6 的常驻内存 | F3 / 压测诊断 | 容器总量把不同工作进程的匿名页合并 | Linux 进程状态夹具、Docker 实际进程采样 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#进程内存归属) |
 | 2026-12-04 | BF-20261204-F6-SDK-MATRIX-01 | Cargo 依赖图读取失败时隔离检查误报通过 | F6 / SDK feature 矩阵 | SC-04 用同一分支处理无匹配与 Cargo 失败 | 失败及越界探针、真实依赖图和显式 Web 宿主组合 | [详情](docs/bugfix/BugFix-20261204-sdk-feature-matrix.md) |
 | 2026-12-04 | BF-20261204-F6-JITPACK-01 | Android AAR 与 POM 缺少 JitPack 安装入口 | F6 / SDK 发布 | CI 产物尚未组装成可按标签安装的 Maven 发布单元 | 标签与摘要回归、三 ABI 拒绝回归、离线 Gradle 消费和 JNA AAR 解析 | [详情](docs/bugfix/BugFix-20261204-android-jitpack-stage.md) |
+| 2026-12-04 | BF-20261204-WIRE2-BRAND-01 | 品牌门禁误拒 Wire2 金样并漏查 SDK 的 Vben | F1 / F6 质量门禁 | 允许清单缺少兼容夹具和依赖锁文件，SDK 脚本漏掉一项规定品牌 | 979 条现存误报归零，新增夹具及 SDK 源码负向探针通过 | [详情](docs/bugfix/BugFix-20261204-wire2-brand-gate.md) |

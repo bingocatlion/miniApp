@@ -10,6 +10,7 @@
 - [x] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
 - [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
+  - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
 

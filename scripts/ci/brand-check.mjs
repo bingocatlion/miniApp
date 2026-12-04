@@ -7,6 +7,7 @@ import { join, relative } from 'node:path';
 export const ROOTS = ['crates', 'sdk', 'web', 'db', 'tools'];
 const SKIP = new Set(['target', 'node_modules', '.git', 'dist', '.turbo']);
 export const TERMS = /uakweb|agent[-_ ]base|agentbase/gi;
+const SDK_TERMS = new RegExp(`${TERMS.source}|vben`, TERMS.flags);
 
 const globRe = (g) => new RegExp('^' + g.split('**').map((p) => p.split('*').map((x) => x.replace(/[.+^$()|[\]\\?{}]/g, '\\$&')).join('[^/]*')).join('.*') + '$');
 
@@ -27,12 +28,14 @@ export function brandCheck(root, allowlist) {
   for (const top of ROOTS) {
     const dir = join(root, top);
     if (!existsSync(dir)) continue;
+    // The SDK fork excludes Vben, which is still a dependency of the web console.
+    const terms = top === 'sdk' ? SDK_TERMS : TERMS;
     for (const file of walk(dir)) {
       const buf = readFileSync(file);
       if (buf.includes(0)) continue; // binary
       const rel = relative(root, file);
       buf.toString('utf8').split('\n').forEach((line, i) => {
-        for (const m of line.matchAll(TERMS)) {
+        for (const m of line.matchAll(terms)) {
           const term = m[0].toLowerCase();
           const allow = entries.find((e) => e.re.test(rel) && e.term === term);
           if (allow) { allow.used = true; continue; }

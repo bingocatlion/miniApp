@@ -24,6 +24,7 @@
   - 2026-12-03 本地隔离检出复验。空 `web/apps` 的发现步骤输出 `apps=[]`，根检查与 207 项 Console SDK 测试通过。加入应用探针后矩阵发现 `probe`，冻结安装后实际 `typecheck` 命令以 `TS2322` 退出。 [前端质量门禁快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-frontend-quality.md)
 - [x] 2.9 编写 `sdk.yml`：`sdk-core`、`sdk-wasm`、`sdk-android`（cargo-ndk arm64-v8a + x86_64）、`sdk-ios`（macos-14）、`sdk-harmony`（`aarch64-unknown-linux-ohos`，`continue-on-error` 直到 f7 合入 NAPI 壳）、`sdk-static`（`rg -n 'block_on' sdk/` 命中即失败）；验证：探针文件含 `block_on` 时 `sdk-static` 失败
 - [x] 2.10 编写 `brand-check`（`uakweb|UakWeb|agent-base|Agent Base`，允许清单 `scripts/ci/brand-allowlist.json`）与 `migration-p2p-check`（迁移目录中出现上游 public schema 的 P2P 迁移 `create_p2p_mailbox_items`、`create_p2p_peers` 即失败；ADR-0001 在 `ab_im` 下重建的 `ab_im_p2p` 迁移不受影响）脚本与作业；验证：探针字符串 `uakweb` 使作业失败
+  - 2026-12-04 为 Wire2 兼容性夹具及前端依赖锁文件补齐逐文件例外，并在品牌作业执行仓库卫生回归。本机全仓扫描通过，新的夹具与 SDK 源码探针分别触发拦截。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
 - [x] 2.11 编写 `dd.yml`：`scripts/dd/dd-check.mjs`（DD 内部引用一致：ADR 存在且已接受、方法 ID 在 catalog 中、错误码名与码一致；参考仓库的 `api/db/conventions-check` 校验 protobuf IDL、字段锁与 DD 内迁移，本项目无这些产物，其目录覆盖与幂等由 `gen-sdk.mjs --check` 承担）+ `mmdc` 渲染 `sequences/core-flows.md` 全部 Mermaid 图；验证：在当前冻结 DD 上作业绿，故意破坏一张图后失败
   - 2026-12-04 在本地按 `dd` 作业的两步复验。DD 引用检查通过，Mermaid CLI 11.4.2 生成 11 张可解析的 SVG。在隔离副本破坏首张图后，渲染器报告语法错误并退出 1。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f1-dd-diagrams.md)
 - [ ] 2.12 编写 `branch-name`、`commitlint`、`pr-check`（`## RED`/`## GREEN` 非空；`fix` 标题须改 `BugFixIndex.md`）作业；验证：分支 `wip-x`、提交 `update stuff`、RED 段为空的三个探针 PR 分别失败

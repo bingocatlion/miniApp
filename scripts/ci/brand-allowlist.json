@@ -30,6 +30,41 @@
       "path": "crates/mp-im-protocol/src/wire2/prologue.rs",
       "term": "agentbase",
       "reason": "wire2 Noise prologue protocol id (agentbase.rpc); renaming breaks the handshake with existing clients and golden vectors (IM, f5 decides)."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/fields.lock.json",
+      "term": "agentbase",
+      "reason": "Pinned upstream Wire2 descriptor names used to verify field compatibility."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/fields.lock.json",
+      "term": "agent-base",
+      "reason": "Provenance paths embedded in the byte-for-byte upstream field lock."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/methods.json",
+      "term": "agentbase",
+      "reason": "Pinned Wire2 method names checked by the authentication-state contract."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/vectors/handshake.json",
+      "term": "agentbase",
+      "reason": "Golden Wire2 handshake vectors preserve the protocol label and expected bytes."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/vectors/messages.json",
+      "term": "agentbase",
+      "reason": "Golden Wire2 message vectors preserve the original protobuf names."
+    },
+    {
+      "path": "crates/mp-im-protocol/tests/fixtures/wire2/wire.proto",
+      "term": "agentbase",
+      "reason": "Pinned upstream protobuf text verifies the frozen Wire2 schema."
+    },
+    {
+      "path": "web/pnpm-lock.yaml",
+      "term": "agent-base",
+      "reason": "Name of the third-party npm HTTP agent dependency pinned by the frontend lockfile."
     }
   ]
 }

@@ -62,6 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node --test scripts/ci/repo-hygiene.test.mjs
       - run: node scripts/ci/brand-check.mjs
 
   migration-p2p-check:
