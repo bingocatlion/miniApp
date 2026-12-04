@@ -83,6 +83,7 @@ pub const BACKGROUND_WORKERS: &[&str] = &[
     "audit_mirror",
     "partition_maintainer",
     "ttl_cleaner",
+    "approval_expiry",
     "dist_credential_cleanup",
     "native_otp_cleanup",
     #[cfg(feature = "miniapp-sdk-oauth")]

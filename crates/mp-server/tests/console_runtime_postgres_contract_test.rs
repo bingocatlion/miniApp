@@ -2259,10 +2259,17 @@ async fn should_publish_step_up_proof_only_for_committed_totp() {
 /// Checks the real approval route using three permitted operations roles, a reviewer and a developer.
 #[actix_web::test]
 async fn should_list_scoped_approvals_with_only_public_fields() {
+    use diesel::r2d2::{ConnectionManager, Pool};
     use mp_kernel::{
         ids::PublicIdKind,
         kms::{KmsEnvelope, LocalKmsEnvelope},
     };
+    use mp_server::{
+        ttl_cleaner::ApprovalExpiryCleaner,
+        worker::{lease, SystemClock, Worker, WorkerCtx},
+    };
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
     let (database_url, mut owner, tenant) = fixture();
     let other = Uuid::now_v7();
     let writer = reqwest::Url::parse(&database_url)
@@ -2274,6 +2281,8 @@ async fn should_list_scoped_approvals_with_only_public_fields() {
     let foreign = "00000000-0000-7000-8000-000000000001";
     owner.batch_execute(&format!(
         "GRANT mp_ops_readonly TO {writer};
+         GRANT mp_platform_app TO {writer};
+         GRANT mp_audit_worker TO {writer} WITH INHERIT FALSE, SET TRUE;
          INSERT INTO public.tenants (id,name,domain) VALUES ('{other}','Outside','approval-other.invalid');
          INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind)
          SELECT fixture.id, u.tenant_id, fixture.name, fixture.name || '@fixture.invalid', u.password_hash, u.account_kind
@@ -2324,6 +2333,7 @@ async fn should_list_scoped_approvals_with_only_public_fields() {
         request.send()
     };
     let scope = PublicIdKind::Tenant.encode(tenant.as_u128());
+    let mut audit_reader = String::new();
     for operator in [
         "fixture-ops",
         "approval-security",
@@ -2341,6 +2351,9 @@ async fn should_list_scoped_approvals_with_only_public_fields() {
         )
         .await;
         let token = login["access_token"].as_str().unwrap();
+        if operator == "approval-auditor" {
+            audit_reader = token.to_owned();
+        }
         let response = read(token, 1, Some(&scope)).await.unwrap();
         let status = response.status();
         let body: Value = response.json().await.unwrap();
@@ -2383,6 +2396,46 @@ async fn should_list_scoped_approvals_with_only_public_fields() {
         assert_eq!(unscoped["pagination"]["total"], 3);
         assert_eq!(unscoped["data"][0]["approval_id"], foreign);
     }
+
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_audit.approval SET expires_at=now()-interval '1 second' WHERE id='{recent}'"
+        ))
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(database_url.as_str()))
+        .unwrap();
+    let cleaner = ApprovalExpiryCleaner::new(Arc::new(SystemClock));
+    let holder = "approval-directory-expiry-fixture";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        cleaner.name(),
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        cleaner
+            .tick(&WorkerCtx {
+                pool,
+                name: cleaner.name(),
+                domain: cleaner.domain(),
+                holder: holder.to_owned(),
+                fencing,
+                cancel: CancellationToken::new(),
+            })
+            .await
+            .unwrap(),
+        1
+    );
+    let expired = read(&audit_reader, 1, Some(&scope)).await.unwrap();
+    assert_eq!(expired.status(), StatusCode::OK);
+    let expired: Value = expired.json().await.unwrap();
+    assert_eq!(expired["data"][0]["approval_id"], recent);
+    assert_eq!(expired["data"][0]["state"], "expired");
+
     let developer = post(
         &client,
         &origin,

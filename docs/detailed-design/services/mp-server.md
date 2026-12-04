@@ -259,6 +259,7 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 | `audit_mirror` | 消费已提交的审计镜像任务，按后端投递与重试 | 本文 §14.4 |
 | `partition_maintainer` | 每日预建 `access_token` / `device_session` 未来 7 天日分区并 drop 超 8 天分区；每月确保 `audit_log` 当月及未来 3 个月分区，滚动创建 `analytics_outbox` / `webhook_delivery` / `release_event` 分区；前三者按 NFR 保留期删除（`audit_log` 先导出归档），`release_event` 永久保留 | 本文 |
 | `ttl_cleaner` | 有界批次清理；当前已接入 `mp_platform.idempotency_key`（每批 1000、每小时）；其他 TTL 表由属主模块注册并使用其领域 worker 权限 | 本文 §8.3、各域文档 |
+| `approval_expiry` | 每分钟在 Audit worker 租约下扫描过期的待审批记录。每批最多 1,000 条，跳过锁定记录 | 本文 §14.6 |
 | `dist_credential_cleanup` | 每小时清理过期已满 24 小时的清单令牌和启动票据，两个表共用每批 1,000 条 | [分发服务](mp-dist.md) |
 | `native_otp_cleanup` | 每小时清理过期已满 24 小时的原生账号验证码，每批最多 1,000 条 | [认证服务](mp-auth.md) |
 | `native_otp_sender` | 网关配置齐全时投递邮件和短信验证码，持久化退避，清除过期任务 | [通知服务](mp-notify.md#5-邮件) |
@@ -532,7 +533,7 @@ pub trait ApprovalExecutor: Send + Sync {
 
 1. 发起：高危动作的 handler 调 `ApprovalService::request(action, resource_ref, payload)` → `approval(state=pending, tenant_id = 目标租户或 system tenant, expires_at = now + 24h)`；notify `approval.requested`；接口返回 HTTP 202 + `SecondApprovalRequired`（3902，`details.approval_id`）。
 2. `admin.approvals.approve`：同一事务内锁 approval 行；`state=pending` 且未过期；`approver ≠ requested_by`（DB `ck_two_person` 兜底，否则 `PermissionDenied`）；approver 角色 ∈ `allowed_approver_roles`（= 发起该动作所需角色或 `platform_admin`）；需 5 分钟内 MFA step-up；→ `approved` → 调 `execute`（以审批人身份、幂等）→ `executed, executed_at`。`execute` 失败 → 整个事务回滚，审批仍为 `pending`，返回该错误码。
-3. `admin.approvals.reject` → `rejected`；`ttl_cleaner` 把过期 `pending` 置 `expired`（不执行）。
+3. `admin.approvals.reject` → `rejected`。`approval_expiry` 将到期的 `pending` 行置为 `expired`，并在同一事务写入每笔 `approval.expired` 审计。审批列表显示存储的状态。
 4. 审计：申请、批准、拒绝、执行各一条（APPROVAL 类）。`mp_audit.approval` 行不随 `audit_log` 分区删除，永久保留（随租户删除）。
 5. PlatformAdmin、PlatformSecurity 或 PlatformAuditor 可通过 `GET /api/v1/admin/approvals?page=1&page_size=20` 读取审批列表。提供 `X-Tenant-Id` 时使用中间件核验的租户选择，否则读取全平台审批。默认按 `created_at DESC, id DESC` 分页。每项包含 `approval_id`、`action`、`resource_ref`、`requested_by`、`state`、`reason`、`created_at`、`expires_at`、`executed_at`。理由仅投影执行载荷中的字符串字段，其他载荷内容保留在服务端。
 6. `idempotency::tx::run_http` 将业务提交和原始 HTTP 状态及完整信封保存到同一事务。审批相关写入在处理器确认当前权限和资源范围后，才可读取或重放业务回执。待审批记录重放 HTTP 202、3902 和同一审批标识。

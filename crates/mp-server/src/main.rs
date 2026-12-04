@@ -824,6 +824,10 @@ async fn main() -> std::io::Result<()> {
         };
         let mut available: Vec<Arc<dyn worker::Worker>> = vec![
             Arc::new(ttl_cleaner::IdempotencyKeyCleaner),
+            Arc::new(
+                ttl_cleaner::ApprovalExpiryCleaner::new(Arc::new(worker::SystemClock))
+                    .with_audit(audit_manager.clone()),
+            ),
             Arc::new(ttl_cleaner::NativeOtpCleaner::new(Arc::new(
                 worker::SystemClock,
             ))),
