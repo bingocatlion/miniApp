@@ -121,7 +121,7 @@ def postgres_cpu_sampler(pid):
 
 
 @contextlib.contextmanager
-def isolated_services(private):
+def isolated_services(private, diagnostics):
     """Start both services next to k6 and the API inside one dedicated container."""
     if not Path('/.dockerenv').is_file():
         raise ValueError('The shared loopback fixture must run inside Docker')
@@ -131,10 +131,13 @@ def isolated_services(private):
     pg_data = private / 'postgres'
     run(['initdb', '-D', pg_data, '-U', 'postgres', '-A', 'trust', '--no-locale', '--encoding=UTF8'],
         stdout=subprocess.DEVNULL)
+    postgres = ['postgres', '-D', pg_data, '-h', '127.0.0.1', '-k', '',
+                '-c', 'shared_preload_libraries=pg_stat_statements']
+    if diagnostics:
+        postgres += ['-c', 'track_wal_io_timing=on']
     with contextlib.ExitStack() as cleanup:
         for name, command in (
-            ('postgres', ['postgres', '-D', pg_data, '-h', '127.0.0.1', '-k', '',
-                          '-c', 'shared_preload_libraries=pg_stat_statements']),
+            ('postgres', postgres),
             ('redis', ['redis-server', '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no',
                        '--dir', private]),
         ):
@@ -155,10 +158,10 @@ def isolated_services(private):
 
 
 @contextlib.contextmanager
-def test_services(private, inside_container):
+def test_services(private, inside_container, diagnostics):
     """Choose the dedicated Linux fixture or the published-port Desktop fixture."""
     if inside_container:
-        with isolated_services(private) as services:
+        with isolated_services(private, diagnostics) as services:
             yield services
     else:
         yield docker_services()
@@ -436,7 +439,7 @@ def process_sample(pid, root=Path('/proc')):
 
 
 def resource_sample(database, started, postgres_cpu, inside_container, load, api):
-    """Timestamp database waits, pressure and benchmark process memory."""
+    """Timestamp database waits and WAL counters, pressure and process memory."""
     sample = {
         'elapsedSeconds': round(time.monotonic() - started, 3),
         'postgresCpuPctOfOneCore': postgres_cpu,
@@ -448,17 +451,30 @@ def resource_sample(database, started, postgres_cpu, inside_container, load, api
             'api': [process_sample(process.pid) for process in api],
         }
     try:
-        observed = sql(database, """
-          SELECT COALESCE(json_object_agg(wait_kind, backends), '{}'::json)
-          FROM (
+        observed = json.loads(sql(database, """
+          WITH active_waits AS (
             SELECT COALESCE(wait_event_type || ':' || wait_event, 'running') AS wait_kind,
                    count(*) AS backends
             FROM pg_stat_activity
             WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()
             GROUP BY 1
-          ) AS active_waits;
-        """, timeout=3)
-        sample['postgresActiveWaits'] = json.loads(observed)
+          ), wal AS (
+            SELECT to_jsonb(stats) AS counters FROM pg_stat_wal AS stats
+          )
+          SELECT json_build_object(
+              'waits', (SELECT COALESCE(json_object_agg(wait_kind, backends), '{}'::json)
+                        FROM active_waits),
+              'wal', json_build_object(
+                  'records', counters -> 'wal_records', 'bytes', counters -> 'wal_bytes',
+                  'buffersFull', counters -> 'wal_buffers_full', 'writes', counters -> 'wal_write',
+                  'syncs', counters -> 'wal_sync', 'writeMs', counters -> 'wal_write_time',
+                  'syncMs', counters -> 'wal_sync_time', 'resetAt', counters -> 'stats_reset',
+                  'timingEnabled', current_setting('track_wal_io_timing')::boolean
+              )
+          ) FROM wal;
+        """, timeout=3))
+        sample['postgresActiveWaits'] = observed['waits']
+        sample['postgresWal'] = observed['wal']
     except subprocess.TimeoutExpired:
         sample['postgresSampleError'] = 'timeout'
     except subprocess.CalledProcessError:
@@ -582,7 +598,7 @@ def main():
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory(prefix='miniapp-dist-perf-') as directory:
         private = Path(directory)
-        with test_services(private, args.inside_container) as services:
+        with test_services(private, args.inside_container, args.diagnostics) as services:
             run_benchmark(args, private, services)
 
 

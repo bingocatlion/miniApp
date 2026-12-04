@@ -1,9 +1,11 @@
 """Regression coverage for resource attribution in the local distribution baseline."""
 
 import importlib.util
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -38,6 +40,20 @@ class BenchmarkPhases(unittest.TestCase):
 
 class ResourceSamples(unittest.TestCase):
     """Verify memory observations distinguish anonymous memory from tmpfs."""
+
+    def test_postgres_sample_includes_active_waits_and_wal_counters(self):
+        """Keep cumulative WAL I/O data alongside each bounded wait snapshot."""
+        waits = {"LWLock:WALWrite": 4}
+        wal = {
+            "records": 100, "bytes": 8192, "buffersFull": 2, "writes": 20, "syncs": 16,
+            "writeMs": 8.1, "syncMs": 12.4, "timingEnabled": True,
+            "resetAt": "2026-12-04T12:00:00+00:00",
+        }
+        with patch.object(baseline, "sql", return_value=json.dumps({"waits": waits, "wal": wal})) as query:
+            sample = baseline.resource_sample("fixture", 0, 30, False, None, ())
+        self.assertEqual(sample.get("postgresActiveWaits"), waits)
+        self.assertEqual(sample.get("postgresWal"), wal)
+        self.assertIn("pg_stat_wal", query.call_args.args[1])
 
     def test_cgroup_memory_retains_reclaimable_and_shared_file_components(self):
         """Keep the kernel counters separate so shared memory is never double-counted."""

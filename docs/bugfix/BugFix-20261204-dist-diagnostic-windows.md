@@ -37,3 +37,9 @@ Docker 恢复响应后，六分钟短测的容器事件记录显示 `oom`，k6 �
 ## 单阶段复跑
 
 正式暖测启动前的冷测只发出 17,301 次请求，丢弃 700 次迭代。独立复跑须从新夹具开始。阶段编排测试先复现请求单独执行 PF-02 时误加入暖负载。`--phase cold` 现仅执行 PF-02，`--phase warm` 可运行独立预热和完整混合阶段。回执的 `scheduledPhases` 记录预定时长，结束后由 `phases` 提供实际结果。 [阶段编排回归](../../perf/k6/test_dist_baseline_resources.py)
+
+## WAL 写入诊断
+
+已完成的 30 分钟暖测中，143 次传输失败集中在两个分时窗口，两段 PostgreSQL `WALWrite` 等待都达到 29 个会话。之前的样本只有瞬时等待人数。新回归先证明资源样本无法独立保存 WAL 统计，再补齐与等待同次查询的写入、同步、耗时、字节和重置时间。
+
+`--inside-container --diagnostics` 启用本轮 PostgreSQL 的 `track_wal_io_timing`，两个持久性开关沿用数据库配置。`postgresWal` 是累计观测值。计算区间增量时先确认 `resetAt` 相同，再以同步耗时增量除以同步次数增量。外部夹具的计时配置由现有 PostgreSQL 管理，`timingEnabled` 表示是否记录了耗时。 [PostgreSQL 17 监控统计](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-WAL-VIEW)
