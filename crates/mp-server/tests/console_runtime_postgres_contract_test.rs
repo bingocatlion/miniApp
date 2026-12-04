@@ -2255,3 +2255,149 @@ async fn should_publish_step_up_proof_only_for_committed_totp() {
     server.kill().await.unwrap();
     captcha.stop(true).await;
 }
+
+/// Checks the real approval route using three permitted operations roles, a reviewer and a developer.
+#[actix_web::test]
+async fn should_list_scoped_approvals_with_only_public_fields() {
+    use mp_kernel::{
+        ids::PublicIdKind,
+        kms::{KmsEnvelope, LocalKmsEnvelope},
+    };
+    let (database_url, mut owner, tenant) = fixture();
+    let other = Uuid::now_v7();
+    let writer = reqwest::Url::parse(&database_url)
+        .unwrap()
+        .username()
+        .to_owned();
+    let recent = "00000000-0000-7000-8000-000000000003";
+    let earlier = "00000000-0000-7000-8000-000000000002";
+    let foreign = "00000000-0000-7000-8000-000000000001";
+    owner.batch_execute(&format!(
+        "GRANT mp_ops_readonly TO {writer};
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{other}','Outside','approval-other.invalid');
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash,account_kind)
+         SELECT fixture.id, u.tenant_id, fixture.name, fixture.name || '@fixture.invalid', u.password_hash, u.account_kind
+         FROM public.users u CROSS JOIN (VALUES
+             (84,'approval-security'), (85,'approval-auditor'), (86,'approval-reviewer')
+         ) AS fixture(id,name) WHERE u.id=82;
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES
+           ('g','u:82','platform_admin','*'),('g','u:84','platform_security','*'),
+           ('g','u:85','platform_auditor','*'),('g','u:86','platform_reviewer','*');
+         INSERT INTO mp_audit.approval
+            (id,tenant_id,action,resource_ref,payload,requested_by,state,created_at,expires_at)
+         VALUES
+            ('{recent}','{tenant}','tenant.suspend','fixture-target',
+             jsonb_build_object('reason','sample reason','secret','private sentinel'),82,'pending',now(),now()+interval '1 day'),
+            ('{earlier}','{tenant}','tenant.unsuspend','fixture-target',
+             jsonb_build_object('reason',jsonb_build_object('details','nested sentinel')),
+             84,'executed',now(),now()+interval '1 day'),
+            ('{foreign}','{other}','tenant.suspend','other-target',
+             jsonb_build_object('reason','other reason'),82,'pending',now(),now()+interval '1 day');"
+    )).unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let secret = b"12345678901234567890";
+    let kms =
+        LocalKmsEnvelope::from_file("development", &directory.path().join("kms.key")).unwrap();
+    let envelope = kms.wrap("console-runtime-fixture", secret).await.unwrap();
+    diesel::sql_query(
+        "UPDATE public.users SET mfa_enabled=true,mfa_secret_enc=$1 WHERE id IN (82,84,85,86)",
+    )
+    .bind::<diesel::sql_types::Binary, _>(envelope)
+    .execute(&mut owner)
+    .unwrap();
+    let uri = format!(
+        "otpauth://totp/fixture?secret={}",
+        data_encoding::BASE32_NOPAD.encode(secret)
+    );
+    let read = |token: &str, page: u32, tenant_ref: Option<&str>| {
+        let mut request = client
+            .get(format!(
+                "{origin}/api/v1/admin/approvals?page={page}&page_size=1"
+            ))
+            .bearer_auth(token);
+        if let Some(tenant_ref) = tenant_ref {
+            request = request.header("X-Tenant-Id", tenant_ref);
+        }
+        request.send()
+    };
+    let scope = PublicIdKind::Tenant.encode(tenant.as_u128());
+    for operator in [
+        "fixture-ops",
+        "approval-security",
+        "approval-auditor",
+        "approval-reviewer",
+    ] {
+        let login = post(
+            &client,
+            &origin,
+            "admin/auth/login",
+            None,
+            json!({"username":operator,"password":PASSWORD,"totp":enrollment_totp(&uri,0)}),
+            StatusCode::OK,
+            0,
+        )
+        .await;
+        let token = login["access_token"].as_str().unwrap();
+        let response = read(token, 1, Some(&scope)).await.unwrap();
+        let status = response.status();
+        let body: Value = response.json().await.unwrap();
+        if operator == "approval-reviewer" {
+            assert_eq!(
+                (status, body["code"].as_u64()),
+                (StatusCode::FORBIDDEN, Some(1103)),
+                "{body}"
+            );
+            assert!(body.get("data").is_none());
+            continue;
+        }
+        assert_eq!(
+            (status, body["code"].as_u64()),
+            (StatusCode::OK, Some(0)),
+            "{body}"
+        );
+        assert_eq!(body["pagination"]["total"], 2);
+        let approval = &body["data"][0];
+        assert_eq!(approval["approval_id"], recent);
+        assert_eq!(approval["action"], "tenant.suspend");
+        assert_eq!(approval["resource_ref"], "fixture-target");
+        assert_eq!(approval["reason"], "sample reason");
+        assert_eq!(approval["state"], "pending");
+        assert!(approval.get("requested_by").is_some());
+        assert!(approval["created_at"].is_string() && approval["expires_at"].is_string());
+        assert!(
+            approval.get("payload").is_none() && !body.to_string().contains("private sentinel")
+        );
+        let second = read(token, 2, Some(&scope)).await.unwrap();
+        assert_eq!(second.status(), StatusCode::OK);
+        let second: Value = second.json().await.unwrap();
+        assert_eq!(second["data"][0]["approval_id"], earlier);
+        assert_eq!(second["data"][0]["state"], "executed");
+        assert!(second["data"][0]["reason"].is_null());
+        assert!(!second.to_string().contains("nested sentinel"));
+        let unscoped = read(token, 3, None).await.unwrap();
+        assert_eq!(unscoped.status(), StatusCode::OK);
+        let unscoped: Value = unscoped.json().await.unwrap();
+        assert_eq!(unscoped["pagination"]["total"], 3);
+        assert_eq!(unscoped["data"][0]["approval_id"], foreign);
+    }
+    let developer = post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        json!({"username":"dev@fixture.invalid","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let cross = read(developer["access_token"].as_str().unwrap(), 1, None)
+        .await
+        .unwrap();
+    assert_eq!(cross.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(cross.json::<Value>().await.unwrap()["code"], 1102);
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}

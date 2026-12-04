@@ -87,6 +87,7 @@ pub mod native_otp;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod oauth_jwks;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod ops_approvals;
 pub(crate) mod ops_tenants;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod public_website;

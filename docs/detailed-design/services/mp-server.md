@@ -534,6 +534,7 @@ pub trait ApprovalExecutor: Send + Sync {
 2. `admin.approvals.approve`：同一事务内锁 approval 行；`state=pending` 且未过期；`approver ≠ requested_by`（DB `ck_two_person` 兜底，否则 `PermissionDenied`）；approver 角色 ∈ `allowed_approver_roles`（= 发起该动作所需角色或 `platform_admin`）；需 5 分钟内 MFA step-up；→ `approved` → 调 `execute`（以审批人身份、幂等）→ `executed, executed_at`。`execute` 失败 → 整个事务回滚，审批仍为 `pending`，返回该错误码。
 3. `admin.approvals.reject` → `rejected`；`ttl_cleaner` 把过期 `pending` 置 `expired`（不执行）。
 4. 审计：申请、批准、拒绝、执行各一条（APPROVAL 类）。`mp_audit.approval` 行不随 `audit_log` 分区删除，永久保留（随租户删除）。
+5. PlatformAdmin、PlatformSecurity 或 PlatformAuditor 可通过 `GET /api/v1/admin/approvals?page=1&page_size=20` 读取审批列表。提供 `X-Tenant-Id` 时使用中间件核验的租户选择，否则读取全平台审批。默认按 `created_at DESC, id DESC` 分页。每项包含 `approval_id`、`action`、`resource_ref`、`requested_by`、`state`、`reason`、`created_at`、`expires_at`、`executed_at`。理由仅投影执行载荷中的字符串字段，其他载荷内容保留在服务端。
 
 ### 14.7 平台设置与系统（`admin.system.*`、`admin.i18n.messages.*`、`public.locales.get`、`public.announcements.list`）
 

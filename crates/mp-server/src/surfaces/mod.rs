@@ -49,6 +49,8 @@ pub mod oauth;
 #[cfg(feature = "diesel-backend")]
 pub mod oauth_jwks;
 #[cfg(feature = "diesel-backend")]
+mod ops_approvals;
+#[cfg(feature = "diesel-backend")]
 mod ops_tenants;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod public_website;
@@ -252,6 +254,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
             tenant_review_decision::mount(_cfg, scope_prefix);
         }
         if surface == Surface::Admin {
+            ops_approvals::mount(_cfg, scope_prefix);
             ops_tenants::mount(_cfg, scope_prefix);
         }
         console_account::mount(_cfg, surface, scope_prefix);
