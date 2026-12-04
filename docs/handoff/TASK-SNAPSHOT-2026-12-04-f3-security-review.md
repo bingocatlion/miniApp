@@ -14,6 +14,8 @@ Redis 断连时，已通过密钥、签名和时间窗校验的请求按既定�
 
 本次共通过 65 项 Rust 测试，其中 61 项为合同组，1 项实际 API 用例覆盖三种面内成功与六种跨面拒绝，2 项检查签名时间窗，1 项检查 JWT 密钥配置。清单套件内 5 项需要独立客户端制品的原生账号用例保持原有忽略状态。日志字段生成 6 项和菜单 key 9 项另行通过。 [本地回执](../gates/evidence/f3-local-security-review-20261204/receipt.json)
 
+草稿 PR #3 收录本次安全自查清单、三面真实 Chromium 联调记录及各应用菜单 key 清单。PR 的文件差异为本地验收回执。F3 3.6、14.3 和 F8 1.7 已完成验收。 [草稿 PR](https://github.com/bingocatlion/miniApp/pull/3)
+
 ## 本地复现
 
 ```sh

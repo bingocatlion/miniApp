@@ -59,9 +59,9 @@
   - 2026-12-03 本地 PG17、Redis 与实际 API 验证三面资料和菜单，覆盖审核员按钮码、嵌套菜单、跨面与跨租户过滤、i18n 摘要更新、开发者 Owner/Viewer 分属两个组织及 MFA 前后、运营指定租户时保持账号主体。19 项合同通过，路由清单核对六个挂载项。
 - [x] 3.5 策略变更广播 `mp:casbin:reload` 与 Redis 不可用时 30s 指纹轮询重载；验证：L2 双 enforcer 实例测试 `should_reload_policy_within_30s_when_redis_down` 通过
   - 2026-12-03 本地 PG17、Redis 与两个实际 API 实例验证提交后 5 秒内广播授权并同步，删除角色后 5 秒内撤回权限。断开 Redis 后原地更新角色绑定，30 秒内同步 `tenant.audit.list` 权限码并放行原先拒绝的租户收件箱请求。审计查询 HTTP 接口由 MVP2 跟踪。4 组共 39 项测试通过，84 条核心迁移通过往返校验。
-- [ ] 3.6 更新 `menu/seeds` 为三控制台菜单 key 并提供 dev / tenant / ops 三个种子账号（口令 `local_dev_only`，仅 development）；依赖：f8 任务 1.7（菜单 key 清单）；验证：f8 三控制台以种子账号登录并拉到 `auth.menu` 非空树（手工联调记录附 PR）
+- [x] 3.6 更新 `menu/seeds` 为三控制台菜单 key 并提供 dev / tenant / ops 三个种子账号（口令 `local_dev_only`，仅 development）；依赖：f8 任务 1.7（菜单 key 清单）；验证：f8 三控制台以种子账号登录并拉到 `auth.menu` 非空树（手工联调记录附 PR）
   - 2026-12-03 `seed console-demo` 已接入。[开发者](../../../web/apps/developer/menu-keys.json)、[租户](../../../web/apps/tenant/menu-keys.json) 和 [运营](../../../web/apps/operations/menu-keys.json) 的 75 条路由与种子逐项对齐，其中 58 条动态菜单入库。三个账号在本地 PG17、Redis 与实际 API 进程中登录并获得非空菜单，开发者和运营完成 MFA。7 项回归通过，覆盖并发重跑、跨面拒绝、菜单冲突回滚与非 development 拒绝。F8 浏览器到 SDK 登录和动态菜单接线由 4.3、5.1–5.3、6.1–6.2 跟踪，PR 记录待附。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f3-console-demo-seed.md)
-  - 2026-12-04 原三账号与新增四账号均通过 F8 浏览器联调，三面均取得非空 `auth.menu`。当前交付分支没有关联 PR，联调记录保存在仓库。 [真实登录验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-login.md)
+  - 2026-12-04 原三账号与新增四账号均通过 F8 浏览器联调，三面均取得非空 `auth.menu`。本轮复跑实际 API 种子合同和三端菜单 key 测试。草稿 PR #3 已附真实联调记录并引用三份菜单清单。 [真实登录验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-login.md) · [评审记录](https://github.com/bingocatlion/miniApp/pull/3)
 
 ## 4. 宿主 App 与 Host Key 服务（第 6–7 周，BE2）
 
@@ -222,8 +222,8 @@
   - 2026-12-04 已接入同一个本地与 CI 闸口。本地闸口通过 164 项 Rust 用例，Rust、Kotlin、Swift、TypeScript 分别通过 20 组分桶向量。5 项端侧原生账号用例保持既有跳过。Rust 工作流仍处于手动禁用状态，远端作业回执待验。 [本地验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-g3-identity-dist.md)
 - [ ] 14.2 生成器覆盖率报告确认本 change 实现的方法（`auth.login/refresh/logout/mfa.enroll/mfa.verify/mfa.disable/password.change/user_info/menu` 9 个、`dist.device.register`、`dist.host_sessions.issue/revoke`、`dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check`、`oauth.device.challenge/session`、`oauth.session.me`）标为已实现，其余未挂载返回 404；依赖：f1 任务 4.8（覆盖率报告，G1）；验证：CI 覆盖率报告对应条目为 implemented
   - 2026-12-04 本机用 `mp-server routes --json` 和 `scripts/contract/coverage.mjs` 确认该条所列 18 个方法均为 `implemented`。GitHub 的 `dd` 工作流仍处于手动禁用，CI 产物待验。
-- [ ] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单
-  - 2026-12-04 本地 Docker 通过 CT-27、令牌摘要、会话撤销及签名重放合同。实际 API 验证三面本面访问与六种跨面 `401 / 1102`。评审清单和复跑命令已入库，交付分支仍待关联 PR。 [安全自查清单](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-security-review.md)
+- [x] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单
+  - 2026-12-04 本地 Docker 通过 CT-27、令牌摘要、会话撤销及签名重放合同。实际 API 验证三面本面访问与六种跨面 `401 / 1102`，签名时间窗和 JWT 密钥配置另行复验。共通过 65 项 Rust 测试，草稿 PR #3 已附自查清单与验收回执。 [复跑命令](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-security-review.md) · [评审记录](https://github.com/bingocatlion/miniApp/pull/3)
 
 ## 15. F 退出联调支持（第 13–14 周，BE2）
 
