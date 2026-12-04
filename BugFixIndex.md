@@ -664,3 +664,4 @@
 | 2026-12-04 | BF-20261204-F3-ACCESS-DEVICE-HOST-01 | 设备换钥、原生登出和宿主用户撤销后残留访问令牌缓存 | F3 / 撤销链 | 访问令牌更新没有把摘要传给提交后流程 | 真实 HTTP 路由验证按刷新族删键、事务回滚和范围外保留 | [详情](docs/bugfix/BugFix-20261204-access-token-device-host-cache.md) |
 | 2026-12-04 | BF-20261204-F3-ACCESS-GRANT-REPLAY-01 | OAuth 授权码重放及刷新令牌重用后残留访问令牌缓存 | F3 / OAuth 令牌 | 重放拒绝仅返回错误分类，未传递事务中撤销的访问令牌摘要 | SDK 与机密客户端 HTTP 合同覆盖按原授权码或刷新族删键、回滚后保留缓存 | [详情](docs/bugfix/BugFix-20261204-access-token-grant-replay-cache.md) |
 | 2026-12-04 | BF-20261204-F3-DEVICE-REVOKE-CACHE-01 | 显式设备吊销后残留三类凭据缓存 | F3 / 撤销链 | 数据库入口只返回状态变化，调用方缺少精确缓存键 | 双 HTTP 实例验证提交后删键、迟到会话缓存拒绝、回滚与 Redis 完成通知 | [详情](docs/bugfix/BugFix-20261204-device-revoke-cache.md) |
+| 2026-12-04 | BF-20261204-F3-CASBIN-REVISION-CHECK-01 | 本地迁移就绪检查拒绝 Casbin 全局修订号表 | F3 / 数据库就绪检查 | 0083 的全局单行计数表缺少 RLS 分类登记 | 空库迁移后受限登录通过检查，修订号可读且直接更新被拒 | [详情](docs/bugfix/BugFix-20261204-casbin-revision-readiness.md) |
