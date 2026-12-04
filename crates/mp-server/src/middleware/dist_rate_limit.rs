@@ -83,7 +83,7 @@ impl ManifestQuota {
             host_limit,
             launch_device_limit: HttpRateLimitConfig {
                 window: launch.window,
-                max_requests: launch.max_requests,
+                max_requests: config.launch_check_rpm_per_device.get(),
             },
             trusted_proxies,
         })

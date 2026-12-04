@@ -1,5 +1,7 @@
 //! Tenant-scoped PostgreSQL launch tickets.
 
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, Utc};
 use diesel::{
     sql_query,
@@ -10,7 +12,7 @@ use mp_kernel::ids::OpaqueToken;
 use mp_miniapp::launch_ticket::{LaunchTicket, LaunchTicketError};
 use uuid::Uuid;
 
-use crate::repository::RepositoryError;
+use crate::{config::DistConfig, repository::RepositoryError};
 
 use super::{device_key::DeviceScope, TenantTx};
 
@@ -60,6 +62,25 @@ impl LaunchTicketRepository {
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<LaunchTicketIssuance, RepositoryError> {
+        Self::issue_for_device_with_ttl(
+            conn,
+            scope,
+            miniapp_id,
+            device_key_id,
+            now,
+            DistConfig::LAUNCH_TICKET_TTL_HOURS,
+        )
+    }
+
+    /// Applies the ticket lifetime only after locking the verified device's current authority.
+    pub(crate) fn issue_for_device_with_ttl(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        miniapp_id: Uuid,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+        ttl_hours: NonZeroU16,
+    ) -> Result<LaunchTicketIssuance, RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             let authority =
                 sql_query("SELECT mp_dist.lock_launch_device($1, $2, $3) AS tenant_state")
@@ -69,10 +90,15 @@ impl LaunchTicketRepository {
                     .get_result::<LaunchAuthority>(conn)?;
             tracing::debug!(tenant_state = ?authority.tenant_state, "launch ticket authority locked");
             match authority.tenant_state.as_deref() {
-                Some("active") => {
-                    Self::issue(conn, scope.tenant_id, miniapp_id, device_key_id, now)
-                        .map(LaunchTicketIssuance::Issued)
-                }
+                Some("active") => Self::issue_with_ttl(
+                    conn,
+                    scope.tenant_id,
+                    miniapp_id,
+                    device_key_id,
+                    now,
+                    ttl_hours,
+                )
+                .map(LaunchTicketIssuance::Issued),
                 Some("suspended") => Ok(LaunchTicketIssuance::TenantSuspended),
                 _ => Ok(LaunchTicketIssuance::DeviceUnknown),
             }
@@ -87,8 +113,27 @@ impl LaunchTicketRepository {
         device_key_id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<IssuedLaunchTicket, RepositoryError> {
-        let LaunchTicket { token, expires_at } =
-            LaunchTicket::issue(now).map_err(|error| match error {
+        Self::issue_with_ttl(
+            conn,
+            tenant_id,
+            miniapp_id,
+            device_key_id,
+            now,
+            DistConfig::LAUNCH_TICKET_TTL_HOURS,
+        )
+    }
+
+    /// Stores the digest and the expiry derived from the selected ticket lifetime.
+    fn issue_with_ttl(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        miniapp_id: Uuid,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+        ttl_hours: NonZeroU16,
+    ) -> Result<IssuedLaunchTicket, RepositoryError> {
+        let LaunchTicket { token, expires_at } = LaunchTicket::issue_with_ttl(now, ttl_hours)
+            .map_err(|error| match error {
                 LaunchTicketError::ExpiryOverflow => {
                     RepositoryError::Validation("launch ticket expiry overflow".into())
                 }

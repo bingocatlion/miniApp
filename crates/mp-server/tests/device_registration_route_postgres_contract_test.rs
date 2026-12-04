@@ -105,7 +105,7 @@ async fn events_batch_test() {
     owner
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};
          INSERT INTO public.tenants (id,name,domain)
            VALUES ('{tenant}', 'Events', 'events.example'),
@@ -501,7 +501,7 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let device_signer = SigningKey::from_bytes(&[0x47; 32]);
     owner.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT mp_dist_app, mp_identity_app TO {role};
          GRANT SELECT ON public.__diesel_schema_migrations TO {role};
          INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant}', 'Rotation', 'rotation.example');
          INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
@@ -523,7 +523,7 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         tenant,
         host,
         device,
-        Utc::now() - chrono::Duration::days(24),
+        Utc::now() - chrono::Duration::days(26),
     )
     .unwrap();
     database.set_username(&role).unwrap();
@@ -542,6 +542,8 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
             ("KMS_BACKEND", "local"),
             ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
             ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+            ("MANIFEST_TOKEN_TTL_DAYS", "11"),
+            ("MANIFEST_TOKEN_OVERLAP_DAYS", "5"),
         ],
     )
     .await;
@@ -591,7 +593,19 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     let expiry =
         chrono::DateTime::parse_from_rfc3339(first["data"]["expires_at"].as_str().unwrap())
             .unwrap();
-    assert!(expiry > Utc::now() + chrono::Duration::days(29));
+    let configured = diesel::sql_query(
+        "SELECT (expires_at = created_at + interval '264 hours'
+                 AND date_trunc('milliseconds', expires_at) = $2) AS ok
+           FROM mp_dist.manifest_token WHERE token_hash = $1",
+    )
+    .bind::<Binary, _>(first_digest.as_slice())
+    .bind::<Timestamptz, _>(expiry.to_utc())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(
+        configured.ok,
+        "rotation must persist the configured 11-day expiry"
+    );
     let clock = Utc::now();
     let status = |conn: &mut PgConnection, digest| {
         ManifestTokenRepository::lookup(conn, &digest, clock).unwrap()
@@ -621,9 +635,20 @@ async fn should_expose_signed_manifest_rotation_only_with_distribution() {
         status(&mut owner, original.token.hash()),
         ManifestTokenStatus::Revoked
     ));
-    assert!(
-        matches!(status(&mut owner, first_digest), ManifestTokenStatus::Active(binding) if binding.expires_at <= Utc::now() + chrono::Duration::days(7))
-    );
+    assert!(matches!(
+        status(&mut owner, first_digest),
+        ManifestTokenStatus::Active(_)
+    ));
+    let overlap = diesel::sql_query(
+        "SELECT (prior.expires_at = next.created_at + interval '120 hours') AS ok
+           FROM mp_dist.manifest_token prior, mp_dist.manifest_token next
+          WHERE prior.token_hash = $1 AND next.token_hash = $2",
+    )
+    .bind::<Binary, _>(first_digest.as_slice())
+    .bind::<Binary, _>(second_digest.as_slice())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(overlap.ok, "the previous token must have a 5-day overlap");
     assert!(matches!(
         status(&mut owner, second_digest),
         ManifestTokenStatus::Active(_)
@@ -751,7 +776,7 @@ async fn should_be_idempotent_when_same_public_key() {
     owner
         .batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_auth_app, mp_dist_app, mp_identity_readonly TO {role};
+             GRANT mp_auth_app, mp_dist_app, mp_identity_app TO {role};
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
              INSERT INTO public.tenants (id,name,domain,tenant_ref)
                VALUES ('{tenant}','Register','signed-device-registration.example','mp_tnt_devicefixture');
@@ -785,6 +810,8 @@ async fn should_be_idempotent_when_same_public_key() {
         ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
         ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
         ("PLATFORM_AUTH_BASE_DOMAIN", "example.test"),
+        ("MANIFEST_TOKEN_TTL_DAYS", "12"),
+        ("APP__DIST__MANIFEST_TOKEN_TTL_DAYS", "9"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -917,6 +944,22 @@ async fn should_be_idempotent_when_same_public_key() {
     )
     .is_ok());
     let device = Uuid::from_u128(PublicIdKind::DeviceKey.decode(id).unwrap());
+    let expiry =
+        DateTime::parse_from_rfc3339(first["data"]["manifest_token_expires_at"].as_str().unwrap())
+            .unwrap();
+    let duration = diesel::sql_query(
+        "SELECT (expires_at = created_at + interval '216 hours'
+                 AND date_trunc('milliseconds', expires_at) = $2) AS ok
+           FROM mp_dist.manifest_token WHERE device_key_id = $1",
+    )
+    .bind::<SqlUuid, _>(device)
+    .bind::<Timestamptz, _>(expiry.to_utc())
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(
+        duration.ok,
+        "registration must persist the configured 9-day expiry"
+    );
     #[cfg(feature = "redis-cache")]
     {
         use mp_infra::{
@@ -928,7 +971,7 @@ async fn should_be_idempotent_when_same_public_key() {
         let auth_role = format!("device_challenge_{}", Uuid::new_v4().simple());
         owner.batch_execute(&format!(
             "CREATE ROLE {auth_role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_challenge_fixture';
-             GRANT mp_auth_app, mp_identity_readonly TO {auth_role};
+             GRANT mp_auth_app, mp_identity_app TO {auth_role};
              GRANT SELECT ON public.__diesel_schema_migrations TO {auth_role};"
         )).unwrap();
         let mut auth_url = database.clone();

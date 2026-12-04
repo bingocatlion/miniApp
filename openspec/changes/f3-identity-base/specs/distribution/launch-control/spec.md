@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: 清单令牌格式与签发
-清单令牌 SHALL 为 `mpmt_` + 无填充 base64url(32 字节 CSPRNG)（只含 `[A-Za-z0-9_-]`），服务端只存 SHA-256，绑定 `host_app_id` 与 `device_key_id`，有效期 30 天；`dist.device.register` 在同一事务内签发首个令牌。
+清单令牌 SHALL 为 `mpmt_` + 无填充 base64url(32 字节 CSPRNG)（只含 `[A-Za-z0-9_-]`），服务端只存 SHA-256，绑定 `host_app_id` 与 `device_key_id`。有效期取 `MANIFEST_TOKEN_TTL_DAYS`，默认 30 天。`dist.device.register` 在同一事务内签发首个令牌。
 
 #### Scenario: 令牌字符集
 - **WHEN** 设备注册返回 `manifest_token`
@@ -25,7 +25,7 @@
 - **THEN** HTTP 401，信封 `code=3404`、`details.reason="invalid"`
 
 #### Scenario: 过期令牌
-- **WHEN** 使用签发 30 天零 1 秒后的令牌
+- **WHEN** 在默认配置下使用签发 30 天零 1 秒后的令牌
 - **THEN** 返回 `code=3404` 且 `details.reason="expired"`
 
 ### Requirement: 清单状态判定顺序
@@ -88,10 +88,10 @@
 - **THEN** 返回 `code=1005` 且响应含 `Retry-After`
 
 ### Requirement: 清单令牌轮换
-`dist.manifest_token.rotate{device_key_ref}` SHALL 要求 Host 头签名与设备签名（`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）；成功签发 30 天新令牌，该设备其余未吊销令牌 `expires_at = min(原值, now + 7 天)`，未吊销令牌超过 2 个时吊销最旧的。
+`dist.manifest_token.rotate{device_key_ref}` SHALL 要求 Host 头签名与设备签名（`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。新令牌按 `MANIFEST_TOKEN_TTL_DAYS` 签发。该设备其余未吊销令牌取原截止时刻与轮换时刻加 `MANIFEST_TOKEN_OVERLAP_DAYS` 中的较早值，默认重叠期为 7 天。未吊销令牌超过 2 个时吊销最旧的。
 
 #### Scenario: 新旧并存
-- **WHEN** 令牌 T1 剩余 5 天时轮换得到 T2
+- **WHEN** 在默认配置下，令牌 T1 剩余 5 天时轮换得到 T2
 - **THEN** T1 与 T2 都能成功请求清单，T1 在原到期时刻后失效
 
 #### Scenario: 第三个令牌
@@ -114,10 +114,10 @@
 - **THEN** `data{allowed:false, reason:"delisted", action:"keep"}`
 
 ### Requirement: 启动票据与权威运行期配置
-`allowed=true` 时系统 SHALL 签发 `mplt_` + base64url(32 字节) 启动票据（服务端只存 SHA-256，24 小时有效），并返回规范 `app_id`（`mp_app_…`，别名启动时归一）、`path`、`capabilities[]`、`scopes[]`、`allowed_domains{request[], upload[], download[], socket[]}`；`allowed=false` 时 `launch_ticket` 为 null。
+`allowed=true` 时系统 SHALL 签发 `mplt_` + base64url(32 字节) 启动票据（服务端只存 SHA-256，有效期取 `LAUNCH_TICKET_TTL_HOURS`，默认 24 小时），并返回规范 `app_id`（`mp_app_…`，别名启动时归一）、`path`、`capabilities[]`、`scopes[]`、`allowed_domains{request[], upload[], download[], socket[]}`。`allowed=false` 时 `launch_ticket` 为 null。
 
 #### Scenario: 别名启动
-- **WHEN** 以别名 `demo_app` 启动检查且允许启动
+- **WHEN** 在默认配置下以别名 `demo_app` 启动检查且允许启动
 - **THEN** `data.app_id` 以 `mp_app_` 开头，`data.launch_ticket` 以 `mplt_` 开头，`ticket_expires_at` 为 24 小时后
 
 #### Scenario: 运行期配置
@@ -125,14 +125,14 @@
 - **THEN** 响应 `capabilities=["file"]`、`scopes=["openid"]`、`allowed_domains.request=["api.example.com"]`
 
 ### Requirement: 启动检查设备约束与限流
-启动检查 SHALL 要求 `device_key_ref` 属于本宿主且 `active`，否则返回 `HostKeyInvalid`（3400，`reason=device_unknown`）；记录请求头 `X-Dimina-Version` 供清单 dimina 过滤使用（30 天）；每设备 30 rpm 限流，超限 1005；结果不写审计，只计 `mp_launch_check_total{allowed,reason}`。
+启动检查 SHALL 要求 `device_key_ref` 属于本宿主且 `active`，否则返回 `HostKeyInvalid`（3400，`reason=device_unknown`）。记录请求头 `X-Dimina-Version` 供清单 dimina 过滤使用（30 天）。每设备按 `DIST_LAUNCH_CHECK_RPM_PER_DEVICE` 限流，默认 30 rpm，超限返回 1005。结果不写审计，只计 `mp_launch_check_total{allowed,reason}`。
 
 #### Scenario: dimina 版本记忆
 - **WHEN** 设备以 `X-Dimina-Version: 1.8.0` 启动检查后请求清单
 - **THEN** 清单按 1.8.0 做 dimina 过滤
 
 #### Scenario: 每设备限流
-- **WHEN** 同一设备 1 分钟内第 31 次启动检查
+- **WHEN** 在默认配置下，同一设备 1 分钟内第 31 次启动检查
 - **THEN** 返回 `code=1005`
 
 ### Requirement: 演示数据种子工具

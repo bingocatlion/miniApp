@@ -2,8 +2,9 @@
 
 ## 1. 基础设施接入：配置、KMS 包装与令牌工具（第 4 周，BE2）
 
-- [ ] 1.1 在 `config/default.toml` 与 `AppConfig` 增加 design.md「Migration Plan」第 4 步列出的配置键及默认值，`JWT_SECRET_*` < 32 字节时启动失败；依赖：f2 任务 3.3；验证：`config_load_test` 中 `should_fail_startup_when_jwt_secret_shorter_than_32_bytes` 通过
+- [x] 1.1 在 `config/default.toml` 与 `AppConfig` 增加 design.md「Migration Plan」第 4 步列出的配置键及默认值，`JWT_SECRET_*` < 32 字节时启动失败；依赖：f2 任务 3.3；验证：`config_load_test` 中 `should_fail_startup_when_jwt_secret_shorter_than_32_bytes` 通过
   - 2026-12-03 已接入三面的独立密钥配置。16 项配置合同通过，使用实际服务进程验证 16 字节运营密钥在监听端口前报出 `JWT_SECRET_OPS` 并以 1 退出。清单令牌和启动票据等其余运行配置继续跟踪。
+  - 2026-12-04 本地 PostgreSQL、Redis 与实际 API 验证注册 9 天、轮换签发 11 天并将旧令牌缩至 5 天重叠、启动票据 6 小时、每设备第 23 次启动检查返回 429。46 项通过，包括短 JWT 密钥拒绝、原有默认值和授权范围。迁移 `0090` 兼容旧 SQL 签名，核心迁移往返验证通过。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-distribution-config.md)
 - [x] 1.2 实现 `mp-kernel::ids` 的不透明令牌工具 `OpaqueToken::{generate(prefix), hash()}`（32 字节 CSPRNG、无填充 base64url、SHA-256），覆盖 `mpcr_/mpdv_/mpmt_/mplt_/mphu_` 前缀；验证：L0 用例断言格式正则与 hash 稳定，`cargo test -p mp-kernel ids::` 通过
   - 五种前缀通过格式和 32 字节解码检查。完整令牌的 SHA-256 与独立向量一致。内存使用可清零缓冲区，`Debug` 输出固定脱敏标记。
 - [x] 1.3 实现 `KmsEnvelope` trait 与 `local` 后端（仅 `RUN_MODE=development`，文件密钥），提供 `wrap/unwrap`；验证：L0 往返测试通过，`RUN_MODE=production` 选 `local` 时启动失败的测试通过

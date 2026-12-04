@@ -1,18 +1,18 @@
 //! PostgreSQL manifest token lifecycle and pre-authentication lookup.
 
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, Utc};
 use diesel::{
-    sql_types::{Binary, Nullable, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{Binary, Integer, Nullable, Text, Timestamptz, Uuid as SqlUuid},
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use uuid::Uuid;
 
-use crate::repository::RepositoryError;
+use crate::{config::DistConfig, repository::RepositoryError};
 
-#[cfg(feature = "miniapp-distribution")]
-use super::device_key::DeviceScope;
-use super::TenantTx;
+use super::{device_key::DeviceScope, TenantTx};
 
 /// A credential issued to the authenticated device and its exact expiry.
 #[derive(Debug)]
@@ -268,11 +268,14 @@ impl ManifestTokenRepository {
     ) -> Result<IssuedManifestToken, RepositoryError> {
         Self::write_token(
             conn,
-            tenant_id,
-            host_app_id,
+            DeviceScope {
+                tenant_id,
+                host_app_id,
+            },
             device_key_id,
             now,
-            "SELECT mp_dist.rotate_manifest_token($1, $2, $3, $4, $5) AS expires_at",
+            DistConfig::MANIFEST_TOKEN_TTL_DAYS,
+            Some(DistConfig::MANIFEST_TOKEN_OVERLAP_DAYS),
         )
     }
 
@@ -283,6 +286,8 @@ impl ManifestTokenRepository {
         scope: DeviceScope,
         device_key_id: Uuid,
         now: DateTime<Utc>,
+        ttl_days: NonZeroU16,
+        overlap_days: u16,
         verify: impl FnOnce(&[u8; 32]) -> bool,
     ) -> Result<IssuedManifestToken, ManifestRotationError> {
         TenantTx::run_with(conn, scope.tenant_id, |conn| {
@@ -301,12 +306,13 @@ impl ManifestTokenRepository {
             if !verify(&key) {
                 return Err(ManifestRotationError::InvalidProof);
             }
-            Ok(Self::rotate(
+            Ok(Self::write_token(
                 conn,
-                scope.tenant_id,
-                scope.host_app_id,
+                scope,
                 device_key_id,
                 now,
+                ttl_days,
+                Some(overlap_days),
             )?)
         })
     }
@@ -320,35 +326,63 @@ impl ManifestTokenRepository {
         device_key_id: Uuid,
         issued_at: DateTime<Utc>,
     ) -> Result<IssuedManifestToken, RepositoryError> {
-        Self::write_token(
+        Self::issue_with_ttl(
             conn,
-            tenant_id,
-            host_app_id,
+            DeviceScope {
+                tenant_id,
+                host_app_id,
+            },
             device_key_id,
             issued_at,
-            "SELECT mp_dist.issue_manifest_token($1, $2, $3, $4, $5) AS expires_at",
+            DistConfig::MANIFEST_TOKEN_TTL_DAYS,
         )
+    }
+
+    /// Issues a credential inside the active device's tenant with the selected lifetime.
+    pub(crate) fn issue_with_ttl(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        issued_at: DateTime<Utc>,
+        ttl_days: NonZeroU16,
+    ) -> Result<IssuedManifestToken, RepositoryError> {
+        Self::write_token(conn, scope, device_key_id, issued_at, ttl_days, None)
     }
 
     /// Generate a secret locally and send only its digest to a scoped issuance function.
     fn write_token(
         conn: &mut PgConnection,
-        tenant_id: Uuid,
-        host_app_id: Uuid,
+        scope: DeviceScope,
         device_key_id: Uuid,
         issued_at: DateTime<Utc>,
-        sql: &'static str,
+        ttl_days: NonZeroU16,
+        overlap_days: Option<u16>,
     ) -> Result<IssuedManifestToken, RepositoryError> {
+        let DeviceScope {
+            tenant_id,
+            host_app_id,
+        } = scope;
         let token = OpaqueToken::generate(TokenPrefix::Manifest)
             .map_err(|error| RepositoryError::Internal(error.to_string()))?;
-        let expiry = TenantTx::run(conn, tenant_id, |conn| {
+        let digest = token.hash();
+        let query = |sql| {
             diesel::sql_query(sql)
                 .bind::<SqlUuid, _>(tenant_id)
                 .bind::<SqlUuid, _>(host_app_id)
                 .bind::<SqlUuid, _>(device_key_id)
-                .bind::<Binary, _>(token.hash().as_slice())
+                .bind::<Binary, _>(digest.as_slice())
                 .bind::<Timestamptz, _>(issued_at)
-                .get_result::<Issuance>(conn)?
+                .bind::<Integer, _>(i32::from(ttl_days.get()))
+        };
+        let expiry = TenantTx::run(conn, tenant_id, |conn| {
+            let issuance: Issuance = match overlap_days {
+                Some(days) => query("SELECT mp_dist.rotate_manifest_token($1, $2, $3, $4, $5, $6, $7) AS expires_at")
+                    .bind::<Integer, _>(i32::from(days))
+                    .get_result(conn)?,
+                None => query("SELECT mp_dist.issue_manifest_token($1, $2, $3, $4, $5, $6) AS expires_at")
+                    .get_result(conn)?,
+            };
+            issuance
                 .expires_at
                 .ok_or_else(|| RepositoryError::NotFound("active manifest device".into()))
         });

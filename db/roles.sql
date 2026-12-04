@@ -223,6 +223,13 @@ GRANT USAGE ON SCHEMA mp_dist TO mp_auth_app;
 GRANT SELECT (id, tenant_id, host_app_id, user_id, expires_at) ON mp_dist.host_session TO mp_auth_app;
 GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz)
   TO mp_auth_app;
+DO $$
+BEGIN
+  IF to_regprocedure('mp_dist.issue_manifest_token(uuid,uuid,uuid,bytea,timestamptz,integer)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_dist.issue_manifest_token(uuid, uuid, uuid, bytea, timestamptz, integer)
+      TO mp_auth_app;
+  END IF;
+END $$;
 -- Authentication also verifies host-signed device challenges through these scoped functions.
 GRANT EXECUTE ON FUNCTION mp_dist.lookup_host_signing_key(text, timestamptz),
   mp_dist.mark_host_signing_key_used(uuid, uuid, uuid, timestamptz) TO mp_auth_app;

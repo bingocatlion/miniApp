@@ -248,6 +248,64 @@ fn should_load_manifest_quota_settings_and_proxy_addresses() {
     }
 }
 
+/// Distribution lifetimes and device quotas honor the same file and environment layers.
+#[test]
+fn should_load_distribution_credential_lifetimes_and_launch_quota() {
+    let directory = tempfile::tempdir().unwrap();
+    let defaults = load(directory.path(), &[]).dist;
+    assert_eq!(
+        (
+            defaults.manifest_token_ttl_days.get(),
+            defaults.manifest_token_overlap_days,
+            defaults.launch_ticket_ttl_hours.get(),
+            defaults.launch_check_rpm_per_device.get(),
+        ),
+        (30, 7, 24, 30),
+    );
+    fs::write(
+        directory.path().join("default.toml"),
+        "[dist]\nmanifest_token_ttl_days = 25\nlaunch_ticket_ttl_hours = 16\n",
+    )
+    .unwrap();
+    let selected = load(
+        directory.path(),
+        &[
+            ("MANIFEST_TOKEN_TTL_DAYS", "22"),
+            ("APP__DIST__MANIFEST_TOKEN_TTL_DAYS", "20"),
+            ("MANIFEST_TOKEN_OVERLAP_DAYS", "0"),
+            ("DIST_LAUNCH_CHECK_RPM_PER_DEVICE", "18"),
+        ],
+    )
+    .dist;
+    assert_eq!(
+        (
+            selected.manifest_token_ttl_days.get(),
+            selected.manifest_token_overlap_days,
+            selected.launch_ticket_ttl_hours.get(),
+            selected.launch_check_rpm_per_device.get(),
+        ),
+        (20, 0, 16, 18),
+    );
+    for (alias, value, field) in [
+        ("MANIFEST_TOKEN_TTL_DAYS", "0", "manifest_token_ttl_days"),
+        (
+            "MANIFEST_TOKEN_OVERLAP_DAYS",
+            "-1",
+            "manifest_token_overlap_days",
+        ),
+        ("LAUNCH_TICKET_TTL_HOURS", "0", "launch_ticket_ttl_hours"),
+        (
+            "DIST_LAUNCH_CHECK_RPM_PER_DEVICE",
+            "0",
+            "launch_check_rpm_per_device",
+        ),
+    ] {
+        let env = HashMap::from([(alias.to_owned(), value.to_owned())]);
+        let error = AppConfig::load_from(directory.path(), &env).unwrap_err();
+        assert!(error.to_string().contains(field), "{alias}: {error}");
+    }
+}
+
 /// Flat backend values are visible in one place and in the existing runtime consumers.
 #[test]
 fn should_parse_all_backend_values_from_env() {

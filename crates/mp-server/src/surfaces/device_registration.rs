@@ -1,6 +1,6 @@
 //! Host-signed registration of SDK device keys.
 
-use std::sync::Arc;
+use std::{num::NonZeroU16, sync::Arc};
 
 use actix_web::{
     http::header::CACHE_CONTROL,
@@ -19,6 +19,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    config::DistConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     middleware::TenantContext,
@@ -40,6 +41,7 @@ pub struct DeviceRegistrationRuntime {
     pub(crate) pool: DbPool,
     tenant_keys: TenantKeyService,
     pub(crate) clock: Arc<dyn Clock>,
+    manifest_token_ttl_days: NonZeroU16,
 }
 
 impl DeviceRegistrationRuntime {
@@ -49,7 +51,14 @@ impl DeviceRegistrationRuntime {
             pool,
             tenant_keys,
             clock,
+            manifest_token_ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
         }
+    }
+
+    /// Selects the deployed lifetime for the device's initial manifest token.
+    pub fn with_manifest_token_ttl_days(mut self, days: NonZeroU16) -> Self {
+        self.manifest_token_ttl_days = days;
+        self
     }
 
     /// Derives the same tenant-scoped device digest for all signed distribution requests.
@@ -103,9 +112,10 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
         let digest = runtime.device_digest(scope.tenant_id, &body.device).await?;
         let pool = runtime.pool.clone();
         let now = runtime.clock.now();
+        let ttl_days = runtime.manifest_token_ttl_days;
         let result = web::block(move || {
             let mut connection = pool.get()?;
-            DeviceKeyRepository::register_and_issue(
+            DeviceKeyRepository::register_and_issue_with_ttl(
                 &mut connection,
                 scope,
                 DeviceRegistration {
@@ -115,6 +125,7 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
                     sdk_version: &body.sdk,
                 },
                 now,
+                ttl_days,
             )
         })
         .await

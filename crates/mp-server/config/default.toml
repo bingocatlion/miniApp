@@ -32,9 +32,13 @@ instance_count = 1
 [dist]
 host_sign_window_secs = 300
 host_sig_replay_ttl_secs = 600
+manifest_token_ttl_days = 30
+manifest_token_overlap_days = 7
 manifest_rpm_per_token = 60
 manifest_rpm_per_ip = 1200
 manifest_rpm_per_host = 20000
+launch_check_rpm_per_device = 30
+launch_ticket_ttl_hours = 24
 # 只列出可转发客户端地址的代理 IP。空值表示使用连接对端 IP。
 # trusted_proxies = "10.0.0.10,10.0.0.11"
 # 配置 CDN 时提供端点、KMS 引用和二进制密文文件。
@@ -47,6 +51,7 @@ manifest_rpm_per_host = 20000
 [kms]
 # backend = "local"
 # local_key_file = "/path/to/development-kms.key"
+# host_key_wrap_ref = "local:host-signing"
 # device_cert_signing_key_ref = "local:/path/to/development-device-certificate.key"
 
 # ============================================================================

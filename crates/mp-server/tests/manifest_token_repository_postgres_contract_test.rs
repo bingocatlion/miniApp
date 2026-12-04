@@ -234,6 +234,8 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         ("CDN_SIGN_KEY_REF", cdn_key_ref),
         ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
         ("MONITORING_ENABLED", "true"),
+        ("LAUNCH_TICKET_TTL_HOURS", "6"),
+        ("DIST_LAUNCH_CHECK_RPM_PER_DEVICE", "22"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -332,7 +334,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         expiry.timestamp_millis(),
         binding.expires_at.timestamp_millis()
     );
-    assert!((86_390..=86_400).contains(&(expiry.to_utc() - Utc::now()).num_seconds()));
+    assert!((21_590..=21_600).contains(&(expiry.to_utc() - Utc::now()).num_seconds()));
     #[cfg(feature = "redis-cache")]
     {
         let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
@@ -398,7 +400,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
             assert_eq!(body["details"]["reason"], reason);
         }
     }
-    for index in 0..30 {
+    for index in 0..22 {
         let response = send("missing_alias", quota_device, "1.8.0", 0)
             .await
             .unwrap();
@@ -411,7 +413,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         .await
         .unwrap();
     assert_eq!(limited.status().as_u16(), 429);
-    assert_eq!(limited.headers()["ratelimit-limit"], "30");
+    assert_eq!(limited.headers()["ratelimit-limit"], "22");
     let retry_after: u64 = limited.headers()["retry-after"]
         .to_str()
         .unwrap()
@@ -451,7 +453,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         .unwrap();
     for (allowed, reason, count) in [
         (true, "allowed", 2),
-        (false, "delisted", 36),
+        (false, "delisted", 28),
         (false, "suspended", 2),
         (false, "host_not_bound", 2),
         (false, "dimina_too_old", 1),

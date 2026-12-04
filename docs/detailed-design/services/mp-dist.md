@@ -79,9 +79,9 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 ## 4.1 清单令牌 `mpmt_`（R26）
 
 - 格式：`mpmt_` + base64url(32 字节 CSPRNG)，无填充（只含 `[A-Za-z0-9_-]`，Android 不解码 query 也安全）；库内只存 `sha256`（`mp_dist.manifest_token`，schema §9）。绑定 `host_app_id` + `device_key_id`；允许的 appId 集合 = 该宿主 `miniapp_host_binding.state=approved` 的小程序（不存于令牌，按快照 `host_ids` 判定）。
-- 签发：`dist.device.register` 返回首个令牌（30 天）；`dist.manifest_token.rotate` 换新。宿主 / SDK 把它拼进 dimina 的 `updateManifestUrl`：`/v1/dist/apps/{appId}/manifest?mt=…&lang=…`。
+- `dist.device.register` 返回首个令牌，`dist.manifest_token.rotate` 换新，有效期均取 `MANIFEST_TOKEN_TTL_DAYS`，默认 30 天。宿主和 SDK 将令牌写入 dimina 的 `updateManifestUrl`，例如 `/v1/dist/apps/{appId}/manifest?mt=…&lang=…`。
 - 校验（`ManifestToken` 中间件）：`sha256(mt)` → Redis 正缓存 `mp:mt:{hash}` 60s（内容 `{tenant_id, host_app_id, device_key_id, expires_at}`；吊销时同步 `DEL`）→ miss 查 PG。不存在 / `revoked_at` 非空 / 过期 → `ManifestTokenInvalid`（3404，`details.reason ∈ {invalid, expired, revoked, device_revoked, host_mismatch}`）；`device_key.state=revoked` → 3404 `device_revoked`；`host_app.state=suspended` → `HostAppSuspended`（3403）。`last_used_at` 异步更新，每令牌每分钟最多一次。
-- 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}`：Host 头签名 + 设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。成功：新令牌 `expires_at = now + 30d`；该设备其余未吊销令牌 `expires_at = min(原值, now + 7d)`（新旧并存 7 天）；同一设备未吊销令牌 > 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
+- 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}` 需要 Host 头签名和设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。该设备其余未吊销令牌取原截止时刻和轮换时刻加 `MANIFEST_TOKEN_OVERLAP_DAYS` 中的较早值，默认重叠期为 7 天。同一设备未吊销令牌超过 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
 - 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
 - 租户封禁的 R7 保留清单令牌。清单在加载发布快照前检查实时租户状态，暂停时返回 3301。恢复后，仍有效的令牌按原到期时间使用。
 - 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
@@ -135,9 +135,9 @@ Dimina 版本缓存以设备 UUID 写入逻辑键 `mp:dimina:{device_key_id}`，
 3. `allowed=true` 时调用 `mp-miniapp` 签发启动票据 `launch_ticket = "mplt_" + base64url(32B)`。宿主把 `ticket_hash, tenant_id, miniapp_id, device_key_id, expires_at = now + 24h` 写入 `mp_dist.launch_ticket`，返回 `{allowed:true, launch_ticket, ticket_expires_at, app_id, path, capabilities[], scopes[], allowed_domains{request[],upload[],download[],socket[]}}`。这是 SDK 运行期能力集和域名白名单的来源（catalog §6、R43）。`allowed=false` 时 `launch_ticket = null`。 [启动票据接入](mp-miniapp.md#21-分发规则的独立接入)
 4. 票据用途（R28）：宿主把票据放进启动 query `__mpt`，JS 壳在每次桥调用 `data` 中带上，SDK 原生端用本地票据表反查 appId（`sdk/ext-bridge-protocol.md`）；服务端行用于审计与多进程宿主的反查校验，`ttl_cleaner` 在过期后 1 天删除。
 5. 离线：SDK 缓存最近一次结果 24h；`allowed=false` 的结果不过期（catalog §6）。
-6. 限流：每设备 30 rpm（`api-conventions.md` §5）；结果不写审计（高频），计数 `mp_launch_check_total{allowed,reason}`。
+6. 启动检查按 `DIST_LAUNCH_CHECK_RPM_PER_DEVICE` 限流，默认每设备 30 rpm（`api-conventions.md` §5）。结果只计入 `mp_launch_check_total{allowed,reason}`。
 
-启动票据仓储复用 `OpaqueToken` 生成 `mplt_` 凭据，只保存 SHA-256 摘要、租户、小程序、设备与有效期。仓储按服务端认证的租户和设备查找，票据满 24 小时即失效。启动检查服务负责在确认允许启动后调用签发。
+启动票据仓储复用 `OpaqueToken` 生成 `mplt_` 凭据，只保存 SHA-256 摘要、租户、小程序、设备与有效期。仓储按服务端认证的租户和设备查找，以已保存的截止时刻决定是否到期。启动检查服务确认允许启动后调用签发，签发有效期取 `LAUNCH_TICKET_TTL_HOURS`，默认 24 小时。
 
 正式 HTTP 入口使用 Host Key 验签、当前设备归属、共享发布快照、所选版本的包入口及签名环境的白名单完成启动检查。版本未命中发布槽位时返回 3302，所选包缺少有效入口时返回 1003，两个错误都在票据签发前返回。响应携带 `Cache-Control: no-store`。 [启动检查路由](../../../crates/mp-server/src/surfaces/launch.rs)
 
@@ -244,7 +244,7 @@ body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts,
 
 ## 13. 配置
 
-`MIN_SDK_VERSION`、`MANIFEST_TOKEN_TTL_DAYS`（30）、`MANIFEST_TOKEN_OVERLAP_DAYS`（7）、`DIST_MANIFEST_RPM_PER_TOKEN`（60）、`DIST_MANIFEST_RPM_PER_IP`（1200）、`DIST_MANIFEST_RPM_PER_HOST`（20000）、`LAUNCH_TICKET_TTL_HOURS`（24）、`WEB_BASE_URL_TTL_HOURS`（24）、`MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF`、`MANIFEST_URL_TTL_SECS`（600）、`DIST_EVENTS_MAX`（500）、`HOST_SESSION_DEFAULT_TTL_DAYS`（7）、`HOST_SESSION_MAX_TTL_DAYS`（30）、`DIST_LIST_CACHE_SECS`（60）。
+`MIN_SDK_VERSION`、`MANIFEST_TOKEN_TTL_DAYS`（30）、`MANIFEST_TOKEN_OVERLAP_DAYS`（7）、`DIST_MANIFEST_RPM_PER_TOKEN`（60）、`DIST_MANIFEST_RPM_PER_IP`（1200）、`DIST_MANIFEST_RPM_PER_HOST`（20000）、`DIST_LAUNCH_CHECK_RPM_PER_DEVICE`（30）、`LAUNCH_TICKET_TTL_HOURS`（24）、`WEB_BASE_URL_TTL_HOURS`（24）、`MANIFEST_CDN_BASE`、`CDN_SIGN_KEY_REF`、`MANIFEST_URL_TTL_SECS`（600）、`DIST_EVENTS_MAX`（500）、`HOST_SESSION_DEFAULT_TTL_DAYS`（7）、`HOST_SESSION_MAX_TTL_DAYS`（30）、`DIST_LIST_CACHE_SECS`（60）。
 
 ## 14. 测试点
 

@@ -499,6 +499,22 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 控制台签名配置由 Secret 设施成组注入。为 `JWT_SECRET_DEV`、`JWT_SECRET_TENANT` 和 `JWT_SECRET_OPS` 各生成一份独立的随机密钥，每份至少 32 字节。三项也可通过 `[jwt.console]` 下的 `secret_dev`、`secret_tenant`、`secret_ops` 设置，或通过 `APP__JWT__CONSOLE__SECRET_*` 覆盖。任一已配置组出现缺项、长度不足或两面重复时，进程在监听前退出，错误只列配置项名称。
 
+分发凭据和限流的默认环境配置如下。对应 TOML 字段见默认配置的 `[dist]` 节。扁平环境变量覆盖 TOML，`APP__DIST__*` 具有更高优先级，例如 `APP__DIST__LAUNCH_CHECK_RPM_PER_DEVICE`。
+
+```dotenv
+HOST_SIGN_WINDOW_SECS=300
+HOST_SIG_REPLAY_TTL_SECS=600
+MANIFEST_TOKEN_TTL_DAYS=30
+MANIFEST_TOKEN_OVERLAP_DAYS=7
+LAUNCH_TICKET_TTL_HOURS=24
+DIST_MANIFEST_RPM_PER_TOKEN=60
+DIST_MANIFEST_RPM_PER_IP=1200
+DIST_MANIFEST_RPM_PER_HOST=20000
+DIST_LAUNCH_CHECK_RPM_PER_DEVICE=30
+```
+
+每个分发副本使用相同配置。清单令牌按每 24 小时一天计算，部署设置作用于后续签发和轮换。将重叠期设为 0 会在轮换时使旧令牌到期。已有票据和未轮换清单令牌继续按库内截止时刻校验。滚动更新先应用核心迁移 `0090`，旧进程在切换前使用原有默认值。
+
 本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。
 
 #### Vault Transit

@@ -1256,7 +1256,8 @@ async fn main() -> std::io::Result<()> {
                     pool,
                     tenant_keys,
                     Arc::new(worker::SystemClock),
-                );
+                )
+                .with_manifest_token_ttl_days(app_config.dist.manifest_token_ttl_days);
                 Some(web::Data::new(registration))
             }
             _ => None,
@@ -1269,10 +1270,16 @@ async fn main() -> std::io::Result<()> {
         .clone()
         .filter(|_| serves_dist && host_signature_verifier.is_some())
         .map(|pool| {
-            web::Data::new(surfaces::manifest_rotation::ManifestRotationRuntime::new(
-                pool,
-                Arc::new(worker::SystemClock),
-            ))
+            web::Data::new(
+                surfaces::manifest_rotation::ManifestRotationRuntime::new(
+                    pool,
+                    Arc::new(worker::SystemClock),
+                )
+                .with_lifetimes(
+                    app_config.dist.manifest_token_ttl_days,
+                    app_config.dist.manifest_token_overlap_days,
+                ),
+            )
         });
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let device_challenge_runtime = db_pool
@@ -1343,7 +1350,8 @@ async fn main() -> std::io::Result<()> {
                 snapshots,
                 Arc::new(worker::SystemClock),
                 system_metrics.clone(),
-            );
+            )
+            .with_ticket_ttl_hours(app_config.dist.launch_ticket_ttl_hours);
             #[cfg(feature = "redis-cache")]
             let runtime = if let Some(cache) = surface_cache.clone() {
                 runtime.with_redis(cache)

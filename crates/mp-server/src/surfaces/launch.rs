@@ -1,6 +1,6 @@
 //! Distribution launch authorization and ticket issuance.
 
-use std::sync::Arc;
+use std::{num::NonZeroU16, sync::Arc};
 
 use actix_web::{
     http::header::CACHE_CONTROL,
@@ -18,6 +18,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    config::DistConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     middleware::{rate_limit::dist_rate_limit::DistRateLimit, TenantContext},
@@ -47,6 +48,7 @@ pub struct LaunchRuntime {
     snapshots: SnapshotReader,
     clock: Arc<dyn Clock>,
     metrics: Arc<SystemMetrics>,
+    ticket_ttl_hours: NonZeroU16,
     #[cfg(feature = "redis-cache")]
     versions: Option<crate::services::dimina_version::DiminaVersionCache>,
 }
@@ -64,9 +66,16 @@ impl LaunchRuntime {
             snapshots,
             clock,
             metrics,
+            ticket_ttl_hours: DistConfig::LAUNCH_TICKET_TTL_HOURS,
             #[cfg(feature = "redis-cache")]
             versions: None,
         }
+    }
+
+    /// Selects the deployed lifetime for newly issued tickets.
+    pub fn with_ticket_ttl_hours(mut self, hours: NonZeroU16) -> Self {
+        self.ticket_ttl_hours = hours;
+        self
     }
 
     /// Enable publishing the authenticated device's runtime version for manifest selection.
@@ -175,6 +184,7 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
         let clock = runtime.clock.clone();
         let miniapp = snapshot.miniapp_id;
         let version_code = slot.version_code;
+        let ticket_ttl_hours = runtime.ticket_ttl_hours;
         let (policy, path, issuance) = web::block(move || {
             let mut connection = pool.get().map_err(|_| unavailable("pool"))?;
             let mut policy = load_launch_runtime_settings(
@@ -190,12 +200,13 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
                 .entry_path
                 .take()
                 .ok_or_else(|| unavailable("package entry missing"))?;
-            let issuance = LaunchTicketRepository::issue_for_device(
+            let issuance = LaunchTicketRepository::issue_for_device_with_ttl(
                 &mut connection,
                 scope,
                 miniapp,
                 device,
                 clock.now(),
+                ticket_ttl_hours,
             )
             .map_err(|_| unavailable("ticket"))?;
             Ok::<_, JsonApiError>((policy, path, issuance))

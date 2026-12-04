@@ -1,5 +1,7 @@
 //! Tenant-scoped platform device identity persistence.
 
+use std::num::NonZeroU16;
+
 use chrono::{DateTime, Utc};
 use diesel::{
     sql_types::{Binary, Bool, Nullable, Text, Timestamptz, Uuid as SqlUuid},
@@ -12,7 +14,7 @@ use super::{
     revocation::{RevocationCause, RevocationChain},
     TenantTx,
 };
-use crate::repository::RepositoryError;
+use crate::{config::DistConfig, repository::RepositoryError};
 
 /// Host scope resolved from a verified host request.
 #[derive(Clone, Copy)]
@@ -138,6 +140,23 @@ impl DeviceKeyRepository {
         registration: DeviceRegistration<'_>,
         now: DateTime<Utc>,
     ) -> Result<RegisteredDevice, RepositoryError> {
+        Self::register_and_issue_with_ttl(
+            conn,
+            scope,
+            registration,
+            now,
+            DistConfig::MANIFEST_TOKEN_TTL_DAYS,
+        )
+    }
+
+    /// Applies the deployment's credential lifetime inside the registration transaction.
+    pub(crate) fn register_and_issue_with_ttl(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        registration: DeviceRegistration<'_>,
+        now: DateTime<Utc>,
+        ttl_days: NonZeroU16,
+    ) -> Result<RegisteredDevice, RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock host before device, matching manifest issuance and rotation.
             if !lock_active_host(conn, scope)? {
@@ -162,13 +181,8 @@ impl DeviceKeyRepository {
                 }
                 Err(error) => return Err(error),
             };
-            let manifest = ManifestTokenRepository::issue(
-                conn,
-                scope.tenant_id,
-                scope.host_app_id,
-                device_key_id,
-                now,
-            )?;
+            let manifest =
+                ManifestTokenRepository::issue_with_ttl(conn, scope, device_key_id, now, ttl_days)?;
             Ok(RegisteredDevice {
                 device_key_id,
                 manifest,

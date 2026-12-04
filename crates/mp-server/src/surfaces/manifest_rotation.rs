@@ -1,6 +1,6 @@
 //! Host and device authenticated manifest token rotation.
 
-use std::sync::Arc;
+use std::{num::NonZeroU16, sync::Arc};
 
 use actix_web::{
     http::header::CACHE_CONTROL,
@@ -19,6 +19,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::{
+    config::DistConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     repository::diesel_impl::manifest_token::{ManifestRotationError, ManifestTokenRepository},
@@ -35,12 +36,26 @@ const PROOF_WINDOW_SECONDS: u64 = 300;
 pub struct ManifestRotationRuntime {
     pool: DbPool,
     clock: Arc<dyn Clock>,
+    ttl_days: NonZeroU16,
+    overlap_days: u16,
 }
 
 impl ManifestRotationRuntime {
     /// Connect the route to the serving pool and request clock.
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
-        Self { pool, clock }
+        Self {
+            pool,
+            clock,
+            ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
+            overlap_days: DistConfig::MANIFEST_TOKEN_OVERLAP_DAYS,
+        }
+    }
+
+    /// Selects the deployed lifetime of fresh and overlapping tokens.
+    pub fn with_lifetimes(mut self, ttl_days: NonZeroU16, overlap_days: u16) -> Self {
+        self.ttl_days = ttl_days;
+        self.overlap_days = overlap_days;
+        self
     }
 }
 
@@ -99,12 +114,22 @@ impl Handle<DistManifestTokenRotate> for RotateManifest {
         let signature = Signature::from_bytes(&bytes);
         let proof = signing_input(&body.device_key_ref, timestamp);
         let pool = runtime.pool.clone();
+        let ttl_days = runtime.ttl_days;
+        let overlap_days = runtime.overlap_days;
         let token = web::block(move || {
             let mut conn = pool.get().map_err(|_| unavailable("pool"))?;
-            ManifestTokenRepository::rotate_verified(&mut conn, scope, device, now, |key| {
-                VerifyingKey::from_bytes(key)
-                    .is_ok_and(|key| key.verify_strict(proof.as_bytes(), &signature).is_ok())
-            })
+            ManifestTokenRepository::rotate_verified(
+                &mut conn,
+                scope,
+                device,
+                now,
+                ttl_days,
+                overlap_days,
+                |key| {
+                    VerifyingKey::from_bytes(key)
+                        .is_ok_and(|key| key.verify_strict(proof.as_bytes(), &signature).is_ok())
+                },
+            )
             .map_err(|error| match error {
                 ManifestRotationError::UnknownDevice => unknown_device(),
                 ManifestRotationError::InvalidProof => invalid_proof(),

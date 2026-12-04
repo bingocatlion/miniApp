@@ -8,6 +8,7 @@ pub mod production;
 use mp_observability::types::Secret;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::num::{NonZeroU16, NonZeroU32};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -176,9 +177,19 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("CLICKHOUSE_CLUSTER", "analytics.clickhouse.cluster"),
     ("HOST_SIGN_WINDOW_SECS", "dist.host_sign_window_secs"),
     ("HOST_SIG_REPLAY_TTL_SECS", "dist.host_sig_replay_ttl_secs"),
+    ("MANIFEST_TOKEN_TTL_DAYS", "dist.manifest_token_ttl_days"),
+    (
+        "MANIFEST_TOKEN_OVERLAP_DAYS",
+        "dist.manifest_token_overlap_days",
+    ),
     ("DIST_MANIFEST_RPM_PER_TOKEN", "dist.manifest_rpm_per_token"),
     ("DIST_MANIFEST_RPM_PER_IP", "dist.manifest_rpm_per_ip"),
     ("DIST_MANIFEST_RPM_PER_HOST", "dist.manifest_rpm_per_host"),
+    (
+        "DIST_LAUNCH_CHECK_RPM_PER_DEVICE",
+        "dist.launch_check_rpm_per_device",
+    ),
+    ("LAUNCH_TICKET_TTL_HOURS", "dist.launch_ticket_ttl_hours"),
     ("TRUSTED_PROXIES", "dist.trusted_proxies"),
     ("MANIFEST_CDN_BASE", "dist.manifest_cdn_base"),
     ("CDN_SIGN_KEY_REF", "dist.cdn_sign_key_ref"),
@@ -252,7 +263,10 @@ impl AppConfig {
             ))
             .build()?;
 
-        let mut app: Self = config.clone().try_deserialize()?;
+        let mut app: Self = config
+            .clone()
+            .try_deserialize()
+            .map_err(|error| DistConfig::credential_setting_error(&config).unwrap_or(error))?;
         adapters::apply_selectors(&config, &mut app);
         app.jwt.console.signing_keys()?;
         app.search.validate_worker_settings()?;
@@ -592,12 +606,20 @@ pub struct DistConfig {
     pub host_sign_window_secs: u64,
     /// Time to retain an accepted request signature for duplicate detection.
     pub host_sig_replay_ttl_secs: u64,
+    /// Lifetime in 24-hour days of each newly issued manifest token.
+    pub manifest_token_ttl_days: NonZeroU16,
+    /// Maximum remaining lifetime in 24-hour days for a previous token after rotation.
+    pub manifest_token_overlap_days: u16,
     /// Requests per minute for each verified manifest token.
     pub manifest_rpm_per_token: u32,
     /// Requests per minute for each source address on the manifest route.
     pub manifest_rpm_per_ip: u32,
     /// Aggregate manifest requests per minute for each verified host.
     pub manifest_rpm_per_host: u32,
+    /// Requests per minute for each verified launch device.
+    pub launch_check_rpm_per_device: NonZeroU32,
+    /// Lifetime in hours of each newly issued launch ticket.
+    pub launch_ticket_ttl_hours: NonZeroU16,
     /// Comma-separated IP addresses of proxies allowed to forward client addresses.
     pub trusted_proxies: String,
     /// `MANIFEST_CDN_BASE`：清单下载使用的 CDN 基础目录。
@@ -615,9 +637,13 @@ impl Default for DistConfig {
         Self {
             host_sign_window_secs: 300,
             host_sig_replay_ttl_secs: Self::HOST_SIG_REPLAY_TTL_SECS,
+            manifest_token_ttl_days: Self::MANIFEST_TOKEN_TTL_DAYS,
+            manifest_token_overlap_days: Self::MANIFEST_TOKEN_OVERLAP_DAYS,
             manifest_rpm_per_token: Self::MANIFEST_TOKEN_RPM,
             manifest_rpm_per_ip: Self::MANIFEST_IP_RPM,
             manifest_rpm_per_host: Self::MANIFEST_HOST_RPM,
+            launch_check_rpm_per_device: Self::LAUNCH_CHECK_DEVICE_RPM,
+            launch_ticket_ttl_hours: Self::LAUNCH_TICKET_TTL_HOURS,
             trusted_proxies: String::new(),
             manifest_cdn_base: None,
             cdn_sign_key_ref: None,
@@ -630,12 +656,39 @@ impl Default for DistConfig {
 impl DistConfig {
     /// Default replay marker lifetime for a 300-second window on either side of now.
     pub const HOST_SIG_REPLAY_TTL_SECS: u64 = 600;
+    /// Default lifetime of a new manifest token in 24-hour days.
+    pub const MANIFEST_TOKEN_TTL_DAYS: NonZeroU16 = NonZeroU16::new(30).unwrap();
+    /// Default maximum remaining lifetime after rotation in 24-hour days.
+    pub const MANIFEST_TOKEN_OVERLAP_DAYS: u16 = 7;
     /// Default per-token manifest allowance in a rolling minute.
     pub const MANIFEST_TOKEN_RPM: u32 = 60;
     /// Default per-IP manifest allowance in a rolling minute.
     pub const MANIFEST_IP_RPM: u32 = 1_200;
     /// Default per-host manifest allowance in a rolling minute.
     pub const MANIFEST_HOST_RPM: u32 = 20_000;
+    /// Default per-device launch allowance in a rolling minute.
+    pub const LAUNCH_CHECK_DEVICE_RPM: NonZeroU32 = NonZeroU32::new(30).unwrap();
+    /// Default lifetime of a new launch ticket in hours.
+    pub const LAUNCH_TICKET_TTL_HOURS: NonZeroU16 = NonZeroU16::new(24).unwrap();
+
+    /// Adds the distribution key to deserialization errors from nonzero numeric types.
+    fn credential_setting_error(config: &config::Config) -> Option<config::ConfigError> {
+        /// Distinguishes an omitted value, which has a default, from an invalid override.
+        fn key_error<'de, T: Deserialize<'de>>(
+            config: &config::Config,
+            key: &str,
+        ) -> Option<config::ConfigError> {
+            match config.get::<T>(key) {
+                Ok(_) | Err(config::ConfigError::NotFound(_)) => None,
+                Err(error) => Some(config::ConfigError::Message(format!("{key}: {error}"))),
+            }
+        }
+
+        key_error::<NonZeroU16>(config, "dist.manifest_token_ttl_days")
+            .or_else(|| key_error::<u16>(config, "dist.manifest_token_overlap_days"))
+            .or_else(|| key_error::<NonZeroU16>(config, "dist.launch_ticket_ttl_hours"))
+            .or_else(|| key_error::<NonZeroU32>(config, "dist.launch_check_rpm_per_device"))
+    }
 }
 
 /// 后台 worker 框架配置

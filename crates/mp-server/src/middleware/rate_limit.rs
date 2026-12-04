@@ -123,9 +123,10 @@ pub fn credential_rate_limit_policy(rule: CredentialRateLimitRule) -> Credential
         CredentialRateLimitRule::SearchHost => {
             (KeyStrategy::Credential(CredentialKind::Host), 3_000)
         }
-        CredentialRateLimitRule::LaunchCheckDevice => {
-            (KeyStrategy::Credential(CredentialKind::Device), 30)
-        }
+        CredentialRateLimitRule::LaunchCheckDevice => (
+            KeyStrategy::Credential(CredentialKind::Device),
+            DistConfig::LAUNCH_CHECK_DEVICE_RPM.get(),
+        ),
         CredentialRateLimitRule::OAuthTokenClient => {
             (KeyStrategy::Credential(CredentialKind::OAuthClient), 300)
         }
