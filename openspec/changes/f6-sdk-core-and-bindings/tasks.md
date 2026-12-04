@@ -267,6 +267,7 @@
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
   - 进展（2026-12-04）：版本预检已覆盖 Kotlin、Swift 和 Dart 所用的 Rust 组件、Android Maven 配置、Dart/Flutter、WASM 和 Web 宿主清单。本机通过 `0.1.0` 检查和版本漂移回归。SwiftPM 本地证实纯语义化标签可满足精确依赖。待验收实际渠道产物和真实请求版本头。 [回归记录](../../../docs/bugfix/BugFix-20261204-sdk-release-preflight.md)
+  - 进展（2026-12-04）：从当前源码编译并离线打包 `@mp/host-web@0.1.0`，在独立目录安装并成功导入公共入口。现有本机 Maven POM 也为 `co.mp:mp-sdk:0.1.0`。Web 清单仍启用 `private`，私有 registry 发布配置待验收。 [本机包回执](../../../docs/gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
 

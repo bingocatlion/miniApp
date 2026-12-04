@@ -1181,3 +1181,4 @@
 
 - SDK 发布候选源码版本统一为 `0.1.0`。CI 已配置检查，本机 12 项 Python 检查、6 项静态和工具链测试通过。修复了 Swift 打包测试中的 Cargo 模拟输出，继续验证四个 Apple 目标的 SDKROOT。
 - SwiftPM 在本地 Git 夹具中解析纯语义化标签成功，原文档的 `ios-v` 标签无法满足精确版本依赖。F6 当前为 48/73。7.9 继续跟踪发布渠道实物和运行时请求头。 [验收记录](../bugfix/BugFix-20261204-sdk-release-preflight.md)
+- 从 `6f51d1bc` 编译并生成 Web 宿主 npm 包。独立消费者离线安装成功，公共导出和类型入口均在包中。包版本与现有 Maven POM 同为 `0.1.0`。 [本机包回执](../gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)
