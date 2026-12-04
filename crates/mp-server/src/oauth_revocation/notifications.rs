@@ -15,7 +15,7 @@ use mp_observability::types::Secret;
 use serde::Serialize;
 
 use super::IM_REVOCATION_CHANNEL;
-use crate::repository::RepositoryError;
+use crate::{repository::RepositoryError, services::manifest_token_cache::delete_hints};
 
 const PG_CHANNEL: &str = "mp_oauth_revocation_done";
 const REDIS_CHANNEL: &str = "mp:revocation";
@@ -58,6 +58,22 @@ impl RevocationNotifications {
                 Vec::new()
             }
         }
+    }
+
+    /// Deletes committed manifest hints with a deadline, leaving PostgreSQL authoritative.
+    pub(super) async fn evict_manifest_hints(&self, digests: &[[u8; 32]]) {
+        if digests.is_empty() {
+            return;
+        }
+        let deleted = matches!(
+            tokio::time::timeout(DELIVERY_TIMEOUT, delete_hints(&self.cache, digests)).await,
+            Ok(Ok(()))
+        );
+        tracing::debug!(
+            count = digests.len(),
+            deleted,
+            "OAuth revocation manifest eviction processed"
+        );
     }
 
     /// Forwards collected completions after the worker has passed its database fence.

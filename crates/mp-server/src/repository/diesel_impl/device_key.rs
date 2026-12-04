@@ -147,16 +147,17 @@ impl DeviceKeyRepository {
             now,
             DistConfig::MANIFEST_TOKEN_TTL_DAYS,
         )
+        .map(|(registered, _)| registered)
     }
 
-    /// Applies the deployment's credential lifetime inside the registration transaction.
+    /// Applies the configured lifetime and collects invalidations in the registration transaction.
     pub(crate) fn register_and_issue_with_ttl(
         conn: &mut PgConnection,
         scope: DeviceScope,
         registration: DeviceRegistration<'_>,
         now: DateTime<Utc>,
         ttl_days: NonZeroU16,
-    ) -> Result<RegisteredDevice, RepositoryError> {
+    ) -> Result<(RegisteredDevice, Vec<[u8; 32]>), RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock host before device, matching manifest issuance and rotation.
             if !lock_active_host(conn, scope)? {
@@ -164,29 +165,33 @@ impl DeviceKeyRepository {
                     "active host in tenant scope".into(),
                 ));
             }
-            let device_key_id = match Self::register(conn, scope, registration, now) {
-                Ok(id) => id,
-                Err(RepositoryError::AlreadyExists(_)) => {
-                    let id = Self::replace_public_key(conn, scope, registration, now)?;
-                    RevocationChain::execute(
-                        conn,
-                        scope.tenant_id,
-                        RevocationCause::DeviceRevoked {
-                            host_app_id: scope.host_app_id,
-                            device_key_id: id,
-                        },
-                        now,
-                    )?;
-                    id
-                }
-                Err(error) => return Err(error),
-            };
+            let (device_key_id, revoked_manifests) =
+                match Self::register(conn, scope, registration, now) {
+                    Ok(id) => (id, Vec::new()),
+                    Err(RepositoryError::AlreadyExists(_)) => {
+                        let id = Self::replace_public_key(conn, scope, registration, now)?;
+                        let outcome = RevocationChain::execute_with_effects(
+                            conn,
+                            scope.tenant_id,
+                            RevocationCause::DeviceRevoked {
+                                host_app_id: scope.host_app_id,
+                                device_key_id: id,
+                            },
+                            now,
+                        )?;
+                        (id, outcome.manifest_digests)
+                    }
+                    Err(error) => return Err(error),
+                };
             let manifest =
                 ManifestTokenRepository::issue_with_ttl(conn, scope, device_key_id, now, ttl_days)?;
-            Ok(RegisteredDevice {
-                device_key_id,
-                manifest,
-            })
+            Ok((
+                RegisteredDevice {
+                    device_key_id,
+                    manifest,
+                },
+                revoked_manifests,
+            ))
         })
     }
 

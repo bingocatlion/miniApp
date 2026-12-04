@@ -82,7 +82,7 @@ curl --get 'https://api.example.test/v1/dist/apps/my_alias/manifest' \
 - `dist.device.register` 返回首个令牌，`dist.manifest_token.rotate` 换新，有效期均取 `MANIFEST_TOKEN_TTL_DAYS`，默认 30 天。宿主和 SDK 将令牌写入 dimina 的 `updateManifestUrl`，例如 `/v1/dist/apps/{appId}/manifest?mt=…&lang=…`。
 - `ManifestToken` 按 `sha256(mt)` 读取 Redis 正缓存 `mp:mt:{hash}`。缓存只保存 `{tenant_id, host_app_id, device_key_id, expires_at}`，有效期取 60 秒及令牌剩余时间中的较短值。命中时由 PostgreSQL 使用该摘要与绑定核对实时状态。缓存缺失、异常或与数据库不一致时按摘要完整查询，从而保留 3404 的 `invalid`、`expired`、`revoked`、`device_revoked`、`host_mismatch` 原因及宿主暂停的 3403。清单处理器使用实时租户状态，暂停期间返回 3301。异步更新 `last_used_at`，每令牌每分钟最多一次。
 - 轮换 `POST /v1/dist/manifest-token:rotate{device_key_ref}` 需要 Host 头签名和设备签名（头 `X-Device-Ts`、`X-Device-Sign = base64url(Ed25519(device_priv, "mp-mt-rotate\n" ‖ device_key_ref ‖ "\n" ‖ ts))`，`|now − ts| ≤ 300s`）。该设备其余未吊销令牌取原截止时刻和轮换时刻加 `MANIFEST_TOKEN_OVERLAP_DAYS` 中的较早值，默认重叠期为 7 天。同一设备未吊销令牌超过 2 个时吊销最旧的。SDK 在到期前 7 天内调用。
-- 吊销：设备重注册换公钥（§10）、撤销链 R4（设备吊销）、R8（宿主 App 封禁）时，该设备 / 宿主的令牌全部 `revoked_at = now` 并删缓存。
+- 设备换钥在设备范围内写入 `revoked_at`。R8 在 worker 完成宿主撤销任务时吊销任务创建时已有的令牌。两个入口在同一事务取得受影响的未过期摘要，提交后等待对应 Redis 键删除，回滚保留已有缓存。R7 租户暂停按实时租户状态拒绝鉴权，恢复后仍在原有效期的清单令牌可继续使用。
 - 租户封禁的 R7 保留清单令牌。清单在加载发布快照前检查实时租户状态，暂停时返回 3301。恢复后，仍有效的令牌按原到期时间使用。
 - 限流（`DistRateLimit`）：每令牌 60 rpm、每来源 IP 1200 rpm（容纳 NAT）、每宿主 App 清单总量 `DIST_MANIFEST_RPM_PER_HOST`（默认 20000，容量模型头部宿主约 18.7k rpm）；搜索每宿主 3000 rpm，`launch.check` 每设备 30 rpm；超限 `RateLimited`（1005）。路由在认证后选择对应凭据限流策略，见 `mp-server.md` §5。
 
@@ -99,7 +99,7 @@ let issued = ManifestTokenRepository::issue(conn, tenant_id, host_app_id, device
 
 正式轮换路由先校验 Host 签名，再解析唯一的设备时间戳和签名。迁移 0054 提供分发角色的租户内公钥锁，按租户、宿主、设备次序锁定当前有效的绑定。同事务验证 Ed25519 证明并签发新令牌。旧设备公钥在换钥后无法轮换。成功与业务错误响应使用 `Cache-Control: no-store`。 [轮换路由](../../../crates/mp-server/src/surfaces/manifest_rotation.rs)
 
-`ManifestTokenVerifier` 通过已有 `WithCredential` 装饰器为生成的清单方法鉴权。它验证唯一且格式规范的 `mt`，在 PG 点查后注入 `TenantContext`、宿主与设备属性和按令牌划分的限流标识。`last_used_at` 由后台任务尽力更新，数据库条件在多个服务实例之间限制频率。Redis 正缓存及相应失效继续在 F3 11.1 跟踪。 [清单令牌验证器](../../../crates/mp-server/src/surfaces/manifest_token.rs)
+`ManifestTokenVerifier` 通过已有 `WithCredential` 装饰器为生成的清单方法鉴权。它验证唯一且格式规范的 `mt`，在 PG 点查后注入 `TenantContext`、宿主与设备属性和按令牌划分的限流标识。`last_used_at` 由后台任务尽力更新，数据库条件在多个服务实例之间限制频率。Redis 删除超时或并发写入旧绑定时，数据库仍验证清单令牌与当前状态。 [清单令牌验证器](../../../crates/mp-server/src/surfaces/manifest_token.rs)
 
 ```rust
 let verifier = Arc::new(ManifestTokenVerifier::new(pool, Arc::new(SystemClock)));

@@ -126,8 +126,29 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
            ('{tenant}','miniapp_suspended','{{}}'),
            ('{tenant}','host_app_suspended',jsonb_build_object('host_app_id','{suspended}'::uuid));"
     )).unwrap();
-    let (pool, _) = worker_pool(&mut owner, &url);
+    let (pool, _worker_url) = worker_pool(&mut owner, &url);
     let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(end)));
+    #[cfg(feature = "redis-cache")]
+    let (worker, mut redis, hints) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:r8-hints:{}:", Uuid::new_v4());
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let mut redis = cache.connect().await.unwrap();
+        let hints = ["11", "12", "13"].map(|byte| format!("mp:mt:{}", byte.repeat(32)));
+        for address in &hints {
+            redis
+                .set(address, b"manifest binding", Some(60))
+                .await
+                .unwrap();
+        }
+        (worker.with_notifications(_worker_url, cache), redis, hints)
+    };
     let acquire = |holder| take_lease(&worker, &pool, holder);
     let mut context = acquire("revocation-worker-first");
     let mut stale = context.clone();
@@ -169,7 +190,54 @@ async fn should_revoke_2500_host_families_in_three_fenced_batches() {
         (second.families, second.access_tokens, second.done),
         (2000, 2000, false)
     );
+    #[cfg(feature = "redis-cache")]
+    {
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_r8_cache_fixture
+             CHECK (reason <> 'host_app_suspended' OR state <> 'done') NOT VALID",
+            )
+            .unwrap();
+        assert!(worker.tick(&context).await.is_err());
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_r8_cache_fixture",
+            )
+            .unwrap();
+        assert_eq!(progress(&mut owner).families, 2000);
+        for address in &hints {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "a failed job commit must retain the manifest hints"
+            );
+        }
+    }
     assert_eq!(worker.tick(&context).await.unwrap(), 500);
+    #[cfg(feature = "redis-cache")]
+    {
+        assert!(
+            redis
+                .get::<Option<String>>(&hints[0])
+                .await
+                .unwrap()
+                .is_none(),
+            "a committed R8 job must evict the revoked manifest hint"
+        );
+        for address in &hints[1..] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "newer and sibling manifest hints must remain"
+            );
+        }
+    }
     let third = progress(&mut owner);
     assert_eq!(
         (third.families, third.access_tokens, third.done),

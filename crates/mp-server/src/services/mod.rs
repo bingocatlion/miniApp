@@ -49,7 +49,7 @@ pub mod im_credentials;
 pub mod launch_check;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest_release;
-#[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub(crate) mod manifest_token_cache;
 pub mod menu;
 #[cfg(feature = "im")]

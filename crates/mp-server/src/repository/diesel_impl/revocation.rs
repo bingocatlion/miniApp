@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
+use super::manifest_token::ManifestDigestRow;
+
 /// The authenticated party that withdrew an application consent.
 #[cfg(feature = "miniapp-sdk-oauth")]
 #[derive(Clone, Copy)]
@@ -102,6 +104,12 @@ impl RevocationCause {
 /// Shared transaction entry point for R1, R2, R4 and R5.
 pub(super) struct RevocationChain;
 
+/// The committed caller may use these digests to invalidate Redis hints.
+pub(super) struct RevocationOutcome {
+    pub(super) changed: bool,
+    pub(super) manifest_digests: Vec<[u8; 32]>,
+}
+
 #[derive(QueryableByName)]
 struct DeletedHostSessions {
     #[diesel(sql_type = BigInt)]
@@ -122,7 +130,18 @@ impl RevocationChain {
         cause: RevocationCause,
         now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
+        Ok(Self::execute_with_effects(conn, tenant_id, cause, now)?.changed)
+    }
+
+    /// Returns the affected manifest hints alongside the existing change result.
+    pub(super) fn execute_with_effects(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        cause: RevocationCause,
+        now: DateTime<Utc>,
+    ) -> Result<RevocationOutcome, RepositoryError> {
         let (reason, scope) = cause.job();
+        let mut manifest_digests = Vec::new();
         let changed = match cause {
             #[cfg(feature = "miniapp-sdk-oauth")]
             RevocationCause::ConsentRevoked {
@@ -138,7 +157,8 @@ impl RevocationChain {
                 host_app_id,
                 device_key_id,
             } => {
-                revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
+                manifest_digests =
+                    revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
                 true
             }
             RevocationCause::DeviceLoggedOut { device_key_id } => {
@@ -162,7 +182,10 @@ impl RevocationChain {
             .execute(conn)?;
         }
         tracing::debug!(%tenant_id, reason, changed, "synchronous revocation applied");
-        Ok(changed)
+        Ok(RevocationOutcome {
+            changed,
+            manifest_digests,
+        })
     }
 }
 
@@ -302,14 +325,20 @@ fn revoke_device(
     device_key_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<(), RepositoryError> {
-    diesel::sql_query("SELECT mp_auth.revoke_device_manifest_credentials($1, $2, $3, $4)")
-        .bind::<SqlUuid, _>(tenant_id)
-        .bind::<SqlUuid, _>(host_app_id)
-        .bind::<SqlUuid, _>(device_key_id)
-        .bind::<Timestamptz, _>(now)
-        .execute(conn)?;
-    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)
+) -> Result<Vec<[u8; 32]>, RepositoryError> {
+    let digests = diesel::sql_query(
+        "SELECT token_hash FROM mp_auth.revoke_device_manifest_cache_keys($1, $2, $3, $4)",
+    )
+    .bind::<SqlUuid, _>(tenant_id)
+    .bind::<SqlUuid, _>(host_app_id)
+    .bind::<SqlUuid, _>(device_key_id)
+    .bind::<Timestamptz, _>(now)
+    .load::<ManifestDigestRow>(conn)?;
+    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
+    digests
+        .into_iter()
+        .map(ManifestDigestRow::into_digest)
+        .collect()
 }
 
 /// Revokes the device's OAuth families and sessions while retaining its enrollment.

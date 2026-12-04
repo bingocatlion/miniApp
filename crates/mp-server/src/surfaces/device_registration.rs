@@ -36,12 +36,20 @@ use super::{
     Envelope,
 };
 
+#[cfg(feature = "redis-cache")]
+use {
+    crate::{monitoring::SystemMetrics, services::manifest_token_cache::ManifestTokenCache},
+    mp_infra::cache::CacheClient,
+};
+
 /// Runtime dependencies for a device registration request.
 pub struct DeviceRegistrationRuntime {
     pub(crate) pool: DbPool,
     tenant_keys: TenantKeyService,
     pub(crate) clock: Arc<dyn Clock>,
     manifest_token_ttl_days: NonZeroU16,
+    #[cfg(feature = "redis-cache")]
+    manifest_cache: Option<ManifestTokenCache>,
 }
 
 impl DeviceRegistrationRuntime {
@@ -52,7 +60,16 @@ impl DeviceRegistrationRuntime {
             tenant_keys,
             clock,
             manifest_token_ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
+            #[cfg(feature = "redis-cache")]
+            manifest_cache: None,
         }
+    }
+
+    /// Enables post-commit invalidation of replaced device keys' manifest hints.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.manifest_cache = Some(ManifestTokenCache::new(client, metrics));
+        self
     }
 
     /// Selects the deployed lifetime for the device's initial manifest token.
@@ -113,7 +130,7 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
         let pool = runtime.pool.clone();
         let now = runtime.clock.now();
         let ttl_days = runtime.manifest_token_ttl_days;
-        let result = web::block(move || {
+        let (result, _revoked_manifests) = web::block(move || {
             let mut connection = pool.get()?;
             DeviceKeyRepository::register_and_issue_with_ttl(
                 &mut connection,
@@ -135,6 +152,10 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
                 .with_details(json!({"reason": "device_unknown"})),
             _ => unavailable("database"),
         })?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &runtime.manifest_cache {
+            cache.evict(&_revoked_manifests).await;
+        }
         Ok(DistDeviceRegisterResponse {
             device_key_ref: PublicIdKind::DeviceKey.encode(result.device_key_id.as_u128()),
             manifest_token: result.manifest.token.expose().to_owned(),

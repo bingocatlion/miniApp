@@ -1552,9 +1552,74 @@ async fn should_be_idempotent_when_same_public_key() {
     let replacement =
         hex::decode("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").unwrap();
     body["public_key"] = json!(URL_SAFE_NO_PAD.encode(replacement));
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    let (mut redis, prior_addresses) = {
+        use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let mut addresses = Vec::new();
+        for registration in [&first, &again] {
+            let mt = registration["data"]["manifest_token"].as_str().unwrap();
+            let result: Value = client
+                .get(format!("{origin}/v1/dist/apps/fixture/manifest"))
+                .query(&[("mt", mt)])
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(result["code"], 3000);
+            let digest = OpaqueToken::presented_hash(TokenPrefix::Manifest, mt).unwrap();
+            let address = format!("{namespace}mt:{}", hex::encode(digest));
+            assert!(redis.exists(&address).unwrap());
+            addresses.push(address);
+        }
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_r4_cache_fixture
+             CHECK (reason <> 'device_revoked') NOT VALID",
+            )
+            .unwrap();
+        let rejected = signed_at(
+            &client,
+            &origin,
+            PATH,
+            &credential.host_key,
+            &signing_key,
+            &body,
+            Utc::now().timestamp() + 10,
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(rejected.status().as_u16(), 503);
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_r4_cache_fixture",
+            )
+            .unwrap();
+        for address in &addresses {
+            assert!(
+                redis.exists(address).unwrap(),
+                "rollback must retain the active hint"
+            );
+        }
+        (redis, addresses)
+    };
     let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
     assert_eq!(changed["code"], 0);
     assert_eq!(changed["data"]["device_key_ref"], id);
+    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
+    for address in &prior_addresses {
+        assert!(
+            !redis.exists(address).unwrap(),
+            "R4 must evict prior hints before returning"
+        );
+    }
     let old_session = current_session().send().await.unwrap();
     assert_eq!(old_session.status().as_u16(), 401);
     let old_session: Value = old_session.json().await.unwrap();

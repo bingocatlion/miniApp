@@ -1258,6 +1258,12 @@ async fn main() -> std::io::Result<()> {
                     Arc::new(worker::SystemClock),
                 )
                 .with_manifest_token_ttl_days(app_config.dist.manifest_token_ttl_days);
+                #[cfg(feature = "redis-cache")]
+                let registration = if let Some(cache) = surface_cache.clone() {
+                    registration.with_redis(cache, system_metrics.clone())
+                } else {
+                    registration
+                };
                 Some(web::Data::new(registration))
             }
             _ => None,

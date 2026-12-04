@@ -261,6 +261,10 @@ BEGIN
     REVOKE EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) FROM mp_dist_app;
     GRANT EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_for_job(bigint,timestamptz) TO mp_auth_worker;
   END IF;
+  IF to_regprocedure('mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz) FROM mp_dist_app;
+    GRANT EXECUTE ON FUNCTION mp_dist.revoke_host_manifest_cache_keys_for_job(bigint,timestamptz) TO mp_auth_worker;
+  END IF;
 END $$;
 
 -- Pairwise subject mappings verify that each target belongs to the authenticated tenant.

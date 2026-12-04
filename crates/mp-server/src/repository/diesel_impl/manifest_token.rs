@@ -94,11 +94,19 @@ pub(crate) struct ManifestRotation {
     pub(crate) previous_digests: Vec<[u8; 32]>,
 }
 
-#[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
 #[derive(QueryableByName)]
-struct CachedDigest {
+pub(crate) struct ManifestDigestRow {
     #[diesel(sql_type = Binary)]
     token_hash: Vec<u8>,
+}
+
+impl ManifestDigestRow {
+    /// Validates the persisted SHA-256 width before constructing a cache identity.
+    pub(crate) fn into_digest(self) -> Result<[u8; 32], RepositoryError> {
+        self.token_hash
+            .try_into()
+            .map_err(|_| RepositoryError::Internal("invalid stored manifest digest length".into()))
+    }
 }
 
 #[derive(QueryableByName)]
@@ -401,13 +409,9 @@ impl ManifestTokenRepository {
         .bind::<SqlUuid, _>(scope.host_app_id)
         .bind::<SqlUuid, _>(device_key_id)
         .bind::<Timestamptz, _>(now)
-        .load::<CachedDigest>(conn)?
+        .load::<ManifestDigestRow>(conn)?
         .into_iter()
-        .map(|row| {
-            row.token_hash.try_into().map_err(|_| {
-                RepositoryError::Internal("invalid stored manifest digest length".into())
-            })
-        })
+        .map(ManifestDigestRow::into_digest)
         .collect()
     }
 

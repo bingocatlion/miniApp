@@ -19,7 +19,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    repository::RepositoryError,
+    repository::{diesel_impl::manifest_token::ManifestDigestRow, RepositoryError},
     worker::{Clock, Worker, WorkerCtx, WorkerError},
 };
 
@@ -142,19 +142,23 @@ impl Worker for OAuthRevocationWorker {
             None => Vec::new(),
         };
         let now = self.clock.now();
-        let processed = ctx
+        let (processed, _manifest_digests) = ctx
             .tx_blocking(move |conn| process_batch(conn, now))
             .await?;
         #[cfg(feature = "redis-cache")]
         if let Some(notifications) = &self.notifications {
+            notifications.evict_manifest_hints(&_manifest_digests).await;
             notifications.forward(receipts).await;
         }
         Ok(processed)
     }
 }
 
-/// Locks the oldest supported job and processes one batch under the worker lease.
-fn process_batch(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<usize, RepositoryError> {
+/// Processes a fenced batch and returns identities to evict after the transaction commits.
+fn process_batch(
+    conn: &mut PgConnection,
+    now: DateTime<Utc>,
+) -> Result<(usize, Vec<[u8; 32]>), RepositoryError> {
     let job = diesel::sql_query(
         "SELECT id, tenant_id, reason, scope, created_at FROM mp_auth.revocation_job
          WHERE state = 'pending' AND reason IN ('tenant_suspended', 'host_app_suspended')
@@ -163,18 +167,20 @@ fn process_batch(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<usize, R
     .get_result::<PendingJob>(conn)
     .optional()?;
     let Some(job) = job else {
-        return Ok(0);
+        return Ok((0, Vec::new()));
     };
     let host = job.host_scope()?;
     let candidates = revoke_families(conn, &job, host, now)?;
     let complete = candidates <= FAMILY_BATCH;
-    if complete {
-        finish_job(conn, &job, host, now)?;
-    }
+    let manifest_digests = if complete {
+        finish_job(conn, &job, host, now)?
+    } else {
+        Vec::new()
+    };
     let families = candidates.min(FAMILY_BATCH) as usize;
     tracing::debug!(job_id = job.id, tenant_id = %job.tenant_id, reason = %job.reason,
         families, complete, "OAuth revocation batch applied");
-    Ok(families.max(1))
+    Ok((families.max(1), manifest_digests))
 }
 
 /// Revokes a bounded set of families and their access tokens, with one extra candidate for completion.
@@ -213,19 +219,26 @@ fn revoke_families(
     Ok(row.candidates)
 }
 
-/// Revokes remaining credentials of the affected tenant or host and finishes the locked job.
+/// Revokes remaining credentials, completes the job, and returns revoked manifest digests.
 fn finish_job(
     conn: &mut PgConnection,
     job: &PendingJob,
     host_app_id: Option<Uuid>,
     now: DateTime<Utc>,
-) -> Result<(), RepositoryError> {
-    if host_app_id.is_some() {
-        diesel::sql_query("SELECT mp_dist.revoke_host_manifest_for_job($1, $2)")
-            .bind::<BigInt, _>(job.id)
-            .bind::<Timestamptz, _>(now)
-            .execute(conn)?;
-    }
+) -> Result<Vec<[u8; 32]>, RepositoryError> {
+    let manifest_digests = if host_app_id.is_some() {
+        diesel::sql_query(
+            "SELECT token_hash FROM mp_dist.revoke_host_manifest_cache_keys_for_job($1, $2)",
+        )
+        .bind::<BigInt, _>(job.id)
+        .bind::<Timestamptz, _>(now)
+        .load::<ManifestDigestRow>(conn)?
+        .into_iter()
+        .map(ManifestDigestRow::into_digest)
+        .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
     diesel::sql_query(
         "WITH devices AS MATERIALIZED (
             SELECT id FROM mp_auth.device_key WHERE tenant_id = $1 AND host_app_id = $2
@@ -254,5 +267,5 @@ fn finish_job(
     .bind::<BigInt, _>(job.id)
     .bind::<Timestamptz, _>(now)
     .execute(conn)?;
-    Ok(())
+    Ok(manifest_digests)
 }
