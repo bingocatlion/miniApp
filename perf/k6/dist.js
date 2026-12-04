@@ -23,6 +23,7 @@ const hotTokens = 20;
 const phase = __ENV.DIST_PHASE;
 const duration = __ENV.DIST_DURATION;
 const scale = Number(__ENV.DIST_SCALE || 1);
+const manifestVuBufferMs = Number(__ENV.DIST_MANIFEST_VU_BUFFER_MS ?? 500);
 
 if (origins.length !== 3 || !origins.every(origin => /^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin))) {
   throw new Error('The distribution fixture requires three loopback origins');
@@ -30,16 +31,20 @@ if (origins.length !== 3 || !origins.every(origin => /^http:\/\/127\.0\.0\.1:[0-
 if (!['warm', 'cold'].includes(phase) || !(scale > 0 && scale <= 1)) {
   throw new Error('Invalid distribution workload');
 }
+if (!Number.isInteger(manifestVuBufferMs) || manifestVuBufferMs < 1 || manifestVuBufferMs > 3000) {
+  throw new Error('Manifest VU buffer must be between 1 and 3000 ms');
+}
 
 // The arrival-rate executors keep their requested rate independent of latency.
 function scenario(execName, requestsPerSecond) {
+  const vuBufferMs = execName === 'launchCheck' ? 500 : manifestVuBufferMs;
   return {
     executor: 'constant-arrival-rate',
     exec: execName,
     rate: requestsPerSecond,
     timeUnit: '1s',
     duration,
-    preAllocatedVUs: Math.max(20, Math.ceil(requestsPerSecond * 0.5)),
+    preAllocatedVUs: Math.max(20, Math.ceil(requestsPerSecond * vuBufferMs / 1000)),
     maxVUs: Math.max(50, requestsPerSecond * 3),
     gracefulStop: '10s',
   };
@@ -49,6 +54,8 @@ const workload = phase === 'cold' ? { cold: 300 } : { hot: 900, cold: 100, launc
 const configuredRates = Object.fromEntries(Object.entries(workload)
   .map(([name, rate]) => [name, Math.max(1, Math.round(rate * scale))]));
 const handlers = { hot: 'hotManifest', cold: 'coldManifest', launch: 'launchCheck' };
+const scenarios = Object.fromEntries(Object.entries(configuredRates)
+  .map(([name, rate]) => [name, scenario(handlers[name], rate)]));
 const diagnosticEnabled = __ENV.DIST_DIAGNOSTICS === '1';
 const durationSeconds = Number(duration?.slice(0, -1));
 if (diagnosticEnabled && (!/^\d+s$/.test(duration ?? '') || !Number.isSafeInteger(durationSeconds) || durationSeconds < 1)) {
@@ -76,8 +83,7 @@ for (let window = 0; window < windowCount; window++) {
 }
 
 export const options = {
-  scenarios: Object.fromEntries(Object.entries(configuredRates)
-    .map(([name, rate]) => [name, scenario(handlers[name], rate)])),
+  scenarios,
   summaryTrendStats: ['count', 'p(50)', 'p(95)', 'p(99)'],
   systemTags: ['status', 'name', 'scenario', 'method', 'expected_response', 'error_code'],
   thresholds: diagnosticThresholds,
@@ -205,6 +211,10 @@ export function handleSummary({ metrics, state }) {
       droppedIterations: metrics.dropped_iterations?.values.count ?? 0,
       durationMs: state.testRunDurationMs,
       configuredRates,
+      configuredVUs: Object.fromEntries(Object.entries(scenarios).map(([name, config]) => [name, {
+        preAllocated: config.preAllocatedVUs, maximum: config.maxVUs,
+      }])),
+      peakActiveVUs: metrics.vus?.values.max ?? null,
       ...(diagnosticEnabled ? { requestWindows: requestWindows(metrics) } : {}),
     }),
   };

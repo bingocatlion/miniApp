@@ -7,3 +7,9 @@ F3 30 分钟混合场景报告了 80,130 次传输失败及 90,727 次丢弃迭�
 本地回环探针在无监听端口复现连接拒绝。修复前聚合回执缺少窗口。修复后热清单、冷清单和启动检查的窗口分别记录 `1212`，窗口请求数与全程请求数一致。真实 PostgreSQL 17、Redis 7 和三台 API 的冷阶段回执记录了 18,001 次清单请求、零传输失败、一个完整请求窗口和 6 条资源采样。 [回环探针](../../perf/k6/dist-diagnostic-probe.py) · [k6 错误码](https://grafana.com/docs/k6/latest/javascript-api/error-codes/) · [复跑说明](../handoff/TASK-SNAPSHOT-2026-12-04-f3-dist-baseline.md#分段复跑)
 
 Docker 恢复响应后，六分钟短测的容器事件记录显示 `oom`，k6 暖阶段以 `-9` 退出。随后用 5% 速率执行独立冷、暖烟测，两阶段的资源 JSONL 与汇总逐条一致，分窗口计数与全程请求数一致，丢弃迭代均为零。
+
+## 清单虚拟用户的预分配
+
+加上容器内存上限后，三分钟混合短测零 OOM 和零传输错误，清单仍丢弃 187 次迭代，请求缺口集中在最后一分钟。清单场景原有固定预分配系数，报告也没有保存其配置。增加 `--manifest-vu-buffer-ms` 后，用 k6 `inspect` 验证默认的清单预分配为 450/50，800 ms 配置下为 720/80。两套配置的三个场景速率与启动检查分配一致。 [回环与配置探针](../../perf/k6/dist-diagnostic-probe.py) · [k6 丢弃迭代](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/)
+
+800 ms 的本地实测验证了预分配与峰值并发字段。三分钟混合场景零传输失败、零 OOM，丢弃 1,531 次迭代。默认值继续为 500 ms，F3 正式长测仍须满足持续负载要求。 [对照结果](../handoff/TASK-SNAPSHOT-2026-12-04-f3-dist-baseline.md#内存隔离与清单并发)

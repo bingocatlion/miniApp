@@ -37,6 +37,19 @@ def probe(work, endpoint, diagnostics):
     return json.loads(summary.read_text())
 
 
+def manifest_vu_profile(work, buffer_ms):
+    """Inspect the arrival rates and VU limits without starting a workload."""
+    env = os.environ | {
+        'DIST_FIXTURE': str(work), 'DIST_PHASE': 'warm', 'DIST_DURATION': '2s',
+        'DIST_SCALE': '1', 'DIST_MANIFEST_VU_BUFFER_MS': str(buffer_ms),
+    }
+    workload = Path(__file__).with_name('dist.js').resolve()
+    result = subprocess.check_output(['k6', 'inspect', '--include-system-env-vars', str(workload)],
+                                     env=env, text=True)
+    return {name: (scenario['rate'], scenario['preAllocatedVUs'], scenario['maxVUs'])
+            for name, scenario in json.loads(result)['scenarios'].items()}
+
+
 def main():
     """Verify that the aggregate and optional per-window counters agree."""
     with socket.socket() as candidate:
@@ -60,6 +73,12 @@ def main():
             assert sample['transportErrorCounts'] == {'1212': sample['requests']}, sample
         assert scenarios['hot']['requests'] + scenarios['cold']['requests'] == data['manifest']['requests']
         assert scenarios['launch']['requests'] == data['launch']['requests']
+        assert manifest_vu_profile(work, 500) == {
+            'hot': (900, 450, 2700), 'cold': (100, 50, 300), 'launch': (500, 250, 1500),
+        }
+        assert manifest_vu_profile(work, 800) == {
+            'hot': (900, 720, 2700), 'cold': (100, 80, 300), 'launch': (500, 250, 1500),
+        }
         print(json.dumps(window, indent=2))
 
 

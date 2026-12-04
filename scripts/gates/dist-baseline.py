@@ -472,6 +472,7 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
                 'DIST_FIXTURE': str(private), 'DIST_SUMMARY': str(target),
                 'DIST_PHASE': phase, 'DIST_DURATION': f'{duration}s', 'DIST_SCALE': str(args.scale),
                 'DIST_DIAGNOSTICS': '1' if args.diagnostics else '0',
+                'DIST_MANIFEST_VU_BUFFER_MS': str(args.manifest_vu_buffer_ms),
             }, stdout=log, stderr=log)
         try:
             while True:
@@ -528,6 +529,8 @@ def main():
     parser.add_argument('--scale', type=float, default=1)
     parser.add_argument('--diagnostics', action='store_true',
                         help='include request windows and PostgreSQL and container resource samples')
+    parser.add_argument('--manifest-vu-buffer-ms', type=int, default=500, choices=range(1, 3001),
+                        metavar='1..3000', help='request-time budget used to preallocate manifest VUs')
     parser.add_argument('--inside-container', action='store_true',
                         help='start private PostgreSQL and Redis in the dedicated benchmark container')
     args = parser.parse_args()
