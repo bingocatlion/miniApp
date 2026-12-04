@@ -14,9 +14,9 @@ import type { SdkEventListener } from './events.js';
 import type { Surface } from './fallback/descriptor.js';
 import { HttpClient, type AuthState } from './fallback/http-client.js';
 import type { RateLimitSnapshot } from './fallback/rate-limit.js';
-import { createDev } from './generated/dev.js';
-import { createOps } from './generated/ops.js';
-import { createTenant } from './generated/tenant.js';
+import type { Call, createDev } from './generated/dev.js';
+import type { createOps } from './generated/ops.js';
+import type { createTenant } from './generated/tenant.js';
 import type { SdkLogger } from './logger.js';
 import { ConsoleEngine } from './wasm-engine.js';
 
@@ -50,12 +50,18 @@ export interface ConsoleSdkOptions {
   logger?: SdkLogger;
 }
 
-/** Generated management namespace of a surface. */
-export type ManagementOf<S extends Surface> = S extends 'dev'
-  ? ReturnType<typeof createDev>
-  : S extends 'tenant'
-    ? ReturnType<typeof createTenant>
-    : ReturnType<typeof createOps>;
+interface GeneratedManagement {
+  dev: ReturnType<typeof createDev>;
+  tenant: ReturnType<typeof createTenant>;
+  ops: ReturnType<typeof createOps>;
+}
+
+/** A generated namespace and its named surface alias. */
+export type ManagementOf<S extends Surface> = {
+  [K in S]: GeneratedManagement[K] & Readonly<Record<K, GeneratedManagement[K]>>;
+}[S];
+
+export type ManagementFactory<S extends Surface> = (call: Call) => GeneratedManagement[S];
 
 /** Readiness vector of an instance. `realtime` stays undefined in the foundation build (CS-01). */
 export interface ReadinessSnapshot {
@@ -111,20 +117,11 @@ export function instanceKey(surface: Surface, baseUrl: string, tenantId?: string
 }
 
 /**
- * Builds the generated management namespace over a pipeline.
- * @param surface surface
- * @param client pipeline
- */
-function managementOf<S extends Surface>(surface: S, client: HttpClient): ManagementOf<S> {
-  const ns = surface === 'dev' ? createDev(client.call) : surface === 'tenant' ? createTenant(client.call) : createOps(client.call);
-  return ns as ManagementOf<S>;
-}
-
-/**
  * Creates one instance (no registry interaction).
  * @param o options
+ * @param createManagement generated factory selected by the entry point
  */
-function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }): ConsoleSdk<S> {
+function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }, createManagement: ManagementFactory<S>): ConsoleSdk<S> {
   const surface = o.surface;
   const baseUrl = normalizeBaseUrl(o.baseUrl);
   let key = instanceKey(surface, baseUrl, o.tenantId);
@@ -144,6 +141,7 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
     ...(o.onEvent === undefined ? {} : { onEvent: o.onEvent }),
   });
   engine = new ConsoleEngine({ ...o, baseUrl }, reason => client.emitFallback({ surface, requested: o.engine ?? 'auto', reason }));
+  const namespace = createManagement(client.call);
   const sdk: ConsoleSdk<S> = {
     surface,
     get engine() { return engine.engine; },
@@ -154,7 +152,7 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
     get tenantId() {
       return client.tenantId;
     },
-    management: managementOf(surface, client),
+    management: { ...namespace, [surface]: namespace } as ManagementOf<S>,
     realtime: undefined,
     readiness: () => ({ engine: engine.engine, foundation: disposed ? 'disposed' : 'ready', management: client.authState(), realtime: undefined }),
     setTenant(tenantId) {
@@ -162,22 +160,23 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
       const next = instanceKey(surface, baseUrl, tenantId);
       if (next === key) return;
       const other = instances.get(next);
-      if (other && other !== (sdk as ConsoleSdk<Surface>)) throw localError(1001, { reason: 'instance_exists', key: next });
-      if (instances.get(key) === (sdk as ConsoleSdk<Surface>)) instances.delete(key);
+      if (other && other !== registered) throw localError(1001, { reason: 'instance_exists', key: next });
+      if (instances.get(key) === registered) instances.delete(key);
       client.setTenant(tenantId);
       key = next;
-      if (!disposed) instances.set(key, sdk as ConsoleSdk<Surface>);
+      if (!disposed) instances.set(key, registered);
     },
     on: (l) => client.on(l),
     rateLimit: () => client.rateLimit(),
     async dispose() {
       if (disposed) return;
       disposed = true;
-      if (instances.get(key) === (sdk as ConsoleSdk<Surface>)) instances.delete(key);
+      if (instances.get(key) === registered) instances.delete(key);
       client.dispose();
       engine.dispose();
     },
   };
+  const registered = sdk as unknown as ConsoleSdk<Surface>;
   return sdk;
 }
 
@@ -185,16 +184,17 @@ function createInstance<S extends Surface>(o: ConsoleSdkOptions & { surface: S }
  * Creates (or returns the registered) SDK instance for `(surface, baseUrl, tenantId?)`. Concurrent calls with the
  * same key share one initialization.
  * @param o options
+ * @param createManagement generated factory selected by the entry point
  * @returns the instance
  * @throws ConsoleSdkError 9012 if WASM is required outside a supported browser
  */
-export async function initConsoleSdk<S extends Surface>(o: ConsoleSdkOptions & { surface: S }): Promise<ConsoleSdk<S>> {
+export async function initSurface<S extends Surface>(o: ConsoleSdkOptions & { surface: S }, createManagement: ManagementFactory<S>): Promise<ConsoleSdk<S>> {
   const key = instanceKey(o.surface, o.baseUrl, o.tenantId);
   const existing = instances.get(key);
   if (existing) return existing as unknown as ConsoleSdk<S>;
   const inflight = pending.get(key);
   if (inflight) return (await inflight) as unknown as ConsoleSdk<S>;
-  const p = Promise.resolve().then(() => createInstance(o) as unknown as ConsoleSdk<Surface>);
+  const p = Promise.resolve().then(() => createInstance(o, createManagement) as unknown as ConsoleSdk<Surface>);
   pending.set(key, p);
   try {
     const sdk = await p;

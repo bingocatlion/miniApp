@@ -34,7 +34,8 @@
 
 ## 3. 接入生成器产物（第 4–6 周，FE）
 
-- [ ] 3.1 接入 f1 `gen-sdk.mjs` 产出的 `generated/{types,dev,tenant,ops,permissions,error-codes}.ts` 与 `fallback/management.ts`，导出 `./dev`、`./tenant`、`./ops`、`./fallback`、`./vue` 入口；依赖：f1 任务 4.4（TS 生成物）；验证：`pnpm -F @mp/console-sdk build` 成功，`sdk.management.tenant.reviews.decide` 类型可用
+- [x] 3.1 接入 f1 `gen-sdk.mjs` 产出的 `generated/{types,dev,tenant,ops,permissions,error-codes}.ts` 与 `fallback/management.ts`，导出 `./dev`、`./tenant`、`./ops`、`./fallback`、`./vue` 入口；依赖：f1 任务 4.4（TS 生成物）；验证：`pnpm -F @mp/console-sdk build` 成功，`sdk.management.tenant.reviews.decide` 类型可用
+  - 2026-12-04 Node 22 复验可移植发布包的六个入口及独立 Vue 宿主，外部 NodeNext 项目通过租户审核方法的类型检查。各分面 bundle 仅包含该面的生成方法，六入口均通过 gzip 门禁。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-package-entries.md)
 - [x] 3.2 生成 `packages/shared/src/perm-codes.ts`、`rules.<methodId>`、`error.*` key 清单；依赖：f1 任务 4.4、4.7（`perm-codes.ts` 与 `permissions.json`）；验证：契约测试 `perm-codes` 与 catalog 方法 ID 集合相等
   - 2026-12-04 表单规则接入单源生成与漂移门禁。契约测试核对 262 个方法的权限码、文案 ID 与表单规则 key，校验错误文案词典及典型输入约束。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-form-rules.md)
 - [x] 3.3 依赖 f1 任务 4.9、4.10，CI 加 `gen-sdk.mjs --check`、`v-auth` 码集合外检查与 CS-14 覆盖断言（每面 `inbox.list` / `inbox.mark_read` 及 R16 新增方法均有 fn）；验证：手改生成物的分支 CI 失败（CS-10）

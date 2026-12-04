@@ -1,11 +1,9 @@
 import { ConsoleSdkError, initConsoleSdk, isConsoleSdkError, isPendingApproval, localError } from '@mp/console-sdk';
-import type { ConsoleSdk, ConsoleSdkOptions, CredentialProvider, PendingApproval, Surface } from '@mp/console-sdk';
+import type { ConsoleSdkOptions, CredentialProvider, Surface } from '@mp/console-sdk';
+import type { FlatResult, MpApi } from '@mp/console-sdk/vue';
 import { mapSdkError, type MpFlatError } from './sdk-error';
 
-export type FlatResult<T> =
-  | { data: T; error: null; pendingApproval?: never }
-  | { data: null; error: MpFlatError; pendingApproval?: never }
-  | { data: null; error: null; pendingApproval: Pick<PendingApproval, 'approval_id'> };
+export type { FlatResult, MpApi } from '@mp/console-sdk/vue';
 
 export interface CreateMpApiOptions<S extends Surface> extends Omit<ConsoleSdkOptions, 'surface' | 'credential' | 'onUnauthorized'>, CredentialProvider {
   surface: S;
@@ -17,13 +15,8 @@ export interface CreateMpApiOptions<S extends Surface> extends Omit<ConsoleSdkOp
   isOnline?: () => boolean;
 }
 
-export interface MpApi<S extends Surface> {
-  sdk: ConsoleSdk<S>;
-  api: ConsoleSdk<S>['management'];
-  flat<T>(call: () => Promise<T>): Promise<FlatResult<T>>;
-}
-
-const adapters = new WeakMap<ConsoleSdk<Surface>, MpApi<Surface>>();
+// A lookup uses the exact typed SDK instance that produced the adapter.
+const adapters = new WeakMap<object, unknown>();
 const surfacePrefix = { dev: 'dev', tenant: 'tenant', ops: 'admin' };
 
 /** Validates the configured gateway and removes the matching API surface suffix when present. */

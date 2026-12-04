@@ -68,7 +68,7 @@ export function renderNamespace(doc, surface) {
     const spec = `{ id: '${m.id}', method: '${route.method}', path: '${route.path}', idempotent: ${m.idempotent} }`;
     insert(tree, path, `(${args}) => call<${base}Request, ${base}Response>(${spec}, [${params.map(camel).join(', ')}], body, opts)`);
   }
-  return `${HEADER(doc.contract_hash)}import type { ${[...imports].sort().join(', ')} } from './types';
+  return `${HEADER(doc.contract_hash)}import type { ${[...imports].sort().join(', ')} } from './types.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export interface MethodRef { id: string; method: HttpMethod; path: string; idempotent: boolean }
@@ -110,7 +110,7 @@ export const RESERVED_RANGES = ${JSON.stringify(errors.reserved.map((r) => [r.fr
 export function renderFallback(doc) {
   return `${HEADER(doc.contract_hash)}// Minimal fetch transport for the generated namespaces. @mp/console-sdk (f8) wraps it with the
 // full pipeline: retry classes R0–R4, single-flight refresh, X-Tenant-Id, RateLimit handling.
-import type { Call, CallOptions, MethodRef } from '../generated/dev';
+import type { Call, CallOptions, MethodRef } from '../generated/dev.js';
 
 export interface Envelope<T> { code: number; message: string; data?: T; error_key?: string; request_id?: string; details?: unknown }
 

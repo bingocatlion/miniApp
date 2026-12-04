@@ -1,0 +1,58 @@
+{
+  "passed": true,
+  "esbuild": "0.28.2",
+  "gzip": {
+    "level": 6,
+    "zlib": "1.3.1-e00f703"
+  },
+  "entries": [
+    {
+      "entry": ".",
+      "target": "./dist/index.js",
+      "limitBytes": 60000,
+      "bytes": 70620,
+      "gzipBytes": 15272,
+      "passed": true
+    },
+    {
+      "entry": "./dev",
+      "target": "./dist/dev.js",
+      "limitBytes": 60000,
+      "bytes": 31576,
+      "gzipBytes": 8995,
+      "passed": true
+    },
+    {
+      "entry": "./tenant",
+      "target": "./dist/tenant.js",
+      "limitBytes": 60000,
+      "bytes": 33605,
+      "gzipBytes": 9203,
+      "passed": true
+    },
+    {
+      "entry": "./ops",
+      "target": "./dist/ops.js",
+      "limitBytes": 60000,
+      "bytes": 35068,
+      "gzipBytes": 9409,
+      "passed": true
+    },
+    {
+      "entry": "./fallback",
+      "target": "./dist/fallback/index.js",
+      "limitBytes": 60000,
+      "bytes": 20049,
+      "gzipBytes": 6559,
+      "passed": true
+    },
+    {
+      "entry": "./vue",
+      "target": "./dist/vue/index.js",
+      "limitBytes": 60000,
+      "bytes": 27751,
+      "gzipBytes": 8538,
+      "passed": true
+    }
+  ]
+}

@@ -15,6 +15,7 @@ import { newTraceId, traceparent } from '../ids.js';
 import { noopLogger, redactHeaders, type SdkLogger } from '../logger.js';
 import { SDK_VERSION } from '../version.js';
 import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor.js';
+import type { Envelope as GeneratedEnvelope } from './management.js';
 import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit.js';
 import { RefreshGate } from './refresh-gate.js';
 import { RETRY_POLICY, backoffDelayMs, isAutoRetryable, isReadTransportRetryable, serverRetryDelayMs, sleep } from './retry.js';
@@ -68,16 +69,8 @@ export interface HttpClientOptions {
   uploadTimeoutMs?: number;
 }
 
-/** Response envelope (api-conventions.md §2). */
-interface Envelope {
-  code?: unknown;
-  message?: unknown;
-  error_key?: unknown;
-  request_id?: unknown;
-  details?: unknown;
-  data?: unknown;
-  pagination?: unknown;
-}
+/** Unvalidated response fields from the generated envelope and pagination convention. */
+type Envelope = Partial<Record<keyof GeneratedEnvelope<unknown> | 'pagination', unknown>>;
 
 /** Management readiness of an instance (console-sdk.md §2 `ReadinessSnapshot.management`). */
 export type AuthState = 'authenticated' | 'reauth_required' | 'anonymous';

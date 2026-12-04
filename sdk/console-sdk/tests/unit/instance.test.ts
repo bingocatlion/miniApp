@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isConsoleSdkError } from '../../src/errors';
 import type { SdkEvent } from '../../src/events';
-import { disposeAllConsoleSdks, getConsoleSdk, initConsoleSdk, instanceKey, listConsoleSdks } from '../../src/instance';
+import { disposeAllConsoleSdks, getConsoleSdk, initConsoleSdk, instanceKey, listConsoleSdks } from '../../src/index';
 import { createFakeServer, createTestCredential, fail, ok, type Rule } from '../helpers/fake-server';
 
 const STAGING = 'https://staging.example.com';

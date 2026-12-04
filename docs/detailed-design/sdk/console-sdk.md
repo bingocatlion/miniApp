@@ -10,6 +10,7 @@ sdk/console-sdk/                          npm: @mp/console-sdk
 ├── wasm/                                 由 bindings-wasm 产出：mp_console_{dev,tenant,ops}_bg.wasm + glue
 ├── src/
 │   ├── index.ts                          initConsoleSdk、类型导出
+│   ├── {dev,tenant,ops}.ts               各管理面入口与生成方法
 │   ├── loader.ts                         [参: sdk/src/wasm-adapter.ts `initWasm`/`WasmSdk`] 懒加载、多实例注册表
 │   ├── instance.ts                       [参: services.impl.ts getSdkInstance/getSdkInstances/setActiveSdkInstance] 按 (surface, baseUrl, tenant) 建实例，去掉全局单例
 │   ├── credential.ts                     [参: services.impl.ts setExternalTokenGetter/setExternalAuthRefresher] CredentialProvider
@@ -19,7 +20,7 @@ sdk/console-sdk/                          npm: @mp/console-sdk
 │   │   ├── http-client.ts                [搬: services.impl.ts HttpClientService 3348–3570] fetch 实现，401 single-flight
 │   │   └── management.ts                 生成：与 wasm 同签名的 TS 实现
 │   ├── realtime/                         仅 ops 包：[参: messaging.ts、services.impl.ts PeerMessagingService]
-│   ├── vue/composables.ts                [参: sdk/src/composables.ts] useSdk/useAuth/useMenus/useAccessCodes + 新增 useList/useMutation
+│   ├── vue/                             依赖宿主 Vue 的 useSdk/useAuth/useMenus/useAccessCodes/useList/useMutation
 │   └── auth/flows.ts                     [参: api-client/src/auth-flows.ts] 登录 / MFA / 刷新流程（Bearer 模式）
 └── scripts/gen-sdk.mjs                   [参: api-client scripts/gen-api.mjs] 读 docs/contracts/catalog.json
 ```
@@ -63,6 +64,7 @@ export interface ConsoleSdk<S extends Surface> {
 
 - `loader.ts` 在首次符合条件的管理请求上加载所选管理面的 WASM 二进制和 ESM 绑定。相同管理面和产物 URL 共享一个 `WebAssembly.Module` 和一次初始化，每个 SDK 实例单独创建 Rust `ManagementClient`。默认用 SDK 包内产物，控制台产物按管理面部署到 `console-wasm/`。
 - 多实例键 `(surface, baseUrl, tenantId?)`；同页两个环境（预发 / 生产）各自 token 与 baseUrl，不串（`P-ENV-ISO`）。来源 `services.impl.ts` 的模块级 `inflightAuthRefreshPromise` 改为实例字段。
+- `@mp/console-sdk/{dev,tenant,ops}` 的 `initConsoleSdk(options)` 固定管理面，构建时只加载本面的生成方法。三面入口和根入口共享实例注册表。`sdk.management.tenant.reviews.decide` 与租户实例的 `sdk.management.reviews.decide` 调用同一生成方法。
 - 登录、资料确认和授权菜单初始化使用 TS 管线。控制台在登录及 MFA 完成后的首次管理请求加载 WASM。`engine: 'auto'` 在加载失败时通过 TS 继续请求，并为该实例上报一次 `console.sdk.fallback`。`engine: 'ts'` 不加载 WASM。浏览器内 `engine: 'wasm'` 在首次符合加载条件的请求上用 9012 报告初始化失败。
 
 宿主已有管理面会话时，可以直接发起管理请求。
@@ -163,32 +165,25 @@ export function isPendingApproval(r: unknown): r is PendingApproval   // 生成�
 
 ## 6. Vue composables
 
+`@mp/console-sdk/vue` 使用宿主的 Vue 3.5。应用在启动时将 SDK 加载器交给 `provideConsoleSdk`，组件用 `useSdk(surface)` 取得该加载器。`useMenus` 返回可加载的原始菜单，路由映射由宿主负责。
+
 ```ts
-export function useSdk<S extends Surface>(): {
-  sdk: ShallowRef<ConsoleSdk<S> | null>; ready: ComputedRef<boolean>; error: Ref<Error | null>
-  init(o: ConsoleSdkOptions & { surface: S }): Promise<ConsoleSdk<S>>
-}
-export function useAuth(): {
-  user: ShallowRef<AuthUserDto | null>; isAuthenticated: ComputedRef<boolean>; mfaChallenge: Ref<string | null>
-  login(p: { username: string; password: string; captcha?: string; totp?: string }): Promise<'ok' | 'mfa_required'>
-  verifyMfa(code: string): Promise<void>
-  logout(): Promise<void>
-  refreshUser(): Promise<void>               // auth.user_info
-}
-export function useMenus(): { menus: ShallowRef<MenuTree[]>; load(): Promise<void> }            // auth.menu → elegant-router 动态路由
-export function useAccessCodes(): { codes: ComputedRef<Set<string>>; has(code: string): boolean } // auth.user_info.buttons；v-auth 指令读这里
-export function useList<T, Q extends PageQuery>(
-  fetcher: (q: Q) => Promise<Page<T>>, initial: Q, o?: { immediate?: boolean; pollMs?: number }
-): { items: Ref<T[]>; pagination: Ref<Pagination>; loading: Ref<boolean>; error: Ref<ConsoleSdkError | null>
-     query: Q; refresh(): Promise<void>; setPage(p: number, size?: number): Promise<void>; setSort(s: string): Promise<void> }
-export function useMutation<A extends unknown[], R>(
-  cmd: (...a: A) => Promise<R>, o?: { onSuccess?(r: R): void; invalidates?: Array<{ refresh(): Promise<void> }>; permission?: string }
-): { run(...a: A): Promise<R | undefined>; loading: Ref<boolean>; error: Ref<ConsoleSdkError | null>
-     state: Ref<'idle' | 'running' | 'success' | 'error' | 'conflict' | 'awaiting_approval'>; approvalId: Ref<string | null> }
+import { initConsoleSdk } from '@mp/console-sdk/tenant';
+import { provideConsoleSdk, useMenus, useSdk } from '@mp/console-sdk/vue';
+
+provideConsoleSdk(app, () => initConsoleSdk({
+  baseUrl: window.location.origin,
+  credential: consoleSessionProvider,
+}));
+
+// 在 Vue 组件的 setup 中读取当前应用的租户菜单。
+const { menus, load, loading, error } = useMenus(useSdk('tenant'));
+await load();
 ```
 
+- `useAuth({ api, storage, effects })` 管理登录、MFA 挑战、资料刷新及退出。`useAccessCodes({ profile, bypass, explain })` 从资料派生 `accessCodes`、`hasAuth()` 与 `gateReason()`。`useList(query, { sdk, immediate, pollMs })` 按 Vue 作用域取消请求并根据 SDK 限流观测调整轮询。
 - `useMutation` 在 `permission` 不在 `useAccessCodes` 中时直接拒绝（不发请求）；`run` 期间同一实例防重入（重复点击复用 promise 与 request_id）。
-- soybean 适配（与 `frontend/consoles.md` §3 同一方案）：控制台 app 不再用 `createFlatRequest`；`@mp/console-sdk-adapter` 的 `createMpApi()` 暴露 `api = sdk.management` 与 `flat(call)`（把生成方法包装成 soybean 的 `{data, error}`），`src/service/api/*.ts` 只调用 `flat(() => api.<resource>.<verb>(…))`；登出码处理（1102 静默、1200/1301/1303 弹窗）在 adapter 的 `mapSdkError`，1101 由 SDK R1 处理。不提供任意 URL 的 `http.call`。错误提示统一 `window.$message.error(toUserMessage(e, $t))`。
+- soybean 适配器复用 SDK 的组合函数。`@mp/console-sdk-adapter` 的 `createMpApi()` 为应用提供带登出效果的 `flat(call)`，并管理静默登出、弹窗和权限说明。elegant-router 的菜单转换继续由适配包负责。
 
 ## 7. TS 回退（HttpClientService）
 

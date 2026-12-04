@@ -4,6 +4,10 @@ import vue from '@vitejs/plugin-vue';
 import { configDefaults, defineConfig } from 'vitest/config';
 
 const workspace = fileURLToPath(new URL('.', import.meta.url));
+const consoleSdkAliases = [
+  { find: /^@mp\/console-sdk$/, replacement: fileURLToPath(new URL('../sdk/console-sdk/src/index.ts', import.meta.url)) },
+  { find: /^@mp\/console-sdk\/vue$/, replacement: fileURLToPath(new URL('../sdk/console-sdk/src/vue/index.ts', import.meta.url)) }
+];
 const consoles = ['developer', 'tenant', 'operations'];
 const apps = [...consoles, 'website'];
 const coverageGroups = [
@@ -12,6 +16,7 @@ const coverageGroups = [
     `apps/${app}/src/{composables,hooks}/**/*.{js,jsx,ts,tsx,vue}`
   ]),
   'packages/console-sdk-adapter/src/vue/**/*.ts',
+  '../sdk/console-sdk/src/vue/**/*.ts',
   'packages/shared/src/async-state/*.ts'
 ];
 
@@ -22,7 +27,7 @@ function application(name: string) {
   return {
     root,
     resolve: {
-      alias: { '@': join(root, 'src'), '~': root },
+      alias: [...consoleSdkAliases, { find: '@', replacement: join(root, 'src') }, { find: '~', replacement: root }],
       dedupe: ['vue', 'pinia']
     },
     define: { BUILD_TIME: JSON.stringify('vitest') },
@@ -45,6 +50,7 @@ export default defineConfig({
       ...apps.map(application),
       {
         root: join(workspace, 'packages/console-sdk-adapter'),
+        resolve: { alias: consoleSdkAliases, dedupe: ['vue'] },
         test: { name: 'console-sdk-adapter', environment: 'node', include: ['tests/**/*.test.ts'] }
       },
       {
@@ -54,7 +60,8 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
-      include: coverageGroups,
+      allowExternal: true,
+      include: coverageGroups.map(group => group.startsWith('../') ? join(workspace, group) : group),
       reporter: ['text', 'json-summary', 'lcov'],
       thresholds: Object.fromEntries(coverageGroups.map(group => [group, { lines: 70 }]))
     }

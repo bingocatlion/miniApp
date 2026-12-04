@@ -38,6 +38,7 @@ export default defineConfig(configEnv => {
       ]
     },
     resolve: {
+      dedupe: ['vue'],
       tsconfigPaths: true
     },
     css: {

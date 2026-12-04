@@ -5,18 +5,24 @@
   "description": "Owl console management SDK: TS fallback pipeline and generated namespaces",
   "type": "module",
   "engines": { "node": ">=22" },
+  "peerDependencies": { "vue": "^3.5.43" },
+  "peerDependenciesMeta": { "vue": { "optional": true } },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./fallback": { "types": "./dist/fallback/index.d.ts", "import": "./dist/fallback/index.js" }
+    "./dev": { "types": "./dist/dev.d.ts", "import": "./dist/dev.js" },
+    "./tenant": { "types": "./dist/tenant.d.ts", "import": "./dist/tenant.js" },
+    "./ops": { "types": "./dist/ops.d.ts", "import": "./dist/ops.js" },
+    "./fallback": { "types": "./dist/fallback/index.d.ts", "import": "./dist/fallback/index.js" },
+    "./vue": { "types": "./dist/vue/index.d.ts", "import": "./dist/vue/index.js" }
   },
   "files": ["dist", "wasm"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "build:wasm": "bash ../scripts/build-console-wasm.sh",
     "check:size": "node check-size.mjs",
-    "check:exports": "node --input-type=module -e \"await import('@mp/console-sdk'); await import('@mp/console-sdk/fallback');\"",
+    "check:exports": "node --test tests/verify-exports.mjs && tsc -p tests/tsconfig.exports.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:size": "node --test tests/verify-size.mjs"
@@ -25,6 +31,7 @@
     "@types/node": "22.15.30",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
-    "vitest": "3.2.4"
+    "vitest": "3.2.4",
+    "vue": "3.5.43"
   }
 }
