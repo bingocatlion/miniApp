@@ -380,6 +380,10 @@ async fn post(
     code: u64,
 ) -> Value {
     let mut request = client.post(format!("{origin}/api/v1/{path}")).json(&input);
+    if path.ends_with("/auth/mfa:enroll") {
+        // The debug binary computes ten Argon2id recovery hashes within this request.
+        request = request.timeout(Duration::from_secs(15));
+    }
     if path.starts_with("tenant/") {
         request = request.header("host", "console.invalid");
     }

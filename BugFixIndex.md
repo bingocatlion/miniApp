@@ -649,3 +649,4 @@
 | 2026-12-04 | BF-20261204-F5-CI-01 | 独立 IM 宿主的 OAuth feature 测试误报 | F5 / 便携构建 CI | 源码断言固定两个挂载，并行路由清单读取了进程内的模拟挂载 | Cargo 依赖边界、feature 负例、便携路由合同及 12 次并行复验 | [详情](docs/bugfix/BugFix-20261204-portable-im-oauth-ci.md) |
 | 2026-12-04 | BF-20261204-F8-EXPORT-01 | 控制台 SDK 子路径及 NodeNext 消费失败 | F8 / SDK 发布包 | 缺少分面导出，生成声明省略 ESM 扩展名 | 对发布包运行六入口导入、分面打包分析和外部 NodeNext 类型检查 | [详情](docs/bugfix/BugFix-20261204-console-sdk-esm-exports.md) |
 | 2026-12-04 | BF-20261204-F8-LOGIN-01 | 邮箱验证页的过渡拦住登录操作 | F8 / 开发者控制台 | 验证模块在 Vue Transition 下渲染多个根节点 | 使用单一根容器，在真实 Chrome 中点击返回登录并完成认证 | [详情](docs/bugfix/BugFix-20261204-developer-verify-email-transition.md) |
+| 2026-12-04 | BF-20261204-F3-MFA-01 | MFA 合同测试读取菜单时返回 503 | F3 / 控制台 MFA 测试 | 同路径的正式路由先注册，遮住夹具路由 | 保留真实鉴权链，将替代菜单路由提前，复验登记和停用流程 | [详情](docs/bugfix/BugFix-20261204-console-mfa-menu-fixture.md) |

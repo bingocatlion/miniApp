@@ -94,7 +94,7 @@ struct Verify;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct VerifyEnrollment {
+struct VerifyTotp {
     challenge_id: Uuid,
     totp: String,
 }
@@ -113,11 +113,11 @@ where
         body: Value,
     ) -> Result<Value, JsonApiError> {
         let (runtime, audience, identity) = mfa_context::<M>(&req)?;
-        let input: VerifyEnrollment = parse_mfa_body(body)?;
+        let input: VerifyTotp = parse_mfa_body(body)?;
         let code = Zeroizing::new(input.totp);
         let confirmed = audit::scope(
             &req,
-            runtime.confirm(audience, identity, input.challenge_id, code.as_str()),
+            runtime.verify(audience, identity, input.challenge_id, code.as_str()),
         )
         .await
         .map_err(JsonApiError::new)?;

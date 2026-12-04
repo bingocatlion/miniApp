@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use actix_web::{test, web, App, HttpResponse};
+use actix_web::{test, web, App, HttpMessage, HttpRequest, HttpResponse};
 use argon2::{password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -27,7 +27,12 @@ use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use mp_server::{
     config::AppConfig,
+    db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    idempotency::{
+        key::IdempotencyKey,
+        tx::{self, IdempotencyCtx, TxOutcome},
+    },
     repository::diesel_impl::console_sessions::PgConsoleSessions,
     roles::Surface as RoleSurface,
     services::auth::{
@@ -36,7 +41,9 @@ use mp_server::{
         console_throttle::{ConsoleCaptchaVerifier, ConsoleSignInThrottle},
     },
     surfaces::{
-        self, console::JwtConsoleTokens, console_login::mount_login,
+        self,
+        console::{ConsolePrincipal, JwtConsoleTokens},
+        console_login::mount_login,
         console_mfa_enroll::ConsoleMfaEnrollment,
     },
     worker::Clock,
@@ -54,6 +61,67 @@ impl Clock for TestClock {
     }
 }
 
+/// Uses the production write guard and idempotent transaction on one deterministic command.
+async fn fixture_step_up_write(
+    req: HttpRequest,
+    runtime: web::Data<ConsoleMfaEnrollment>,
+    pool: web::Data<DbPool>,
+) -> Result<HttpResponse, JsonApiError> {
+    let identity = req
+        .extensions()
+        .get::<ConsolePrincipal>()
+        .unwrap()
+        .identity
+        .unwrap();
+    runtime.require_recent(Audience::Ops, identity).await?;
+    let ctx = IdempotencyCtx {
+        key: IdempotencyKey {
+            tenant_id: identity.tenant_id,
+            principal: format!("u:{}", identity.user_id),
+            surface: "admin".into(),
+            request_id: req
+                .headers()
+                .get("X-Request-Id")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .parse()
+                .unwrap(),
+        },
+        request_hash: vec![7; 32],
+        message: "ok".into(),
+    };
+    let outcome = web::block(move || {
+        let mut conn = pool.get().unwrap();
+        tx::run(&mut conn, identity.tenant_id, Some(&ctx), |_| {
+            Ok(json!({"applied": true}))
+        })
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    Ok(match outcome {
+        TxOutcome::Done(value) => {
+            HttpResponse::Ok().json(tx::success_envelope("ok", &value).unwrap())
+        }
+        TxOutcome::Replay(saved) => HttpResponse::Ok()
+            .insert_header(("Idempotent-Replay", "true"))
+            .json(saved.response),
+        TxOutcome::Conflict => panic!("the fixture must reuse the same request payload"),
+    })
+}
+
+/// Mounts real authentication endpoints and one guarded idempotent write.
+fn mount_step_up_fixture(surface: Surface, prefix: &str, cfg: &mut web::ServiceConfig) {
+    surfaces::mount_all(surface, prefix, cfg);
+    if surface == Surface::Admin {
+        cfg.route(
+            "/fixture-step-up-write",
+            web::post().to(fixture_step_up_write),
+        );
+    }
+}
+
 /// A missing proof opens one fixed verification window for the verified console session.
 #[actix_web::test]
 async fn should_reuse_step_up_challenge_without_consuming_business_key() {
@@ -61,6 +129,7 @@ async fn should_reuse_step_up_challenge_without_consuming_business_key() {
     let mut owner = PgConnection::establish(&url).unwrap();
     let system = Uuid::nil();
     let session = Uuid::now_v7();
+    let second_session = Uuid::now_v7();
     let public_id = Uuid::now_v7();
     let role = format!("step_up_{}", Uuid::new_v4().simple());
     let epoch = 1_900_000_000;
@@ -74,7 +143,8 @@ async fn should_reuse_step_up_challenge_without_consuming_business_key() {
              VALUES (330,'{system}','{public_id}','operator','step-up@fixture.invalid','fixture','operator',true,decode('00','hex'));
          INSERT INTO mp_identity.console_session
              (tenant_id,id,user_id,audience,mfa,created_at,last_seen_at,expires_at)
-             VALUES ('{system}','{session}',330,'mp-ops',true,to_timestamp({epoch}),to_timestamp({epoch}),to_timestamp({epoch}+3600));"
+             VALUES ('{system}','{session}',330,'mp-ops',true,to_timestamp({epoch}),to_timestamp({epoch}),to_timestamp({epoch}+3600)),
+                    ('{system}','{second_session}',330,'mp-ops',true,to_timestamp({epoch}),to_timestamp({epoch}),to_timestamp({epoch}+3600));"
     )).unwrap();
     let mut restricted = reqwest::Url::parse(&url).unwrap();
     restricted.set_username(&role).unwrap();
@@ -102,18 +172,33 @@ async fn should_reuse_step_up_challenge_without_consuming_business_key() {
     let jwt = ConsoleJwt::from_config(&cfg.jwt.console, clock.clone())
         .unwrap()
         .unwrap();
+    let seed = b"12345678901234567890";
+    let key_ref = "step-up-fixture";
+    let sealed = kms.wrap(key_ref, seed).await.unwrap();
+    diesel::sql_query("UPDATE public.users SET mfa_secret_enc=$1 WHERE id=330")
+        .bind::<diesel::sql_types::Binary, _>(sealed)
+        .execute(&mut owner)
+        .unwrap();
     let cache = CacheClient::open(
         &std::env::var("MP_TEST_REDIS_URL").unwrap(),
         CacheKeyspace::new("test", Some(&format!("mp:stepup-test:{}:", Uuid::new_v4()))).unwrap(),
     )
     .unwrap();
-    let runtime = ConsoleMfaEnrollment::new(
-        sessions,
+    let jwt = Arc::new(jwt);
+    let mut chains = surfaces::SurfaceChains::offline();
+    chains.console.verifier = Arc::new(JwtConsoleTokens::new(
+        ConsoleJwt::from_config(&cfg.jwt.console, clock.clone())
+            .unwrap()
+            .unwrap(),
+        Arc::new(sessions.clone()),
+    ));
+    let runtime = web::Data::new(ConsoleMfaEnrollment::new(
+        sessions.clone(),
         cache.clone(),
-        kms,
-        "step-up-fixture".into(),
-        Arc::new(jwt),
-    );
+        kms.clone(),
+        key_ref.into(),
+        jwt.clone(),
+    ));
     let identity = ConsoleIdentity {
         tenant_id: system,
         user_id: 330,
@@ -198,7 +283,213 @@ async fn should_reuse_step_up_challenge_without_consuming_business_key() {
         .await
         .unwrap_err();
     assert_eq!(expired.code, ErrorCode::MfaRequired);
-    assert_ne!(expired.details.unwrap()["challenge_id"], first_id);
+    let challenge = expired.details.unwrap()["challenge_id"].clone();
+    assert_ne!(challenge, first_id);
+    let token = jwt.issue_access(Audience::Ops, &identity).unwrap();
+    let other_identity = ConsoleIdentity {
+        session_id: second_session,
+        ..identity
+    };
+    let other_token = jwt.issue_access(Audience::Ops, &other_identity).unwrap();
+    let write_pool = web::Data::new(
+        Pool::builder()
+            .max_size(2)
+            .build(ConnectionManager::<PgConnection>::new(&url))
+            .unwrap(),
+    );
+    let app = test::init_service(
+        App::new()
+            .app_data(runtime.clone())
+            .app_data(write_pool)
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([RoleSurface::Console]),
+                    &chains,
+                    mount_step_up_fixture,
+                );
+            }),
+    )
+    .await;
+    let verify_request = |token: &str, value: Value| {
+        test::TestRequest::post()
+            .uri("/api/v1/admin/auth/mfa:verify")
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .set_json(value)
+            .to_request()
+    };
+    let request_id = Uuid::now_v7().to_string();
+    let write_request = |token: &str| {
+        test::TestRequest::post()
+            .uri("/api/v1/admin/fixture-step-up-write")
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .insert_header(("X-Request-Id", request_id.as_str()))
+            .to_request()
+    };
+    let blocked = test::call_service(&app, write_request(&token)).await;
+    assert_eq!(blocked.status().as_u16(), 401);
+    let blocked_body: Value = test::read_body_json(blocked).await;
+    assert_eq!(blocked_body["code"], 1104);
+    assert_eq!(
+        blocked_body["details"]["challenge_id"], challenge,
+        "{blocked_body}"
+    );
+
+    let totp = authenticator_code(seed, epoch + 301);
+    let request = json!({"challenge_id":challenge,"totp":totp});
+    for (token, payload) in [
+        (&other_token, request.clone()),
+        (&token, json!({"challenge_id":first_id,"totp":totp})),
+    ] {
+        let denied = test::call_service(&app, verify_request(token, payload)).await;
+        assert_eq!(denied.status().as_u16(), 401);
+        let body: Value = test::read_body_json(denied).await;
+        assert_eq!(body["code"], 1104, "{body}");
+    }
+    let recovery = test::call_service(
+        &app,
+        verify_request(
+            &token,
+            json!({
+                "challenge_id":challenge, "recovery_code":"ABCD-EFGH-JKLM"
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(recovery.status().as_u16(), 400);
+    let response = test::call_service(&app, verify_request(&token, request.clone())).await;
+    let status = response.status();
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(status.as_u16(), 200, "{body}");
+    assert!(body["data"]["access_token"].as_str().is_some(), "{body}");
+    let accepted_proof: Vec<u8> = connection.get(&key).await.unwrap();
+    let accepted: Value = serde_json::from_slice(&accepted_proof).unwrap();
+    assert_eq!(accepted["session_id"], json!(session));
+    assert_eq!(accepted["verified_at"], epoch + 301);
+
+    connection
+        .set(
+            &format!("mp:stepup:{second_session}"),
+            &accepted_proof,
+            Some(300),
+        )
+        .await
+        .unwrap();
+    let copied = test::call_service(&app, write_request(&other_token)).await;
+    assert_eq!(copied.status().as_u16(), 401);
+    let copied_body: Value = test::read_body_json(copied).await;
+    assert_eq!(copied_body["code"], 1104);
+    let other_challenge = copied_body["details"]["challenge_id"].as_str().unwrap();
+    assert_ne!(json!(other_challenge), challenge);
+
+    let written = test::call_service(&app, write_request(&token)).await;
+    assert_eq!(written.status().as_u16(), 200);
+    assert!(written.headers().get("Idempotent-Replay").is_none());
+    let written_body: Value = test::read_body_json(written).await;
+    assert_eq!(written_body["data"]["applied"], true);
+    let replay = test::call_service(&app, write_request(&token)).await;
+    assert_eq!(replay.status().as_u16(), 200);
+    assert_eq!(replay.headers().get("Idempotent-Replay").unwrap(), "true");
+    assert_eq!(test::read_body_json::<Value, _>(replay).await, written_body);
+
+    clock.0.store(epoch + 311, Ordering::Relaxed);
+    let repeated = test::call_service(&app, verify_request(&token, request)).await;
+    assert_eq!(repeated.status().as_u16(), 401);
+    assert_eq!(
+        connection.get::<Vec<u8>>(&key).await.unwrap(),
+        accepted_proof
+    );
+
+    // Even a new challenge for the same account cannot reuse the accepted TOTP step.
+    for code in [&totp[..], "invalid", "invalid", "invalid", "invalid"] {
+        let exhausted = test::call_service(
+            &app,
+            verify_request(
+                &other_token,
+                json!({
+                    "challenge_id":other_challenge,"totp":code
+                }),
+            ),
+        )
+        .await;
+        assert_eq!(exhausted.status().as_u16(), 401);
+    }
+    clock.0.store(epoch + 341, Ordering::Relaxed);
+    let exhausted = test::call_service(
+        &app,
+        verify_request(
+            &other_token,
+            json!({
+                "challenge_id":other_challenge,"totp":authenticator_code(seed, epoch + 341)
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(exhausted.status().as_u16(), 401);
+    #[derive(QueryableByName)]
+    struct Attempts {
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        attempts: i32,
+    }
+    assert_eq!(
+        diesel::sql_query("SELECT attempts FROM mp_auth.mfa_challenge WHERE id=$1")
+            .bind::<diesel::sql_types::Uuid, _>(other_challenge.parse::<Uuid>().unwrap())
+            .get_result::<Attempts>(&mut owner)
+            .unwrap()
+            .attempts,
+        5
+    );
+
+    clock.0.store(epoch + 601, Ordering::Relaxed);
+    let expired = test::call_service(&app, write_request(&token)).await;
+    assert_eq!(expired.status().as_u16(), 401);
+    let expired_body: Value = test::read_body_json(expired).await;
+    let expired_challenge = &expired_body["details"]["challenge_id"];
+    assert!(expired_challenge.is_string(), "{expired_body}");
+    assert_ne!(expired_challenge, &challenge);
+
+    // A listening socket with no Redis connection handshake exercises the bounded cache failure.
+    let offline_socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let offline_cache = CacheClient::open(
+        &format!("redis://{}", offline_socket.local_addr().unwrap()),
+        CacheKeyspace::new("test", Some("mp:stepup-offline:")).unwrap(),
+    )
+    .unwrap();
+    let offline_runtime = web::Data::new(ConsoleMfaEnrollment::new(
+        sessions,
+        offline_cache,
+        kms,
+        key_ref.into(),
+        jwt,
+    ));
+    let offline_app = test::init_service(App::new().app_data(offline_runtime).configure(|cfg| {
+        surfaces::configure(
+            cfg,
+            &BTreeSet::from([RoleSurface::Console]),
+            &chains,
+            surfaces::mount_all,
+        );
+    }))
+    .await;
+    let offline = test::call_service(
+        &offline_app,
+        verify_request(
+            &token,
+            json!({
+                "challenge_id":expired_challenge,"totp":authenticator_code(seed, epoch + 601)
+            }),
+        ),
+    )
+    .await;
+    let status = offline.status().as_u16();
+    let offline_body: Value = test::read_body_json(offline).await;
+    assert_eq!(status, 503, "{offline_body}");
+    assert_eq!(offline_body["code"], 1003, "{offline_body}");
+    let retry = test::call_service(&app, write_request(&token)).await;
+    assert_eq!(retry.status().as_u16(), 401);
+    let retry_body: Value = test::read_body_json(retry).await;
+    assert_eq!(retry_body["code"], 1104);
+    assert_ne!(&retry_body["details"]["challenge_id"], expired_challenge);
 
     owner.batch_execute(&format!(
         "UPDATE mp_identity.console_session SET revoked_at=to_timestamp({epoch}+301) WHERE id='{session}'"
@@ -337,13 +628,13 @@ async fn should_restrict_session_when_mfa_not_enrolled() {
                     &BTreeSet::from([RoleSurface::Console]),
                     &chains,
                     |surface, prefix, cfg| {
-                        surfaces::mount_all(surface, prefix, cfg);
                         if surface == Surface::Admin {
                             cfg.route(
                                 "/menu/user",
                                 web::get().to(|| async { HttpResponse::Ok().finish() }),
                             );
                         }
+                        surfaces::mount_all(surface, prefix, cfg);
                     },
                 )
             }),
@@ -734,13 +1025,13 @@ async fn disable_mfa_rechecks_owner_and_replaces_session_privileges() {
                     &BTreeSet::from([RoleSurface::Console]),
                     &chains,
                     |surface, prefix, cfg| {
-                        surfaces::mount_all(surface, prefix, cfg);
                         if surface == Surface::Tenant {
                             cfg.route(
                                 "/menu/user",
                                 web::get().to(|| async { HttpResponse::Ok().finish() }),
                             );
                         }
+                        surfaces::mount_all(surface, prefix, cfg);
                     },
                 )
             }),

@@ -26,10 +26,10 @@ use super::{
 const ENROLL_TTL: u64 = 600;
 const CACHE_TIMEOUT: Duration = Duration::from_millis(500);
 const RECOVERY_CODES: usize = 10;
-const STEP_UP_TTL_SECONDS: i64 = 300;
+const STEP_UP_TTL_SECONDS: u64 = 300;
 
 /// Redis proof tied to a single verified TOTP session.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct StepUpProof {
     audience: Audience,
     tenant_id: Uuid,
@@ -94,7 +94,7 @@ impl ConsoleMfaEnrollment {
             .map(|proof| proof.verified_at);
         let challenge = self
             .sessions
-            .check_step_up(audience, identity, verified_at, STEP_UP_TTL_SECONDS)
+            .check_step_up(audience, identity, verified_at, STEP_UP_TTL_SECONDS as i64)
             .await
             .map_err(JsonApiError::new)?;
         if let Some(challenge) = challenge {
@@ -103,6 +103,60 @@ impl ConsoleMfaEnrollment {
                 .with_details(serde_json::json!({"challenge_id": challenge})));
         }
         Ok(())
+    }
+
+    /// Completes enrollment or confirms a sensitive operation for the existing authenticated session.
+    pub(crate) async fn verify(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        challenge_id: Uuid,
+        code: &str,
+    ) -> Result<MfaSessionUpdate, ErrorCode> {
+        if !identity.mfa {
+            return self.confirm(audience, identity, challenge_id, code).await;
+        }
+        let (envelope, time) = self
+            .sessions
+            .prepare_step_up(audience, identity, challenge_id)
+            .await?;
+        let step = self.totp.verify(&envelope, time, code).await?;
+        let verified_at = self
+            .sessions
+            .finish_step_up(audience, identity, challenge_id, envelope, step)
+            .await?
+            .ok_or(ErrorCode::MfaRequired)?;
+        self.store_step_up(audience, identity, verified_at).await?;
+        tracing::debug!(tenant_id=%identity.tenant_id, user_id=identity.user_id, "console step-up verified");
+        self.updated_session(audience, identity)
+    }
+
+    /// Publishes a recent TOTP proof only after the owning session's PostgreSQL write commits.
+    async fn store_step_up(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        verified_at: i64,
+    ) -> Result<(), ErrorCode> {
+        let proof = StepUpProof {
+            audience,
+            tenant_id: identity.tenant_id,
+            user_id: identity.user_id,
+            session_id: identity.session_id,
+            verified_at,
+        };
+        let encoded = serde_json::to_vec(&proof).map_err(|_| ErrorCode::General)?;
+        let key = step_up_key(identity.session_id);
+        tokio::time::timeout(CACHE_TIMEOUT, async {
+            self.cache
+                .connect()
+                .await?
+                .set(&key, &encoded, Some(STEP_UP_TTL_SECONDS))
+                .await
+        })
+        .await
+        .map_err(|_| ErrorCode::ServiceUnavailable)?
+        .map_err(|_| ErrorCode::ServiceUnavailable)
     }
 
     /// Configures the session authority, ephemeral store and KMS enrollment key.

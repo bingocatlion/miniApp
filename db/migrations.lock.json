@@ -180,6 +180,8 @@
     "core/2026-12-04-000087_0087_review_notifications/up.sql": "1b6c92baecb5ed74ca22a5ac70aa1257451fc982bec59b67dcf7e621098f372f",
     "core/2026-12-04-000088_0088_console_step_up_challenge/down.sql": "ca539b2f51e6686ee7d95da4a7253ca498a1f5b922daa420b71b7b83263679fd",
     "core/2026-12-04-000088_0088_console_step_up_challenge/up.sql": "5df2cea8e2d853e0d282861e72f634642e55ccc776980c0fff57e3d06b7e0f10",
+    "core/2026-12-04-000089_0089_console_step_up_verification/down.sql": "3aa4659a787737407345d926b7f905dee78e688676f4cd5190a606cdc73e3cba",
+    "core/2026-12-04-000089_0089_console_step_up_verification/up.sql": "30f1b07b7f6dbbd793636fbd4868b51c6f15089ef290633600c1575f2d2f5d82",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

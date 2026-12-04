@@ -751,6 +751,107 @@ impl PgConsoleSessions {
         .await
     }
 
+    /// Loads a bound step-up challenge's sealed authenticator before asking KMS to open it.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn prepare_step_up(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        challenge: Uuid,
+    ) -> Result<(Vec<u8>, i64), ErrorCode> {
+        #[derive(QueryableByName)]
+        struct SealedAuthenticator {
+            #[diesel(sql_type = Nullable<Binary>)]
+            envelope: Option<Vec<u8>>,
+        }
+
+        identity.validate(audience)?;
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock, false)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                let now = clock.now();
+                let row = diesel::sql_query(
+                    "SELECT mp_identity.load_console_step_up($1,$2,$3,$4,$5,$6) AS envelope",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<SqlUuid, _>(challenge)
+                .bind::<Timestamptz, _>(now)
+                .get_result::<SealedAuthenticator>(conn)?;
+                Ok((row.envelope.ok_or(ErrorCode::MfaRequired)?, now.timestamp()))
+            })
+        })
+        .await
+    }
+
+    /// Consumes the challenge and advances the account step before any Redis proof can be written.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) async fn finish_step_up(
+        &self,
+        audience: Audience,
+        identity: ConsoleIdentity,
+        challenge: Uuid,
+        envelope: Vec<u8>,
+        step: Option<i64>,
+    ) -> Result<Option<i64>, ErrorCode> {
+        #[derive(QueryableByName)]
+        struct Verification {
+            #[diesel(sql_type = Bool)]
+            approved: bool,
+        }
+
+        let audit = ConsoleAudit::capture();
+        let key = SessionKey {
+            tenant_id: identity.tenant_id,
+            session_id: identity.session_id,
+        };
+        self.run(move |conn, clock| {
+            TenantTx::run_with(conn, key.tenant_id, |conn| {
+                let account = key.active_account(conn, audience, &identity, clock, true)?;
+                check_sign_in(account.is_active, &account.tenant_state, audience)?;
+                if account_mfa_envelope(conn, key.tenant_id, identity.user_id)?.as_deref()
+                    != Some(envelope.as_slice())
+                {
+                    return Err(ErrorCode::MfaRequired.into());
+                }
+                let now = clock.now();
+                let row = diesel::sql_query(
+                    "SELECT mp_identity.verify_console_step_up($1,$2,$3,$4,$5,$6,$7) AS approved",
+                )
+                .bind::<SqlUuid, _>(key.tenant_id)
+                .bind::<BigInt, _>(identity.user_id)
+                .bind::<SqlUuid, _>(key.session_id)
+                .bind::<Text, _>(audience.as_str())
+                .bind::<SqlUuid, _>(challenge)
+                .bind::<Timestamptz, _>(now)
+                .bind::<Nullable<BigInt>, _>(step)
+                .get_result::<Verification>(conn)?;
+                let outcome = if row.approved {
+                    0
+                } else {
+                    ErrorCode::MfaRequired.code() as u32
+                };
+                audit.record(
+                    conn,
+                    audience,
+                    (key.tenant_id, identity.user_id),
+                    AuditAction::MfaVerify,
+                    outcome,
+                    now,
+                )?;
+                Ok(row.approved.then(|| now.timestamp()))
+            })
+        })
+        .await
+    }
+
     /// Records issuance of a Redis enrollment challenge before returning its credentials.
     #[cfg(feature = "redis-cache")]
     pub(crate) async fn audit_mfa_enrollment(
