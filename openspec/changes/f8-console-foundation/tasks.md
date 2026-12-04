@@ -39,7 +39,8 @@
   - 2026-12-04 表单规则接入单源生成与漂移门禁。契约测试核对 262 个方法的权限码、文案 ID 与表单规则 key，校验错误文案词典及典型输入约束。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-form-rules.md)
 - [x] 3.3 依赖 f1 任务 4.9、4.10，CI 加 `gen-sdk.mjs --check`、`v-auth` 码集合外检查与 CS-14 覆盖断言（每面 `inbox.list` / `inbox.mark_read` 及 R16 新增方法均有 fn）；验证：手改生成物的分支 CI 失败（CS-10）
   - 2026-12-04 在本地隔离副本执行 CI 同款命令，手改生成文件、越界权限码、缺失 TS 收件箱方法及缺失 WASM 分派分别被拒绝。三面生成表与 catalog 一致。 [门禁验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-catalog-ci.md)
-- [ ] 3.4 TS 入口体积门禁（每入口 gzip ≤ 60 KB）；验证：CI 体积报告生成且超限失败
+- [x] 3.4 TS 入口体积门禁（每入口 gzip ≤ 60 KB）；验证：CI 体积报告生成且超限失败
+  - 2026-12-04 前端 CI 按 ESM `exports` 检查所有发布入口及其传递依赖，超限返回状态码 1 并归档报告。本地 Node 22 Docker 复验通过。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-ts-budget.md)
 
 ## 4. 适配层与请求替换（第 4–6 周，FE）
 

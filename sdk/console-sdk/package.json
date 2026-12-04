@@ -15,12 +15,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "build:wasm": "bash ../scripts/build-console-wasm.sh",
+    "check:size": "node check-size.mjs",
     "check:exports": "node --input-type=module -e \"await import('@mp/console-sdk'); await import('@mp/console-sdk/fallback');\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:size": "node --test tests/verify-size.mjs"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   }

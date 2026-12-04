@@ -39,6 +39,15 @@ jobs:
           pnpm -F @mp/console-sdk build
           pnpm -F @mp/console-sdk check:exports
           pnpm -F @mp/console-sdk test
+      - run: pnpm -F @mp/console-sdk test:size
+      - name: Check console SDK entry budgets
+        run: pnpm -F @mp/console-sdk check:size --report "$GITHUB_WORKSPACE/console-ts-budget.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('console-ts-budget.json') != ''
+        with:
+          name: console-ts-budget-${{ github.sha }}
+          path: console-ts-budget.json
+          if-no-files-found: error
 
   dependency-boundaries:
     needs: apps

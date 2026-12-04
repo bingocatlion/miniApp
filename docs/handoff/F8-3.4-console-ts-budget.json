@@ -1,0 +1,26 @@
+{
+  "passed": true,
+  "esbuild": "0.28.2",
+  "gzip": {
+    "level": 6,
+    "zlib": "1.3.1-e00f703"
+  },
+  "entries": [
+    {
+      "entry": ".",
+      "target": "./dist/index.js",
+      "limitBytes": 60000,
+      "bytes": 69245,
+      "gzipBytes": 14688,
+      "passed": true
+    },
+    {
+      "entry": "./fallback",
+      "target": "./dist/fallback/index.js",
+      "limitBytes": 60000,
+      "bytes": 20049,
+      "gzipBytes": 6559,
+      "passed": true
+    }
+  ]
+}

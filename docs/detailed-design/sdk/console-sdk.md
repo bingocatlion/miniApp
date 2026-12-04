@@ -236,6 +236,8 @@ node --test sdk/platforms/web/browser/console-contract.mjs
 
 `sdk-wasm` CI 作业使用 Node 22 和固定版本的 Binaryen 133 构建和检查发布产物。检查脚本读取优化后的同一份 WASM，核对各面的路由前缀，并按 gzip level 6 检查 380,000、380,000、400,000 字节预算。检查失败时生成 JSON 和作业摘要，构建在复制产物前退出。CI 将 JSON 保存为 `console-wasm-report-<提交>`。 [Binaryen 133 发布](https://github.com/WebAssembly/binaryen/releases/tag/version_133)
 
+TypeScript 入口由前端 CI 在 `pnpm -F @mp/console-sdk build` 后检查。从仓库根目录运行 `pnpm -F @mp/console-sdk check:size --report "$PWD/output/console-ts-budget.json"` 可本地复验。命令从 `package.json` 的 ESM `exports` 逐项生成压缩后的浏览器 bundle，计入入口引用的内部模块及运行时依赖，并按 gzip level 6 执行每入口 60,000 字节预算。宿主提供的 peer 依赖由宿主打包。CI 将 JSON 保存为 `console-ts-budget-<提交>`，超限时报告仍可下载。 [验收记录](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-ts-budget.md)
+
 复验 SDK 包内的发布产物可运行以下命令。检查诊断目录时加 `--grouped`。
 
 ```sh
