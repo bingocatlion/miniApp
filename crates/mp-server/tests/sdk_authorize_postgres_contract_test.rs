@@ -348,6 +348,11 @@ async fn should_scope_authorizations_to_the_sdk_user_and_requested_view() {
 #[actix_web::test]
 async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
     use mp_server::surfaces::oauth_jwks::JwksRuntime;
+    #[cfg(feature = "redis-cache")]
+    use {
+        mp_infra::cache::{CacheClient, CacheKeyspace},
+        mp_server::{monitoring::SystemMetrics, services::CredentialCacheInvalidator},
+    };
 
     let (fixture, developer, keys, _kms) = userinfo_fixture();
     let Fixture {
@@ -389,11 +394,20 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
          CREATE TRIGGER fixture_fail_r1_webhook BEFORE INSERT ON mp_notify.webhook_delivery
            FOR EACH ROW WHEN (NEW.event = 'authorization.revoked') EXECUTE FUNCTION mp_notify.fixture_fail_r1_webhook();"
     )).unwrap();
-    let app = oauth_app!(
-        verifier,
-        keys,
-        JwksRuntime::new(pool, Arc::new(SystemClock), None)
-    );
+    let runtime = JwksRuntime::new(pool, Arc::new(SystemClock), None);
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis) = {
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let keyspace =
+            CacheKeyspace::new("test", Some(&format!("mp:r1-at:{}:", Uuid::new_v4()))).unwrap();
+        let cache = CacheClient::open(&redis_url, keyspace).unwrap();
+        let redis = cache.connect().await.unwrap();
+        let invalidator =
+            CredentialCacheInvalidator::new(cache, Arc::new(SystemMetrics::default()));
+        (oauth_app!(verifier, keys, runtime, invalidator), redis)
+    };
+    #[cfg(not(feature = "redis-cache"))]
+    let app = oauth_app!(verifier, keys, runtime);
     let authorization = json!({"client_id": client_id, "scope": "openid", "prompt": "none",
         "code_challenge": CHALLENGE, "code_challenge_method": "S256"});
     let (status, grant) = authorize!(&app, session, authorization);
@@ -404,6 +418,73 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
     assert_eq!(tokens.status(), 200);
     let tokens: Value = test::read_body_json(tokens).await;
     let sdk = tokens["access_token"].as_str().unwrap();
+    #[cfg(feature = "redis-cache")]
+    let (addresses, saved_developer_hint) = {
+        let sdk_digest = OpaqueToken::presented_hash(TokenPrefix::AccessToken, sdk).unwrap();
+        let addresses = [sdk_digest, developer.hash(), account.hash()]
+            .map(|digest| format!("mp:at:{}", hex::encode(digest)));
+        owner
+            .batch_execute(&format!(
+                "UPDATE mp_auth.access_token SET expires_at = now() + interval '30 seconds'
+             WHERE token_hash = decode('{}', 'hex')",
+                hex::encode(developer.hash())
+            ))
+            .unwrap();
+        for (token, address) in [sdk, developer.expose(), account.expose()]
+            .into_iter()
+            .zip(&addresses)
+        {
+            let response = test::call_service(
+                &app,
+                test::TestRequest::get()
+                    .uri("/oauth2/userinfo")
+                    .insert_header(("Host", DEVELOPER_ISSUER))
+                    .insert_header(("Authorization", format!("Bearer {token}")))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(response.status(), 200);
+            let binding = redis
+                .get_expiring::<Vec<u8>>(address)
+                .await
+                .unwrap()
+                .expect("successful UserInfo must cache an active access-token binding");
+            let ttl_ms = binding.1 - chrono::Utc::now().timestamp_millis();
+            let max_ttl = if token == developer.expose() {
+                30_000
+            } else {
+                60_000
+            };
+            assert!((1..=max_ttl).contains(&ttl_ms));
+            assert!(!binding
+                .0
+                .windows(token.len())
+                .any(|window| window == token.as_bytes()));
+        }
+        let saved = redis.get::<Vec<u8>>(&addresses[1]).await.unwrap();
+        redis.set(&addresses[1], &saved, Some(10)).await.unwrap();
+        let (_, deadline) = redis
+            .get_expiring::<Vec<u8>>(&addresses[1])
+            .await
+            .unwrap()
+            .unwrap();
+        let hot = test::call_service(
+            &app,
+            userinfo_request(DEVELOPER_ISSUER, &developer).to_request(),
+        )
+        .await;
+        assert_eq!(hot.status(), 200);
+        let (_, still_due) = redis
+            .get_expiring::<Vec<u8>>(&addresses[1])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            still_due, deadline,
+            "a confirmed access-token hint must keep its original TTL"
+        );
+        (addresses, saved)
+    };
     let (status, pending) = authorize!(&app, session, authorization);
     assert_eq!(status, 200);
     let pending_code = pending["data"]["code"].as_str().unwrap();
@@ -417,6 +498,17 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
     };
     let failure = test::call_service(&app, request(sdk, "?view=app")).await;
     assert_eq!(failure.status(), 503);
+    #[cfg(feature = "redis-cache")]
+    for address in &addresses {
+        assert!(
+            redis
+                .get::<Option<Vec<u8>>>(address)
+                .await
+                .unwrap()
+                .is_some(),
+            "R1 webhook rollback must keep the cached access tokens"
+        );
+    }
     let unchanged: Value = test::call_and_read_body_json(
         &app,
         test::TestRequest::get()
@@ -443,6 +535,31 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
     let mut statuses = [first.status().as_u16(), second.status().as_u16()];
     statuses.sort_unstable();
     assert_eq!(statuses, [200, 401]);
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &addresses[..2] {
+            assert!(
+                redis
+                    .get::<Option<Vec<u8>>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R1 must evict both SDK and developer access tokens before returning"
+            );
+        }
+        assert!(
+            redis
+                .get::<Option<Vec<u8>>>(&addresses[2])
+                .await
+                .unwrap()
+                .is_some(),
+            "R1 must retain the unaffected application's access token"
+        );
+        redis
+            .set(&addresses[1], &saved_developer_hint, Some(30))
+            .await
+            .unwrap();
+    }
     let replay = test::call_service(
         &app,
         token_request(&session, &client_id, pending_code, VERIFIER),
@@ -466,6 +583,15 @@ async fn should_revoke_one_app_authorization_and_keep_unrelated_credentials() {
     )
     .await;
     assert_eq!(revoked["code"], 3414);
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<Vec<u8>>>(&addresses[1])
+            .await
+            .unwrap()
+            .is_none(),
+        "live authorization must discard a reinserted hint for a revoked token"
+    );
     let state = diesel::sql_query(format!(
         "SELECT EXISTS (SELECT FROM mp_auth.consent WHERE id='{consent}' AND revoked_at IS NOT NULL AND revoked_by='user')
           AND (SELECT count(*) FROM mp_auth.authorization_code WHERE tenant_id='{tenant}' AND user_id='{user}' AND state='expired') = 1
@@ -488,6 +614,11 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
         surfaces::{
             console::ConsolePrincipal, oauth_jwks::JwksRuntime, tenancy::PgTenantDirectory,
         },
+    };
+    #[cfg(feature = "redis-cache")]
+    use {
+        mp_infra::cache::{CacheClient, CacheKeyspace},
+        mp_server::{monitoring::SystemMetrics, services::CredentialCacheInvalidator},
     };
 
     let (fixture, developer, keys, _kms) = userinfo_fixture();
@@ -593,9 +724,27 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
         )),
         b"tenant R1 fixture",
     )));
+    let app = App::new();
+    #[cfg(feature = "redis-cache")]
+    let (app, mut redis, address) = {
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let keyspace = CacheKeyspace::new(
+            "test",
+            Some(&format!("mp:tenant-r1-at:{}:", Uuid::new_v4())),
+        )
+        .unwrap();
+        let cache = CacheClient::open(&redis_url, keyspace).unwrap();
+        let redis = cache.connect().await.unwrap();
+        let invalidator =
+            CredentialCacheInvalidator::new(cache, Arc::new(SystemMetrics::default()));
+        (
+            app.app_data(web::Data::new(invalidator)),
+            redis,
+            format!("mp:at:{}", hex::encode(developer.hash())),
+        )
+    };
     let app = test::init_service(
-        App::new()
-            .app_data(web::Data::new(pool.clone()))
+        app.app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(verifier))
             .app_data(web::Data::new(JwksRuntime::new(
                 pool,
@@ -699,6 +848,19 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
             .as_u16(),
         404
     );
+    let userinfo = || userinfo_request(DEVELOPER_ISSUER, &developer).to_request();
+    #[cfg(feature = "redis-cache")]
+    {
+        assert_eq!(
+            test::call_service(&app, userinfo()).await.status().as_u16(),
+            200
+        );
+        assert!(redis
+            .get::<Option<Vec<u8>>>(&address)
+            .await
+            .unwrap()
+            .is_some());
+    }
     assert_eq!(
         test::call_service(&app, revoke("tenant-admin", &user_ref))
             .await
@@ -706,7 +868,15 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
             .as_u16(),
         503
     );
-    let userinfo = || userinfo_request(DEVELOPER_ISSUER, &developer).to_request();
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<Vec<u8>>>(&address)
+            .await
+            .unwrap()
+            .is_some(),
+        "tenant consent revocation must retain access caching after audit rollback"
+    );
     assert_eq!(
         test::call_service(&app, userinfo()).await.status().as_u16(),
         200
@@ -718,9 +888,21 @@ async fn should_list_and_revoke_tenant_user_authorizations_with_atomic_audit() {
     let first = test::call_service(&app, revoke("tenant-admin", &user_ref)).await;
     assert_eq!(first.status().as_u16(), 200);
     assert!(!first.headers().contains_key("x-idempotent-replay"));
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<Vec<u8>>>(&address)
+            .await
+            .unwrap()
+            .is_none(),
+        "tenant R1 must evict the access token after committing its audit and replay record"
+    );
+    let first: Value = test::read_body_json(first).await;
+    assert_eq!(first["data"], json!({}));
     let replay = test::call_service(&app, revoke("tenant-admin", &user_ref)).await;
     assert_eq!(replay.status().as_u16(), 200);
     assert_eq!(replay.headers().get("x-idempotent-replay").unwrap(), "true");
+    assert_eq!(test::read_body_json::<Value, _>(replay).await, first);
     let duplicate = test::TestRequest::delete()
         .uri(&format!("{}/{consent}", path(&user_ref)))
         .insert_header(("Authorization", "Bearer tenant-admin"))

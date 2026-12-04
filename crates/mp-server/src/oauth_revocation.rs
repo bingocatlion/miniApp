@@ -279,5 +279,6 @@ fn finish_job(
     Ok(RevokedCredentialDigests {
         manifests,
         device_sessions,
+        ..Default::default()
     })
 }

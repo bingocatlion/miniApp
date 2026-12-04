@@ -1243,7 +1243,7 @@ async fn main() -> std::io::Result<()> {
         None
     };
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-    let host_session_revocations = surface_cache.clone().filter(|_| serves_dist).map(|cache| {
+    let credential_caches = surface_cache.clone().map(|cache| {
         web::Data::new(services::CredentialCacheInvalidator::new(
             cache,
             system_metrics.clone(),
@@ -1504,8 +1504,8 @@ async fn main() -> std::io::Result<()> {
             app = app.app_data(registration.clone());
         }
         #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-        if let Some(revocations) = &host_session_revocations {
-            app = app.app_data(revocations.clone());
+        if let Some(cache) = &credential_caches {
+            app = app.app_data(cache.clone());
         }
         #[cfg(feature = "miniapp-distribution")]
         if let Some(rotation) = &manifest_rotation_runtime {

@@ -659,3 +659,4 @@
 | 2026-12-04 | BF-20261204-F3-DEVICE-CACHE-01 | 有效设备会话缺少正缓存及换钥缓存失效 | F3 / 设备鉴权 | 设备会话验证只接入了数据库 | 缓存绑定由数据库实时确认，测试换钥提交、回滚和迟到缓存写入 | [详情](docs/bugfix/BugFix-20261204-device-session-positive-hints.md) |
 | 2026-12-04 | BF-20261204-F3-DEVICE-REVOCATION-01 | 登出、宿主用户撤销及封禁任务后残留设备会话缓存 | F3 / 撤销链 | 事务处理未将受影响的会话键传到提交后流程 | PostgreSQL 返回精确摘要，回归覆盖提交、回滚及跨范围缓存 | [详情](docs/bugfix/BugFix-20261204-device-session-revocations.md) |
 | 2026-12-04 | BF-20261204-F3-BINDING-R2-CACHE-01 | 原生账号绑定及 R2 后残留设备会话缓存 | F3 / 设备鉴权 | 账号事务丢弃被撤销会话的摘要 | 注册、登录及 R2 在提交后精确删键，回归核对回滚与其他设备 | [详情](docs/bugfix/BugFix-20261204-native-binding-r2-session-cache.md) |
+| 2026-12-04 | BF-20261204-F3-ACCESS-R1-CACHE-01 | UserInfo 缺少访问令牌正缓存，R1 后残留旧键 | F3 / OAuth 鉴权 | 读路径只查数据库，撤销事务未传递摘要 | 实时确认正缓存，用户与租户入口提交后删键 | [详情](docs/bugfix/BugFix-20261204-access-token-cache-r1.md) |

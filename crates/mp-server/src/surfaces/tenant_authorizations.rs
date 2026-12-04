@@ -24,6 +24,7 @@ use crate::{
     pagination::{CreatedAtOnly, PageParams, SortDir},
     repository::{
         diesel_impl::{
+            revocation::RevokedCredentialDigests,
             sdk_token::authorizations::{self, ConsentScope},
             TenantTx,
         },
@@ -31,6 +32,9 @@ use crate::{
     },
     worker::{Clock, SystemClock},
 };
+
+#[cfg(feature = "redis-cache")]
+use crate::services::CredentialCacheInvalidator;
 
 use super::{
     console::{ConsolePrincipal, Guarded, PermissionChecker},
@@ -110,6 +114,15 @@ impl Handle<TenantUsersAuthorizationsList> for List {
 #[derive(Clone, Copy)]
 struct Revoke;
 
+/// Carries post-commit cache identities without including them in the response or replay record.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+struct CommittedRevocation {
+    response: Value,
+    #[serde(skip)]
+    revoked: RevokedCredentialDigests,
+}
+
 impl Handle<TenantUsersAuthorizationsRevoke> for Revoke {
     type Error = JsonApiError;
 
@@ -143,12 +156,12 @@ impl Handle<TenantUsersAuthorizationsRevoke> for Revoke {
                 }
                 let now = SystemClock.now();
                 let mut tx = TenantTxConn::new(conn, target.tenant);
-                let changed =
+                let outcome =
                     authorizations::revoke(&mut tx, user, consent, ConsentScope::Tenant, now)?
                         .ok_or_else(|| {
                             RepositoryError::NotFound("authorization in tenant scope".into())
                         })?;
-                if changed {
+                if outcome.changed {
                     AuditWriter.write_in(
                         &mut tx,
                         AuditEntry {
@@ -166,13 +179,24 @@ impl Handle<TenantUsersAuthorizationsRevoke> for Revoke {
                         },
                     )?;
                 }
-                Ok(json!({}))
+                Ok(CommittedRevocation {
+                    response: json!({}),
+                    revoked: outcome.digests,
+                })
             })
         })
         .await
         .map_err(|_| unavailable())?
         .map_err(map_repository)?;
-        idempotent::settle(&request, outcome)
+        let CommittedRevocation {
+            response,
+            revoked: _revoked,
+        } = idempotent::settle(&request, outcome)?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(caches) = request.app_data::<web::Data<CredentialCacheInvalidator>>() {
+            caches.evict(&_revoked).await;
+        }
+        Ok(response)
     }
 }
 

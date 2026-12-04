@@ -270,6 +270,8 @@ openid / unionid 派生（`ids-time-config.md` §1）：`openid = "o_" + base32(
 
 验证（`OAuthBearer` 中间件与 introspect）：`sha256(token)` 查 `access_token`（Redis 缓存正结果至 `min(exp, 60s)`，键 `mp:at:{hash}`）；`revoked_at IS NOT NULL` 或过期 → 3414 / 1101。**撤销永不缓存**：撤销操作同步 `DEL mp:at:{hash}`（族撤销时逐个删除该族 hash，族规模小）。
 
+已挂载的 UserInfo 方法在 `mp:at:{hash}` 写入通过鉴权的租户及到期时间。缓存命中仍要核对当前签发域和授权状态。完整资料查询基于实时 scope，审计成功后才返回需披露的字段。R1 两个撤销入口提交后按实际撤销摘要删键，控制台幂等回执继续保存原响应形状。
+
 ## 10. 撤销链
 
 ```rust

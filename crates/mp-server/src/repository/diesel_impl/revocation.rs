@@ -101,9 +101,9 @@ impl RevocationCause {
 pub(super) struct RevocationChain;
 
 /// Change status and cache identities for the caller to invalidate after commit.
-pub(super) struct RevocationOutcome {
-    pub(super) changed: bool,
-    pub(super) digests: RevokedCredentialDigests,
+pub(crate) struct RevocationOutcome {
+    pub(crate) changed: bool,
+    pub(crate) digests: RevokedCredentialDigests,
 }
 
 /// Exact cache identities affected by committed revocations.
@@ -111,6 +111,7 @@ pub(super) struct RevocationOutcome {
 pub(crate) struct RevokedCredentialDigests {
     pub(crate) manifests: Vec<[u8; 32]>,
     pub(crate) device_sessions: Vec<[u8; 32]>,
+    pub(crate) access_tokens: Vec<[u8; 32]>,
 }
 
 /// Stored credential hash projected by the authoritative SQL write.
@@ -169,7 +170,12 @@ impl RevocationChain {
                 user_id,
                 miniapp_id,
                 by,
-            } => revoke_consent(conn, tenant_id, user_id, miniapp_id, by, now)?,
+            } => {
+                let (changed, access_tokens) =
+                    revoke_consent(conn, tenant_id, user_id, miniapp_id, by, now)?;
+                digests.access_tokens = access_tokens;
+                changed
+            }
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
                 digests.device_sessions = revoke_user(conn, tenant_id, user_id, reason, now)?;
                 true
@@ -213,6 +219,7 @@ impl RevocationChain {
             changed,
             manifest_cache_keys = digests.manifests.len(),
             device_session_cache_keys = digests.device_sessions.len(),
+            access_token_cache_keys = digests.access_tokens.len(),
             "synchronous revocation applied"
         );
         Ok(RevocationOutcome { changed, digests })
@@ -235,7 +242,7 @@ fn revoke_consent(
     app: Uuid,
     by: ConsentRevokedBy,
     now: DateTime<Utc>,
-) -> Result<bool, RepositoryError> {
+) -> Result<(bool, Vec<[u8; 32]>), RepositoryError> {
     let changed = diesel::sql_query(
         "UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = $5
          WHERE tenant_id = $1 AND user_id = $2 AND miniapp_id = $3 AND revoked_at IS NULL",
@@ -247,7 +254,7 @@ fn revoke_consent(
     .bind::<Text, _>(by.label())
     .execute(conn)?;
     if changed == 0 {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
 
     let clients: Vec<_> = diesel::sql_query(
@@ -280,16 +287,24 @@ fn revoke_consent(
     .bind::<SqlUuid, _>(user)
     .bind::<Array<Text>, _>(&clients)
     .execute(conn)?;
-    diesel::sql_query(
-        "UPDATE mp_auth.access_token SET revoked_at = $4
-         WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND client_id = ANY($3) AND revoked_at IS NULL",
+    let access_tokens = diesel::sql_query(
+        "WITH revoked AS (
+             UPDATE mp_auth.access_token SET revoked_at = $4
+             WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user'
+               AND client_id = ANY($3) AND revoked_at IS NULL
+             RETURNING token_hash, expires_at
+         )
+         SELECT token_hash::bytea AS token_hash FROM revoked WHERE expires_at > $4",
     )
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(user)
     .bind::<Array<Text>, _>(&clients)
     .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
-    Ok(true)
+    .load::<CredentialDigestRow>(conn)?
+    .into_iter()
+    .map(CredentialDigestRow::into_digest)
+    .collect::<Result<Vec<_>, _>>()?;
+    Ok((true, access_tokens))
 }
 
 /// Invalidates terminal-user credentials and consent across the tenant (R2).
@@ -377,6 +392,7 @@ fn revoke_device(
     Ok(RevokedCredentialDigests {
         manifests,
         device_sessions,
+        ..Default::default()
     })
 }
 

@@ -18,6 +18,7 @@ const MAX_TTL_SECS: i64 = 60;
 pub struct CredentialCacheInvalidator {
     manifests: CredentialHintCache,
     device_sessions: CredentialHintCache,
+    access_tokens: CredentialHintCache,
 }
 
 impl CredentialCacheInvalidator {
@@ -31,10 +32,21 @@ impl CredentialCacheInvalidator {
             ),
             device_sessions: CredentialHintCache::new(
                 CredentialHintKind::DeviceSession,
+                client.clone(),
+                metrics.clone(),
+            ),
+            access_tokens: CredentialHintCache::new(
+                CredentialHintKind::AccessToken,
                 client,
                 metrics,
             ),
         }
+    }
+
+    /// Shares the bearer hint namespace with the read path.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(crate) fn access_tokens(&self) -> &CredentialHintCache {
+        &self.access_tokens
     }
 
     /// Waits for exact-key invalidation of the credentials affected by the transaction.
@@ -42,6 +54,7 @@ impl CredentialCacheInvalidator {
         tokio::join!(
             self.manifests.evict(&revoked.manifests),
             self.device_sessions.evict(&revoked.device_sessions),
+            self.access_tokens.evict(&revoked.access_tokens),
         );
     }
 }
@@ -51,6 +64,7 @@ impl CredentialCacheInvalidator {
 pub(crate) enum CredentialHintKind {
     ManifestToken,
     DeviceSession,
+    AccessToken,
 }
 
 impl CredentialHintKind {
@@ -59,6 +73,7 @@ impl CredentialHintKind {
         match self {
             Self::ManifestToken => "manifest_token",
             Self::DeviceSession => "device_session",
+            Self::AccessToken => "access_token",
         }
     }
 
@@ -67,6 +82,7 @@ impl CredentialHintKind {
         let prefix = match self {
             Self::ManifestToken => "mp:mt",
             Self::DeviceSession => "mp:dv",
+            Self::AccessToken => "mp:at",
         };
         format!("{prefix}:{}", hex::encode(digest))
     }

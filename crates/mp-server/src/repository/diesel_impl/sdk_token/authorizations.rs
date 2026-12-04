@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::{
     outbox::{NewWebhookOutbox, OutboxWriter, PostgresOutboxWriter, TenantTxConn},
     repository::{
-        diesel_impl::revocation::{RevocationCause, RevocationChain},
+        diesel_impl::revocation::{RevocationCause, RevocationChain, RevocationOutcome},
         RepositoryError,
     },
 };
@@ -177,7 +177,7 @@ pub(crate) fn revoke(
     consent: Uuid,
     scope: ConsentScope,
     now: DateTime<Utc>,
-) -> Result<Option<bool>, RepositoryError> {
+) -> Result<Option<RevocationOutcome>, RepositoryError> {
     let (app, by) = match scope {
         ConsentScope::UserApp(app) => (Some(app), ConsentRevokedBy::User),
         ConsentScope::Tenant => (None, ConsentRevokedBy::Tenant),
@@ -196,7 +196,7 @@ pub(crate) fn revoke(
     let Some(target) = target else {
         return Ok(None);
     };
-    let changed = RevocationChain::execute(
+    let outcome = RevocationChain::execute_with_effects(
         tx.connection(),
         tenant,
         RevocationCause::ConsentRevoked {
@@ -206,10 +206,10 @@ pub(crate) fn revoke(
         },
         now,
     )?;
-    if changed {
+    if outcome.changed {
         write_revocation_webhooks(tx, user, target.miniapp_id, by)?;
     }
-    Ok(Some(changed))
+    Ok(Some(outcome))
 }
 
 /// Reports the committed action to active webhook subscribers without disclosing the platform user ID.

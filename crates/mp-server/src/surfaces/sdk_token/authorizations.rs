@@ -23,6 +23,7 @@ use crate::{
     pagination::{CursorCodec, CursorPage, CursorParams, CursorPosition},
     repository::{
         diesel_impl::{
+            revocation::RevokedCredentialDigests,
             sdk_token::{authorizations, userinfo},
             TenantTx,
         },
@@ -31,6 +32,9 @@ use crate::{
     surfaces::{issuer_host::request_host, oauth_jwks::JwksRuntime, Envelope},
     worker::Clock,
 };
+
+#[cfg(feature = "redis-cache")]
+use crate::services::CredentialCacheInvalidator;
 
 /// Registers the account authorization routes and disables response caching.
 pub(in crate::surfaces) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
@@ -201,7 +205,7 @@ impl Handle<OpenAuthorizationsRevoke> for RevokeAuthorization {
             .app_data::<web::Data<JwksRuntime>>()
             .cloned()
             .ok_or_else(unavailable)?;
-        web::block(move || {
+        let _revoked = web::block(move || {
             let (pool, clock, base_domain) = runtime.authority();
             let mut conn = pool.get().map_err(|_| unavailable())?;
             let tenant = userinfo::active_issuer(&mut conn, &host, base_domain)
@@ -213,11 +217,15 @@ impl Handle<OpenAuthorizationsRevoke> for RevokeAuthorization {
             .map_err(|_| {
                 tracing::warn!("authorization revocation transaction failed");
                 unavailable()
-            })??;
-            Ok(json!({}))
+            })?
         })
         .await
-        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())??;
+        #[cfg(feature = "redis-cache")]
+        if let Some(caches) = request.app_data::<web::Data<CredentialCacheInvalidator>>() {
+            caches.evict(&_revoked).await;
+        }
+        Ok(json!({}))
     }
 }
 
@@ -227,7 +235,7 @@ fn revoke_receipt(
     digest: &[u8; 32],
     consent: Uuid,
     clock: &dyn Clock,
-) -> Result<Result<(), JsonApiError>, RepositoryError> {
+) -> Result<Result<RevokedCredentialDigests, JsonApiError>, RepositoryError> {
     let tenant = tx.tenant_id();
     let initial = match sdk_user(userinfo::inspect_access(
         tx.connection(),
@@ -252,16 +260,15 @@ fn revoke_receipt(
         Ok(_) => return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked))),
         Err(error) => return Ok(Err(error)),
     };
-    if authorizations::revoke(
+    let Some(outcome) = authorizations::revoke(
         tx,
         grant.user,
         consent,
         authorizations::ConsentScope::UserApp(grant.app),
         now,
     )?
-    .is_none()
-    {
+    else {
         return Ok(Err(JsonApiError::new(ErrorCode::ResourceNotFound)));
-    }
-    Ok(Ok(()))
+    };
+    Ok(Ok(outcome.digests))
 }
