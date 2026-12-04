@@ -25,6 +25,7 @@
 - [x] 2.11 编写 `dd.yml`：`scripts/dd/dd-check.mjs`（DD 内部引用一致：ADR 存在且已接受、方法 ID 在 catalog 中、错误码名与码一致；参考仓库的 `api/db/conventions-check` 校验 protobuf IDL、字段锁与 DD 内迁移，本项目无这些产物，其目录覆盖与幂等由 `gen-sdk.mjs --check` 承担）+ `mmdc` 渲染 `sequences/core-flows.md` 全部 Mermaid 图；验证：在当前冻结 DD 上作业绿，故意破坏一张图后失败
   - 2026-12-04 在本地按 `dd` 作业的两步复验。DD 引用检查通过，Mermaid CLI 11.4.2 生成 11 张可解析的 SVG。在隔离副本破坏首张图后，渲染器报告语法错误并退出 1。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f1-dd-diagrams.md)
 - [ ] 2.12 编写 `branch-name`、`commitlint`、`pr-check`（`## RED`/`## GREEN` 非空；`fix` 标题须改 `BugFixIndex.md`）作业；验证：分支 `wip-x`、提交 `update stuff`、RED 段为空的三个探针 PR 分别失败
+  - 2026-12-04 用隔离 Git 仓库和本地 PR 事件执行工作流的原命令。三项反例均退出 1，合法业务、修复和发布分支及有证据的 PR 描述通过。远端探针运行待验收。[本地证据](../../../docs/bugfix/BugFix-20261204-f1-pr-gates.md)
 - [ ] 2.13 开启 `master` 分支保护：squash only、1 人批准、CODEOWNERS 生效、必过检查列表 = 本组全部阻断作业；验证：`gh api repos/{owner}/{repo}/branches/master/protection` 返回的 `required_status_checks.contexts` 包含全部作业名，直接 push 被拒
 
 ## 3. catalog 解析与 catalog.json（第 1–2 周，BE1）
@@ -47,9 +48,11 @@
 - [x] 4.7 生成 / 校验 `docs/product/permissions.json`：dev / tenant 120 条以附录 A 骨架为初值，`admin.*` 与非 Casbin 面条目由生成器写入，`catalogVersion` = `contract_hash`（design D10）；验证：`node scripts/dd/product-check.mjs` 通过；删除一条 dev 方法或清空某方法 `roles` 时失败
 - [ ] 4.8 生成覆盖率报告 `contracts/coverage.json` 与 Markdown 摘要（`implemented | unimplemented | no_route`，已实现集合读自 `mp-server routes --json`，缺省读空集合）；验证：当前报告为 `implemented=0, unimplemented=261, no_route=1`，CI 产物中可下载
 - [ ] 4.9 实现 `gen-sdk.mjs --check` 与 `catalog-drift` 作业（两段都重跑并 diff）；验证：手改一个生成 TS 文件的探针 PR 使作业失败并列出该文件
+  - 2026-12-04 在隔离检出运行 `gen-sdk.mjs --check`。原始生成物一致，修改 `sdk/console-sdk/src/generated/permissions.ts` 后命令退出 1 并报告该路径。远端探针运行待验收。
 - [x] 4.10 实现路由 / 权限码集合外检查：服务端路由清单（除健康、`/metrics`、`/api/v1/version`）与前端 `v-auth` 码必须属于 catalog；验证：探针 `v-auth="'dev.apps.clone'"` 使 `product-check` 失败
 - [x] 4.11 实现对上一发布 `catalog.json` 的破坏性 diff（删字段、改类型、删枚举、删方法；删方法需 `deprecated` 一个列车），基线取 G1 时的 `catalog.json`；验证：fixture 删除 `dev.apps.get` 响应字段时失败，新增可选字段时通过
 - [ ] 4.12 实现 `adr-check`（受控路径改动需新增或引用 `status: accepted` 的 ADR）；验证：只改 catalog.md 的探针 PR 失败，附 ADR 的探针 PR 通过
+  - 2026-12-04 本地 PR 事件复验。只改 catalog，或改 catalog 和一份已有 ADR 但不引用，均失败。引用已有 accepted ADR 或新增 accepted ADR 时通过。远端探针运行待验收。[本地证据](../../../docs/bugfix/BugFix-20261204-f1-pr-gates.md)
 - [x] 4.13 生成 `crates/mp-contract/tests/catalog_contract_test.rs` 骨架（CT-29）：对未挂载方法断言 404 / 1002，对已挂载方法预留“无角色 → 1103”“aud 交叉 → 1102”用例（后两类由 f3 填充认证夹具）；验证：`cargo test -p mp-contract --test catalog_contract_test` 通过，262 个方法均有用例
 
 ## 5. 闸口 G1（第 3 周，BE1）
