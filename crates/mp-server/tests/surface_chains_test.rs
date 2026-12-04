@@ -16,6 +16,7 @@ use mp_server::surfaces::credentials::{
 };
 use mp_server::surfaces::{self, SurfaceChains};
 use std::collections::BTreeSet;
+use std::process::Command;
 use std::sync::Arc;
 
 /// Accepts any present credential of `kind`, granting `scopes`.
@@ -226,10 +227,20 @@ async fn routes_json_lists_mounted_methods_for_coverage_report() {
     assert!(entries.iter().all(|e| e.as_object().unwrap().len() == 2));
 }
 
-/// The PostgreSQL IM profile keeps identity routes independently of the distribution feature.
-#[actix_web::test]
-async fn route_catalog_applies_the_miniapp_features() {
-    let routes = surfaces::collect_routes(&SurfaceChains::offline());
+/// A fresh CLI process reports the real feature routes without other tests' fixture mounts.
+#[test]
+fn route_catalog_applies_the_miniapp_features() {
+    let output = Command::new(env!("CARGO_BIN_EXE_mp-server"))
+        .args(["routes", "--json"])
+        .output()
+        .expect("run the route listing CLI");
+    assert!(
+        output.status.success(),
+        "route listing failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let routes: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("route listing JSON");
     let entries = routes.as_array().unwrap();
     let mounted = |id: &str| entries.iter().any(|route| route["id"] == id);
 
@@ -241,7 +252,17 @@ async fn route_catalog_applies_the_miniapp_features() {
     ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
     }
-    for id in ["oauth.authorize", "oauth.token", "oauth.token.device"] {
+    for id in [
+        "oauth.authorize",
+        "oauth.token",
+        "oauth.token.device",
+        "oauth.userinfo",
+        "oauth.native.login",
+        "oauth.native.otp",
+        "oauth.native.register",
+        "open.authorizations.list",
+        "open.authorizations.revoke",
+    ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-sdk-oauth"), "{id}");
     }
     assert_eq!(

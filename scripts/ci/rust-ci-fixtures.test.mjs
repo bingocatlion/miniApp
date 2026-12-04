@@ -150,7 +150,14 @@ test('native Scylla device token persistence is owned by the standalone IM crate
 test('the portable IM host excludes SDK OAuth and lets mp-miniapp own its application policy', () => {
   const host = readFileSync(new URL('../../crates/mp-server/src/surfaces/mod.rs', import.meta.url), 'utf8');
   const library = new URL('../../crates/mp-miniapp/src/sdk_oauth/postgres.rs', import.meta.url);
-  assert.match(host, /#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*\{\s*sdk_authorize::mount\(_cfg, scope_prefix\);\s*sdk_token::mount\(_cfg, scope_prefix\);\s*\}/);
+  const gated = host.match(/#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*\{([^{}]*)\}/)?.[1];
+  assert.ok(gated, 'OAuth mounts must have a miniapp-sdk-oauth feature guard');
+  for (const route of ['sdk_authorize', 'sdk_token', 'sdk_token::userinfo', 'native_account']) {
+    const mount = `${route}::mount(_cfg, scope_prefix);`;
+    assert.equal(gated.split(mount).length, 2, `${route} must be mounted in the OAuth feature block`);
+    assert.equal(host.split(mount).length, 2, `${route} must have exactly one mount`);
+  }
+  assert.match(host, /#\[cfg\(feature = "miniapp-sdk-oauth"\)\]\s*if surface == Surface::Open \{\s*sdk_token::authorizations::mount\(_cfg, scope_prefix\);/);
   assert.ok(existsSync(library), 'the small-program grant policy must live in mp-miniapp');
   assert.match(readFileSync(library, 'utf8'), /JOIN mp_release\.miniapp_host_binding/);
   const token = new URL('../../crates/mp-miniapp/src/sdk_oauth/token.rs', import.meta.url);

@@ -11,4 +11,4 @@
 
 根工作区的生成物类型检查在隔离源码中通过，SDK 构建和导出检查通过。SDK 单测 213 项、Web Vitest 169 项、catalog 工具测试 49 项通过。 [CI 修复记录](../bugfix/BugFix-20261204-console-contract-ci.md)
 
-`dd` 工作流全体脚本测试仍有两项历史失败。分别在变更前的提交归档中复现了便携 IM 宿主 OAuth 挂载断言和已有 `0015_outbox_retry_schedule` 两条索引的扩展迁移断言。上述验收使用本地 CI 命令，F1 4.9 的远端探针 PR 继续单独跟踪。F8 进度为 **49/56**。 [IM CI 测试](../../scripts/ci/rust-ci-fixtures.test.mjs) · [迁移测试](../../scripts/migrate/expand-only.test.mjs) · [F8 任务清单](../../openspec/changes/f8-console-foundation/tasks.md)
+本阶段初次执行 `dd` 工作流全体脚本测试时，在变更前的提交归档中复现了两项历史失败。后续修复了便携 IM 宿主的 OAuth 挂载断言，`0015_outbox_retry_schedule` 的扩展迁移断言仍待解决。上述验收使用本地 CI 命令，F1 4.9 的远端探针 PR 继续单独跟踪。F8 进度为 **49/56**。 [IM CI 修复](../bugfix/BugFix-20261204-portable-im-oauth-ci.md) · [迁移测试](../../scripts/migrate/expand-only.test.mjs) · [F8 任务清单](../../openspec/changes/f8-console-foundation/tasks.md)

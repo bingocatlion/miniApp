@@ -81,6 +81,7 @@
   - 2026-11-30 兼容设备 QTS 写入和在线通知构造迁至 `mp-im::updates::write::qts_writer`。异步消费在写入本机队列后推进该设备的可读位置，让接收节点从补差入口返回更新。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-legacy-qts-watermark.md)
   - 2026-11-30 小程序分发规则迁入独立 `mp-miniapp` 库。清单可见性、灰度选版和启动许可由业务库持有，`mp-server` 当前继续装配分发与身份接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
   - 2026-11-30 `mp-server` 的 `miniapp-distribution` 负责挂载清单和启动检查。PostgreSQL IM 宿主可省略该 feature 并继续提供凭据和设备注册。依赖边界与路由目录加入 Rust 矩阵。 [构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
+  - 2026-12-04 复验便携 IM 依赖边界及 `miniapp-sdk-oauth` 路由条件。CI 源码断言覆盖登录授权、令牌、用户信息、原生账号和 Open 面授权管理。两个隔离负例失败，便携 Rust 路由用例连续 12 次并行复验通过。 [门禁回归](../../../docs/bugfix/BugFix-20261204-portable-im-oauth-ci.md)
   - 2026-12-01 增加 PostgreSQL IM 源码导出和隔离构建验收。源码包包括 `mp-server`、`mp-im`、公共依赖和迁移工具。导出清单排除分发库、SDK 和测试专用依赖。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
   - 2026-12-01 `initConnection` 的完整 RPC 执行迁入 `mp-im`。共享处理器编排嵌套调用、资料保存和响应编码。兼容宿主保留注册表及设备资料仓储适配。共享套件 683 项及兼容入口、PostgreSQL 仓储和 RPC 清单合同共 40 项通过。独立进程的 RPC 注册和仓储接入继续跟踪。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-12-01 独立网关注册 `initConnection` 和 `messages.getDhConfig`，两种宿主复用 PostgreSQL 资料仓储。使用真实设备会话及 Bearer 凭据验证嵌套 DH、设备资料落库和跨节点会话恢复。剩余兼容服务装配继续迁移。 [回归记录](../../../docs/bugfix/BugFix-20261201-standalone-im-init-connection.md)

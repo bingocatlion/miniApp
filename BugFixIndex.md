@@ -646,3 +646,4 @@
 | 2026-12-04 | BF-20261204-F8-LIVE-02 | 开发者 Viewer 仍看到组织编辑按钮 | F8 / 组织权限 | 全局开发者按钮码未按目标组织角色收窄 | 用真实种子账号复验 Owner 与 Viewer 的按钮显隐，单测覆盖账号在多个组织的权限 | [详情](docs/bugfix/BugFix-20261204-developer-organization-permissions.md) |
 | 2026-12-04 | BF-20261204-F8-A11Y-01 | 三面控制台登录页和首页存在无障碍问题 | F8 / 控制台布局与登录 | NProgress 使用无效角色，图标按钮只在悬浮时显示名称，小标题直接使用强调色 | 三面编译产物与真实 F3 会话，使用 Axe 扫描登录页和首页 | [详情](docs/bugfix/BugFix-20261204-console-accessibility.md) |
 | 2026-12-04 | BF-20261204-F8-CI-01 | 前端类型与权限门禁拒绝当前工作树 | F8 / CI | 根检查加载前端专用模块，SDK 测试缺少 Promise 类型声明，测试夹具填写了虚构权限码 | 独立根源码类型检查、SDK 全量测试及越界权限探针 | [详情](docs/bugfix/BugFix-20261204-console-contract-ci.md) |
+| 2026-12-04 | BF-20261204-F5-CI-01 | 独立 IM 宿主的 OAuth feature 测试误报 | F5 / 便携构建 CI | 源码断言固定两个挂载，并行路由清单读取了进程内的模拟挂载 | Cargo 依赖边界、feature 负例、便携路由合同及 12 次并行复验 | [详情](docs/bugfix/BugFix-20261204-portable-im-oauth-ci.md) |
