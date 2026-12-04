@@ -1265,12 +1265,13 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
     use actix_web::{test, web, App, HttpMessage, HttpRequest, HttpResponse};
     use chrono::{TimeDelta, TimeZone, Utc};
     use diesel::{
-        sql_types::{Bool, Nullable, Timestamptz},
+        sql_types::{BigInt, Bool, Nullable, Timestamptz},
         QueryableByName, RunQueryDsl,
     };
     use mp_kernel::host_key::derive_sign_key;
     use mp_server::{
         middleware::TenantContext,
+        monitoring::{self, SystemMetrics},
         repository::diesel_impl::TenantTx,
         security::host_signature::{sign, HostSignatureRequest},
         services::host_app::HostKeyEnvironment::Production,
@@ -1331,6 +1332,8 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
     };
     let app = test::init_service(
         App::new()
+            .app_data(web::Data::new(SystemMetrics::default()))
+            .configure(monitoring::configure)
             .app_data(web::Data::new(dist.clone()))
             .service(
                 web::resource(INDEX)
@@ -1391,6 +1394,43 @@ async fn should_apply_signed_host_context_tenant_policy_and_usage_window() {
             "own_tenant_only": true,
         })
     );
+
+    #[derive(QueryableByName)]
+    struct AuditCount {
+        #[diesel(sql_type = BigInt)]
+        count: i64,
+    }
+    let count_audit = |conn: &mut PgConnection| {
+        diesel::sql_query("SELECT count(*) AS count FROM mp_audit.audit_log")
+            .get_result::<AuditCount>(conn)
+            .unwrap()
+            .count
+    };
+    let audit_before = count_audit(&mut admin);
+    for _ in 0..10 {
+        let request = test::TestRequest::post()
+            .uri(INDEX)
+            .insert_header(("x-host-key", issued.key.host_key.as_str()))
+            .insert_header(("x-host-ts", now.timestamp().to_string()))
+            .insert_header(("x-host-sign", "0".repeat(64)))
+            .set_payload("{}")
+            .to_request();
+        let failed: Value = test::call_and_read_body_json(&app, request).await;
+        assert_eq!(failed["code"], 3401);
+    }
+    let scrape =
+        test::call_and_read_body(&app, test::TestRequest::get().uri("/metrics").to_request()).await;
+    let metrics = std::str::from_utf8(&scrape).unwrap();
+    let failures = metrics.lines().find_map(|line| {
+        line.strip_prefix("mp_host_signature_failures_total ")
+            .and_then(|count| count.parse::<u64>().ok())
+    });
+    assert_eq!(
+        failures,
+        Some(11),
+        "the unknown key and ten invalid signatures must be counted"
+    );
+    assert_eq!(count_audit(&mut admin), audit_before);
 
     #[derive(QueryableByName)]
     struct Usage {

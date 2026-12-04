@@ -113,6 +113,7 @@ pub struct SystemMetrics {
     #[cfg(feature = "miniapp-distribution")]
     launch: launch_metrics::LaunchMetrics,
     host_sig_replay_skipped_total: AtomicU64,
+    host_signature_failures_total: AtomicU64,
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
     #[cfg(feature = "im")]
@@ -189,6 +190,7 @@ impl Default for SystemMetrics {
             #[cfg(feature = "miniapp-distribution")]
             launch: launch_metrics::LaunchMetrics::default(),
             host_sig_replay_skipped_total: AtomicU64::new(0),
+            host_signature_failures_total: AtomicU64::new(0),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -298,7 +300,14 @@ impl SystemMetrics {
         self.launch.record(decision);
     }
 
-    /// Count verified host requests whose Redis replay reservation could not be confirmed.
+    /// Counts a rejection at the host key or signature validation boundary.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn record_host_signature_failure(&self) {
+        self.host_signature_failures_total
+            .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Counts verified host requests whose Redis replay reservation could not be confirmed.
     #[cfg(feature = "redis-cache")]
     pub(crate) fn record_host_sig_replay_skipped(&self) {
         self.host_sig_replay_skipped_total
@@ -999,6 +1008,13 @@ impl SystemMetrics {
     fn append_prometheus_metrics(&self, output: &mut String) {
         #[cfg(feature = "miniapp-distribution")]
         self.launch.append(output);
+        write_prometheus_metric(
+            output,
+            "mp_host_signature_failures_total",
+            "Host requests rejected because their key or signature was invalid",
+            "counter",
+            self.host_signature_failures_total.load(Ordering::Relaxed),
+        );
         write_prometheus_metric(
             output,
             "mp_host_sig_replay_check_skipped_total",

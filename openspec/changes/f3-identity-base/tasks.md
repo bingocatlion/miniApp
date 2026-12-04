@@ -85,7 +85,8 @@
   - 真实 Redis 验证篡改正文不写标记、相同签名并发仅一次成功和 600 秒 TTL。主动断连后请求仍通过 HMAC 校验，跳过计数增一。
 - [x] 5.4 注入 `HostContext` 与租户上下文，按路由属性处理租户 suspended（`launch.check` 透传，其余 1301），宿主 suspended 3403，`last_used_at` 每分钟最多一次；依赖：f2 任务 5.10；验证：L2 中间件用例覆盖 3400 / 3401 / 3403 / 1301 与 RLS 租户来源
   - 2026-11-25 实际签名资源和受限 PostgreSQL 角色验证可信上下文与 RLS。Redis 签名材料缓存命中时，当前宿主与租户状态仍由 PG 判定。使用时间在精确 60 秒恢复更新。正式 `launch.check` 业务接线在 12.2 跟踪。
-- [ ] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增
+- [x] 5.5 输出 `mp_host_signature_failures_total` 指标与失败 100% / 成功 1% 采样日志；验证：`/metrics` 抓取断言计数增加且 `audit_log` 无新增
+  - 2026-12-04 PostgreSQL、Redis 和实际中间件回归 18/18。一次未知密钥和十次签名拒绝使 `/metrics` 增加 11，期间成功验签未增加该计数，审计表行数一致。 [验收回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-host-signature-observability.md)
 
 ## 6. tenant_key 与稳定派生（第 7 周，BE2）
 
@@ -206,6 +207,7 @@
 
 - [ ] 14.1 汇总运行 CT-04、CT-07、CT-18、CT-31、CT-32、CT-33 与 MF-01 – MF-17（MF-18 除外）、SEQ-09 / SEQ-11 集成测试；验证：CI 任务 `g3-identity-dist` 全绿并归档报告
 - [ ] 14.2 生成器覆盖率报告确认本 change 实现的方法（`auth.login/refresh/logout/mfa.enroll/mfa.verify/mfa.disable/password.change/user_info/menu` 9 个、`dist.device.register`、`dist.host_sessions.issue/revoke`、`dist.manifest.get`、`dist.manifest_token.rotate`、`dist.launch.check`、`oauth.device.challenge/session`、`oauth.session.me`）标为已实现，其余未挂载返回 404；依赖：f1 任务 4.8（覆盖率报告，G1）；验证：CI 覆盖率报告对应条目为 implemented
+  - 2026-12-04 本机用 `mp-server routes --json` 和 `scripts/contract/coverage.mjs` 确认该条所列 18 个方法均为 `implemented`。GitHub 的 `dd` 工作流仍处于手动禁用，CI 产物待验。
 - [ ] 14.3 安全自查：令牌只存 hash、密钥不入日志、三面 token 交叉、签名重放与时间窗；验证：CT-27 与 aud 交叉用例通过并在 PR 附自查清单
 
 ## 15. F 退出联调支持（第 13–14 周，BE2）

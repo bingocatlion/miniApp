@@ -265,6 +265,8 @@ let signed_route = web::resource("/v1/dist/launch:check")
 
 配置 Redis 时，验签通过的请求用 `SET NX EX` 原子登记重放标记。并发提交同一签名时只有首次登记成功，重复请求返回 3401 `replay`。验签失败的请求不登记。Redis 无法确认登记结果时允许已验签的请求继续，并递增 `mp_host_sig_replay_check_skipped_total`。构造中间件时可用 `with_replay_ttl_secs(config.dist.host_sig_replay_ttl_secs)` 读取配置，默认 600 秒。
 
+`/metrics` 的 `mp_host_signature_failures_total` 累计 3400 和 3401 拒绝，包括密钥无效、时间窗拒绝和重放拒绝。每次凭据拒绝写一条带错误码的运行日志，成功认证以 1% 概率记录。日志省略签名、密钥、请求正文和账号信息。签名校验结果无需新增业务审计行。
+
 校验步骤（`HostSignatureMiddleware`）：
 
 1. 取 `host`/`X-Host-Key`；缺失 → `HostKeyInvalid`（3400）。

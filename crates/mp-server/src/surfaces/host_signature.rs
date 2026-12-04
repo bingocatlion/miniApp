@@ -31,6 +31,7 @@ use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     middleware::{tenant::tenant_status, TenantContext},
+    monitoring::SystemMetrics,
     repository::{
         diesel_impl::host_app::{
             mark_host_signing_key_used, DieselHostAppRepository, HostSigningAuthority,
@@ -46,8 +47,7 @@ use crate::{
 
 #[cfg(feature = "redis-cache")]
 use crate::{
-    config::DistConfig, monitoring::SystemMetrics,
-    repository::diesel_impl::host_app::confirm_signing_metadata,
+    config::DistConfig, repository::diesel_impl::host_app::confirm_signing_metadata,
     services::host_key_cache::HostKeyCache,
 };
 
@@ -239,10 +239,11 @@ where
         let verifier = self.verifier.clone();
         let service = self.service.clone();
         Box::pin(async move {
-            match verifier
+            let authentication = verifier
                 .authenticate(&mut request, verifier.tenant_policy)
-                .await
-            {
+                .await;
+            observe_authentication(request.request(), &authentication);
+            match authentication {
                 Ok(body) => {
                     request.set_payload(body.into());
                     Ok(service.call(request).await?.map_into_left_body())
@@ -288,6 +289,7 @@ async fn verify_configured_policy<B: MessageBody>(
         }
         None => presented_signature(request.request()).and_then(|_| Err(unavailable("runtime"))),
     };
+    observe_authentication(request.request(), &authentication);
     match authentication {
         Ok(body) => {
             request.set_payload(body.into());
@@ -296,6 +298,25 @@ async fn verify_configured_policy<B: MessageBody>(
         Err(error) => Ok(request
             .into_response(error.error_response())
             .map_into_right_body()),
+    }
+}
+
+/// Records every credential rejection and samples successful checks without request data.
+fn observe_authentication(request: &HttpRequest, result: &Result<Bytes, JsonApiError>) {
+    match result {
+        Err(error)
+            if matches!(
+                error.code,
+                ErrorCode::HostKeyInvalid | ErrorCode::SignatureInvalid
+            ) =>
+        {
+            if let Some(metrics) = request.app_data::<Data<SystemMetrics>>() {
+                metrics.record_host_signature_failure();
+            }
+            tracing::warn!(code = error.code.code(), "host signature rejected");
+        }
+        Ok(_) if rand::random::<f64>() < 0.01 => tracing::info!("host signature accepted"),
+        _ => {}
     }
 }
 
