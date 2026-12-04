@@ -34,6 +34,9 @@ use mp_server::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::{CacheClient, CacheKeyspace};
+
 struct LoginClock(Mutex<DateTime<Utc>>);
 
 impl Clock for LoginClock {
@@ -56,6 +59,8 @@ struct NativeFixture {
     clock: Arc<LoginClock>,
     keys: web::Data<TenantKeyService>,
     kms: Arc<LocalKmsEnvelope>,
+    #[cfg(feature = "redis-cache")]
+    cache: Option<CacheClient>,
 }
 
 /// Sets up a scoped Auth login role, two anonymous native devices and a mapped host.
@@ -133,6 +138,8 @@ fn fixture(label: &str) -> NativeFixture {
         clock,
         keys,
         kms,
+        #[cfg(feature = "redis-cache")]
+        cache: None,
     }
 }
 
@@ -144,12 +151,18 @@ async fn oauth_app(
     Response = actix_web::dev::ServiceResponse,
     Error = actix_web::Error,
 > {
+    let verifier = DeviceSessionVerifier::new(fixture.pool.clone(), fixture.clock.clone());
+    #[cfg(feature = "redis-cache")]
+    let verifier = match &fixture.cache {
+        Some(cache) => verifier.with_redis(
+            cache.clone(),
+            Arc::new(mp_server::monitoring::SystemMetrics::default()),
+        ),
+        None => verifier,
+    };
     test::init_service(
         App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(
-                fixture.pool.clone(),
-                fixture.clock.clone(),
-            )))
+            .app_data(web::Data::new(verifier))
             .app_data(fixture.keys.clone())
             .configure(|cfg| {
                 surfaces::configure(
@@ -637,7 +650,65 @@ async fn should_send_native_otp_with_fenced_retries_and_expiry() {
 #[actix_web::test]
 async fn should_register_and_bind_atomically_with_a_registration_code() {
     let mut fixture = fixture("native_register");
+    #[cfg(feature = "redis-cache")]
+    let (mut redis, another_receipt) = {
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:native-register:{}:", Uuid::new_v4());
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let redis = cache.connect().await.unwrap();
+        fixture.cache = Some(cache);
+
+        let now = fixture.clock.now();
+        let binding =
+            DeviceSessionRepository::lookup(&mut fixture.owner, fixture.receipt.expose(), now)
+                .unwrap()
+                .unwrap();
+        let another = DeviceSessionRepository::issue(
+            &mut fixture.owner,
+            DeviceScope {
+                tenant_id: binding.tenant_id,
+                host_app_id: binding.host_app_id,
+            },
+            DeviceSessionProof {
+                device_key_id: binding.device_key_id,
+                public_key: &[2; 32],
+                host_session_id: None,
+                host_key_environment: "production",
+            },
+            now,
+        )
+        .unwrap();
+        (redis, another.token)
+    };
     let app = oauth_app(&fixture).await;
+    #[cfg(feature = "redis-cache")]
+    let read_session = |token: &str| {
+        test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/oauth2/session")
+                .insert_header(("Authorization", format!("Device {token}")))
+                .to_request(),
+        )
+    };
+    #[cfg(feature = "redis-cache")]
+    let session_hints = {
+        let tokens = [&fixture.receipt, &another_receipt, &fixture.sibling_receipt];
+        let hints = tokens.map(|token| format!("mp:dv:{}", hex::encode(token.hash())));
+        for (token, address) in tokens.into_iter().zip(&hints) {
+            assert_eq!(read_session(token.expose()).await.status().as_u16(), 200);
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+        hints
+    };
     let contact = "new-member@example.org";
     let password = "local-native-register-fixture";
     let key = fixture.keys.get_or_init(fixture.tenant).await.unwrap();
@@ -719,6 +790,17 @@ async fn should_register_and_bind_atomically_with_a_registration_code() {
     ).unwrap();
     let failed = send(fixture.receipt.expose(), payload(&code, "email")).await;
     assert_eq!(test::read_body_json::<Value, _>(failed).await["code"], 1003);
+    #[cfg(feature = "redis-cache")]
+    for address in &session_hints {
+        assert!(
+            redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some(),
+            "account binding rollback must keep the active session hints"
+        );
+    }
     assert!(inspect(&mut fixture.owner).is_none());
     assert_eq!(
         DeviceSessionRepository::lookup(&mut fixture.owner, fixture.receipt.expose(), now)
@@ -733,6 +815,27 @@ async fn should_register_and_bind_atomically_with_a_registration_code() {
         .unwrap();
     let registered = send(fixture.receipt.expose(), payload(&code, "email")).await;
     assert_eq!(registered.status().as_u16(), 200);
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &session_hints[..2] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "registration must evict every replaced anonymous session hint"
+            );
+        }
+        assert!(redis
+            .get::<Option<String>>(&session_hints[2])
+            .await
+            .unwrap()
+            .is_some());
+        let stale = read_session(another_receipt.expose()).await;
+        assert_eq!(stale.status().as_u16(), 401);
+        assert_eq!(test::read_body_json::<Value, _>(stale).await["code"], 3414);
+    }
     assert_eq!(
         registered.headers().get("Cache-Control").unwrap(),
         "no-store"
@@ -788,5 +891,14 @@ async fn should_register_and_bind_atomically_with_a_registration_code() {
     assert_eq!(
         test::read_body_json::<Value, _>(logged_in).await["data"]["user_ref"],
         account.user_ref
+    );
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<String>>(&session_hints[2])
+            .await
+            .unwrap()
+            .is_none(),
+        "native login must evict its replaced anonymous session hint"
     );
 }

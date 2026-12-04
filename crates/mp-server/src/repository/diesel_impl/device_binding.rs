@@ -13,6 +13,7 @@ use super::{
         DeviceSessionBinding, DeviceSessionProof, DeviceSessionRepository, IssuedDeviceSession,
     },
     host_app::RedactedBind,
+    revocation::CredentialDigestRow,
     TenantTx,
 };
 use crate::repository::RepositoryError;
@@ -84,6 +85,18 @@ impl DeviceBindingRepository {
         authenticated_user: Uuid,
         now: DateTime<Utc>,
     ) -> Result<IssuedDeviceSession, DeviceBindingError> {
+        Self::bind_authenticated_native_with_effects(conn, session, digest, authenticated_user, now)
+            .map(|(issued, _)| issued)
+    }
+
+    /// Issues the bound session and returns the digests the outer caller can evict after commit.
+    pub(crate) fn bind_authenticated_native_with_effects(
+        conn: &mut PgConnection,
+        session: DeviceSessionBinding,
+        digest: &[u8; 32],
+        authenticated_user: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(IssuedDeviceSession, Vec<[u8; 32]>), DeviceBindingError> {
         if session.user_id.is_some() || session.host_session_id.is_some() {
             return Err(DeviceBindingError::InvalidBinding);
         }
@@ -111,17 +124,21 @@ impl DeviceBindingRepository {
                 None,
                 quota,
             )?;
-            diesel::sql_query(
+            let revoked = diesel::sql_query(
                 "UPDATE mp_auth.device_session SET revoked_at = $3
                  WHERE tenant_id = $1 AND device_key_id = $2 AND user_id IS NULL
                    AND revoked_at IS NULL AND created_at > $3 - interval '24 hours'
-                   AND expires_at > $3",
+                   AND expires_at > $3
+                 RETURNING token_hash::bytea AS token_hash",
             )
             .bind::<SqlUuid, _>(scope.tenant_id)
             .bind::<SqlUuid, _>(session.device_key_id)
             .bind::<Timestamptz, _>(now)
-            .execute(conn)?;
-            Ok(DeviceSessionRepository::issue(
+            .load::<CredentialDigestRow>(conn)?
+            .into_iter()
+            .map(CredentialDigestRow::into_digest)
+            .collect::<Result<Vec<_>, _>>()?;
+            let issued = DeviceSessionRepository::issue(
                 conn,
                 scope,
                 DeviceSessionProof {
@@ -131,7 +148,8 @@ impl DeviceBindingRepository {
                     host_key_environment: &proof.host_key_environment,
                 },
                 now,
-            )?)
+            )?;
+            Ok((issued, revoked))
         });
         tracing::debug!(tenant_id = %scope.tenant_id, host_app_id = %scope.host_app_id,
             device_key_id = %session.device_key_id, issued = result.is_ok(),

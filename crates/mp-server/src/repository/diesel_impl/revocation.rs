@@ -171,7 +171,7 @@ impl RevocationChain {
                 by,
             } => revoke_consent(conn, tenant_id, user_id, miniapp_id, by, now)?,
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
-                revoke_user(conn, tenant_id, user_id, reason, now)?;
+                digests.device_sessions = revoke_user(conn, tenant_id, user_id, reason, now)?;
                 true
             }
             RevocationCause::DeviceRevoked {
@@ -299,7 +299,7 @@ fn revoke_user(
     user_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<(), RepositoryError> {
+) -> Result<Vec<[u8; 32]>, RepositoryError> {
     // Match the device-before-credentials order of R4, including previous user bindings.
     diesel::sql_query(
         "SELECT d.id FROM mp_auth.device_key d
@@ -325,7 +325,7 @@ fn revoke_user(
         .bind::<SqlUuid, _>(tenant_id)
         .bind::<SqlUuid, _>(user_id)
         .execute(conn)?;
-    diesel::sql_query(
+    let revoked = diesel::sql_query(
         "WITH revoked_consents AS (
             UPDATE mp_auth.consent SET revoked_at = $4, revoked_by = $3
              WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
@@ -335,16 +335,22 @@ fn revoke_user(
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $4
              WHERE tenant_id = $1 AND user_id = $2 AND kind = 'user' AND revoked_at IS NULL
+         ), revoked_sessions AS (
+            UPDATE mp_auth.device_session SET revoked_at = $4
+            WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL
+            RETURNING token_hash, expires_at
          )
-         UPDATE mp_auth.device_session SET revoked_at = $4
-         WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL",
+         SELECT token_hash::bytea AS token_hash FROM revoked_sessions WHERE expires_at > $4",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(user_id)
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
-    Ok(())
+    .load::<CredentialDigestRow>(conn)?;
+    revoked
+        .into_iter()
+        .map(CredentialDigestRow::into_digest)
+        .collect()
 }
 
 /// Invalidates credentials of one device after revocation or key replacement (R4).

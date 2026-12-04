@@ -312,7 +312,16 @@ Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成�
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。
 
-`TerminalUserRepository::transition(conn, tenant_id, user_id, TerminalUserState::Banned, now)` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。例如，将已封禁用户改回 `TerminalUserState::Active` 后，宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。
+`TerminalUserService::transition` 为已授权调用方提供 R2 状态转换。在同一租户事务内撤销用户凭据及同意记录，清空设备关联并写完成任务。服务在提交后删除受影响的设备会话缓存。返回 `true` 表示发生状态转换，重复设置同一状态返回 `false`。解封后宿主可签发新会话，原有设备会话仍返回 3414。删除状态不可逆。
+
+```rust,ignore
+let users = TerminalUserService::new(auth_pool, clock).with_redis(cache_client, metrics);
+let changed = users
+    .transition(tenant_id, user_id, TerminalUserState::Banned)
+    .await?;
+```
+
+原生注册与登录在账号绑定和签发新会话的同一事务中取得被撤销的匿名会话摘要。事务提交后，OAuth 使用认证进程的 Redis 命名空间删除对应键，再返回新的绑定会话。事务回滚时保留旧缓存，并保留原账号与设备绑定状态。
 
 ## 11. 平台原生账号（`source=native`）
 

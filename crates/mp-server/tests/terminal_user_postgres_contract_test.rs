@@ -19,6 +19,7 @@ use mp_server::{
         diesel_impl::{
             device_binding::{DeviceBindingError, DeviceBindingRepository},
             device_key::DeviceScope,
+            device_session::{DeviceSessionProof, DeviceSessionRepository},
             host_session::{HostSessionError, HostSessionRepository, HostSessionRequest},
             tenant_tx::TenantTx,
             terminal_user::{TerminalUserRepository, TerminalUserState},
@@ -26,6 +27,7 @@ use mp_server::{
         RepositoryError,
     },
     roles::Surface,
+    services::terminal_user::TerminalUserService,
     surfaces::{self, device_session::DeviceSessionVerifier},
     worker::Clock,
 };
@@ -55,11 +57,13 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
     let tenant = Uuid::now_v7();
     let other_tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
+    let native_host = Uuid::now_v7();
     let first_device = Uuid::now_v7();
     let second_device = Uuid::now_v7();
     let family = Uuid::now_v7();
     let miniapp = Uuid::now_v7();
     let native = Uuid::now_v7();
+    let native_device = Uuid::now_v7();
     let role = format!("terminal_user_{}", Uuid::new_v4().simple());
     owner.batch_execute(&format!(
         "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_terminal_fixture';
@@ -67,13 +71,15 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
          INSERT INTO public.tenants(id,name,domain) VALUES
            ('{tenant}','Terminal','terminal-user.example'),
            ('{other_tenant}','Other','terminal-other.example');
-         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
-           ('{host}','{tenant}','terminal-host','Terminal',ARRAY['web']);
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,user_source) VALUES
+           ('{host}','{tenant}','terminal-host','Terminal',ARRAY['web'],'host'),
+           ('{native_host}','{tenant}','terminal-native-host','Native',ARRAY['web'],'native');
          INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source) VALUES
            ('{native}','{tenant}','native-r2-control','native');
-         INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key) VALUES
-           ('{first_device}','{tenant}','{host}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex')),
-           ('{second_device}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex'));"
+         INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key,user_id) VALUES
+           ('{first_device}','{tenant}','{host}',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'),NULL),
+           ('{second_device}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex'),NULL),
+           ('{native_device}','{tenant}','{native_host}',decode(repeat('04',32),'hex'),decode(repeat('02',32),'hex'),'{native}');"
     )).unwrap();
     let mut restricted = reqwest::Url::parse(&url).unwrap();
     restricted.set_username(&role).unwrap();
@@ -101,6 +107,21 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
     };
     let first = binding(&mut conn, first_device, &host_token.token.hash()).unwrap();
     let second = binding(&mut conn, second_device, &host_token.token.hash()).unwrap();
+    let native_session = DeviceSessionRepository::issue(
+        &mut conn,
+        DeviceScope {
+            tenant_id: tenant,
+            host_app_id: native_host,
+        },
+        DeviceSessionProof {
+            device_key_id: native_device,
+            public_key: &[2; 32],
+            host_session_id: None,
+            host_key_environment: "production",
+        },
+        now,
+    )
+    .unwrap();
     let user = first.user_id.unwrap();
     assert_eq!(second.user_id, Some(user));
     owner.batch_execute(&format!(
@@ -115,12 +136,37 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
            (decode(repeat('03',32),'hex'),'{tenant}','user','{native}','client',ARRAY['profile'],NULL,now()+interval '15 minutes');"
     )).unwrap();
 
+    let verifier = DeviceSessionVerifier::new(
+        pool.clone(),
+        Arc::new(FixedClock(now + Duration::seconds(1))),
+    );
+    let users = TerminalUserService::new(pool, Arc::new(FixedClock(now)));
+    #[cfg(feature = "redis-cache")]
+    let (verifier, users, mut redis, hints) = {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::monitoring::SystemMetrics;
+
+        let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let namespace = format!("mp:terminal-r2:{}:", Uuid::new_v4());
+        let cache = CacheClient::open(
+            &redis_url,
+            CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+        )
+        .unwrap();
+        let redis = cache.connect().await.unwrap();
+        let metrics = Arc::new(SystemMetrics::default());
+        let hints = [&first, &second, &native_session]
+            .map(|session| format!("mp:dv:{}", hex::encode(session.token.hash())));
+        (
+            verifier.with_redis(cache.clone(), metrics.clone()),
+            users.with_redis(cache, metrics),
+            redis,
+            hints,
+        )
+    };
     let app = test::init_service(
         App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(
-                pool,
-                Arc::new(FixedClock(now + Duration::seconds(1))),
-            )))
+            .app_data(web::Data::new(verifier))
             .configure(|cfg| {
                 surfaces::configure(
                     cfg,
@@ -184,8 +230,74 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
         .unwrap();
     assert!(no_jobs.ok);
 
-    assert!(transition(&mut conn, TerminalUserState::Banned).unwrap());
-    assert!(!transition(&mut conn, TerminalUserState::Banned).unwrap());
+    #[cfg(feature = "redis-cache")]
+    {
+        for (session, address) in [&first, &second, &native_session].into_iter().zip(&hints) {
+            assert_eq!(
+                test::call_service(&app, request(session.token.expose()))
+                    .await
+                    .status()
+                    .as_u16(),
+                200
+            );
+            assert!(redis
+                .get::<Option<String>>(address)
+                .await
+                .unwrap()
+                .is_some());
+        }
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job ADD CONSTRAINT reject_r2_cache_fixture
+             CHECK (reason <> 'user_banned') NOT VALID",
+            )
+            .unwrap();
+        assert!(users
+            .transition(tenant, user, TerminalUserState::Banned)
+            .await
+            .is_err());
+        owner
+            .batch_execute(
+                "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_r2_cache_fixture",
+            )
+            .unwrap();
+        for address in &hints {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_some(),
+                "R2 rollback must keep already cached sessions"
+            );
+        }
+    }
+    assert!(users
+        .transition(tenant, user, TerminalUserState::Banned)
+        .await
+        .unwrap());
+    #[cfg(feature = "redis-cache")]
+    {
+        for address in &hints[..2] {
+            assert!(
+                redis
+                    .get::<Option<String>>(address)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "R2 ban must remove every revoked session hint before returning"
+            );
+        }
+        assert!(redis
+            .get::<Option<String>>(&hints[2])
+            .await
+            .unwrap()
+            .is_some());
+    }
+    assert!(!users
+        .transition(tenant, user, TerminalUserState::Banned)
+        .await
+        .unwrap());
     for issued in [&first, &second] {
         let response = test::call_service(&app, request(issued.token.expose())).await;
         assert_eq!(response.status().as_u16(), 401);
@@ -243,22 +355,29 @@ async fn should_revoke_all_sessions_within_5s_when_user_banned() {
     let stale = test::call_service(&app, request(rebound.token.expose())).await;
     assert_eq!(stale.status().as_u16(), 401);
 
-    assert!(TerminalUserRepository::transition(
-        &mut conn,
-        tenant,
-        native,
-        TerminalUserState::Deleted,
-        now
-    )
-    .unwrap());
-    assert!(!TerminalUserRepository::transition(
-        &mut conn,
-        tenant,
-        native,
-        TerminalUserState::Deleted,
-        now
-    )
-    .unwrap());
+    assert!(users
+        .transition(tenant, native, TerminalUserState::Deleted)
+        .await
+        .unwrap());
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        redis
+            .get::<Option<String>>(&hints[2])
+            .await
+            .unwrap()
+            .is_none(),
+        "R2 delete must remove the user's revoked session hint before returning"
+    );
+    let deleted_session = test::call_service(&app, request(native_session.token.expose())).await;
+    assert_eq!(deleted_session.status().as_u16(), 401);
+    assert_eq!(
+        test::read_body_json::<Value, _>(deleted_session).await["code"],
+        3414
+    );
+    assert!(!users
+        .transition(tenant, native, TerminalUserState::Deleted)
+        .await
+        .unwrap());
     assert!(matches!(
         TerminalUserRepository::transition(
             &mut conn,

@@ -144,7 +144,8 @@
   - 完成事件已在实际 PG17 和 Redis 验证。提交后只转发任务 ID 与原因，回滚和重复完成无通知。
   - 2026-12-04 实际设备换钥与 R8 worker 已验证清单缓存提交后精确删键、回滚保留、R8 截止时间与宿主隔离。R7 保留清单令牌。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-manifest-revocation-cache-keys.md)
   - 2026-12-04 设备会话正缓存及换钥主动失效通过实际 API 回归。命中走实时绑定确认，回滚保留缓存，迟到写入的旧绑定仍返回 3414 并被清除。其他撤销入口的设备会话主动失效和访问令牌缓存继续验收。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-device-session-positive-hints.md)
-  - 2026-12-04 原生登出、R5、R7 和 R8 已验证提交后删除设备会话键。原生登出、R5 和 R8 回滚保留缓存，R7 保留清单缓存。R2、原生账号绑定与访问令牌失效继续跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-device-session-revocations.md)
+  - 2026-12-04 原生登出、R5、R7 和 R8 已验证提交后删除设备会话键。原生登出、R5 和 R8 回滚保留缓存，R7 保留清单缓存。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-device-session-revocations.md)
+  - 2026-12-04 原生账号注册、登录和 R2 封禁、删除已验证提交后删键、回滚保留及设备和用户隔离。访问令牌正缓存与撤销失效继续跟踪。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-native-binding-r2-session-cache.md)
 - [x] 9.4 在 `docs/` 运行手册补充撤销原因 → 动作对照（R2/R4/R5/R7/R8，R1/R3/R6 标注 MVP）；验证：文档链接被 `dd` 链接检查脚本通过
   - RB-13 记录凭据范围、恢复行为、只读任务核对及完成通知。详细设计链接检查通过。
 - [x] 9.5 控制台登录事件写分析 outbox `ConsoleLogin`（从任务 2.9 拆出，等 outbox 就绪）；依赖：f2 任务 11.1；验证：L2 断言登录后 `analytics_outbox` 有一行 `ConsoleLogin` 且不含口令与 token

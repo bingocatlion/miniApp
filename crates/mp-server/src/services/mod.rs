@@ -64,6 +64,8 @@ pub mod tenant;
 #[cfg(feature = "diesel-backend")]
 pub mod tenant_key;
 #[cfg(feature = "diesel-backend")]
+pub mod terminal_user;
+#[cfg(feature = "diesel-backend")]
 pub mod upload_session;
 pub mod user;
 

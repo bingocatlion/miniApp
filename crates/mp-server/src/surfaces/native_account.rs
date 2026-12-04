@@ -290,7 +290,8 @@ async fn execute_account_command(
         .get_or_init(binding.tenant_id)
         .await
         .map_err(|_| unavailable())?;
-    let (pool, clock) = verifier(request)?.authority();
+    let verifier = verifier(request)?;
+    let (pool, clock) = verifier.authority();
     let now = clock.now();
     let outcome = web::block(move || {
         let mut conn = pool.get().map_err(RepositoryError::from)?;
@@ -321,7 +322,12 @@ async fn execute_account_command(
         NativeAccountOutcome::OtpQueued { expires_at } => {
             Ok(json!({ "expires_in": (expires_at - now).num_seconds() }))
         }
-        NativeAccountOutcome::Bound(issued) => {
+        NativeAccountOutcome::Bound {
+            issued,
+            revoked_device_sessions: _revoked,
+        } => {
+            #[cfg(feature = "redis-cache")]
+            verifier.evict(&_revoked).await;
             let user = issued.user_id.ok_or_else(unavailable)?;
             Ok(json!({
                 "device_session": issued.token.expose(),

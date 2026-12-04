@@ -79,6 +79,14 @@ impl DeviceSessionVerifier {
         (self.pool.clone(), self.clock.clone())
     }
 
+    /// Waits for exact-key eviction of device sessions retired by a committed request.
+    #[cfg(feature = "redis-cache")]
+    pub(super) async fn evict(&self, digests: &[[u8; 32]]) {
+        if let Some(cache) = &self.cache {
+            cache.evict(digests).await;
+        }
+    }
+
     /// Resolves a presented device session for OAuth and the IM credential exchange.
     pub(super) async fn verify_digest(
         &self,
@@ -286,9 +294,7 @@ impl Handle<OauthSessionLogout> for LogoutSession {
         match outcome {
             DeviceLogout::Revoked(_revoked) => {
                 #[cfg(feature = "redis-cache")]
-                if let Some(cache) = &self.verifier.cache {
-                    cache.evict(&_revoked.device_sessions).await;
-                }
+                self.verifier.evict(&_revoked.device_sessions).await;
                 Ok(json!({}))
             }
             DeviceLogout::Inactive => Err(inactive()),

@@ -51,14 +51,19 @@ pub(crate) struct NativeAccountRequest<'a> {
 
 /// Input rejections are outcomes so failure counters can commit.
 pub(crate) enum NativeAccountOutcome {
-    Bound(IssuedDeviceSession),
+    Bound {
+        issued: IssuedDeviceSession,
+        revoked_device_sessions: Vec<[u8; 32]>,
+    },
     InvalidDeviceMode,
     StaleDevice,
     InvalidCredentials,
     OtpRequired,
     LockedUntil(DateTime<Utc>),
     UserExists,
-    OtpQueued { expires_at: DateTime<Utc> },
+    OtpQueued {
+        expires_at: DateTime<Utc>,
+    },
 }
 
 impl NativeAccountRequest<'_> {
@@ -226,19 +231,23 @@ pub(crate) fn login(
         let Some(account) = account.filter(|_| verified) else {
             return Ok(record_failure(conn, &subject, failures + 1, input.now)?);
         };
-        let issued = DeviceBindingRepository::bind_authenticated_native(
-            conn,
-            input.binding,
-            input.digest,
-            account.id,
-            input.now,
-        )?;
+        let (issued, revoked_device_sessions) =
+            DeviceBindingRepository::bind_authenticated_native_with_effects(
+                conn,
+                input.binding,
+                input.digest,
+                account.id,
+                input.now,
+            )?;
         diesel::sql_query("DELETE FROM mp_auth.sign_in_throttle WHERE subject = $1")
             .bind::<Text, _>(&subject)
             .execute(conn)?;
-        Ok(NativeAccountOutcome::Bound(issued))
+        Ok(NativeAccountOutcome::Bound {
+            issued,
+            revoked_device_sessions,
+        })
     });
-    tracing::debug!(tenant_id = %tenant, bound = matches!(&result, Ok(NativeAccountOutcome::Bound(_))),
+    tracing::debug!(tenant_id = %tenant, bound = matches!(&result, Ok(NativeAccountOutcome::Bound { .. })),
         "native account login resolved");
     result
 }
@@ -283,16 +292,20 @@ pub(crate) fn register(
         if inserted == 0 {
             return Ok(NativeAccountOutcome::UserExists);
         }
-        let issued = DeviceBindingRepository::bind_authenticated_native(
-            conn,
-            input.binding,
-            input.digest,
-            user,
-            input.now,
-        )?;
-        Ok(NativeAccountOutcome::Bound(issued))
+        let (issued, revoked_device_sessions) =
+            DeviceBindingRepository::bind_authenticated_native_with_effects(
+                conn,
+                input.binding,
+                input.digest,
+                user,
+                input.now,
+            )?;
+        Ok(NativeAccountOutcome::Bound {
+            issued,
+            revoked_device_sessions,
+        })
     });
-    tracing::debug!(tenant_id = %tenant, registered = matches!(&result, Ok(NativeAccountOutcome::Bound(_))),
+    tracing::debug!(tenant_id = %tenant, registered = matches!(&result, Ok(NativeAccountOutcome::Bound { .. })),
         "native account registration resolved");
     result
 }
