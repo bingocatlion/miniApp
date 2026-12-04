@@ -4,15 +4,13 @@ use chrono::{DateTime, Utc};
 #[cfg(feature = "miniapp-sdk-oauth")]
 use diesel::sql_types::Array;
 use diesel::{
-    sql_types::{BigInt, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
+    sql_types::{BigInt, Binary, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName, RunQueryDsl,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::repository::RepositoryError;
-
-use super::manifest_token::ManifestDigestRow;
 
 /// The authenticated party that withdrew an application consent.
 #[cfg(feature = "miniapp-sdk-oauth")]
@@ -104,10 +102,33 @@ impl RevocationCause {
 /// Shared transaction entry point for R1, R2, R4 and R5.
 pub(super) struct RevocationChain;
 
-/// The committed caller may use these digests to invalidate Redis hints.
+/// Change status and cache identities for the caller to invalidate after commit.
 pub(super) struct RevocationOutcome {
     pub(super) changed: bool,
-    pub(super) manifest_digests: Vec<[u8; 32]>,
+    pub(super) digests: RevokedCredentialDigests,
+}
+
+/// Exact cache identities affected by committed revocations.
+#[derive(Default)]
+pub(crate) struct RevokedCredentialDigests {
+    pub(crate) manifests: Vec<[u8; 32]>,
+    pub(crate) device_sessions: Vec<[u8; 32]>,
+}
+
+/// Stored credential hash projected by the authoritative SQL write.
+#[derive(QueryableByName)]
+pub(crate) struct CredentialDigestRow {
+    #[diesel(sql_type = Binary)]
+    token_hash: Vec<u8>,
+}
+
+impl CredentialDigestRow {
+    /// Validates the persisted SHA-256 width before constructing a cache identity.
+    pub(crate) fn into_digest(self) -> Result<[u8; 32], RepositoryError> {
+        self.token_hash.try_into().map_err(|_| {
+            RepositoryError::Internal("invalid stored credential digest length".into())
+        })
+    }
 }
 
 #[derive(QueryableByName)]
@@ -133,7 +154,7 @@ impl RevocationChain {
         Ok(Self::execute_with_effects(conn, tenant_id, cause, now)?.changed)
     }
 
-    /// Returns the affected manifest hints alongside the existing change result.
+    /// Returns the affected credential digests alongside the existing change result.
     pub(super) fn execute_with_effects(
         conn: &mut PgConnection,
         tenant_id: Uuid,
@@ -141,7 +162,7 @@ impl RevocationChain {
         now: DateTime<Utc>,
     ) -> Result<RevocationOutcome, RepositoryError> {
         let (reason, scope) = cause.job();
-        let mut manifest_digests = Vec::new();
+        let mut digests = RevokedCredentialDigests::default();
         let changed = match cause {
             #[cfg(feature = "miniapp-sdk-oauth")]
             RevocationCause::ConsentRevoked {
@@ -157,12 +178,12 @@ impl RevocationChain {
                 host_app_id,
                 device_key_id,
             } => {
-                manifest_digests =
-                    revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
+                digests = revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
                 true
             }
             RevocationCause::DeviceLoggedOut { device_key_id } => {
-                revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
+                digests.device_sessions =
+                    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
                 true
             }
             RevocationCause::HostSessionRevoked {
@@ -181,11 +202,15 @@ impl RevocationChain {
             .bind::<Timestamptz, _>(now)
             .execute(conn)?;
         }
-        tracing::debug!(%tenant_id, reason, changed, "synchronous revocation applied");
-        Ok(RevocationOutcome {
+        tracing::debug!(
+            %tenant_id,
+            reason,
             changed,
-            manifest_digests,
-        })
+            manifest_cache_keys = digests.manifests.len(),
+            device_session_cache_keys = digests.device_sessions.len(),
+            "synchronous revocation applied"
+        );
+        Ok(RevocationOutcome { changed, digests })
     }
 }
 
@@ -325,20 +350,23 @@ fn revoke_device(
     device_key_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<Vec<[u8; 32]>, RepositoryError> {
-    let digests = diesel::sql_query(
+) -> Result<RevokedCredentialDigests, RepositoryError> {
+    let manifests = diesel::sql_query(
         "SELECT token_hash FROM mp_auth.revoke_device_manifest_cache_keys($1, $2, $3, $4)",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(host_app_id)
     .bind::<SqlUuid, _>(device_key_id)
     .bind::<Timestamptz, _>(now)
-    .load::<ManifestDigestRow>(conn)?;
-    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
-    digests
-        .into_iter()
-        .map(ManifestDigestRow::into_digest)
-        .collect()
+    .load::<CredentialDigestRow>(conn)?
+    .into_iter()
+    .map(CredentialDigestRow::into_digest)
+    .collect::<Result<Vec<_>, _>>()?;
+    let device_sessions = revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
+    Ok(RevokedCredentialDigests {
+        manifests,
+        device_sessions,
+    })
 }
 
 /// Revokes the device's OAuth families and sessions while retaining its enrollment.
@@ -348,8 +376,8 @@ fn revoke_device_sessions(
     device_key_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<(), RepositoryError> {
-    diesel::sql_query(
+) -> Result<Vec<[u8; 32]>, RepositoryError> {
+    let rows = diesel::sql_query(
         "WITH families AS MATERIALIZED (
             SELECT id FROM mp_auth.refresh_family WHERE tenant_id = $1 AND device_key_id = $2
          ), revoked_families AS (
@@ -358,16 +386,21 @@ fn revoke_device_sessions(
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $4
             WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families) AND revoked_at IS NULL
+         ), revoked_sessions AS (
+            UPDATE mp_auth.device_session SET revoked_at = $4
+            WHERE tenant_id = $1 AND device_key_id = $2 AND revoked_at IS NULL
+            RETURNING token_hash, expires_at
          )
-         UPDATE mp_auth.device_session SET revoked_at = $4
-         WHERE tenant_id = $1 AND device_key_id = $2 AND revoked_at IS NULL",
+         SELECT token_hash::bytea AS token_hash FROM revoked_sessions WHERE expires_at > $4",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(device_key_id)
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
-    .execute(conn)?;
-    Ok(())
+    .load::<CredentialDigestRow>(conn)?;
+    rows.into_iter()
+        .map(CredentialDigestRow::into_digest)
+        .collect()
 }
 
 /// Removes one user's host sessions, platform bindings and scoped credentials (R5).

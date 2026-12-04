@@ -98,7 +98,7 @@ mod report;
 #[cfg(feature = "miniapp-distribution")]
 pub mod review_decision;
 #[cfg(feature = "diesel-backend")]
-mod revocation;
+pub(crate) mod revocation;
 #[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]

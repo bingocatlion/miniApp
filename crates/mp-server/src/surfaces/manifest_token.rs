@@ -24,8 +24,9 @@ use super::credentials::{Credential, CredentialKind, CredentialVerifier};
 #[cfg(feature = "redis-cache")]
 use {
     crate::{
-        monitoring::SystemMetrics, repository::diesel_impl::manifest_token::ManifestTokenBinding,
-        services::manifest_token_cache::ManifestTokenCache,
+        monitoring::SystemMetrics,
+        repository::diesel_impl::manifest_token::ManifestTokenBinding,
+        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
     },
     mp_infra::cache::CacheClient,
 };
@@ -36,7 +37,7 @@ pub struct ManifestTokenVerifier {
     clock: Arc<dyn Clock>,
     usage: moka::sync::Cache<[u8; 32], ()>,
     #[cfg(feature = "redis-cache")]
-    cache: Option<ManifestTokenCache>,
+    cache: Option<CredentialHintCache>,
 }
 
 /// Verified device attributes needed by the manifest handler.
@@ -65,7 +66,11 @@ impl ManifestTokenVerifier {
     /// Enables shared positive hints, with live confirmation on every hit.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
-        self.cache = Some(ManifestTokenCache::new(client, metrics));
+        self.cache = Some(CredentialHintCache::new(
+            CredentialHintKind::ManifestToken,
+            client,
+            metrics,
+        ));
         self
     }
 }
@@ -187,7 +192,14 @@ impl CredentialVerifier for ManifestTokenVerifier {
                     }
                     if let Ok(context) = &context {
                         if context.tenant_state == "active" {
-                            cache.remember(&digest, &context.binding, clock.now()).await;
+                            cache
+                                .remember(
+                                    &digest,
+                                    &context.binding,
+                                    context.binding.expires_at,
+                                    clock.now(),
+                                )
+                                .await;
                         }
                     }
                 }

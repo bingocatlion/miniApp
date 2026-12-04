@@ -34,6 +34,7 @@ pub struct IssuedDeviceSession {
 
 /// Authenticated session context read from authoritative state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, QueryableByName)]
+#[cfg_attr(feature = "redis-cache", derive(serde::Serialize, serde::Deserialize))]
 pub struct DeviceSessionBinding {
     #[diesel(sql_type = SqlUuid)]
     pub tenant_id: Uuid,
@@ -109,6 +110,13 @@ pub(crate) enum DeviceLogout {
 struct IssuedBinding {
     #[diesel(sql_type = Nullable<SqlUuid>)]
     user_id: Option<Uuid>,
+}
+
+#[cfg(feature = "redis-cache")]
+#[derive(QueryableByName)]
+struct BindingConfirmation {
+    #[diesel(sql_type = Bool)]
+    confirmed: bool,
 }
 
 impl DeviceSessionRepository {
@@ -237,6 +245,30 @@ impl DeviceSessionRepository {
             "platform device session lookup resolved"
         );
         Ok(active)
+    }
+
+    /// Checks that a cached binding uniquely matches the session's live authority.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn confirm_binding(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        hint: DeviceSessionBinding,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        let confirmation = diesel::sql_query(
+            "SELECT mp_auth.confirm_device_session($1, $2, $3, $4, $5, $6, $7, $8, $9) AS confirmed",
+        )
+        .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+        .bind::<Timestamptz, _>(now)
+        .bind::<SqlUuid, _>(hint.tenant_id)
+        .bind::<SqlUuid, _>(hint.host_app_id)
+        .bind::<SqlUuid, _>(hint.device_key_id)
+        .bind::<Nullable<SqlUuid>, _>(hint.user_id)
+        .bind::<Nullable<SqlUuid>, _>(hint.host_session_id)
+        .bind::<Timestamptz, _>(hint.created_at)
+        .bind::<Timestamptz, _>(hint.expires_at)
+        .get_result::<BindingConfirmation>(conn)?;
+        Ok(confirmation.confirmed)
     }
 
     /// Unbinds the current native user and retires that device's credentials atomically.

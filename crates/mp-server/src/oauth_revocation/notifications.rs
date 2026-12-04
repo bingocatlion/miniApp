@@ -15,7 +15,10 @@ use mp_observability::types::Secret;
 use serde::Serialize;
 
 use super::IM_REVOCATION_CHANNEL;
-use crate::{repository::RepositoryError, services::manifest_token_cache::delete_hints};
+use crate::{
+    repository::RepositoryError,
+    services::credential_hint_cache::{delete_hints, CredentialHintKind},
+};
 
 const PG_CHANNEL: &str = "mp_oauth_revocation_done";
 const REDIS_CHANNEL: &str = "mp:revocation";
@@ -66,7 +69,11 @@ impl RevocationNotifications {
             return;
         }
         let deleted = matches!(
-            tokio::time::timeout(DELIVERY_TIMEOUT, delete_hints(&self.cache, digests)).await,
+            tokio::time::timeout(
+                DELIVERY_TIMEOUT,
+                delete_hints(&self.cache, CredentialHintKind::ManifestToken, digests)
+            )
+            .await,
             Ok(Ok(()))
         );
         tracing::debug!(

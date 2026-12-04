@@ -34,16 +34,44 @@ use super::{
     Envelope,
 };
 
+#[cfg(feature = "redis-cache")]
+use {
+    crate::{
+        monitoring::SystemMetrics,
+        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
+    },
+    mp_infra::cache::CacheClient,
+};
+
 /// Reads the current authoritative session before using it as an OAuth credential.
+#[derive(Clone)]
 pub struct DeviceSessionVerifier {
     pool: DbPool,
     clock: Arc<dyn Clock>,
+    #[cfg(feature = "redis-cache")]
+    cache: Option<CredentialHintCache>,
 }
 
 impl DeviceSessionVerifier {
     /// Creates a verifier that uses the same clock and database as the serving process.
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
-        Self { pool, clock }
+        Self {
+            pool,
+            clock,
+            #[cfg(feature = "redis-cache")]
+            cache: None,
+        }
+    }
+
+    /// Enables positive session bindings confirmed by PostgreSQL on each hit.
+    #[cfg(feature = "redis-cache")]
+    pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
+        self.cache = Some(CredentialHintCache::new(
+            CredentialHintKind::DeviceSession,
+            client,
+            metrics,
+        ));
+        self
     }
 
     /// Shares the Auth role's pool and clock with device-authorized routes.
@@ -51,13 +79,56 @@ impl DeviceSessionVerifier {
         (self.pool.clone(), self.clock.clone())
     }
 
-    /// Resolves an already parsed device session presented alongside a user access token.
-    #[cfg(feature = "im")]
+    /// Resolves a presented device session for OAuth and the IM credential exchange.
     pub(super) async fn verify_digest(
         &self,
         digest: [u8; 32],
     ) -> Result<DeviceSessionBinding, ErrorCode> {
-        resolve_binding(self.pool.clone(), digest, self.clock.now()).await
+        #[cfg(feature = "redis-cache")]
+        let observed = match &self.cache {
+            Some(cache) => cache.read(&digest).await,
+            None => None,
+        };
+        let now = self.clock.now();
+        #[cfg(feature = "redis-cache")]
+        let hint = observed
+            .as_deref()
+            .and_then(|value| serde_json::from_slice::<DeviceSessionBinding>(value).ok())
+            .filter(|binding| binding.expires_at > now);
+        let pool = self.pool.clone();
+        let (binding, _confirmed) = web::block(move || {
+            let mut conn = pool.get()?;
+            #[cfg(feature = "redis-cache")]
+            if let Some(hint) = hint {
+                if DeviceSessionRepository::confirm_binding(&mut conn, &digest, hint, now)? {
+                    return Ok((Some(hint), true));
+                }
+            }
+            DeviceSessionRepository::lookup_digest(&mut conn, &digest, now)
+                .map(|binding| (binding, false))
+        })
+        .await
+        .map_err(|_| dependency_failure("database task"))?
+        .map_err(|_: RepositoryError| dependency_failure("database"))?;
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = &self.cache {
+            cache.record_lookup(_confirmed);
+            if !_confirmed {
+                if let Some(observed) = observed {
+                    cache.forget_observed(&digest, &observed).await;
+                }
+                if let Some(binding) = binding {
+                    let expires_at = binding
+                        .created_at
+                        .checked_add_signed(chrono::Duration::hours(24))
+                        .map_or(binding.expires_at, |limit| binding.expires_at.min(limit));
+                    cache
+                        .remember(&digest, &binding, expires_at, self.clock.now())
+                        .await;
+                }
+            }
+        }
+        binding.ok_or(ErrorCode::OAuthTokenRevoked)
     }
 
     /// Checks an exact presented session for IM's tenant suspension response.
@@ -88,11 +159,10 @@ impl CredentialVerifier for DeviceSessionVerifier {
     ) -> LocalBoxFuture<'static, Result<Credential, ErrorCode>> {
         let digest = session_digest(request);
         let request = request.clone();
-        let pool = self.pool.clone();
-        let now = self.clock.now();
+        let verifier = self.clone();
         Box::pin(async move {
             let digest = digest.ok_or(ErrorCode::OAuthTokenRevoked)?;
-            let binding = resolve_binding(pool, digest, now).await?;
+            let binding = verifier.verify_digest(digest).await?;
             request.extensions_mut().insert(binding);
             Ok(Credential {
                 kind: CredentialKind::DeviceSession,
@@ -102,22 +172,6 @@ impl CredentialVerifier for DeviceSessionVerifier {
             })
         })
     }
-}
-
-/// Reads the current binding through the shared device-session authority.
-async fn resolve_binding(
-    pool: DbPool,
-    digest: [u8; 32],
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<DeviceSessionBinding, ErrorCode> {
-    web::block(move || {
-        let mut connection = pool.get()?;
-        DeviceSessionRepository::lookup_digest(&mut connection, &digest, now)
-    })
-    .await
-    .map_err(|_| dependency_failure("database task"))?
-    .map_err(|_: RepositoryError| dependency_failure("database"))?
-    .ok_or(ErrorCode::OAuthTokenRevoked)
 }
 
 /// Mounts session inspection and native logout using the generated OAuth catalog entries.

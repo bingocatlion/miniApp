@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     manifest_token::{IssuedManifestToken, ManifestTokenRepository},
-    revocation::{RevocationCause, RevocationChain},
+    revocation::{RevocationCause, RevocationChain, RevokedCredentialDigests},
     TenantTx,
 };
 use crate::{config::DistConfig, repository::RepositoryError};
@@ -157,7 +157,7 @@ impl DeviceKeyRepository {
         registration: DeviceRegistration<'_>,
         now: DateTime<Utc>,
         ttl_days: NonZeroU16,
-    ) -> Result<(RegisteredDevice, Vec<[u8; 32]>), RepositoryError> {
+    ) -> Result<(RegisteredDevice, RevokedCredentialDigests), RepositoryError> {
         TenantTx::run(conn, scope.tenant_id, |conn| {
             // Lock host before device, matching manifest issuance and rotation.
             if !lock_active_host(conn, scope)? {
@@ -165,9 +165,9 @@ impl DeviceKeyRepository {
                     "active host in tenant scope".into(),
                 ));
             }
-            let (device_key_id, revoked_manifests) =
+            let (device_key_id, revoked_credentials) =
                 match Self::register(conn, scope, registration, now) {
-                    Ok(id) => (id, Vec::new()),
+                    Ok(id) => (id, RevokedCredentialDigests::default()),
                     Err(RepositoryError::AlreadyExists(_)) => {
                         let id = Self::replace_public_key(conn, scope, registration, now)?;
                         let outcome = RevocationChain::execute_with_effects(
@@ -179,7 +179,7 @@ impl DeviceKeyRepository {
                             },
                             now,
                         )?;
-                        (id, outcome.manifest_digests)
+                        (id, outcome.digests)
                     }
                     Err(error) => return Err(error),
                 };
@@ -190,7 +190,7 @@ impl DeviceKeyRepository {
                     device_key_id,
                     manifest,
                 },
-                revoked_manifests,
+                revoked_credentials,
             ))
         })
     }

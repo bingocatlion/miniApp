@@ -1418,10 +1418,16 @@ async fn main() -> std::io::Result<()> {
         .transpose()?;
     #[cfg(feature = "diesel-backend")]
     let device_session_verifier = db_pool.clone().filter(|_| serves_oauth).map(|pool| {
-        web::Data::new(surfaces::device_session::DeviceSessionVerifier::new(
+        let verifier = surfaces::device_session::DeviceSessionVerifier::new(
             pool,
             Arc::new(worker::SystemClock),
-        ))
+        );
+        #[cfg(feature = "redis-cache")]
+        let verifier = match surface_cache.clone() {
+            Some(cache) => verifier.with_redis(cache, system_metrics.clone()),
+            None => verifier,
+        };
+        web::Data::new(verifier)
     });
     #[cfg(feature = "diesel-backend")]
     im_host

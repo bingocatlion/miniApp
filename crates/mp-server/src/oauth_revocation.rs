@@ -19,7 +19,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    repository::{diesel_impl::manifest_token::ManifestDigestRow, RepositoryError},
+    repository::{diesel_impl::revocation::CredentialDigestRow, RepositoryError},
     worker::{Clock, Worker, WorkerCtx, WorkerError},
 };
 
@@ -232,9 +232,9 @@ fn finish_job(
         )
         .bind::<BigInt, _>(job.id)
         .bind::<Timestamptz, _>(now)
-        .load::<ManifestDigestRow>(conn)?
+        .load::<CredentialDigestRow>(conn)?
         .into_iter()
-        .map(ManifestDigestRow::into_digest)
+        .map(CredentialDigestRow::into_digest)
         .collect::<Result<Vec<_>, _>>()?
     } else {
         Vec::new()

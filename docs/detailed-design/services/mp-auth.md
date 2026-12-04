@@ -55,6 +55,8 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 `GET /oauth2/session` 由认证进程提供。设备会话鉴权检查唯一的 `Authorization: Device …` 请求头，并从 PostgreSQL 当前状态注入会话上下文。吊销或过期的会话返回 3414。成功响应包含 `device_key_ref` 和 UTC 的 `expires_at`，已绑定用户时还包含 `mp_usr_` 格式的 `user_ref`。响应设置 `Cache-Control: no-store`。
 
+OAuth 会话验证和 IM 凭据兑换使用同一设备会话验证器。启用 Redis 时，按设备会话凭据的 SHA-256 摘要保存正绑定，逻辑键为 `mp:dv:{hash}`。有效期最多 60 秒，且受会话自身截止时间约束。命中时通过 `mp_auth.confirm_device_session` 核对实时会话及其租户、宿主、设备和用户绑定。失配的值经比较后删除，冷查询沿用现有鉴权和错误码。设备换钥在提交后同步删除相应会话键，回滚保留已有绑定。
+
 ```sh
 curl -H "Authorization: Device ${DEVICE_SESSION}" "${AUTH_ORIGIN}/oauth2/session"
 ```

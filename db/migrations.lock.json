@@ -188,6 +188,8 @@
     "core/2026-12-04-000091_0091_manifest_token_positive_cache/up.sql": "60bd89000dc2a46e9f7ab5bf87a9c85b48c26dadacb7251bbb1846db36ccff9c",
     "core/2026-12-04-000092_0092_manifest_revocation_cache_keys/down.sql": "b22dcb924ce0b762892df260adf2aed40da54b9117b4d5c7f6041c4cd9094a84",
     "core/2026-12-04-000092_0092_manifest_revocation_cache_keys/up.sql": "bcfe7d4658160172006e5b3995074de71a0334ee52c89bb1189765e99e725c6e",
+    "core/2026-12-04-000093_0093_device_session_cache_confirmation/down.sql": "3e49bb2f85bea8f97ac4dc5dc6a4e8251a5a97f5874479c6e94782e5dc70a4c5",
+    "core/2026-12-04-000093_0093_device_session_cache_confirmation/up.sql": "56d2db80bf018b3f9b61198ba34d7351216c67708f213b27049006a49844e7f7",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

@@ -32,7 +32,10 @@ use super::{
 
 #[cfg(feature = "redis-cache")]
 use {
-    crate::{monitoring::SystemMetrics, services::manifest_token_cache::ManifestTokenCache},
+    crate::{
+        monitoring::SystemMetrics,
+        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
+    },
     mp_infra::cache::CacheClient,
 };
 
@@ -45,7 +48,7 @@ pub struct ManifestRotationRuntime {
     ttl_days: NonZeroU16,
     overlap_days: u16,
     #[cfg(feature = "redis-cache")]
-    cache: Option<ManifestTokenCache>,
+    cache: Option<CredentialHintCache>,
 }
 
 impl ManifestRotationRuntime {
@@ -71,7 +74,11 @@ impl ManifestRotationRuntime {
     /// Shares post-commit invalidations with the distributed manifest reader.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
-        self.cache = Some(ManifestTokenCache::new(client, metrics));
+        self.cache = Some(CredentialHintCache::new(
+            CredentialHintKind::ManifestToken,
+            client,
+            metrics,
+        ));
         self
     }
 }

@@ -656,3 +656,4 @@
 | 2026-12-04 | BF-20261204-F3-CLOCK-01 | 宿主会话、密钥轮换和设备挑战绕过服务时钟 | F3 / 身份有效期 | 应用、PostgreSQL 与 Redis 分别以自己的时间处理有效期 | 推进同一逻辑时钟核对签发、宽限、撤销和挑战到期 | [详情](docs/bugfix/BugFix-20261204-f3-credential-clock.md) |
 | 2026-12-04 | BF-20261204-F3-MANIFEST-CACHE-01 | 清单未写入 Redis 正缓存，轮换后旧键未清除 | F3 / 清单鉴权 | 读取和轮换路径未接入共享缓存 | 双进程读取实时绑定，并复验轮换提交、回滚与精确删键 | [详情](docs/bugfix/BugFix-20261204-manifest-binding-cache.md) |
 | 2026-12-04 | BF-20261204-F3-MANIFEST-REVOCATION-01 | 设备换钥及宿主封禁后残留旧清单绑定缓存 | F3 / 撤销链 | 原撤销函数只写数据库，调用方拿不到受影响的摘要 | 同事务返回摘要，提交后按键清除，回滚保留缓存 | [详情](docs/bugfix/BugFix-20261204-manifest-revocation-cache-keys.md) |
+| 2026-12-04 | BF-20261204-F3-DEVICE-CACHE-01 | 有效设备会话缺少正缓存及换钥缓存失效 | F3 / 设备鉴权 | 设备会话验证只接入了数据库 | 缓存绑定由数据库实时确认，测试换钥提交、回滚和迟到缓存写入 | [详情](docs/bugfix/BugFix-20261204-device-session-positive-hints.md) |

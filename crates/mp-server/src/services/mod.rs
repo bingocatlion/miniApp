@@ -30,6 +30,8 @@ pub mod authorization_policy_cache;
 pub mod authorization_policy_event_outbox_dispatcher;
 #[cfg(feature = "im")]
 pub mod authorization_policy_expiry_dispatcher;
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+pub(crate) mod credential_hint_cache;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
 #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
@@ -49,8 +51,6 @@ pub mod im_credentials;
 pub mod launch_check;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest_release;
-#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-pub(crate) mod manifest_token_cache;
 pub mod menu;
 #[cfg(feature = "im")]
 pub mod message;

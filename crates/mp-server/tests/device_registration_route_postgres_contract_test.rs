@@ -1518,6 +1518,41 @@ async fn should_be_idempotent_when_same_public_key() {
     assert_eq!(current["data"]["user_ref"], user_ref);
     assert!(!current.to_string().contains(&user.to_string()));
 
+    #[cfg(feature = "redis-cache")]
+    let (mut session_cache, session_address, cached_binding) = {
+        let mut cache = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let address = format!("{namespace}dv:{}", hex::encode(session.token.hash()));
+        let ttl = cache.ttl(&address).unwrap();
+        assert!(
+            (1..=60).contains(&ttl),
+            "an active device session must be cached for at most 60 seconds"
+        );
+        let binding = cache.get_bytes(&address).unwrap().unwrap();
+        assert!(!binding
+            .windows(session.token.expose().len())
+            .any(|candidate| candidate == session.token.expose().as_bytes()));
+        owner
+            .batch_execute(
+                "REVOKE EXECUTE ON FUNCTION mp_auth.resolve_device_session(bytea,timestamptz)
+                 FROM mp_auth_app",
+            )
+            .unwrap();
+        let hot = current_session().send().await.unwrap();
+        owner
+            .batch_execute(
+                "GRANT EXECUTE ON FUNCTION mp_auth.resolve_device_session(bytea,timestamptz)
+                 TO mp_auth_app",
+            )
+            .unwrap();
+        assert_eq!(hot.status(), reqwest::StatusCode::OK);
+        let hot: Value = hot.json().await.unwrap();
+        assert_eq!(hot["data"], current["data"]);
+        (cache, address, binding)
+    };
+
     body["sdk"] = json!("1.1");
     let again: Value = send(&body).send().await.unwrap().json().await.unwrap();
     assert_eq!(again["code"], 0);
@@ -1608,11 +1643,24 @@ async fn should_be_idempotent_when_same_public_key() {
                 "rollback must retain the active hint"
             );
         }
+        assert!(session_cache.exists(&session_address).unwrap());
         (redis, addresses)
     };
     let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
     assert_eq!(changed["code"], 0);
     assert_eq!(changed["data"]["device_key_ref"], id);
+    #[cfg(feature = "redis-cache")]
+    {
+        assert!(
+            !session_cache.exists(&session_address).unwrap(),
+            "R4 must evict the device-session hint before returning"
+        );
+        // Simulate an in-flight pre-commit read writing a stale hint after eviction.
+        session_cache
+            .set_bytes(&session_address, &cached_binding)
+            .unwrap();
+        session_cache.set_expiry(&session_address, 60).unwrap();
+    }
     #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
     for address in &prior_addresses {
         assert!(
@@ -1624,6 +1672,11 @@ async fn should_be_idempotent_when_same_public_key() {
     assert_eq!(old_session.status().as_u16(), 401);
     let old_session: Value = old_session.json().await.unwrap();
     assert_eq!(old_session["code"], 3414);
+    #[cfg(feature = "redis-cache")]
+    assert!(
+        !session_cache.exists(&session_address).unwrap(),
+        "live confirmation must discard a reinserted hint for a revoked session"
+    );
     for registration in [first, again] {
         let mt = registration["data"]["manifest_token"].as_str().unwrap();
         let old_token = client

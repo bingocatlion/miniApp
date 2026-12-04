@@ -38,7 +38,10 @@ use super::{
 
 #[cfg(feature = "redis-cache")]
 use {
-    crate::{monitoring::SystemMetrics, services::manifest_token_cache::ManifestTokenCache},
+    crate::{
+        monitoring::SystemMetrics,
+        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
+    },
     mp_infra::cache::CacheClient,
 };
 
@@ -49,7 +52,7 @@ pub struct DeviceRegistrationRuntime {
     pub(crate) clock: Arc<dyn Clock>,
     manifest_token_ttl_days: NonZeroU16,
     #[cfg(feature = "redis-cache")]
-    manifest_cache: Option<ManifestTokenCache>,
+    credential_caches: Option<(CredentialHintCache, CredentialHintCache)>,
 }
 
 impl DeviceRegistrationRuntime {
@@ -61,14 +64,21 @@ impl DeviceRegistrationRuntime {
             clock,
             manifest_token_ttl_days: DistConfig::MANIFEST_TOKEN_TTL_DAYS,
             #[cfg(feature = "redis-cache")]
-            manifest_cache: None,
+            credential_caches: None,
         }
     }
 
-    /// Enables post-commit invalidation of replaced device keys' manifest hints.
+    /// Enables post-commit invalidation of the previous device key's credential hints.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
-        self.manifest_cache = Some(ManifestTokenCache::new(client, metrics));
+        self.credential_caches = Some((
+            CredentialHintCache::new(
+                CredentialHintKind::ManifestToken,
+                client.clone(),
+                metrics.clone(),
+            ),
+            CredentialHintCache::new(CredentialHintKind::DeviceSession, client, metrics),
+        ));
         self
     }
 
@@ -130,7 +140,7 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
         let pool = runtime.pool.clone();
         let now = runtime.clock.now();
         let ttl_days = runtime.manifest_token_ttl_days;
-        let (result, _revoked_manifests) = web::block(move || {
+        let (result, _revoked_credentials) = web::block(move || {
             let mut connection = pool.get()?;
             DeviceKeyRepository::register_and_issue_with_ttl(
                 &mut connection,
@@ -153,8 +163,11 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
             _ => unavailable("database"),
         })?;
         #[cfg(feature = "redis-cache")]
-        if let Some(cache) = &runtime.manifest_cache {
-            cache.evict(&_revoked_manifests).await;
+        if let Some((manifest_cache, session_cache)) = &runtime.credential_caches {
+            tokio::join!(
+                manifest_cache.evict(&_revoked_credentials.manifests),
+                session_cache.evict(&_revoked_credentials.device_sessions),
+            );
         }
         Ok(DistDeviceRegisterResponse {
             device_key_ref: PublicIdKind::DeviceKey.encode(result.device_key_id.as_u128()),
