@@ -1,0 +1,18 @@
+{
+  "name": "@mp/host-web",
+  "version": "0.1.0",
+  "registry": "http://127.0.0.1:60299/",
+  "artifact": "mp-host-web-0.1.0.tgz",
+  "sha256": "8b658a1684a633e138359f73b57b1c45b98085e9d43c771503241517b861ab16",
+  "source_commit": "dd439fdd5d99eb5773fbf381a73b189c50920d53",
+  "registry_fixture": "authentication-enforced loopback HTTP",
+  "published_tag": "next",
+  "checks": [
+    "authenticated restricted publish",
+    "authenticated package metadata read",
+    "authenticated package metadata read",
+    "authenticated tarball download",
+    "unauthenticated metadata request rejected",
+    "consumer ESM import passed"
+  ]
+}

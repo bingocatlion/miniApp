@@ -17,6 +17,7 @@ jobs:
       - run: node scripts/ci/sdk-static.mjs
       - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_swiftpm_release.py
+      - run: python3 -m unittest discover -s scripts/ci -p test_stage_web_sdk_release.py
 
   sdk-bridge-fixtures:
     runs-on: ubuntu-24.04
@@ -46,6 +47,29 @@ jobs:
       - run: pnpm --filter @mp/miniapp-sdk test:size
       - name: Check gzip budgets and write the report
         run: pnpm --filter @mp/miniapp-sdk check:size
+
+  sdk-web-release:
+    if: ${{ vars.MP_SDK_NPM_REGISTRY != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - run: pnpm --filter @mp/host-web install --frozen-lockfile --ignore-scripts
+      - name: Stage the Web SDK npm tarball
+        env:
+          SDK_NPM_REGISTRY: ${{ vars.MP_SDK_NPM_REGISTRY }}
+        run: |
+          python3 scripts/ci/stage_web_sdk_release.py \
+            --registry "$SDK_NPM_REGISTRY" --output "$RUNNER_TEMP/mp-sdk-npm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-web-npm-${{ github.sha }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/mp-sdk-npm
 
   sdk-core:
     runs-on: ubuntu-24.04

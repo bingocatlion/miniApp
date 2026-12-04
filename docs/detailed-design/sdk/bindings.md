@@ -1001,6 +1001,18 @@ swift package --package-path output/swiftpm-release/package dump-package
 
 `package/` 提供发布仓库根目录内容，其 `Package.swift` 将 `MpSdkFFI` 指向 ZIP 与 SHA-256。`artifacts/MpSdk.xcframework.zip` 用作 Release 附件，`receipt.json` 记录与 Cargo 同号的语义化 Git 标签。打包前核对三种 Apple 切片、UniFFI 头文件和管理面路径零命中。配置仓库变量 `MP_SDK_SWIFTPM_ARTIFACT_URL` 后，`sdk-ios` 将同一组文件上传为 CI 产物。 [本机验证](../../gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
 
+### Web 宿主 npm 制品
+
+设置 `SDK_NPM_REGISTRY` 为私有 npm registry 的 HTTPS 地址，构建工具根据 Cargo 核心版本校验宿主版本，在临时目录重新编译 TypeScript，并为发布制品写入 registry 和 `restricted` 访问配置。工作区的开发包继续使用 `private: true`。打包器检查实际 tarball 的 ESM 与类型入口，并记录归档 SHA-256。
+
+```sh
+pnpm --filter @mp/host-web install --frozen-lockfile --ignore-scripts
+python3 scripts/ci/stage_web_sdk_release.py \
+  --registry "$SDK_NPM_REGISTRY" --output output/web-sdk-release
+```
+
+配置仓库变量 `MP_SDK_NPM_REGISTRY` 后，`sdk-web-release` 上传 tarball 与回执。发布渠道验收从该 registry 发布 `next` 标签，并在独立项目按标签下载后导入 `@mp/host-web`。本机回环 fixture 验证了受限发布、鉴权下载、匿名读取拒绝和消费者导入。 [本机验收](../../gates/evidence/f6-local-npm-stage-20261204/receipt.json)
+
 ### Android 发布产物校验
 
 `sdk-android` 作业使用 JDK 17、Android SDK 34 和固定的 NDK r27c 版本，调用 `build-android.sh --all-abis`。Gradle 从同一 NDK 的 `source.properties` 取得版本，用该工具链处理原生符号。作业执行 Debug 与 Release 单测并生成发布 POM。校验器核对包内的三个 ABI、ELF 架构、生成绑定所需的全部 UniFFI 导出及宿主 Kotlin 类。Maven 版本须与 `mp-sdk-core`、`mp-sdk-ffi` 一致。两份文件作为同一个 CI 产物上传。 [Ubuntu runner 的 Android 工具](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#android)
