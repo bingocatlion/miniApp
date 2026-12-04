@@ -45,6 +45,21 @@ struct Check {
 
 const EPOCH: i64 = 1_900_000_000;
 
+/// Mounts the session probe first so it uses real auth without needing the profile service.
+fn mount_session_routes(
+    surface: mp_contract::Surface,
+    prefix: &str,
+    cfg: &mut actix_web::web::ServiceConfig,
+) {
+    if surface == mp_contract::Surface::Admin {
+        cfg.route(
+            "/user/info",
+            actix_web::web::get().to(|| async { actix_web::HttpResponse::Ok().finish() }),
+        );
+    }
+    mp_server::surfaces::mount_all(surface, prefix, cfg);
+}
+
 /// Disabling or soft-deleting an account must permanently revoke its previous console sessions.
 #[actix_web::test]
 async fn account_reactivation_does_not_restore_console_sessions() {
@@ -145,11 +160,10 @@ async fn account_reactivation_does_not_restore_console_sessions() {
 /// A successful password change preserves its signed session and revokes the user's other sessions.
 #[actix_web::test]
 async fn password_change_revokes_other_sessions_atomically() {
-    use actix_web::{test, web, App, HttpResponse};
+    use actix_web::{test, web, App};
     use argon2::{
         password_hash::SaltString, Argon2, PasswordHash, PasswordHasher, PasswordVerifier,
     };
-    use mp_contract::Surface;
     use mp_server::{roles::Surface as RoleSurface, surfaces};
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
@@ -220,15 +234,7 @@ async fn password_change_revokes_other_sessions_atomically() {
                     cfg,
                     &BTreeSet::from([RoleSurface::Console]),
                     &chains,
-                    |surface, prefix, cfg| {
-                        surfaces::mount_all(surface, prefix, cfg);
-                        if surface == Surface::Admin {
-                            cfg.route(
-                                "/user/info",
-                                web::get().to(|| async { HttpResponse::Ok().finish() }),
-                            );
-                        }
-                    },
+                    mount_session_routes,
                 )
             }),
     )
@@ -325,8 +331,7 @@ async fn password_change_revokes_other_sessions_atomically() {
 #[cfg(feature = "redis-cache")]
 #[actix_web::test]
 async fn should_reject_access_token_within_60s_after_logout() {
-    use actix_web::{test, web, App, HttpResponse};
-    use mp_contract::Surface;
+    use actix_web::{test, web, App};
     use mp_infra::cache::{CacheClient, CacheKeyspace};
     use mp_server::{roles::Surface as RoleSurface, surfaces};
     use std::{collections::BTreeSet, time::Duration};
@@ -387,15 +392,7 @@ async fn should_reject_access_token_within_60s_after_logout() {
                     cfg,
                     &BTreeSet::from([RoleSurface::Console]),
                     &chains,
-                    |surface, prefix, cfg| {
-                        surfaces::mount_all(surface, prefix, cfg);
-                        if surface == Surface::Admin {
-                            cfg.route(
-                                "/user/info",
-                                web::get().to(|| async { HttpResponse::Ok().finish() }),
-                            );
-                        }
-                    },
+                    mount_session_routes,
                 )
             }),
     )
