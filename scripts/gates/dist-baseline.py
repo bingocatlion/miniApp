@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Measure the F3 distribution hot paths through three isolated local API processes."""
+
+import argparse
+import base64
+import contextlib
+import csv
+import hashlib
+import hmac
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+PERF = ROOT / 'perf/k6'
+SERVER = ROOT / 'crates/mp-server'
+SAMPLE = ROOT / 'dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip'
+ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+COUNTS = {'tenants': 200, 'apps': 20000, 'devices': 100000, 'launchDevices': 5000}
+
+
+def run(args, **kwargs):
+    """Treat failures from provisioning and measurement tools as gate failures."""
+    return subprocess.run(args, check=True, text=True, **kwargs)
+
+
+def sql(database, content):
+    """Run fixture SQL in one session without relying on the operator's psql config."""
+    return run(['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-d', database], input=content,
+               capture_output=True).stdout.strip()
+
+
+def public_ref(prefix, identifier):
+    """Encode the same Crockford digits as the platform's public UUID references."""
+    return prefix + ''.join(ALPHABET[(identifier.int >> shift) & 31] for shift in range(125, -1, -5))
+
+
+def b64(data):
+    """Encode a synthetic credential in unpadded base64url form."""
+    return base64.urlsafe_b64encode(data).decode().rstrip('=')
+
+
+def write_json(path, data):
+    """Write an aggregate report or an input inside the private fixture directory."""
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data, indent=2) + '\n')
+    temporary.replace(path)
+
+
+def docker_services():
+    """Verify the benchmark can only affect the throwaway loopback Docker fixture."""
+    parent = urllib.parse.urlsplit(os.environ['DATABASE_URL'])
+    redis = urllib.parse.urlsplit(os.environ['MP_TEST_REDIS_URL'])
+    if parent.hostname != '127.0.0.1' or redis.hostname != '127.0.0.1':
+        raise ValueError('The load fixture requires loopback PostgreSQL and Redis')
+    pg = os.environ['MP_TEST_ENV_PG_CONTAINER']
+    redis_container = os.environ['MP_TEST_ENV_REDIS_CONTAINER']
+    for container in (pg, redis_container):
+        label = run(['docker', 'inspect', '-f', '{{index .Config.Labels "mp.test-env"}}',
+                     container], capture_output=True).stdout.strip()
+        if label != '1' or not container.startswith(os.environ['MP_TEST_ENV_ID'] + '-'):
+            raise ValueError('The load fixture requires disposable test-env containers')
+    return parent.geturl(), redis.geturl(), pg, redis_container
+
+
+def storage_env(args, private, database_url, redis_url):
+    """Prepare the official seed, database owner and restricted serving login."""
+    parent = urllib.parse.urlsplit(database_url)
+    admin = parent._replace(path='/postgres').geturl()
+    password = secrets.token_urlsafe(27)
+    database = f'{parent.hostname}:{parent.port}/mp_platform?sslmode=disable'
+    migration = os.environ | {
+        'RUN_MODE': 'development',
+        'MP_MIGRATE_ADMIN_URL': admin,
+        'MP_MIGRATE_URL': f'postgres://mp_migrate_local:{password}@{database}',
+        'MP_MIGRATE_PASSWORD': password,
+    }
+    for command in (['bootstrap-local'], ['up', '--set', 'core'], ['grant-local-service']):
+        run([args.migrate, *command], env=migration)
+    service_url = f'postgres://mp_service_local:{password}@{database}'
+    run([args.migrate, 'check', '--url', service_url], env=migration)
+    owner = parent._replace(path='/mp_platform').geturl()
+    sql(owner, 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements;')
+    key = private / 'kms.bin'
+    key.write_bytes(secrets.token_bytes(32))
+    env = os.environ | {
+        'RUN_MODE': 'development', 'MP_ROLE': 'api', 'DATABASE_URL': service_url,
+        'KMS_BACKEND': 'local', 'KMS_LOCAL_KEY_FILE': str(key),
+        'KMS_TENANT_KEY_WRAP_REF': 'perf-tenant', 'KMS_HOST_KEY_WRAP_REF': 'perf-host',
+        'STORAGE_BACKEND': 'local', 'FS_LOCAL_BASE_PATH': str(private / 'objects'),
+        'PACKAGE_BUCKET': 'private', 'APP__STORAGE_TRANSFER__BASE_URL': 'http://127.0.0.1:18080',
+        'APP__STORAGE_TRANSFER__SIGNING_KEY': secrets.token_hex(32),
+        'CACHE_BACKEND': 'redis', 'REDIS_MODE': 'standalone', 'REDIS_URL': redis_url,
+        'CASBIN_MODEL_PATH': str(SERVER / 'casbin/model.conf'), 'LOG_FILE_ENABLED': 'false',
+        'LOG_CONSOLE_ENABLED': 'true',
+        'HTTP_RATE_LIMIT_MAX_REQUESTS': '120000',
+        'HTTP_RATE_LIMIT_BACKEND': 'redis', 'DIST_MANIFEST_RPM_PER_IP': '120000',
+    }
+    return owner, env
+
+
+def seed_sample(args, private, env):
+    """Issue one real host key and publish the repository's Dimina example."""
+    result = run([args.server, '--log-level', 'warn', 'seed', 'sample-app', '--package', SAMPLE],
+                 cwd=private, env=env, capture_output=True)
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def seed_fixture(private, database, receipt):
+    """Keep the real publication and fill the remaining distribution data in bulk."""
+    columns = sql(database, """
+        SELECT t.id, h.id, o.id, o.owner_user_id, a.id
+        FROM public.tenants t
+        JOIN mp_identity.host_app h ON h.tenant_id = t.id
+        JOIN mp_developer.developer_org o ON o.tenant_id = t.id
+        JOIN mp_miniapp.miniapp a ON a.tenant_id = t.id
+        WHERE t.domain = 'sample-app.demo.invalid';
+    """).split('|')
+    source_tenant, source_host, source_org, source_owner, source_app = columns
+    tenant_rows, app_rows, device_rows = [], [], []
+    apps, tokens, launch_devices, cold_keys = [], [], [], []
+    offsets = [0]
+    apps_per_tenant = COUNTS['apps'] // COUNTS['tenants']
+    per_tenant, extra = divmod(COUNTS['devices'] - COUNTS['launchDevices'], COUNTS['tenants'] - 1)
+    for index in range(COUNTS['tenants']):
+        if index == 0:
+            tenant, host, org, owner = source_tenant, source_host, source_org, source_owner
+        else:
+            tenant, host, org = (uuid.uuid4() for _ in range(3))
+            owner = 800000 + index
+            tenant_rows.append((tenant, host, org, owner, f'p{index}.example.test',
+                                public_ref('mp_tnt_', tenant), public_ref('mp_host_', host),
+                                public_ref('mp_org_', org), True))
+        for app_index in range(apps_per_tenant):
+            if index == 0 and app_index == 0:
+                apps.append(receipt['release']['app_id'])
+                app_rows.append((tenant, host, org, owner, source_app, apps[-1], None, None, False))
+                continue
+            app = uuid.uuid4()
+            apps.append(public_ref('mp_app_', app))
+            app_rows.append((tenant, host, org, owner, app, apps[-1], uuid.uuid4(), uuid.uuid4(), True))
+            if app_index > 0:
+                # CacheKeyspace replaces the logical mp: prefix with the run namespace.
+                cold_keys.append(f'{tenant}:manifest:{app}')
+        device_count = COUNTS['launchDevices'] if index == 0 else per_tenant + int(index <= extra)
+        for _ in range(device_count):
+            device = uuid.uuid4()
+            token = 'mpmt_' + b64(secrets.token_bytes(32))
+            tokens.append(token)
+            device_rows.append((tenant, host, device, secrets.token_hex(32),
+                                hashlib.sha256(token.encode()).hexdigest()))
+            if index == 0:
+                launch_devices.append(public_ref('mp_dk_', device))
+        offsets.append(len(tokens))
+
+    # Use one session for transaction-local staging and keep synthetic raw tokens off psql stdout.
+    bulk = io.StringIO()
+    bulk.write('BEGIN;\n' + (PERF / 'dist-fixture.sql').read_text())
+    for table, rows in (('perf_tenant', tenant_rows), ('perf_app', app_rows), ('perf_device', device_rows)):
+        bulk.write(f'COPY {table} FROM STDIN WITH (FORMAT csv);\n')
+        csv.writer(bulk, lineterminator='\n').writerows(rows)
+        bulk.write('\\.\n')
+    bulk.write((PERF / 'dist-fixture-install.sql').read_text() + '\nCOMMIT;\nANALYZE;\n')
+    sql(database, bulk.getvalue())
+    observed = sql(database, """
+        SELECT json_build_object(
+          'tenants', (SELECT count(*) FROM public.tenants WHERE domain LIKE 'p%.example.test' OR domain = 'sample-app.demo.invalid'),
+          'apps', (SELECT count(*) FROM mp_miniapp.miniapp WHERE state = 'active' AND listing = 'listed'),
+          'devices', (SELECT count(*) FROM mp_auth.device_key),
+          'tokens', (SELECT count(*) FROM mp_dist.manifest_token));
+    """)
+    expected = {key: COUNTS[key] for key in ('tenants', 'apps', 'devices')} | {'tokens': COUNTS['devices']}
+    if json.loads(observed) != expected:
+        raise RuntimeError(f'Unexpected fixture cardinality {observed}')
+
+    for name, values in (('apps', apps), ('tokens', tokens), ('launch-devices', launch_devices)):
+        (private / f'{name}.json').write_text(json.dumps(values, separators=(',', ':')))
+    extract = hmac.digest(receipt['host_key'].encode(), receipt['host_key_secret'].encode(), 'sha256')
+    signing = hmac.digest(extract, b'mp-host-sign-v1\x01', 'sha256')
+    print(f'Seeded {expected}', flush=True)
+    return ({'offsets': offsets, 'appsPerTenant': apps_per_tenant,
+             'launch': {'hostKey': receipt['host_key'], 'signingKey': b64(signing)}},
+            apps, tokens, cold_keys)
+
+
+@contextlib.contextmanager
+def start_servers(args, private, env, prefix):
+    """Bind three API processes to ephemeral loopback ports and always reap them."""
+    with contextlib.ExitStack() as cleanup:
+        sockets = [cleanup.enter_context(socket.socket()) for _ in range(3)]
+        for sock in sockets:
+            sock.bind(('127.0.0.1', 0))
+        ports = [sock.getsockname()[1] for sock in sockets]
+        processes, origins = [], []
+        for sock, port in zip(sockets, ports):
+            sock.close()
+            logpath = private / f'{prefix}-{port}.log'
+            logfile = cleanup.enter_context(logpath.open('w'))
+            proc = subprocess.Popen([args.server, '--log-level', 'warn', 'serve', '--host',
+                                     '127.0.0.1', '--port', str(port)],
+                                    cwd=private, env=env | {'REDIS_KEY_PREFIX': prefix},
+                                    stdout=logfile, stderr=logfile)
+            cleanup.callback(stop, proc)
+            processes.append(proc)
+            origin = f'http://127.0.0.1:{port}'
+            origins.append(origin)
+            deadline = time.monotonic() + 90
+            while True:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    (args.output / f'api-{port}-startup.log').write_bytes(logpath.read_bytes())
+                    raise RuntimeError(f'API startup failed for {origin}, status={proc.returncode}')
+                try:
+                    with urllib.request.urlopen(origin + '/api/v1/health/live', timeout=1) as ready:
+                        if ready.status == 200:
+                            break
+                except OSError:
+                    pass
+                time.sleep(0.15)
+        yield origins, processes
+
+
+def stop(proc):
+    """Stop a child without leaving a test server or a k6 process behind."""
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def warm_up(origins, layout, apps, tokens):
+    """Populate the process and Redis caches for the known hot releases."""
+    from concurrent.futures import ThreadPoolExecutor
+    def fetch(tenant):
+        app = apps[tenant * layout['appsPerTenant']]
+        token = tokens[layout['offsets'][tenant]]
+        origin = origins[tenant % len(origins)]
+        with urllib.request.urlopen(f'{origin}/v1/dist/apps/{app}/manifest?mt={token}', timeout=5) as reply:
+            if not json.load(reply)['data'].get('packageUrl'):
+                raise RuntimeError('Warmup did not produce a signed package URL')
+    with ThreadPoolExecutor(max_workers=12) as threads:
+        list(threads.map(fetch, range(COUNTS['tenants'])))
+
+
+def snapshot_loads(database):
+    """Count the actual PostgreSQL release-snapshot SELECTs in the disposable cluster."""
+    return int(sql(database, """
+      SELECT COALESCE(sum(calls),0) FROM pg_stat_statements
+      WHERE query LIKE '%FROM mp_miniapp.miniapp AS app%'
+          AND query LIKE '%AS releases ON %';
+    """))
+
+
+def redis_info(redis_cli, section, key):
+    """Read one field from the disposable Redis instance's INFO response."""
+    info = run([*redis_cli, 'INFO', section], capture_output=True).stdout
+    return next(line.split(':', 1)[1] for line in info.splitlines() if line.startswith(key + ':'))
+
+
+def evict_cold(redis_cli, prefix, keys):
+    """Expire only synthetic cold release snapshots, preserving hot releases and tokens."""
+    def resp(command):
+        return f'*{len(command)}\r\n' + ''.join(f'${len(word)}\r\n{word}\r\n' for word in command)
+    chunks = [resp(['UNLINK', *(prefix + key for key in keys[index:index + 500])])
+              for index in range(0, len(keys), 500)]
+    reply = run([*redis_cli, '--pipe'],
+                input=''.join(chunks), capture_output=True).stdout
+    if 'errors: 0' not in reply:
+        raise RuntimeError('Failed to evict synthetic Redis snapshot keys')
+
+
+def cpu_seconds(processes):
+    """Read each local process's accumulated CPU time in seconds."""
+    totals = []
+    for process in processes:
+        duration = run(['ps', '-p', str(process.pid), '-o', 'time='], capture_output=True).stdout.strip()
+        totals.append(parse_cpu_seconds(duration))
+    return totals
+
+
+def parse_cpu_seconds(duration):
+    """Convert ps CPU time to seconds across short and long process lifetimes."""
+    return sum(float(part) * 60 ** place for place, part in enumerate(reversed(duration.split(':'))))
+
+
+def run_phase(args, private, database, redis_cli, postgres, servers, prefix, fixture, phase, duration):
+    """Run one timed scenario and collect its database and process CPU deltas."""
+    layout, apps, tokens, cold_keys = fixture
+    target = args.output / (phase + '-k6.json')
+    origins, processes = servers
+    write_json(private / 'config.json', layout | {'origins': origins})
+    if phase == 'warm':
+        # Remove cold Redis entries and allow the 10s process TTL from PF-02 to expire.
+        evict_cold(redis_cli, prefix, cold_keys)
+        time.sleep(11)
+        warm_up(origins, layout, apps, tokens)
+    queries_before = snapshot_loads(database)
+    redis_connections_before = int(redis_info(redis_cli, 'stats', 'total_connections_received'))
+    before = cpu_seconds(processes)
+    started = time.monotonic()
+    pg_cpu = []
+    last_eviction = started
+    with (args.output / (phase + '-k6.log')).open('w') as log:
+        load = subprocess.Popen(
+            [args.k6, 'run', '--quiet', '--no-color', '--no-usage-report', '--log-output', 'none',
+             PERF / 'dist.js'],
+            env=os.environ | {
+                'DIST_FIXTURE': str(private), 'DIST_SUMMARY': str(target),
+                'DIST_PHASE': phase, 'DIST_DURATION': f'{duration}s', 'DIST_SCALE': str(args.scale),
+            }, stdout=log, stderr=log)
+        try:
+            while True:
+                try:
+                    status = load.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    percent = run(['docker', 'stats', '--no-stream', '--format', '{{.CPUPerc}}',
+                                   postgres], capture_output=True).stdout.strip()
+                    pg_cpu.append(float(percent.removesuffix('%')))
+                    if phase == 'warm' and time.monotonic() - last_eviction >= 150:
+                        evict_cold(redis_cli, prefix, cold_keys)
+                        last_eviction = time.monotonic()
+                        print(f'warm phase at {round(last_eviction - started)}s', flush=True)
+                else:
+                    if status:
+                        raise RuntimeError(f'k6 {phase} exited {status}; see {log.name}')
+                    break
+        finally:
+            stop(load)
+    after = cpu_seconds(processes)
+    elapsed = time.monotonic() - started
+    loads = snapshot_loads(database) - queries_before
+    redis_connections = int(redis_info(redis_cli, 'stats', 'total_connections_received')) - redis_connections_before
+    summary = json.loads(target.read_text())
+    manifest = summary['manifest']
+    successful_manifests = manifest['requests'] - manifest['failed']
+    for surface in ('manifest', 'launch'):
+        if summary[surface]:
+            summary[surface]['requestsPerSecond'] = round(
+                summary[surface]['requests'] / duration, 2)
+    return summary | {
+        'configuredDurationSeconds': duration,
+        'snapshotPostgresLoads': loads,
+        'redisConnectionsAccepted': redis_connections,
+        'manifestSnapshotHitRateLowerBound': (
+            max(0, 1 - loads / successful_manifests) if successful_manifests else None
+        ),
+        'apiCpuPctOfOneCore': [round(100 * (end - start) / elapsed, 2)
+                               for start, end in zip(before, after)],
+        'postgresCpuPctOfOneCoreSamples': pg_cpu,
+    }
+
+
+def main():
+    """Run both isolated cache phases and leave progressive aggregate results."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    for tool in ('server', 'migrate', 'k6', 'output'):
+        parser.add_argument(f'--{tool}', type=Path, required=True)
+    parser.add_argument('--warm-seconds', type=int, default=1800)
+    parser.add_argument('--cold-seconds', type=int, default=60, choices=range(1, 67), metavar='1..66')
+    parser.add_argument('--scale', type=float, default=1)
+    args = parser.parse_args()
+    if args.warm_seconds < 1 or not 0 < args.scale <= 1:
+        parser.error('invalid workload duration or rate scale')
+    for tool in ('server', 'migrate', 'k6', 'output'):
+        setattr(args, tool, getattr(args, tool).resolve())
+    args.output.mkdir(parents=True, exist_ok=True)
+    os.umask(0o077)
+    os.chdir(ROOT)
+    with tempfile.TemporaryDirectory(prefix='miniapp-dist-perf-') as directory:
+        private = Path(directory)
+        for relative in ('config', 'locales'):
+            (private / relative).symlink_to(SERVER / relative, target_is_directory=True)
+        database_url, redis_url, postgres, redis = docker_services()
+        redis_cli = ['docker', 'exec', '-i', redis, 'redis-cli']
+        database, env = storage_env(args, private, database_url, redis_url)
+        environment = {
+            'architecture': os.uname().machine,
+            'logicalCpus': os.cpu_count(),
+            'postgresVersion': sql(database, 'SHOW server_version;'),
+            'redisVersion': redis_info(redis_cli, 'server', 'redis_version'),
+            'k6Version': run([args.k6, 'version'], capture_output=True).stdout.strip(),
+            'apiBinarySha256': hashlib.sha256(args.server.read_bytes()).hexdigest(),
+        }
+        receipt = seed_sample(args, private, env)
+        prefix = f'dist-perf-{secrets.token_hex(6)}:'
+        # Bring up API workers before creating the bulk distribution-only tenants.
+        with start_servers(args, private, env, prefix) as servers:
+            fixture = seed_fixture(private, database, receipt)
+            phases = {}
+            for phase, duration in (('cold', args.cold_seconds), ('warm', args.warm_seconds)):
+                print(f'Running {phase} distribution phase for {duration}s at scale {args.scale}', flush=True)
+                phases[phase] = run_phase(args, private, database, redis_cli, postgres, servers, prefix,
+                                          fixture, phase, duration)
+                write_json(args.output / 'receipt.json', {
+                    'harnessRevision': run(['git', 'rev-parse', 'HEAD'], capture_output=True).stdout.strip(),
+                    'environment': environment,
+                    'fixture': COUNTS, 'rateScale': args.scale, 'apiProcesses': 3,
+                    'databaseServices': 'docker', 'phases': phases,
+                })
+                print(f'Completed {phase}: {json.dumps(phases[phase])}', flush=True)
+
+if __name__ == '__main__':
+    main()

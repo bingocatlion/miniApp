@@ -23,6 +23,7 @@
 # (apply backend migrations before the command in `run`), MP_TEST_ENV_MIGRATE_IM=1 (`migrate` also applies the im group
 # db/migrations/im after the core group, ADR-0007; f2 task 6.15), MP_TEST_ENV_SCYLLA=1 (also start a throwaway ScyllaDB for the
 # optional `scylla-backend` feature, ADR-0022; SCYLLA_IMAGE overrides the image).
+# MP_TEST_PG_STAT_STATEMENTS=1 preloads pg_stat_statements on the throwaway PostgreSQL server.
 # ScyllaDB: the driver connects to the address the node advertises, so the node runs with broadcast-rpc-address
 # 127.0.0.1 and native/shard-aware ports equal to two free host ports picked at start (published 1:1 on 127.0.0.1;
 # no tmpfs, so contract tests may `docker stop/start` this container to simulate an outage);
@@ -132,12 +133,16 @@ wait_ready() {
 # start_containers: run PG/Redis(/NATS) for the current ID and wait until they accept connections.
 start_containers() {
   log "starting ${PG_IMAGE} / ${REDIS_IMAGE}$([[ "${WITH_NATS}" == 1 ]] && echo " / ${NATS_IMAGE}") as ${ID}-*"
+  set --
+  if [[ "${MP_TEST_PG_STAT_STATEMENTS:-0}" == 1 ]]; then
+    set -- postgres -c shared_preload_libraries=pg_stat_statements
+  fi
   # POSTGRES_HOST_AUTH_METHOD=trust: avoids SCRAM (OpenSSL HMAC in libpq) on r2d2 background connects that race
   # process exit after OpenSSL atexit cleanup -- the cause of intermittent SIGSEGV at test-binary exit
   # (recorded defect D-S2-05). Throwaway, loopback-only container.
   docker run -d --name "${PG_NAME}" --label "${LABEL}" -e POSTGRES_PASSWORD="${PG_PASSWORD}" -e POSTGRES_DB="${PG_DB}" \
     -e POSTGRES_HOST_AUTH_METHOD=trust \
-    -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data "${PG_IMAGE}" >/dev/null
+    -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data "${PG_IMAGE}" "$@" >/dev/null
   docker run -d --name "${REDIS_NAME}" --label "${LABEL}" -p 127.0.0.1::6379 "${REDIS_IMAGE}" \
     redis-server --save '' --appendonly no >/dev/null
   docker run -d --name "${MINIO_NAME}" --label "${LABEL}" -p 127.0.0.1::9000 --tmpfs /data \
