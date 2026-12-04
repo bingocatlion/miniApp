@@ -1397,8 +1397,16 @@ async fn should_be_idempotent_when_same_public_key() {
              INSERT INTO mp_auth.access_token
                  (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
                VALUES (decode(repeat('86',32),'hex'),'{tenant}','user','{mapped_user}',
-                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes');"
+                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes'),
+                      (decode(repeat('87',32),'hex'),'{tenant}','user','{mapped_user}',
+                       'client',ARRAY['im.session'],NULL,now()+interval '15 minutes');"
         )).unwrap();
+        let access_addresses =
+            ["86", "87"].map(|byte| format!("{namespace}at:{}", byte.repeat(32)));
+        for address in &access_addresses {
+            raw.set_bytes(address, b"credential binding").unwrap();
+            raw.set_expiry(address, 60).unwrap();
+        }
         let revoke = |offset| {
             signed_at(
                 &client,
@@ -1436,6 +1444,10 @@ async fn should_be_idempotent_when_same_public_key() {
             raw.exists(&bound_address).unwrap(),
             "R5 rollback must retain the cached binding"
         );
+        assert!(
+            raw.exists(&access_addresses[0]).unwrap(),
+            "R5 rollback must retain the access-token hint"
+        );
         for offset in [20, 21] {
             let revoked = revoke(offset).send().await.unwrap();
             assert_eq!(revoked.status().as_u16(), 200);
@@ -1448,6 +1460,14 @@ async fn should_be_idempotent_when_same_public_key() {
             assert!(
                 raw.exists(&anonymous_address).unwrap(),
                 "R5 must retain hints outside the revoked user scope"
+            );
+            assert!(
+                !raw.exists(&access_addresses[0]).unwrap(),
+                "R5 must evict the revoked access-token hint before returning"
+            );
+            assert!(
+                raw.exists(&access_addresses[1]).unwrap(),
+                "R5 must retain access-token hints outside the revoked host family"
             );
         }
         let invalidated = client
@@ -1621,6 +1641,31 @@ async fn should_be_idempotent_when_same_public_key() {
     let replacement =
         hex::decode("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c").unwrap();
     body["public_key"] = json!(URL_SAFE_NO_PAD.encode(replacement));
+    #[cfg(feature = "redis-cache")]
+    let r4_access_addresses = {
+        let family = Uuid::now_v7();
+        owner
+            .batch_execute(&format!(
+                "INSERT INTO mp_auth.refresh_family
+                 (id,tenant_id,user_id,client_id,device_key_id,absolute_expires_at)
+               VALUES ('{family}','{tenant}','{user}','client','{device}',now()+interval '1 day');
+             INSERT INTO mp_auth.access_token
+                 (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
+               VALUES (decode(repeat('88',32),'hex'),'{tenant}','user','{user}',
+                       'client',ARRAY['im.session'],'{family}',now()+interval '15 minutes'),
+                      (decode(repeat('89',32),'hex'),'{tenant}','user','{user}',
+                       'client',ARRAY['im.session'],NULL,now()+interval '15 minutes');"
+            ))
+            .unwrap();
+        let addresses = ["88", "89"].map(|byte| format!("{namespace}at:{}", byte.repeat(32)));
+        for address in &addresses {
+            session_cache
+                .set_bytes(address, b"credential binding")
+                .unwrap();
+            session_cache.set_expiry(address, 60).unwrap();
+        }
+        addresses
+    };
     #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
     let (mut redis, prior_addresses) = {
         use mp_kernel::ids::{OpaqueToken, TokenPrefix};
@@ -1678,6 +1723,10 @@ async fn should_be_idempotent_when_same_public_key() {
             );
         }
         assert!(session_cache.exists(&session_address).unwrap());
+        assert!(
+            session_cache.exists(&r4_access_addresses[0]).unwrap(),
+            "R4 rollback must retain the access-token hint"
+        );
         (redis, addresses)
     };
     let changed: Value = send(&body).send().await.unwrap().json().await.unwrap();
@@ -1688,6 +1737,14 @@ async fn should_be_idempotent_when_same_public_key() {
         assert!(
             !session_cache.exists(&session_address).unwrap(),
             "R4 must evict the device-session hint before returning"
+        );
+        assert!(
+            !session_cache.exists(&r4_access_addresses[0]).unwrap(),
+            "R4 must evict the revoked access-token hint before returning"
+        );
+        assert!(
+            session_cache.exists(&r4_access_addresses[1]).unwrap(),
+            "R4 must retain access-token hints outside the revoked device family"
         );
         // Simulate an in-flight pre-commit read writing a stale hint after eviction.
         session_cache

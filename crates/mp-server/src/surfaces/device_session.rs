@@ -37,8 +37,7 @@ use super::{
 #[cfg(feature = "redis-cache")]
 use {
     crate::{
-        monitoring::SystemMetrics,
-        services::credential_hint_cache::{CredentialHintCache, CredentialHintKind},
+        monitoring::SystemMetrics, services::credential_hint_cache::CredentialCacheInvalidator,
     },
     mp_infra::cache::CacheClient,
 };
@@ -49,7 +48,7 @@ pub struct DeviceSessionVerifier {
     pool: DbPool,
     clock: Arc<dyn Clock>,
     #[cfg(feature = "redis-cache")]
-    cache: Option<CredentialHintCache>,
+    cache: Option<Arc<CredentialCacheInvalidator>>,
 }
 
 impl DeviceSessionVerifier {
@@ -66,11 +65,7 @@ impl DeviceSessionVerifier {
     /// Enables positive session bindings confirmed by PostgreSQL on each hit.
     #[cfg(feature = "redis-cache")]
     pub fn with_redis(mut self, client: CacheClient, metrics: Arc<SystemMetrics>) -> Self {
-        self.cache = Some(CredentialHintCache::new(
-            CredentialHintKind::DeviceSession,
-            client,
-            metrics,
-        ));
+        self.cache = Some(Arc::new(CredentialCacheInvalidator::new(client, metrics)));
         self
     }
 
@@ -80,10 +75,10 @@ impl DeviceSessionVerifier {
     }
 
     /// Waits for exact-key eviction of device sessions retired by a committed request.
-    #[cfg(feature = "redis-cache")]
+    #[cfg(all(feature = "redis-cache", feature = "miniapp-sdk-oauth"))]
     pub(super) async fn evict(&self, digests: &[[u8; 32]]) {
         if let Some(cache) = &self.cache {
-            cache.evict(digests).await;
+            cache.device_sessions().evict(digests).await;
         }
     }
 
@@ -93,7 +88,12 @@ impl DeviceSessionVerifier {
         digest: [u8; 32],
     ) -> Result<DeviceSessionBinding, ErrorCode> {
         #[cfg(feature = "redis-cache")]
-        let observed = match &self.cache {
+        let hints = self
+            .cache
+            .as_deref()
+            .map(CredentialCacheInvalidator::device_sessions);
+        #[cfg(feature = "redis-cache")]
+        let observed = match hints {
             Some(cache) => cache.read(&digest).await,
             None => None,
         };
@@ -119,7 +119,7 @@ impl DeviceSessionVerifier {
         .map_err(|_| dependency_failure("database task"))?
         .map_err(|_: RepositoryError| dependency_failure("database"))?;
         #[cfg(feature = "redis-cache")]
-        if let Some(cache) = &self.cache {
+        if let Some(cache) = hints {
             cache.record_lookup(_confirmed);
             if !_confirmed {
                 if let Some(observed) = observed {
@@ -294,7 +294,9 @@ impl Handle<OauthSessionLogout> for LogoutSession {
         match outcome {
             DeviceLogout::Revoked(_revoked) => {
                 #[cfg(feature = "redis-cache")]
-                self.verifier.evict(&_revoked.device_sessions).await;
+                if let Some(cache) = &self.verifier.cache {
+                    cache.evict(&_revoked).await;
+                }
                 Ok(json!({}))
             }
             DeviceLogout::Inactive => Err(inactive()),

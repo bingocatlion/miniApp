@@ -381,7 +381,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
         .unwrap();
     let verifier = DeviceSessionVerifier::new(pool, Arc::new(SystemClock));
     #[cfg(feature = "redis-cache")]
-    let (verifier, mut redis, session_hints) = {
+    let (verifier, mut redis, session_hints, access_hints) = {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
         use mp_server::monitoring::SystemMetrics;
 
@@ -389,7 +389,7 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
         let namespace = format!("mp:native-logout:{}:", Uuid::new_v4());
         let cache =
             CacheClient::open(&url, CacheKeyspace::new("test", Some(&namespace)).unwrap()).unwrap();
-        let redis = cache.connect().await.unwrap();
+        let mut redis = cache.connect().await.unwrap();
         let hints = [
             &first_session,
             &sibling_session,
@@ -397,10 +397,18 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
             &mapped_session,
         ]
         .map(|session| format!("mp:dv:{}", hex::encode(session.token.hash())));
+        let access_hints = ["10", "11"].map(|byte| format!("mp:at:{}", byte.repeat(32)));
+        for address in &access_hints {
+            redis
+                .set(address, b"credential binding", Some(60))
+                .await
+                .unwrap();
+        }
         (
             verifier.with_redis(cache, Arc::new(SystemMetrics::default())),
             redis,
             hints,
+            access_hints,
         )
     };
     let app = test::init_service(
@@ -464,14 +472,14 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
                 "ALTER TABLE mp_auth.revocation_job DROP CONSTRAINT reject_logout_cache_fixture",
             )
             .unwrap();
-        for address in &session_hints {
+        for address in session_hints.iter().chain(&access_hints) {
             assert!(
                 redis
                     .get::<Option<String>>(address)
                     .await
                     .unwrap()
                     .is_some(),
-                "rolling back logout must retain active session hints"
+                "rolling back logout must retain active device and access-token hints"
             );
         }
     }
@@ -481,6 +489,22 @@ async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
     assert_eq!(body["code"], 0);
     #[cfg(feature = "redis-cache")]
     {
+        assert!(
+            redis
+                .get::<Option<String>>(&access_hints[0])
+                .await
+                .unwrap()
+                .is_none(),
+            "native logout must evict the revoked access-token hint before returning"
+        );
+        assert!(
+            redis
+                .get::<Option<String>>(&access_hints[1])
+                .await
+                .unwrap()
+                .is_some(),
+            "native logout must retain access-token hints for other devices"
+        );
         for address in &session_hints[..2] {
             assert!(
                 redis

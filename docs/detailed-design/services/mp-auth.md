@@ -312,6 +312,8 @@ R7、R8 从最后一批 PostgreSQL 撤销写入取得受影响的设备会话摘
 
 Worker 在每批刷新族事务提交后删除该批实际撤销的 `mp:at:{hash}` 键。最后一批同时清除补扫影响的访问令牌缓存，包括 R7 撤销的独立用户和客户端令牌。任务之后签发的独立令牌、其他租户和 R8 下其他宿主的令牌缓存继续有效。
 
+设备换钥、原生设备登出与宿主用户撤销从各自事务取得被撤销的访问令牌摘要，在成功响应前删除对应的 `mp:at:{hash}` 键。设备换钥和登出覆盖当前设备的刷新族，宿主用户撤销覆盖当前宿主与目标用户匹配的刷新族。事务回滚保留原缓存。
+
 Redis 缓存后端启用时，`oauth_revocation` 转发已提交的撤销完成通知到本环境的 `mp:revocation`。例如，订阅端收到 `{"job_id":42,"reason":"host_session_revoked"}`，再用任务 ID 回查影响范围。回滚和对完成任务的重复写入均无通知。Redis 抖动时数据库撤销结果保持生效。
 
 用户自助撤销：`open.authorizations.revoke`（用户 token，"我的授权"）与 `tenant.users.authorizations.revoke` → R1。用户删除 `privacy.delete_user` 任务：R2 + 清 PII（schema §14）。

@@ -168,8 +168,8 @@ struct DeletedHostSessions {
 struct ChangedCredentials {
     #[diesel(sql_type = Bool)]
     changed: bool,
-    #[diesel(sql_type = Array<Binary>)]
-    device_sessions: Vec<Vec<u8>>,
+    #[diesel(embed)]
+    credentials: AuthRevocationRows,
 }
 
 impl RevocationChain {
@@ -191,8 +191,7 @@ impl RevocationChain {
         now: DateTime<Utc>,
     ) -> Result<RevocationOutcome, RepositoryError> {
         let (reason, scope) = cause.job();
-        let mut digests = RevokedCredentialDigests::default();
-        let changed = match cause {
+        let (changed, digests) = match cause {
             #[cfg(feature = "miniapp-sdk-oauth")]
             RevocationCause::ConsentRevoked {
                 user_id,
@@ -201,34 +200,32 @@ impl RevocationChain {
             } => {
                 let (changed, access_tokens) =
                     revoke_consent(conn, tenant_id, user_id, miniapp_id, by, now)?;
-                digests.access_tokens = access_tokens;
-                changed
+                (
+                    changed,
+                    RevokedCredentialDigests {
+                        access_tokens,
+                        ..Default::default()
+                    },
+                )
             }
             RevocationCause::UserBanned { user_id } | RevocationCause::UserDeleted { user_id } => {
-                digests = revoke_user(conn, tenant_id, user_id, reason, now)?;
-                true
+                (true, revoke_user(conn, tenant_id, user_id, reason, now)?)
             }
             RevocationCause::DeviceRevoked {
                 host_app_id,
                 device_key_id,
-            } => {
-                digests = revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
-                true
-            }
-            RevocationCause::DeviceLoggedOut { device_key_id } => {
-                digests.device_sessions =
-                    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
-                true
-            }
+            } => (
+                true,
+                revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?,
+            ),
+            RevocationCause::DeviceLoggedOut { device_key_id } => (
+                true,
+                revoke_device_auth(conn, tenant_id, device_key_id, reason, now)?,
+            ),
             RevocationCause::HostSessionRevoked {
                 host_app_id,
                 user_id,
-            } => {
-                let (changed, device_sessions) =
-                    revoke_host(conn, tenant_id, host_app_id, user_id, reason, now)?;
-                digests.device_sessions = device_sessions;
-                changed
-            }
+            } => revoke_host(conn, tenant_id, host_app_id, user_id, reason, now)?,
         };
         if changed {
             diesel::sql_query(
@@ -415,22 +412,19 @@ fn revoke_device(
     .into_iter()
     .map(CredentialDigestRow::into_digest)
     .collect::<Result<Vec<_>, _>>()?;
-    let device_sessions = revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
-    Ok(RevokedCredentialDigests {
-        manifests,
-        device_sessions,
-        ..Default::default()
-    })
+    let mut digests = revoke_device_auth(conn, tenant_id, device_key_id, reason, now)?;
+    digests.manifests = manifests;
+    Ok(digests)
 }
 
 /// Revokes the device's OAuth families and sessions while retaining its enrollment.
-fn revoke_device_sessions(
+fn revoke_device_auth(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     device_key_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<Vec<[u8; 32]>, RepositoryError> {
+) -> Result<RevokedCredentialDigests, RepositoryError> {
     let rows = diesel::sql_query(
         "WITH families AS MATERIALIZED (
             SELECT id FROM mp_auth.refresh_family WHERE tenant_id = $1 AND device_key_id = $2
@@ -440,21 +434,21 @@ fn revoke_device_sessions(
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $4
             WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families) AND revoked_at IS NULL
+            RETURNING token_hash, expires_at
          ), revoked_sessions AS (
             UPDATE mp_auth.device_session SET revoked_at = $4
             WHERE tenant_id = $1 AND device_key_id = $2 AND revoked_at IS NULL
             RETURNING token_hash, expires_at
          )
-         SELECT token_hash::bytea AS token_hash FROM revoked_sessions WHERE expires_at > $4",
+         SELECT ARRAY(SELECT token_hash::bytea FROM revoked_access WHERE expires_at > $4) AS access_tokens,
+                ARRAY(SELECT token_hash::bytea FROM revoked_sessions WHERE expires_at > $4) AS device_sessions",
     )
     .bind::<SqlUuid, _>(tenant_id)
     .bind::<SqlUuid, _>(device_key_id)
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
-    .load::<CredentialDigestRow>(conn)?;
-    rows.into_iter()
-        .map(CredentialDigestRow::into_digest)
-        .collect()
+    .get_result::<AuthRevocationRows>(conn)?;
+    rows.into_digests()
 }
 
 /// Removes one user's host sessions, platform bindings and scoped credentials (R5).
@@ -465,7 +459,7 @@ fn revoke_host(
     user_id: Uuid,
     reason: &'static str,
     now: DateTime<Utc>,
-) -> Result<(bool, Vec<[u8; 32]>), RepositoryError> {
+) -> Result<(bool, RevokedCredentialDigests), RepositoryError> {
     let host_sessions =
         diesel::sql_query("SELECT mp_auth.delete_host_user_sessions($1, $2, $3) AS deleted")
             .bind::<SqlUuid, _>(tenant_id)
@@ -484,7 +478,7 @@ fn revoke_host(
          ), revoked_access AS (
             UPDATE mp_auth.access_token SET revoked_at = $5
              WHERE tenant_id = $1 AND refresh_family_id IN (SELECT id FROM families)
-               AND revoked_at IS NULL RETURNING 1
+               AND revoked_at IS NULL RETURNING token_hash, expires_at
          ), revoked_devices AS (
             UPDATE mp_auth.device_session SET revoked_at = $5
              WHERE tenant_id = $1 AND user_id = $3 AND device_key_id IN (SELECT id FROM devices)
@@ -495,6 +489,7 @@ fn revoke_host(
          )
          SELECT EXISTS (SELECT 1 FROM revoked_families) OR EXISTS (SELECT 1 FROM revoked_access)
              OR EXISTS (SELECT 1 FROM revoked_devices) OR EXISTS (SELECT 1 FROM unbound) AS changed,
+             ARRAY(SELECT token_hash::bytea FROM revoked_access WHERE expires_at > $5) AS access_tokens,
              ARRAY(SELECT token_hash::bytea FROM revoked_devices WHERE expires_at > $5) AS device_sessions",
     )
     .bind::<SqlUuid, _>(tenant_id)
@@ -503,9 +498,8 @@ fn revoke_host(
     .bind::<Text, _>(reason)
     .bind::<Timestamptz, _>(now)
     .get_result::<ChangedCredentials>(conn)?;
-    let device_sessions = CredentialDigestRow::decode_hashes(credentials.device_sessions)?;
     Ok((
         host_sessions.deleted != 0 || credentials.changed,
-        device_sessions,
+        credentials.credentials.into_digests()?,
     ))
 }

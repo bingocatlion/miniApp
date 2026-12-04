@@ -51,6 +51,11 @@ impl CredentialCacheInvalidator {
         &self.access_tokens
     }
 
+    /// Shares the device-session hint cache with the verifier.
+    pub(crate) fn device_sessions(&self) -> &CredentialHintCache {
+        &self.device_sessions
+    }
+
     /// Waits for exact-key invalidation of the credentials affected by the transaction.
     pub(crate) async fn evict(&self, revoked: &RevokedCredentialDigests) {
         tokio::join!(
