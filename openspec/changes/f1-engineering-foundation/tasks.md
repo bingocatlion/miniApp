@@ -52,7 +52,8 @@
 
 ## 5. 闸口 G1（第 3 周，BE1）
 - [ ] 5.1 G1 检查：主干上 `catalog-drift`、`product-check`、`adr-check`、`dd`、`fmt`、`clippy`、`deny`、`secrets` 全绿，覆盖率报告产物存在且合计 262；验证：在 `docs/gates/G1-f1.md` 记录对应 CI 运行链接与报告摘要，并由 BE2 复核签字
-- [ ] 5.2 向 f2、f6、f8 交付生成物使用说明（`docs/contracts/README.md`：如何 `impl Handle<M>` + `mount`、如何引用 `PERM`、如何重新生成）；验证：f2 在 `mp-server` 中以 `mount` 挂载 `/api/v1/version` 以外的首个方法后，覆盖率报告 implemented 计数变为 1（依赖：f2 任务 5.10）
+- [x] 5.2 向 f2、f6、f8 交付生成物使用说明（`docs/contracts/README.md`：如何 `impl Handle<M>` + `mount`、如何引用 `PERM`、如何重新生成）；验证：f2 在 `mp-server` 中以 `mount` 挂载 `/api/v1/version` 以外的首个方法后，覆盖率报告 implemented 计数变为 1（依赖：f2 任务 5.10）
+  - 2026-12-04 本地验收。从 `mp-server routes --json` 选取实际挂载的单面方法 `public.locales.get`，用覆盖率脚本复验空集合 `0/261/1` → 单方法 `1/260/1`，合计 262。Actix 单路由挂载回归和生成物漂移检查通过。复现命令见 [接入指南](../../../docs/contracts/README.md)。
 
 ## 6. F 退出复核（第 14 周，BE1）
 
@@ -66,5 +67,5 @@
 - 需要 Actions 运行（账号计费失败，作业不启动）：2.1、2.6、2.7、2.8、2.12、4.8、4.9、4.12、5.1。
 - 需要 GitHub Pro 或公开仓库（私有仓库不能开分支保护）：2.13。
 - 需要允许通过 npx 下载外部工具：4.5（`@redocly/cli`）、2.11（`@mermaid-js/mermaid-cli`）。
-- 依赖其他 change 或第 14 周：5.2（f2 任务 5.10）、6.1、6.2。
+- 依赖其他 change 或第 14 周：6.1、6.2。
 - 4 个工作流已手动停用；恢复：`for w in rust frontend sdk dd; do gh workflow enable "$w"; done`，随后推送一次触发全量 CI。
