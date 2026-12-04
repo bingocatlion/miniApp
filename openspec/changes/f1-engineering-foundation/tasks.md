@@ -67,6 +67,7 @@
 
 - [ ] 6.1 复核 F 退出标准第 4 条：`catalog-drift` 绿；`mp-contract` 中 262 个方法 ID 都有 handler trait 与 DTO，`mp-sdk-core::management` 有对应方法；`catalog_contract_test` 中全部未实现方法 404；覆盖率报告进 CI；验证：在 `docs/gates/G4-f1.md` 记录 CI 运行链接、各计数与未实现清单
 - [ ] 6.2 移除 F 期间的 `NOT_YET_PRESENT` 豁免中剩余的 `sdk/core` 与 `web/apps/*` 两项（`crates/mp-server` 已在 f2 任务 8.1 移除），`sdk-harmony` 改为阻断（依赖：f7 任务 10.5（Harmony NAPI 壳合入））；验证：workflow 文件中不再含 `NOT_YET_PRESENT`，`sdk-harmony` 无 `continue-on-error`
+  - 2026-12-05 移除 SDK core、WASM 和平台前端的源码缺失豁免。真实 workflow shell 在缺少前端包清单的 Git 夹具中退出 1，完整清单正常生成构建矩阵。SDK 两个作业的检查步骤传播 Cargo 失败。CI 脚本测试 53 项通过。Harmony 作业转为阻断仍依赖 F7 10.5 的 HAR 和设备工具链工作流。 [阶段回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f1-source-gates.md)
 
 ## Workflow follow-up
 

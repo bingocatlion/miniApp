@@ -682,3 +682,4 @@
 | 2026-12-04 | BF-20261204-WIRE2-BRAND-01 | 品牌门禁误拒 Wire2 金样并漏查 SDK 的 Vben | F1 / F6 质量门禁 | 允许清单缺少兼容夹具和依赖锁文件，SDK 脚本漏掉一项规定品牌 | 979 条现存误报归零，新增夹具及 SDK 源码负向探针通过 | [详情](docs/bugfix/BugFix-20261204-wire2-brand-gate.md) |
 | 2026-12-04 | BF-20261204-F2-OBS-MOUNTS-01 | 本地 Prometheus 未装载平台告警，监控栈仍挂载旧目录 | F2 / CT-30 | 迁移后的路径与 Compose 不一致，平台规则文件未列入加载清单 | Compose 真实解析、`promtool` 规则测试、本机 API 核对 22 个告警 ID | [详情](docs/bugfix/BugFix-20261204-observability-alert-mounts.md) |
 | 2026-12-04 | BF-20261204-F3-LAUNCH-TX-01 | 启动票据签发多开一层同租户事务 | F3 / 启动性能 | 授权事务内的票据插入再次调用租户事务包装 | 实库事务深度 RED/GREEN、并发吊销和注入插入失败 | [详情](docs/bugfix/BugFix-20261204-launch-ticket-transaction.md) |
+| 2026-12-05 | BF-20261205-F1-SOURCE-GATES-01 | SDK 检查及前端矩阵容许已交付源码缺失 | F1 / CI | SDK shell 保留骨架回退，前端仅按剩余清单生成矩阵 | 执行工作流实际 shell，复现缺失步骤成功并验证修复后失败 | [详情](docs/bugfix/BugFix-20261205-f1-source-gates.md) |

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { test } from 'node:test';
+
+/** Run the checked-in frontend discovery step in a minimal tracked checkout. */
+function listFrontendApps(t, apps) {
+  const cwd = mkdtempSync(join(tmpdir(), 'miniapp-ci-apps-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const app of apps) {
+    const directory = join(cwd, 'web', 'apps', app);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'package.json'), '{}\n');
+  }
+  for (const args of [['init', '-q'], ['add', '.']]) {
+    const git = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    assert.ifError(git.error);
+    assert.equal(git.status, 0, git.stderr);
+  }
+
+  const workflow = readFileSync(new URL('../../.github/workflows/frontend.yml', import.meta.url), 'utf8');
+  const body = workflow.match(/- id: list\n\s+run: \|\n((?: {10}[^\n]*\n)+)/)?.[1];
+  assert.ok(body, 'frontend.yml must define the app discovery step');
+  const outputFile = join(cwd, 'actions-output');
+  writeFileSync(outputFile, '');
+  const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', body], {
+    cwd,
+    env: { ...process.env, GITHUB_OUTPUT: outputFile },
+    encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  return { ...result, actionsOutput: readFileSync(outputFile, 'utf8') };
+}
+
+test('frontend discovery fails before publishing a matrix when a required console is missing', t => {
+  const result = listFrontendApps(t, ['developer', 'operations', 'website']);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /web\/apps\/tenant\/package\.json/);
+  assert.equal(result.actionsOutput, '');
+});
+
+test('frontend discovery keeps automatic builds for tracked platform apps', t => {
+  const result = listFrontendApps(t, ['developer', 'operations', 'tenant', 'website', 'future-app', 'im']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.actionsOutput.trim().slice('apps='.length)), [
+    'developer', 'future-app', 'operations', 'tenant', 'website',
+  ]);
+});
+
+test('SDK core and WASM jobs fail when the SDK core crate is missing', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'miniapp-ci-sdk-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, 'cargo'), `#!/bin/sh
+if [ "$2" = "-p" ] && [ "$3" = "mp-sdk-core" ]; then
+  echo "missing sdk/core/Cargo.toml" >&2
+  exit 1
+fi
+exit 0
+`, { mode: 0o700 });
+
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  for (const job of ['sdk-core', 'sdk-wasm']) {
+    const section = workflow.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+    const run = section?.match(/\n      - run: (?:\|\n((?: {10}[^\n]*\n)+)|([^\n]+))/);
+    const body = run?.[1] ?? run?.[2];
+    assert.ok(body, `${job} needs a direct crate check`);
+    const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', body], {
+      cwd,
+      env: { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}` },
+      encoding: 'utf8',
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, `${job}: ${result.stdout}`);
+    assert.match(result.stderr, /sdk\/core\/Cargo\.toml/);
+  }
+});

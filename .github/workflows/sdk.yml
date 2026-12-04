@@ -84,7 +84,6 @@ jobs:
       - name: Check native SDK management isolation
         run: MATRIX_ONLY=no-management bash sdk/scripts/verify-feature-matrix.sh
       - run: |
-          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; cargo build -p mp-contract --example sdk_stub; exit 0; fi
           cargo test -p mp-sdk-core --features management
           cargo test --locked -p mp-sdk-core --features animation
 
@@ -102,9 +101,7 @@ jobs:
         run: node --test sdk/scripts/check-console-wasm.test.mjs
       - name: Verify the explicit Web host feature builds
         run: MATRIX_ONLY=bindings-wasm/host- bash sdk/scripts/verify-feature-matrix.sh
-      - run: |
-          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
-          cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev
+      - run: cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev
       - name: Install WASM release tools
         run: |
           version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
