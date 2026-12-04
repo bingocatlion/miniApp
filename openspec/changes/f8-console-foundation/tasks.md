@@ -114,5 +114,6 @@
   - 2026-12-04 三面双引擎的真实 F3 子矩阵 6/6 通过。覆盖 HTTP-only、跨面拒绝、环境隔离、并发刷新与重放，以及真实退出写请求的重试和超时。平台管理员完成 MFA 后，真实 `admin.approvals.list` 返回 HTTP 404、1002，CS-08 的真实修订冲突及审批链路待业务路由接入。CS-13 真实用例当前覆盖 1102，租户 1301 由 11.3 提供，其他状态码保留夹具证据。 [矩阵记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-engine-matrix.md)
 - [x] 11.5 `@axe-core/playwright` 对登录页与首页零 serious / critical；验证：a11y 报告归档
   - 2026-12-04 开发者、租户和运营控制台本地编译版接入真实 F3 会话。桌面及平板上共扫描 12 个页面状态，全部达到零 serious、零 critical。 [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-accessibility.md) · [JSON 报告](../../../docs/handoff/F8-11.5-console-accessibility.json)
-- [ ] 11.6 记录前端性能基线（首屏、wasm 加载耗时、包体积）到性能基线文档；验证：基线文件已提交
+- [x] 11.6 记录前端性能基线（首屏、wasm 加载耗时、包体积）到性能基线文档；验证：基线文件已提交
+  - 2026-12-04 三面发布构建各测三次，归档登录首屏 FCP、表单可见时间、WASM 下载与实例创建以及原始和 gzip 体积。 [性能基线](../../../docs/detailed-design/frontend/performance-baseline.md) · [验收记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-performance.md)
 - [ ] 11.7 **G4 检查（第 14 周）**：三个控制台以 `@mp/console-sdk` 登录并拿到动态菜单与按钮码，登出码行为正确（CS-04、CS-06、CS-11、CS-13；单元 `menu-to-elegant`、`mapSdkError`）；验证：G4 评审记录附 E2E 与矩阵报告

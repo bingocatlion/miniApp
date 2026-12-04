@@ -527,4 +527,6 @@ node --test web/e2e/console-live-login.mjs
 
 使用同一套真实登录依赖，在仓库根目录运行 `node --test web/e2e/console-live-accessibility.mjs`。脚本构建三面应用，在 1280 × 900 和 768 × 900 视口检查登录页及完成真实认证后的首页。Axe 扫描整页，发现 serious 或 critical 问题时测试失败。JSON 报告默认写入 `output/console-accessibility.json`，可通过 `MP_TEST_CONSOLE_A11Y_REPORT` 指定路径。 [无障碍验收脚本](../../../web/e2e/console-live-accessibility.mjs)
 
+使用 `node --test web/e2e/console-performance.mjs` 对三个发布构建各执行三次冷启动测量。报告记录登录首屏、首次认证操作加载 WASM 的耗时以及静态发布产物的字节数。 [性能基线和测量方法](performance-baseline.md)
+
 门禁：PR 必须 `typecheck`、`lint`、单元 + 契约测试绿；E2E 每日与发布前跑。
