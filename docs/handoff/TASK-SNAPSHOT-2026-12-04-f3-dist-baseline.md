@@ -52,7 +52,8 @@ revision="$(git rev-parse HEAD)"
 git archive "$revision" Cargo.toml Cargo.lock rust-toolchain.toml crates db \
   sdk/core sdk/bindings-ffi sdk/bindings-dart/native sdk/bindings-wasm \
   sdk/c-abi-core sdk/bindings-harmony sdk/third_party tools \
-  docs/contracts/catalog.json docs/detailed-design/db/rls-exempt.json \
+  docs/contracts docs/detailed-design/db/rls-exempt.json \
+  docs/detailed-design/sdk/host-launch.md docs/server/README.md \
   scripts/gates/dist-baseline.py perf/k6 | tar -x -C "$context_dir"
 sample_dir=dimina/shared/jsapp/wx92269e3b2f304afc
 mkdir -p "$context_dir/$sample_dir" output/f3-dist-baseline
