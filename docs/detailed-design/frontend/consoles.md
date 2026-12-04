@@ -458,7 +458,7 @@ const result = await rotation.run(undefined);
 
 表单可直接使用 `ConsoleErrorState`。传入当前语言和 `translateError(errorKey)` 读取错误词条，通过 `details` 插槽把 `1001` 的 `fields[]` 回填表单。`view-latest` 事件由页面读取最新修订并更新 `expected_revision`，保留已输入字段。写操作进入 `awaiting_approval` 时，用 `PendingApprovalState` 显示审批 ID。普通写按钮绑定 `useMutation().disabled`，高风险 `GatedButton` 自动跟随浏览器在线状态。三个控制台在应用顶层显示 `OfflineBanner`。
 
-表单：NForm 规则由 `scripts/gen-sdk.mjs` 从 catalog 载荷生成 `rules.<methodId>`（必填、长度、正则）；提交按钮 `loading` 防重；服务端 `1001` 的 `details.fields[]` 回填 `formRef.validate` 错误。
+`scripts/gen-sdk.mjs` 根据 catalog 请求载荷生成 `@mp/web-shared` 的 `rules`。使用 `rules[PERM.auth.register]` 获取 Naive UI `FormRules` 并传给 `NForm` 的 `rules` 属性。生成器读取声明的必填、类型、长度、范围和正则约束，支持对象字段与数组元素。标记为 `x-loose` 的方法提供空规则。提交按钮以 `loading` 防重，服务端 `1001` 的 `details.fields[]` 回填表单错误。 [规则生成器](../../../scripts/contract/gen-form-rules.mjs)
 
 ## 12. 可访问性与响应式
 
