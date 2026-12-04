@@ -498,6 +498,10 @@ server {
 
 ### 13.3 测试
 
+从仓库根目录运行 `node web/e2e/mock-server/index.mjs`，在 `127.0.0.1:8081` 启动独立模拟服务。可用 `MP_CONSOLE_MOCK_PORT` 指定端口。控制台的 `VITE_SERVICE_BASE_URL` 指向 `http://127.0.0.1:8081/api/v1/{dev,tenant,admin}` 中对应的地址，`VITE_OTHER_SERVICE_BASE_URL` 的 `public` 指向 `/api/v1/public`，并启用 `VITE_HTTP_PROXY=Y`。三个模拟账号分别为 `dev@fixture.invalid`、`tenant` 和 `ops`，共用测试口令 `console-mock-only`。`ops` 首次登录走 MFA 登记。 [启动入口](../../../web/e2e/mock-server/index.mjs)
+
+模拟账号、令牌及登记状态在重启时重置。邮箱验证使用 `mock-email:<邮箱>`，密码重置接口返回模拟确认。`GET /api/v1/version` 返回与生产入口同形的版本对象。用 `node --test web/e2e/mock-server/server.test.mjs` 验证契约，用 `node --test web/e2e/mock-server/browser.mjs` 运行三面 Chrome 登录旅程。 [模拟服务验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-mock.md)
+
 G1 发布构建验收通过 `node --test web/e2e/frontend-release-smoke.mjs` 运行。脚本从 `web/` 执行四应用构建，使用各应用的 `dist` 运行 Chrome 启动检查，归档构建日志和四张截图。准备与真实登录验收相同的本地依赖。 [G1 评审记录](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-frontend-g1.md)
 
 | 层 | 工具 | 覆盖 |

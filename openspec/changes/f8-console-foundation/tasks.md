@@ -49,7 +49,8 @@
   - 2026-12-03 对 75 个非成功契约码验证错误 key 与状态。覆盖并发过期、已注销的内层刷新、弹窗合并、关闭后登出、迟到响应与新会话隔离，保留单次响应的限流等待和请求 ID。实际 UI 接线由 4.3 跟踪。 [适配层快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-request-adapter.md)
 - [x] 4.3 三个控制台的 `src/service/request/index.ts` 改为 adapter，`src/service/api/auth.ts`、`route.ts` 改为 `flat(() => api.auth.*)`；`createFlatRequest` 只留给 website；验证：AST 检查 `service/api` 只引用生成方法，三应用 typecheck 通过
   - 2026-12-03 前端 CI 接入 `check:console-api`。现有三面调用通过检查，手写网络请求、其他面的生成方法和未包入 `flat` 的方法被拒绝。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-console-login.md)
-- [ ] 4.4 建立 `web/e2e/mock-server`（`auth.*`、`public.tenant_branding.get`、`GET /api/v1/version`，样本按 `api/catalog.md` §2 与 f3 `identity/console-auth` 规格编写，含 1100、1101、1102、1104、MFA 受限会话 1103）；验证：`curl` 各端点返回信封 `code=0`
+- [x] 4.4 建立 `web/e2e/mock-server`（`auth.*`、`public.tenant_branding.get`、`GET /api/v1/version`，样本按 `api/catalog.md` §2 与 f3 `identity/console-auth` 规格编写，含 1100、1101、1102、1104、MFA 受限会话 1103）；验证：`curl` 各端点返回信封 `code=0`
+  - 2026-12-04 本地独立实例以 curl 覆盖全部 12 个认证方法以及品牌、版本，7 项 HTTP 契约和三面 Chrome 登录通过。版本接口按真实契约返回无信封的版本对象。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f8-console-mock.md)
 
 ## 5. 认证 store、登录、MFA 与退出（第 5–8 周，FE）
 

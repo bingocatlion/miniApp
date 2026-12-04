@@ -1,0 +1,22 @@
+GET /api/v1/version HTTP 200, version metadata
+GET /api/v1/public/tenant-branding HTTP 200, code=0
+POST /api/v1/dev/auth/register HTTP 200, code=0
+POST /api/v1/dev/auth/verify-email HTTP 200, code=0
+POST /api/v1/dev/auth/login HTTP 200, code=0
+GET /api/v1/dev/user/info HTTP 200, code=0
+GET /api/v1/dev/menu/user HTTP 200, code=0
+POST /api/v1/dev/auth/refresh HTTP 200, code=0
+POST /api/v1/dev/auth/password:change HTTP 200, code=0
+POST /api/v1/dev/auth/password:reset HTTP 200, code=0
+POST /api/v1/dev/auth/logout HTTP 200, code=0
+POST /api/v1/tenant/auth/login HTTP 200, code=0
+POST /api/v1/tenant/auth/mfa:enroll HTTP 200, code=0
+POST /api/v1/tenant/auth/mfa:verify HTTP 200, code=0
+POST /api/v1/tenant/auth/mfa:disable HTTP 200, code=0
+POST /api/v1/admin/auth/login HTTP 200, code=0
+GET /api/v1/admin/menu/user HTTP 403, code=1103
+POST /api/v1/admin/auth/mfa:enroll HTTP 200, code=0
+POST /api/v1/admin/auth/mfa:verify HTTP 200, code=0
+GET /api/v1/admin/menu/user HTTP 200, code=0
+POST /api/v1/admin/auth/logout HTTP 200, code=0
+POST /api/v1/admin/auth/login HTTP 401, code=1104
