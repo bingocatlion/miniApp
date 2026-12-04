@@ -90,6 +90,8 @@ RUN_MODE=development PACKAGE_BUCKET=private mp-server seed sample-app \
 
 回执增加 `release.app_id`、`release.app_alias`、`release.version_name`、`release.version_code` 与 `release.sha256`。宿主用 `release.app_alias` 发起 `launch:check`，随后用返回的规范小程序 ID 和设备清单令牌查询清单。相同包可重复执行。别名已对应其他发布或同版本改包时，命令拒绝写入并保留原发布。
 
+本地播种和四端演示配置见 [示例小程序播种与宿主接入](../../server/sample-app-host-guide.md)。
+
 ## 4. `MP_ROLE` 与启动项
 
 [新]。取值见 `ids-time-config.md` §3（`all | api | worker | im | auth`，多值用逗号，如 `api,auth`）。
