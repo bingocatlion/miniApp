@@ -22,7 +22,8 @@
   - 2026-12-03 本地隔离检出复验。空 `web/apps` 的发现步骤输出 `apps=[]`，根检查与 207 项 Console SDK 测试通过。加入应用探针后矩阵发现 `probe`，冻结安装后实际 `typecheck` 命令以 `TS2322` 退出。 [前端质量门禁快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f8-frontend-quality.md)
 - [x] 2.9 编写 `sdk.yml`：`sdk-core`、`sdk-wasm`、`sdk-android`（cargo-ndk arm64-v8a + x86_64）、`sdk-ios`（macos-14）、`sdk-harmony`（`aarch64-unknown-linux-ohos`，`continue-on-error` 直到 f7 合入 NAPI 壳）、`sdk-static`（`rg -n 'block_on' sdk/` 命中即失败）；验证：探针文件含 `block_on` 时 `sdk-static` 失败
 - [x] 2.10 编写 `brand-check`（`uakweb|UakWeb|agent-base|Agent Base`，允许清单 `scripts/ci/brand-allowlist.json`）与 `migration-p2p-check`（迁移目录中出现上游 public schema 的 P2P 迁移 `create_p2p_mailbox_items`、`create_p2p_peers` 即失败；ADR-0001 在 `ab_im` 下重建的 `ab_im_p2p` 迁移不受影响）脚本与作业；验证：探针字符串 `uakweb` 使作业失败
-- [ ] 2.11 编写 `dd.yml`：`scripts/dd/dd-check.mjs`（DD 内部引用一致：ADR 存在且已接受、方法 ID 在 catalog 中、错误码名与码一致；参考仓库的 `api/db/conventions-check` 校验 protobuf IDL、字段锁与 DD 内迁移，本项目无这些产物，其目录覆盖与幂等由 `gen-sdk.mjs --check` 承担）+ `mmdc` 渲染 `sequences/core-flows.md` 全部 Mermaid 图；验证：在当前冻结 DD 上作业绿，故意破坏一张图后失败
+- [x] 2.11 编写 `dd.yml`：`scripts/dd/dd-check.mjs`（DD 内部引用一致：ADR 存在且已接受、方法 ID 在 catalog 中、错误码名与码一致；参考仓库的 `api/db/conventions-check` 校验 protobuf IDL、字段锁与 DD 内迁移，本项目无这些产物，其目录覆盖与幂等由 `gen-sdk.mjs --check` 承担）+ `mmdc` 渲染 `sequences/core-flows.md` 全部 Mermaid 图；验证：在当前冻结 DD 上作业绿，故意破坏一张图后失败
+  - 2026-12-04 在本地按 `dd` 作业的两步复验。DD 引用检查通过，Mermaid CLI 11.4.2 生成 11 张可解析的 SVG。在隔离副本破坏首张图后，渲染器报告语法错误并退出 1。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f1-dd-diagrams.md)
 - [ ] 2.12 编写 `branch-name`、`commitlint`、`pr-check`（`## RED`/`## GREEN` 非空；`fix` 标题须改 `BugFixIndex.md`）作业；验证：分支 `wip-x`、提交 `update stuff`、RED 段为空的三个探针 PR 分别失败
 - [ ] 2.13 开启 `master` 分支保护：squash only、1 人批准、CODEOWNERS 生效、必过检查列表 = 本组全部阻断作业；验证：`gh api repos/{owner}/{repo}/branches/master/protection` 返回的 `required_status_checks.contexts` 包含全部作业名，直接 push 被拒
 
@@ -67,6 +68,5 @@
 
 - 需要 Actions 运行（账号计费失败，作业不启动）：2.1、2.6、2.7、2.8、2.12、4.8、4.9、4.12、5.1。
 - 需要 GitHub Pro 或公开仓库（私有仓库不能开分支保护）：2.13。
-- 需要通过 npx 下载外部工具：2.11（`@mermaid-js/mermaid-cli`）。
 - 依赖其他 change 或第 14 周：6.1、6.2。
 - 4 个工作流已手动停用；恢复：`for w in rust frontend sdk dd; do gh workflow enable "$w"; done`，随后推送一次触发全量 CI。
