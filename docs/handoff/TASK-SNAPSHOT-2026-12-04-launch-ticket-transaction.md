@@ -9,4 +9,10 @@
 - 同镜像 5 GiB 对照复用夹具、负载配置和独立 ext4 数据卷。预热清单、启动检查实发 999.27、500.01 请求/秒，丢弃 90 次。正式 180 秒实发 999.37、499.72 请求/秒，清单和启动检查 p95 分别为 16.52、24.86 ms。前两分钟均达到配置速率，最后一分钟丢弃 166 次。全程零请求失败、零内存上限事件、零 OOM。
 - 5 GiB 预热内存峰值为 1.60 GiB，正式窗口峰值为 1.75 GiB，均低于两轮限额。预热采样区间最高平均 WAL 同步耗时为 0.78 ms。单轮对照无法说明内存限额对吞吐改善的贡献。F3 15.4 仍需 30 分钟正式采样。
 
-[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json)
+## 30 分钟复验中断
+
+沿用 5 GiB 短测镜像、数据卷类型、数据库持久化设置和负载配置。120 秒预热清单实发 1,000.02 请求/秒，启动检查实发 500.01 请求/秒，零失败和丢弃。正式阶段最后一个资源样本在第 283.27 秒，之后 k6 被终止。容器回执记录 OOM 和非零退出，k6 没有生成正式汇总。
+
+正式阶段第 120 秒三个 API 各有 53–59 个线程，第 140 秒各达到 522 个。第 130–140 秒 WAL 平均同步耗时为 13.32 ms，第 231–242 秒达到本轮采样区间峰值 20.60 ms。第 262.85 秒首次观察到容器内存上限事件。末次样本的 API 匿名常驻内存合计 2.88 GiB，k6 为 1.47 GiB。线程扩张与 WAL 等待同时出现，后续复验将核对 Actix 阻塞线程和 PostgreSQL 连接池之间的并发限制。
+
+[事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
