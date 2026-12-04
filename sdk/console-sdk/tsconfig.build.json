@@ -5,6 +5,7 @@
     "outDir": "dist",
     "declaration": true,
     "noEmit": false,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": []
   },
   "include": ["src"]

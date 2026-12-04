@@ -264,6 +264,8 @@ node --test sdk/scripts/check-console-wasm.test.mjs
 | CS-13 | 登出码：1102 → `onUnauthorized` 静默；1200/1301/1303 抛给 adapter 弹窗；1100 不触发登出 | R23 |
 | CS-14 | 每个 `{dev,tenant,admin}.inbox.*` 与 R16 新增方法（upload_sessions、auth_policy、featured、push_credentials、admin users/roles/policies/menus 动作）均有生成 fn | catalog §3–§5、§8b |
 
+`pnpm -F @mp/console-sdk test` 执行 CS-14，逐个调用三面 TS 生成方法并比较 catalog 的方法 ID、路径、HTTP 方法和幂等标记。同时核对 Rust/WASM 生成绑定的函数和分派表，其中每面含公开 catalog 路由。`dd` 工作流的生成物漂移检查和权限码集合检查分别由 `gen-sdk.mjs --check` 与 `product-check.mjs` 执行。 [覆盖测试](../../../sdk/console-sdk/tests/unit/catalog-coverage.test.ts) · [门禁验收](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-catalog-ci.md)
+
 本地运行 `node --test web/e2e/console-engine-parity.mjs`，需要先编译 Console SDK 的 TS 与 WASM 产物。测试在同一套回环 HTTP 夹具上对照 Node TS 与 Chrome WASM。三面均检查 HTTP-only、跨面凭据、两环境隔离、20 路并发刷新、幂等重试、未知结果后的显式重试、修订冲突和登出码。运营面额外跟踪第二审批直至执行。夹具复用已有 JSON 响应样本并比较请求头、查询、正文、错误字段和请求次数。对随机请求 ID 和链路 ID 校验格式，并比较它们在各次请求间的相等关系。 [对照用例](../../../web/e2e/console-engine-parity.mjs)
 
 本地真实环境运行 `node --test web/e2e/console-live-engine-matrix.mjs`，需要同时准备 `mp-server`、`mp-migrate`、Chrome 和本地 PostgreSQL 17／Redis Docker 镜像。每组在两个独立的 F3 环境中登录，经实际 API 验证访问令牌轮换、跨面拒绝、实例隔离和退出。回环网关控制 `1101`、`1003` 及响应延迟的时序。真实修订冲突和审批轮询的覆盖状态见矩阵记录。 [真实服务矩阵](../../handoff/TASK-SNAPSHOT-2026-12-04-f8-console-live-engine-matrix.md)

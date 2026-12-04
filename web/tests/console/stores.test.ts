@@ -14,7 +14,7 @@ import { PERM } from '../../packages/shared/src';
 import { useConsoleHarness } from './harness';
 
 const account = {
-  user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: ['reports.read'], home_path: '/home', locale: 'zh-CN', orgs: []
+  user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: [PERM.auth.userInfo], home_path: '/home', locale: 'zh-CN', orgs: []
 };
 
 useConsoleHarness();
@@ -41,16 +41,16 @@ describe('authentication and routing', () => {
     localStg.set('token', 'existing-access');
     localStg.set('refreshToken', 'existing-refresh');
     vi.mocked(fetchGetUserInfo).mockResolvedValueOnce({ data: account, error: null }).mockResolvedValueOnce({
-      data: { ...account, username: 'Updated Ada', roles: [], buttons: ['reports.write'], locale: 'en-US' }, error: null
+      data: { ...account, username: 'Updated Ada', roles: [], buttons: [PERM.auth.password.change], locale: 'en-US' }, error: null
     });
     await store.initUserInfo();
-    expect(auth.hasAuth('reports.read')).toBe(true);
+    expect(auth.hasAuth(PERM.auth.userInfo)).toBe(true);
 
     await expect(auth.refreshUser()).resolves.toBe(true);
 
     expect(store.userInfo.userName).toBe('Updated Ada');
-    expect(auth.hasAuth('reports.read')).toBe(false);
-    expect(auth.hasAuth('reports.write')).toBe(true);
+    expect(auth.hasAuth(PERM.auth.userInfo)).toBe(false);
+    expect(auth.hasAuth(PERM.auth.password.change)).toBe(true);
     expect(useAppStore().locale).toBe('en-US');
     expect(localStg.get('refreshToken')).toBe('existing-refresh');
   });
@@ -86,11 +86,11 @@ describe('authentication and routing', () => {
     const refresh = [auth.refreshUser(), auth.refreshUser()];
     expect(fetchGetUserInfo).toHaveBeenCalledTimes(2);
     await store.resetStore();
-    reply.resolve({ data: { ...account, username: 'Late profile', buttons: ['reports.write'] }, error: null });
+    reply.resolve({ data: { ...account, username: 'Late profile', buttons: [PERM.auth.password.change] }, error: null });
 
     await expect(Promise.all(refresh)).resolves.toEqual([false, false]);
     expect(store.userInfo.userName).toBe('');
-    expect(auth.hasAuth('reports.write')).toBe(false);
+    expect(auth.hasAuth(PERM.auth.password.change)).toBe(false);
   });
 
   it('stores the console grant and switches to the authenticated profile language', async () => {
@@ -103,7 +103,7 @@ describe('authentication and routing', () => {
     });
     vi.mocked(fetchGetUserInfo).mockResolvedValue({
       data: {
-        user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: ['reports.read'], home_path: '/reports',
+        user_ref: 'u1', username: 'Ada', roles: ['R_SUPER'], buttons: [PERM.auth.userInfo], home_path: '/reports',
         locale: 'en-US', orgs: organizations
       },
       error: null
@@ -260,7 +260,7 @@ describe('authentication and routing', () => {
   it('restores an existing session, applies button grants and clears the session on logout', async () => {
     const auth = useAuthStore();
     const grants = useAuth();
-    expect(grants.hasAuth('reports.read')).toBe(false);
+    expect(grants.hasAuth(PERM.auth.userInfo)).toBe(false);
     localStg.set('token', 'existing-access');
     localStg.set('refreshToken', 'existing-refresh');
     vi.mocked(fetchGetUserInfo).mockResolvedValue({ data: account, error: null });
@@ -269,9 +269,9 @@ describe('authentication and routing', () => {
 
     expect(auth.token).toBe('existing-access');
     expect(auth.isStaticSuper).toBe(true);
-    expect(grants.hasAuth('reports.read')).toBe(true);
-    expect(grants.hasAuth(['reports.write', 'reports.read'])).toBe(true);
-    expect(grants.hasAuth(['reports.write'])).toBe(false);
+    expect(grants.hasAuth(PERM.auth.userInfo)).toBe(true);
+    expect(grants.hasAuth([PERM.auth.password.change, PERM.auth.userInfo])).toBe(true);
+    expect(grants.hasAuth([PERM.auth.password.change])).toBe(false);
 
     await auth.resetStore();
 

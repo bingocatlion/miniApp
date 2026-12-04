@@ -34,7 +34,7 @@ jobs:
         run: |
           pnpm exec tsc -p scripts/contract/tsconfig.generated.json
           pnpm -r --if-present typecheck
-      - name: Console SDK unit tests
+      - name: Console SDK unit tests and catalog coverage
         run: |
           pnpm -F @mp/console-sdk build
           pnpm -F @mp/console-sdk check:exports
