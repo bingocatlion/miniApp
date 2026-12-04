@@ -394,22 +394,24 @@ impl HostAppRepository for DieselHostAppRepository {
         .load(conn)?)
     }
 
-    /// Move a currently active key to its grace period using the database clock.
+    /// Persist the service's grace deadline for a currently active key.
     fn start_key_rotation(
         &self,
         conn: &mut PgConnection,
         tenant_id: Uuid,
         key_id: Uuid,
+        expires_at: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
         let changed = diesel::sql_query(
             "UPDATE mp_identity.host_app_key AS k
-                SET state = 'rotating', expires_at = clock_timestamp() + interval '168 hours'
+                SET state = 'rotating', expires_at = $3
                FROM mp_identity.host_app AS h
               WHERE h.tenant_id = $1 AND k.host_app_id = h.id AND k.id = $2
                 AND k.state = 'active'",
         )
         .bind::<SqlUuid, _>(tenant_id)
         .bind::<SqlUuid, _>(key_id)
+        .bind::<Timestamptz, _>(expires_at)
         .execute(conn)?;
         Ok(changed == 1)
     }

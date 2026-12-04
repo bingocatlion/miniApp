@@ -1,11 +1,13 @@
 //! Host-signed terminal-user session issuance.
 
+use std::sync::Arc;
+
 use actix_web::{
     http::header::CACHE_CONTROL,
     middleware::{from_fn, DefaultHeaders},
     web, HttpRequest,
 };
-use chrono::{SecondsFormat, Utc};
+use chrono::SecondsFormat;
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
     DistHostSessionsIssue, DistHostSessionsIssueRequest, DistHostSessionsIssueResponse,
@@ -14,7 +16,9 @@ use mp_contract::{
 use serde_json::json;
 
 use super::{
-    device_registration::verified_device_scope, host_signature::verify_configured, Envelope,
+    device_registration::verified_device_scope,
+    host_signature::{verify_configured, HostSignatureMiddleware},
+    Envelope,
 };
 use crate::{
     db::DbPool,
@@ -25,6 +29,7 @@ use crate::{
         },
         RepositoryError,
     },
+    worker::Clock,
 };
 
 /// Mounts the generated host session methods under original-body signature verification.
@@ -67,7 +72,7 @@ impl Handle<DistHostSessionsIssue> for IssueHostSession {
         body: DistHostSessionsIssueRequest,
     ) -> Result<DistHostSessionsIssueResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
-        let pool = serving_pool(&request)?;
+        let (pool, clock) = serving_dependencies(&request)?;
         let issued = web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;
             let profile = body.profile.as_ref().map(|profile| HostUserProfile {
@@ -83,7 +88,7 @@ impl Handle<DistHostSessionsIssue> for IssueHostSession {
                     profile,
                     ttl_secs: body.ttl,
                 },
-                Utc::now(),
+                clock.now(),
             )
         })
         .await
@@ -112,10 +117,10 @@ impl Handle<DistHostSessionsRevoke> for RevokeHostSession {
         body: DistHostSessionsRevokeRequest,
     ) -> Result<DistHostSessionsRevokeResponse, Self::Error> {
         let scope = verified_device_scope(&request)?;
-        let pool = serving_pool(&request)?;
+        let (pool, clock) = serving_dependencies(&request)?;
         web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;
-            HostSessionRepository::revoke(&mut connection, scope, &body.host_user_id, Utc::now())
+            HostSessionRepository::revoke(&mut connection, scope, &body.host_user_id, clock.now())
         })
         .await
         .map_err(|_| unavailable("database task"))?
@@ -124,12 +129,16 @@ impl Handle<DistHostSessionsRevoke> for RevokeHostSession {
     }
 }
 
-/// Uses the configured service role's PostgreSQL pool.
-fn serving_pool(request: &HttpRequest) -> Result<DbPool, JsonApiError> {
-    request
+/// Resolves the serving pool and the clock that verified the signed request.
+fn serving_dependencies(request: &HttpRequest) -> Result<(DbPool, Arc<dyn Clock>), JsonApiError> {
+    let pool = request
         .app_data::<web::Data<DbPool>>()
         .map(|pool| pool.get_ref().clone())
-        .ok_or_else(|| unavailable("runtime"))
+        .ok_or_else(|| unavailable("runtime"))?;
+    let verifier = request
+        .app_data::<web::Data<HostSignatureMiddleware>>()
+        .ok_or_else(|| unavailable("host verifier"))?;
+    Ok((pool, verifier.clock()))
 }
 
 /// Maps repository outcomes without exposing host identifiers or credential material.

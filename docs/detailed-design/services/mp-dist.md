@@ -209,7 +209,7 @@ body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts,
 
 请求的 `ttl` 单位为秒。省略时按 604800 秒签发，超过 2592000 秒则按上限签发。原生账号宿主返回 1103 `user_source_native`，封禁或删除的映射用户返回 1200。签发响应的 `Cache-Control` 为 `no-store`。
 
-`HostSessionRepository::issue` 将用户、令牌摘要和资料通知放在同一个租户事务中。资料通知只向订阅事件且持有未撤销 `profile` 同意的客户端排队，载荷包含该应用的 OpenID 和变更字段名。
+`HostSessionRepository::issue` 将用户、令牌摘要和资料通知放在同一个租户事务中。会话签发和撤销复用宿主验签的时钟，在获得数据库连接后读取时间。资料通知只向订阅事件且持有未撤销 `profile` 同意的客户端排队，载荷包含该应用的 OpenID 和变更字段名。
 
 `POST /v1/dist/host-sessions:revoke{host_user_id}`：删除该用户在本宿主的全部 `host_session`；对 `device_key.user_id = 该用户 AND host_app_id` 的设备：`user_id = NULL`，并执行撤销链 R5（设备上全部 refresh family 吊销，`mp-auth.md` §10）；不撤销 consent（用户再次登录无需重新同意）。
 

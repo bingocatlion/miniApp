@@ -27,6 +27,7 @@
 - 存储 `timestamptz`，API RFC 3339 UTC，毫秒精度。
 - 所有表 `created_at`、`updated_at`（触发器维护）；只追加表无 `updated_at`。
 - TTL 字段 `expires_at`，由 worker 清理；清理有界（每批 1000）。
+- 身份与分发使用 `mp_kernel::clock::Clock` 取得当前 UTC 时间。服务把截止时间或比较时刻绑定到 SQL，测试推进同一时钟覆盖到期边界。
 
 ## 3. 配置分层
 

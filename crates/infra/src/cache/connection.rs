@@ -34,6 +34,14 @@ const DELETE_IF_VALUE: &str = r#"
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
 return redis.call('DEL', KEYS[1])
 "#;
+const GET_EXPIRING: &str = r#"
+local key = KEYS[1]
+local expiry = redis.call('PEXPIRETIME', key)
+if expiry <= 0 then return nil end
+local value = redis.call('GET', key)
+if not value then return nil end
+return {value, expiry}
+"#;
 
 /// Connects to a Redis endpoint and gives callers only scoped cache connections.
 #[derive(Clone)]
@@ -214,6 +222,21 @@ impl<C: ConnectionLike> CacheConnection<C> {
     ) -> Result<T, CacheOperationError> {
         let key = self.keys.key(logical)?;
         Ok(redis::cmd("GET")
+            .arg(key.as_str())
+            .query_async(&mut self.transport)
+            .await?)
+    }
+
+    /// Reads a value and its Unix-millisecond deadline in one scoped Redis 7 operation.
+    /// Missing keys and keys without an expiry return `None`.
+    pub async fn get_expiring<T: FromRedisValue>(
+        &mut self,
+        logical: &str,
+    ) -> Result<Option<(T, i64)>, CacheOperationError> {
+        let key = self.keys.key(logical)?;
+        Ok(redis::cmd("EVAL")
+            .arg(GET_EXPIRING)
+            .arg(1)
             .arg(key.as_str())
             .query_async(&mut self.transport)
             .await?)

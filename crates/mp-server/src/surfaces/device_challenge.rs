@@ -228,8 +228,12 @@ impl Handle<OauthDeviceSession> for IssueSession {
         let address = format!("mp:devch:{}", body.challenge);
         let expected = device_key_id.to_string();
         let mut cache = cache_timeout("challenge connection", runtime.cache.connect()).await?;
-        let bound: Option<String> = cache_timeout("challenge read", cache.get(&address)).await?;
-        if bound.as_deref() != Some(expected.as_str()) {
+        let Some((bound, expires_at)) =
+            cache_timeout("challenge read", cache.get_expiring::<String>(&address)).await?
+        else {
+            return Err(invalid_proof("challenge_invalid"));
+        };
+        if bound != expected || expires_at <= runtime.clock.now().timestamp_millis() {
             return Err(invalid_proof("challenge_invalid"));
         }
         let verifier = VerifyingKey::from_bytes(&public_key)
@@ -245,10 +249,10 @@ impl Handle<OauthDeviceSession> for IssueSession {
             cache.delete_if_value(&address, expected.as_bytes()),
         )
         .await?;
-        if !consumed {
+        let now = runtime.clock.now();
+        if !consumed || expires_at <= now.timestamp_millis() {
             return Err(invalid_proof("challenge_invalid"));
         }
-        let now = runtime.clock.now();
         let pool = runtime.pool.clone();
         let issued = web::block(move || {
             let mut connection = pool.get().map_err(RepositoryError::from)?;

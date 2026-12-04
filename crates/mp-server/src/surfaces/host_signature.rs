@@ -129,6 +129,11 @@ struct PresentedSignature {
 }
 
 impl HostSignatureMiddleware {
+    /// Shares the verifier's request clock with signed handlers that persist deadlines.
+    pub(super) fn clock(&self) -> Arc<dyn Clock> {
+        self.verifier.clock.clone()
+    }
+
     /// Select how the resource handles a suspended tenant.
     pub fn with_tenant_suspended_policy(mut self, policy: TenantSuspendedPolicy) -> Self {
         Arc::make_mut(&mut self.verifier).tenant_policy = policy;

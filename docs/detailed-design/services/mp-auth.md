@@ -45,7 +45,7 @@ SDK 首次启动 `dist.device:register`（`mp-dist.md` §10）登记 Ed25519 公
 
 会话签名输入是 challenge 解码后的 32 字节与 HTTPS issuer UTF-8 字节的直接拼接。例如，平台域为 `example.test` 且租户引用为 `mp_tnt_example` 时，请求 Host 为 auth.mp_tnt_example.example.test，设备私钥签名的后缀为 `https://auth.mp_tnt_example.example.test`。平台域可通过 `PLATFORM_AUTH_BASE_DOMAIN` 或 `APP__OAUTH__PLATFORM_AUTH_BASE_DOMAIN` 配置。激活自定义授权域的租户使用其匹配的域名。
 
-签名验证成功后在 Redis 原子比较挑战的设备绑定并删除匹配的记录，再在设备锁下签发。已消费、过期或绑定已变更的挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。
+兑换时通过 Redis 7 的 `PEXPIRETIME` 与 `GET` 在同一脚本内读取挑战截止时刻和设备绑定。认证进程使用注入时钟核对到期边界。签名验证成功后在 Redis 原子比较设备绑定并删除匹配的记录，复核截止时间后才在设备锁下签发。已消费、无截止时刻、过期或绑定已变更的挑战返回 3411 `challenge_invalid`，签名不匹配返回 3411 `signature_invalid`。
 
 携带 `mphu_` 时，在同一租户事务内校验已签名的当前宿主、宿主会话的到期时间和对应用户，验证设备数限制后提交新绑定和会话。无效宿主令牌返回 3414，第 11 台设备触及默认上限时返回 1206。已绑定设备可以用有效的当前关联不带宿主令牌续期。
 

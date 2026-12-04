@@ -9,7 +9,8 @@
   - 五种前缀通过格式和 32 字节解码检查。完整令牌的 SHA-256 与独立向量一致。内存使用可清零缓冲区，`Debug` 输出固定脱敏标记。
 - [x] 1.3 实现 `KmsEnvelope` trait 与 `local` 后端（仅 `RUN_MODE=development`，文件密钥），提供 `wrap/unwrap`；验证：L0 往返测试通过，`RUN_MODE=production` 选 `local` 时启动失败的测试通过
   - 32 字节文件密钥通过 AES-256-GCM 封装，认证密钥引用。L0 覆盖重新加载文件后的往返、篡改、错误引用和错误密钥。真实服务进程在 production、staging、test 和非开发 CLI 环境下以 2 退出。
-- [ ] 1.4 新增 `Clock` 注入点并在本 change 所有 TTL 判断中使用；验证：`grep -rn "Utc::now()" crates/mp-identity crates/mp-auth crates/mp-dist` 仅出现在 `SystemClock` 实现中
+- [x] 1.4 新增 `Clock` 注入点并在本 change 所有 TTL 判断中使用；验证：检查现有 F3 身份、认证、分发入口与仓储，直接读取系统 UTC 的位置仅为 `SystemClock` 实现
+  - 2026-12-04 补齐宿主会话签发及撤销、Host Key 的 168 小时宽限、设备挑战兑换三处时钟接入。本地 PostgreSQL 和 Redis 7 的 45 项合同通过。推进服务时钟到 Redis 保存的截止瞬间，正确签名的挑战返回 3411。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-f3-credential-clock.md)
 
 ## 2. 控制台认证：登录、令牌与会话（第 4–6 周，BE2）
 

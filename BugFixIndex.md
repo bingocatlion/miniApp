@@ -653,3 +653,4 @@
 | 2026-12-04 | BF-20261204-DIST-RUNTIME-01 | 三项分发合同的 API 启动失败 | 分发 / 测试夹具 | 受限启动账号缺少策略引导所需的 `mp_identity_app` 成员资格 | 复跑签名清单、别名启动及原生账号合同 | [详情](docs/bugfix/BugFix-20261204-distribution-api-fixture-role.md) |
 | 2026-12-04 | BF-20261204-F3-HOST-KEY-01 | 宿主和密钥变更缺少审计，文件审计未遮盖 `sign_key` | F3 / 宿主身份 | 生命周期写入未调用审计，签名密钥字段未归入敏感分类 | 回归覆盖事务回滚、重试幂等及密钥明文缺失 | [详情](docs/bugfix/BugFix-20261204-host-key-audit-redaction.md) |
 | 2026-12-04 | BF-20261204-F3-DIST-CONFIG-01 | 分发令牌、启动票据和设备额度忽略部署配置 | F3 / 分发 | 注册、轮换、票据和限流各自使用硬编码值 | 以正式 API 进程和受限 PostgreSQL 写入核验覆盖值，复验旧函数权限及迁移往返 | [详情](docs/bugfix/BugFix-20261204-distribution-runtime-config.md) |
+| 2026-12-04 | BF-20261204-F3-CLOCK-01 | 宿主会话、密钥轮换和设备挑战绕过服务时钟 | F3 / 身份有效期 | 应用、PostgreSQL 与 Redis 分别以自己的时间处理有效期 | 推进同一逻辑时钟核对签发、宽限、撤销和挑战到期 | [详情](docs/bugfix/BugFix-20261204-f3-credential-clock.md) |

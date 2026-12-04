@@ -1060,6 +1060,288 @@ impl mp_server::worker::Clock for ExpiryClock {
     }
 }
 
+/// Host session issuance and revocation use the clock of the signed distribution request.
+#[actix_web::test]
+async fn should_use_the_signed_request_clock_for_host_sessions() {
+    use actix_web::{http::StatusCode, test, web, App};
+    use chrono::{DateTime, TimeDelta, Utc};
+    use diesel::sql_types::Timestamptz;
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{host_session, host_signature::HostSignatureMiddleware},
+    };
+    use serde_json::Value;
+
+    let database = pg_test_db::fresh_database_url("host_session_clock");
+    let (mut admin, identity_pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        identity_pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("clock host"))
+        .await
+        .unwrap();
+    let credential = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let signing_key = derive_sign_key(
+        &credential.key.host_key,
+        credential.secret.expose().as_str(),
+    );
+    let before = DateTime::from_timestamp(Utc::now().timestamp() - 7_200, 0).unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    let dist = scoped_pool(
+        &mut admin,
+        &database,
+        "host_session_clock",
+        "mp_dist_app, mp_auth_app",
+        2,
+    );
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(dist.clone()))
+            .app_data(web::Data::new(HostSignatureMiddleware::new(
+                dist,
+                kms,
+                KEY_REF,
+                clock.clone(),
+                300,
+            )))
+            .service(web::scope("/v1/dist").configure(|cfg| host_session::mount(cfg, "/v1/dist"))),
+    )
+    .await;
+    let send = |path, body, at: DateTime<Utc>| {
+        let timestamp = at.timestamp().to_string();
+        let signature = sign(
+            &signing_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path,
+                query: "",
+                timestamp: &timestamp,
+                body,
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("content-type", "application/json"))
+            .insert_header(("x-host-key", credential.key.host_key.as_str()))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .set_payload(body)
+            .to_request()
+    };
+
+    let issued = test::call_service(
+        &app,
+        send(
+            "/v1/dist/host-sessions:issue",
+            br#"{"host_user_id":"clock-user","ttl":180}"#,
+            before,
+        ),
+    )
+    .await;
+    assert_eq!(issued.status(), StatusCode::OK);
+    let body: Value = test::read_body_json(issued).await;
+    let expiry = DateTime::parse_from_rfc3339(body["data"]["expires_at"].as_str().unwrap())
+        .unwrap()
+        .to_utc();
+    assert_eq!(expiry, before + TimeDelta::seconds(180));
+
+    let after = before + TimeDelta::seconds(30);
+    *clock.0.lock().unwrap() = after;
+    let revoked = test::call_service(
+        &app,
+        send(
+            "/v1/dist/host-sessions:revoke",
+            br#"{"host_user_id":"clock-user"}"#,
+            after,
+        ),
+    )
+    .await;
+    assert_eq!(revoked.status(), StatusCode::OK);
+    let job = diesel::sql_query(
+        "SELECT count(*) = 1 AND bool_and(created_at = $1 AND done_at = $1) AS ok
+         FROM mp_auth.revocation_job WHERE reason = 'host_session_revoked'",
+    )
+    .bind::<Timestamptz, _>(after)
+    .get_result::<StateCheck>(&mut admin)
+    .unwrap();
+    assert!(job.ok);
+}
+
+/// The challenge stops authorizing sessions when the application clock passes its expiry.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_reject_expired_device_challenge_while_redis_still_retains_it() {
+    use actix_web::{http::StatusCode, test, web, App};
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use chrono::{DateTime, TimeDelta, Utc};
+    use diesel::sql_types::{Binary, Uuid as SqlUuid};
+    use ed25519_dalek::{Signer, SigningKey};
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_kernel::{host_key::derive_sign_key, ids::PublicIdKind};
+    use mp_server::{
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{device_challenge, host_signature::HostSignatureMiddleware},
+    };
+    use serde_json::Value;
+
+    const ISSUER_HOST: &str = "auth.mp_tnt_deviceclock.example.test";
+    let database = pg_test_db::fresh_database_url("device_challenge_clock");
+    let (mut admin, identity_pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        identity_pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("challenge host"))
+        .await
+        .unwrap();
+    let credential = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let sign_key = derive_sign_key(
+        &credential.key.host_key,
+        credential.secret.expose().as_str(),
+    );
+    let device_key = SigningKey::from_bytes(&[0x59; 32]);
+    let device = Uuid::now_v7();
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET tenant_ref = 'mp_tnt_deviceclock' WHERE id = '{TENANT}'"
+        ))
+        .unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_auth.device_key (tenant_id, host_app_id, id, device_hash, public_key)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind::<SqlUuid, _>(TENANT)
+    .bind::<SqlUuid, _>(host.id)
+    .bind::<SqlUuid, _>(device)
+    .bind::<Binary, _>([0x61; 32].as_slice())
+    .bind::<Binary, _>(device_key.verifying_key().as_bytes())
+    .execute(&mut admin)
+    .unwrap();
+    let device_ref = PublicIdKind::DeviceKey.encode(device.as_u128());
+    let pool = scoped_pool(
+        &mut admin,
+        &database,
+        "device_challenge_clock",
+        "mp_auth_app, mp_dist_app",
+        4,
+    );
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    let namespace = format!("mp:device-clock:{}:", Uuid::new_v4());
+    let cache = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+    )
+    .unwrap();
+    let before = Utc::now();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(HostSignatureMiddleware::new(
+                pool.clone(),
+                kms,
+                KEY_REF,
+                clock.clone(),
+                300,
+            )))
+            .app_data(web::Data::new(
+                device_challenge::DeviceChallengeRuntime::new(
+                    pool,
+                    cache.clone(),
+                    Some("example.test".into()),
+                    clock.clone(),
+                ),
+            ))
+            .service(
+                web::scope("/oauth2").configure(|cfg| device_challenge::mount(cfg, "/oauth2")),
+            ),
+    )
+    .await;
+    let request = |path, body: Value, at: DateTime<Utc>| {
+        let body = serde_json::to_vec(&body).unwrap();
+        let timestamp = at.timestamp().to_string();
+        let signature = sign(
+            &sign_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path,
+                query: "",
+                timestamp: &timestamp,
+                body: &body,
+            },
+        )
+        .unwrap();
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("host", ISSUER_HOST))
+            .insert_header(("content-type", "application/json"))
+            .insert_header(("x-host-key", credential.key.host_key.as_str()))
+            .insert_header(("x-host-ts", timestamp))
+            .insert_header(("x-host-sign", signature))
+            .set_payload(body)
+            .to_request()
+    };
+    let issued = test::call_service(
+        &app,
+        request(
+            "/oauth2/device:challenge",
+            json!({"device_key_ref": device_ref}),
+            before,
+        ),
+    )
+    .await;
+    assert_eq!(issued.status(), StatusCode::OK);
+    let body: Value = test::read_body_json(issued).await;
+    assert_eq!(body["data"]["expires_in"], 60);
+    let challenge = body["data"]["challenge"].as_str().unwrap();
+    let mut proof = URL_SAFE_NO_PAD.decode(challenge).unwrap();
+    proof.extend_from_slice(format!("https://{ISSUER_HOST}").as_bytes());
+    let signature = URL_SAFE_NO_PAD.encode(device_key.sign(&proof).to_bytes());
+
+    let mut redis = cache.connect().await.unwrap();
+    let address = format!("mp:devch:{challenge}");
+    let (stored, deadline) = redis
+        .get_expiring::<String>(&address)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, device.to_string());
+    let after = DateTime::from_timestamp_millis(deadline).unwrap();
+    assert!(after > before + TimeDelta::seconds(50));
+    *clock.0.lock().unwrap() = after;
+    let response = test::call_service(
+        &app,
+        request(
+            "/oauth2/device:session",
+            json!({"device_key_ref": device_ref, "challenge": challenge, "signature": signature}),
+            after,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 3411);
+    assert_eq!(body["details"]["reason"], "challenge_invalid");
+    let untouched: Option<String> = redis.get(&address).await.unwrap();
+    assert_eq!(untouched.as_deref(), Some(stored.as_str()));
+}
+
 /// Run the expiry worker under a separate login with only its runtime roles.
 fn expiry_context(admin: &mut PgConnection, database: &str) -> mp_server::worker::WorkerCtx {
     use mp_server::worker::{lease, WorkerCtx};
@@ -1284,12 +1566,15 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
 
     let database = pg_test_db::fresh_database_url("host_signed_grace_http");
     let (mut admin, pool, kms) = fixture_in(&database);
+    let rotated_at = DateTime::from_timestamp(Utc::now().timestamp() - 7_200, 0).unwrap();
+    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(rotated_at)));
     let identity = HostAppService::new(
         pool.clone(),
         Arc::new(DieselHostAppRepository),
         kms.clone(),
         KEY_REF,
-    );
+    )
+    .with_clock(clock.clone());
     let host = identity.create(TENANT, profile("host")).await.unwrap();
     let old = identity
         .create_key(TENANT, host.id, Production)
@@ -1304,9 +1589,10 @@ async fn should_reject_a_host_signed_request_after_its_grace_period() {
         .unwrap()
         .expires_at
         .unwrap();
+    assert_eq!(deadline, rotated_at + TimeDelta::days(7));
     let before = deadline - TimeDelta::seconds(1);
     let after = deadline + TimeDelta::seconds(1);
-    let clock = Arc::new(ExpiryClock(std::sync::Mutex::new(before)));
+    *clock.0.lock().unwrap() = before;
 
     let dist = scoped_pool(&mut admin, &database, "host_signed", "mp_dist_app", 2);
     let app = test::init_service(

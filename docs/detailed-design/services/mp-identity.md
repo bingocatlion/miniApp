@@ -223,7 +223,7 @@ let issued = service.create_key(tenant_id, host.id, HostKeyEnvironment::Producti
 let secret_for_one_time_response = issued.secret.expose().as_str();
 ```
 
-每个宿主环境最多保留一把 `active` 密钥和一把 `rotating` 密钥。`create_key` 在已有 `active` 时返回 1304，`details.quota.name` 为 `host_keys`。轮换在宿主行锁下先吊销先前的 `rotating` 密钥，再把指定活动密钥设为 `rotating`，最后插入新密钥。数据库以 168 小时计算宽限期。旧目标已经轮换时返回 3400。显式吊销可重试，并保留原宽限期供审计。宿主级管理员范围表 `host_app_admin` 见 schema §4。
+每个宿主环境最多保留一把 `active` 密钥和一把 `rotating` 密钥。`create_key` 在已有 `active` 时返回 1304，`details.quota.name` 为 `host_keys`。轮换在宿主行锁下先吊销先前的 `rotating` 密钥，再把指定活动密钥设为 `rotating`，最后插入新密钥。服务取得宿主行锁后用注入时钟计算 168 小时宽限截止，并以同一时刻记录轮换审计。旧目标已经轮换时返回 3400。显式吊销可重试，并保留原宽限期供审计。宿主级管理员范围表 `host_app_admin` 见 schema §4。
 
 ```rust
 let replacement = service.rotate_key(tenant_id, issued.key.id).await?;

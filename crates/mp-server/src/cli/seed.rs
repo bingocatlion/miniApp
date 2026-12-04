@@ -8,7 +8,10 @@ use diesel::{
     sql_types::{BigInt, Bool, Text, Uuid as SqlUuid},
     Connection, OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
-use mp_kernel::ids::PublicIdKind;
+use mp_kernel::{
+    clock::{Clock, SystemClock},
+    ids::PublicIdKind,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -373,7 +376,7 @@ fn ensure_host(conn: &mut PgConnection, tenant_id: Uuid) -> Result<SeedHost, See
             user_source: "host".to_owned(),
         },
     )?;
-    audit_host_creation(conn, &host)?;
+    audit_host_creation(conn, &host, SystemClock.now())?;
     Ok(SeedHost {
         id: host.id,
         host_ref: host.host_ref,
