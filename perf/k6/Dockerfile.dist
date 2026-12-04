@@ -32,7 +32,8 @@ COPY --from=k6 /k6 /usr/local/bin/k6
 COPY crates/mp-server/config crates/mp-server/config
 COPY crates/mp-server/locales crates/mp-server/locales
 COPY crates/mp-server/casbin crates/mp-server/casbin
-COPY dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip dimina/shared/jsapp/wx92269e3b2f304afc/
+COPY dimina/shared/jsapp/wx92269e3b2f304afc/wx92269e3b2f304afc.zip \
+     dimina/shared/jsapp/wx92269e3b2f304afc/config.json dimina/shared/jsapp/wx92269e3b2f304afc/
 COPY perf/k6 perf/k6
 COPY scripts/gates/dist-baseline.py scripts/gates/dist-baseline.py
 USER postgres

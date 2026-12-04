@@ -668,3 +668,4 @@
 | 2026-12-04 | BF-20261204-F3-CONSOLE-SESSION-FIXTURE-01 | 改密和登出测试的会话探针返回 503 | F3 / 控制台测试 | 正式资料路由先于夹具探针注册，测试进程缺少导航依赖 | 保留鉴权栈，复验事务回滚、会话撤销和缓存标记 | [详情](docs/bugfix/BugFix-20261204-console-session-fixture.md) |
 | 2026-12-04 | BF-20261204-F3-REDIS-CONNECTION-01 | 单节点分发缓存随请求新建 Redis 连接 | F3 / Redis 缓存 | 每次获取缓存句柄都重新拨号，负载下产生大量短连接 | 32 个并发句柄使用同一连接，关闭后同一客户端恢复，Redis 单元测试通过 31 项 | [详情](docs/bugfix/BugFix-20261204-standalone-cache-connection-reuse.md) |
 | 2026-12-04 | BF-20261204-F3-BENCHMARK-SNAPSHOTS-01 | 分发基准的同行 API 重读热发布快照 | F3 / 分发基准 | 清单和启动检查在基准中仍使用仅带进程缓存的快照读取器 | 三台 API 对 200 份热清单复验，同行回源从 200 次降至 0 | [详情](docs/bugfix/BugFix-20261204-dist-benchmark-shared-snapshots.md) |
+| 2026-12-04 | BF-20261204-F3-CONTAINER-SEED-01 | 分发基准镜像缺少样例种子配置 | F3 / 压测夹具 | 镜像拷入 ZIP 时遗漏种子命令读取的同目录 config.json | 禁用容器外部网络，核心迁移后核对种子回执及稳定发布记录 | [详情](docs/bugfix/BugFix-20261204-dist-container-seed-config.md) |

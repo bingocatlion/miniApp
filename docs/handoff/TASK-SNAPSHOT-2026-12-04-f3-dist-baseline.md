@@ -43,7 +43,7 @@ MP_TEST_PG_STAT_STATEMENTS=1 scripts/migrate/test-env.sh run -- \
 
 经 Docker Desktop 发布端口运行的 Release 短测仍有大量传输超时。容器内回环路径让三台 API、k6、PostgreSQL 和 Redis 在同一个 Linux 网络命名空间运行。运行时使用 `--network none`，仅开放容器内回环。服务冒烟已核对 PostgreSQL 17 与 `pg_stat_statements`、进程 CPU 采样、Redis 7，以及删除冷键后保留热键。使用桥接网络启动时，夹具在写入数据库前拒绝执行。
 
-准备已校验的 与镜像架构一致的 k6 2.4.0 Linux 二进制，将 `k6_dir` 指向存放该 `k6` 文件的目录。工作区的 Dimina 样例 ZIP 随构建上下文拷入，源自现有 Dimina 样例检出。
+校验与镜像架构一致的 k6 2.4.0 Linux 二进制，将 `k6_dir` 指向存放该 `k6` 文件的目录。现有 Dimina 检出中的样例 ZIP 和同目录的 `config.json` 一起拷入构建上下文，供种子命令核对应用和版本。
 
 ```sh
 k6_dir=/path/to/unpacked/k6-linux
@@ -57,7 +57,7 @@ git archive "$revision" Cargo.toml Cargo.lock rust-toolchain.toml crates db \
   scripts/gates/dist-baseline.py perf/k6 | tar -x -C "$context_dir"
 sample_dir=dimina/shared/jsapp/wx92269e3b2f304afc
 mkdir -p "$context_dir/$sample_dir" output/f3-dist-baseline
-cp "$sample_dir/wx92269e3b2f304afc.zip" "$context_dir/$sample_dir/"
+cp "$sample_dir/wx92269e3b2f304afc.zip" "$sample_dir/config.json" "$context_dir/$sample_dir/"
 docker build --build-context k6="$k6_dir" --build-arg SOURCE_REVISION="$revision" \
   -t miniapp-f3-dist-benchmark:local -f "$context_dir/perf/k6/Dockerfile.dist" "$context_dir"
 container="$(docker create --network none --tmpfs /tmp:size=3g,mode=1777 \
