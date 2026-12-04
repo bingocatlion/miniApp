@@ -24,6 +24,17 @@ class BenchmarkPhases(unittest.TestCase):
             [("cold", 60), ("warmup", 120), ("warm", 1800)],
         )
 
+    def test_cold_only_does_not_schedule_a_warm_workload(self):
+        """Allow an independent PF-02 retry with the original cold duration."""
+        self.assertEqual(baseline.benchmark_phases(60, 0, 1800, phase="cold"), [("cold", 60)])
+
+    def test_warm_only_keeps_the_optional_warmup_and_full_measurement(self):
+        """The mixed-load retry does not need to run PF-02 first."""
+        self.assertEqual(
+            baseline.benchmark_phases(60, 120, 1800, phase="warm"),
+            [("warmup", 120), ("warm", 1800)],
+        )
+
 
 class ResourceSamples(unittest.TestCase):
     """Verify memory observations distinguish anonymous memory from tmpfs."""

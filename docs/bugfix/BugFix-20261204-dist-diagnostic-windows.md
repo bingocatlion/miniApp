@@ -33,3 +33,7 @@ Docker 恢复响应后，六分钟短测的容器事件记录显示 `oom`，k6 �
 独立 ext4 数据卷对照保持 `fsync=on`、`synchronous_commit=on` 和 `fdatasync`。暖阶段清单与启动检查实发 995.41 和 499.14 请求/秒。共丢弃 3,272 次迭代，出现 1 次传输失败，容器峰值约 2.96 GiB。速率缺口集中于前 120 秒，其后 480 秒完成 480,002 次清单和 240,001 次启动检查。 [数据卷回执](../gates/evidence/f3-dist-20261204-volume-pilot/receipt.json)
 
 `--warmup-seconds` 可在冷测后追加同配置的混合预热，独立生成 `warmup-k6.json`、资源记录和回执阶段。正式暖阶段重新准备缓存，再计满既定时长。阶段编排回归验证默认两阶段，以及追加 120 秒时保留冷测 60 秒和正式暖测 1,800 秒。 [运行器](../../scripts/gates/dist-baseline.py)
+
+## 单阶段复跑
+
+正式暖测启动前的冷测只发出 17,301 次请求，丢弃 700 次迭代。独立复跑须从新夹具开始。阶段编排测试先复现请求单独执行 PF-02 时误加入暖负载。`--phase cold` 现仅执行 PF-02，`--phase warm` 可运行独立预热和完整混合阶段。回执的 `scheduledPhases` 记录预定时长，结束后由 `phases` 提供实际结果。 [阶段编排回归](../../perf/k6/test_dist_baseline_resources.py)

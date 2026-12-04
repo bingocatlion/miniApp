@@ -553,10 +553,12 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
 
 
 def main():
-    """Run both isolated cache phases and leave progressive aggregate results."""
+    """Run the selected cache phases and leave progressive aggregate results."""
     parser = argparse.ArgumentParser(description=__doc__)
     for tool in ('server', 'migrate', 'k6', 'output'):
         parser.add_argument(f'--{tool}', type=Path, required=True)
+    parser.add_argument('--phase', choices=('all', 'cold', 'warm'), default='all',
+                        help='measure both phases or retry one in a fresh fixture')
     parser.add_argument('--warm-seconds', type=int, default=1800)
     parser.add_argument('--warmup-seconds', type=int, default=0,
                         help='add a separately reported mixed-load warmup before the timed warm phase')
@@ -571,6 +573,8 @@ def main():
     args = parser.parse_args()
     if args.warm_seconds < 1 or args.warmup_seconds < 0 or not 0 < args.scale <= 1:
         parser.error('invalid workload duration or rate scale')
+    if args.phase == 'cold' and args.warmup_seconds:
+        parser.error('--warmup-seconds requires the warm phase')
     for tool in ('server', 'migrate', 'k6', 'output'):
         setattr(args, tool, getattr(args, tool).resolve())
     args.output.mkdir(parents=True, exist_ok=True)
@@ -582,9 +586,11 @@ def main():
             run_benchmark(args, private, services)
 
 
-def benchmark_phases(cold_seconds, warmup_seconds, warm_seconds):
+def benchmark_phases(cold_seconds, warmup_seconds, warm_seconds, phase='all'):
     """Return the timed benchmark phases in execution order."""
-    phases = [('cold', cold_seconds)]
+    phases = [('cold', cold_seconds)] if phase in ('all', 'cold') else []
+    if phase == 'cold':
+        return phases
     if warmup_seconds:
         phases.append(('warmup', warmup_seconds))
     phases.append(('warm', warm_seconds))
@@ -613,8 +619,9 @@ def run_benchmark(args, private, services):
     # Bring up API workers before creating the bulk distribution-only tenants.
     with start_servers(args, private, env, prefix) as servers:
         fixture = seed_fixture(private, database, receipt)
+        schedule = benchmark_phases(args.cold_seconds, args.warmup_seconds, args.warm_seconds, args.phase)
         phases = {}
-        for phase, duration in benchmark_phases(args.cold_seconds, args.warmup_seconds, args.warm_seconds):
+        for phase, duration in schedule:
             print(f'Running {phase} distribution phase for {duration}s at scale {args.scale}', flush=True)
             phases[phase] = run_phase(args, private, database, services, servers, prefix,
                                       fixture, phase, duration)
@@ -624,6 +631,7 @@ def run_benchmark(args, private, services):
                 'fixture': COUNTS, 'rateScale': args.scale, 'apiProcesses': 3,
                 'databaseServices': 'docker',
                 'networkTopology': 'shared-loopback' if args.inside_container else 'published-ports',
+                'scheduledPhases': dict(schedule),
                 'phases': phases,
             })
             print(f'Completed {phase}: {json.dumps(phases[phase])}', flush=True)

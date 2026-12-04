@@ -85,6 +85,8 @@ MP_TEST_PG_STAT_STATEMENTS=1 scripts/migrate/test-env.sh run -- \
 
 回执写入输出目录的 `receipt.json`，每个场景完成后更新一次。夹具与 API 进程退出后清理。使用 `--warm-seconds`、`--cold-seconds` 或 `--scale` 可缩短诊断试跑。使用 `--warmup-seconds 120` 追加单独记录的混合预热，正式暖阶段仍使用 `--warm-seconds` 指定的完整时长。
 
+使用 `--phase cold` 或 `--phase warm` 复验单项，分别为每次运行使用独立的输出目录和一次性数据库。默认 `--phase all` 先冷测再暖测。`scheduledPhases` 记录该轮的预定阶段，`phases` 记录已完成的阶段。性能报告引用每次运行的原始回执及相同的服务端二进制指纹。
+
 ## 容器内回环复跑
 
 经 Docker Desktop 发布端口运行的 Release 短测仍有大量传输超时。容器内回环路径让三台 API、k6、PostgreSQL 和 Redis 在同一个 Linux 网络命名空间运行。运行时使用 `--network none`，仅开放容器内回环。服务冒烟已核对 PostgreSQL 17 与 `pg_stat_statements`、进程 CPU 采样、Redis 7，以及删除冷键后保留热键。使用桥接网络启动时，夹具在写入数据库前拒绝执行。
