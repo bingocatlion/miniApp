@@ -58,6 +58,7 @@ use mp_im::push::{
 };
 use mp_im::updates::{backends::diesel_unified_backend::DieselUpdatesBackend, types::PushType};
 use mp_infra::cache::{CacheClient, CacheKeyspace};
+use mp_kernel::device_certificate::SignedDeviceCertificate;
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
 use mp_server::repository::diesel_impl::{
@@ -67,6 +68,9 @@ use mp_server::repository::diesel_impl::{
     host_session::{HostSessionRepository, HostSessionRequest},
 };
 use mp_server::security::kms::{KmsEnvelope, LocalKmsEnvelope};
+use mp_server::services::device_certificate::{
+    DeviceCertificateStatus, DeviceCertificateStatusService,
+};
 use mp_server::worker::{lease, SystemClock, Worker, WorkerCtx};
 use prost::Message;
 use serde::Deserialize;
@@ -331,6 +335,46 @@ struct Credential {
     im_device_id: String,
     protocol_token: String,
     device_certificate: Option<String>,
+}
+
+/// Reads online status for certificates returned by the Auth process using a restricted login.
+struct CertificateStatusProbe {
+    authority: DeviceCertificateStatusService,
+    scope: DeviceScope,
+    issuer: [u8; 32],
+    _reader: Login,
+}
+
+impl CertificateStatusProbe {
+    /// Verifies the original credential's issuer and scope before consulting the live primary.
+    async fn status(&self, certificate: &str) -> DeviceCertificateStatus {
+        let signed = SignedDeviceCertificate::decode(certificate).unwrap();
+        let verified = signed
+            .verify(
+                &self.issuer,
+                &PublicIdKind::Tenant.encode(self.scope.tenant_id.as_u128()),
+                &PublicIdKind::Host.encode(self.scope.host_app_id.as_u128()),
+                chrono::Utc::now().timestamp(),
+            )
+            .unwrap();
+        self.authority.status_from_primary(&verified).await.unwrap()
+    }
+
+    /// Checks the committed change against the original certificate within the G4 deadline.
+    async fn revocation_latency(
+        &self,
+        certificate: &str,
+        committed_at: tokio::time::Instant,
+    ) -> Duration {
+        let deadline = Duration::from_secs(5);
+        let status = tokio::time::timeout_at(committed_at + deadline, self.status(certificate))
+            .await
+            .expect("certificate status must be available within five seconds of commit");
+        assert_eq!(status, DeviceCertificateStatus::Revoked);
+        let elapsed = committed_at.elapsed();
+        assert!(elapsed <= deadline);
+        elapsed
+    }
 }
 
 struct Auth {
@@ -1465,20 +1509,43 @@ async fn exercise_separate_im_processes(
     )
     .await;
     auth.wait_live(&https).await;
-    if p2p_enabled {
+    let certificate_status = p2p_enabled.then(|| {
         let issuer = auth
             .transit_certificate_key
-            .unwrap_or_else(|| SigningKey::from_bytes(&[0x21; 32]).verifying_key());
+            .unwrap_or_else(|| SigningKey::from_bytes(&[0x21; 32]).verifying_key())
+            .to_bytes();
         DeviceCertificateKeyRepository::activate(
             &mut db,
             "fixture:standalone-p2p",
-            &issuer.to_bytes(),
+            &issuer,
             chrono::Utc::now(),
         )
         .unwrap();
-    }
+        let reader = Login::create_with_grants(&database, &mut db, "GRANT mp_auth_readonly TO");
+        let pool = Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(reader.url.as_str()))
+            .unwrap();
+        CertificateStatusProbe {
+            authority: DeviceCertificateStatusService::new(pool, Arc::new(SystemClock)),
+            scope,
+            issuer,
+            _reader: reader,
+        }
+    });
     let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
+    if let Some(probe) = &certificate_status {
+        for credential in [&sending, &receiving] {
+            assert_eq!(
+                probe
+                    .status(credential.device_certificate.as_deref().unwrap())
+                    .await,
+                DeviceCertificateStatus::Valid
+            );
+        }
+        println!("G4_DEVICE_CERTIFICATE_STATUS sender=valid receiver=valid");
+    }
     let sender_id = sending.im_user_id.parse().unwrap();
     let sender_device = sending.im_device_id.parse().unwrap();
     let receiver_id = receiving.im_user_id.parse().unwrap();
@@ -2664,7 +2731,22 @@ async fn exercise_separate_im_processes(
         .bind::<diesel::sql_types::Binary, _>(sender.signer.verifying_key().as_bytes().as_slice())
         .execute(&mut db)
         .unwrap();
+        let committed_at = tokio::time::Instant::now();
         assert_eq!(changed, 1);
+        let probe = certificate_status.as_ref().unwrap();
+        let elapsed = probe
+            .revocation_latency(sending.device_certificate.as_deref().unwrap(), committed_at)
+            .await;
+        assert_eq!(
+            probe
+                .status(receiving.device_certificate.as_deref().unwrap())
+                .await,
+            DeviceCertificateStatus::Valid
+        );
+        println!(
+            "G4_DEVICE_CERTIFICATE_REVOCATION cause=device_rekey status=revoked peer=valid elapsed_ms={}",
+            elapsed.as_millis()
+        );
         let mut revocation_node = start(0x83, false);
         revocation_node.wait_ready(&https).await;
         let message = next_message(&mut resumed_socket, &resume_wire).await;
@@ -2756,6 +2838,19 @@ async fn exercise_separate_im_processes(
         chrono::Utc::now()
     )
     .unwrap());
+    let committed_at = tokio::time::Instant::now();
+    if let Some(probe) = &certificate_status {
+        let elapsed = probe
+            .revocation_latency(
+                receiving.device_certificate.as_deref().unwrap(),
+                committed_at,
+            )
+            .await;
+        println!(
+            "G4_DEVICE_CERTIFICATE_REVOCATION cause=host_session_revoked status=revoked elapsed_ms={}",
+            elapsed.as_millis()
+        );
+    }
     assert_eq!(worker.tick(&context).await.unwrap(), 0);
     let receipt = tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
         .await
