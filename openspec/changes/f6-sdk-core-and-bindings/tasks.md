@@ -272,6 +272,7 @@
   - 进展（2026-12-04）：补齐平台 GET 与 DELETE 的运行时版本头，原生回环核对签名 POST、资料读取、授权撤销与 IM 凭据兑换。新编译的 Web 宿主在 Chrome、WebKit 分别发出 14 个 `0.1.0` 请求，匹配 WASM 导出的版本与 npm 清单。发布渠道实物仍待验收。 [请求头回归](../../../docs/bugfix/BugFix-20261204-sdk-platform-version-header.md)
   - 进展（2026-12-04）：新增 SwiftPM 制品打包和 CI 产物步骤。历史三切片 xcframework 与同版 Swift 绑定在本机打包，实际 SwiftPM 解析产品、URL 与 SHA-256 通过。拒绝当前工作区中头文件不匹配的旧本地二进制。SwiftPM 远程下载和其余渠道发布继续验收。 [本机回执](../../../docs/gates/evidence/f6-local-swiftpm-stage-20261204/receipt.json)
   - 进展（2026-12-04）：新增 Web 宿主 npm 打包与 CI 产物步骤。从当前源码编译 `@mp/host-web@0.1.0`，经本机带鉴权的 registry fixture 以 `restricted` 和 `next` 发布，消费者下载并导入公共入口，匿名读取返回 403。目标私有 registry 的实物验收仍待完成。 [本机回执](../../../docs/gates/evidence/f6-local-npm-stage-20261204/receipt.json)
+  - 进展（2026-12-04）：Android CI 在三 ABI、JNI 导出、管理路径和版本通过后生成 JitPack 发布目录。JitPack 按同名语义化标签校验摘要并安装 AAR 与 POM。本机 Gradle 8.7 使用合成 AAR 和实际 POM 验证 Maven 消费及 JNA AAR 依赖。三 ABI 实物和远程 JitPack 待验收。 [本机回执](../../../docs/gates/evidence/f6-local-jitpack-stage-20261204/receipt.json)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
 

@@ -678,3 +678,4 @@
 | 2026-12-04 | BF-20261204-F6-SDK-VERSION-HEADER-01 | SDK 查询资料和撤销授权缺少版本头 | F6 / 平台 SDK HTTP | 版本头由签名 POST 调用方添加，GET 和 DELETE 路径没有继承 | 原生回环三方法与 IM 凭据交换、Chrome 和 WebKit 请求抓取 | [详情](docs/bugfix/BugFix-20261204-sdk-platform-version-header.md) |
 | 2026-12-04 | BF-20261204-F3-DIST-PROCESS-MEMORY-01 | 分发长测无法关联 API 和 k6 的常驻内存 | F3 / 压测诊断 | 容器总量把不同工作进程的匿名页合并 | Linux 进程状态夹具、Docker 实际进程采样 | [详情](docs/bugfix/BugFix-20261204-dist-diagnostic-windows.md#进程内存归属) |
 | 2026-12-04 | BF-20261204-F6-SDK-MATRIX-01 | Cargo 依赖图读取失败时隔离检查误报通过 | F6 / SDK feature 矩阵 | SC-04 用同一分支处理无匹配与 Cargo 失败 | 失败及越界探针、真实依赖图和显式 Web 宿主组合 | [详情](docs/bugfix/BugFix-20261204-sdk-feature-matrix.md) |
+| 2026-12-04 | BF-20261204-F6-JITPACK-01 | Android AAR 与 POM 缺少 JitPack 安装入口 | F6 / SDK 发布 | CI 产物尚未组装成可按标签安装的 Maven 发布单元 | 标签与摘要回归、三 ABI 拒绝回归、离线 Gradle 消费和 JNA AAR 解析 | [详情](docs/bugfix/BugFix-20261204-android-jitpack-stage.md) |

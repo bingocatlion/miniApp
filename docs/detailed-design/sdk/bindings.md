@@ -1027,6 +1027,17 @@ sdk/scripts/build-android.sh
 python3 scripts/ci/verify_android_aar.py --abi arm64-v8a --llvm-nm "$ANDROID_LLVM_NM"
 ```
 
+### Android JitPack 预发布
+
+`sdk-android` 额外上传 `sdk-android-jitpack-<sha>`，其中包含经过校验的 AAR、Maven POM、制品回执和 JitPack 安装入口。CI 强制三个 ABI、JNI 导出、管理路径零命中和跨平台版本一致。发布目录使用单一 POM 描述依赖，保留 JNA 的 AAR 类型。
+
+```sh
+python3 scripts/ci/stage_android_jitpack_release.py \
+  --llvm-nm "$ANDROID_LLVM_NM" --output output/android-jitpack-release
+```
+
+发布仓库使用该目录作为根目录，Git 标签与 `receipt.json` 的 `version` 同号。JitPack 传入标签，安装入口检查版本和两份 SHA-256，将配套 AAR 与 POM 安装为 `co.mp:mp-sdk:<version>`。消费者按 JitPack 为发布仓库提供的坐标解析。验收记录应包含 JitPack 返回的 POM 和实际下载的三 ABI AAR。 [JitPack 自定义安装](https://docs.jitpack.io/building/#custom-commands) [本机 Maven 消费回执](../../gates/evidence/f6-local-jitpack-stage-20261204/receipt.json)
+
 ## 10. CI 矩阵
 
 | 维度 | 取值 |
