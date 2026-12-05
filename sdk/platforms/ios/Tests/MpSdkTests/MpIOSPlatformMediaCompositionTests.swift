@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import ImageIO
 import XCTest
 @testable import MpSdk
 
@@ -43,6 +44,146 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
         let frame = try generator.copyCGImage(at: CMTime(value: 1, timescale: 4), actualTime: nil)
         XCTAssertGreaterThan(try brightness(frame, x: 160, y: 120), 200)
         XCTAssertLessThan(try brightness(frame, x: 160, y: 8), 30)
+    }
+
+    /// Reports image and audio support only for the application timeline renderer.
+    func testProbeReportsApplicationImageTracks() throws {
+        let probe = try MpIOSPlatformMediaCompositionProcessor().probeCompositionCapabilitiesJson()
+        let capabilities = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(probe.utf8)) as? [String: Any])
+        let app = try XCTUnwrap(capabilities["app_session"] as? [String: Any])
+        XCTAssertEqual(app["tracks"] as? [String], ["video", "audio", "image"])
+        XCTAssertEqual(app["image_keyframe_interpolation"] as? [String], ["linear", "hold"])
+        XCTAssertEqual(capabilities["tracks"] as? [String], ["video"])
+    }
+
+    /// Samples exact video frames to check image timing, placement, opacity and explicit stacking order.
+    func testComposesTimedImageLayersInZOrder() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let red = folder.appendingPathComponent("red.png")
+        let blue = folder.appendingPathComponent("blue.png")
+        let destination = folder.appendingPathComponent("images.mp4")
+        try makeSource(at: source)
+        try makeImage(at: red, red: 1, green: 0, blue: 0, withTopStripe: true)
+        try makeImage(at: blue, red: 0, green: 0, blue: 1)
+        let tracks: [[String: Any]] = [
+            imageTrack(id: "front", source: blue, startMs: 400, durationMs: 200, size: 0.18, opacity: 0.5, order: 9),
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            imageTrack(id: "back", source: red, startMs: 200, durationMs: 600, size: 0.32, opacity: 1, order: 2),
+        ]
+        let output = try encode([
+            "options": ["app_session": true],
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "fps": 30],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-images", "output_local_path": destination.path, "request_json": output,
+        ]))
+        let generator = exactFrames(in: destination)
+        func sample(_ ms: Int64, x: Int = 96, y: Int = 72) throws -> [UInt8] {
+            try sampleColor(ms, x: x, y: y, from: generator)
+        }
+        XCTAssertLessThan(try XCTUnwrap(sample(100).max()), 35)
+        XCTAssertGreaterThan(try sample(300)[0], 200)
+        XCTAssertGreaterThan(try sample(300, y: 43)[1], 90)
+        XCTAssertLessThan(try sample(300, y: 43)[1], 170)
+        XCTAssertGreaterThan(try sample(300, y: 101)[0], 200)
+        let combined = try sample(500)
+        XCTAssertGreaterThan(combined[0], 75)
+        XCTAssertGreaterThan(combined[2], 75)
+        XCTAssertLessThan(combined[1], 35)
+        XCTAssertGreaterThan(try sample(500, x: 135)[0], 200)
+        XCTAssertLessThan(try XCTUnwrap(sample(500, y: 168).max()), 35)
+        XCTAssertGreaterThan(try sample(700)[0], 200)
+        XCTAssertLessThan(try sample(700)[2], 35)
+        XCTAssertLessThan(try XCTUnwrap(sample(900).max()), 35)
+    }
+
+    /// Verifies linear movement and opacity, followed by a hold and a rotated, scaled final image.
+    func testComposesImageKeyframesOnTheTrackClock() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let red = folder.appendingPathComponent("red.png")
+        let destination = folder.appendingPathComponent("keyframes.mp4")
+        try makeSource(at: source)
+        try makeImage(at: red, red: 1, green: 0, blue: 0)
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            ["id": "animated", "kind": "image", "source": ["local_path": red.path],
+             "time": ["start_ms": 200, "duration_ms": 650],
+             "transform": ["center": ["x": 0.2, "y": 0.3], "size": ["width": 0.2, "height": 0.1]],
+             "keyframes": [
+                ["at_ms": 0, "opacity": 0.2],
+                ["time_ms": 200, "center": ["x": 0.5, "y": 0.3], "interpolation": "hold"],
+                ["at_ms": 400, "center": ["x": 0.8, "y": 0.3], "rotation_deg": 90, "scale": 1.5],
+             ]],
+        ]
+        let output = try encode([
+            "options": ["app_session": true],
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "fps": 30],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-image-keyframes", "output_local_path": destination.path, "request_json": output,
+        ]))
+        let generator = exactFrames(in: destination)
+        func redChannel(_ ms: Int64, x: Int, y: Int = 72) throws -> UInt8 {
+            try sampleColor(ms, x: x, y: y, from: generator)[0]
+        }
+        let moving = try redChannel(300, x: 112)
+        XCTAssertGreaterThan(moving, 110)
+        XCTAssertLessThan(moving, 195)
+        XCTAssertLessThan(try redChannel(300, x: 160), 35)
+        XCTAssertGreaterThan(try redChannel(500, x: 160), 200)
+        XCTAssertLessThan(try redChannel(500, x: 208), 35)
+        XCTAssertGreaterThan(try redChannel(700, x: 256, y: 112), 200)
+        XCTAssertLessThan(try redChannel(700, x: 280), 35)
+        XCTAssertLessThan(try redChannel(700, x: 160), 35)
+        XCTAssertLessThan(try redChannel(900, x: 256), 35)
+    }
+
+    /// Configures the reader to decode the specified output frame without a tolerance window.
+    private func exactFrames(in url: URL) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        return generator
+    }
+
+    /// Decodes the requested output frame and samples one pixel.
+    private func sampleColor(_ ms: Int64, x: Int, y: Int, from generator: AVAssetImageGenerator) throws -> [UInt8] {
+        let image = try generator.copyCGImage(at: CMTime(value: ms, timescale: 1_000), actualTime: nil)
+        return try color(image, x: x, y: y)
+    }
+
+    /// Describes a static image using the same normalized coordinates as the application timeline.
+    private func imageTrack(
+        id: String, source: URL, startMs: Int, durationMs: Int, size: Double, opacity: Double, order: Int
+    ) -> [String: Any] {
+        ["id": id, "kind": "image", "source": ["local_path": source.path],
+         "time": ["start_ms": startMs, "duration_ms": durationMs],
+         "transform": ["center": ["x": 0.3, "y": 0.3], "size": ["width": size, "height": size],
+                       "opacity": opacity, "z_index": order]]
+    }
+
+    /// Generates an original RGBA PNG fixture without external assets or services.
+    private func makeImage(
+        at path: URL, red: CGFloat, green: CGFloat, blue: CGFloat, withTopStripe: Bool = false
+    ) throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        if withTopStripe {
+            context.setBlendMode(.copy)
+            context.setFillColor(red: 0, green: 1, blue: 0, alpha: 0.5)
+            context.fill(CGRect(x: 0, y: 24, width: 32, height: 8))
+        }
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(path as CFURL, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        guard CGImageDestinationFinalize(destination) else { throw FixtureError.encoding }
     }
 
     /// Decodes the AAC result to verify an external sound starts and ends at its timeline position.
@@ -119,18 +260,37 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
     func testBakesSourceRotationAndHonorsFrameRate() throws {
         let folder = try workspace()
         let source = folder.appendingPathComponent("source.mp4")
-        let destination = folder.appendingPathComponent("composition.mp4")
+        let png = folder.appendingPathComponent("red.png")
         try makeSource(at: source, rotation: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 360, ty: 0))
-        let tracks: [[String: Any]] = [[
+        try makeImage(at: png, red: 1, green: 0, blue: 0)
+        let base: [String: Any] = [
             "id": "base", "kind": "video", "source": ["local_path": source.path],
             "time": ["duration_ms": 500, "source_start_ms": 1250],
-        ]]
+        ]
+        let overlay = imageTrack(id: "overlay", source: png, startMs: 0, durationMs: 500, size: 0.08,
+                                 opacity: 1, order: 0)
+        let processor = MpIOSPlatformMediaCompositionProcessor()
+        for (index, tracks) in [[base], [base, overlay]].enumerated() {
+            let destination = folder.appendingPathComponent("composition-\(index).mp4")
+            try verifyRotatedExport(tracks: tracks, at: destination, processor: processor)
+            if tracks.count == 2 {
+                let red = try sampleColor(250, x: 96, y: 72, from: exactFrames(in: destination))
+                XCTAssertGreaterThan(red[0], 200)
+                XCTAssertLessThan(red[1], 35)
+            }
+        }
+    }
+
+    /// Verifies orientation, centered letterboxing and the frame rate of either compositor.
+    private func verifyRotatedExport(
+        tracks: [[String: Any]], at destination: URL, processor: MpIOSPlatformMediaCompositionProcessor
+    ) throws {
         let configuration = try encode([
             "timeline": ["duration_ms": 500, "canvas": ["width": 320, "height": 240], "tracks": tracks],
             "output": ["resolution": ["width": 320, "height": 240], "fps": 24],
             "options": ["app_session": true],
         ])
-        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+        _ = try processor.composeMediaJson(requestJson: encode([
             "task_id": "test-rotate", "output_local_path": destination.path, "request_json": configuration,
         ]))
         let asset = AVURLAsset(url: destination)
@@ -283,6 +443,21 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
             context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
         return value
+    }
+
+    /// Samples one encoded frame pixel in RGB independent of the decoder's pixel representation.
+    private func color(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+        let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        try rgba.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return Array(rgba.prefix(3))
     }
 
     /// Generates the same nested JSON envelope the native bridge sends.

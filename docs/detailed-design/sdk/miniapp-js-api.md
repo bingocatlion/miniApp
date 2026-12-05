@@ -236,6 +236,25 @@ const task = sdk.media.compose({
 const { path: composition } = await task
 ```
 
+### iOS 图片图层
+
+把图片轨道加入 `timeline.tracks`。以下图层从输出视频第 300 毫秒开始显示，从画布右上方移到画布中央，完成移动后停留在中央。
+
+```ts
+const imageTrack = {
+  id: 'logo', kind: 'image', source: { file_id: uploadedImageRef },
+  time: { start_ms: 300, duration_ms: 1000 },
+  transform: {
+    center: { x: 0.8, y: 0.2 }, size: { width: 0.15, height: 0.15 },
+    opacity: 0.8, z_index: 2,
+  },
+  keyframes: [
+    { at_ms: 0, center: { x: 0.8, y: 0.2 }, interpolation: 'linear' },
+    { at_ms: 400, center: { x: 0.5, y: 0.5 } },
+  ],
+}
+```
+
 ## 8. mp.store
 
 ```ts

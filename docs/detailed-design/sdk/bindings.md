@@ -306,7 +306,11 @@ val transcode = media.transcodeVideo(TranscodeVideoOptions(
 
 iOS 默认处理器接受一条从时间线起点开始的主视频轨。`source_start_ms` 选择输入起点，`timeline.duration_ms` 确定导出长度，`track.time.duration_ms` 如提供须与时间线长度一致。处理器将素材方向烘焙到画面，按比例居中放入指定画布，可指定 `fps`，以 H.264 输出 MP4。
 
-默认将源音轨编码为 AAC。支持单条外部音轨替换和多条音轨混音，按各轨的 `start_ms`、`source_start_ms`、`duration_ms`、音量与淡入淡出参数合成。设置 `audio_codec: "none"` 可输出静音视频。当前 iOS 默认处理器对图层轨道、精确码率、分辨率预设或非默认质量选项返回 9016。
+默认将源音轨编码为 AAC。支持单条外部音轨替换和多条音轨混音，按各轨的 `start_ms`、`source_start_ms`、`duration_ms`、音量与淡入淡出参数合成。设置 `audio_codec: "none"` 可输出静音视频。
+
+iOS 把静态图片轨渲染到输出画布，保留图片透明度并应用图层的不透明度。每条轨道按 `time.start_ms` 和 `time.duration_ms` 显示，结束时间受时间线长度限制。`transform.center`、`size` 和 `anchor` 使用以左上角为原点的归一化坐标，支持缩放、旋转和 `z_index`。相同层级的图层按输入顺序叠放。`keyframes` 按轨道相对时间控制位置、缩放、旋转和不透明度，支持 `linear` 与 `hold`。当前 iOS 默认处理器对 TGS／WebM 轨道、精确码率、分辨率预设和非默认质量选项返回 9016。 [图片图层示例](miniapp-js-api.md#ios-图片图层)
+
+原生 `probeCompositionCapabilitiesJson()` 的 `app_session.tracks` 和 `app_session.image_keyframe_interpolation` 描述应用时间线支持范围。探测结果的顶层字段描述旧资源导出入口。
 
 Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。图层轨道、指定帧率和非默认编码设置当前返回 9016。 [Android 合成验收](../../bugfix/BugFix-20261205-android-video-composition.md)
 
@@ -1221,7 +1225,7 @@ Dart 的存储接口返回 Future，并按顺序完成已排队的操作。宿�
 | 端 | 实现 | 要点 |
 |---|---|---|
 | Android | 默认压缩由 `MediaCodec` 执行。显式转码由 Media3 Transformer 调用系统编解码器。 | 一次导出由专用 `HandlerThread` 持有，取消在该线程释放管线，回读轨道后才返回成功。显式转码禁用编码格式降级。 |
-| iOS | `AVFoundationProcessor`：`AVAssetExportSession`（preset 由 quality 选）；精确码率用 `AVAssetReader` + `AVAssetWriter`（`AVVideoAverageBitRateKey`） | compose 用 `AVMutableComposition` + `AVVideoCompositionCoreAnimationTool` 实现叠加层 |
+| iOS | `AVFoundationProcessor`：`AVAssetExportSession`（preset 由 quality 选）；精确码率用 `AVAssetReader` + `AVAssetWriter`（`AVVideoAverageBitRateKey`） | 应用 compose 用 `AVMutableComposition` 构造时间线，静态图片轨由 `AVVideoCompositing` 和 Core Image 渲染 |
 | Harmony | `AVCodecProcessor`：`@ohos.multimedia.media` AVTranscoder（API 12+）；不可用时 `AVCodec` Native API（`OH_VideoDecoder` / `OH_VideoEncoder` / `OH_AVMuxer`） | 在 NAPI worker 线程跑 |
 | Web | 无（返回 9016），`compressImage` 走 OffscreenCanvas | 与 dimina Web 不支持 `compressVideo` 一致 |
 | 桌面 | `ffmpeg-linked`（D14） | 仅桌面 / 自带 FFmpeg 宿主 |

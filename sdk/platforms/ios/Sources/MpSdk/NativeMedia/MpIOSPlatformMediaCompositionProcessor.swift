@@ -17,8 +17,9 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
         return handle != nil
     }
 
+    /// Reports the resource exporter and, where available, the application timeline renderer.
     public func probeCompositionCapabilitiesJson() throws -> String {
-        try jsonString([
+        var capabilities: [String: Any] = [
             "engine": "ios-native-light-compressor-composition",
             "status": "available",
             "composition_schema_version": 1,
@@ -26,7 +27,15 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
             "single_video_export": true,
             "orientation_policy": "bake",
             "unsupported_tracks": ["image", "tgs", "webm", "audio"],
-        ])
+        ]
+        #if os(iOS) || os(macOS) || os(tvOS)
+        capabilities["app_session"] = [
+            "engine": "ios-avfoundation-composition",
+            "tracks": ["video", "audio", "image"],
+            "image_keyframe_interpolation": ["linear", "hold"],
+        ]
+        #endif
+        return try jsonString(capabilities)
     }
 
     public func composeMediaJson(requestJson: String) throws -> String {

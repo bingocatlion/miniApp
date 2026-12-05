@@ -22,7 +22,9 @@ struct IOSAppVideoComposition {
         }
         let baseTracks = tracks.filter { $0["kind"] as? String == "video" }
         let audioTracks = tracks.filter { $0["kind"] as? String == "audio" }
-        guard baseTracks.count == 1, tracks.count == 1 + audioTracks.count, let track = baseTracks.first,
+        let imageTracks = tracks.filter { $0["kind"] as? String == "image" }
+        guard baseTracks.count == 1, tracks.count == 1 + audioTracks.count + imageTracks.count,
+              let track = baseTracks.first,
               Self.usesDefaultTransform(track["transform"]), let input = Self.sourceURL(track) else {
             throw Self.unsupported()
         }
@@ -74,8 +76,9 @@ struct IOSAppVideoComposition {
             let sourceFrame = sourceVideo.minFrameDuration
             frame = sourceFrame.isNumeric && sourceFrame > .zero ? sourceFrame : CMTime(value: 1, timescale: 30)
         }
+        let layers = imageTracks.isEmpty ? nil : try IOSImageCompositionLayers(imageTracks, durationMs: durationMs)
         video = try Self.fitVideo(sourceVideo, track: videoTrack, duration: clip.duration, frame: frame,
-                                  canvas: CGSize(width: Int(width), height: Int(height)))
+                                  canvas: CGSize(width: Int(width), height: Int(height)), layers: layers)
         asset = assembly
     }
 
@@ -201,7 +204,8 @@ struct IOSAppVideoComposition {
 
     /// Bakes the input's display orientation and fits the image inside the output without stretching it.
     private static func fitVideo(
-        _ source: AVAssetTrack, track: AVCompositionTrack, duration: CMTime, frame: CMTime, canvas: CGSize
+        _ source: AVAssetTrack, track: AVCompositionTrack, duration: CMTime, frame: CMTime, canvas: CGSize,
+        layers: IOSImageCompositionLayers?
     ) throws -> AVMutableVideoComposition {
         let display = source.preferredTransform
         let bounds = CGRect(origin: .zero, size: source.naturalSize).applying(display).standardized
@@ -214,16 +218,23 @@ struct IOSAppVideoComposition {
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: (canvas.width - bounds.width * scale) / 2,
                                              y: (canvas.height - bounds.height * scale) / 2))
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-        layer.setTransform(fit, at: .zero)
-        let segment = AVMutableVideoCompositionInstruction()
-        segment.timeRange = CMTimeRange(start: .zero, duration: duration)
-        segment.layerInstructions = [layer]
-        segment.backgroundColor = CGColor(gray: 0, alpha: 1)
         let result = AVMutableVideoComposition()
         result.renderSize = canvas
         result.frameDuration = frame
-        result.instructions = [segment]
+        let range = CMTimeRange(start: .zero, duration: duration)
+        if let layers {
+            result.customVideoCompositorClass = IOSImageVideoCompositor.self
+            result.instructions = [IOSImageVideoInstruction(timeRange: range, baseTrackID: track.trackID,
+                                                            fit: fit, layers: layers)]
+        } else {
+            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+            layer.setTransform(fit, at: .zero)
+            let segment = AVMutableVideoCompositionInstruction()
+            segment.timeRange = range
+            segment.layerInstructions = [layer]
+            segment.backgroundColor = CGColor(gray: 0, alpha: 1)
+            result.instructions = [segment]
+        }
         return result
     }
 
@@ -243,7 +254,7 @@ struct IOSAppVideoComposition {
     }
 
     /// Resolves the local file path populated by the SDK's download staging code.
-    private static func sourceURL(_ track: [String: Any]) -> URL? {
+    static func sourceURL(_ track: [String: Any]) -> URL? {
         guard let source = track["source"] as? [String: Any],
               let path = source["local_path"] as? String, !path.isEmpty else { return nil }
         return URL(fileURLWithPath: path)
