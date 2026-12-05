@@ -22,6 +22,9 @@ use crate::{
     AppNamespace, HostIdentity, MpSdk, SdkError, SdkResult,
 };
 
+mod track;
+pub use track::TrackClient;
+
 /// Indicates why the host should refresh its cached mapped credential.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostTokenRefreshReason {

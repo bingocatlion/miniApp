@@ -25,9 +25,27 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_constructor_filemanager_open_local",
     "uniffi_mp_sdk_ffi_fn_method_appsession_request",
     "uniffi_mp_sdk_ffi_fn_method_requestclient_send",
+    "uniffi_mp_sdk_ffi_fn_method_appsession_track",
+    "uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch",
+    "uniffi_mp_sdk_ffi_fn_method_trackclient_flush",
 }
-HOST_CLASSES = ("MpSdkBuilder", "MpSdk", "AppSession", "ImClient", "FileManager", "RequestClient", "KeystoreSecureStorage")
-HOST_SUSPEND_METHODS = (("MpSdkBuilder", "build"), ("MpSdk", "bindApp"), ("RequestClient", "send"))
+HOST_CLASSES = (
+    "MpSdkBuilder",
+    "MpSdk",
+    "AppSession",
+    "ImClient",
+    "FileManager",
+    "RequestClient",
+    "TrackClient",
+    "KeystoreSecureStorage",
+)
+HOST_SUSPEND_METHODS = (
+    ("MpSdkBuilder", "build"),
+    ("MpSdk", "bindApp"),
+    ("RequestClient", "send"),
+    ("TrackClient", "trackBatch"),
+    ("TrackClient", "flush"),
+)
 LEGACY_CLASSES = ("SdkClient", "SdkConfig", "AuthManager", "AuthEventListener", "FileClient")
 LEGACY_SYMBOLS = {
     "mp_sdk_ffi_create_client",

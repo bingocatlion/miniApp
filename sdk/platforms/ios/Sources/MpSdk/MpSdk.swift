@@ -915,6 +915,8 @@ public protocol AppSessionProtocol : AnyObject {
     
     func subscribeImMessages(listener: ImMessageListener) throws  -> Subscription
 
+    func track() throws  -> TrackClient
+
     func uploadFile(filename: String, contentType: String, data: Data) async throws  -> String
     
     func userRef() throws  -> String
@@ -1122,6 +1124,13 @@ open func subscribeImMessages(listener: ImMessageListener)throws  -> Subscriptio
     return try  FfiConverterTypeSubscription.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(self.uniffiClonePointer(),
         FfiConverterTypeImMessageListener.lower(listener),$0
+    )
+})
+}
+
+open func track()throws  -> TrackClient {
+    return try  FfiConverterTypeTrackClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_track(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -11915,6 +11924,193 @@ public func FfiConverterTypeSubscription_lower(_ value: Subscription) -> UnsafeM
 
 
 
+public protocol TrackClientProtocol : AnyObject {
+
+    func flush() async throws  -> TrackFlushResult
+
+    func pendingCount() async throws  -> UInt32
+
+    func track(event: LaunchTrackEvent) async throws  -> UInt32
+
+    func trackBatch(events: [LaunchTrackEvent]) async throws  -> UInt32
+
+}
+
+open class TrackClient:
+    TrackClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_trackclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_trackclient(pointer, $0) }
+    }
+
+
+
+
+open func flush()async throws  -> TrackFlushResult {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_flush(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeTrackFlushResult.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func pendingCount()async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func track(event: LaunchTrackEvent)async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_track(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeLaunchTrackEvent.lower(event)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func trackBatch(events: [LaunchTrackEvent])async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceTypeLaunchTrackEvent.lower(events)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrackClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = TrackClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> TrackClient {
+        return TrackClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: TrackClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrackClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: TrackClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> TrackClient {
+    return try FfiConverterTypeTrackClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackClient_lower(_ value: TrackClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeTrackClient.lower(value)
+}
+
+
+
+
 public protocol UserInfoProtocol : AnyObject {
     
     func avatarUrl()  -> String?
@@ -14136,6 +14332,88 @@ public func FfiConverterTypeLaunchPlan_lift(_ buf: RustBuffer) throws -> LaunchP
 #endif
 public func FfiConverterTypeLaunchPlan_lower(_ value: LaunchPlan) -> RustBuffer {
     return FfiConverterTypeLaunchPlan.lower(value)
+}
+
+
+public struct LaunchTrackEvent {
+    public var kind: LaunchTrackEventKind
+    public var timestampMs: Int64
+    public var scene: UInt32?
+    public var reason: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: LaunchTrackEventKind, timestampMs: Int64, scene: UInt32?, reason: String?) {
+        self.kind = kind
+        self.timestampMs = timestampMs
+        self.scene = scene
+        self.reason = reason
+    }
+}
+
+
+
+extension LaunchTrackEvent: Equatable, Hashable {
+    public static func ==(lhs: LaunchTrackEvent, rhs: LaunchTrackEvent) -> Bool {
+        if lhs.kind != rhs.kind {
+            return false
+        }
+        if lhs.timestampMs != rhs.timestampMs {
+            return false
+        }
+        if lhs.scene != rhs.scene {
+            return false
+        }
+        if lhs.reason != rhs.reason {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(timestampMs)
+        hasher.combine(scene)
+        hasher.combine(reason)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchTrackEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchTrackEvent {
+        return
+            try LaunchTrackEvent(
+                kind: FfiConverterTypeLaunchTrackEventKind.read(from: &buf),
+                timestampMs: FfiConverterInt64.read(from: &buf),
+                scene: FfiConverterOptionUInt32.read(from: &buf),
+                reason: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LaunchTrackEvent, into buf: inout [UInt8]) {
+        FfiConverterTypeLaunchTrackEventKind.write(value.kind, into: &buf)
+        FfiConverterInt64.write(value.timestampMs, into: &buf)
+        FfiConverterOptionUInt32.write(value.scene, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEvent_lift(_ buf: RustBuffer) throws -> LaunchTrackEvent {
+    return try FfiConverterTypeLaunchTrackEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEvent_lower(_ value: LaunchTrackEvent) -> RustBuffer {
+    return FfiConverterTypeLaunchTrackEvent.lower(value)
 }
 
 
@@ -17113,6 +17391,91 @@ extension LaunchCheckError: Foundation.LocalizedError {
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum LaunchTrackEventKind {
+
+    case launch
+    case updateCheck
+    case updateDownloaded
+    case updateApplied
+    case updateFailed
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaunchTrackEventKind: FfiConverterRustBuffer {
+    typealias SwiftType = LaunchTrackEventKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaunchTrackEventKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .launch
+
+        case 2: return .updateCheck
+
+        case 3: return .updateDownloaded
+
+        case 4: return .updateApplied
+
+        case 5: return .updateFailed
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LaunchTrackEventKind, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .launch:
+            writeInt(&buf, Int32(1))
+
+
+        case .updateCheck:
+            writeInt(&buf, Int32(2))
+
+
+        case .updateDownloaded:
+            writeInt(&buf, Int32(3))
+
+
+        case .updateApplied:
+            writeInt(&buf, Int32(4))
+
+
+        case .updateFailed:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEventKind_lift(_ buf: RustBuffer) throws -> LaunchTrackEventKind {
+    return try FfiConverterTypeLaunchTrackEventKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaunchTrackEventKind_lower(_ value: LaunchTrackEventKind) -> RustBuffer {
+    return FfiConverterTypeLaunchTrackEventKind.lower(value)
+}
+
+
+
+extension LaunchTrackEventKind: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum LogLevel {
     
     case trace
@@ -18072,6 +18435,84 @@ public func FfiConverterTypeStorageBackendType_lower(_ value: StorageBackendType
 
 
 extension StorageBackendType: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum TrackFlushResult {
+
+    case empty
+    case deferred(notBeforeMs: Int64
+    )
+    case delivered(accepted: UInt32, dropped: UInt32
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrackFlushResult: FfiConverterRustBuffer {
+    typealias SwiftType = TrackFlushResult
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrackFlushResult {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .empty
+
+        case 2: return .deferred(notBeforeMs: try FfiConverterInt64.read(from: &buf)
+        )
+
+        case 3: return .delivered(accepted: try FfiConverterUInt32.read(from: &buf), dropped: try FfiConverterUInt32.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TrackFlushResult, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .empty:
+            writeInt(&buf, Int32(1))
+
+
+        case let .deferred(notBeforeMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterInt64.write(notBeforeMs, into: &buf)
+
+
+        case let .delivered(accepted,dropped):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(accepted, into: &buf)
+            FfiConverterUInt32.write(dropped, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackFlushResult_lift(_ buf: RustBuffer) throws -> TrackFlushResult {
+    return try FfiConverterTypeTrackFlushResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrackFlushResult_lower(_ value: TrackFlushResult) -> RustBuffer {
+    return FfiConverterTypeTrackFlushResult.lower(value)
+}
+
+
+
+extension TrackFlushResult: Equatable, Hashable {}
 
 
 
@@ -19089,6 +19530,31 @@ fileprivate struct FfiConverterSequenceTypeKvEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLaunchTrackEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [LaunchTrackEvent]
+
+    public static func write(_ value: [LaunchTrackEvent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLaunchTrackEvent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LaunchTrackEvent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LaunchTrackEvent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLaunchTrackEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMessage: FfiConverterRustBuffer {
     typealias SwiftType = [Message]
 
@@ -19382,6 +19848,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_track() != 61536) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file() != 62428) {
@@ -20495,6 +20964,18 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_flush() != 39346) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count() != 47382) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_track() != 8344) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch() != 56812) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url() != 36291) {

@@ -69,6 +69,9 @@ class AndroidAarChecks(unittest.TestCase):
                 + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
                 + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
                 + "\npublic interface RequestClientInterface {\n    suspend fun send(options: TrustedRequestOptions): TrustedRequestResponse\n}\n"
+                + "\npublic interface TrackClientInterface {\n"
+                + "    suspend fun trackBatch(events: List<LaunchTrackEvent>): UInt\n"
+                + "    suspend fun flush(): TrackFlushResult\n}\n"
             )
             nm = root / "llvm-nm"
             for symbol in (

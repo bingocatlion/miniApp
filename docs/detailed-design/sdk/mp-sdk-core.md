@@ -281,7 +281,7 @@ impl AppSession {
     #[cfg(feature = "media")]   pub fn media(&self) -> MediaClient;
     #[cfg(feature = "store")]   pub fn store(&self) -> StoreClient;
     #[cfg(feature = "request")] pub fn request(&self) -> TrustedRequestClient;
-    #[cfg(feature = "updates")] pub fn track(&self) -> TrackClient;
+    #[cfg(feature = "updates")] pub fn track(&self) -> SdkResult<TrackClient>;
     #[cfg(feature = "im")]      pub fn im(&self) -> ImClient;
     #[cfg(feature = "p2p")]     pub fn p2p(&self) -> P2pClient;
     pub fn readiness(&self) -> ReadinessVector;
@@ -318,7 +318,12 @@ impl MediaClient {
 impl TrustedRequestClient {
     pub async fn send(&self, req: HttpRequest) -> SdkResult<HttpResponse>;   // 白名单 + Bearer 注入 + 1101 刷新重放一次
 }
-impl TrackClient { pub fn track(&self, ev: SdkEvent) -> SdkResult<()>; pub async fn flush(&self) -> SdkResult<u32>; }
+impl TrackClient {
+    pub async fn track(&self, event: LaunchTrackEvent) -> SdkResult<usize>;
+    pub async fn track_batch(&self, events: Vec<LaunchTrackEvent>) -> SdkResult<usize>;
+    pub async fn pending_count(&self) -> SdkResult<usize>;
+    pub async fn flush(&self) -> SdkResult<EventFlush>;
+}
 ```
 
 具备 `store.sync` 授权的启动会话使用当前应用账号的本地 Store。旧的仅限本地 Store 继续使用原有命名空间。SDK 在 SQLite 或 IndexedDB 的同一事务中保存值与待推送变更。待发送批次保存完整请求及请求 ID，回执丢失后可在重开绑定时重放。客户端持久化服务端版本和读取游标，提交一页结果时同时推进游标。
@@ -975,6 +980,8 @@ let pending = queue.enqueue(vec![DistEvent {
 ```
 
 `sdk.flush_events(app_id, dimina_version, os_version).await` 发送一批带宿主签名的 `dist.events.batch`，每批至多 500 条及 1 MiB。发送租约在同一队列的各个句柄间协调。服务器确认覆盖所有已提交条目后才删除这些事件，新入队的事件继续保留。1005 将 `Retry-After` 的截止时间写入队列，在截止时间前调用得到 `EventFlush::Deferred`。HTTP 请求超时或回执不完整时保留原事件 ID。
+
+原生应用会话的 `TrackClient` 使用同一队列和发送租约。每次操作检查绑定和票据的生命周期。记录事件时从票据读取应用和版本号，调用方只能提供事件类型、时间、可选场景及失败原因。 [平台调用示例](bindings.md#swift-和-kotlin-的启动与更新事件)
 
 宿主需要自动上报时，通过 `sdk.event_reporter(app_id, dimina_version, os_version)` 取得报告器，并在宿主执行器上运行 `EventReporter::run`。由宿主通过 `tokio::sync::watch` 提供前台状态。使用同一个报告器的 `enqueue` 记录事件，前台达到 100 条或到 30 秒间隔时刷新，切后台时刷新当前积压。1005 到期后重试，丢弃生命周期发送端会结束报告器循环。
 

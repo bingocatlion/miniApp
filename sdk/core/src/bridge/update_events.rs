@@ -1,22 +1,18 @@
 //! Bridge access to the ticket-scoped distribution telemetry queue.
 
-use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use uuid::Uuid;
 
 use super::{AuthorizedBridgeCall, BridgeError, Rejection};
 use crate::{
-    mini_updates::events::{DistEvent, EventFlush},
+    mini_updates::events::{EventFlush, LaunchTrackEvent, LaunchTrackEventKind, TRACK_BATCH_MAX},
     MpSdk,
 };
-
-const MAX_BRIDGE_EVENTS: usize = 50;
 
 #[derive(Deserialize)]
 struct UpdateEvent {
     #[serde(rename = "type")]
-    kind: String,
+    kind: LaunchTrackEventKind,
     scene: Option<u32>,
     ts: i64,
     props: Option<EventProperties>,
@@ -27,32 +23,15 @@ struct EventProperties {
     reason: Option<String>,
 }
 
-impl UpdateEvent {
-    /// Takes the application and release from the ticket and admits only platform telemetry.
-    fn into_event(self, app_id: &str, version: i64, scene: u32) -> Option<DistEvent> {
-        let reason = match self.kind.as_str() {
-            "launch" | "update_check" | "update_downloaded" | "update_applied" => None,
-            "update_failed" => {
-                let reason = self.props.and_then(|props| props.reason);
-                Some(match reason.as_deref() {
-                    Some(value @ ("network" | "sha_mismatch" | "unzip" | "disk")) => {
-                        value.to_owned()
-                    }
-                    _ => "other".into(),
-                })
-            }
-            _ => return None,
-        };
-        Some(DistEvent {
-            app_id: app_id.to_owned(),
-            event_id: Some(Uuid::new_v4().to_string()),
-            locale: "und".into(),
-            reason,
-            scene: self.scene.unwrap_or(scene).to_string(),
-            ts: DateTime::<Utc>::from_timestamp_millis(self.ts)?.to_rfc3339(),
-            r#type: self.kind,
-            version_code: version,
-        })
+impl From<UpdateEvent> for LaunchTrackEvent {
+    /// Translates the existing bridge envelope into the shared telemetry input.
+    fn from(event: UpdateEvent) -> Self {
+        Self {
+            kind: event.kind,
+            timestamp_ms: event.ts,
+            scene: event.scene,
+            reason: event.props.and_then(|props| props.reason),
+        }
     }
 }
 
@@ -67,7 +46,7 @@ pub(super) async fn track(
     let events: Vec<UpdateEvent> =
         serde_json::from_value(call.parameters.remove("events").ok_or_else(invalid)?)
             .map_err(|_| invalid())?;
-    if events.len() > MAX_BRIDGE_EVENTS {
+    if events.len() > TRACK_BATCH_MAX {
         return Err(invalid());
     }
     let release = sdk
@@ -83,8 +62,8 @@ pub(super) async fn track(
     let events = events
         .into_iter()
         .map(|event| {
-            event
-                .into_event(app_id, release.version_code, release.scene)
+            LaunchTrackEvent::from(event)
+                .into_event(app_id, &release)
                 .ok_or_else(invalid)
         })
         .collect::<Result<Vec<_>, _>>()?;

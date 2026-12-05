@@ -234,6 +234,9 @@ interface AppSession {
     [Throws=SdkError]
     RequestClient request();
 
+    [Throws=SdkError]
+    TrackClient track();
+
     [Async, Throws=SdkError]
     string upload_file(string filename, string content_type, bytes data);
 
@@ -377,6 +380,36 @@ dictionary TrustedRequestResponse {
 interface RequestClient {
     [Async, Throws=SdkError]
     TrustedRequestResponse send(TrustedRequestOptions options);
+};
+
+enum LaunchTrackEventKind { "Launch", "UpdateCheck", "UpdateDownloaded", "UpdateApplied", "UpdateFailed" };
+
+dictionary LaunchTrackEvent {
+    LaunchTrackEventKind kind;
+    i64 timestamp_ms;
+    u32? scene;
+    string? reason;
+};
+
+[Enum]
+interface TrackFlushResult {
+    Empty();
+    Deferred(i64 not_before_ms);
+    Delivered(u32 accepted, u32 dropped);
+};
+
+interface TrackClient {
+    [Async, Throws=SdkError]
+    u32 track(LaunchTrackEvent event);
+
+    [Async, Throws=SdkError]
+    u32 track_batch(sequence<LaunchTrackEvent> events);
+
+    [Async, Throws=SdkError]
+    u32 pending_count();
+
+    [Async, Throws=SdkError]
+    TrackFlushResult flush();
 };
 
 interface OpenFileQueue {

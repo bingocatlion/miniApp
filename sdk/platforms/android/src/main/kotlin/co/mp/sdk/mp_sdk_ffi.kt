@@ -2045,6 +2045,18 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2143,6 +2155,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_appsession_store(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(`ptr`: Pointer,`listener`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_track(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_appsession_upload_file(`ptr`: Pointer,`filename`: RustBuffer.ByValue,`contentType`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,
     ): Long
@@ -3034,6 +3048,18 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_subscription_cancel(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_clone_trackclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_trackclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_trackclient_flush(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_trackclient_track(`ptr`: Pointer,`event`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(`ptr`: Pointer,`events`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_userinfo(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_userinfo(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -3231,6 +3257,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_store(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_track(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file(
     ): Short
@@ -3974,6 +4002,14 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_trackclient_flush(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_trackclient_track(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_userinfo_email(
@@ -4114,6 +4150,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_track() != 61536.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file() != 62428.toShort()) {
@@ -5229,6 +5268,18 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_trackclient_flush() != 39346.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count() != 47382.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_trackclient_track() != 8344.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch() != 56812.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_userinfo_avatar_url() != 36291.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -6301,6 +6352,8 @@ public interface AppSessionInterface {
 
     fun `subscribeImMessages`(`listener`: ImMessageListener): Subscription
 
+    fun `track`(): TrackClient
+
     suspend fun `uploadFile`(`filename`: kotlin.String, `contentType`: kotlin.String, `data`: kotlin.ByteArray): kotlin.String
 
     fun `userRef`(): kotlin.String
@@ -6595,6 +6648,19 @@ open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(
         it, FfiConverterTypeImMessageListener.lower(`listener`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SdkException::class)override fun `track`(): TrackClient {
+            return FfiConverterTypeTrackClient.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_track(
+        it, _status)
 }
     }
     )
@@ -21479,6 +21545,319 @@ public object FfiConverterTypeSubscription: FfiConverter<Subscription, Pointer> 
 //
 
 
+public interface TrackClientInterface {
+
+    suspend fun `flush`(): TrackFlushResult
+
+    suspend fun `pendingCount`(): kotlin.UInt
+
+    suspend fun `track`(`event`: LaunchTrackEvent): kotlin.UInt
+
+    suspend fun `trackBatch`(`events`: List<LaunchTrackEvent>): kotlin.UInt
+
+    companion object
+}
+
+open class TrackClient: Disposable, AutoCloseable, TrackClientInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_trackclient(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_trackclient(pointer!!, status)
+        }
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `flush`() : TrackFlushResult {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_trackclient_flush(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeTrackFlushResult.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pendingCount`() : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `track`(`event`: LaunchTrackEvent) : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_trackclient_track(
+                thisPtr,
+                FfiConverterTypeLaunchTrackEvent.lower(`event`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `trackBatch`(`events`: List<LaunchTrackEvent>) : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(
+                thisPtr,
+                FfiConverterSequenceTypeLaunchTrackEvent.lower(`events`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrackClient: FfiConverter<TrackClient, Pointer> {
+
+    override fun lower(value: TrackClient): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): TrackClient {
+        return TrackClient(value)
+    }
+
+    override fun read(buf: ByteBuffer): TrackClient {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: TrackClient) = 8UL
+
+    override fun write(value: TrackClient, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface UserInfoInterface {
 
     fun `avatarUrl`(): kotlin.String?
@@ -22700,6 +23079,46 @@ public object FfiConverterTypeLaunchPlan: FfiConverterRustBuffer<LaunchPlan> {
             FfiConverterOptionalString.write(value.`entryPath`, buf)
             FfiConverterBoolean.write(value.`fromCache`, buf)
             FfiConverterOptionalLong.write(value.`versionCode`, buf)
+    }
+}
+
+
+
+data class LaunchTrackEvent (
+    val `kind`: LaunchTrackEventKind,
+    val `timestampMs`: kotlin.Long,
+    val `scene`: kotlin.UInt?,
+    val `reason`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaunchTrackEvent: FfiConverterRustBuffer<LaunchTrackEvent> {
+    override fun read(buf: ByteBuffer): LaunchTrackEvent {
+        return LaunchTrackEvent(
+            FfiConverterTypeLaunchTrackEventKind.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LaunchTrackEvent) = (
+            FfiConverterTypeLaunchTrackEventKind.allocationSize(value.`kind`) +
+            FfiConverterLong.allocationSize(value.`timestampMs`) +
+            FfiConverterOptionalUInt.allocationSize(value.`scene`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: LaunchTrackEvent, buf: ByteBuffer) {
+            FfiConverterTypeLaunchTrackEventKind.write(value.`kind`, buf)
+            FfiConverterLong.write(value.`timestampMs`, buf)
+            FfiConverterOptionalUInt.write(value.`scene`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
     }
 }
 
@@ -24223,6 +24642,39 @@ public object FfiConverterTypeLaunchCheckError : FfiConverterRustBuffer<LaunchCh
 
 
 
+enum class LaunchTrackEventKind {
+
+    LAUNCH,
+    UPDATE_CHECK,
+    UPDATE_DOWNLOADED,
+    UPDATE_APPLIED,
+    UPDATE_FAILED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaunchTrackEventKind: FfiConverterRustBuffer<LaunchTrackEventKind> {
+    override fun read(buf: ByteBuffer) = try {
+        LaunchTrackEventKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: LaunchTrackEventKind) = 4UL
+
+    override fun write(value: LaunchTrackEventKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class LogLevel {
 
     TRACE,
@@ -25259,6 +25711,94 @@ public object FfiConverterTypeStorageBackendType: FfiConverterRustBuffer<Storage
 
     override fun write(value: StorageBackendType, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class TrackFlushResult {
+
+    object Empty : TrackFlushResult()
+
+
+    data class Deferred(
+        val `notBeforeMs`: kotlin.Long) : TrackFlushResult() {
+        companion object
+    }
+
+    data class Delivered(
+        val `accepted`: kotlin.UInt,
+        val `dropped`: kotlin.UInt) : TrackFlushResult() {
+        companion object
+    }
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrackFlushResult : FfiConverterRustBuffer<TrackFlushResult>{
+    override fun read(buf: ByteBuffer): TrackFlushResult {
+        return when(buf.getInt()) {
+            1 -> TrackFlushResult.Empty
+            2 -> TrackFlushResult.Deferred(
+                FfiConverterLong.read(buf),
+                )
+            3 -> TrackFlushResult.Delivered(
+                FfiConverterUInt.read(buf),
+                FfiConverterUInt.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: TrackFlushResult) = when(value) {
+        is TrackFlushResult.Empty -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is TrackFlushResult.Deferred -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`notBeforeMs`)
+            )
+        }
+        is TrackFlushResult.Delivered -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`accepted`)
+                + FfiConverterUInt.allocationSize(value.`dropped`)
+            )
+        }
+    }
+
+    override fun write(value: TrackFlushResult, buf: ByteBuffer) {
+        when(value) {
+            is TrackFlushResult.Empty -> {
+                buf.putInt(1)
+                Unit
+            }
+            is TrackFlushResult.Deferred -> {
+                buf.putInt(2)
+                FfiConverterLong.write(value.`notBeforeMs`, buf)
+                Unit
+            }
+            is TrackFlushResult.Delivered -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`accepted`, buf)
+                FfiConverterUInt.write(value.`dropped`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -26453,6 +26993,34 @@ public object FfiConverterSequenceTypeKvEntry: FfiConverterRustBuffer<List<KvEnt
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeKvEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLaunchTrackEvent: FfiConverterRustBuffer<List<LaunchTrackEvent>> {
+    override fun read(buf: ByteBuffer): List<LaunchTrackEvent> {
+        val len = buf.getInt()
+        return List<LaunchTrackEvent>(len) {
+            FfiConverterTypeLaunchTrackEvent.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LaunchTrackEvent>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLaunchTrackEvent.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LaunchTrackEvent>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLaunchTrackEvent.write(it, buf)
         }
     }
 }

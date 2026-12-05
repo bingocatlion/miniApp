@@ -199,6 +199,29 @@ val reply = client.send(TrustedRequestOptions(
 ))
 ```
 
+### Swift 和 Kotlin 的启动与更新事件
+
+启用 Updates 的宿主可在应用绑定后通过 `AppSession.track()` 打开持久队列。`track` 记录一条事件，`trackBatch` 一次最多记录 50 条，两者返回入队后的待发条数。SDK 从验证过的启动票据读取应用引用、发布版本和默认场景。调用方传入事件类型和 Unix 毫秒，可覆盖场景。只有 `update_failed` 接收原因，原因限定为 `network`、`sha_mismatch`、`unzip`、`disk` 和 `other`。
+
+宿主可在网络恢复等时机调用 `flush()`，每次发送一批签名事件。`Empty` 表示队列为空。`Deferred` 包含下次允许提交的 UTC 毫秒。`Delivered` 返回接收及丢弃数量。`pendingCount()` 可读取剩余条数。SDK 重启后，同设备为该应用重新取得票据并绑定，即可续发已落盘的事件。退出或关闭票据后，旧句柄会拒绝操作。
+
+```swift
+let tracker = try appSession.track()
+_ = try await tracker.track(event: LaunchTrackEvent(
+    kind: .launch, timestampMs: timestampMs, scene: nil, reason: nil
+))
+let delivery = try await tracker.flush()
+```
+
+```kotlin
+val tracker = appSession.track()
+tracker.track(LaunchTrackEvent(
+    kind = LaunchTrackEventKind.LAUNCH, timestampMs = timestampMs,
+    scene = null, reason = null,
+))
+val delivery = tracker.flush()
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -479,7 +502,7 @@ interface MpSdk {
 interface AppSession {
   AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
   [Throws=SdkError] RequestClient request();
-  TrackClient track();
+  [Throws=SdkError] TrackClient track();
   [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
   [Async, Throws=SdkError] OpenFileMetadata file_metadata(string file_ref);
   [Async, Throws=SdkError] OpenFileMetadata download_file_to_path(string file_ref, string destination);
@@ -510,6 +533,12 @@ interface StoreClient {
 };
 interface RequestClient {
   [Async, Throws=SdkError] TrustedRequestResponse send(TrustedRequestOptions options);
+};
+interface TrackClient {
+  [Async, Throws=SdkError] u32 track(LaunchTrackEvent event);
+  [Async, Throws=SdkError] u32 track_batch(sequence<LaunchTrackEvent> events);
+  [Async, Throws=SdkError] u32 pending_count();
+  [Async, Throws=SdkError] TrackFlushResult flush();
 };
 interface Subscription { void cancel(); };                  // 幂等，任意线程
 [Trait, WithForeign] interface EventListener { void on_event(string event_json); };

@@ -13,6 +13,7 @@ class GeneratedBindingsTest {
             "MpSdk" to "bindApp",
             "AppSession" to "im",
             "RequestClient" to "send",
+            "TrackClient" to "flush",
         )
         for ((className, methodName) in signatures) {
             val binding = Class.forName("co.mp.sdk.$className", false, javaClass.classLoader)

@@ -827,6 +827,11 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, Ru
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(void*_Nonnull ptr, void*_Nonnull listener, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TRACK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_track(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_UPLOAD_FILE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_UPLOAD_FILE
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_upload_file(void*_Nonnull ptr, RustBuffer filename, RustBuffer content_type, RustBuffer data
@@ -3052,6 +3057,36 @@ void uniffi_mp_sdk_ffi_fn_free_subscription(void*_Nonnull ptr, RustCallStatus *_
 void uniffi_mp_sdk_ffi_fn_method_subscription_cancel(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_TRACKCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_TRACKCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_trackclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_TRACKCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_TRACKCLIENT
+void uniffi_mp_sdk_ffi_fn_free_trackclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_FLUSH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_FLUSH
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_flush(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_PENDING_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_PENDING_COUNT
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_pending_count(void*_Nonnull ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_track(void*_Nonnull ptr, RustBuffer event
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_TRACKCLIENT_TRACK_BATCH
+uint64_t uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch(void*_Nonnull ptr, RustBuffer events
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_USERINFO
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_userinfo(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3577,6 +3612,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_store(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TRACK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_track(void
 
 );
 #endif
@@ -5804,6 +5845,30 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_sync(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL
 uint16_t uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_FLUSH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_FLUSH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_flush(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_PENDING_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_PENDING_COUNT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_pending_count(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_track(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK_BATCH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_TRACKCLIENT_TRACK_BATCH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_trackclient_track_batch(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_AVATAR_URL

@@ -24,6 +24,7 @@ mod credential_store;
 mod files;
 mod request;
 mod store;
+mod track;
 pub use auth::{AuthClient, AuthPrompt, Authorization, AuthorizeResult, UserInfo};
 use consent::NativeConsentUi;
 pub use consent::{
@@ -37,6 +38,7 @@ pub use request::{
     TrustedRequestResponse,
 };
 pub use store::StoreClient;
+pub use track::{LaunchTrackEvent, LaunchTrackEventKind, TrackClient, TrackFlushResult};
 
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]

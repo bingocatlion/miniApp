@@ -36,6 +36,9 @@ mod files;
 #[path = "native_account_request.rs"]
 mod request;
 
+#[path = "native_account_track.rs"]
+mod track;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;
