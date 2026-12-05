@@ -45,4 +45,6 @@
 
 运行器现在会在任一 API 退出时中止当前窗口，保留诊断及已完成阶段回执。本机 Docker 使用真实 API 和 k6 核对了退出原因、保留采样及终止行为。 [回归记录](../bugfix/BugFix-20261205-dist-api-process-exit.md)
 
+资源采样加入 PostgreSQL 检查点的累计次数、写盘耗时与缓冲块数，回执保留实际检查点设置。隔离 PG17 通过手动检查点验证采样变化。后续满载要核对检查点、WAL 等待与 API 内存变化的时间关系。 [诊断记录](../bugfix/BugFix-20261205-dist-checkpoint-samples.md)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)

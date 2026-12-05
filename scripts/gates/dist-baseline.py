@@ -441,7 +441,7 @@ def process_sample(pid, root=Path('/proc')):
 
 
 def resource_sample(database, started, postgres_cpu, inside_container, load, api):
-    """Timestamp database waits and WAL counters, pressure and process memory."""
+    """Timestamp database waits, WAL and checkpoint I/O, pressure and process memory."""
     sample = {
         'elapsedSeconds': round(time.monotonic() - started, 3),
         'postgresCpuPctOfOneCore': postgres_cpu,
@@ -466,6 +466,11 @@ def resource_sample(database, started, postgres_cpu, inside_container, load, api
           SELECT json_build_object(
               'waits', (SELECT COALESCE(json_object_agg(wait_kind, backends), '{}'::json)
                         FROM active_waits),
+              'checkpoints', (SELECT json_build_object(
+                  'timed', num_timed, 'requested', num_requested,
+                  'writeMs', write_time, 'syncMs', sync_time,
+                  'buffersWritten', buffers_written, 'resetAt', stats_reset
+              ) FROM pg_stat_checkpointer),
               'wal', json_build_object(
                   'records', counters -> 'wal_records', 'bytes', counters -> 'wal_bytes',
                   'buffersFull', counters -> 'wal_buffers_full', 'writes', counters -> 'wal_write',
@@ -477,6 +482,7 @@ def resource_sample(database, started, postgres_cpu, inside_container, load, api
         """, timeout=3))
         sample['postgresActiveWaits'] = observed['waits']
         sample['postgresWal'] = observed['wal']
+        sample['postgresCheckpoints'] = observed['checkpoints']
     except subprocess.TimeoutExpired:
         sample['postgresSampleError'] = 'timeout'
     except subprocess.CalledProcessError:
@@ -642,8 +648,9 @@ def run_benchmark(args, private, services):
         (private / relative).symlink_to(SERVER / relative, target_is_directory=True)
     database, env = storage_env(args, private, services.database_url, services.redis_url)
     postgres_settings = json.loads(sql(database, """
-        SELECT json_object_agg(name, setting) FROM pg_settings
-        WHERE name IN ('fsync', 'synchronous_commit', 'track_wal_io_timing', 'wal_sync_method')
+        SELECT json_object_agg(name, current_setting(name)) FROM pg_settings
+        WHERE name IN ('fsync', 'synchronous_commit', 'track_wal_io_timing', 'wal_sync_method',
+                       'checkpoint_timeout', 'checkpoint_completion_target', 'max_wal_size')
     """))
     environment = {
         'architecture': os.uname().machine,
