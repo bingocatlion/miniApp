@@ -90,6 +90,18 @@ interface PlatformSecureCredentialStore {
     void delete_credential(string namespace);
 };
 
+[Trait, WithForeign]
+interface VirtualPathResolver {
+    [Throws=SdkError]
+    string sandbox_root(string app_id);
+
+    [Throws=SdkError]
+    string resolve(string app_id, string virtual_path);
+
+    [Throws=SdkError]
+    string to_virtual(string app_id, string real_path);
+};
+
 dictionary ConsentScope {
     string scope;
     string title;
@@ -131,6 +143,9 @@ interface MpSdkBuilder {
 
     [Throws=SdkError]
     void set_secure_credential_store(PlatformSecureCredentialStore store);
+
+    [Throws=SdkError]
+    void set_path_resolver(VirtualPathResolver resolver);
 
     [Async, Throws=SdkError]
     MpSdk build();
@@ -236,6 +251,12 @@ interface AppSession {
 
     [Throws=SdkError]
     TrackClient track();
+
+    [Async, Throws=SdkError]
+    string resolve_virtual_path(string path);
+
+    [Async, Throws=SdkError]
+    string to_virtual_path(string path);
 
     [Async, Throws=SdkError]
     string upload_file(string filename, string content_type, bytes data);

@@ -39,6 +39,9 @@ mod request;
 #[path = "native_account_track.rs"]
 mod track;
 
+#[path = "native_account_virtual_files.rs"]
+mod virtual_files;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;
@@ -116,6 +119,7 @@ struct Delivery {
 struct NativeAccountStack {
     admin: PgConnection,
     tenant: Uuid,
+    device: Device,
     app_ref: String,
     credential: GeneratedHostKey,
     origin: String,
@@ -380,6 +384,7 @@ impl NativeAccountStack {
         Self {
             admin,
             tenant,
+            device,
             app_ref,
             credential,
             origin,

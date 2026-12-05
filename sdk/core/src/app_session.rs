@@ -24,6 +24,10 @@ use crate::{
 
 mod track;
 pub use track::TrackClient;
+#[cfg(all(feature = "file", not(target_arch = "wasm32")))]
+mod virtual_files;
+#[cfg(all(feature = "file", not(target_arch = "wasm32")))]
+pub use virtual_files::VirtualPathResolver;
 
 /// Indicates why the host should refresh its cached mapped credential.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

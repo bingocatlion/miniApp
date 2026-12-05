@@ -28,6 +28,9 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_method_appsession_track",
     "uniffi_mp_sdk_ffi_fn_method_trackclient_track_batch",
     "uniffi_mp_sdk_ffi_fn_method_trackclient_flush",
+    "uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver",
+    "uniffi_mp_sdk_ffi_fn_method_appsession_resolve_virtual_path",
+    "uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path",
 }
 HOST_CLASSES = (
     "MpSdkBuilder",
@@ -37,6 +40,7 @@ HOST_CLASSES = (
     "FileManager",
     "RequestClient",
     "TrackClient",
+    "VirtualPathResolver",
     "KeystoreSecureStorage",
 )
 HOST_SUSPEND_METHODS = (
@@ -45,6 +49,8 @@ HOST_SUSPEND_METHODS = (
     ("RequestClient", "send"),
     ("TrackClient", "trackBatch"),
     ("TrackClient", "flush"),
+    ("AppSession", "resolveVirtualPath"),
+    ("AppSession", "toVirtualPath"),
 )
 LEGACY_CLASSES = ("SdkClient", "SdkConfig", "AuthManager", "AuthEventListener", "FileClient")
 LEGACY_SYMBOLS = {

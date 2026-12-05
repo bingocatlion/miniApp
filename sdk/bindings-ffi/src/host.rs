@@ -25,6 +25,7 @@ mod files;
 mod request;
 mod store;
 mod track;
+mod virtual_files;
 pub use auth::{AuthClient, AuthPrompt, Authorization, AuthorizeResult, UserInfo};
 use consent::NativeConsentUi;
 pub use consent::{
@@ -39,6 +40,8 @@ pub use request::{
 };
 pub use store::StoreClient;
 pub use track::{LaunchTrackEvent, LaunchTrackEventKind, TrackClient, TrackFlushResult};
+use virtual_files::NativeVirtualPathResolver;
+pub use virtual_files::VirtualPathResolver;
 
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]
@@ -227,6 +230,7 @@ enum HostFoundation {
         config: CoreConfig,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
+        path_resolver: Option<Arc<NativeVirtualPathResolver>>,
     },
     Ready(Arc<MpSdk>),
 }
@@ -261,6 +265,7 @@ impl MpSdkBuilder {
                 },
                 consent_ui: None,
                 credential_store: None,
+                path_resolver: None,
             }),
             auth_issuer: config.auth_issuer,
             identity: mp_sdk_core::HostIdentity::Mapped,
@@ -334,12 +339,13 @@ impl MpSdkBuilder {
     /// Initializes without contacting the platform and preserves core instance reuse.
     pub async fn build(&self) -> FfiResult<Arc<MpSdk>> {
         let mut foundation = self.foundation.lock().await;
-        let (config, consent_ui, credentials) = match &*foundation {
+        let (config, consent_ui, credentials, path_resolver) = match &*foundation {
             HostFoundation::Configured {
                 config,
                 consent_ui,
                 credential_store,
-            } => (config, consent_ui, credential_store),
+                path_resolver,
+            } => (config, consent_ui, credential_store, path_resolver),
             HostFoundation::Ready(sdk) => {
                 if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
                 {
@@ -367,6 +373,9 @@ impl MpSdkBuilder {
         }
         if let Some(credentials) = credentials {
             builder = builder.secure_credential_store(credentials.clone());
+        }
+        if let Some(resolver) = path_resolver {
+            builder = builder.path_resolver(resolver.clone());
         }
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);

@@ -378,6 +378,18 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     }
     for (swift_entry, kotlin_entry) in [
         ("func auth() throws", "fun auth(): AuthClient"),
+        (
+            "func setPathResolver(resolver: VirtualPathResolver) throws",
+            "fun setPathResolver(resolver: VirtualPathResolver)",
+        ),
+        (
+            "func resolveVirtualPath(path: String) async throws",
+            "suspend fun resolveVirtualPath(path: kotlin.String): kotlin.String",
+        ),
+        (
+            "func toVirtualPath(path: String) async throws",
+            "suspend fun toVirtualPath(path: kotlin.String): kotlin.String",
+        ),
         ("func request() throws", "fun request(): RequestClient"),
         ("func track() throws", "fun track(): TrackClient"),
         (

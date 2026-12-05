@@ -80,6 +80,8 @@ pub struct MpSdk {
     pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(feature = "updates")]
     pub(crate) virtual_file_prefix: crate::bridge::virtual_path::VirtualFilePrefix,
+    #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
     #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
@@ -485,6 +487,8 @@ pub struct MpSdkBuilder {
     consent_ui: Option<Arc<dyn crate::developer_auth::ConsentUi>>,
     #[cfg(feature = "updates")]
     virtual_file_prefix: String,
+    #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+    path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -521,6 +525,8 @@ impl MpSdkBuilder {
             consent_ui: None,
             #[cfg(feature = "updates")]
             virtual_file_prefix: "difile://".into(),
+            #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+            path_resolver: None,
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -576,6 +582,16 @@ impl MpSdkBuilder {
     #[cfg(feature = "updates")]
     pub fn virtual_file_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.virtual_file_prefix = prefix.into();
+        self
+    }
+
+    /// Supplies the trusted native resolver for this host's application sandboxes.
+    #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+    pub fn path_resolver(
+        mut self,
+        resolver: Arc<dyn crate::app_session::VirtualPathResolver>,
+    ) -> Self {
+        self.path_resolver = Some(resolver);
         self
     }
 
@@ -685,6 +701,14 @@ impl MpSdkBuilder {
             let same_prefix = virtual_file_prefix == instance.virtual_file_prefix;
             #[cfg(not(feature = "updates"))]
             let same_prefix = true;
+            #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+            let same_path_resolver = match (&self.path_resolver, &instance.path_resolver) {
+                (None, None) => true,
+                (Some(configured), Some(previous)) => Arc::ptr_eq(configured, previous),
+                _ => false,
+            };
+            #[cfg(not(all(feature = "file", feature = "updates", not(target_arch = "wasm32"))))]
+            let same_path_resolver = true;
             #[cfg(feature = "updates")]
             let same_provider = match (
                 &self.host_user_token_provider,
@@ -716,6 +740,7 @@ impl MpSdkBuilder {
             if same_runtime
                 && same_im
                 && same_prefix
+                && same_path_resolver
                 && same_provider
                 && same_identity
                 && same_storage
@@ -780,6 +805,8 @@ impl MpSdkBuilder {
             app_im: self.app_im,
             #[cfg(feature = "updates")]
             virtual_file_prefix,
+            #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+            path_resolver: self.path_resolver,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
             #[cfg(feature = "updates")]

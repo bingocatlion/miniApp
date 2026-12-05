@@ -92,7 +92,7 @@ pub use host::{
     NativeOtpPurpose, OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner,
     PlatformHostUserTokenProvider, PlatformSecureCredentialStore, RequestClient, StoreClient,
     Subscription, TrackClient, TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod,
-    TrustedRequestOptions, TrustedRequestResponse, UserInfo,
+    TrustedRequestOptions, TrustedRequestResponse, UserInfo, VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

@@ -222,6 +222,24 @@ tracker.track(LaunchTrackEvent(
 val delivery = tracker.flush()
 ```
 
+### Swift 和 Kotlin 的应用沙箱路径
+
+原生宿主在 `build()` 前通过 `setPathResolver` 注入 `VirtualPathResolver`。`sandboxRoot(appId)` 返回以该应用 ID 命名的现存沙箱目录。`resolve` 按 Dimina 的规则读取虚拟路由，`toVirtual` 把沙箱内的真实文件映射回虚拟路由。回调在 SDK 阻塞工作线程执行，必须支持并发调用。真实路径供受信宿主内部使用。小程序继续使用 `virtualFilePrefix` 下的虚拟路径。
+
+`AppSession.resolveVirtualPath` 和 `toVirtualPath` 都需要仍有效的绑定和已批准的 `file` 或 `media` 能力。SDK 校验真实文件的归属，反向转换后还会检查虚拟路径确实指向同一个文件。找不到文件时返回 1601，目录逃逸或无效路径返回 1103。
+
+```swift
+try builder.setPathResolver(resolver: diminaResolver)
+let localPath = try await appSession.resolveVirtualPath(path: selectedVirtualPath)
+let virtualPath = try await appSession.toVirtualPath(path: localPath)
+```
+
+```kotlin
+builder.setPathResolver(diminaResolver)
+val localPath = appSession.resolveVirtualPath(selectedVirtualPath)
+val virtualPath = appSession.toVirtualPath(localPath)
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -482,7 +500,7 @@ interface MpSdkBuilder {
   void set_host_token_provider(HostUserTokenProvider provider);
   void set_media_processor(PlatformMediaProcessor processor);
   void set_composition_processor(PlatformMediaCompositionProcessor processor);
-  void set_path_resolver(VirtualPathResolver resolver);
+  [Throws=SdkError] void set_path_resolver(VirtualPathResolver resolver);
   [Async, Throws=SdkError] MpSdk build();
 };
 
@@ -503,6 +521,8 @@ interface AppSession {
   AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
   [Throws=SdkError] RequestClient request();
   [Throws=SdkError] TrackClient track();
+  [Async, Throws=SdkError] string resolve_virtual_path(string path);
+  [Async, Throws=SdkError] string to_virtual_path(string path);
   [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
   [Async, Throws=SdkError] OpenFileMetadata file_metadata(string file_ref);
   [Async, Throws=SdkError] OpenFileMetadata download_file_to_path(string file_ref, string destination);
@@ -548,6 +568,7 @@ interface Subscription { void cancel(); };                  // 幂等，任意�
   [Throws=SdkError] void delete(string ns, string key);
 };
 [Trait, WithForeign] interface VirtualPathResolver {
+  [Throws=SdkError] string sandbox_root(string app_id);
   [Throws=SdkError] string resolve(string app_id, string virtual_path);
   [Throws=SdkError] string to_virtual(string app_id, string real_path);
 };

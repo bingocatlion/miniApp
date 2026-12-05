@@ -911,9 +911,13 @@ public protocol AppSessionProtocol : AnyObject {
     
     func request() throws  -> RequestClient
 
+    func resolveVirtualPath(path: String) async throws  -> String
+
     func store() throws  -> StoreClient
     
     func subscribeImMessages(listener: ImMessageListener) throws  -> Subscription
+
+    func toVirtualPath(path: String) async throws  -> String
 
     func track() throws  -> TrackClient
 
@@ -1112,6 +1116,23 @@ open func request()throws  -> RequestClient {
     )
 })
 }
+
+open func resolveVirtualPath(path: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_resolve_virtual_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(path)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
     
 open func store()throws  -> StoreClient {
     return try  FfiConverterTypeStoreClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -1126,6 +1147,23 @@ open func subscribeImMessages(listener: ImMessageListener)throws  -> Subscriptio
         FfiConverterTypeImMessageListener.lower(listener),$0
     )
 })
+}
+
+open func toVirtualPath(path: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(path)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
 
 open func track()throws  -> TrackClient {
@@ -9086,6 +9124,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
     
     func setConsentUi(ui: PlatformConsentUi) throws 
     
+    func setPathResolver(resolver: VirtualPathResolver) throws
+
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
     
 }
@@ -9188,6 +9228,13 @@ open func build()async throws  -> MpSdk {
 open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(self.uniffiClonePointer(),
         FfiConverterTypePlatformConsentUi.lower(ui),$0
+    )
+}
+}
+
+open func setPathResolver(resolver: VirtualPathResolver)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(self.uniffiClonePointer(),
+        FfiConverterTypeVirtualPathResolver.lower(resolver),$0
     )
 }
 }
@@ -12280,6 +12327,252 @@ public func FfiConverterTypeUserInfo_lift(_ pointer: UnsafeMutableRawPointer) th
 #endif
 public func FfiConverterTypeUserInfo_lower(_ value: UserInfo) -> UnsafeMutableRawPointer {
     return FfiConverterTypeUserInfo.lower(value)
+}
+
+
+
+
+public protocol VirtualPathResolver : AnyObject {
+
+    func resolve(appId: String, virtualPath: String) throws  -> String
+
+    func sandboxRoot(appId: String) throws  -> String
+
+    func toVirtual(appId: String, realPath: String) throws  -> String
+
+}
+
+open class VirtualPathResolverImpl:
+    VirtualPathResolver {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_virtualpathresolver(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_virtualpathresolver(pointer, $0) }
+    }
+
+
+
+
+open func resolve(appId: String, virtualPath: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_resolve(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),
+        FfiConverterString.lower(virtualPath),$0
+    )
+})
+}
+
+open func sandboxRoot(appId: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_sandbox_root(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),$0
+    )
+})
+}
+
+open func toVirtual(appId: String, realPath: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_to_virtual(self.uniffiClonePointer(),
+        FfiConverterString.lower(appId),
+        FfiConverterString.lower(realPath),$0
+    )
+})
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceVirtualPathResolver {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceVirtualPathResolver = UniffiVTableCallbackInterfaceVirtualPathResolver(
+        resolve: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            virtualPath: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.resolve(
+                     appId: try FfiConverterString.lift(appId),
+                     virtualPath: try FfiConverterString.lift(virtualPath)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        sandboxRoot: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.sandboxRoot(
+                     appId: try FfiConverterString.lift(appId)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        toVirtual: { (
+            uniffiHandle: UInt64,
+            appId: RustBuffer,
+            realPath: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> String in
+                guard let uniffiObj = try? FfiConverterTypeVirtualPathResolver.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.toVirtual(
+                     appId: try FfiConverterString.lift(appId),
+                     realPath: try FfiConverterString.lift(realPath)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterString.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeVirtualPathResolver.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface VirtualPathResolver: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitVirtualPathResolver() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_virtualpathresolver(&UniffiCallbackInterfaceVirtualPathResolver.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVirtualPathResolver: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<VirtualPathResolver>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = VirtualPathResolver
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> VirtualPathResolver {
+        return VirtualPathResolverImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: VirtualPathResolver) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VirtualPathResolver {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: VirtualPathResolver, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVirtualPathResolver_lift(_ pointer: UnsafeMutableRawPointer) throws -> VirtualPathResolver {
+    return try FfiConverterTypeVirtualPathResolver.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVirtualPathResolver_lower(_ value: VirtualPathResolver) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeVirtualPathResolver.lower(value)
 }
 
 
@@ -19844,10 +20137,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_request() != 12322) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_resolve_virtual_path() != 8792) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_store() != 39697) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_to_virtual_path() != 60852) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_track() != 61536) {
@@ -20852,6 +21151,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20999,6 +21301,15 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid() != 15081) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_resolve() != 28425) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_sandbox_root() != 22365) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_to_virtual() != 42702) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21041,6 +21352,7 @@ private var initializationResult: InitializationResult = {
     uniffiCallbackInitPlatformSecureCredentialStore()
     uniffiCallbackInitProgressListener()
     uniffiCallbackInitSdkUpdateListener()
+    uniffiCallbackInitVirtualPathResolver()
     return InitializationResult.ok
 }()
 

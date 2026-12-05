@@ -524,6 +524,27 @@ typedef void (*UniffiCallbackInterfaceSdkUpdateListenerMethod0)(uint64_t, RustBu
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD1
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod1)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD2
+typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod2)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_CONNECTION_STATE_LISTENER
 typedef struct UniffiVTableCallbackInterfaceConnectionStateListener {
@@ -659,6 +680,16 @@ typedef struct UniffiVTableCallbackInterfaceSdkUpdateListener {
     UniffiCallbackInterfaceSdkUpdateListenerMethod0 _Nonnull onUpdate;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceSdkUpdateListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER
+typedef struct UniffiVTableCallbackInterfaceVirtualPathResolver {
+    UniffiCallbackInterfaceVirtualPathResolverMethod0 _Nonnull resolve;
+    UniffiCallbackInterfaceVirtualPathResolverMethod1 _Nonnull sandboxRoot;
+    UniffiCallbackInterfaceVirtualPathResolverMethod2 _Nonnull toVirtual;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceVirtualPathResolver;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_ANIMATIONMANAGER
@@ -817,6 +848,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(void*_Nonnul
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_request(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_resolve_virtual_path(void*_Nonnull ptr, RustBuffer path
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -825,6 +861,11 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(void*_Nonnull ptr, void*_Nonnull listener, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TO_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TO_VIRTUAL_PATH
+uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path(void*_Nonnull ptr, RustBuffer path
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_TRACK
@@ -2692,6 +2733,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(void*_Nonnull ptr
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(void*_Nonnull ptr, void*_Nonnull ui, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(void*_Nonnull ptr, void*_Nonnull resolver, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(void*_Nonnull ptr, void*_Nonnull store, RustCallStatus *_Nonnull out_status
@@ -3130,6 +3176,36 @@ RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_phone_number(void*_Nonnull ptr, 
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_USERINFO_UNIONID
 RustBuffer uniffi_mp_sdk_ffi_fn_method_userinfo_unionid(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_VIRTUALPATHRESOLVER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_virtualpathresolver(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_VIRTUALPATHRESOLVER
+void uniffi_mp_sdk_ffi_fn_free_virtualpathresolver(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_VIRTUALPATHRESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_VIRTUALPATHRESOLVER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_virtualpathresolver(UniffiVTableCallbackInterfaceVirtualPathResolver* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_resolve(void*_Nonnull ptr, RustBuffer app_id, RustBuffer virtual_path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_sandbox_root(void*_Nonnull ptr, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+RustBuffer uniffi_mp_sdk_ffi_fn_method_virtualpathresolver_to_virtual(void*_Nonnull ptr, RustBuffer app_id, RustBuffer real_path, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FUNC_INIT_LOGGING
@@ -3603,6 +3679,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_request(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_RESOLVE_VIRTUAL_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_resolve_virtual_path(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_STORE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_store(void
@@ -3612,6 +3694,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_store(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_SUBSCRIBE_IM_MESSAGES
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TO_VIRTUAL_PATH
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_TO_VIRTUAL_PATH
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_to_virtual_path(void
 
 );
 #endif
@@ -5619,6 +5707,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_PATH_RESOLVER
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_CREDENTIAL_STORE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store(void
@@ -5911,6 +6005,24 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_phone_number(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_USERINFO_UNIONID
 uint16_t uniffi_mp_sdk_ffi_checksum_method_userinfo_unionid(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_RESOLVE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_resolve(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_SANDBOX_ROOT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_sandbox_root(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_VIRTUALPATHRESOLVER_TO_VIRTUAL
+uint16_t uniffi_mp_sdk_ffi_checksum_method_virtualpathresolver_to_virtual(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_ANIMATIONMANAGER_NEW

@@ -68,6 +68,9 @@ class AndroidAarChecks(unittest.TestCase):
                 "\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS)
                 + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
                 + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
+                + "public interface AppSessionInterface {\n"
+                + "    suspend fun resolveVirtualPath(path: String): String\n"
+                + "    suspend fun toVirtualPath(path: String): String\n}\n"
                 + "\npublic interface RequestClientInterface {\n    suspend fun send(options: TrustedRequestOptions): TrustedRequestResponse\n}\n"
                 + "\npublic interface TrackClientInterface {\n"
                 + "    suspend fun trackBatch(events: List<LaunchTrackEvent>): UInt\n"
