@@ -378,6 +378,8 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 源码包 `785a3e94` 复测的建连爬升为 34.413 秒。10,000 条认证连接保持 30.006 秒。50 条私聊送达 p95 为 16.223 ms，100 个本机 WebSocket 入队样本的 p95 为 0.213 ms。爬升期间观测到同机另有 Cargo 构建。 [源码包实测回执](../../../perf/baseline/im.json)
 
+`ce9a30b4` 的独立网关复测使用本机 Docker PostgreSQL 17.12 和 Redis 7.4.12。建连爬升 48.289 秒，10,000 条认证连接保持 30.007 秒。50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms。设备登记峰值为 10,000，断开后归零。 [复测回执](../../../perf/baseline/im.json)
+
 ## 4. mp-server 角色、扩缩与规格
 
 | `MP_ROLE` | 监听 | 启动的 worker | 副本（默认值） | 请求 / 限制（默认值） | HPA 指标 |
