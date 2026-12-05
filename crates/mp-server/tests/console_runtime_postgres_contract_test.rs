@@ -5,6 +5,9 @@
 #[path = "support/adapter_startup.rs"]
 mod adapter_startup;
 #[cfg(feature = "miniapp-distribution")]
+#[path = "contract/dev_release_runtime.rs"]
+mod dev_release_runtime;
+#[cfg(feature = "miniapp-distribution")]
 #[path = "support/manifest_fixture.rs"]
 mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]

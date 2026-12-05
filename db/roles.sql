@@ -293,6 +293,27 @@ GRANT SELECT (tenant_id, miniapp_id, client_id, webhook_url, webhook_events, web
 GRANT SELECT (id, is_default, review_mode, platform_sample_ratio) ON mp_saas.tenant_plan TO mp_review_app;
 GRANT SELECT (tenant_id, review_mode_override) ON mp_saas.tenant_settings TO mp_review_app;
 
+-- Publication reads membership, version and package data and writes only lifecycle columns.
+GRANT USAGE ON SCHEMA mp_miniapp, mp_developer, mp_auth TO mp_release_app;
+GRANT SELECT (id, tenant_id, org_id, app_id, app_alias, state, listing, revision, capabilities,
+              approved_scopes, min_dimina_version) ON mp_miniapp.miniapp TO mp_release_app;
+GRANT UPDATE (listing, revision) ON mp_miniapp.miniapp TO mp_release_app;
+GRANT SELECT (id, tenant_id, miniapp_id, version_name, state, declared_capabilities, declared_scopes,
+              package_id, revision) ON mp_miniapp.miniapp_version TO mp_release_app;
+GRANT UPDATE (state, revision) ON mp_miniapp.miniapp_version TO mp_release_app;
+GRANT SELECT (id, tenant_id, miniapp_id, storage_key, sha256, size_bytes)
+  ON mp_miniapp.package_artifact TO mp_release_app;
+GRANT SELECT (id, tenant_id, state) ON mp_developer.developer_org TO mp_release_app;
+GRANT SELECT (org_id, user_id, role, state) ON mp_developer.developer_member TO mp_release_app;
+GRANT SELECT (tenant_id, miniapp_id, client_id, webhook_url, webhook_events, webhook_disabled_at)
+  ON mp_auth.oauth_client TO mp_release_app;
+DO $$
+BEGIN
+  IF to_regprocedure('mp_release.storage_quota_allows(uuid)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_release.storage_quota_allows(uuid) TO mp_release_app;
+  END IF;
+END $$;
+
 -- SDK authorization evaluates only the current app, host binding and scope policy.
 GRANT USAGE ON SCHEMA mp_release TO mp_auth_app;
 GRANT SELECT (app_id, state, listing, approved_scopes, name) ON mp_miniapp.miniapp TO mp_auth_app;

@@ -338,6 +338,19 @@ Webhook 载荷：`{event_id, event, occurred_at, tenant_ref, app_id, data{…}}`
 
 `revision` 是小程序写入后的修订号。返回的 `release_ref` 可作为后续放量操作的路径参数。
 
+使用开发者组织 Owner 或 Admin 的控制台会话。请求头 `X-Request-Id` 使用 UUID v7。同样的请求重试时使用同一请求 ID，服务端在核对当前组织权限后重放已提交的响应。
+
+```sh
+curl --fail-with-body --request POST \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/apps/$MP_APP_REF/releases" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN" \
+  --header "X-Request-Id: $MP_REQUEST_ID" \
+  --header 'Content-Type: application/json' \
+  --data "{\"version_ref\":\"$MP_VERSION_REF\",\"ratio\":100,\"expected_revision\":4}"
+```
+
+示例中的修订号应替换为应用当前修订。对象存储与 `PACKAGE_BUCKET` 使用同一已配置的包桶。
+
 ```json catalog-dtos
 {
   "dev.releases.create": {

@@ -17,6 +17,8 @@ mod console_navigation;
 pub mod credentials;
 #[cfg(feature = "miniapp-distribution")]
 mod dev_app_metadata;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod dev_release;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod device_challenge;
 #[cfg(feature = "diesel-backend")]
@@ -78,6 +80,8 @@ mod tenant_inbox;
 mod tenant_review_decision;
 
 pub use console::ConsoleDeps;
+#[cfg(feature = "miniapp-distribution")]
+pub use dev_release::ReleaseRuntime;
 pub use state::AppState;
 
 use crate::errors::{ErrorCode, JsonApiError};
@@ -253,6 +257,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         #[cfg(feature = "miniapp-distribution")]
         if surface == Surface::Dev {
             dev_app_metadata::mount(_cfg, scope_prefix);
+            dev_release::mount(_cfg, scope_prefix);
         }
         #[cfg(feature = "miniapp-distribution")]
         if surface == Surface::Tenant {

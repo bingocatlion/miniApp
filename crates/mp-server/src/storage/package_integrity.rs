@@ -3,7 +3,7 @@
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-const MAX_PACKAGE_BYTES: u64 = 100 * 1024 * 1024;
+pub(crate) const MAX_PACKAGE_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Checks the exact length and SHA-256 of an object without buffering the package.
 pub(crate) async fn matches_package_digest(

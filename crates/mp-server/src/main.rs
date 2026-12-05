@@ -1352,15 +1352,34 @@ async fn main() -> std::io::Result<()> {
         .clone()
         .filter(|_| serves_dist)
         .map(services::snapshot_reader::SnapshotReader::new);
-    #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
-    let snapshot_invalidator = dist_snapshots.clone().map(|reader| {
-        // Share the serving process's local entries and publish committed evictions to peers.
-        let reader = match surface_cache.clone() {
-            Some(cache) => reader.with_redis(cache, system_metrics.clone()),
-            None => reader,
-        };
-        web::Data::new(reader)
-    });
+    #[cfg(feature = "miniapp-distribution")]
+    let snapshot_invalidator = dist_snapshots
+        .clone()
+        .or_else(|| {
+            db_pool
+                .clone()
+                .filter(|_| business_routes_enabled)
+                .map(services::snapshot_reader::SnapshotReader::new)
+        })
+        .map(|reader| {
+            // Share the serving process's local entries and publish committed evictions to peers.
+            #[cfg(feature = "redis-cache")]
+            let reader = match surface_cache.clone() {
+                Some(cache) => reader.with_redis(cache, system_metrics.clone()),
+                None => reader,
+            };
+            web::Data::new(reader)
+        });
+    #[cfg(feature = "miniapp-distribution")]
+    let release_runtime = snapshot_invalidator
+        .as_ref()
+        .filter(|_| business_routes_enabled)
+        .map(|reader| {
+            web::Data::new(surfaces::ReleaseRuntime::new(
+                file_storage.backend(),
+                reader.get_ref().clone(),
+            ))
+        });
     #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
     let worker_handles = {
         let mut handles = worker_handles;
@@ -1518,6 +1537,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
         if let Some(reader) = &snapshot_invalidator {
             app = app.app_data(reader.clone());
+        }
+        #[cfg(feature = "miniapp-distribution")]
+        if let Some(runtime) = &release_runtime {
+            app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(website) = &public_website_runtime {
