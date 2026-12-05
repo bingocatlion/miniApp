@@ -1436,6 +1436,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_DUAL_UI_PASS ")
+                || line.starts_with("BOUND_IOS_P2P_DUAL_UI_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
                 || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
@@ -6061,23 +6062,32 @@ async fn verify_bound_p2p_link(
         "--nocapture",
         "--ignored",
     ];
-    let receiver_screen = std::env::var_os("MP_TEST_F7_P2P_RECEIVER_SCREEN").as_deref()
+    let android_receiver_screen = std::env::var_os("MP_TEST_F7_P2P_RECEIVER_SCREEN").as_deref()
         == Some(std::ffi::OsStr::new("1"));
-    let dual_screen = std::env::var_os("MP_TEST_F7_P2P_DUAL_SCREEN").as_deref()
+    let android_dual_screen = std::env::var_os("MP_TEST_F7_P2P_DUAL_SCREEN").as_deref()
         == Some(std::ffi::OsStr::new("1"));
-    if dual_screen {
+    let ios_dual_screen = std::env::var_os("MP_TEST_F7_IOS_P2P_DUAL_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    assert!(!(ios_dual_screen && android_receiver_screen));
+    let dual_screen = android_dual_screen || ios_dual_screen;
+    let receiver_screen = android_receiver_screen || ios_dual_screen;
+    if android_dual_screen {
         assert!(
-            receiver_screen,
+            android_receiver_screen,
             "dual P2P screens require the receiver screen"
         );
         first["android_p2p_sender"] = json!(true);
         first["p2p_receiver_screen"] = json!(true);
     }
-    if receiver_screen {
+    if android_receiver_screen {
         second["p2p_receiver_screen"] = json!(true);
     }
+    if ios_dual_screen {
+        first["ios_p2p_role"] = json!("sender");
+        second["ios_p2p_role"] = json!("receiver");
+    }
     let mut left = NativeHostProbe::start(probe, &args, first).await;
-    // Android resumes one foreground activity at a time when both APKs are on one emulator.
+    // The two applications on a single device need separate foreground launches.
     let left_screen_listener = if dual_screen {
         Some(left.read("BOUND_P2P_LISTENER ").await)
     } else {
@@ -6174,11 +6184,15 @@ async fn verify_bound_p2p_link(
         .bind::<BigInt, _>(right_peer.app_id)
         .bind::<Text, _>(&queued)
         .get_result::<RemainingMailboxItems>(seed)
-        .expect("check mailbox storage after Android screen acknowledgement");
+        .expect("check mailbox storage after screen acknowledgement");
         assert_eq!(remaining.count, 0);
+    }
+    if android_receiver_screen {
         println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
     }
-    if dual_screen {
+    if ios_dual_screen {
+        println!("BOUND_IOS_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else if android_dual_screen {
         println!("BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
     } else {
         println!(
@@ -6200,13 +6214,11 @@ async fn verify_direct_p2p_payload(
     sender
         .write(json!({"action": "send", "peer": receiver_id, "payload_byte": payload_byte}))
         .await;
+    let sent = sender.read("BOUND_P2P_SENT ").await;
     receiver
-        .write(json!({"action": "receive", "peer": sender_id, "payload_byte": payload_byte}))
+        .write(json!({"action": "receive", "peer": sender_id, "payload_byte": payload_byte, "trace_id": sent}))
         .await;
-    let (sent, received) = tokio::join!(
-        sender.read("BOUND_P2P_SENT "),
-        receiver.read("BOUND_P2P_RECEIVED ")
-    );
+    let received = receiver.read("BOUND_P2P_RECEIVED ").await;
     let trace = Uuid::parse_str(&sent).unwrap();
     assert_eq!(trace, Uuid::parse_str(&received).unwrap());
     trace
@@ -6230,7 +6242,7 @@ fn read_bound_p2p_peer(
         device_id: i64,
     }
     let endpoint_id: String =
-        serde_json::from_str(report).expect("endpoint displayed by the Android screen");
+        serde_json::from_str(report).expect("endpoint displayed by the native screen");
     let device = diesel::sql_query(
         "SELECT account_id, device_id FROM ab_im.p2p_peers WHERE app_id = $1 AND endpoint_id = $2",
     )

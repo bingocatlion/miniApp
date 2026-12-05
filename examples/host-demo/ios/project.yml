@@ -7,8 +7,8 @@ packages:
     path: .
   Dimina:
     path: Generated/DiminaCore
-targets:
-  MiniAppHostImDemo:
+targetTemplates:
+  HostDemoApp:
     type: application
     platform: iOS
     sources:
@@ -24,11 +24,21 @@ targets:
         product: Dimina
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im
         'CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]': SimulatedKeychain.entitlements
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_IM_TEST_CONDITION) $(MP_HOST_BRIDGE_TEST_CONDITION) $(MP_HOST_P2P_CONDITION)"
+targets:
+  MiniAppHostImDemo:
+    templates: [HostDemoApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im
+  MiniAppHostP2pSender:
+    templates: [HostDemoApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.mp.demo.host-im.p2psender
   MiniAppHostImDemoUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -75,6 +85,14 @@ schemes:
     build:
       targets:
         MiniAppHostImDemo: all
+    test:
+      targets:
+        - MiniAppHostImNetworkUITests
+  MiniAppHostP2pDemo:
+    build:
+      targets:
+        MiniAppHostImDemo: all
+        MiniAppHostP2pSender: all
     test:
       targets:
         - MiniAppHostImNetworkUITests

@@ -225,6 +225,7 @@
   - 2026-12-02 Harmony 的 `p2p-iroh` 完成 `arm64-v8a` 与 `x86_64` 的 OHOS Rust Release 和 NAPI 交叉链接。两份 ELF 均完成符号核对，并用于 Dimina 四模块工程源码装配。DevEco 打包、Harmony 界面与真实设备对待验。 [双架构回执](../../../docs/gates/evidence/f7-local-harmony-p2p-ohos-ead5442e/receipt.json)
   - 2026-12-06 Android API 34 本机接收界面用真实授权开启 Iroh 监听，读取 1 KiB 直连消息，重进页面后两次同步同一条 1 KiB 离线消息。界面确认后再次同步为空，Docker PostgreSQL 核实该条记录已删除。发送方通过原生 SDK 接入，原有双 SDK 合同仍通过。三端完整界面与双物理设备验收待完成。 [界面回执](../../../docs/gates/evidence/f7-local-android-p2p-receiver-ui/receipt.json)
   - 2026-12-06 Android API 34 的两个独立调试应用执行双界面验收。两个账号通过实际界面互相发现、分别连接，各发送一条不同的 1 KiB 密文并核对对端、trace 和载荷。接收方关闭后，发送界面刷新列表并显示离线投递回执。接收方重开确认后，Docker PostgreSQL 核实离线记录已删除。iOS、Harmony 完整界面及双物理设备待验。 [双界面回执](../../../docs/gates/evidence/f7-local-android-p2p-dual-ui/receipt.json)
+  - 2026-12-06 iOS 27.2 同一模拟器上的两个独立应用 ID 通过 XCUITest 双向发现、连接和收发各 1 KiB 密文。接收界面逐字节核对载荷、trace 和对端。接收方退出后，原链路提交离线密文。重进页面后两次读取再显式确认，Docker PostgreSQL 确认记录已删除。Harmony 完整界面与两台物理设备直连仍待验。 [iOS 双界面回执](../../../docs/gates/evidence/f7-local-ios-p2p-dual-ui/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
 ## 13. F 退出联调（第 13–14 周，C2）

@@ -72,6 +72,8 @@ Web demo 可以接入指定的分发来源和演示 Host Key。分发面按设�
 
 Android P2P 本机双界面验收在同一模拟器安装两个调试应用 ID，各自使用应用私有配置和 SDK 存储。测试按账号角色把真实 Auth 与 Wire2 夹具分发到对应进程，经原生界面执行发现、连接、收发和确认。回环 Iroh 制品只用于本机验收，两台物理设备的直连验收按 12.2 单独记录。
 
+iOS 双界面验收同样使用两个独立应用 ID。单个 XCUITest 依次激活当前操作的应用，凭据由回环夹具按角色在内存交接。两个应用各持有自己的 Keychain 访问组和运行目录。生产导入继续使用系统文件选择器。
+
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
 

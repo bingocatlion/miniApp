@@ -12,22 +12,26 @@ struct HostP2pScreen: View {
     @StateObject private var model = HostP2pModel()
     @State private var importConfiguration = false
     @State private var payload = ""
+    @FocusState private var editingPayload: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("宿主会话") {
-                    if let account = model.accountID {
-                        LabeledContent("本机账号", value: account)
+                    if model.isBound {
+                        if let account = model.accountID {
+                            LabeledContent("本机账号", value: account)
+                        }
                         Button("关闭宿主会话", role: .destructive) { Task { await model.close() } }
                     } else {
-                        Button("导入本机配置") { importConfiguration = true }
+                        Button("导入本机配置", action: importHostConfiguration)
+                            .accessibilityIdentifier("host-p2p-import")
                     }
                     if let notice = model.notice {
                         Text(notice)
                     }
                 }
-                if model.accountID != nil {
+                if model.isBound {
                     peerControls
                     directControls
                     mailboxControls
@@ -35,18 +39,36 @@ struct HostP2pScreen: View {
             }
             .disabled(model.busy)
             .navigationTitle("宿主 P2P 演示")
-            .onChange(of: model.accountID) { _ in payload = "" }
+            .onChange(of: model.isBound) { _ in payload = "" }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成输入") { editingPayload = false }
+                        .accessibilityIdentifier("host-p2p-finish-editing")
+                }
+            }
             .fileImporter(isPresented: $importConfiguration, allowedContentTypes: [.json]) { result in
                 Task {
                     switch result {
                     case .success(let url):
-                        await model.start(url)
+                        await model.start { try HostDemoConfiguration.open(url) }
                     case .failure:
                         model.notice = "无法读取本机配置"
                     }
                 }
             }
         }
+    }
+
+    /// Uses Files normally and the ephemeral loopback fixture only in the instrumented build.
+    private func importHostConfiguration() {
+        #if MP_HOST_IM_UI_TEST
+        if let endpoint = ProcessInfo.processInfo.environment["MP_HOST_P2P_UI_FIXTURE"] {
+            Task { await model.start { try await HostImFixtureConfig.fetch(endpoint, requireImUserId: false) } }
+            return
+        }
+        #endif
+        importConfiguration = true
     }
 
     /// Shows the last completed registration and application-scoped discovery results.
@@ -56,11 +78,20 @@ struct HostP2pScreen: View {
             if let registration = model.lastRegistration {
                 LabeledContent("最近注册") { Text(registration, style: .time) }
             }
+            if let listener = model.listener {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("监听端点").font(.caption)
+                    Text(verbatim: listener.endpointId)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("host-p2p-listener")
+                }
+            }
             Button("发现在线设备") { Task { await model.discover() } }
             ForEach(model.peers, id: \.id) { peer in
                 Button("连接账号 \(peer.id.accountId) 的设备 \(peer.id.deviceId)") {
                     Task { await model.connect(peer.id) }
                 }
+                .accessibilityIdentifier("host-p2p-peer-\(peer.id.endpointId)")
             }
             if let peer = model.connectedPeer {
                 LabeledContent("当前目标设备", value: String(peer.deviceId))
@@ -75,18 +106,26 @@ struct HostP2pScreen: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .lineLimit(2...4)
+                .focused($editingPayload)
+                .accessibilityIdentifier("host-p2p-draft")
             Button("发送密文") {
                 Task { if await model.send(payload) { payload = "" } }
             }
             .disabled(model.connectedPeer == nil || payload.isEmpty)
             if let receipt = model.delivery {
-                LabeledContent("最近发送", value: receipt.delivery == .sent ? "已直连送达" : "已存入对方邮箱")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("最近发送").font(.caption)
+                    Text(receipt.delivery == .sent ? "已直连送达" : "已存入对方邮箱")
+                        .accessibilityIdentifier("host-p2p-delivery")
+                }
                 Text(verbatim: receipt.traceId).font(.caption).textSelection(.enabled)
+                    .accessibilityIdentifier("host-p2p-send-trace")
             }
             Button("接收直连数据") { Task { await model.receive() } }
                 .disabled(model.lastRegistration == nil)
             ForEach(model.direct, id: \.traceId) { message in
-                payloadRow("直连 \(message.traceId)", data: message.encryptedPayload)
+                payloadRow("直连", trace: message.traceId, data: message.encryptedPayload, sender: message.endpointId)
+                    .accessibilityIdentifier("host-p2p-direct-\(message.traceId)")
             }
         }
     }
@@ -101,20 +140,28 @@ struct HostP2pScreen: View {
                 }
             }
             ForEach(model.mailbox, id: \.itemId) { item in
-                payloadRow("邮箱 \(item.traceId)", data: item.encryptedPayload)
+                payloadRow("邮箱", trace: item.traceId, data: item.encryptedPayload)
+                    .accessibilityIdentifier("host-p2p-mailbox-\(item.traceId)")
             }
         }
     }
 
     /// Expands to selectable canonical Base64 without putting a large blob in every row.
-    private func payloadRow(_ label: String, data: Data) -> some View {
+    private func payloadRow(_ label: String, trace: String, data: Data, sender: String? = nil) -> some View {
         DisclosureGroup {
+            if let sender {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("发送端点").font(.caption)
+                    Text(verbatim: sender)
+                        .textSelection(.enabled)
+                }
+            }
             Text(verbatim: data.base64EncodedString())
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: label)
+                Text(verbatim: "\(label) \(trace)")
                 Text("\(data.count) 字节").font(.caption)
             }
         }
@@ -127,6 +174,7 @@ private final class HostP2pModel: ObservableObject {
     @Published private(set) var accountID: String?
     @Published private(set) var busy = false
     @Published private(set) var lastRegistration: Date?
+    @Published private(set) var listener: P2pPeerId?
     @Published private(set) var peers: [P2pPeer] = []
     @Published private(set) var connectedPeer: P2pPeerId?
     @Published private(set) var delivery: P2pSendReceipt?
@@ -138,14 +186,17 @@ private final class HostP2pModel: ObservableObject {
     private var session: HostP2pSession?
     private let logger = Logger(subsystem: "co.mp.host-demo", category: "p2p")
 
+    /// A bound launch can expose controls before its listener returns a verified account ID.
+    var isBound: Bool { session != nil }
+
     /// Builds an isolated SDK and admits one app under the imported host account.
-    func start(_ url: URL) async {
+    func start(loadConfiguration: () async throws -> HostDemoConfiguration) async {
         guard !busy, sdk == nil else { return }
         busy = true
         defer { busy = false }
         do {
-            let config = try HostDemoConfiguration.open(url)
-            guard config.nativeAccount != true, let token = config.hostUserToken, let userID = config.imUserId else {
+            let config = try await loadConfiguration()
+            guard config.nativeAccount != true, let token = config.hostUserToken else {
                 throw HostDemoConfigurationError.invalidConfiguration
             }
             let storage = try Foundation.FileManager.default.url(
@@ -158,7 +209,7 @@ private final class HostP2pModel: ObservableObject {
             session = try await HostP2pSession.bind(
                 sdk: sdk, selector: config.appId, hostUserToken: token
             )
-            accountID = userID
+            accountID = config.imUserId
             notice = "P2P 宿主会话已绑定"
             logger.debug("Bound P2P session ready")
         } catch {
@@ -172,7 +223,9 @@ private final class HostP2pModel: ObservableObject {
     /// Registers a listener for the current account and records when registration succeeded.
     func listen() async {
         await run(failure: "监听注册失败") { session in
-            _ = try await session.listen()
+            let peer = try await session.listen()
+            listener = peer
+            accountID = String(peer.accountId)
             lastRegistration = Date()
             notice = "监听已注册"
         }
@@ -244,6 +297,7 @@ private final class HostP2pModel: ObservableObject {
             self.session = nil
             accountID = nil
             lastRegistration = nil
+            listener = nil
             peers = []
             connectedPeer = nil
             delivery = nil

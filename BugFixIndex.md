@@ -763,3 +763,4 @@
 | 2026-12-06 | BF-20261206-SDK-ARTIFACT-SIZE-01 | SDK PR 缺少原生体积检查与六项汇总 | F6 / SDK CI | 原生测量只提供本机脚本，CI 单独保留各项 WASM 报告 | 阻断上限边界、制品配置与源码版本、失败报告留存 | [详情](docs/bugfix/BugFix-20261206-sdk-artifact-size-gate.md) |
 | 2026-12-06 | BF-20261206-SDK-LOG-REDACTION-01 | SDK 日志未命中脱敏规则仍重复分配 | F6 / SDK 日志 | 正则借用结果被反复复制，号码归一另外生成中间字符串 | 分配红绿对照、Unicode 与混合脱敏、ARM64 包及实际签名 Store 合同 | [详情](docs/bugfix/BugFix-20261206-sdk-log-redaction-allocations.md) |
 | 2026-12-06 | BF-20261206-F7-ANDROID-P2P-ACTIVITY-01 | 同一模拟器上的 P2P 双界面验收等待监听超时 | F7 / Android 验收夹具 | 两个应用同时调度前台 Activity，其中一个等待系统恢复窗口 | 监听回执控制启动顺序，双账号发现与界面收件合同 | [详情](docs/bugfix/BugFix-20261206-f7-android-p2p-activity-order.md) |
+| 2026-12-06 | BF-20261206-F7-IOS-P2P-CONTROLS-01 | iOS P2P 粘贴长密文后键盘遮挡发送，界面探针误读端点和展开行 | F7 / iOS P2P 演示 | 多行输入缺少关闭键盘操作，SwiftUI 会组合标签并向展开内容传播父标识 | 实际粘贴 1 KiB 密文、关闭键盘发送、核对监听和展开行 | [详情](docs/bugfix/BugFix-20261206-f7-ios-p2p-controls.md) |

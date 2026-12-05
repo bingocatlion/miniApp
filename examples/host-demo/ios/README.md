@@ -186,6 +186,24 @@ exec xcrun simctl spawn "$MP_F7_IOS_P2P_SIMULATOR" "$MP_F7_IOS_P2P_PROBE" "$@"
 
 另用发布版 SDK 切片构建 `MiniAppHostImDemo`，设置 `MP_HOST_P2P_CONDITION=MP_HOST_P2P`。选择 `MiniAppHostImDemoUITests/LocalP2PEntryTests`，验证 P2P 页打开系统文件选择器并在取消后回到宿主。
 
+### iOS 双界面 P2P 合同
+
+使用专用模拟器和上面生成的 Iroh 回环 SDK。在同一次构建中生成两个应用 ID 和网络测试包。两个 App 分别使用自己的 Keychain 和文件容器。
+
+```sh
+xcodebuild build-for-testing -project examples/host-demo/ios/MiniAppHostImDemo.xcodeproj \
+  -scheme MiniAppHostP2pDemo -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath "$demo_build/ios-p2p-ui" -parallel-testing-enabled NO \
+  MP_HOST_P2P_CONDITION=MP_HOST_P2P MP_HOST_IM_TEST_CONDITION=MP_HOST_IM_UI_TEST
+
+MP_F7_IOS_SIMULATOR="$simulator_id" MP_F7_IOS_XCTESTRUN="$xctestrun" \
+MP_F7_IOS_P2P_SENDER_APP="$sender_app" MP_F7_IOS_BACKEND="$p2p_platform_test_binary" \
+MP_F7_IOS_TEST_LOG="$demo_build/p2p-ui.log" MP_F7_IOS_RESULT="$demo_build/p2p-ui.xcresult" \
+scripts/migrate/test-env.sh run -- examples/host-demo/ios/NetworkUITests/p2p_fixture.py --run
+```
+
+`xctestrun` 与 `sender_app` 分别指向上述构建生成的 `.xctestrun` 和 `MiniAppHostP2pSender.app`。单个 XCUITest 切换两个已授权的界面，操作发现、连接、双向发送和离线邮箱确认。凭据通过一次性回环地址交接。测试记录只保留 UI 观察结果和服务端合同回执。
+
 ## 模拟器界面收发合同
 
 界面合同将签名的 iOS 应用和一个独立 Swift 模拟器进程用作两个宿主账号。先按前述方式准备签名的模拟器探针和小程序资源，再构建界面测试。下面的编译条件仅供这个测试方式使用。
