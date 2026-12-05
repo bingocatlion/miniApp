@@ -282,6 +282,7 @@
   - 2026-12-05 Android 显式转码支持输出 H.264／HEVC 并转换非 AAC 音轨。API 34 模拟器实测 H.264＋AMR 转 HEVC＋AAC、HEVC 转 H.264、同编码重新编码及取消。视频合成及其他宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-video-transcode.md)
   - 2026-12-05 小程序和 Swift、Kotlin 接入应用视频合成队列。通过当前票据的 `file.read` 签名下载处理素材，宿主可注入合成渲染器。原生默认渲染器的裁切与多轨能力继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-composition.md)
   - 2026-12-05 配置沙箱解析器的 iOS Dimina 宿主默认使用 AVFoundation 合成。支持裁切、指定画布和帧率、烘焙旋转、外部音轨替换及混音。图层与 Android 默认渲染器继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-ios-video-composition.md)
+  - 2026-12-05 Android Dimina 默认接入 Media3 合成。API 34 验证裁切、横竖画布、AAC 保留、AMR 转 AAC、静音和超时回收。Android 外部音轨、图层和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-video-composition.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

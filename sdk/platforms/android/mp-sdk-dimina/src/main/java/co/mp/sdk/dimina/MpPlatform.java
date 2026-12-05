@@ -23,6 +23,7 @@ import co.mp.sdk.PlatformConsentUi;
 import co.mp.sdk.PlatformDeviceSigner;
 import co.mp.sdk.VirtualPathResolver;
 import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor;
+import co.mp.sdk.media.nativecomposition.MpAndroidPlatformMediaCompositionProcessor;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -120,6 +121,7 @@ public final class MpPlatform implements AutoCloseable {
                     if (pathResolver != null) {
                         builder.setPathResolver(pathResolver);
                         builder.setMediaProcessor(new MpAndroidPlatformMediaProcessor(sdkContext));
+                        builder.setMediaCompositionProcessor(new MpAndroidPlatformMediaCompositionProcessor(sdkContext));
                     }
                 } catch (Exception | LinkageError failure) {
                     builder.close();

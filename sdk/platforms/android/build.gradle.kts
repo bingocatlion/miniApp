@@ -85,6 +85,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("com.googlecode.mp4parser:isoparser:1.0.6")
     implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-muxer:1.4.1")
     // Android runtime needs jnidispatch from jni/* in AAR; the plain JAR lacks Android native slices.
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     

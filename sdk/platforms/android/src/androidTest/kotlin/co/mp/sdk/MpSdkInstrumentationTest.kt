@@ -3,9 +3,11 @@ package co.mp.sdk
 import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import co.mp.sdk.media.nativecomposition.MpAndroidPlatformMediaCompositionProcessor
 import co.mp.sdk.media.nativecompressor.AndroidVideoExport
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor
@@ -23,6 +25,7 @@ import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @RunWith(AndroidJUnit4::class)
 class MpSdkInstrumentationTest {
@@ -205,14 +208,122 @@ class MpSdkInstrumentationTest {
         assertTrue(!output.exists())
     }
 
+    /** Reads the trimmed AVC/AAC result and compares pixels against the requested source time. */
+    @Test
+    fun testComposesTrimmedVideoIntoAnExactCanvas() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val output = File(tempDir, "composed.mp4")
+        val result = JSONObject(MpAndroidPlatformMediaCompositionProcessor(context).composeMediaJson(
+            compositionRequest(input, output),
+        ))
+        assertEquals(output.absolutePath, result.getString("output_local_path"))
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+        val video = mediaFormats(output).single { it.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_VIDEO_AVC }
+        assertEquals(320, video.getInteger(MediaFormat.KEY_WIDTH))
+        assertEquals(240, video.getInteger(MediaFormat.KEY_HEIGHT))
+        val duration = video.getLong(MediaFormat.KEY_DURATION)
+        assertTrue("Expected a 250 ms clip, found ${duration} us", duration in 215_000L..285_000L)
+
+        val early = frameBrightness(input, 80_000, 0.5f)
+        val expected = frameBrightness(input, 280_000, 0.5f)
+        val actual = frameBrightness(output, 80_000, 0.5f)
+        assertTrue("Fixture must distinguish the selected source interval", expected - early > 30)
+        assertTrue("Expected source brightness $expected, found $actual", kotlin.math.abs(actual - expected) <= 24)
+        assertTrue("Expected black letterbox", frameBrightness(output, 80_000, 0.03f) < 20)
+    }
+
+    /** Verifies the displayed portrait canvas and actual AAC re-encoding from an AMR input. */
+    @Test
+    fun testComposesPortraitVideoAndConvertsItsAudioToAac() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-h264-amr.mp4"))
+        val output = File(tempDir, "portrait-composed.mp4")
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AMR_NB), trackFormats(input))
+        MpAndroidPlatformMediaCompositionProcessor(context).composeMediaJson(compositionRequest(input, output, 240, 320))
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(output.absolutePath)
+            val frame = checkNotNull(reader.getFrameAtTime(80_000, MediaMetadataRetriever.OPTION_CLOSEST))
+            try {
+                assertEquals(240, frame.width)
+                assertEquals(320, frame.height)
+            } finally {
+                frame.recycle()
+            }
+        } finally {
+            reader.release()
+        }
+    }
+
+    /** Checks that disabling source audio produces one AVC track with no AAC stream. */
+    @Test
+    fun testComposesMutedVideo() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val output = File(tempDir, "muted-composed.mp4")
+        MpAndroidPlatformMediaCompositionProcessor(context).composeMediaJson(
+            compositionRequest(input, output, audioCodec = "none"),
+        )
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC), trackFormats(output))
+    }
+
+    /** Forcing a deadline leaves neither a published result nor an intermediate export. */
+    @Test
+    fun testCompositionTimeoutCleansItsDraft() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val output = File(tempDir, "timed-out-composition.mp4")
+        val processor = MpAndroidPlatformMediaCompositionProcessor(context, timeoutSeconds = 0)
+        try {
+            processor.composeMediaJson(compositionRequest(input, output))
+            throw AssertionError("Timed out composition returned success")
+        } catch (_: TimeoutException) {
+            assertTrue(!output.exists())
+            assertTrue(checkNotNull(tempDir.list()).none { it.startsWith(".mp-compose-") })
+            assertTrue(!processor.cancelCompositionTask("android-composition-test"))
+        }
+    }
+
+    /** Builds an app-session timeline envelope using the paths supplied after SDK staging. */
+    private fun compositionRequest(
+        input: File, output: File, width: Int = 320, height: Int = 240, audioCodec: String = "aac",
+    ): String {
+        val canvas = JSONObject().put("width", width).put("height", height)
+        val time = JSONObject().put("start_ms", 0).put("duration_ms", 250).put("source_start_ms", 200)
+        val tracks = org.json.JSONArray().put(JSONObject().put("id", "base").put("kind", "video")
+            .put("source", JSONObject().put("local_path", input.absolutePath)).put("time", time))
+        val timeline = JSONObject().put("duration_ms", 250).put("canvas", canvas).put("tracks", tracks)
+        val request = JSONObject().put("op", "compose").put("timeline", timeline)
+            .put("output", JSONObject().put("container", "mp4").put("resolution", canvas).put("audio_codec", audioCodec))
+            .put("options", JSONObject().put("app_session", true))
+        return JSONObject().put("task_id", "android-composition-test").put("request_json", request.toString())
+            .put("output_local_path", output.absolutePath).toString()
+    }
+
+    /** Decodes one real output frame and samples the requested height at its horizontal center. */
+    private fun frameBrightness(file: File, timeUs: Long, height: Float): Int {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(file.absolutePath)
+            val frame = checkNotNull(reader.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST))
+            return try {
+                android.graphics.Color.red(frame.getPixel(frame.width / 2, (frame.height * height).toInt()))
+            } finally {
+                frame.recycle()
+            }
+        } finally {
+            reader.release()
+        }
+    }
+
     /** Reads stream MIME types directly from an input or output file. */
-    private fun trackFormats(file: File): Set<String> {
+    private fun trackFormats(file: File): Set<String> =
+        mediaFormats(file).mapNotNull { it.getString(MediaFormat.KEY_MIME) }.toSet()
+
+    /** Reads the muxed stream metadata without invoking a decoder. */
+    private fun mediaFormats(file: File): List<MediaFormat> {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
-            return (0 until extractor.trackCount).mapNotNull {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
-            }.toSet()
+            return (0 until extractor.trackCount).map(extractor::getTrackFormat)
         } finally {
             extractor.release()
         }

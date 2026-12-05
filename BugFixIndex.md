@@ -732,3 +732,4 @@
 | 2026-12-05 | BF-20261205-ANDROID-VIDEO-TRANSCODE-01 | Android 无法输出 HEVC 或转换非 AAC 音轨 | F6 / Android 转码 | 显式转码复用固定 AVC 编码及音轨复制路径 | 模拟器实际回读 HEVC、AVC、AAC 输出及导出取消 | [详情](docs/bugfix/BugFix-20261205-android-video-transcode.md) |
 | 2026-12-05 | BF-20261205-NATIVE-VIDEO-COMPOSITION-01 | 小程序的视频合成入口返回 9012 | F6 / MPMedia | 合成处理器未接入应用票据和授权文件 | 本机签名票据、已发布文件下载、素材路径拒绝、输出校验与清理 | [详情](docs/bugfix/BugFix-20261205-native-video-composition.md) |
 | 2026-12-05 | BF-20261205-IOS-VIDEO-COMPOSITION-01 | iOS 合成忽略时间线裁切和画布 | F6 / AVFoundation | 原生处理器沿用普通压缩流程 | 实际读取输出帧、音轨、尺寸、时长、旋转及超时清理 | [详情](docs/bugfix/BugFix-20261205-ios-video-composition.md) |
+| 2026-12-05 | BF-20261205-ANDROID-VIDEO-COMPOSITION-01 | Android 合成沿用输入编码且裁切短于指定时长 | F6 / Media3 | 默认调用普通压缩，封装器按最后一帧自动估算结束时刻 | API 34 实际读取 250 ms、横竖画布与 H.264／AAC 轨道 | [详情](docs/bugfix/BugFix-20261205-android-video-composition.md) |

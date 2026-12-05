@@ -302,11 +302,13 @@ val transcode = media.transcodeVideo(TranscodeVideoOptions(
 
 ### Swift 和 Kotlin 的应用视频合成
 
-通过 `AppSession.media().composeVideoJson` 提交时间线。JSON 使用桥协议字段，轨道素材引用来自应用授权的 Open API 文件。SDK 使用该启动票据的虚拟路径解析器与签名下载。iOS Dimina 的 `MpPlatform.initialize` 在配置 `VirtualPathResolver` 时注册 AVFoundation 合成处理器。自行构建 SDK 的宿主可在构建前调用 `setMediaCompositionProcessor` 安装处理器。 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia)
+通过 `AppSession.media().composeVideoJson` 提交时间线。JSON 使用桥协议字段，轨道素材引用来自应用授权的 Open API 文件。SDK 使用该启动票据的虚拟路径解析器与签名下载。iOS 和 Android 的 Dimina 宿主在初始化时传入 `VirtualPathResolver` 即会注册默认合成处理器。自行构建 SDK 的宿主可在构建前调用 `setMediaCompositionProcessor` 安装处理器。 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia)
 
 iOS 默认处理器接受一条从时间线起点开始的主视频轨。`source_start_ms` 选择输入起点，`timeline.duration_ms` 确定导出长度，`track.time.duration_ms` 如提供须与时间线长度一致。处理器将素材方向烘焙到画面，按比例居中放入指定画布，可指定 `fps`，以 H.264 输出 MP4。
 
 默认将源音轨编码为 AAC。支持单条外部音轨替换和多条音轨混音，按各轨的 `start_ms`、`source_start_ms`、`duration_ms`、音量与淡入淡出参数合成。设置 `audio_codec: "none"` 可输出静音视频。当前 iOS 默认处理器对图层轨道、精确码率、分辨率预设或非默认质量选项返回 9016。
+
+Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。默认保留源 AAC 音轨或将源音轨转为 AAC，`audio_codec: "none"` 移除音轨。外部音轨、图层轨道、指定帧率和非默认编码设置当前返回 9016。 [Android 合成验收](../../bugfix/BugFix-20261205-android-video-composition.md)
 
 ```swift
 try builder.setMediaCompositionProcessor(processor: renderer)

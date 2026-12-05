@@ -315,7 +315,7 @@ while let Some(event) = events.next().await {
 
 - **只传路径，不传字节**：文件、图片、视频一律 `difile://…` 虚拟路径（前缀以宿主 `DiminaConfig.virtualFilePrefix` 为准，JS 壳从 `wx.env.USER_DATA_PATH` 推断）。原生用 `VirtualPathResolver` 解析到 `{dimina 沙箱}/{appId}/…`，拒绝 `..`、绝对路径、他人 appId 目录（1103）。
 - Rust 桥检查 `MPFile.upload.path`、`MPFile.download.to`、`MPMedia.compressImage` / `compressVideo` / `transcode` / `animationLoad` 的 `path`，以及 `MPP2P.send.file_path`。路径非法时返回 `1103 error.permission.denied` 和 `details.reason=invalid_virtual_path`，失败体省略原始路径。校验查看原始及 URL 解码后的路径段，拒绝空段、控制字符、跨应用目录和有歧义的分隔符。宿主解析器以票据确定的 appId 解析文件并检查实际文件的沙箱归属。
-- 原生 `MPMedia.compose` 需要 `media`、`file` 能力及应用的 `file.read` 授权。轨道的 `source.file_id` 使用 Open API 已发布文件的引用。SDK 通过签名下载将素材放入当前票据的任务目录。调用方传入路径或 URL 时返回 1103。配置 `PlatformMediaCompositionProcessor` 后，可用视频任务的查询、订阅和取消接口取得结果。iOS Dimina 会在初始化沙箱解析器时安装默认处理器。宿主缺少处理器或当前时间线超出处理器能力时返回 9016。 [宿主配置与支持范围](bindings.md#swift-和-kotlin-的应用视频合成)
+- 原生 `MPMedia.compose` 需要 `media`、`file` 能力及应用的 `file.read` 授权。轨道的 `source.file_id` 使用 Open API 已发布文件的引用。SDK 通过签名下载将素材放入当前票据的任务目录。调用方传入路径或 URL 时返回 1103。配置 `PlatformMediaCompositionProcessor` 后，可用视频任务的查询、订阅和取消接口取得结果。iOS 和 Android 的 Dimina 宿主会在初始化沙箱解析器时安装默认处理器。宿主缺少处理器或当前时间线超出处理器能力时返回 9016。 [宿主配置与支持范围](bindings.md#swift-和-kotlin-的应用视频合成)
 - Swift 和 Kotlin 宿主的 `VirtualPathResolver` 可注入 Dimina 的沙箱映射。`AppSession` 共享 Rust 桥的虚拟路径校验，并检查回调返回文件的真实目录归属。 [宿主绑定示例](bindings.md#swift-和-kotlin-的应用沙箱路径)
 - SDK 输出文件写到本 appId 的 dimina 临时目录并返回虚拟路径，小程序可直接 `<image src>`。
 - 单次 `data` 序列化 ≤ 512 KB（JSON 字符串过桥要拷贝两次）；超限 1001 `details.reason=payload_too_large`。

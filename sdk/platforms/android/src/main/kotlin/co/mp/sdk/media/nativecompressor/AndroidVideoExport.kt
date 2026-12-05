@@ -6,13 +6,16 @@ import android.os.Handler
 import android.os.HandlerThread
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.DefaultMuxer
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -24,7 +27,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-/** Runs one explicit transcode on its own Media3 application looper. */
+/** Runs one explicit export on its own Media3 application looper. */
 @OptIn(UnstableApi::class)
 internal class AndroidVideoExport(private val context: Context) : Closeable {
     private val thread = HandlerThread("mp-video-transcode").apply { start() }
@@ -35,6 +38,22 @@ internal class AndroidVideoExport(private val context: Context) : Closeable {
 
     /** Starts an exact-format export and waits on the SDK's native callback worker. */
     fun transcode(input: File, output: File, videoMime: String, encodeAudio: Boolean, timeoutSeconds: Long) {
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
+            .setEffects(Effects(emptyList(), listOf(forceVideoEncoding)))
+            .build()
+        val composition = Composition.Builder(EditedMediaItemSequence(item)).build()
+        export(composition, output, videoMime, encodeAudio, timeoutSeconds)
+    }
+
+    /** Runs a prepared timeline through the same encoder and cancellation lifecycle as a transcode. */
+    fun export(
+        composition: Composition,
+        output: File,
+        videoMime: String,
+        encodeAudio: Boolean,
+        timeoutSeconds: Long,
+        videoDurationMs: Long = C.TIME_UNSET,
+    ) {
         handler.post {
             if (completed.count == 0L) return@post
             try {
@@ -51,22 +70,18 @@ internal class AndroidVideoExport(private val context: Context) : Closeable {
                     }
                 }
                 val encoderFactory = DefaultEncoderFactory.Builder(context).setEnableFallback(false).build()
+                // Let the muxer write the final video sample with the requested clip end time.
+                val muxerFactory = DefaultMuxer.Factory(videoDurationMs)
                 val export = Transformer.Builder(context)
                     .setLooper(thread.looper)
                     .setEncoderFactory(encoderFactory)
+                    .setMuxerFactory(muxerFactory)
                     .setVideoMimeType(videoMime)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(listener)
                     .build()
-                // Keep the format conversion explicit even when input and output use the same video codec.
-                val encodeVideo = GlEffect { glContext, useHdr ->
-                    ScaleAndRotateTransformation.Builder().build().toGlShaderProgram(glContext, useHdr)
-                }
-                val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(input)))
-                    .setEffects(Effects(emptyList(), listOf(encodeVideo)))
-                    .build()
                 transformer = export
-                export.start(item, output.absolutePath)
+                export.start(composition, output.absolutePath)
             } catch (error: Exception) {
                 try {
                     transformer?.cancel()
@@ -116,5 +131,12 @@ internal class AndroidVideoExport(private val context: Context) : Closeable {
         if (completed.count == 0L) return
         failure = error
         completed.countDown()
+    }
+
+    companion object {
+        /** Requests video encoding even when the source codec and frame dimensions already match. */
+        val forceVideoEncoding = GlEffect { glContext, useHdr ->
+            ScaleAndRotateTransformation.Builder().build().toGlShaderProgram(glContext, useHdr)
+        }
     }
 }
