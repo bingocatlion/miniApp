@@ -1,13 +1,17 @@
 //! Persistent Store operations owned by the application binding.
 
+pub(crate) mod quota;
 mod sync;
+
+pub use quota::StoreInfo;
+use quota::{StoreQuota, CLOUD_PREFIX};
 
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::storage::RusqliteSdkStorage as StoreBackend;
 use crate::{
-    app_kv::{decode_envelope, now_ms, AppKv},
+    app_kv::{decode_envelope, encode_envelope, now_ms, validate_user_key, AppKv, AppKvEnvelope},
     app_session::AppSession,
     AppNamespace, MpSdk, SdkError, SdkResult,
 };
@@ -53,6 +57,7 @@ impl StoreAccess {
 pub struct StoreClient {
     session: AppSession,
     cloud: Option<String>,
+    quota: StoreQuota,
 }
 
 /// An unexpired entry in the current application's Store.
@@ -92,15 +97,20 @@ impl StoreClient {
     }
 
     /// Retains the app's authority without extending the lifetime of the SDK.
-    pub(crate) fn new(session: AppSession, cloud_user: Option<&str>) -> Self {
+    pub(crate) fn new(session: AppSession, cloud_user: Option<&str>, limit_bytes: u64) -> Self {
         let cloud = cloud_user.map(|user| {
             let account = Sha256::digest(user.as_bytes());
             format!(
-                "appkv-cloud::v1::{}::{account:x}::",
+                "{CLOUD_PREFIX}::{}::{account:x}::",
                 session.namespace().app_id()
             )
         });
-        Self { session, cloud }
+        let quota = StoreQuota::new(session.namespace(), limit_bytes);
+        Self {
+            session,
+            cloud,
+            quota,
+        }
     }
 
     /// Namespaces cloud values by the bound user and preserves local-only records.
@@ -125,15 +135,22 @@ impl StoreClient {
         let key = key.to_owned();
         let prefix = self.prefix();
         let cloud = self.cloud.is_some();
+        let quota = self.quota.clone();
         self.execute(StoreAccess::Write, move |storage| {
             Box::pin(async move {
-                let kv = AppKv::from_backend(storage, &prefix);
                 if cloud {
-                    sync::local_set(storage, &prefix, key, value, ttl_secs).await
-                } else if let Some(ttl) = ttl_secs {
-                    kv.set_with_ttl(&key, &value, ttl).await
+                    sync::local_set(storage, &prefix, key, value, ttl_secs, quota).await
                 } else {
-                    kv.set(&key, &value).await
+                    validate_user_key(&key)?;
+                    let value = encode_envelope(&AppKvEnvelope::new(value, ttl_secs)?)?;
+                    storage
+                        .update_store_rows(
+                            None,
+                            vec![(format!("{prefix}{key}"), Some(value))],
+                            Some(quota),
+                        )
+                        .await?;
+                    Ok(())
                 }
             })
         })
@@ -182,6 +199,15 @@ impl StoreClient {
                     Ok(storage.clear_store_rows(&prefix).await?)
                 }
             })
+        })
+        .await
+    }
+
+    /// Reports live byte usage and the configured limit for the application.
+    pub async fn info(&self) -> SdkResult<StoreInfo> {
+        let quota = self.quota.clone();
+        self.execute(StoreAccess::Read, move |storage| {
+            Box::pin(async move { storage.store_info(quota).await })
         })
         .await
     }

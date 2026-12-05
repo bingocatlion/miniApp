@@ -12,7 +12,10 @@ use serde_json::Value;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{StoreAccess, StoreBackend, StoreClient, SyncReport, SYNC_SCOPE};
+use super::{
+    quota::{StoreCheckpoint, StoreQuota, StoreWrite},
+    StoreAccess, StoreBackend, StoreClient, SyncReport, SYNC_SCOPE,
+};
 use crate::{
     app_kv::{decode_envelope, encode_envelope, now_ms, validate_user_key, AppKvEnvelope},
     app_token::decode_envelope as decode_reply,
@@ -26,8 +29,6 @@ const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CONSECUTIVE_CONFLICTS: usize = 8;
 const CONFLICT_PREFIX: &str = "__conflict::";
 const CONFLICT_TTL: i64 = 7 * 24 * 60 * 60 * 1_000;
-
-type Write = (String, Option<Vec<u8>>);
 
 #[derive(Default, Serialize, Deserialize)]
 struct State {
@@ -69,11 +70,20 @@ impl Checkpoint {
     }
 
     /// Commits the checkpoint and associated rows in one conditional storage transaction.
-    async fn commit(self, store: &StoreBackend, mut writes: Vec<Write>) -> SdkResult<()> {
+    async fn commit(
+        self,
+        store: &StoreBackend,
+        mut writes: Vec<StoreWrite>,
+        quota: Option<StoreQuota>,
+    ) -> SdkResult<()> {
         let state = serde_json::to_vec(&self.state).map_err(|_| storage_error())?;
         writes.push((self.key.clone(), Some(state)));
+        let checkpoint = StoreCheckpoint {
+            key: self.key,
+            expected: self.original,
+        };
         if !store
-            .update_store_checkpoint(self.key, self.original, writes)
+            .update_store_rows(Some(checkpoint), writes, quota)
             .await?
         {
             return Err(SdkError::StorageError(
@@ -140,6 +150,7 @@ pub(super) async fn local_set(
     key: String,
     value: Vec<u8>,
     ttl: Option<u64>,
+    quota: StoreQuota,
 ) -> SdkResult<()> {
     validate_cloud_key(&key)?;
     if key.starts_with(CONFLICT_PREFIX) {
@@ -155,6 +166,7 @@ pub(super) async fn local_set(
         .commit(
             store,
             vec![(format!("{prefix}{key}"), Some(encode_envelope(&value)?))],
+            Some(quota),
         )
         .await
 }
@@ -172,7 +184,7 @@ pub(super) async fn local_delete(store: &StoreBackend, prefix: &str, key: String
         checkpoint.state.dirty.insert(key.clone(), Uuid::now_v7());
     }
     checkpoint
-        .commit(store, vec![(format!("{prefix}{key}"), None)])
+        .commit(store, vec![(format!("{prefix}{key}"), None)], None)
         .await
 }
 
@@ -202,7 +214,7 @@ pub(super) async fn local_clear(store: &StoreBackend, prefix: &str) -> SdkResult
         }
     }
     let removed = writes.len() as u64;
-    checkpoint.commit(store, writes).await?;
+    checkpoint.commit(store, writes, None).await?;
     Ok(removed)
 }
 
@@ -239,7 +251,7 @@ async fn next_batch(store: &StoreBackend, prefix: &str) -> SdkResult<Option<Batc
         batch.generations.insert(key.clone(), generation);
     }
     checkpoint.state.batch = Some(batch.clone());
-    checkpoint.commit(store, Vec::new()).await?;
+    checkpoint.commit(store, Vec::new(), None).await?;
     Ok(Some(batch))
 }
 
@@ -249,6 +261,7 @@ async fn acknowledge(
     prefix: &str,
     id: Uuid,
     reply: OpenStoreSyncPushResponse,
+    quota: StoreQuota,
 ) -> SdkResult<(u64, u64)> {
     let mut checkpoint = Checkpoint::load(store, prefix).await?;
     let Some(batch) = checkpoint.state.batch.take().filter(|batch| batch.id == id) else {
@@ -297,7 +310,7 @@ async fn acknowledge(
     if !outstanding.is_empty() {
         return Err(invalid_reply());
     }
-    checkpoint.commit(store, writes).await?;
+    checkpoint.commit(store, writes, Some(quota)).await?;
     Ok((pushed, conflicts))
 }
 
@@ -307,6 +320,7 @@ async fn apply_page(
     prefix: &str,
     since: i64,
     page: OpenStoreSyncPullResponse,
+    quota: StoreQuota,
 ) -> SdkResult<u64> {
     let mut checkpoint = Checkpoint::load(store, prefix).await?;
     if checkpoint.state.cursor != since {
@@ -346,7 +360,7 @@ async fn apply_page(
     }
     let pulled = writes.len() as u64;
     checkpoint.state.cursor = cursor;
-    checkpoint.commit(store, writes).await?;
+    checkpoint.commit(store, writes, Some(quota)).await?;
     Ok(pulled)
 }
 
@@ -400,9 +414,12 @@ impl StoreClient {
                 )
                 .await?;
             let scope = prefix.to_owned();
+            let quota = self.quota.clone();
             let (pushed, conflicts) = self
                 .execute(StoreAccess::Write, move |store| {
-                    Box::pin(async move { acknowledge(store, &scope, batch.id, response).await })
+                    Box::pin(
+                        async move { acknowledge(store, &scope, batch.id, response, quota).await },
+                    )
                 })
                 .await?;
             report.pushed += pushed;
@@ -451,9 +468,10 @@ impl StoreClient {
                 .await?;
             let has_more = page.has_more;
             let scope = prefix.to_owned();
+            let quota = self.quota.clone();
             report.pulled += self
                 .execute(StoreAccess::Write, move |store| {
-                    Box::pin(async move { apply_page(store, &scope, since, page).await })
+                    Box::pin(async move { apply_page(store, &scope, since, page, quota).await })
                 })
                 .await?;
             if !has_more {
@@ -489,4 +507,82 @@ fn storage_error() -> SdkError {
 /// Reports an inconsistent issuer reply without exposing its data.
 fn invalid_reply() -> SdkError {
     crate::app_token::invalid_receipt()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::AppNamespace;
+    use serde_json::json;
+
+    /// A rejected pull can be replayed at the original cursor after local space is freed.
+    #[tokio::test]
+    async fn should_retry_a_rejected_quota_page_without_advancing_its_checkpoint() {
+        let temp = tempfile::tempdir().unwrap();
+        let storage = StoreBackend::open_with_app_id(temp.path().join("app.sqlite3"), 0).unwrap();
+        let app = AppNamespace::new(&mp_kernel::ids::PublicIdKind::MiniApp.encode(17)).unwrap();
+        let prefix = format!(
+            "{}::{}::account::",
+            super::super::CLOUD_PREFIX,
+            app.app_id()
+        );
+        let quota = StoreQuota::new(&app, 9);
+        local_set(
+            &storage,
+            &prefix,
+            "local".into(),
+            vec![1; 4],
+            None,
+            quota.clone(),
+        )
+        .await
+        .unwrap();
+        let page = || {
+            serde_json::from_value(json!({
+                "items": [
+                    {"key": "a", "value": 1, "deleted": false, "version": 1},
+                    {"key": "b", "value": 2, "deleted": false, "version": 2},
+                ],
+                "next_since": 2,
+                "has_more": false,
+            }))
+            .unwrap()
+        };
+
+        let failure = apply_page(&storage, &prefix, 0, page(), quota.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(failure.error_code(), 1304);
+        assert_eq!(
+            Checkpoint::load(&storage, &prefix)
+                .await
+                .unwrap()
+                .state
+                .cursor,
+            0
+        );
+        assert!(storage
+            .load_session_data(&format!("{prefix}a"))
+            .await
+            .unwrap()
+            .is_none());
+
+        local_delete(&storage, &prefix, "local".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            apply_page(&storage, &prefix, 0, page(), quota)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            Checkpoint::load(&storage, &prefix)
+                .await
+                .unwrap()
+                .state
+                .cursor,
+            2
+        );
+    }
 }

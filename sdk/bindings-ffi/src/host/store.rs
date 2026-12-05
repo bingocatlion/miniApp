@@ -1,4 +1,4 @@
-use mp_sdk_core::app_store::{KvPage, StoreClient as CoreStore, SyncReport};
+use mp_sdk_core::app_store::{KvPage, StoreClient as CoreStore, StoreInfo, SyncReport};
 
 use crate::{error::FfiResult, runtime::InstanceRuntime};
 
@@ -42,6 +42,11 @@ impl StoreClient {
     /// Removes all Store records belonging to the authorized application and returns their count.
     pub async fn clear(&self) -> FfiResult<u64> {
         Ok(self.core.clear().await?)
+    }
+
+    /// Returns the current application's live Store usage and limit.
+    pub async fn info(&self) -> FfiResult<StoreInfo> {
+        Ok(self.core.info().await?)
     }
 
     /// Synchronizes this app account's Store and returns the committed change counts.

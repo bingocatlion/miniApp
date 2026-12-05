@@ -1669,6 +1669,78 @@ async fn should_return_local_storage_metadata_when_the_database_is_corrupt() {
     fixture.sdk.shutdown().await.unwrap();
 }
 
+/// Enforces the default logical Store limit without deleting existing values.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reject_store_growth_at_the_default_quota() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    let limit = 10 * 1024 * 1024;
+    let key = "existing";
+    store
+        .set(key, vec![0; limit - key.len()], None)
+        .await
+        .unwrap();
+
+    let error = store.set("extra", vec![1], None).await.unwrap_err();
+
+    assert_eq!(error.error_code(), 1304);
+    assert_eq!(
+        error.record().details.as_ref().unwrap()["quota"],
+        json!({
+            "name": "store_bytes", "limit": limit, "used": limit,
+        })
+    );
+    assert_eq!(store.get("extra").await.unwrap(), None);
+    let info = store.info().await.unwrap();
+    assert_eq!(
+        (info.keys, info.bytes, info.limit_bytes),
+        (1, limit as u64, limit as u64)
+    );
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// Replacement and expiry free logical bytes without affecting a different app's allowance.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reuse_store_quota_after_replacement_expiry_and_delete() {
+    let mut fixture = AppBindingFixture::with_builder(|builder| builder.store_limit_bytes(8)).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let store = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let other = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    store.set("a", vec![0; 7], None).await.unwrap();
+    store.set("é", vec![1; 8], Some(0)).await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 8);
+    assert_eq!(
+        store
+            .set("a", vec![0; 8], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(store.get("a").await.unwrap(), Some(vec![0; 7]));
+    store.set("a", vec![0; 3], None).await.unwrap();
+    store.set("é", vec![1; 2], None).await.unwrap();
+    let info = store.info().await.unwrap();
+    assert_eq!((info.keys, info.bytes, info.limit_bytes), (2, 8, 8));
+    other.set("x", vec![2; 7], None).await.unwrap();
+    store.delete("a").await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 4);
+    assert_eq!(other.info().await.unwrap().bytes, 8);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
 /// Clears all records for one app, with existing handles for other apps still usable.
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]

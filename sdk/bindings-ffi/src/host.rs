@@ -240,6 +240,7 @@ enum HostFoundation {
         config: CoreConfig,
         modules: ModuleSet,
         locale: Option<String>,
+        store_limit_bytes: Option<u64>,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
@@ -279,6 +280,7 @@ impl MpSdkBuilder {
                 },
                 modules: ModuleSet::compiled(),
                 locale: None,
+                store_limit_bytes: None,
                 consent_ui: None,
                 credential_store: None,
                 path_resolver: None,
@@ -353,6 +355,22 @@ impl MpSdkBuilder {
         Ok(())
     }
 
+    /// Sets the application Store limit before the first successful build.
+    pub fn set_store_limit_bytes(&self, limit_bytes: u64) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured {
+            store_limit_bytes, ..
+        } = &mut *foundation
+        else {
+            return Err(SdkError::already_exists());
+        };
+        *store_limit_bytes = Some(limit_bytes);
+        Ok(())
+    }
+
     /// Installs the trusted host's UI before initialization starts.
     pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
         let mut foundation = self
@@ -392,6 +410,7 @@ impl MpSdkBuilder {
             config,
             modules,
             locale,
+            store_limit_bytes,
             consent_ui,
             credentials,
             path_resolver,
@@ -402,6 +421,7 @@ impl MpSdkBuilder {
                 config,
                 modules,
                 locale,
+                store_limit_bytes,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -411,6 +431,7 @@ impl MpSdkBuilder {
                 config,
                 modules,
                 locale,
+                store_limit_bytes,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -436,6 +457,9 @@ impl MpSdkBuilder {
         .modules(*modules);
         if let Some(locale) = locale {
             builder = builder.locale(locale);
+        }
+        if let Some(limit_bytes) = store_limit_bytes {
+            builder = builder.store_limit_bytes(*limit_bytes);
         }
         if let Some(issuer) = &self.auth_issuer {
             builder = builder.auth_issuer(issuer);

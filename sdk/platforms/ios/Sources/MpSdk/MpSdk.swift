@@ -9575,6 +9575,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
 
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
     
+    func setStoreLimitBytes(limitBytes: UInt64) throws
+
 }
 
 open class MpSdkBuilder:
@@ -9717,6 +9719,13 @@ open func setPathResolver(resolver: VirtualPathResolver)throws  {try rustCallWit
 open func setSecureCredentialStore(store: PlatformSecureCredentialStore)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(self.uniffiClonePointer(),
         FfiConverterTypePlatformSecureCredentialStore.lower(store),$0
+    )
+}
+}
+
+open func setStoreLimitBytes(limitBytes: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(self.uniffiClonePointer(),
+        FfiConverterUInt64.lower(limitBytes),$0
     )
 }
 }
@@ -12110,6 +12119,8 @@ public protocol StoreClientProtocol : AnyObject {
     
     func get(key: String) async throws  -> Data?
     
+    func info() async throws  -> StoreInfo
+
     func query(prefix: String, limit: UInt32, cursor: String?) async throws  -> KvPage
     
     func set(key: String, value: Data, ttlSecs: UInt64?) async throws 
@@ -12215,6 +12226,23 @@ open func get(key: String)async throws  -> Data? {
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
             liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func info()async throws  -> StoreInfo {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_info(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeStoreInfo.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
@@ -17188,6 +17216,80 @@ public func FfiConverterTypeStorageStats_lift(_ buf: RustBuffer) throws -> Stora
 #endif
 public func FfiConverterTypeStorageStats_lower(_ value: StorageStats) -> RustBuffer {
     return FfiConverterTypeStorageStats.lower(value)
+}
+
+
+public struct StoreInfo {
+    public var keys: UInt64
+    public var bytes: UInt64
+    public var limitBytes: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(keys: UInt64, bytes: UInt64, limitBytes: UInt64) {
+        self.keys = keys
+        self.bytes = bytes
+        self.limitBytes = limitBytes
+    }
+}
+
+
+
+extension StoreInfo: Equatable, Hashable {
+    public static func ==(lhs: StoreInfo, rhs: StoreInfo) -> Bool {
+        if lhs.keys != rhs.keys {
+            return false
+        }
+        if lhs.bytes != rhs.bytes {
+            return false
+        }
+        if lhs.limitBytes != rhs.limitBytes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(keys)
+        hasher.combine(bytes)
+        hasher.combine(limitBytes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStoreInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StoreInfo {
+        return
+            try StoreInfo(
+                keys: FfiConverterUInt64.read(from: &buf),
+                bytes: FfiConverterUInt64.read(from: &buf),
+                limitBytes: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StoreInfo, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.keys, into: &buf)
+        FfiConverterUInt64.write(value.bytes, into: &buf)
+        FfiConverterUInt64.write(value.limitBytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreInfo_lift(_ buf: RustBuffer) throws -> StoreInfo {
+    return try FfiConverterTypeStoreInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStoreInfo_lower(_ value: StoreInfo) -> RustBuffer {
+    return FfiConverterTypeStoreInfo.lower(value)
 }
 
 
@@ -23244,6 +23346,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes() != 58019) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task() != 24359) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23341,6 +23446,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_get() != 27876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_info() != 972) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_query() != 33090) {

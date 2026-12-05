@@ -4,6 +4,11 @@
 //! and incremental migration for app upgrades.
 
 use super::traits::{SdkStorage, SdkStorageStats};
+#[cfg(all(feature = "store", feature = "updates"))]
+use crate::app_store::{
+    quota::{StoreCheckpoint, StoreQuota, StoreWrite, UsageScan, STORE_VALUE_PREFIX},
+    StoreInfo,
+};
 use crate::errors::{Result, SdkError};
 #[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
@@ -114,52 +119,51 @@ pub struct IndexedDbSdkStorage {
 }
 
 impl IndexedDbSdkStorage {
-    /// Writes a Store page and checkpoint in the same IndexedDB transaction.
+    /// Checks quota and commits values and their checkpoint in one IndexedDB transaction.
     #[cfg(all(feature = "store", feature = "updates"))]
-    pub(crate) async fn update_store_checkpoint(
+    pub(crate) async fn update_store_rows(
         &self,
-        key: String,
-        expected: Option<Vec<u8>>,
-        writes: Vec<(String, Option<Vec<u8>>)>,
+        checkpoint: Option<StoreCheckpoint>,
+        writes: Vec<StoreWrite>,
+        quota: Option<StoreQuota>,
     ) -> Result<bool> {
-        let records = writes
-            .into_iter()
-            .map(|(key, data)| {
-                let id = Self::session_record_id(self.app_id, &key);
-                let value = data
-                    .map(|value| {
-                        serde_wasm_bindgen::to_value(&SessionDataRecord {
-                            id: id.clone(),
-                            app_id: self.app_id,
-                            key,
-                            value,
-                        })
-                    })
-                    .transpose()
-                    .map_err(|e| SdkError::Serialization(e.to_string()))?;
-                Ok((id, value))
-            })
-            .collect::<Result<Vec<_>>>()?;
         self.ensure_schema().await?;
         let db = self.open_db().await?;
-        let error = |error| SdkError::StorageError(format!("update Store checkpoint: {error}"));
+        let error = |error| SdkError::StorageError(format!("Store transaction: {error}"));
         let tx = db
             .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadWrite)
             .map_err(error)?;
         let result = async {
             let store = tx.store(STORE_SESSION_DATA).map_err(error)?;
-            let id = JsValue::from_str(&Self::session_record_id(self.app_id, &key));
-            let current = store.get(id).await.map_err(error)?;
-            let current = current
-                .map(serde_wasm_bindgen::from_value::<SessionDataRecord>)
-                .transpose()
-                .map_err(|e| SdkError::Serialization(e.to_string()))?
-                .map(|record| record.value);
-            if current != expected {
-                return Ok(false);
+            if let Some(checkpoint) = checkpoint {
+                let id = JsValue::from_str(&Self::session_record_id(self.app_id, &checkpoint.key));
+                let current = store.get(id).await.map_err(error)?;
+                let current = current
+                    .map(serde_wasm_bindgen::from_value::<SessionDataRecord>)
+                    .transpose()
+                    .map_err(|e| SdkError::Serialization(e.to_string()))?
+                    .map(|record| record.value);
+                if current != checkpoint.expected {
+                    return Ok(false);
+                }
             }
-            for (id, value) in records {
+            if let Some(quota) = quota {
+                let mut scan = quota.scan(&writes);
+                if scan.requires_check() {
+                    self.scan_store_usage(&store, &mut scan).await?;
+                    scan.check()?;
+                }
+            }
+            for (key, value) in writes {
+                let id = Self::session_record_id(self.app_id, &key);
                 if let Some(value) = value {
+                    let value = serde_wasm_bindgen::to_value(&SessionDataRecord {
+                        id,
+                        app_id: self.app_id,
+                        key,
+                        value,
+                    })
+                    .map_err(|error| SdkError::Serialization(error.to_string()))?;
                     store.put(&value, None).await.map_err(error)?;
                 } else {
                     store.delete(JsValue::from_str(&id)).await.map_err(error)?;
@@ -176,6 +180,52 @@ impl IndexedDbSdkStorage {
             Err(error) => {
                 let _ = tx.abort().await;
                 Err(error)
+            }
+        }
+    }
+
+    /// Reports usage from a single IndexedDB read snapshot.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn store_info(&self, quota: StoreQuota) -> Result<StoreInfo> {
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let error = |error| SdkError::StorageError(format!("read Store usage: {error}"));
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadOnly)
+            .map_err(error)?;
+        let store = tx.store(STORE_SESSION_DATA).map_err(error)?;
+        let mut scan = quota.scan(&[]);
+        self.scan_store_usage(&store, &mut scan).await?;
+        tx.done().await.map_err(error)?;
+        Ok(scan.info())
+    }
+
+    /// Reads bounded batches from the caller's transaction without loading the whole database.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    async fn scan_store_usage(&self, store: &rexie::Store, scan: &mut UsageScan<'_>) -> Result<()> {
+        const BATCH_SIZE: u32 = 64;
+        let mut after: Option<String> = None;
+        loop {
+            let range = self.store_key_range(STORE_VALUE_PREFIX, after.as_deref())?;
+            let batch = store
+                .get_all(Some(range), Some(BATCH_SIZE))
+                .await
+                .map_err(|error| SdkError::storage(format!("read Store usage: {error}")))?;
+            let finished = batch.len() < BATCH_SIZE as usize;
+            for value in batch {
+                let record: SessionDataRecord = serde_wasm_bindgen::from_value(value)
+                    .map_err(|error| SdkError::storage(format!("decode Store row: {error}")))?;
+                if record.app_id != self.app_id
+                    || !record.key.starts_with(STORE_VALUE_PREFIX)
+                    || record.id != Self::session_record_id(self.app_id, &record.key)
+                {
+                    return Err(SdkError::storage("Store row does not match its key range"));
+                }
+                scan.observe(&record.key, &record.value)?;
+                after = Some(record.key);
+            }
+            if finished {
+                return Ok(());
             }
         }
     }

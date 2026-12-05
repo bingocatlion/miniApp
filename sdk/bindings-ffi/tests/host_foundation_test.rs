@@ -455,6 +455,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(swift.contains("func setStoreLimitBytes(limitBytes: UInt64) throws"));
+    assert!(swift.contains("func info() async throws  -> StoreInfo"));
+    assert!(kotlin.contains("fun setStoreLimitBytes(limitBytes: kotlin.ULong)"));
+    assert!(kotlin.contains("suspend fun info(): StoreInfo"));
     assert!(
         swift.contains("func setLocale(locale: String) throws"),
         "Swift needs a native host locale configuration"

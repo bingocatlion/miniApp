@@ -2858,6 +2858,11 @@ void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(void*_Nonnull pt
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(void*_Nonnull ptr, void*_Nonnull store, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(void*_Nonnull ptr, uint64_t limit_bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_OPENFILEQUEUE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_OPENFILEQUEUE
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_openfilequeue(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3186,6 +3191,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_delete(void*_Nonnull ptr, RustB
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_GET
 uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_get(void*_Nonnull ptr, RustBuffer key
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_INFO
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_info(void*_Nonnull ptr
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_QUERY
@@ -5948,6 +5958,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_st
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORE_LIMIT_BYTES
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_CANCEL_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_OPENFILEQUEUE_CANCEL_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task(void
@@ -6144,6 +6160,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_GET
 uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_get(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_INFO
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_INFO
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_info(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_QUERY

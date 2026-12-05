@@ -127,6 +127,7 @@ async fn host(origin: &str) -> Arc<MpSdk> {
         storage_root: format!("app-store-fixture-{}", uuid::Uuid::new_v4()).into(),
     })
     .device("browser-store-contract", "web", Arc::new(BrowserSigner))
+    .store_limit_bytes(1024)
     .build()
     .await
     .unwrap()
@@ -204,6 +205,21 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     b.set("key", vec![2], None).await.unwrap();
     c.set("key", vec![3], None).await.unwrap();
 
+    assert_eq!(
+        a.set("key", vec![4; 1022], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(a.get("key").await.unwrap(), Some(vec![1]));
+    let usage = a.info().await.unwrap();
+    assert_eq!((usage.keys, usage.bytes, usage.limit_bytes), (1, 4, 1024));
+    a.set("key", vec![1; 1021], None).await.unwrap();
+    assert_eq!(a.info().await.unwrap().bytes, 1024);
+    assert_eq!(b.info().await.unwrap().bytes, 4);
+    a.set("key", vec![1], None).await.unwrap();
+
     let prefix = "draft%_\u{ffff}";
     let before = format!("{prefix}\u{10ffff}");
     let after = format!("{before}draft");
@@ -228,6 +244,21 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     assert!(a.query("", 0, None).await.unwrap().items.is_empty());
     assert_eq!(b.get("key").await.unwrap(), Some(vec![2]));
     assert_eq!(c.get("key").await.unwrap(), Some(vec![3]));
+    for index in 0..66 {
+        a.set(&format!("x{index:02}"), Vec::new(), None)
+            .await
+            .unwrap();
+    }
+    let usage = a.info().await.unwrap();
+    assert_eq!((usage.keys, usage.bytes), (66, 198));
+    assert_eq!(
+        a.set("x66", vec![0; 824], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert_eq!(a.clear().await.unwrap(), 66);
     a.set("key", vec![1], None).await.unwrap();
 
     first.unbind_app(&app, true).await.unwrap();

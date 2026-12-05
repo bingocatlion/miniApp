@@ -1,6 +1,11 @@
 //! Rusqlite storage implementation for Native platforms
 
 use super::traits::{SdkStorage, SdkStorageStats};
+#[cfg(all(feature = "store", feature = "updates"))]
+use crate::app_store::{
+    quota::{StoreCheckpoint, StoreQuota, StoreWrite, UsageScan, STORE_VALUE_PREFIX},
+    StoreInfo,
+};
 use crate::errors::{Result, SdkError};
 #[cfg(feature = "im")]
 use crate::messaging_client::{ClientDeviceInfo, Message};
@@ -24,32 +29,51 @@ pub struct RusqliteSdkStorage {
 }
 
 impl RusqliteSdkStorage {
-    /// Writes Store data and its checkpoint atomically if the observed checkpoint still matches.
+    /// Checks and writes the Store values and optional checkpoint in one SQLite transaction.
     #[cfg(all(feature = "store", feature = "updates"))]
-    pub(crate) async fn update_store_checkpoint(
+    pub(crate) async fn update_store_rows(
         &self,
-        key: String,
-        expected: Option<Vec<u8>>,
-        writes: Vec<(String, Option<Vec<u8>>)>,
+        checkpoint: Option<StoreCheckpoint>,
+        writes: Vec<StoreWrite>,
+        quota: Option<StoreQuota>,
     ) -> Result<bool> {
         self.with_connection(move |conn, app_id| {
-            let error = |error| SdkError::StorageError(format!("update Store checkpoint: {error}"));
-            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(error)?;
-            let current = tx.query_row(
-                "SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2",
-                params![app_id, key], |row| row.get::<_, Vec<u8>>(0),
-            ).optional().map_err(error)?;
-            if current != expected { return Ok(false); }
-            for (key, data) in writes {
-                if let Some(data) = data {
-                    tx.execute("INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)", params![app_id, key, data]).map_err(error)?;
-                } else {
-                    tx.execute("DELETE FROM session_data WHERE app_id = ?1 AND key = ?2", params![app_id, key]).map_err(error)?;
+            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(store_transaction_error)?;
+            if let Some(checkpoint) = checkpoint {
+                let current = tx.query_row(
+                    "SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2",
+                    params![app_id, checkpoint.key], |row| row.get::<_, Vec<u8>>(0),
+                ).optional().map_err(store_transaction_error)?;
+                if current != checkpoint.expected { return Ok(false); }
+            }
+            if let Some(quota) = quota {
+                let mut scan = quota.scan(&writes);
+                if scan.requires_check() {
+                    scan_store_usage(&tx, app_id, &mut scan)?;
+                    scan.check()?;
                 }
             }
-            tx.commit().map_err(error)?;
+            for (key, data) in writes {
+                if let Some(data) = data {
+                    tx.execute("INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)", params![app_id, key, data]).map_err(store_transaction_error)?;
+                } else {
+                    tx.execute("DELETE FROM session_data WHERE app_id = ?1 AND key = ?2", params![app_id, key]).map_err(store_transaction_error)?;
+                }
+            }
+            tx.commit().map_err(store_transaction_error)?;
             Ok(true)
         }).await
+    }
+
+    /// Reports usage from a single SQLite read snapshot.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn store_info(&self, quota: StoreQuota) -> Result<StoreInfo> {
+        self.with_connection(move |conn, app_id| {
+            let mut scan = quota.scan(&[]);
+            scan_store_usage(conn, app_id, &mut scan)?;
+            Ok(scan.info())
+        })
+        .await
     }
 
     /// Deletes only the application Store namespace with one atomic SQL statement.
@@ -547,6 +571,30 @@ impl RusqliteSdkStorage {
         }
         Ok(())
     }
+}
+
+/// Streams application values within the caller's SQLite snapshot or write transaction.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn scan_store_usage(conn: &Connection, app_id: i64, scan: &mut UsageScan<'_>) -> Result<()> {
+    let upper = store_prefix_end(STORE_VALUE_PREFIX)?;
+    let mut select = conn
+        .prepare("SELECT key, value FROM session_data WHERE app_id = ?1 AND key >= ?2 AND key < ?3")
+        .map_err(store_transaction_error)?;
+    let mut rows = select
+        .query(params![app_id, STORE_VALUE_PREFIX, upper])
+        .map_err(store_transaction_error)?;
+    while let Some(row) = rows.next().map_err(store_transaction_error)? {
+        let key: String = row.get(0).map_err(store_transaction_error)?;
+        let value: Vec<u8> = row.get(1).map_err(store_transaction_error)?;
+        scan.observe(&key, &value)?;
+    }
+    Ok(())
+}
+
+/// Reports a Store transaction failure without logging row contents.
+#[cfg(all(feature = "store", feature = "updates"))]
+fn store_transaction_error(error: rusqlite::Error) -> SdkError {
+    SdkError::StorageError(format!("Store transaction: {error}"))
 }
 
 /// Finds the exclusive end of the literal range in SQLite's binary UTF-8 order.

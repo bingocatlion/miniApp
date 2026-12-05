@@ -147,6 +147,9 @@ interface MpSdkBuilder {
     void set_locale(string locale);
 
     [Throws=SdkError]
+    void set_store_limit_bytes(u64 limit_bytes);
+
+    [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);
 
     [Throws=SdkError]
@@ -399,6 +402,12 @@ dictionary SyncReport {
     u64 conflicts;
 };
 
+dictionary StoreInfo {
+    u64 keys;
+    u64 bytes;
+    u64 limit_bytes;
+};
+
 interface StoreClient {
     [Async, Throws=SdkError]
     bytes? get(string key);
@@ -414,6 +423,9 @@ interface StoreClient {
 
     [Async, Throws=SdkError]
     u64 clear();
+
+    [Async, Throws=SdkError]
+    StoreInfo info();
 
     [Async, Throws=SdkError]
     SyncReport sync();

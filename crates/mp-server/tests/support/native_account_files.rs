@@ -295,6 +295,43 @@ async fn should_use_the_native_host_locale_for_the_distributed_manifest() {
     stack.stop().await;
 }
 
+/// Enforces the configured native Store quota using an actual distribution ticket.
+#[actix_web::test]
+async fn should_enforce_the_configured_native_store_quota_after_real_launch() {
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"file\",\"store\"]' WHERE app_id=$1",
+    )
+    .bind::<diesel::sql_types::Text, _>(&stack.app_ref)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let sdk = open_host(&mut stack, |builder| {
+        builder.set_store_limit_bytes(4).unwrap()
+    })
+    .await;
+    let launch = sdk.prepare_launch(stack.app_ref.clone()).await.unwrap();
+    let session = sdk
+        .bind_native_app(stack.app_ref.clone(), launch.ticket.unwrap())
+        .await
+        .unwrap();
+    let store = session.store().unwrap();
+    store.set("a".into(), vec![1; 3], None).await.unwrap();
+    let info = store.info().await.unwrap();
+    assert_eq!((info.keys, info.bytes, info.limit_bytes), (1, 4, 4));
+    let error = store.set("b".into(), vec![2], None).await.unwrap_err();
+    let failure = error.failure();
+    assert_eq!(failure.code, 1304);
+    let details: serde_json::Value =
+        serde_json::from_str(failure.details_json.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        details["quota"],
+        json!({"name": "store_bytes", "limit": 4, "used": 4})
+    );
+    assert_eq!(store.get("b".into()).await.unwrap(), None);
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
 /// Exercises uploads and signed reads through the native entry points and the real Open API.
 #[actix_web::test]
 async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host() {

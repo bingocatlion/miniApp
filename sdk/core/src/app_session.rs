@@ -170,6 +170,7 @@ impl AppSession {
         Ok(crate::app_store::StoreClient::new(
             self.clone(),
             account.as_deref(),
+            sdk.store_limit_bytes,
         ))
     }
 

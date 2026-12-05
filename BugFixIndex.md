@@ -748,3 +748,4 @@
 | 2026-12-06 | BF-20261206-APP-FILE-CLIENT-01 | Swift 和 Kotlin 缺少 `AppSession.file()` | F6 / UniFFI | 应用传输方法已实现，尚未汇集到按启动票据创建的文件接口 | 实库直传、队列、签名下载与票据关闭，标准和兼容接口生成 | [详情](docs/bugfix/BugFix-20261206-app-file-client.md) |
 | 2026-12-06 | BF-20261206-NATIVE-MODULE-SELECTION-01 | 原生宿主无法选择启用的模块 | F6 / UniFFI 与桥接 | 构造器未接入内核 `ModuleSet`，桥注册读取编译时模块清单 | 无 IM、标准与 P2P 绑定及真实文件票据合同 | [详情](docs/bugfix/BugFix-20261206-native-module-selection.md) |
 | 2026-12-06 | BF-20261206-NATIVE-HOST-LOCALE-01 | 原生宿主无法配置启动语言 | F6 / UniFFI 与平台 HTTP | 原生启动入口总是使用默认启动选项，实例没有语言配置 | 平台签名请求头、单次覆盖、真实清单语言及构建重试 | [详情](docs/bugfix/BugFix-20261206-native-host-locale.md) |
+| 2026-12-06 | BF-20261206-STORE-QUOTA-01 | 应用 Store 写入与云同步未校验本地配额 | F6 / Store、SQLite、IndexedDB | 写入事务没有统计当前应用的逻辑用量 | 默认上限、并发竞争、过期回收、拉取页原子重试及原生实库 | [详情](docs/bugfix/BugFix-20261206-store-quota.md) |

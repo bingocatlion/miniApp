@@ -101,6 +101,20 @@ val sdk = builder.build()
 
 在 `build()` 前调用 `builder.setLocale(locale: "ja-JP")`（Swift）或 `builder.setLocale("ja-JP")`（Kotlin）配置一个语言标签。平台分发与 Auth 请求使用该值作为 `Accept-Language`，`prepareLaunch` 生成的清单链接使用相同的 `lang`，在线启动和缓存恢复共用这条规则。默认启动语言为 `en-US`。格式错误在构建前校验，宿主可修正后重试。首次构建成功后语言固定。
 
+### Swift 和 Kotlin 的应用 Store 配额
+
+`setStoreLimitBytes` 在首次成功构建前设置本地 Store 每应用的字节上限，默认 10 MiB。`AppSession.store().info()` 返回 `keys`、`bytes` 和 `limitBytes`。字节数为未过期记录的 UTF-8 键名和原始值之和，包含本地存储、各账号的云同步副本和仍有效的冲突副本。写入或云同步超限返回 `1304`，其 `details.quota` 包含 `name=store_bytes`、`limit` 及 `used`。
+
+```swift
+try builder.setStoreLimitBytes(limitBytes: 2 * 1024 * 1024)
+let usage = try await appSession.store().info()
+```
+
+```kotlin
+builder.setStoreLimitBytes(2uL * 1024uL * 1024uL)
+val usage = appSession.store().info()
+```
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -624,7 +638,7 @@ if let peer = try await p2p.discover().first {
 
 ```webidl
 dictionary MpConfig {
-  string host_key; string host_secret; string base_url; string? auth_issuer; u64 store_limit_bytes;
+  string host_key; string host_secret; string base_url; string? auth_issuer;
   DeviceMetadata device; string storage_root; StorageBackendType storage_backend;
   IdentityMode identity; LoggingConfig logging;
 };
@@ -635,6 +649,7 @@ interface MpSdkBuilder {
   constructor(MpConfig config);
   [Throws=SdkError] void set_modules(sequence<SdkModule> modules);
   [Throws=SdkError] void set_locale(string locale);
+  [Throws=SdkError] void set_store_limit_bytes(u64 limit_bytes);
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);
@@ -698,8 +713,10 @@ interface StoreClient {
   [Async, Throws=SdkError] void delete(string key);
   [Async, Throws=SdkError] KvPage query(string prefix, u32 limit, string? cursor);
   [Async, Throws=SdkError] u64 clear();
+  [Async, Throws=SdkError] StoreInfo info();
   [Async, Throws=SdkError] SyncReport sync();
 };
+dictionary StoreInfo { u64 keys; u64 bytes; u64 limit_bytes; };
 interface RequestClient {
   [Async, Throws=SdkError] TrustedRequestResponse send(TrustedRequestOptions options);
 };

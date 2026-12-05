@@ -3023,6 +3023,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(`ptr`: Pointer,`store`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(`ptr`: Pointer,`limitBytes`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_clone_openfilequeue(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_openfilequeue(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -3154,6 +3156,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_storeclient_info(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_query(`ptr`: Pointer,`prefix`: RustBuffer.ByValue,`limit`: Int,`cursor`: RustBuffer.ByValue,
     ): Long
@@ -4103,6 +4107,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_openfilequeue_enqueue_upload(
@@ -4168,6 +4174,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_delete(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_get(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_storeclient_info(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_query(
     ): Short
@@ -5404,6 +5412,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes() != 58019.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task() != 24359.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5501,6 +5512,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_get() != 27876.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_info() != 972.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_query() != 33090.toShort()) {
@@ -18235,6 +18249,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setSecureCredentialStore`(`store`: PlatformSecureCredentialStore)
 
+    fun `setStoreLimitBytes`(`limitBytes`: kotlin.ULong)
+
     companion object
 }
 
@@ -18426,6 +18442,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(
         it, FfiConverterTypePlatformSecureCredentialStore.lower(`store`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setStoreLimitBytes`(`limitBytes`: kotlin.ULong)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(
+        it, FfiConverterULong.lower(`limitBytes`),_status)
 }
     }
 
@@ -22060,6 +22088,8 @@ public interface StoreClientInterface {
 
     suspend fun `get`(`key`: kotlin.String): kotlin.ByteArray?
 
+    suspend fun `info`(): StoreInfo
+
     suspend fun `query`(`prefix`: kotlin.String, `limit`: kotlin.UInt, `cursor`: kotlin.String?): KvPage
 
     suspend fun `set`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong?)
@@ -22209,6 +22239,27 @@ open class StoreClient: Disposable, AutoCloseable, StoreClientInterface {
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
         // lift function
         { FfiConverterOptionalByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `info`() : StoreInfo {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_storeclient_info(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeStoreInfo.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
     )
@@ -25549,6 +25600,42 @@ public object FfiConverterTypeStorageStats: FfiConverterRustBuffer<StorageStats>
             FfiConverterUInt.write(value.`messageCount`, buf)
             FfiConverterULong.write(value.`cacheSize`, buf)
             FfiConverterDouble.write(value.`usagePercentage`, buf)
+    }
+}
+
+
+
+data class StoreInfo (
+    val `keys`: kotlin.ULong,
+    val `bytes`: kotlin.ULong,
+    val `limitBytes`: kotlin.ULong
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStoreInfo: FfiConverterRustBuffer<StoreInfo> {
+    override fun read(buf: ByteBuffer): StoreInfo {
+        return StoreInfo(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StoreInfo) = (
+            FfiConverterULong.allocationSize(value.`keys`) +
+            FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterULong.allocationSize(value.`limitBytes`)
+    )
+
+    override fun write(value: StoreInfo, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`keys`, buf)
+            FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterULong.write(value.`limitBytes`, buf)
     }
 }
 

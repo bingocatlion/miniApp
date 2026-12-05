@@ -62,6 +62,8 @@ pub struct MpSdk {
     host_key: String,
     modules: ModuleSet,
     locale: Option<String>,
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) store_limit_bytes: u64,
     dist: PlatformOrigin,
     auth: Option<PlatformOrigin>,
     #[cfg(all(feature = "request", feature = "updates"))]
@@ -488,6 +490,8 @@ pub struct MpSdkBuilder {
     config: MpConfig,
     modules: ModuleSet,
     locale: Option<String>,
+    #[cfg(all(feature = "store", feature = "updates"))]
+    store_limit_bytes: u64,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
     #[cfg(feature = "updates")]
@@ -531,6 +535,8 @@ impl MpSdkBuilder {
             config,
             modules: ModuleSet::compiled(),
             locale: None,
+            #[cfg(all(feature = "store", feature = "updates"))]
+            store_limit_bytes: crate::app_store::quota::DEFAULT_STORE_LIMIT_BYTES,
             auth_issuer: None,
             device: None,
             #[cfg(feature = "updates")]
@@ -575,6 +581,13 @@ impl MpSdkBuilder {
     /// Selects the language tag for platform HTTP requests and default launch plans.
     pub fn locale(mut self, locale: impl Into<String>) -> Self {
         self.locale = Some(locale.into());
+        self
+    }
+
+    /// Sets the local application Store limit in bytes, including logical keys and live values.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub fn store_limit_bytes(mut self, limit_bytes: u64) -> Self {
+        self.store_limit_bytes = limit_bytes;
         self
     }
 
@@ -811,6 +824,10 @@ impl MpSdkBuilder {
             };
             #[cfg(not(feature = "updates"))]
             let same_storage = true;
+            #[cfg(all(feature = "store", feature = "updates"))]
+            let same_store_limit = self.store_limit_bytes == instance.store_limit_bytes;
+            #[cfg(not(all(feature = "store", feature = "updates")))]
+            let same_store_limit = true;
             if same_runtime
                 && same_im
                 && same_prefix
@@ -820,6 +837,7 @@ impl MpSdkBuilder {
                 && same_provider
                 && same_identity
                 && same_storage
+                && same_store_limit
                 && self.modules == instance.modules
                 && self.locale == instance.locale
                 && host_key == instance.host_key
@@ -862,6 +880,8 @@ impl MpSdkBuilder {
             host_key,
             modules: self.modules,
             locale: self.locale,
+            #[cfg(all(feature = "store", feature = "updates"))]
+            store_limit_bytes: self.store_limit_bytes,
             dist,
             auth,
             #[cfg(all(feature = "request", feature = "updates"))]

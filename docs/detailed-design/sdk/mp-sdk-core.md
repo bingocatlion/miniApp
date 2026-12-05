@@ -183,6 +183,7 @@ pub struct MpSdkBuilder { /* MpConfig + ports */ }
 impl MpSdkBuilder {
     pub fn new(config: MpConfig) -> Self;
     pub fn locale(self, locale: impl Into<String>) -> Self; // 平台请求的 Accept-Language 与默认清单语言
+    pub fn store_limit_bytes(self, limit_bytes: u64) -> Self; // 本地 Store 每应用的逻辑字节上限
     pub fn secure_storage(self, s: Arc<dyn SecureStorage>) -> Self;
     pub fn consent_ui(self, ui: Arc<dyn ConsentUi>) -> Self;
     pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;
@@ -307,7 +308,7 @@ impl StoreClient {
     pub async fn delete(&self, key: &str) -> SdkResult<()>;
     pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<String>) -> SdkResult<Page<KvEntry>>; // [新]
     pub async fn clear(&self) -> SdkResult<u64>;
-    pub async fn info(&self) -> SdkResult<StoreInfo>;    // 字节数、条目数、上限（本地上限 `MpConfig.store_limit_bytes`，默认 10 MB / appId；超限 1304 `details.quota.name=store_bytes`）
+    pub async fn info(&self) -> SdkResult<StoreInfo>;    // 字节数、条目数、上限（默认 10 MiB / appId；超限 1304 `details.quota.name=store_bytes`）
     pub async fn sync(&self) -> SdkResult<SyncReport>;   // feature store + scope store.sync：open.store.sync.push / pull
 }
 impl MediaClient {

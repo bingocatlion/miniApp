@@ -113,7 +113,7 @@ pub use messaging::{
     MessageListener, MessagingClient, SdkDialogId, SdkDialogPage, SdkDialogSummary,
 };
 #[cfg(feature = "host")]
-pub use mp_sdk_core::app_store::{KvEntry, KvPage, SyncReport};
+pub use mp_sdk_core::app_store::{KvEntry, KvPage, StoreInfo, SyncReport};
 #[cfg(feature = "host")]
 pub use mp_sdk_core::open_files::OpenFileMetadata;
 #[cfg(feature = "p2p")]
