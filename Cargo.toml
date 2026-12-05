@@ -20,6 +20,7 @@ members = [
     "sdk/bindings-wasm",
     "sdk/c-abi-core",
     "sdk/bindings-harmony",
+    "sdk/tests/comprehensive",
     "sdk/third_party/ws_stream_wasm",
 ]
 

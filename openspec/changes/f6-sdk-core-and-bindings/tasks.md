@@ -455,7 +455,8 @@
 - [x] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
   - 2026-12-06 Android API 34 复现首次 SDK 构建在主 Looper 占用 87.267 ms。把演示初始化移到后台后，三个新进程各 20 轮签名启动、绑定及 SQLite 写后读通过 16 ms SDK 同步片段门禁。冷启动耗时和 `FrameMetrics` 单独入库。iOS 冷启动与 signpost 采集继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sdk-perf.md)
   - 完成（2026-12-06）：iOS 27.2 的三个新进程各 20 轮绑定与 SQLite 写后读，冷启动总耗时 49.935–149.647 ms，最长主 RunLoop 活跃片段 13.757 ms。统一日志核对六个 signpost 区间，35 ms 阻塞负对照被门禁拒绝。Android 与 iOS 的本机基线均已入库，原 iOS 私聊界面回归通过。 [双端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-mobile-sdk-perf.md)
-- [ ] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
+- [x] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
+  - 完成（2026-12-06）：标准本机 Docker 夹具通过 5 项综合测试，执行并核验 14 条 SDK 与服务端合同。真实 Auth、文件发布及双宿主 Wire2 收发和断线补齐通过。35 条上游用例处置均已记录。 [迁移清单](../../../sdk/tests/comprehensive/README.md) [阶段验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-comprehensive-sdk.md)
 
 ## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
 

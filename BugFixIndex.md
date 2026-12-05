@@ -757,3 +757,4 @@
 | 2026-12-06 | BF-20261206-F7-IOS-DEMO-SOURCES-01 | iOS 宿主演示构建缺少 Keychain 与媒体实现 | F7 / iOS 演示 | 演示包只编译生成绑定，旧 Xcode 工程保留已移除文件 | 实际 Xcode 构建、Android 与 iOS 双界面 Wire2 收发和 PG 日志校验 | [详情](docs/bugfix/BugFix-20261206-f7-ios-demo-shared-platform-sources.md) |
 | 2026-12-06 | BF-20261206-ANDROID-SDK-COLD-01 | Android 演示首次构建 SDK 阻塞主线程 | F6 / Android 宿主 | 原生绑定加载和构建配置同步运行在主 Looper | 冷启动主线程红绿对照、20 轮签名绑定及 SQLite 写后读、原 IM 界面回归 | [详情](docs/bugfix/BugFix-20261206-android-sdk-cold-start-thread.md) |
 | 2026-12-06 | BF-20261206-CONSOLE-WASM-RUST-SIZE-01 | 开发者 WASM 超出发布体积预算 | F6 / 控制台 WASM | 默认 Rust Release 配置生成的完整目录制品在 Binaryen 优化后仍超限 | 默认构建门禁失败，体积配置下三面达标，Chrome 目录及路由隔离合同通过 | [详情](docs/bugfix/BugFix-20261206-console-wasm-rust-size-profile.md) |
+| 2026-12-06 | BF-20261206-F6-COMPREHENSIVE-01 | 综合测试入口误拒绝本机 PostgreSQL | F6 / 综合合同 | 非特殊 URL 协议中的 IPv4 被解析为域名 | 回环 IPv4、IPv6、localhost 通过；外部地址和主机重定向被拒绝 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-comprehensive-sdk.md) |

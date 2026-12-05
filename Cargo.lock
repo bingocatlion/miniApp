@@ -2113,6 +2113,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "comprehensive-tests"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "config"
 version = "0.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
