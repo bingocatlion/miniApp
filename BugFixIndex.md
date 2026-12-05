@@ -711,3 +711,4 @@
 | 2026-12-05 | BF-20261205-UPLOAD-REAPER-ROLE-01 | 文件回收进程测试无法启动 | mp-server / 回收进程夹具 | 受限登录缺少 Casbin 启动所需身份应用角色 | PostgreSQL 真实进程启动、HTTP 就绪与过期分片回收 | [详情](docs/bugfix/BugFix-20261205-upload-reaper-fixture-role.md) |
 | 2026-12-05 | BF-20261205-OPEN-FILE-RENEWAL-01 | Open 预签名续签新建上传会话 | F6 / Open 文件传输 | 请求 DTO 缺少会话引用，处理器只支持创建 | PostgreSQL、Open HTTP 和签名 PUT 合同验证原会话续签、分片尺寸和状态限制 | [详情](docs/bugfix/BugFix-20261205-open-file-session-renewal.md) |
 | 2026-12-05 | BF-20261205-DART-PLATFORM-PACKAGE-01 | Dart 共享平台库无法随宿主打包 | F6 / Dart | 构建和包归档只识别旧路径，Xcode 的符号工具无法读取当前 Rust bitcode | 打包命令验收、真实 Dart 包加载、iOS 静态符号门禁及 CocoaPods 链接 | [详情](docs/bugfix/BugFix-20261205-dart-platform-package.md) |
+| 2026-12-05 | BF-20261205-ANDROID-SUSPEND-GATE-01 | Android 发布检查可漏掉同步 Kotlin 接口 | F6 / Kotlin 发布 | JNI 符号和 Kotlin 类名不足以确认接口会挂起 | 同步 `bindApp` 负向回归、两种接口挂起声明和三 ABI 制品校验 | [详情](docs/bugfix/BugFix-20261205-android-suspend-gate.md) |

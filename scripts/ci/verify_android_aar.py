@@ -23,6 +23,7 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_method_appsession_im",
 }
 HOST_CLASSES = ("MpSdkBuilder", "MpSdk", "AppSession", "ImClient", "KeystoreSecureStorage")
+HOST_SUSPEND_METHODS = (("MpSdkBuilder", "build"), ("MpSdk", "bindApp"))
 LEGACY_CLASSES = ("SdkClient", "SdkConfig")
 LEGACY_SYMBOLS = {
     "mp_sdk_ffi_create_client",
@@ -80,9 +81,16 @@ def read_sdk_version():
 
 def verify_aar(aar, expected_abis, bindings, llvm_nm):
     """Verify packaged classes and each slice's exports against the generated Kotlin."""
-    symbols = set(re.findall(r"\bfun ((?:uniffi|ffi)_mp_sdk_ffi_\w+)\(", bindings.read_text()))
+    source = bindings.read_text(encoding="utf-8")
+    symbols = set(re.findall(r"\bfun ((?:uniffi|ffi)_mp_sdk_ffi_\w+)\(", source))
     if not HOST_SYMBOLS <= symbols:
         raise ValueError(f"Generated Kotlin lacks host signatures: {sorted(HOST_SYMBOLS - symbols)}")
+    for owner, method in HOST_SUSPEND_METHODS:
+        interface_pattern = rf"^public interface {owner}Interface\s*\{{(.*?)^\}}"
+        suspend_pattern = rf"^\s*suspend +fun +(?:`{method}`|{method})\s*\("
+        interface = re.search(interface_pattern, source, re.MULTILINE | re.DOTALL)
+        if not interface or not re.search(suspend_pattern, interface[1], re.MULTILINE):
+            raise ValueError(f"Generated Kotlin {owner}.{method} must be suspend")
 
     with ZipFile(aar) as archive:
         entries = verify_jni_entries(archive, expected_abis)

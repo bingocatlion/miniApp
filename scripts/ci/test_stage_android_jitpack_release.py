@@ -32,7 +32,11 @@ class AndroidJitPackReleaseTests(unittest.TestCase):
                 header = b"\x7fELF" + bytes((elf_class, 1)) + bytes(10) + struct.pack("<HH", 3, machine)
                 archive.writestr(f"jni/{abi}/libmp_sdk_ffi.so", header)
         self.bindings = self.root / "MpSdk.kt"
-        self.bindings.write_text("\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS))
+        self.bindings.write_text(
+            "\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS)
+            + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
+            + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
+        )
         self.nm = self.root / "llvm-nm"
         self.nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS)) + "\n")
         self.nm.chmod(0o755)

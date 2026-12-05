@@ -261,12 +261,13 @@
   - 2026-12-03 R1 应用级撤销接口已接通。PostgreSQL 合同覆盖真实 SDK 令牌、跨应用拒绝、并发撤销、旧授权码拒绝及 webhook 入队失败时回滚。原生撤销方法及本地凭据清理继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-r1-revocation.md)
   - 2026-12-03 Rust `AppSession::revoke_authorization` 与 Swift、Kotlin `AuthClient.revokeAuthorization()` 已接通应用级 R1。两个 Swift 和两个 Kotlin/JVM 宿主经本机 Auth、Wire2 和 PG17 分别完成撤销及退出。SDK 合同覆盖并发续期、受保护存储的删除重试及其他应用隔离。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-r1-revocation.md)
   - 2026-12-03 已建立的 Wire2 连接通过 R1 专项验收。撤销后收到加密终态和策略关闭，旧协议凭据和恢复票据均失效。 [服务端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f5-r1-online-revocation.md)
-- [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
+- [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
   - 进展（2026-11-29）：Android ARM64 AAR 从同次目标构建的过滤 UDL 生成 Kotlin，包含平台 IM。Gradle 53 项通过，1 项因缺少演示视频跳过。已验证 `build`、`bindApp`、`im` 的 suspend 签名、1,097 个 UniFFI 导出和 `co.mp:mp-sdk:0.1.0` 的 POM。Keystore 骨架与另外两个 ABI 的发布验收仍待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-android-platform-im-aar.md)
   - 进展（2026-11-29）：`KeystoreSecureStorage` 已打入 ARM64 发布 AAR。API 34 模拟器验证命名空间隔离、密文认证、中断写入恢复和从存储加载 Wire2 密钥后原生 SDK 启停。Gradle 的 Debug 和 Release 单测各通过 53 项。其他 ABI 的发布验收仍待完成。 [Keystore 验收](../../../docs/bugfix/BugFix-20261129-android-keystore.md)
   - 进展（2026-12-02）：从同一次 ARM64 Rust 构建输出的 UDL 生成 Kotlin，发布 AAR 确认 1,181 个 UniFFI 导出及 `co.mp:mp-sdk:0.1.0` POM。Gradle Release 单测 53 项通过，1 项缺少视频夹具跳过。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
+  - 完成（2026-12-05）：标准 `--all-abis` 本机构建生成统一 Kotlin 绑定，并打包 ARM64、ARMv7 和 x86_64。三个 ELF 各匹配 1,054 个 UniFFI 导出，AAR 编译接口保留 `build`、`bindApp` 的协程签名。Debug 和 Release 各 57 项通过、1 项既有视频用例跳过。API 34 模拟器 5 项 Keystore 测试通过。 [三 ABI 验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-three-abi.md)
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
 - [x] 7.5 把 Dart 平台绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），从平台制品移除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
@@ -287,7 +288,9 @@
   - 进展（2026-12-02）：标准 Dart macOS ARM64 Release 打包已通过。包内库与修复前的 1,175 个外部定义符号一致，三个管理面路径均零命中。Dart 原生加载、认证、生命周期和 SQLite KV 共七项通过。Dart Linux 与 CI 回执仍待验收。 [Dart Release 回执](../../../docs/gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
   - 进展（2026-12-02）：本机离线 Docker 按 CI 构建命令生成 Dart Linux x86-64 Release 库。C ABI 加载、三个管理面路径零命中、七项 Dart 原生测试均通过。GitHub SDK 工作流仍为手动停用，CI 门禁待验收。 [Linux Release 回执](../../../docs/gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
   - 进展（2026-12-05）：共享 Dart 平台库在 macOS、Android、Linux 的 ARM64 制品与三个 iOS 切片的三个管理面路径零命中。SDK 工作流改为扫描打包脚本装入的制品。远端作业回执待验收。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
+  - 进展（2026-12-05）：本机标准 Android Release AAR 含全部三个 ABI，解压扫描包内三个管理面前缀零命中。远端作业回执待验收。 [三 ABI 回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
+  - 进展（2026-12-05）：从实际三 ABI AAR 与同次构建的 POM 组装 JitPack 目录，按 `0.1.0` 安装到隔离 Maven 仓库。独立 Android 工程离线解析 SDK 和 JNA 的 AAR 并编译 `MpSdkBuilder.build`、`MpSdk.bindApp` 调用。远端渠道验收继续跟踪。 [实际制品回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
   - 进展（2026-12-04）：版本预检已覆盖 Kotlin、Swift 和 Dart 所用的 Rust 组件、Android Maven 配置、Dart/Flutter、WASM 和 Web 宿主清单。本机通过 `0.1.0` 检查和版本漂移回归。SwiftPM 本地证实纯语义化标签可满足精确依赖。待验收实际渠道产物和真实请求版本头。 [回归记录](../../../docs/bugfix/BugFix-20261204-sdk-release-preflight.md)
   - 进展（2026-12-04）：从当前源码编译并离线打包 `@mp/host-web@0.1.0`，在独立目录安装并成功导入公共入口。现有本机 Maven POM 也为 `co.mp:mp-sdk:0.1.0`。Web 清单仍启用 `private`，私有 registry 发布配置待验收。 [本机包回执](../../../docs/gates/evidence/f6-local-sdk-version-6f51d1bc/receipt.json)

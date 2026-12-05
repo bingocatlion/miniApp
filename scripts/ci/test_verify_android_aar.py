@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from verify_android_aar import HOST_CLASSES, HOST_SYMBOLS, verify_aar, verify_elf_header, verify_jni_entries, verify_pom
@@ -36,6 +37,20 @@ class AndroidAarChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected JNI ABI.*x86"):
                 verify_jni_entries(archive, ("arm64-v8a",))
 
+    def test_release_rejects_a_synchronous_kotlin_host_method(self):
+        """Check the Kotlin interface even when both Rust bridge symbols are present."""
+        with TemporaryDirectory() as directory:
+            bindings = Path(directory) / "MpSdk.kt"
+            bindings.write_text(
+                "\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS)
+                + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
+                + "public interface MpSdkInterface {\n    fun `bindApp`(appId: String): AppSession\n}\n"
+            )
+            with patch("verify_android_aar.ZipFile") as archive:
+                with self.assertRaisesRegex(ValueError, "MpSdk.bindApp must be suspend"):
+                    verify_aar(Path("sdk.aar"), ("arm64-v8a",), bindings, "llvm-nm")
+            archive.assert_not_called()
+
     def test_release_rejects_legacy_native_exports_even_when_host_symbols_match(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -49,7 +64,11 @@ class AndroidAarChecks(unittest.TestCase):
                 archive.writestr("jni/arm64-v8a/libmp_sdk_ffi.so", header)
                 archive.writestr("classes.jar", classes.getvalue())
             bindings = root / "MpSdk.kt"
-            bindings.write_text("\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS))
+            bindings.write_text(
+                "\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS)
+                + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
+                + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
+            )
             nm = root / "llvm-nm"
             nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS)) + " mp_sdk_ffi_create_client\n")
             nm.chmod(0o755)
