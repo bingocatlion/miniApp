@@ -27,4 +27,6 @@
 
 运行器的 `--wal-sync-method fsync` 只适用于 `--inside-container` 启动的一次性 PostgreSQL。每阶段回执保留数据库实际生效的 `fsync`、`synchronous_commit`、`track_wal_io_timing` 和 `wal_sync_method`。沿用阻塞线程限额对照的服务镜像与 5 GiB 配置，启动 120 秒预热和 1,800 秒混合负载。已用 SQL 确认本轮 `wal_sync_method=fsync`，其余三个开关均为 `on`。
 
+首轮容器退出码为 1，无 OOM。macOS 电源日志显示从 09:07:08 起多次睡眠，k6 预热墙钟耗时为 1,664.77 秒。正式阶段的缓存预热请求超时，1,800 秒计时负载未启动。本轮结果不计入分发基线。macOS 复跑使用 `caffeinate -i -s` 包裹测试进程，并保留宿主监控日志。 [休眠中断回执](../gates/evidence/f3-dist-20261205-fsync-host-sleep/receipt.json)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
