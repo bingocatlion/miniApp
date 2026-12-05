@@ -35,10 +35,11 @@
   - 进展（2026-11-02）：`management/mod.rs` 接线 `generated/`（f1 产物）并在非 wasm32 目标 `compile_error!`；`management/pipeline.rs` 为最小可编译管线：URL 组装、路径参数、GET/DELETE 走 query、其余 JSON body、mutation 带 UUID v7 `X-Request-Id`、Bearer、ops 面 `X-Tenant-Id`、信封解析（`pagination` 折成 `{items, pagination}`）；`expected_revision`、单飞刷新与 R1–R4 重试留给 4.8。验证：wasm32 `management-dev,js` / `management-tenant,js` / `management-ops,js` / `management,js` 均编译，native `--features management-dev` 以预留说明失败，native 默认 `cargo tree -e features` 无 `management`。
 - [x] 2.8 `e2ee` 以 `compile_error!` 占位，`animation-rlottie` 设为内部 feature；验证 `cargo check --features e2ee` 以预留说明失败
   - 进展（2026-11-02）：lib.rs `#[cfg(feature = "e2ee")] compile_error!`（“feature `e2ee` is reserved until MVP5 (D15)…”）；`animation-rlottie = ["animation"]` 为内部 feature，只门控上游已清空的 `animation/rlottie_backend.rs`，不进 UDL。`cargo check -p mp-sdk-core --features e2ee` 以预留说明失败。
-- [ ] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
+- [x] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
   - 进展（2026-11-02）：脚本已重写（新 crate 名 / feature；REQUIRED 编译行、`management-*` native 与 `e2ee` 的必败行、非 im 的 `cargo tree -i mp-im-protocol` 反向断言（host / android / ios / ohos / wasm）与 im 对照、SC-04 `-e features` 无 management；缺目标或 NDK / iphoneos SDK / OHOS NDK 时 SKIP）。本机结果：31 passed、0 failed、5 skipped（core 与 ffi 的 android / ios、core ohos：无 NDK / Xcode）、4 pending（`mp-sdk-wasm` 的 console-* 与非 im 的 ffi，归第 7 组），退出码 0。fork-plan §5 wasm host 行含 `client-storage-indexeddb`，按 §1 它隐含 `im`，所以脚本另加非 im 的 `host-non-im` 行（`indexeddb` 代替）；host 行定义待定。移动端行与 pending 行需 CI 补齐后勾选。
   - 进展（2026-11-29）：原生 FFI 无 IM 的编译与 `mp-im-protocol` 依赖树反向断言均通过。本条继续跟踪移动端与 console 构建矩阵。
   - 进展（2026-12-04）：完成基础 Web 宿主及选配 IM 的实际 WASM 编译与依赖核对，原生三个管理 feature 均通过禁用反向编译。SC-04 现在对 Cargo 依赖图读取失败报错。完整移动端和控制台矩阵仍待验收。 [矩阵回归](../../../docs/bugfix/BugFix-20261204-sdk-feature-matrix.md)
+  - 2026-12-05 本机完整矩阵退出 0。32 个编译组合、5 条预期拒绝断言和 15 项依赖图检查通过，合计 52 项，无跳过。G2 的远端 CI 回执由 2.10 继续跟踪。 [完整矩阵回执](../../../docs/gates/evidence/f6-sdk-feature-matrix-20261205/receipt.json)
 - [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）

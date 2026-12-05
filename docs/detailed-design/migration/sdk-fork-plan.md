@@ -110,7 +110,8 @@ cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features
 cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,indexeddb,js           # Web 宿主（默认，不含 IM）
 cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features file,media,store,request,updates,im,client-storage-indexeddb,js   # Web 宿主 + IM（opt-in）
 # bindings
-cargo check -p mp-sdk-ffi --target aarch64-linux-android --features android
+# Android uses the release AAR feature set and the Android TLS backend.
+cargo check -p mp-sdk-ffi --target aarch64-linux-android --no-default-features --features android,host,im-group,animation
 cargo check -p mp-sdk-ffi --target aarch64-apple-ios
 cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features console-dev   # console-tenant / console-ops 同理
 cargo check -p mp-sdk-wasm --target wasm32-unknown-unknown --no-default-features --features host,js,single-threaded
