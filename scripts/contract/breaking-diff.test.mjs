@@ -49,5 +49,18 @@ test('should_fail_when_request_gains_a_required_field', () => {
 test('should_report_nothing_for_identical_catalogs', async () => {
   const { readFileSync } = await import('node:fs');
   const c = JSON.parse(readFileSync('docs/contracts/catalog.json', 'utf8'));
-  assert.deepEqual(breakingChanges(c, c), []);
+  assert.deepEqual(breakingChanges(c, structuredClone(c)), []);
+});
+
+test('should_compare_nullable_schema_types_without_requiring_the_same_order', () => {
+  const response = (type) => obj({ name: { type } });
+  const base = doc(method({ response_schema: response(['string', 'null']) }));
+  const head = (type) => doc(method({ response_schema: response(type) }));
+  assert.deepEqual(breakingChanges(base, head(['null', 'string'])), []);
+  assert.deepEqual(breakingChanges(base, head(['number', 'null'])), [
+    'dev.apps.get.response.name: 类型 string,null → number,null',
+  ]);
+  assert.deepEqual(breakingChanges(base, head('string')), [
+    'dev.apps.get.response.name: 类型 string,null → string',
+  ]);
 });

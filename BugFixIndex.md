@@ -700,3 +700,4 @@
 | 2026-12-05 | BF-20261205-SEARCH-RUNTIME-01 | 控制台搜索被关闭路由截获 | MVP2 / 搜索服务 | 引擎关闭时，`3500` 占位路由先于控制台查询处理器注册 | 真实 API 登录后查询 PostgreSQL，验证两租户和开发者组织范围 | [阶段验收](docs/gates/evidence/mvp2-console-search-20261205/README.md) |
 | 2026-12-05 | BF-20261205-DIST-SEARCH-SORT-01 | 分发搜索分页采用了引擎默认排序 | MVP2 / 搜索适配器 | 原生请求未传排序字段，等相关度候选的页位置随引擎变化 | 两种引擎真实请求验证过滤后空页、宿主解绑状态变更及下一页顺序 | [详情](docs/bugfix/BugFix-20261205-dist-search-sort.md) |
 | 2026-12-05 | BF-20261205-DIST-HYBRID-PAGE-01 | Meilisearch 混合查询的小页丢失后续语义命中 | MVP2 / 搜索适配器 | 每页一条时原生接口先报告一个关键词命中，增大偏移才出现语义候选 | 两种引擎真实签名查询核对两页结果及宿主过滤 | [详情](docs/bugfix/BugFix-20261205-dist-hybrid-pagination.md) |
+| 2026-12-05 | BF-20261205-CATALOG-NULLABLE-TYPE-01 | API 兼容检查误报未变化的可空字段 | 契约生成与兼容检查 | 单独解析的 JSON Schema 类型数组按对象引用比较 | 分别解析的目录、类型顺序变换和真实类型变更测试 | [详情](docs/bugfix/BugFix-20261205-catalog-nullable-type.md) |
