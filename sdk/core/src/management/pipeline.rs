@@ -4,7 +4,7 @@
 //! arguments), `Accept-Language` / `X-SDK-Version`, a UUID v7 `X-Request-Id` on mutations,
 //! `Authorization: Bearer`, `X-Tenant-Id` on the admin (ops) surface, GET / DELETE inputs as
 //! query string and other inputs as JSON body, and envelope parsing (`code == 0` → `data`,
-//! with `pagination` folded into `{items, pagination}`; otherwise [`ManagementError::Api`]).
+//! with `pagination` folded into the result object; otherwise [`ManagementError::Api`]).
 //!
 //! Expired console sessions use a single-flight rotation followed by one replay, preserving
 //! the original request ID. Revision checks, R2–R4 handling and rate observations are separate.
@@ -384,9 +384,15 @@ fn decode_envelope<T: for<'de> Deserialize<'de>>(raw: &[u8]) -> Result<T, Manage
             request_id: envelope.request_id,
         });
     }
-    let data = match envelope.pagination {
-        Some(pagination) => serde_json::json!({ "items": envelope.data, "pagination": pagination }),
-        None => envelope.data,
+    let data = match (envelope.pagination, envelope.data) {
+        (Some(pagination), serde_json::Value::Object(mut data))
+            if data.get("items").is_some_and(serde_json::Value::is_array) =>
+        {
+            data.insert("pagination".into(), pagination);
+            serde_json::Value::Object(data)
+        }
+        (Some(pagination), data) => serde_json::json!({ "items": data, "pagination": pagination }),
+        (None, data) => data,
     };
     serde_json::from_value(data).map_err(|e| ManagementError::InvalidResponse(e.to_string()))
 }
@@ -502,6 +508,17 @@ mod tests {
         .unwrap();
         assert_eq!(page["items"][0], 1);
         assert_eq!(page["pagination"]["total"], 1);
+    }
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn should_decode_the_search_page_with_fallback_metadata() {
+        let page: mp_contract::DevSearchResponse = decode_envelope(
+            br#"{"code":0,"data":{"items":[{"kind":"app","app_id":"mp_app_01K4K37TAQFPTC7Z4H18K12EZV","name":"Weather","highlight":[]}],"fallback":true},"pagination":{"page":2,"page_size":20,"total":21,"total_pages":2}}"#,
+        )
+        .unwrap();
+        assert!(page.fallback);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.pagination.page, 2);
     }
 
     #[wasm_bindgen_test::wasm_bindgen_test]

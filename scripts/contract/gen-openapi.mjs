@@ -12,6 +12,7 @@ const toOas = (schema) => {
     if (s.required.length === 0) delete s.required;
   }
   if (s.type === 'array') s.items = toOas(s.items);
+  if (s.oneOf) s.oneOf = s.oneOf.map(toOas);
   return s;
 };
 
@@ -44,13 +45,20 @@ export function renderOpenApi(doc, errors) {
       const authQuery = new Set((security ?? []).flatMap(Object.keys)
         .map((name) => securitySchemes[name]).filter((scheme) => scheme.in === 'query').map((scheme) => scheme.name));
       for (const q of m.http.query) {
-        if (!authQuery.has(q)) params.push({ name: q, in: 'query', required: false, schema: { type: 'string' } });
+        if (authQuery.has(q)) continue;
+        const schema = r.method === 'GET' ? req?.properties?.[q] : undefined;
+        params.push({ name: q, in: 'query', required: schema ? req.required?.includes(q) ?? false : false, schema: schema ?? { type: 'string' } });
       }
       const data = resp ? { $ref: `#/components/schemas/${base}Response` } : {};
       const isToken = r.path === '/oauth2/token';
       const isForm = isToken || m.id === 'oauth.introspect' || m.id === 'oauth.revoke';
       const media = isForm ? 'application/x-www-form-urlencoded' : 'application/json';
-      const success = isToken ? data : { allOf: [{ $ref: '#/components/schemas/Envelope' }, { type: 'object', properties: { data } }] };
+      const envelope = { type: 'object', properties: { data } };
+      if (m.pagination_schema) {
+        envelope.required = ['data', 'pagination'];
+        envelope.properties.pagination = toOas(m.pagination_schema);
+      }
+      const success = isToken ? data : { allOf: [{ $ref: '#/components/schemas/Envelope' }, envelope] };
       const description = bodyCredentialDescription(m.id);
       const op = {
         operationId: opId,

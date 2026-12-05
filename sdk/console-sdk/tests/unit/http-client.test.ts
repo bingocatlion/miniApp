@@ -259,6 +259,18 @@ describe('envelope parsing', () => {
     });
   });
 
+  it('sends the typed search query and returns items, fallback and pagination together', async () => {
+    const pagination = { page: 2, page_size: 20, total: 21, total_pages: 2 };
+    const items = [{ kind: 'org', org_id: 'mp_org_01K4K37TAQFPTC7Z4H18K12EZV', name: '天気', highlight: [] }];
+    const { server, client } = setup([{ respond: ok({ items, fallback: true }, { pagination }) }], { surface: 'tenant' });
+    const api = createTenant(client.call);
+
+    await expect(api.search({ q: '天気 + 地図', type: 'orgs', page: 2 })).resolves.toEqual({ items, fallback: true, pagination });
+    const request = server.requests[0];
+    expect(request?.url.pathname).toBe('/api/v1/tenant/search');
+    expect(Object.fromEntries(request?.url.searchParams ?? [])).toEqual({ q: '天気 + 地図', type: 'orgs', page: '2' });
+  });
+
   it('should_throw_console_sdk_error_with_envelope_fields', async () => {
     const { client } = setup([{ respond: fail(1103, 403, { error_key: 'error.permission.denied', details: { need: 'x' } }) }]);
     const e = await rejectionOf(client.request(GET_APPS, ['a'], undefined, undefined));

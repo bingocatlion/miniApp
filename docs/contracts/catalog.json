@@ -1,5 +1,5 @@
 {
-  "contract_hash": "d8b7153b",
+  "contract_hash": "87525d42",
   "methods": [
     {
       "http": {
@@ -4523,15 +4523,178 @@
         "path": "/search",
         "query": [
           "q",
-          "type"
+          "type",
+          "page",
+          "page_size"
         ]
       },
       "id": "dev.search",
       "idempotent": false,
       "paginated": true,
-      "request_schema": null,
+      "pagination_schema": {
+        "properties": {
+          "estimated": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_pages": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "total_pages"
+        ],
+        "type": "object"
+      },
+      "request_schema": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
       "response_schema": {
-        "x-loose": true
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "type": "integer"
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
       },
       "revisioned": false,
       "roles": [
@@ -5518,9 +5681,104 @@
       "id": "dist.search",
       "idempotent": false,
       "paginated": true,
-      "request_schema": null,
+      "request_schema": {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "q"
+        ],
+        "type": "object"
+      },
       "response_schema": {
-        "x-loose": true
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "appId": {
+                  "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "highlight": {
+                  "items": {
+                    "properties": {
+                      "matched": {
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "matched"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "icon_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "versionCode": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "appId",
+                "name",
+                "icon_url",
+                "category",
+                "versionCode",
+                "highlight"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
       },
       "revisioned": false,
       "roles": [],
@@ -9035,14 +9293,220 @@
         "path": "/search",
         "query": [
           "q",
-          "type"
+          "type",
+          "page",
+          "page_size"
         ]
       },
       "id": "tenant.search",
       "idempotent": false,
       "paginated": true,
-      "request_schema": null,
-      "response_schema": null,
+      "pagination_schema": {
+        "properties": {
+          "estimated": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "total_pages": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "page_size",
+          "total",
+          "total_pages"
+        ],
+        "type": "object"
+      },
+      "request_schema": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "orgs",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
+      "response_schema": {
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "org",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "pattern": "^mp_org_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "org_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "type": "integer"
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
+      },
       "revisioned": false,
       "roles": [
         "TenantAuditor+"

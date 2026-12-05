@@ -7,6 +7,49 @@ import { loadCatalog } from './parse-catalog.mjs';
 
 const catalog = buildCatalog(loadCatalog()).doc;
 
+test('publishes typed search queries and the distinct cursor and console page wire shapes', () => {
+  const api = renderOpenApi(catalog, loadErrorCodes());
+  const cases = [
+    ['/api/v1/dev/search', 'DevSearch', ['apps', 'versions'], ['app', 'version']],
+    ['/api/v1/tenant/search', 'TenantSearch', ['apps', 'orgs', 'versions'], ['app', 'org', 'version']],
+  ];
+  for (const [path, name, types, resultKinds] of cases) {
+    const operation = api.paths[path].get;
+    const query = Object.fromEntries(operation.parameters.map((param) => [param.name, param]));
+    assert.equal(query.q.required, true, `${path} requires a keyword`);
+    assert.equal(query.type.required, true);
+    assert.deepEqual(query.type.schema.enum, types);
+    assert.deepEqual(query.page.schema, { type: 'integer', minimum: 1, default: 1 });
+    assert.deepEqual(query.page_size.schema, { type: 'integer', minimum: 1, maximum: 200, default: 20 });
+    assert.equal(operation.requestBody, undefined);
+
+    const envelope = operation.responses[200].content['application/json'].schema.allOf[1];
+    assert.deepEqual(envelope.required, ['data', 'pagination']);
+    assert.deepEqual(envelope.properties.data.$ref, `#/components/schemas/${name}Response`);
+    assert.deepEqual(envelope.properties.pagination.required, ['page', 'page_size', 'total', 'total_pages']);
+    const { properties } = api.components.schemas[`${name}Response`];
+    assert.deepEqual(properties.fallback, { type: 'boolean' });
+    assert.deepEqual(properties.items.items.oneOf.map((variant) => variant.properties.kind.const), resultKinds);
+    assert.equal(properties.pagination, undefined);
+  }
+
+  const dist = api.paths['/v1/dist/search'].get;
+  const query = Object.fromEntries(dist.parameters.map((param) => [param.name, param]));
+  assert.deepEqual(Object.values(query).filter((param) => param.required).map((param) => param.name), ['q']);
+  assert.equal(query.host, undefined);
+  assert.equal(api.components.securitySchemes.HostQueryKey.name, 'host');
+  assert.ok(Object.hasOwn(dist.security[0], 'HostQueryKey'));
+  assert.ok(api.components.schemas.DistSearchRequest.required.includes('host'));
+  assert.deepEqual(query.limit.schema, { type: 'integer', minimum: 1, maximum: 100, default: 20 });
+  assert.equal(dist.requestBody, undefined);
+  const distEnvelope = dist.responses[200].content['application/json'].schema.allOf[1];
+  assert.equal(distEnvelope.properties.pagination, undefined);
+  const { properties, required } = api.components.schemas.DistSearchResponse;
+  assert.ok(required.includes('next_cursor'));
+  assert.deepEqual(properties.next_cursor.type, ['string', 'null']);
+  assert.deepEqual(properties.items.items.required, ['appId', 'name', 'icon_url', 'category', 'versionCode', 'highlight']);
+});
+
 test('declares the actual credential options on catalog routes', () => {
   const api = renderOpenApi(catalog, loadErrorCodes());
   const auth = (path, method) => api.paths[path][method].security ?? api.security;

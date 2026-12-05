@@ -192,13 +192,18 @@ pub fn mount_scoped_resource<M, H, W, R>(
             let wrap = wrap.clone();
             async move {
                 req.extensions_mut().insert(MountedMethod(M::ID));
-                let parsed: M::Req = if has_body && !body.is_empty() {
+                let parsed: M::Req = if M::TYPED_QUERY {
+                    match web::Query::<M::Req>::from_query(req.query_string()) {
+                        Ok(query) => query.into_inner(),
+                        Err(_) => return wrap.invalid_input("invalid query parameters".into()),
+                    }
+                } else if has_body && !body.is_empty() {
                     match serde_json::from_slice(&body) {
                         Ok(v) => v,
                         Err(e) => return wrap.invalid_input(e.to_string()),
                     }
                 } else {
-                    // GET / DELETE (or an empty body): inputs come from the query string.
+                    // Preserve the legacy string-valued query map for loose inputs.
                     let query: serde_json::Map<String, serde_json::Value> = req
                         .query_string()
                         .split('&')

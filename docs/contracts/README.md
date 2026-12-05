@@ -28,6 +28,16 @@ import { PERM } from '@mp/web-shared';
 </template>
 ```
 
+## 搜索契约
+
+两个控制台通过类型化的查询对象调用搜索。SDK 返回 `{ items, fallback, pagination }`。`fallback` 表示本次查询使用了 PostgreSQL。各项通过 `kind` 分辨，版本项用 `app_id` 和 `version_id` 导航，组织项用 `org_id` 导航。以纯文本渲染 `highlight`，再根据 `matched` 设置命中样式。
+
+```ts
+const page = await sdk.management.search({ q: '天气预报', type: 'versions', page: 1 });
+```
+
+分发搜索通过 Host Query 签名提交 `host`、`ts` 和 `sign`，响应从 `data.items` 读取。用同一查询和身份提交 `data.next_cursor` 继续分页，`null` 表示结束。上线和真实接口验收进度见任务清单。 [目录与完整字段](../detailed-design/api/catalog.md#10-搜索-dto) · [搜索任务](../../openspec/changes/mvp2-search-backend/tasks.md)
+
 ## 重新生成与验证
 
 在仓库根目录更新契约后执行以下命令。`--check` 会重新计算生成结果，存在漂移时退出失败。

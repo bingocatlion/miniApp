@@ -80,7 +80,7 @@
 | `dev.authorizations.stats`、`dev.authorizations.list` | `GET /apps/{app}/authorizations/stats`、`GET /apps/{app}/authorizations?openid=` | Admin+ | | 授权用户数、scope 分布、按 openid 查 |
 | `dev.analytics.query` | `GET /apps/{app}/analytics/{metric}?from=&to=&group_by=host_app\|version\|day` | Viewer+ | | metric ∈ dau,mau,launches,update_funnel,version_distribution,retention |
 | `dev.files.list`、`dev.files.delete` | `GET /apps/{app}/files`、`DELETE /files/{file}` | Admin+ | ✓ | 用户上传文件管理（元数据，不含内容） |
-| `dev.search` | `GET /search?q=&type=apps\|versions` | Viewer+ | | 本组织 |
+| `dev.search` | `GET /search?q=&type=apps\|versions&page=&page_size=` | Viewer+ | | 当前账号可访问的组织，DTO 见 §10 |
 | `dev.usage.get` | `GET /orgs/{org}/usage` | Admin+ | | 配额用量 |
 
 ## 4. 租户面 `/api/v1/tenant`
@@ -108,7 +108,7 @@
 | `tenant.i18n_overrides.put`、`tenant.i18n_overrides.delete` | `PUT /i18n/{locale}/{key}`、`DELETE /i18n/{locale}/{key}` | TenantAdmin | ✓ | |
 | `tenant.host_apps.push_credentials.put`、`tenant.host_apps.push_credentials.delete` | `PUT /host-apps/{host}/push/{provider}`、`DELETE /host-apps/{host}/push/{provider}` | TenantHostAdmin+ | ✓ | feature im |
 | `tenant.members.list`、`tenant.members.add`、`tenant.members.change_role`、`tenant.members.remove` | `GET /members`、`POST /members`、`PATCH /members/{id}`、`DELETE /members/{id}` | TenantOwner / TenantAdmin（Owner 任免 Admin） | ✓ | 角色 ∈ tenant_admin, tenant_reviewer, tenant_host_admin, tenant_auditor |
-| `tenant.search` | `GET /search?q=&type=apps\|orgs\|versions` | TenantAuditor+ | | |
+| `tenant.search` | `GET /search?q=&type=apps\|orgs\|versions&page=&page_size=` | TenantAuditor+ | | 当前租户，DTO 见 §10 |
 | `tenant.analytics.query`、`tenant.analytics.export` | `GET /analytics/{metric}`、`POST /analytics:export` | TenantAuditor+ | ✓ | 导出 CSV 异步任务 |
 | `tenant.audit.list`、`tenant.audit.export` | `GET /audit`、`POST /audit:export` | TenantAuditor+ | ✓ | |
 | `tenant.usage.get` | `GET /usage` | TenantAdmin | | 配额 |
@@ -156,7 +156,7 @@
 |---|---|---|---|
 | `dist.manifest.get` | `GET /apps/{appId}/manifest?mt=<mpmt_…>&lang=`（dimina 原样请求；`mt` 绑定 host_app + device + 允许的 appId 集合；可选 `ts&sign` 由 Android / Harmony 宿主每次启动重建，服务端不强制） | → 信封 `data{schema_version, appId, name, path, versionCode, versionName, packageUrl, sha256, size, minDimina?, capabilities[], scopes[]}`（后两项为已批准能力与 scope，SDK 运行期据此做 3004 拦截；dimina 忽略未知字段）；Web 宿主另返回 `webBaseUrl`（dimina Web 只读 `appId`、`path` 并从 `webBaseUrl` 加载静态文件）。**失败一律非 2xx + 信封**：dimina 原生端遇非 2xx 或缺 `packageUrl` 时保持本地包运行（已有包）或中止启动（无包），不崩溃 | 灰度分桶：`xxh64(device_hash ‖ miniapp_id) % 100 < ratio` → candidate；否则 stable；无 → `NotInRollout` / `MiniAppDelisted`；`Cache-Control: no-store` |
 | `dist.apps.list` | `GET /apps?host&…&cursor&limit&category` | → `items[{appId, name, icon_url, category, versionCode}]` | 该宿主已上架 |
-| `dist.search` | `GET /search?host&q&lang&cursor&limit` | → 同上 + `highlight` | 套餐 `search_tier` |
+| `dist.search` | `GET /search?host&q&lang&cursor&limit` | DTO 见 §10 | 套餐 `search_tier` |
 | `dist.events.batch` | `POST /events`（header 签名） | `{device, sdk, dimina, os, events[{event_id?, type, app_id, version_code, scene, ts, locale, reason?}]}` ≤ 500 条；`event_id` 存在时作为去重键 | 由 `miniapp-distribution` 装配，写 `sdk_event_inbox` 和分析 outbox。IM 专用宿主返回 404 / 1002 |
 | `dist.host_sessions.issue` | `POST /host-sessions:issue`（服务端到服务端） | `{host_user_id, profile?{nickname, avatar_url, phone?}, ttl?}` → `{host_user_token, expires_at}` | 宿主映射用户 upsert `mp_user(source=host)` |
 | `dist.host_sessions.revoke` | `POST /host-sessions:revoke` | `{host_user_id}` | 宿主退出 → 吊销设备族 |
@@ -219,3 +219,116 @@ Webhook 载荷：`{event_id, event, occurred_at, tenant_ref, app_id, data{…}}`
 ## 9. 健康与内部
 
 `GET /api/v1/health/live`、`/ready`（DB、Redis、S3、搜索（可选）、分析（可选）、审计）[搬: `monitoring/mod.rs`]；`GET /metrics` Prometheus；`GET /api/v1/version` → `{build, contract_release_id, min_sdk_version}`。
+
+## 10. 搜索 DTO
+
+`request` 描述 GET 查询，`response` 描述成功信封的 `data`，`pagination` 描述控制台成功信封的同名顶层字段。`highlight` 的片段按显示顺序排列，客户端以纯文本渲染。目录引用及分页按 [ADR-0012](../../adr/0012-search-query-contracts.md) 和 [API 约定](../_conventions/api-conventions.md) 执行。
+
+```json catalog-dtos
+{
+  "$defs": {
+    "keyword": { "type": "string", "description": "去除首尾空白后为 1 至 64 个字符" },
+    "page": { "type": "integer", "minimum": 1, "default": 1 },
+    "page_size": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 },
+    "pagination": {
+      "type": "object",
+      "required": ["page", "page_size", "total", "total_pages"],
+      "properties": {
+        "page": { "type": "integer" }, "page_size": { "type": "integer" },
+        "total": { "type": "integer" }, "total_pages": { "type": "integer" }, "estimated": { "type": "boolean" }
+      }
+    },
+    "highlight": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["text", "matched"],
+        "properties": { "text": { "type": "string" }, "matched": { "type": "boolean" } }
+      }
+    },
+    "app_id": { "type": "string", "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$" },
+    "app": {
+      "type": "object", "required": ["kind", "app_id", "name", "highlight"],
+      "properties": {
+        "kind": { "type": "string", "const": "app" }, "app_id": { "$ref": "#/$defs/app_id" },
+        "name": { "type": "string" }, "highlight": { "$ref": "#/$defs/highlight" }
+      }
+    },
+    "org": {
+      "type": "object", "required": ["kind", "org_id", "name", "highlight"],
+      "properties": {
+        "kind": { "type": "string", "const": "org" },
+        "org_id": { "type": "string", "pattern": "^mp_org_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "name": { "type": "string" }, "highlight": { "$ref": "#/$defs/highlight" }
+      }
+    },
+    "version": {
+      "type": "object", "required": ["kind", "app_id", "version_id", "version_code", "name", "highlight"],
+      "properties": {
+        "kind": { "type": "string", "const": "version" }, "app_id": { "$ref": "#/$defs/app_id" },
+        "version_id": { "type": "string", "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$" }, "version_code": { "type": "integer" },
+        "name": { "type": "string" }, "highlight": { "$ref": "#/$defs/highlight" }
+      }
+    }
+  },
+  "dev.search": {
+    "request": {
+      "type": "object", "required": ["q", "type"],
+      "properties": {
+        "q": { "$ref": "#/$defs/keyword" }, "type": { "type": "string", "enum": ["apps", "versions"] },
+        "page": { "$ref": "#/$defs/page" }, "page_size": { "$ref": "#/$defs/page_size" }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["items", "fallback"],
+      "properties": {
+        "items": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/app" }, { "$ref": "#/$defs/version" }] } },
+        "fallback": { "type": "boolean" }
+      }
+    },
+    "pagination": { "$ref": "#/$defs/pagination" }
+  },
+  "tenant.search": {
+    "request": {
+      "type": "object", "required": ["q", "type"],
+      "properties": {
+        "q": { "$ref": "#/$defs/keyword" }, "type": { "type": "string", "enum": ["apps", "orgs", "versions"] },
+        "page": { "$ref": "#/$defs/page" }, "page_size": { "$ref": "#/$defs/page_size" }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["items", "fallback"],
+      "properties": {
+        "items": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/app" }, { "$ref": "#/$defs/org" }, { "$ref": "#/$defs/version" }] } },
+        "fallback": { "type": "boolean" }
+      }
+    },
+    "pagination": { "$ref": "#/$defs/pagination" }
+  },
+  "dist.search": {
+    "request": {
+      "type": "object", "required": ["host", "q"],
+      "properties": {
+        "host": { "type": "string" }, "q": { "$ref": "#/$defs/keyword" }, "lang": { "type": "string" },
+        "cursor": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["items", "next_cursor"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["appId", "name", "icon_url", "category", "versionCode", "highlight"],
+            "properties": {
+              "appId": { "$ref": "#/$defs/app_id" }, "name": { "type": "string" },
+              "icon_url": { "type": ["string", "null"] }, "category": { "type": ["string", "null"] },
+              "versionCode": { "type": "integer" }, "highlight": { "$ref": "#/$defs/highlight" }
+            }
+          }
+        },
+        "next_cursor": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
+```

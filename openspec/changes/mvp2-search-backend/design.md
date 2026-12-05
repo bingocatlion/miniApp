@@ -4,7 +4,7 @@
 
 搜索请求的目录和行为来源是 [API 目录](../../../docs/detailed-design/api/catalog.md)、[搜索服务](../../../docs/detailed-design/services/mp-search.md) §7–§8、[分发服务](../../../docs/detailed-design/services/mp-dist.md) §7 与 [API 约定](../../../docs/detailed-design/_conventions/api-conventions.md) §4。F4 的 [索引规格](../f4-platform-adapters/specs/platform/search-index/spec.md) 约束查询和投影使用的租户别名及过滤。
 
-当前三个方法在生成目录中存在，请求仍为 `Empty`，`surfaces/disabled.rs` 保留关闭场景的响应。启动流程已构建外部引擎客户端并接入就绪探针。底层 `MiniAppSearch` 当前查询小程序关键词，控制台有受限 PG 兜底，分发分页、当前发布状态和路由权限尚未装配。`ConsolePrincipal` 提供账号和租户，具体的组织访问范围仍需从数据库解析。
+三个方法的查询与公开结果由目录 DTO 定义，`surfaces/disabled.rs` 保留关闭场景的响应。启动流程已构建外部引擎客户端并接入就绪探针。底层 `MiniAppSearch` 当前查询小程序关键词，控制台有受限 PG 兜底，分发分页、当前发布状态和路由权限尚未装配。`ConsolePrincipal` 提供账号和租户，具体的组织访问范围仍需从数据库解析。 [ADR-0012](../../../docs/adr/0012-search-query-contracts.md)
 
 ## Goals / Non-Goals
 

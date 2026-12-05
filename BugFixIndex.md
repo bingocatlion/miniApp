@@ -696,3 +696,4 @@
 | 2026-12-05 | BF-20261205-F2-ANALYTICS-LAG-01 | 分析积压告警缺少按后端的年龄样本 | F2 / CT-30 | flusher 只写通用 outbox 观测 | PostgreSQL 与 ClickHouse 断线、恢复和租约释放，以及 Prometheus 阈值用例 | [详情](docs/bugfix/BugFix-20261205-analytics-flush-lag-alert.md) |
 | 2026-12-05 | BF-20261205-F4-ADAPTER-IDENTITY-01 | 本地适配器 API 探针在 Casbin 启动时退出 | F4 / analytics-parity | 受限测试登录缺少启动目录查询需要的身份角色成员关系 | 真实 Docker API 就绪与恢复合同、双分析后端共有 22 项通过 | [详情](docs/bugfix/BugFix-20261205-adapter-probe-identity-role.md) |
 | 2026-12-05 | BF-20261205-F2-SEARCH-ALERT-01 | 搜索回退缺少计数且主动关闭会触发故障告警 | F2 / CT-30 | 搜索层缺少执行结果记录，规则未区分配置关闭 | 双引擎与 PG17 合同、无引擎编译和 Prometheus 阈值验证 | [详情](docs/bugfix/BugFix-20261205-search-fallback-alert.md) |
+| 2026-12-05 | BF-20261205-SEARCH-QUERY-01 | 类型化 GET 分页参数被解析为字符串 | 搜索契约与控制台 SDK | 旧 GET 提取器手拆查询，分页解码仅处理数组 | Actix URL 解码、Rust DTO 往返、TypeScript 与 WASM 分页回归 | [详情](docs/bugfix/BugFix-20261205-search-query-dto.md) |

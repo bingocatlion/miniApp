@@ -15,6 +15,7 @@ import { newTraceId, traceparent } from '../ids.js';
 import { noopLogger, redactHeaders, type SdkLogger } from '../logger.js';
 import { SDK_VERSION } from '../version.js';
 import { buildUrl, isMutation, type MethodDescriptor, type Surface } from './descriptor.js';
+import { unwrapResponseData } from './envelope.js';
 import type { Envelope as GeneratedEnvelope } from './management.js';
 import { RateLimitMonitor, type RateLimitSnapshot } from './rate-limit.js';
 import { RefreshGate } from './refresh-gate.js';
@@ -417,8 +418,7 @@ export class HttpClient {
       return { ok: false, error, headers: res.headers };
     }
     if (env.code === 0) {
-      const value = env.pagination !== undefined ? { items: env.data, pagination: env.pagination } : env.data;
-      return { ok: true, value };
+      return { ok: true, value: unwrapResponseData(env.data, env.pagination) };
     }
     const requestId = typeof env.request_id === 'string' ? env.request_id : headerRequestId;
     const error = new ConsoleSdkError({

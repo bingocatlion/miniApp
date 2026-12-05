@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "d8b7153b",
+    "version": "87525d42",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -8776,17 +8776,43 @@
           {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
           {
             "name": "type",
             "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "apps",
+                "versions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -8805,8 +8831,38 @@
                       "properties": {
                         "data": {
                           "$ref": "#/components/schemas/DevSearchResponse"
+                        },
+                        "pagination": {
+                          "properties": {
+                            "estimated": {
+                              "type": "boolean"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "page_size": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "total_pages": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "page_size",
+                            "total",
+                            "total_pages"
+                          ],
+                          "type": "object"
                         }
-                      }
+                      },
+                      "required": [
+                        "data",
+                        "pagination"
+                      ]
                     }
                   ]
                 }
@@ -10161,8 +10217,9 @@
           {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
@@ -10187,7 +10244,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -15858,17 +15918,44 @@
           {
             "name": "q",
             "in": "query",
-            "required": false,
+            "required": true,
             "schema": {
+              "description": "去除首尾空白后为 1 至 64 个字符",
               "type": "string"
             }
           },
           {
             "name": "type",
             "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "apps",
+                "orgs",
+                "versions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "default": 1,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -15885,8 +15972,40 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
-                      }
+                        "data": {
+                          "$ref": "#/components/schemas/TenantSearchResponse"
+                        },
+                        "pagination": {
+                          "properties": {
+                            "estimated": {
+                              "type": "boolean"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "page_size": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "total_pages": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "page_size",
+                            "total",
+                            "total_pages"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "data",
+                        "pagination"
+                      ]
                     }
                   ]
                 }
@@ -17466,8 +17585,144 @@
       "DevReviewsGetResponse": {
         "x-loose": true
       },
+      "DevSearchRequest": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
       "DevSearchResponse": {
-        "x-loose": true
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "type": "integer"
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
       },
       "DevUsageGetResponse": {
         "x-loose": true
@@ -17871,8 +18126,104 @@
         ],
         "type": "object"
       },
+      "DistSearchRequest": {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "q"
+        ],
+        "type": "object"
+      },
       "DistSearchResponse": {
-        "x-loose": true
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "appId": {
+                  "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                  "type": "string"
+                },
+                "category": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "highlight": {
+                  "items": {
+                    "properties": {
+                      "matched": {
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "matched"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "icon_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "versionCode": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "appId",
+                "name",
+                "icon_url",
+                "category",
+                "versionCode",
+                "highlight"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "type": "object"
       },
       "OauthAuthorizeConsentRequest": {
         "properties": {
@@ -18834,6 +19185,186 @@
       },
       "TenantReviewsReleaseResponse": {
         "x-loose": true
+      },
+      "TenantSearchRequest": {
+        "properties": {
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "description": "去除首尾空白后为 1 至 64 个字符",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "apps",
+              "orgs",
+              "versions"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "q",
+          "type"
+        ],
+        "type": "object"
+      },
+      "TenantSearchResponse": {
+        "properties": {
+          "fallback": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "app",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "org",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "pattern": "^mp_org_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "org_id",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "app_id": {
+                      "pattern": "^mp_app_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    },
+                    "highlight": {
+                      "items": {
+                        "properties": {
+                          "matched": {
+                            "type": "boolean"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "text",
+                          "matched"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "kind": {
+                      "const": "version",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "version_code": {
+                      "type": "integer"
+                    },
+                    "version_id": {
+                      "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "app_id",
+                    "version_id",
+                    "version_code",
+                    "name",
+                    "highlight"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "fallback"
+        ],
+        "type": "object"
       },
       "TenantSettingsGetRequest": {
         "x-loose": true
