@@ -347,6 +347,7 @@ fn test_progress_handler_adapter() {
 /// supports cancel (`cancel_file_operation` marks the id and running transfers
 /// observe it), so a well-formed id must be accepted, cancelling twice must be
 /// idempotent, and a blank id must still be rejected with a clear message.
+#[cfg(feature = "legacy-client")]
 #[wasm_bindgen_test]
 async fn test_cancel_operation_interface_exists() {
     use mp_sdk_wasm::WasmFileClient;

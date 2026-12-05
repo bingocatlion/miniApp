@@ -250,7 +250,7 @@
   - 进展（2026-12-02）：格式错误的标记现在带行号拒绝生成，已验证 Cargo 连字符键、组和加密标记的独立过滤，以及当前 UDL 的 64 种组合。宿主精简版和 IM/P2P 版均可生成 Swift、Kotlin。组与加密的生产声明拆分继续由本项跟踪。 [验收记录](../../../docs/bugfix/BugFix-20261202-sdk-udl-feature-markers.md)
   - 2026-12-03 仅启用 `host,im` 时过滤显式群聊和频道命令。默认 Android、Apple 发行包与旧客户端兼容包显式启用 `im-group`，过滤后的发行接口与改动前逐字节一致。生产加密声明继续由本项跟踪。 [群聊绑定验收](../../../docs/bugfix/BugFix-20261203-uniffi-im-group.md)
   - 2026-12-03 E2EE 操作声明已按预留特性过滤。五个独立反向用例和 128 种组合检查通过，`e2ee` 构建以 D15 预留错误退出。Swift 实际原生绑定核对签名前返回 9012，ARM64 AAR 验证 E2EE 操作与管理面路径缺席。 [BD-01 验收](../../../docs/bugfix/BugFix-20261203-uniffi-reserved-e2ee.md)
-- [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
+- [x] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
   - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
   - 2026-12-03 IM 独有声明迁入 `api_im.udl`，两份源文件的特性标记分别校验，保留共享宿主接口引用。四种配置的 Swift、C 头及 Kotlin 生成物逐字节一致，纯宿主及带 IM/P2P 的原生绑定合同通过。Apple 脚本使用同次 Cargo 构建输出的接口。IM 构建中 `SdkClient`、`create_client` 的迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-im-udl-split/receipt.json)
   - 2026-12-03 原生平台构建的 Swift、Kotlin 和 Android 符号表均已移除 `SdkClient`、`create_client`。旧版 Dart 与上游示例通过显式 `legacy-client` 构建获取兼容入口。应用级 `AuthClient`、`StoreClient` 的强类型绑定及旧 `AuthManager` 的调用迁移仍由本项跟踪。 [阶段回执](../../../docs/gates/evidence/f6-local-native-platform-client/receipt.json)
@@ -300,6 +300,7 @@
   - 2026-12-06 Swift 和 Kotlin 可选择持久 SQLite 或实例内存 Store。验证内存重绑、按应用清理、云同步回执重放和重启切回 SQLite 读取原记录。日志和其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-store-backend.md)
   - 2026-12-06 Swift 和 Kotlin 可配置实例日志级别、脱敏回调和根目录内的日志文件。并行签名请求验证实例隔离及应用、请求关联。其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-log-sink.md)
   - 2026-12-06 Swift 和 Kotlin 可通过 `setSecureStorage` 接入按键安全存储。iOS Keychain 和 Android Keystore 实测读取原 `grants` 记录、普通关闭保留、退出只删除刷新记录。继续核对启用 IM 的 Web 构建兼容导出。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-secure-storage.md)
+  - 完成（2026-12-06）：默认 Web 宿主和启用 IM 的 Web 标准构建均排除 `SdkClient`、`create_client` 和旧 HTTP 认证。兼容入口由显式 `legacy-client` 提供。生成的 Kotlin、Swift 和实际 npm 安装产物均通过接口验证。Chrome 在本机真实 Auth、Wire2 和 PostgreSQL 环境通过双宿主收发及重连。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-web-im-surface.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
@@ -463,6 +464,7 @@
   - API 34 Android 模拟器内的两个独立 SDK 实例使用生成 Kotlin 绑定。Auth 验证设备签名并签发 Wire2 凭据。本地 WSS 核验双向收发、断线重连、五条离线私聊回补和退出拒绝旧句柄。真机宿主演示及预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
   - 2026-12-03 移除旧集成客户端构造入口后，两个新生成的 Swift 宿主进程通过本机 Auth、Wire2 WSS 和隔离 PG17.12 复验。在线双向发送两条，重连后补齐五条并核对历史，退出后拒绝旧句柄。 [回归回执](../../../docs/gates/evidence/f6-local-native-platform-client/receipt.json)
   - 2026-12-05 分别复验 Swift SDK 综合探针和 iOS 演示适配器。两条本机合同均核对双向两条、断线补齐五条、历史页及登出，服务端同租户、宿主和会话的持久位置为 1–7。四端分发接入仍由 F7 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-f7-swift-host-im.md)
+  - 2026-12-06 最终 Web npm 构建通过本机双用户 Dimina 演示合同，核对在线两条、重连补齐五条、服务端持久位置 1–7、跨账号历史拒绝和退出后的推送清理。F7 四端分发验收仍由 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-web-im-surface.md)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
   - 2026-12-01 本机两个独立 SDK 进程在平台真实凭据、WSS 与 PG17 上复验认证直连、离线邮箱接收及确认前重拉。另通过真实回环 Iroh Relay 的 relay-only 证书握手和 1 KiB 消息回归。正式双设备记录待验收。 [本地联调与采集](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)

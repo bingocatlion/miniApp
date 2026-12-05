@@ -44,6 +44,7 @@ use self::crypto_unavailable::WasmCryptoMachine;
 use uuid::Uuid;
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "legacy-client")]
 use crate::auth::AuthManager;
 use crate::error::SdkError;
 use crate::utils::init_panic_hook;

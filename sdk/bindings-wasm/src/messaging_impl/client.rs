@@ -145,9 +145,16 @@ pub struct MessagingClient {
 
 #[wasm_bindgen]
 impl MessagingClient {
-    /// Create a new messaging client
+    /// Preserves the original constructor for applications using the compatibility build.
+    #[cfg(feature = "legacy-client")]
     #[wasm_bindgen(constructor)]
     pub fn new(api_endpoint: String, _auth_manager: &AuthManager) -> Self {
+        Self::for_wire2(api_endpoint)
+    }
+
+    /// Creates a standalone browser IM client for subsequent Wire2 authentication.
+    #[wasm_bindgen(js_name = forWire2)]
+    pub fn for_wire2(api_endpoint: String) -> Self {
         let update_callback = Arc::new(std::sync::Mutex::new(None));
         Self {
             api_endpoint,

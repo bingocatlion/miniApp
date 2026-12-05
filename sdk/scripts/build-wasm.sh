@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -eo pipefail
 
 # Colors for output
 GREEN='\033[0;32m'
@@ -9,6 +9,19 @@ NC='\033[0m' # No Color
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+variant=host
+cargo_features=()
+case "${1:-}" in
+    '') ;;
+    --im)
+        variant=im
+        cargo_features=(--features client-storage-indexeddb)
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+        export CARGO_PROFILE_RELEASE_LTO=true
+        export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+        ;;
+    *) echo 'Usage: build-wasm.sh [--im]' >&2; exit 2 ;;
+esac
 
 format_bytes() {
     local bytes="$1"
@@ -47,37 +60,12 @@ rustup target add wasm32-unknown-unknown
 # Navigate to WASM bindings directory
 cd "$WORKSPACE_DIR/bindings-wasm"
 
-echo -e "${GREEN}Building WASM package for web...${NC}"
-# Build for web (ES modules)
-wasm-pack build \
-    --target web \
-    --out-dir pkg-web \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for Node.js...${NC}"
-# Build for Node.js
-wasm-pack build \
-    --target nodejs \
-    --out-dir pkg-nodejs \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for bundlers...${NC}"
-# Build for bundlers (webpack, rollup, etc.)
-wasm-pack build \
-    --target bundler \
-    --out-dir pkg-bundler \
-    --release \
-    --scope mp
-
-echo -e "${GREEN}Building WASM package for no-modules...${NC}"
-# Build for no-modules (script tag)
-wasm-pack build \
-    --target no-modules \
-    --out-dir pkg-no-modules \
-    --release \
-    --scope mp
+for target in web nodejs bundler no-modules; do
+    echo -e "${GREEN}Building WASM package for $target...${NC}"
+    wasm-pack build --target "$target" --out-dir "pkg-$target" --release --scope mp \
+        --no-gitignore -- --locked "${cargo_features[@]}"
+    rm -f "pkg-$target/.gitignore" "pkg-$target/index.d.ts"
+done
 
 if command -v wasm-opt &> /dev/null; then
     echo -e "${GREEN}Optimizing WASM binaries with wasm-opt -Oz...${NC}"
@@ -91,24 +79,10 @@ else
     echo -e "${YELLOW}wasm-opt not found; skipping optional post-build WASM optimization${NC}"
 fi
 
-# Copy comprehensive TypeScript definitions to all targets
-echo -e "${GREEN}Copying TypeScript definitions...${NC}"
-for target in web nodejs bundler no-modules; do
-    if [ -d "pkg-${target}" ]; then
-        rm -f "pkg-${target}/.gitignore"
-        cp types/index.d.ts "pkg-${target}/"
-    fi
-done
-
-# Copy the main build to pkg directory for default export
-# Use the web target so Vite can load wasm without extra plugins.
-rm -rf pkg/*
+# Keep the local pkg path for examples that load generated Web files directly.
+mkdir -p pkg
 cp -r pkg-web/* pkg/
-rm -f pkg/.gitignore
-cp types/index.d.ts pkg/
-
-# Copy the main package.json (already created with comprehensive configuration)
-echo -e "${GREEN}Package configuration already set up in package.json${NC}"
+rm -f pkg/.gitignore pkg/index.d.ts
 
 # Check bundle sizes
 echo -e "${GREEN}Bundle size analysis:${NC}"
@@ -121,8 +95,17 @@ for target in web nodejs bundler no-modules; do
 done
 
 echo -e "${GREEN}Running WASM release gates...${NC}"
-bash "$SCRIPT_DIR/check-wasm-history-api-docs.sh"
-bash "$SCRIPT_DIR/check-wasm-release-gates.sh"
+node tests/host-surface.mjs pkg-web "$variant"
+if [ "$variant" = host ]; then
+    node scripts/check-bundle-size.js
+else
+    echo -e "${GREEN}Optional IM bundle sizes (JS and WASM, gzip):${NC}"
+    for target in web nodejs bundler no-modules; do
+        wasm_gzip=$(gzip -9 -n -c "pkg-${target}/mp_sdk_wasm_bg.wasm" | wc -c)
+        js_gzip=$(gzip -9 -n -c "pkg-${target}/mp_sdk_wasm.js" | wc -c)
+        echo "  ${target}: $((wasm_gzip + js_gzip)) bytes"
+    done
+fi
 
 echo -e "${GREEN}WASM build complete!${NC}"
 echo -e "${YELLOW}Built packages:${NC}"
@@ -130,6 +113,6 @@ echo -e "  - pkg-web/     (ES modules for web)"
 echo -e "  - pkg-nodejs/  (CommonJS for Node.js)"
 echo -e "  - pkg-bundler/ (For webpack/rollup)"
 echo -e "  - pkg-no-modules/ (Script tag usage)"
-echo -e "  - pkg/         (Default bundler target)"
+echo -e "  - pkg/         (Local Web alias)"
 
 cd "$WORKSPACE_DIR"

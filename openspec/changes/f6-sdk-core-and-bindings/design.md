@@ -60,7 +60,7 @@
 ### D7. 绑定导出与共享 C ABI
 - `api.udl` 按 `bindings.md` §2.1 重写，IM 段移入 `api_im.udl`，`udl_filter` 改为 `filter_udl(udl, enabled: &BTreeSet<&str>)`，`build.rs` 从 `CARGO_FEATURE_*` 读取集合。
 - 抽出 `sdk/c-abi-core/`：`mp_sdk_create / free / bridge_invoke / bridge_subscribe / unsubscribe / prepare_launch / verify_launch_ticket / readiness_json / shutdown / free_string`，由 Dart（`mp_sdk_ffi_*`）与 f7 的 Harmony 绑定共用；上游 131 个导出中 E2EE、raw messaging、feed 兼容等 UakWeb 专用导出删除。
-- wasm：`host` 为默认 feature；`console-dev/tenant/ops` 各自 `[features]`，产物名 `mp_console_{dev,tenant,ops}`，体积门禁沿用 `check-bundle-size.js`。
+- wasm：`host` 为默认 feature，`client-storage-indexeddb` 启用 IM 与持久发件箱。平台通过 `AppSession.im()` 使用已绑定会话，独立集成使用 `MessagingClient.forWire2()`。旧顶层 SDK 与认证、文件接口由显式 `legacy-client` 构建保留。标准包使用同次生成的 JS 和 TypeScript 声明。`console-dev/tenant/ops` 各自 `[features]`，产物名 `mp_console_{dev,tenant,ops}`，体积门禁沿用 `check-bundle-size.js`。
 
 ### D8. IM 客户端运行态
 - 模块：`im/{client.rs, sync/, adapter.rs, transport/, dialog.rs, session.rs, outbox.rs, credentials.rs}`；`credentials.rs` 实现 `ImCredentialProvider`：调用 `oauth.im.credentials`（设备会话头），在 `expires_in - 120s` 时后台续期，并通过 wire2 `wire.Authenticate` 在连接内重认证；`server_static_key` 用于 Noise_XK。

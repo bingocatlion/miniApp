@@ -26,7 +26,9 @@ export async function startWebDemo({ nativePackage, webAssets, diminaDist, mittP
     mount(`/dimina/${name}`, join(diminaDist, name), name.endsWith('.css') ? 'text/css' : 'text/javascript')
   }
   mount('/dimina/mitt.mjs', mittPath)
-  for (const name of ['index.js', 'launch.js', 'bridgeEvents.js']) mount(`/host-sdk/${name}`, new URL(name, hostDist))
+  for (const name of ['index.js', 'launch.js', 'bridgeEvents.js', 'consent.js', 'nativeAccount.js']) {
+    mount(`/host-sdk/${name}`, new URL(name, hostDist))
+  }
   mount('/wasm/mp_sdk_wasm.js', join(wasmPkg, 'mp_sdk_wasm.js'))
   mount('/wasm/mp_sdk_wasm_bg.wasm', join(wasmPkg, 'mp_sdk_wasm_bg.wasm'), 'application/wasm')
   const config = dist ?? {

@@ -11,18 +11,18 @@ description = "WASM bindings for Owl SDK using wasm-bindgen"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# f6 task 2.x: the upstream binding always exported messaging and animation; that surface now
-# needs the matching core features, so `default` names them explicitly.
-default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
+# Platform host with browser storage. IM and animation are opt-in.
+default = ["host", "js", "single-threaded"]
 # Platform host facade and launch/bridge APIs, also usable without IM.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper", "dep:zeroize"]
 # Dedicated HTTP-only console packages, each with a separate generated surface.
 console-dev = ["dep:mp-contract", "mp-sdk-core/management-dev", "js"]
 console-tenant = ["dep:mp-contract", "mp-sdk-core/management-tenant", "js"]
 console-ops = ["dep:mp-contract", "mp-sdk-core/management-ops", "js"]
-# Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
-# Legacy MessagingClient includes group and channel operations.
+# Application-bound and standalone Wire2 IM with group and channel operations.
 im = ["mp-sdk-core/im-group", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
+# Historical HTTP auth, file, storage and top-level SDK client bindings.
+legacy-client = ["im"]
 # Animation player (core `animation`): src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 indexeddb = ["mp-sdk-core/indexeddb"]
@@ -100,10 +100,10 @@ proptest = { version = "1.4" }
 # Paused-clock runtime for the hermetic connection property (SDK-FIX 3): retry/backoff sleeps advance virtually.
 tokio = { version = "1.0", features = ["rt", "time", "test-util"] }
 
-# Legacy browser contracts exercise surfaces available in the IM build.
+# Legacy browser contracts explicitly select the compatibility build.
 [[test]]
 name = "app_kv_integration_test"
-required-features = ["im", "indexeddb"]
+required-features = ["legacy-client", "indexeddb"]
 
 [[test]]
 name = "error_handling_unit_test"
@@ -127,7 +127,7 @@ required-features = ["im", "indexeddb"]
 
 [[test]]
 name = "web_integration_test"
-required-features = ["im"]
+required-features = ["legacy-client"]
 
 [[test]]
 name = "host_bridge_test"

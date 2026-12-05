@@ -26,40 +26,45 @@
     "url": "https://github.co/mp/sdk/issues"
   },
   "type": "module",
-  "main": "./pkg/mp_sdk_wasm.js",
-  "module": "./pkg/mp_sdk_wasm.js",
-  "types": "./types/index.d.ts",
+  "main": "./pkg-nodejs/mp_sdk_wasm.js",
+  "module": "./pkg-web/mp_sdk_wasm.js",
+  "types": "./pkg-web/mp_sdk_wasm.d.ts",
   "exports": {
     ".": {
-      "types": "./types/index.d.ts",
-      "import": "./pkg/mp_sdk_wasm.js",
-      "require": "./pkg-nodejs/mp_sdk_wasm.js",
-      "default": "./pkg/mp_sdk_wasm.js"
+      "import": {
+        "types": "./pkg-web/mp_sdk_wasm.d.ts",
+        "default": "./pkg-web/mp_sdk_wasm.js"
+      },
+      "require": {
+        "types": "./pkg-nodejs/mp_sdk_wasm.d.ts",
+        "default": "./pkg-nodejs/mp_sdk_wasm.js"
+      },
+      "default": "./pkg-web/mp_sdk_wasm.js"
     },
     "./web": {
-      "types": "./types/index.d.ts",
+      "types": "./pkg-web/mp_sdk_wasm.d.ts",
       "import": "./pkg-web/mp_sdk_wasm.js",
       "default": "./pkg-web/mp_sdk_wasm.js"
     },
     "./nodejs": {
-      "types": "./types/index.d.ts",
+      "types": "./pkg-nodejs/mp_sdk_wasm.d.ts",
       "import": "./pkg-nodejs/mp_sdk_wasm.js",
       "require": "./pkg-nodejs/mp_sdk_wasm.js",
       "default": "./pkg-nodejs/mp_sdk_wasm.js"
     },
     "./bundler": {
-      "types": "./types/index.d.ts",
+      "types": "./pkg-bundler/mp_sdk_wasm.d.ts",
       "import": "./pkg-bundler/mp_sdk_wasm.js",
       "default": "./pkg-bundler/mp_sdk_wasm.js"
     },
     "./no-modules": {
-      "types": "./types/index.d.ts",
+      "types": "./pkg-no-modules/mp_sdk_wasm.d.ts",
       "import": "./pkg-no-modules/mp_sdk_wasm.js",
       "default": "./pkg-no-modules/mp_sdk_wasm.js"
     },
     "./types": {
-      "types": "./types/index.d.ts",
-      "default": "./types/index.d.ts"
+      "types": "./pkg-web/mp_sdk_wasm.d.ts",
+      "default": "./pkg-web/mp_sdk_wasm.d.ts"
     },
     "./package.json": "./package.json"
   },
@@ -69,7 +74,6 @@
     "pkg-nodejs/",
     "pkg-bundler/",
     "pkg-no-modules/",
-    "types/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -89,7 +93,7 @@
     "build:nodejs": "wasm-pack build --target nodejs --out-dir pkg-nodejs --release --scope mp",
     "build:bundler": "wasm-pack build --target bundler --out-dir pkg-bundler --release --scope mp",
     "build:no-modules": "wasm-pack build --target no-modules --out-dir pkg-no-modules --release --scope mp",
-    "build:all": "npm run build:web && npm run build:nodejs && npm run build:bundler && npm run build:no-modules",
+    "build:all": "npm run build",
     "test": "wasm-pack test --headless --firefox",
     "test:node": "wasm-pack test --node",
     "test:chrome": "wasm-pack test --headless --chrome",
@@ -120,13 +124,6 @@
     "url": "https://github.com/sponsors/mp"
   },
   "sideEffects": false,
-  "typesVersions": {
-    "*": {
-      "*": [
-        "./types/index.d.ts"
-      ]
-    }
-  },
   "webpack": {
     "resolve": {
       "fallback": {

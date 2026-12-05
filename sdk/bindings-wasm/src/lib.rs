@@ -4,10 +4,10 @@
 //! It enables the core Rust SDK to be used from JavaScript and TypeScript in
 //! web browsers and Node.js environments.
 
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 use js_sys::Promise;
 use wasm_bindgen::prelude::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 use wasm_bindgen_futures::JsFuture;
 
 // Import the `console.log` function from the `console` module
@@ -25,7 +25,7 @@ macro_rules! console_log {
 /// Maps the wasm `storage_path` onto IndexedDB stores. Browsers have no directories, so the
 /// storage-directory rule (D-SDK-FFI-01, `mp_sdk_core::storage_layout`) becomes a database
 /// name prefix `P`: messaging/app kv in `P`, updates in `P_updates` (file tasks `P_file_tasks`).
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 fn configure_app_kv_storage(core_cfg: &mut mp_sdk_core::SdkConfig, kv_db_name: &str) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -47,7 +47,7 @@ fn configure_app_kv_storage(core_cfg: &mut mp_sdk_core::SdkConfig, kv_db_name: &
     }
 }
 
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 fn configure_core_storage_from_wasm_config(wasm_cfg: &SdkConfig) -> mp_sdk_core::SdkConfig {
     let mut core_cfg = mp_sdk_core::SdkConfig::new(wasm_cfg.api_endpoint());
     core_cfg.app_id = wasm_cfg.app_id();
@@ -83,52 +83,52 @@ mod device_signer;
 
 #[cfg(feature = "animation")]
 mod animation;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod auth;
 #[cfg(feature = "im")]
 mod callbacks;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod compat;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod config;
 #[cfg(any(feature = "im", feature = "animation"))]
 mod error;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod file;
 #[cfg(feature = "im")]
 mod messaging;
 #[cfg(feature = "p2p")]
 mod p2p;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 mod storage;
 #[cfg(feature = "im")]
 mod utils;
 
 #[cfg(feature = "animation")]
 pub use animation::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub use auth::*;
 #[cfg(feature = "im")]
 pub use callbacks::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub use compat::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub use config::*;
 #[cfg(any(feature = "im", feature = "animation"))]
 pub use error::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub use file::*;
 #[cfg(feature = "im")]
 pub use messaging::*;
 #[cfg(feature = "p2p")]
 pub use p2p::*;
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 pub use storage::*;
 #[cfg(feature = "im")]
 pub use utils::*;
 
-/// Main SDK Client for WASM
-#[cfg(feature = "im")]
+/// Compatibility SDK client for historical Web callers.
+#[cfg(feature = "legacy-client")]
 #[wasm_bindgen]
 pub struct SdkClient {
     config: SdkConfig,
@@ -139,7 +139,7 @@ pub struct SdkClient {
     initialized: bool,
 }
 
-#[cfg(feature = "im")]
+#[cfg(feature = "legacy-client")]
 #[wasm_bindgen]
 impl SdkClient {
     /// Create a new SDK client
@@ -505,7 +505,7 @@ mod tests {
         assert!(!info.is_null());
     }
 
-    #[cfg(feature = "im")]
+    #[cfg(feature = "legacy-client")]
     #[test]
     fn test_wasm_config_applies_file_transfer_connection_config_to_core() {
         let mut config = SdkConfig::new("https://api.example.com".to_string());

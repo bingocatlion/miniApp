@@ -976,11 +976,14 @@ const firstFrame = animation.renderCurrentFrame(player.player_id)
 const updates = await animation.tickVisiblePlayers(50n)
 ```
 
-平台 Web 宿主使用 `mp-sdk-wasm` 的 `host` feature，包含启动和 `MPUpdate`，使用浏览器 IndexedDB。构建时显式传入 `--no-default-features --features host`。需要应用会话 IM 时使用 `--no-default-features --features host,client-storage-indexeddb`，该组合启用 `im` 并持久化发件箱。控制台构建规划见 `console-sdk.md` §9。
+`mp-sdk-wasm` 默认构建平台 Web 宿主，包含 `MpSdk`、`WasmAppSession`、启动和 `MPUpdate`，使用浏览器 IndexedDB。启用 `client-storage-indexeddb` 后可通过 `AppSession.im()` 使用当前应用的 IM 会话与持久发件箱。该构建也支持通过 `MessagingClient.forWire2(apiEndpoint)` 创建独立的 IM 客户端，随后配置受权 Wire2 凭据。控制台构建规划见 `console-sdk.md` §9。
 
 ```sh
-wasm-pack build sdk/bindings-wasm --target web --no-default-features --features host
+wasm-pack build sdk/bindings-wasm --target web -- --locked
+wasm-pack build sdk/bindings-wasm --target web -- --locked --features client-storage-indexeddb
 ```
+
+标准包的 JavaScript 和 TypeScript 声明由同一次 `wasm-bindgen` 生成。旧 `SdkClient`、`AuthManager` 与历史文件接口通过显式 `legacy-client` 构建供现有调用方迁移。 [Web SDK 构建与兼容用法](../../../sdk/bindings-wasm/README.md)
 
 macOS 上使用 LLVM `llvm-ar` 归档 `ring` 的 WASM 对象。若曾用 Apple `ar` 生成缓存，按构建记录清理该依赖后重试。 [构建记录](../../bugfix/BugFix-20261128-wasm-host-browser.md)
 

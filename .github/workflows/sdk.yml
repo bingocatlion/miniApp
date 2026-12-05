@@ -145,8 +145,19 @@ jobs:
           cargo build --locked --release -p mp-sdk-wasm --target wasm32-unknown-unknown \
             --no-default-features --features host,js,single-threaded
           wasm-bindgen --target web --out-dir "$host" "$target/wasm32-unknown-unknown/release/mp_sdk_wasm.wasm"
+          node sdk/bindings-wasm/tests/host-surface.mjs "$host"
           wasm-opt -Oz "$host/mp_sdk_wasm_bg.wasm" -o "$host/mp_sdk_wasm_bg.wasm"
           node sdk/bindings-wasm/scripts/check-bundle-size.js --host "$host" | tee "$RUNNER_TEMP/host-wasm-size.json"
+      - name: Verify the generated Web IM host surface
+        run: |
+          source sdk/scripts/setup-wasm-toolchain.sh
+          setup_wasm_toolchain
+          target="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.target_directory')"
+          cargo build --locked --release -p mp-sdk-wasm --target wasm32-unknown-unknown \
+            --features client-storage-indexeddb
+          im_host="$RUNNER_TEMP/im-host-wasm"
+          wasm-bindgen --target web --out-dir "$im_host" "$target/wasm32-unknown-unknown/release/mp_sdk_wasm.wasm"
+          node sdk/bindings-wasm/tests/host-surface.mjs "$im_host" im
       - name: Save host WASM size report
         if: ${{ !cancelled() && steps.host_wasm_size.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4

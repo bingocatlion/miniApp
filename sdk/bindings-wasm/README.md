@@ -1,14 +1,15 @@
-# Owl SDK - WebAssembly Bindings
+# Web SDK bindings
 
 [![npm version](https://badge.fury.io/js/%40mp%2Fsdk-wasm.svg)](https://badge.fury.io/js/%40mp%2Fsdk-wasm)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue.svg)](https://www.typescriptlang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-High-performance WebAssembly bindings for the Owl SDK, providing file management, real-time messaging, and authentication capabilities for web applications.
+Browser bindings for the platform host and standalone Wire2 IM. The package ships declarations generated from each WASM build.
+For strict TypeScript projects with a custom `lib` list, include `DOM` and `ESNext.Disposable` for the generated browser and resource-disposal types.
 
 ## Features
 
-- 🚀 **High Performance**: WebAssembly-powered core with optimized bundle size (< 2MB gzipped)
+- 🚀 **High Performance**: The default Web host has a 2 MiB gzip budget.
 - 📁 **File Management**: Upload, download, and manage files with progress tracking and resumable transfers
 - 💬 **Real-time Messaging**: WebSocket-based messaging with connection state management
 - 🔐 **Authentication**: Secure user authentication with token management
@@ -23,23 +24,51 @@ High-performance WebAssembly bindings for the Owl SDK, providing file management
 npm install @mp/sdk-wasm
 ```
 
-## Quick Start
+## Platform host
+
+The default build includes application launch, the native bridge and IndexedDB storage. Build with `--im` to include the authenticated application's IM client and its persistent outbox. This build prints the gzip size for each target.
+
+```sh
+npm run build
+npm run build -- --im
+```
+
+Initialize the WASM module and pass the host configuration and device signer provided by your integration.
+
+```typescript
+import init, { MpSdk } from '@mp/sdk-wasm';
+
+await init();
+const sdk = await MpSdk.create(hostConfig, devicePorts);
+const launch = await sdk.prepareLaunch(appId);
+if (launch.allowed && launch.ticket) {
+  const session = await sdk.bindApp(appId, launch.ticket, hostUserToken);
+  // The IM build exposes await session.im().
+}
+await sdk.shutdown();
+```
+
+For standalone Wire2 integrations, the IM build also provides `MessagingClient.forWire2(apiEndpoint)`. Configure it with the host's authorized Wire2 credentials before connecting.
+
+## Compatibility build
+
+The examples below use the historical `SdkClient`, `AuthManager` and file APIs. Generate a local compatibility artifact from this crate directory to run them.
+
+```sh
+wasm-pack build --target web --out-dir pkg-legacy-web -- --locked --no-default-features \
+  --features legacy-client,js,single-threaded,client-storage-indexeddb,animation
+```
 
 ### ES Modules (Recommended)
 
 ```typescript
-import init, { SdkClient, SdkConfig } from '@mp/sdk-wasm';
+import init, { SdkClient, SdkConfig } from './pkg-legacy-web/mp_sdk_wasm.js';
 
 // Initialize the WASM module
 await init();
 
 // Create SDK configuration
-const config: SdkConfig = {
-  api_endpoint: 'https://api.example.com',
-  cache_size_limit: 100 * 1024 * 1024, // 100MB
-  chunk_size: 1024 * 1024, // 1MB chunks
-  enable_auto_retry: true
-};
+const config = new SdkConfig('https://api.example.com');
 
 // Create and initialize SDK client
 const client = new SdkClient(config);
@@ -61,16 +90,13 @@ const fileId = await fileManager.upload_large_file(
 
 ### CommonJS (Node.js)
 
+Generate the compatibility artifact with `--target nodejs --out-dir pkg-legacy-nodejs`.
+
 ```javascript
-const { SdkClient } = require('@mp/sdk-wasm/nodejs');
+const { SdkClient, SdkConfig } = require('./pkg-legacy-nodejs/mp_sdk_wasm.js');
 
 async function main() {
-  const config = {
-    api_endpoint: 'https://api.example.com',
-    cache_size_limit: 100 * 1024 * 1024,
-    chunk_size: 1024 * 1024,
-    enable_auto_retry: true
-  };
+  const config = new SdkConfig('https://api.example.com');
 
   const client = new SdkClient(config);
   await client.initialize();
@@ -83,18 +109,14 @@ main().catch(console.error);
 
 ### Script Tag (No Modules)
 
-```html
-<script src="https://unpkg.com/@mp/sdk-wasm/pkg-no-modules/mp_sdk_wasm.js"></script>
-<script>
-  wasm_bindgen('./mp_sdk_wasm_bg.wasm').then(() => {
-    const { SdkClient } = wasm_bindgen;
+Generate the compatibility artifact with `--target no-modules --out-dir pkg-legacy-no-modules`.
 
-    const config = {
-      api_endpoint: 'https://api.example.com',
-      cache_size_limit: 100 * 1024 * 1024,
-      chunk_size: 1024 * 1024,
-      enable_auto_retry: true
-    };
+```html
+<script src="./pkg-legacy-no-modules/mp_sdk_wasm.js"></script>
+<script>
+  wasm_bindgen('./pkg-legacy-no-modules/mp_sdk_wasm_bg.wasm').then(() => {
+    const { SdkClient, SdkConfig } = wasm_bindgen;
+    const config = new SdkConfig('https://api.example.com');
 
     const client = new SdkClient(config);
     client.initialize().then(() => {
@@ -104,7 +126,7 @@ main().catch(console.error);
 </script>
 ```
 
-## API Reference
+## Compatibility API reference
 
 ### Core Classes
 
@@ -396,21 +418,16 @@ export default {
 };
 ```
 
-## Examples
+## Compatibility examples
 
 ### File Upload with Progress
 
 ```typescript
-import init, { SdkClient } from '@mp/sdk-wasm';
+import init, { SdkClient, SdkConfig } from './pkg-legacy-web/mp_sdk_wasm.js';
 
 await init();
 
-const client = new SdkClient({
-  api_endpoint: 'https://api.example.com',
-  cache_size_limit: 100 * 1024 * 1024,
-  chunk_size: 1024 * 1024,
-  enable_auto_retry: true
-});
+const client = new SdkClient(new SdkConfig('https://api.example.com'));
 
 await client.initialize();
 
@@ -449,7 +466,7 @@ if (file) {
 ### Real-time Messaging
 
 ```typescript
-import init, { SdkClient } from '@mp/sdk-wasm';
+import init, { SdkClient } from './pkg-legacy-web/mp_sdk_wasm.js';
 
 await init();
 
@@ -492,7 +509,7 @@ await messaging.send_message('Hello, world!', 'recipient-id');
 ### Storage Operations
 
 ```typescript
-import init, { StorageManager, BatchOperations } from '@mp/sdk-wasm';
+import init, { StorageManager, BatchOperations } from './pkg-legacy-web/mp_sdk_wasm.js';
 
 await init();
 
@@ -525,25 +542,15 @@ console.log('Storage usage:', stats);
 
 ## Performance Considerations
 
-- **Bundle Size**: The WASM bundle is optimized to be under 2MB gzipped
+- **Bundle Size**: The default host checks the combined gzip size of the WASM binary and its JavaScript loader.
 - **Memory Usage**: The SDK uses efficient memory management with automatic cleanup
 - **Caching**: File operations use intelligent caching to reduce network requests
 - **Chunking**: Large files are automatically chunked for better performance
 - **Compression**: All network requests use compression when available
 
-## Browser Compatibility
+## Runtime requirements
 
-- Chrome 57+
-- Firefox 52+
-- Safari 11+
-- Edge 16+
-
-For older browsers, consider using a WebAssembly polyfill.
-
-## Node.js Compatibility
-
-- Node.js 14.0.0+
-- Supports both CommonJS and ES modules
+Platform host APIs run in a browser with WASM and IndexedDB. IM also uses WebSocket, and the host provides its device signer. The Node.js build provides a CommonJS loader for integrations that supply the required browser APIs.
 
 ## Contributing
 
