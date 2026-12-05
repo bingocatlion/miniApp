@@ -64,6 +64,16 @@ pub struct HostContext {
     pub host_key_id: Uuid,
     pub environment: String,
     pub tenant_state: String,
+    #[cfg(feature = "miniapp-distribution")]
+    signing_key_ref: Secret<String>,
+}
+
+#[cfg(feature = "miniapp-distribution")]
+impl HostContext {
+    /// Checks the search query's host reference against the verified signing key.
+    pub(crate) fn matches_signing_key(&self, requested: &str) -> bool {
+        self.signing_key_ref.expose() == requested
+    }
 }
 
 /// Policy selected by each host-signed resource for suspended tenants.
@@ -334,7 +344,7 @@ impl Verifier {
     ) -> Result<Bytes, JsonApiError> {
         let presented = presented_signature(request.request())?;
         let now = self.clock.now();
-        let (authority, material) = self.load_material(presented.host_key, now).await?;
+        let (authority, material) = self.load_material(&presented.host_key, now).await?;
         validate_timestamp(&presented.timestamp, now.timestamp(), self.window_secs)?;
         let body = read_body(request).await?;
         let key = match material {
@@ -369,6 +379,8 @@ impl Verifier {
             host_key_id: authority.key_id,
             environment: authority.environment,
             tenant_state: authority.tenant_state.clone(),
+            #[cfg(feature = "miniapp-distribution")]
+            signing_key_ref: Secret::from(presented.host_key),
         });
         extensions.insert(TenantContext {
             tenant_id: authority.tenant_id,
@@ -429,14 +441,14 @@ impl Verifier {
     /// Resolve live authority before releasing cached or wrapped material to the verifier.
     async fn load_material(
         &self,
-        host_key: String,
+        host_key: &str,
         now: DateTime<Utc>,
     ) -> Result<(HostSigningAuthority, KeyMaterial), JsonApiError> {
         #[cfg(feature = "redis-cache")]
-        if let Some((authority, key)) = self.try_cached_key(&host_key, now).await? {
+        if let Some((authority, key)) = self.try_cached_key(host_key, now).await? {
             return Ok((authority, KeyMaterial::Cached(key)));
         }
-        let live = self.load_live_key(host_key, now).await?;
+        let live = self.load_live_key(host_key.to_owned(), now).await?;
         #[cfg(feature = "redis-cache")]
         if let Some(cache) = &self.shared {
             cache.remember(&live).await;

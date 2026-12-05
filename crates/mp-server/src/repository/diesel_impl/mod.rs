@@ -103,6 +103,8 @@ pub(crate) mod revocation;
 pub(crate) mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 pub(crate) mod sdk_token;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod search_scope;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
 #[cfg(feature = "diesel-backend")]

@@ -60,6 +60,8 @@ pub mod push_credentials;
 mod sdk_authorize;
 #[cfg(feature = "miniapp-sdk-oauth")]
 mod sdk_token;
+#[cfg(feature = "miniapp-distribution")]
+pub mod search;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 mod tenant_approval_request;
 #[cfg(feature = "miniapp-sdk-oauth")]

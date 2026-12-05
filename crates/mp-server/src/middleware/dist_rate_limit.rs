@@ -25,6 +25,7 @@ use super::{
 };
 
 const WINDOW: Duration = Duration::from_secs(60);
+const SEARCH_RPM_PER_HOST: u32 = 3_000;
 
 /// One process-wide limiter for distribution routes.
 pub struct DistRateLimit {
@@ -187,6 +188,28 @@ impl DistRateLimit {
                 &HttpRateLimitConfig {
                     window: WINDOW,
                     max_requests: 120,
+                },
+                "host",
+            )
+        })
+        .await
+        .map_err(|_| unavailable())??;
+        store_decision(req, decision)
+    }
+
+    /// Limits authenticated search by host App so key rotation preserves the quota.
+    pub(crate) async fn check_search(
+        limiter: web::Data<Self>,
+        req: &HttpRequest,
+        host: Uuid,
+    ) -> Result<(), JsonApiError> {
+        let decision = tokio::task::spawn_blocking(move || {
+            limiter.cleanup_if_due();
+            limiter.check(
+                &format!("dist:search:host:{host}"),
+                &HttpRateLimitConfig {
+                    window: WINDOW,
+                    max_requests: SEARCH_RPM_PER_HOST,
                 },
                 "host",
             )

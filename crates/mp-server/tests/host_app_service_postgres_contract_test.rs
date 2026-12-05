@@ -92,6 +92,145 @@ struct StateCheck {
     ok: bool,
 }
 
+/// The search route calls its query backend only with the verified host and tenant.
+#[cfg(feature = "miniapp-distribution")]
+#[actix_web::test]
+async fn should_bind_distribution_search_to_the_signed_host() {
+    use actix_web::{test, web, App, HttpMessage, HttpRequest};
+    use mp_contract::{server::Handle, DistSearch, DistSearchRequest, DistSearchResponse};
+    use mp_kernel::host_key::derive_sign_key;
+    use mp_server::{
+        config::DistConfig,
+        errors::JsonApiError,
+        middleware::{rate_limit::dist_rate_limit::DistRateLimit, TenantContext},
+        monitoring::SystemMetrics,
+        security::host_signature::{sign, HostSignatureRequest},
+        services::host_app::HostKeyEnvironment::Production,
+        surfaces::{
+            self,
+            host_signature::{HostContext, HostSignatureMiddleware},
+        },
+        worker::SystemClock,
+    };
+
+    type Observed = (Uuid, Uuid, String, Option<i64>);
+    #[derive(Clone)]
+    struct ObserveSearch(Arc<std::sync::Mutex<Vec<Observed>>>);
+
+    impl Handle<DistSearch> for ObserveSearch {
+        type Error = JsonApiError;
+
+        /// Records the verified scope and the normalized query received by the backend.
+        async fn handle(
+            &self,
+            req: HttpRequest,
+            _path: Vec<String>,
+            input: DistSearchRequest,
+        ) -> Result<DistSearchResponse, Self::Error> {
+            let context = req.extensions();
+            let tenant = context.get::<TenantContext>().unwrap().tenant_id;
+            let host = context.get::<HostContext>().unwrap().host_app_id;
+            self.0
+                .lock()
+                .unwrap()
+                .push((tenant, host, input.q, input.limit));
+            Ok(DistSearchResponse {
+                items: Vec::new(),
+                next_cursor: None,
+            })
+        }
+    }
+
+    const PATH: &str = "/v1/dist/search";
+    let database = pg_test_db::fresh_database_url("dist_search_scope");
+    let (mut admin, pool, kms) = fixture_in(&database);
+    let identity = HostAppService::new(
+        pool,
+        Arc::new(DieselHostAppRepository),
+        kms.clone(),
+        KEY_REF,
+    );
+    let host = identity
+        .create(TENANT, profile("search-host"))
+        .await
+        .unwrap();
+    let other = identity.create(OTHER, profile("other-host")).await.unwrap();
+    let key = identity
+        .create_key(TENANT, host.id, Production)
+        .await
+        .unwrap();
+    let other_key = identity
+        .create_key(OTHER, other.id, Production)
+        .await
+        .unwrap();
+    let dist = scoped_pool(&mut admin, &database, "dist_search", "mp_dist_app", 2);
+    let signature = HostSignatureMiddleware::new(dist, kms, KEY_REF, Arc::new(SystemClock), 300);
+    let quota = DistRateLimit::from_env(&DistConfig::default(), Arc::new(SystemMetrics::default()))
+        .unwrap();
+    let observations = ObserveSearch(Arc::default());
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(signature))
+            .app_data(web::Data::new(quota))
+            .service(web::scope("/v1/dist").configure(|cfg| {
+                surfaces::search::mount_dist(cfg, "/v1/dist", observations.clone())
+            }))
+            .default_service(web::to(surfaces::not_mounted)),
+    )
+    .await;
+    let timestamp = chrono::Utc::now().timestamp().to_string();
+    let material = derive_sign_key(&key.key.host_key, key.secret.expose().as_str());
+    let signature_for = |query: &str| {
+        sign(
+            &material,
+            &HostSignatureRequest {
+                method: "GET",
+                path: PATH,
+                query,
+                timestamp: &timestamp,
+                body: b"",
+            },
+        )
+        .unwrap()
+    };
+
+    let unsigned = test::TestRequest::get()
+        .uri(&format!("{PATH}?q=maps"))
+        .to_request();
+    let body: serde_json::Value = test::call_and_read_body_json(&app, unsigned).await;
+    assert_eq!(body["code"], 3400);
+
+    let query = format!("host={}&q=maps", other_key.key.host_key);
+    let mismatch = test::TestRequest::get()
+        .uri(&format!("{PATH}?{query}"))
+        .insert_header(("x-host-key", key.key.host_key.as_str()))
+        .insert_header(("x-host-ts", timestamp.as_str()))
+        .insert_header(("x-host-sign", signature_for(&query)))
+        .to_request();
+    let body: serde_json::Value = test::call_and_read_body_json(&app, mismatch).await;
+    assert_eq!(body["code"], 3401);
+
+    let request = |terms: &str| {
+        let query = format!("host={}&ts={timestamp}&{terms}", key.key.host_key);
+        test::TestRequest::get()
+            .uri(&format!("{PATH}?{query}&sign={}", signature_for(&query)))
+            .insert_header(("X-Tenant-Id", OTHER.to_string()))
+            .to_request()
+    };
+    let invalid: serde_json::Value =
+        test::call_and_read_body_json(&app, request("q=maps&limit=101")).await;
+    assert_eq!(invalid["code"], 1001);
+    assert!(observations.0.lock().unwrap().is_empty());
+    let allowed: serde_json::Value =
+        test::call_and_read_body_json(&app, request("q=+%E5%A4%A9%E6%B0%97+")).await;
+    assert_eq!(allowed["code"], 0);
+    assert!(allowed["data"]["next_cursor"].is_null());
+    assert_eq!(
+        *observations.0.lock().unwrap(),
+        [(TENANT, host.id, "天気".into(), Some(20))]
+    );
+}
+
 /// Lifecycle actions commit masked audit metadata, and an audit failure rolls back rotation.
 #[actix_web::test]
 async fn should_audit_host_and_key_changes_without_recording_credentials() {
