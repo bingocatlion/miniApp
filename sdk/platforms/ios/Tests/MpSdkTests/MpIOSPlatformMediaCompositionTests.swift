@@ -1,0 +1,294 @@
+import AVFoundation
+import CoreVideo
+import XCTest
+@testable import MpSdk
+
+final class MpIOSPlatformMediaCompositionTests: XCTestCase {
+    /// Reads an exported clip to check source time, output dimensions and the fitted canvas.
+    func testTrimsTheRequestedSourceTimeIntoAnExactCanvas() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let destination = folder.appendingPathComponent("composition.mp4")
+        try makeSource(at: source)
+        let timeline: [String: Any] = [
+            "duration_ms": 500,
+            "canvas": ["width": 320, "height": 240],
+            "tracks": [[
+                "id": "base", "kind": "video", "transform": [String: Any](),
+                "source": ["local_path": source.path],
+                "time": ["start_ms": 0, "duration_ms": 500, "source_start_ms": 1250],
+            ]],
+        ]
+        let configuration = try encode([
+            "op": "compose", "timeline": timeline,
+            "output": ["container": "mp4", "resolution": ["width": 320, "height": 240]],
+            "options": ["app_session": true],
+        ])
+        let receipt = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-trim", "output_local_path": destination.path, "request_json": configuration,
+        ]))
+        let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(receipt.utf8)) as? [String: Any])
+        XCTAssertEqual(result["output_local_path"] as? String, destination.path)
+
+        let asset = AVURLAsset(url: destination)
+        let track = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
+        let format = try XCTUnwrap((track.formatDescriptions as? [CMFormatDescription])?.first)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(format), kCMVideoCodecType_H264)
+        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+        XCTAssertEqual(dimensions.width, 320)
+        XCTAssertEqual(dimensions.height, 240)
+        XCTAssertEqual(CMTimeGetSeconds(asset.duration), 0.5, accuracy: 0.034)
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        let frame = try generator.copyCGImage(at: CMTime(value: 1, timescale: 4), actualTime: nil)
+        XCTAssertGreaterThan(try brightness(frame, x: 160, y: 120), 200)
+        XCTAssertLessThan(try brightness(frame, x: 160, y: 8), 30)
+    }
+
+    /// Decodes the AAC result to verify an external sound starts and ends at its timeline position.
+    func testReplacesAudioWithAnOffsetAndTrimmedSource() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let tone = folder.appendingPathComponent("tone.caf")
+        let destination = folder.appendingPathComponent("composition.mp4")
+        try makeSource(at: source)
+        try makeTone(at: tone)
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            ["id": "tone", "kind": "audio", "source": ["local_path": tone.path],
+             "time": ["start_ms": 350, "duration_ms": 400, "source_start_ms": 600],
+             "mix": ["volume": 0.5, "fade_in_ms": 40, "fade_out_ms": 40]],
+        ]
+        let configuration = try encode([
+            "op": "compose", "options": ["app_session": true],
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["container": "mp4", "resolution": ["width": 320, "height": 240],
+                       "audio_codec": "aac", "audio_mix_policy": "replace"],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-audio", "output_local_path": destination.path, "request_json": configuration,
+        ]))
+
+        let asset = AVURLAsset(url: destination)
+        let track = try XCTUnwrap(asset.tracks(withMediaType: .audio).first)
+        let format = try XCTUnwrap((track.formatDescriptions as? [CMFormatDescription])?.first)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(format), kAudioFormatMPEG4AAC)
+        let peaks = try audioPeaks(asset, track: track)
+        let peak = peaks.filter { 0.45...0.65 ~= $0.time }.map(\.value).max() ?? 0
+        XCTAssertGreaterThan(peak, 2300)
+        XCTAssertLessThan(peak, 4200)
+        XCTAssertLessThan(peaks.filter { $0.time < 0.30 || $0.time > 0.80 }.map(\.value).max() ?? 0, 500)
+    }
+
+    /// Checks that overlapping timeline audio is mixed into one AAC track.
+    func testMixesOverlappingAudioTracks() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let tone = folder.appendingPathComponent("tone.caf")
+        let destination = folder.appendingPathComponent("composition.mp4")
+        try makeSource(at: source)
+        try makeTone(at: tone)
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            ["id": "first", "kind": "audio", "source": ["local_path": tone.path],
+             "time": ["start_ms": 200, "duration_ms": 650, "source_start_ms": 500], "mix": ["volume": 0.5]],
+            ["id": "second", "kind": "audio", "source": ["local_path": tone.path],
+             "time": ["start_ms": 450, "duration_ms": 350, "source_start_ms": 600], "mix": ["volume": 0.5]],
+        ]
+        let configuration = try encode([
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "audio_mix_policy": "mix"],
+            "options": ["app_session": true],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-mix", "output_local_path": destination.path, "request_json": configuration,
+        ]))
+        let asset = AVURLAsset(url: destination)
+        let audio = asset.tracks(withMediaType: .audio)
+        XCTAssertEqual(audio.count, 1)
+        let peaks = try audioPeaks(asset, track: XCTUnwrap(audio.first))
+        let solo = peaks.filter { 0.28...0.38 ~= $0.time }.map(\.value).max() ?? 0
+        let overlap = peaks.filter { 0.55...0.68 ~= $0.time }.map(\.value).max() ?? 0
+        XCTAssertGreaterThan(solo, 2300)
+        XCTAssertLessThan(solo, 4200)
+        XCTAssertGreaterThan(overlap, 4500)
+        XCTAssertLessThan(overlap, 7600)
+    }
+
+    /// Verifies output frame cadence and the correct letterbox direction after baking rotation.
+    func testBakesSourceRotationAndHonorsFrameRate() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let destination = folder.appendingPathComponent("composition.mp4")
+        try makeSource(at: source, rotation: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 360, ty: 0))
+        let tracks: [[String: Any]] = [[
+            "id": "base", "kind": "video", "source": ["local_path": source.path],
+            "time": ["duration_ms": 500, "source_start_ms": 1250],
+        ]]
+        let configuration = try encode([
+            "timeline": ["duration_ms": 500, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "fps": 24],
+            "options": ["app_session": true],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-rotate", "output_local_path": destination.path, "request_json": configuration,
+        ]))
+        let asset = AVURLAsset(url: destination)
+        let video = try XCTUnwrap(asset.tracks(withMediaType: .video).first)
+        XCTAssertTrue(video.preferredTransform.isIdentity)
+        XCTAssertEqual(video.nominalFrameRate, 24, accuracy: 0.1)
+        let image = try AVAssetImageGenerator(asset: asset).copyCGImage(at: CMTime(value: 1, timescale: 4),
+                                                                        actualTime: nil)
+        XCTAssertGreaterThan(try brightness(image, x: 160, y: 10), 200)
+        XCTAssertLessThan(try brightness(image, x: 10, y: 120), 30)
+    }
+
+    /// Forces an export deadline and checks that the processor discards its draft before returning.
+    func testTimedOutExportRemovesUnpublishedDraft() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let destination = folder.appendingPathComponent("composition.mp4")
+        try makeSource(at: source)
+        let tracks = [["id": "base", "kind": "video", "source": ["local_path": source.path]]] as [[String: Any]]
+        let configuration = try encode([
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 640, "height": 360], "tracks": tracks],
+            "output": ["resolution": ["width": 640, "height": 360]], "options": ["app_session": true],
+        ])
+        let processor = MpIOSPlatformMediaCompositionProcessor(timeoutSeconds: 0)
+        let envelope = try encode([
+            "task_id": "test-timeout", "output_local_path": destination.path, "request_json": configuration,
+        ])
+        XCTAssertThrowsError(try processor.composeMediaJson(requestJson: envelope)) { error in
+            guard case MpIOSPlatformMediaCompositionProcessorError.nativeCompositionFailed("export timed out") = error
+            else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertFalse(try processor.cancelCompositionTask(taskId: "test-timeout"))
+        let files = try Foundation.FileManager.default.contentsOfDirectory(atPath: folder.path)
+        XCTAssertEqual(files, [source.lastPathComponent])
+    }
+
+    /// Gives each export its own temporary directory and removes it after the test settles.
+    private func workspace() throws -> URL {
+        let files = Foundation.FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        addTeardownBlock { try files.removeItem(at: folder) }
+        return folder
+    }
+
+    /// Encodes one second of dark frames followed by one second of bright frames.
+    private func makeSource(at url: URL, rotation: CGAffineTransform = .identity) throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: 640, AVVideoHeightKey: 360,
+        ])
+        let pixels = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360,
+        ])
+        input.transform = rotation
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? FixtureError.encoding }
+        writer.startSession(atSourceTime: .zero)
+        let pool = try XCTUnwrap(pixels.pixelBufferPool)
+        let deadline = Date().addingTimeInterval(10)
+        for frame in 0..<60 {
+            while !input.isReadyForMoreMediaData && writer.status == .writing && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.001)
+            }
+            guard input.isReadyForMoreMediaData else { throw writer.error ?? FixtureError.encoding }
+            var pixelBuffer: CVPixelBuffer?
+            guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer) == kCVReturnSuccess else {
+                throw FixtureError.encoding
+            }
+            let buffer = try XCTUnwrap(pixelBuffer)
+            CVPixelBufferLockBaseAddress(buffer, [])
+            memset(CVPixelBufferGetBaseAddress(buffer), frame < 30 ? 16 : 240, CVPixelBufferGetDataSize(buffer))
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            guard pixels.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 30)) else {
+                throw writer.error ?? FixtureError.encoding
+            }
+        }
+        input.markAsFinished()
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        guard done.wait(timeout: .now() + 10) == .success, writer.status == .completed else {
+            throw writer.error ?? FixtureError.encoding
+        }
+    }
+
+    /// Makes a PCM clip whose first half is silent and whose second half contains a tone.
+    private func makeTone(at url: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000,
+                                                 channels: 1, interleaved: true))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 57_600))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+        for frame in 0..<Int(buffer.frameLength) {
+            samples[frame] = frame < 24_000 ? 0 : Int16(6000 * sin(2 * .pi * 440 * Double(frame) / 48_000))
+        }
+        let file = try AVAudioFile(forWriting: url, settings: format.settings,
+                                   commonFormat: .pcmFormatInt16, interleaved: true)
+        try file.write(from: buffer)
+    }
+
+    /// Measures PCM frames at their presentation times even when the decoder groups them in large blocks.
+    private func audioPeaks(_ asset: AVAsset, track: AVAssetTrack) throws -> [(time: Double, value: Int)] {
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ])
+        reader.add(output)
+        guard reader.startReading() else { throw reader.error ?? FixtureError.encoding }
+        var peaks: [(Double, Int)] = []
+        while let sample = output.copyNextSampleBuffer() {
+            let data = try XCTUnwrap(CMSampleBufferGetDataBuffer(sample))
+            let format = try XCTUnwrap(CMSampleBufferGetFormatDescription(sample))
+            let audio = try XCTUnwrap(CMAudioFormatDescriptionGetStreamBasicDescription(format)).pointee
+            let channels = Int(audio.mChannelsPerFrame)
+            let frames = CMSampleBufferGetNumSamples(sample)
+            let bytes = CMBlockBufferGetDataLength(data)
+            guard frames > 0, channels > 0, audio.mSampleRate > 0,
+                  bytes == frames * channels * MemoryLayout<Int16>.size else { throw FixtureError.encoding }
+            var pcm = [Int16](repeating: 0, count: bytes / MemoryLayout<Int16>.size)
+            let copied = pcm.withUnsafeMutableBytes { buffer in
+                CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: bytes, destination: buffer.baseAddress!)
+            }
+            guard copied == kCMBlockBufferNoErr else { throw FixtureError.encoding }
+            let start = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
+            for frame in 0..<frames {
+                let index = frame * channels
+                let peak = pcm[index..<(index + channels)].map { abs(Int($0)) }.max() ?? 0
+                peaks.append((start + Double(frame) / audio.mSampleRate, peak))
+            }
+        }
+        guard reader.status == .completed else { throw reader.error ?? FixtureError.encoding }
+        return peaks
+    }
+
+    /// Samples one decoded pixel in device gray so the assertion is independent of bitmap layout.
+    private func brightness(_ image: CGImage, x: Int, y: Int) throws -> UInt8 {
+        let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+        var value: UInt8 = 0
+        try withUnsafeMutablePointer(to: &value) { pointer in
+            let context = try XCTUnwrap(CGContext(
+                data: pointer, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return value
+    }
+
+    /// Generates the same nested JSON envelope the native bridge sends.
+    private func encode(_ value: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+    }
+
+    private enum FixtureError: Error { case encoding }
+}

@@ -31,6 +31,7 @@ public enum MpPlatform {
         if let pathResolver {
             try builder.setPathResolver(resolver: pathResolver)
             try builder.setMediaProcessor(processor: MpIOSPlatformMediaProcessor())
+            try builder.setMediaCompositionProcessor(processor: MpIOSPlatformMediaCompositionProcessor())
         }
         let sdk = try await builder.build()
         do {
