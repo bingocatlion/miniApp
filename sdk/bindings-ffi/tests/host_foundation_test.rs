@@ -350,6 +350,14 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         .unwrap()
         .replace('`', "");
     assert!(
+        swift.contains("func file() throws  -> AppFileClient"),
+        "Swift needs the application-scoped file client"
+    );
+    assert!(
+        kotlin.contains("fun file(): AppFileClient"),
+        "Kotlin needs the application-scoped file client"
+    );
+    assert!(
         swift.contains("struct ReadinessVector")
             && swift.contains("func readiness() throws  -> ReadinessVector"),
         "Swift needs a typed application readiness snapshot"

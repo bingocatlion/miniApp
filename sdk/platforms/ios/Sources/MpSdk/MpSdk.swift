@@ -889,6 +889,193 @@ public func FfiConverterTypeAnimationManager_lower(_ value: AnimationManager) ->
 
 
 
+public protocol AppFileClientProtocol : AnyObject {
+
+    func downloadFileToPath(fileRef: String, destination: String) async throws  -> OpenFileMetadata
+
+    func fileMetadata(fileRef: String) async throws  -> OpenFileMetadata
+
+    func openFileQueue() async throws  -> OpenFileQueue
+
+    func uploadFile(filename: String, contentType: String, data: Data) async throws  -> String
+
+}
+
+open class AppFileClient:
+    AppFileClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_appfileclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_appfileclient(pointer, $0) }
+    }
+
+
+
+
+open func downloadFileToPath(fileRef: String, destination: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_download_file_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef),FfiConverterString.lower(destination)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func fileMetadata(fileRef: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_file_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func openFileQueue()async throws  -> OpenFileQueue {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_open_file_queue(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeOpenFileQueue.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func uploadFile(filename: String, contentType: String, data: Data)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appfileclient_upload_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppFileClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = AppFileClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> AppFileClient {
+        return AppFileClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: AppFileClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppFileClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: AppFileClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppFileClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> AppFileClient {
+    return try FfiConverterTypeAppFileClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppFileClient_lower(_ value: AppFileClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeAppFileClient.lower(value)
+}
+
+
+
+
 public protocol AppSessionProtocol : AnyObject {
     
     func appId()  -> String
@@ -896,6 +1083,8 @@ public protocol AppSessionProtocol : AnyObject {
     func auth() throws  -> AuthClient
     
     func downloadFileToPath(fileRef: String, destination: String) async throws  -> OpenFileMetadata
+
+    func file() throws  -> AppFileClient
 
     func fileMetadata(fileRef: String) async throws  -> OpenFileMetadata
 
@@ -1010,6 +1199,13 @@ open func downloadFileToPath(fileRef: String, destination: String)async throws  
             liftFunc: FfiConverterTypeOpenFileMetadata.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
+}
+
+open func file()throws  -> AppFileClient {
+    return try  FfiConverterTypeAppFileClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_file(self.uniffiClonePointer(),$0
+    )
+})
 }
 
 open func fileMetadata(fileRef: String)async throws  -> OpenFileMetadata {
@@ -21799,6 +21995,18 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 19765) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_download_file_to_path() != 20381) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_file_metadata() != 3546) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_open_file_queue() != 54660) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appfileclient_upload_file() != 13432) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_app_id() != 7260) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21806,6 +22014,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path() != 1602) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_file() != 42787) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata() != 59972) {

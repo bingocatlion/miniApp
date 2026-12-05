@@ -46,6 +46,11 @@ pub struct OpenFileClient {
 
 #[cfg(feature = "updates")]
 impl crate::app_session::AppSession {
+    /// Checks whether this launch can open the application file interface.
+    pub fn check_file_capability(&self) -> SdkResult<()> {
+        self.require_capability("file").map(|_| ())
+    }
+
     /// Uploads a platform file with the bound application's file.write grant.
     pub async fn upload_file(
         &self,

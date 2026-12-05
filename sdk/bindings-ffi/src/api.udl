@@ -273,6 +273,9 @@ interface AppSession {
     AuthClient auth();
 
     [Throws=SdkError]
+    AppFileClient file();
+
+    [Throws=SdkError]
     StoreClient store();
 
     [Throws=SdkError]
@@ -533,6 +536,20 @@ dictionary AppVideoTask {
     u32 progress;
     string? output_path;
     i32? error_code;
+};
+
+interface AppFileClient {
+    [Async, Throws=SdkError]
+    string upload_file(string filename, string content_type, bytes data);
+
+    [Async, Throws=SdkError]
+    OpenFileMetadata file_metadata(string file_ref);
+
+    [Async, Throws=SdkError]
+    OpenFileMetadata download_file_to_path(string file_ref, string destination);
+
+    [Async, Throws=SdkError]
+    OpenFileQueue open_file_queue();
 };
 
 interface OpenFileQueue {

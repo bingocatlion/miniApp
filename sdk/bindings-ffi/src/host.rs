@@ -33,7 +33,7 @@ pub use consent::{
 };
 use credential_store::NativeCredentialStore;
 pub use credential_store::PlatformSecureCredentialStore;
-pub use files::OpenFileQueue;
+pub use files::{AppFileClient, OpenFileQueue};
 pub use media::{
     AppVideoTask, CompressImageOptions, CompressVideoOptions, CompressedImage, MediaClient,
     MediaImageFormat, TranscodeVideoOptions, VideoAudioCodec, VideoCodec, VideoContainer,

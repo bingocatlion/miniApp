@@ -31,7 +31,7 @@ sdk/
 | `namespace uakweb_sdk_ffi` | 改 `namespace mp_sdk_ffi { void init_logging(LogLevel); string sdk_version(); string sdk_git_sha(); }`；删 `create_client`、`verify_plugin_package_json` 等 |
 | `SdkClient`（2325 行起） | 删除，由 `MpSdk` + `AppSession` 取代 |
 | `AuthManager`（685） | 删除（用户名口令登录不对小程序开放），新 `AuthClient` |
-| `FileClient`（751）/ `FileManager`（868） | 复用实现，接口收窄为 §2.1 `FileClient`（appId 作用域） |
+| `FileClient`（751）/ `FileManager`（868） | 应用传输由 `AppFileClient` 按启动票据提供，本地媒体由 `FileManager.openLocal` 提供 |
 | `MessagingClient`（1331，约 1000 行） | 收窄为 `ImClient`（`@feature(im)`），群接口 `@feature(im-group)` |
 | `P2pChatService`（354）/ `P2pDiscoveryService`（390） | 合并为 `P2pClient`（`@feature(p2p)`） |
 | `AnimationManager`（417） | 保留，`@feature(animation)`，挂到 `MediaClient.animation()` |
@@ -150,17 +150,19 @@ val report = store.sync()
 
 ### Swift 和 Kotlin 的应用文件上传
 
-小程序启动票据需要批准 `file` 能力和 `file.write`。已同意的应用可直接通过 `AppSession` 上传，SDK 用当前设备会话换取应用权限。上传返回服务端完成后的文件引用。
+`AppSession.file()` 校验启动票据的 `file` 能力并返回 `AppFileClient`。上传及任务队列操作需要 `file.write`，元数据与下载操作需要 `file.read`。客户端从当前设备会话获取应用权限。关闭启动票据后复用文件客户端返回 `1302`。上传返回已发布的文件引用。
 
 ```swift
-let file = try await appSession.uploadFile(filename: "notes.txt", contentType: "text/plain", data: bytes)
-let queue = try await appSession.openFileQueue()
+let files = try appSession.file()
+let file = try await files.uploadFile(filename: "notes.txt", contentType: "text/plain", data: bytes)
+let queue = try await files.openFileQueue()
 let task = try await queue.enqueueUpload(filename: "backup.txt", contentType: "text/plain", data: backup)
 ```
 
 ```kotlin
-val file = appSession.uploadFile("notes.txt", "text/plain", bytes)
-val queue = appSession.openFileQueue()
+val files = appSession.file()
+val file = files.uploadFile("notes.txt", "text/plain", bytes)
+val queue = files.openFileQueue()
 val task = queue.enqueueUpload("backup.txt", "text/plain", backup)
 ```
 
@@ -171,13 +173,15 @@ val task = queue.enqueueUpload("backup.txt", "text/plain", backup)
 绑定会话获准使用 `file.read` 后，`fileMetadata` 返回文件引用、名称、字节数、MIME 类型与创建时间。`downloadFileToPath` 把文件保存到宿主选择的路径并返回同一份元数据。宿主应先创建父目录。完整下载成功后才替换目标文件。 [Rust 与 Open API 契约](mp-sdk-core.md#open-api-文件读取)
 
 ```swift
-let metadata = try await appSession.fileMetadata(fileRef: file)
-let downloaded = try await appSession.downloadFileToPath(fileRef: file, destination: localURL.path)
+let files = try appSession.file()
+let metadata = try await files.fileMetadata(fileRef: fileRef)
+let downloaded = try await files.downloadFileToPath(fileRef: fileRef, destination: localURL.path)
 ```
 
 ```kotlin
-val metadata = appSession.fileMetadata(file)
-val downloaded = appSession.downloadFileToPath(file, cacheFile.absolutePath)
+val files = appSession.file()
+val metadata = files.fileMetadata(fileRef)
+val downloaded = files.downloadFileToPath(fileRef, cacheFile.absolutePath)
 ```
 
 ### 原生本地媒体缓存
@@ -630,7 +634,8 @@ interface MpSdk {
 };
 interface AppSession {
   [Throws=SdkError] ReadinessVector readiness();
-  AuthClient auth(); FileClient file(); StoreClient store();
+  AuthClient auth(); StoreClient store();
+  [Throws=SdkError] AppFileClient file();
   [Throws=SdkError] MediaClient media();
   [Throws=SdkError] RequestClient request();
   [Throws=SdkError] TrackClient track();
@@ -647,6 +652,12 @@ interface AppSession {
 // @feature(p2p) begin
   P2pClient p2p();
 // @feature(p2p) end
+};
+interface AppFileClient {
+  [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
+  [Async, Throws=SdkError] OpenFileMetadata file_metadata(string file_ref);
+  [Async, Throws=SdkError] OpenFileMetadata download_file_to_path(string file_ref, string destination);
+  [Async, Throws=SdkError] OpenFileQueue open_file_queue();
 };
 dictionary LaunchPlan { boolean allowed; string? app_id; string? reason; string? action; string? ticket; string? manifest_url; string? entry_path; boolean from_cache; i64? version_code; };
 interface AuthClient {

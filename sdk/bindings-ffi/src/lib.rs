@@ -85,18 +85,18 @@ pub use helpers::{
 pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
-    AppSession, AppVideoTask, AuthClient, AuthPrompt, Authorization, AuthorizeResult, BindOptions,
-    BridgeCallError, CompressImageOptions, CompressVideoOptions, CompressedImage, ConsentCallback,
-    ConsentDecision, ConsentPrompt, ConsentScope, EventListener, HostTokenRefreshReason,
-    LaunchCheckError, LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind, MediaClient,
-    MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind,
-    NativeLoginProof, NativeOtpPurpose, OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner,
-    PlatformHostUserTokenProvider, PlatformSecureCredentialStore, ReadinessAccount,
-    ReadinessConnection, ReadinessFoundation, ReadinessIm, ReadinessP2p, ReadinessStore,
-    ReadinessVector, RequestClient, StoreClient, Subscription, TrackClient, TrackFlushResult,
-    TranscodeVideoOptions, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
-    TrustedRequestResponse, UserInfo, VideoAudioCodec, VideoCodec, VideoContainer, VideoQuality,
-    VirtualPathResolver,
+    AppFileClient, AppSession, AppVideoTask, AuthClient, AuthPrompt, Authorization,
+    AuthorizeResult, BindOptions, BridgeCallError, CompressImageOptions, CompressVideoOptions,
+    CompressedImage, ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, EventListener,
+    HostTokenRefreshReason, LaunchCheckError, LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind,
+    MediaClient, MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder, NativeAccountError,
+    NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose, OpenFileQueue, PlatformConsentUi,
+    PlatformDeviceSigner, PlatformHostUserTokenProvider, PlatformSecureCredentialStore,
+    ReadinessAccount, ReadinessConnection, ReadinessFoundation, ReadinessIm, ReadinessP2p,
+    ReadinessStore, ReadinessVector, RequestClient, StoreClient, Subscription, TrackClient,
+    TrackFlushResult, TranscodeVideoOptions, TrustedRequestHeader, TrustedRequestMethod,
+    TrustedRequestOptions, TrustedRequestResponse, UserInfo, VideoAudioCodec, VideoCodec,
+    VideoContainer, VideoQuality, VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

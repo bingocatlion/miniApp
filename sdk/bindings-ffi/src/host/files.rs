@@ -12,6 +12,15 @@ use crate::{
 use super::AppSession;
 
 impl AppSession {
+    /// Opens the file interface for the current application's approved launch.
+    pub fn file(&self) -> FfiResult<Arc<AppFileClient>> {
+        self.core.check_file_capability()?;
+        Ok(Arc::new(AppFileClient(Self {
+            core: self.core.clone(),
+            runtime: self.runtime.clone(),
+        })))
+    }
+
     /// Uploads bytes with the current launch's file grant and returns the completed file reference.
     pub async fn upload_file(
         &self,
@@ -64,6 +73,40 @@ impl AppSession {
             queue: Arc::new(queue),
             runtime: self.runtime.clone(),
         }))
+    }
+}
+
+/// Transfers files using the original application's launch and OAuth grants.
+pub struct AppFileClient(AppSession);
+
+impl AppFileClient {
+    /// Publishes a file using the launch's current write authorization.
+    pub async fn upload_file(
+        &self,
+        filename: String,
+        content_type: String,
+        data: Vec<u8>,
+    ) -> FfiResult<String> {
+        self.0.upload_file(filename, content_type, data).await
+    }
+
+    /// Returns metadata using the launch's current read authorization.
+    pub async fn file_metadata(&self, file_ref: String) -> FfiResult<OpenFileMetadata> {
+        self.0.file_metadata(file_ref).await
+    }
+
+    /// Saves a complete file into the host's destination using the current read authorization.
+    pub async fn download_file_to_path(
+        &self,
+        file_ref: String,
+        destination: String,
+    ) -> FfiResult<OpenFileMetadata> {
+        self.0.download_file_to_path(file_ref, destination).await
+    }
+
+    /// Opens the persistent upload queue for this bound application, account and device.
+    pub async fn open_file_queue(&self) -> FfiResult<Arc<OpenFileQueue>> {
+        self.0.open_file_queue().await
     }
 }
 

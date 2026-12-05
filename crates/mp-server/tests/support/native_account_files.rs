@@ -1,6 +1,6 @@
 //! Native application-scoped transfer against the serving API and signed object storage.
 
-use super::{Durable, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
+use super::{seed_manifest_release, Durable, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
 use diesel::{
     connection::SimpleConnection,
     sql_types::{Text, Uuid as SqlUuid},
@@ -277,7 +277,13 @@ async fn should_compose_from_files_owned_by_the_application_launch() {
 async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host() {
     let mut stack = NativeAccountStack::start().await;
     let sdk = open_host(&mut stack, |_| {}).await;
-    let session = bind(&sdk, &stack.app_ref).await;
+    let launch = sdk.prepare_launch(stack.app_ref.clone()).await.unwrap();
+    let ticket = launch.ticket.unwrap();
+    let session = sdk
+        .bind_native_app(stack.app_ref.clone(), ticket.clone())
+        .await
+        .unwrap();
+    let file = session.file().unwrap();
     session
         .auth()
         .unwrap()
@@ -285,13 +291,13 @@ async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host(
         .await
         .unwrap();
 
-    let direct = session
+    let direct = file
         .upload_file("direct.txt".into(), MIME.into(), b"one".to_vec())
         .await
         .unwrap();
     assert!(PublicIdKind::File.decode(&direct).is_some());
 
-    let queue = session.open_file_queue().await.unwrap();
+    let queue = file.open_file_queue().await.unwrap();
     let task = queue
         .enqueue_upload("queued.txt".into(), MIME.into(), b"two".to_vec())
         .await
@@ -324,25 +330,42 @@ async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host(
         .authorize(vec![READ_SCOPE.to_owned()], AuthPrompt::Consent)
         .await
         .unwrap();
-    let metadata = session.file_metadata(direct.clone()).await.unwrap();
+    let metadata = file.file_metadata(direct.clone()).await.unwrap();
+    assert_eq!(
+        session.file_metadata(direct.clone()).await.unwrap(),
+        metadata
+    );
     assert_eq!(metadata.file_ref, direct);
     assert_eq!(metadata.filename, "direct.txt");
     assert_eq!(metadata.content_type, MIME);
     assert_eq!(metadata.size, 3);
     assert!(chrono::DateTime::parse_from_rfc3339(&metadata.created_at).is_ok());
     let destination = stack.directory.path().join("download.txt");
-    let downloaded = session
+    let downloaded = file
         .download_file_to_path(direct.clone(), destination.to_string_lossy().into_owned())
         .await
         .unwrap();
     assert_eq!(metadata, downloaded);
     assert_eq!(std::fs::read(destination).unwrap(), b"one");
 
+    sdk.close_launch_ticket(ticket, stack.app_ref.clone())
+        .unwrap();
+    assert!(matches!(session.file(), Err(err) if err.failure().code == 1302));
+    assert_eq!(
+        file.file_metadata(direct.clone())
+            .await
+            .unwrap_err()
+            .failure()
+            .code,
+        1302
+    );
     sdk.unbind_app(stack.app_ref.clone(), true).await.unwrap();
     assert!(queue.get_task(task.task_id.clone()).await.is_err());
     assert!(session.file_metadata(direct).await.is_err());
     let reopened = bind(&sdk, &stack.app_ref)
         .await
+        .file()
+        .unwrap()
         .open_file_queue()
         .await
         .unwrap();
@@ -362,6 +385,39 @@ async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host(
         files.ok,
         "both uploads must publish app-scoped file records"
     );
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// A launch for a different application must have its own file capability to open a handle.
+#[actix_web::test]
+async fn should_require_the_bound_launch_file_capability_for_native_file_client() {
+    let mut stack = NativeAccountStack::start().await;
+    let sdk = open_host(&mut stack, |_| {}).await;
+    let permitted = bind(&sdk, &stack.app_ref).await;
+    assert!(permitted.file().is_ok());
+
+    let restricted_id = Uuid::now_v7();
+    let restricted_ref = PublicIdKind::MiniApp.encode(restricted_id.as_u128());
+    seed_manifest_release(
+        &mut stack.admin,
+        &stack.device,
+        restricted_id,
+        "stable",
+        4804,
+        "1.0.0",
+    );
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET app_id=$1, capabilities='[]'::jsonb WHERE id=$2",
+    )
+    .bind::<Text, _>(&restricted_ref)
+    .bind::<SqlUuid, _>(restricted_id)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let restricted = bind(&sdk, &restricted_ref).await;
+    assert!(matches!(restricted.file(), Err(err) if err.failure().code == 3004));
+    assert!(permitted.file().is_ok());
+
     sdk.shutdown().await.unwrap();
     stack.stop().await;
 }
