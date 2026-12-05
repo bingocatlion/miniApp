@@ -149,9 +149,10 @@
   - 单节点实库验证同批重放、迟到 ID、水位写失败后重开并重放不同范围；明细和两类物化视图计数均符合预期。
 - [x] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
   - 本机 ClickHouse 26.12.1.363 与 DuckDB 2.0.0 六项逐项相等，验证同设备跨日期和租户、当前视图与历史明细合并，以及历史过期事件不可见。
-- [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
+- [x] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
   - profile、端口绑定、挂载和健康检查通过 `docker compose config` 检查。相同账号配置在本机独立 ClickHouse 启用鉴权并通过 5 项契约。Docker Engine 请求超时，待 24 容器连接验证。
   - 2026-12-05 实际启动 `analytics` profile 的 ClickHouse 24 容器，回环鉴权与建表通过。Rust 客户端的完整 HTTP 契约仍需在此容器上执行。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-11-24-f4-analytics.md#2026-12-05-clickhouse-24-容器)
+  - 2026-12-05 使用该 profile 启动独立的 ARM64 ClickHouse 24.10.2.80。Rust 客户端通过鉴权 HTTP 连接，建表和批次重放两项契约均通过，无忽略。重开后水位为 30，启动视图为 7 次，活跃设备视图为 1 台。 [Rust 容器回执](../../../docs/gates/evidence/f4-clickhouse-compose-rust-20261205/receipt.json)
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
