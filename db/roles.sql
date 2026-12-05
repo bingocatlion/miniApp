@@ -297,7 +297,7 @@ GRANT SELECT (tenant_id, review_mode_override) ON mp_saas.tenant_settings TO mp_
 GRANT USAGE ON SCHEMA mp_miniapp, mp_developer, mp_auth TO mp_release_app;
 GRANT SELECT (id, tenant_id, org_id, app_id, app_alias, state, listing, revision, capabilities,
               approved_scopes, min_dimina_version) ON mp_miniapp.miniapp TO mp_release_app;
-GRANT UPDATE (listing, revision) ON mp_miniapp.miniapp TO mp_release_app;
+GRANT UPDATE (listing, listing_reason, revision) ON mp_miniapp.miniapp TO mp_release_app;
 GRANT SELECT (id, tenant_id, miniapp_id, version_name, state, declared_capabilities, declared_scopes,
               package_id, revision) ON mp_miniapp.miniapp_version TO mp_release_app;
 GRANT UPDATE (state, revision) ON mp_miniapp.miniapp_version TO mp_release_app;

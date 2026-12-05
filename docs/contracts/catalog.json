@@ -1,5 +1,5 @@
 {
-  "contract_hash": "62021f94",
+  "contract_hash": "5de0492d",
   "methods": [
     {
       "http": {
@@ -3301,10 +3301,39 @@
       "idempotent": true,
       "paginated": false,
       "request_schema": {
-        "x-loose": true
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
       },
       "response_schema": {
-        "x-loose": true
+        "properties": {
+          "event_ref": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "listing": {
+            "enum": [
+              "delisted"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing",
+          "revision",
+          "event_ref"
+        ],
+        "type": "object"
       },
       "revisioned": false,
       "roles": [

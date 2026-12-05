@@ -376,3 +376,7 @@ fn assert_quota_scope(database_url: &str, tenant: Uuid, other_tenant: Uuid) {
         .is_err());
     conn.batch_execute("ROLLBACK").unwrap();
 }
+
+#[cfg(all(feature = "search-typesense", feature = "search-meilisearch"))]
+#[path = "dev_release_sa01.rs"]
+mod sa01;

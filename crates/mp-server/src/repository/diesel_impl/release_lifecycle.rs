@@ -30,6 +30,9 @@ use crate::{
 
 use super::TenantTx;
 
+mod listing;
+pub(crate) use listing::DelistRelease;
+
 const PUBLISHED: &str = "release.published";
 
 /// A rejected release command or an internal failure that aborts its transaction.
@@ -152,7 +155,7 @@ impl CreateRelease {
     ) -> Result<TxOutcome<Option<ReleasePackage>>, ReleaseError> {
         TenantTx::run_with(conn, self.actor.tenant, |conn| {
             let app = authorize_app(conn, &self.actor, &self.app_ref, false)?;
-            if let Some(outcome) = self.existing_response(conn)? {
+            if let Some(outcome) = existing_response(conn, self.replay.as_ref())? {
                 return Ok(outcome);
             }
             self.check_request(&app)?;
@@ -170,7 +173,7 @@ impl CreateRelease {
     ) -> Result<TxOutcome<(Uuid, DevReleasesCreateResponse)>, ReleaseError> {
         TenantTx::run_with(conn, self.actor.tenant, |conn| {
             let app = authorize_app(conn, &self.actor, &self.app_ref, true)?;
-            if let Some(outcome) = self.existing_response(conn)? {
+            if let Some(outcome) = existing_response(conn, self.replay.as_ref())? {
                 return Ok(outcome);
             }
             let ratio = self.check_request(&app)?;
@@ -213,7 +216,7 @@ impl CreateRelease {
                 revision: update.revision,
             };
             self.write_effects(conn, &app, &published, &response, &update, now, audit)?;
-            self.save_response(conn, &response, now)?;
+            save_response(conn, self.replay.as_ref(), &response, now)?;
             tracing::debug!(tenant_id = %tenant, app_id = %app.id, %slot,
                 version_code = published.version_code, revision = update.revision, "mini-app release created");
             Ok(TxOutcome::Done((app.id, response)))
@@ -235,47 +238,6 @@ impl CreateRelease {
             .decode(&self.body.version_ref)
             .map(Uuid::from_u128)
             .ok_or_else(|| JsonApiError::new(ErrorCode::VersionNotFound).into())
-    }
-
-    /// Checks authorized replays before revision, gate or object I/O.
-    fn existing_response<T>(
-        &self,
-        conn: &mut PgConnection,
-    ) -> Result<Option<TxOutcome<T>>, ReleaseError> {
-        let Some(ctx) = self.replay.as_ref() else {
-            return Ok(None);
-        };
-        Ok(store::find(conn, &ctx.key, Utc::now())?.map(|stored| {
-            if stored.request_hash == ctx.request_hash {
-                TxOutcome::Replay(stored)
-            } else {
-                TxOutcome::Conflict
-            }
-        }))
-    }
-
-    /// Stores the successful response in the same transaction as the domain write.
-    fn save_response(
-        &self,
-        conn: &mut PgConnection,
-        response: &DevReleasesCreateResponse,
-        now: DateTime<Utc>,
-    ) -> Result<(), ReleaseError> {
-        if let Some(ctx) = self.replay.as_ref() {
-            let envelope = tx::success_envelope(&ctx.message, response)?;
-            if store::insert(
-                conn,
-                &ctx.key,
-                &ctx.request_hash,
-                tx::SUCCESS_STATUS,
-                &envelope,
-                now,
-            )? == store::InsertOutcome::Conflict
-            {
-                return Err(JsonApiError::new(ErrorCode::RequestConflict).into());
-            }
-        }
-        Ok(())
     }
 
     /// Mints a new release code from PostgreSQL's global sequence.
@@ -389,9 +351,50 @@ impl CreateRelease {
             payload: json!({"app_id": app.id, "version_code": release.version_code, "ratio": release.ratio}),
             dedup_key: Some(format!("release.created:{}", published.id)),
         })?;
-        notify_publication(&mut tx, app, published.id, &payload)?;
+        notify_developers(&mut tx, app, PUBLISHED, published.id, &payload, false)?;
         Ok(())
     }
+}
+
+/// Checks authorized replays before revision, gate or object I/O.
+fn existing_response<T>(
+    conn: &mut PgConnection,
+    ctx: Option<&IdempotencyCtx>,
+) -> Result<Option<TxOutcome<T>>, ReleaseError> {
+    let Some(ctx) = ctx else {
+        return Ok(None);
+    };
+    Ok(store::find(conn, &ctx.key, Utc::now())?.map(|stored| {
+        if stored.request_hash == ctx.request_hash {
+            TxOutcome::Replay(stored)
+        } else {
+            TxOutcome::Conflict
+        }
+    }))
+}
+
+/// Stores the successful response in the same transaction as the domain write.
+fn save_response<T: serde::Serialize>(
+    conn: &mut PgConnection,
+    ctx: Option<&IdempotencyCtx>,
+    response: &T,
+    now: DateTime<Utc>,
+) -> Result<(), ReleaseError> {
+    if let Some(ctx) = ctx {
+        let envelope = tx::success_envelope(&ctx.message, response)?;
+        if store::insert(
+            conn,
+            &ctx.key,
+            &ctx.request_hash,
+            tx::SUCCESS_STATUS,
+            &envelope,
+            now,
+        )? == store::InsertOutcome::Conflict
+        {
+            return Err(JsonApiError::new(ErrorCode::RequestConflict).into());
+        }
+    }
+    Ok(())
 }
 
 /// Resolves a canonical public reference against the authenticated tenant and exact owning organization.
@@ -649,12 +652,14 @@ struct WebhookClient {
     client_id: String,
 }
 
-/// Queues subscribed webhooks and adds an inbox entry for each active organization member.
-fn notify_publication(
+/// Queues subscribed webhooks and inbox entries for the applicable organization members.
+fn notify_developers(
     tx: &mut TenantTxConn<'_>,
     app: &AuthorizedApp,
+    kind: &str,
     event: Uuid,
     payload: &Value,
+    admins_only: bool,
 ) -> Result<(), ReleaseError> {
     let tenant = tx.tenant_id();
     let clients = diesel::sql_query(
@@ -663,7 +668,7 @@ fn notify_publication(
     )
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(app.id)
-    .bind::<Text, _>(PUBLISHED)
+    .bind::<Text, _>(kind)
     .load::<WebhookClient>(tx.connection())?;
     for client in clients {
         let event_id = Uuid::new_v5(&event, client.client_id.as_bytes());
@@ -671,7 +676,7 @@ fn notify_publication(
             tx,
             NewWebhookOutbox {
                 client_id: client.client_id,
-                event: PUBLISHED.into(),
+                event: kind.into(),
                 event_id,
                 payload: payload.clone(),
             },
@@ -681,12 +686,14 @@ fn notify_publication(
         "INSERT INTO mp_notify.inbox_item (tenant_id,surface,recipient_user_id,kind,title_key,params)
          SELECT $1,'dev',member.user_id,$3,$3,$4 FROM mp_developer.developer_member member
           JOIN public.users account ON account.id=member.user_id AND account.tenant_id=$1
-         WHERE member.org_id=$2 AND member.state='active' AND account.is_active AND account.deleted_at IS NULL",
+         WHERE member.org_id=$2 AND member.state='active' AND account.is_active AND account.deleted_at IS NULL
+           AND (NOT $5 OR member.role IN ('owner','admin'))",
     )
     .bind::<SqlUuid, _>(tenant)
     .bind::<SqlUuid, _>(app.org_id)
-    .bind::<Text, _>(PUBLISHED)
+    .bind::<Text, _>(kind)
     .bind::<Jsonb, _>(payload)
+    .bind::<Bool, _>(admins_only)
     .execute(tx.connection())?;
     Ok(())
 }

@@ -387,3 +387,37 @@ curl --fail-with-body --request POST \
   }
 }
 ```
+
+## 12. 开发者下架 DTO
+
+组织 Owner 或 Admin 提交非空原因，服务端去除首尾空白。下架成功后应用转为 `delisted`，活动发布槽与版本号保留。下架事件引用 `event_ref` 用于关联发布历史。处于其他上架状态的应用返回 3300，已成功请求可使用同一 UUID v7 请求 ID 重放。
+
+```sh
+curl --fail-with-body --request POST \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/apps/$MP_APP_REF:delist" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN" \
+  --header "X-Request-Id: $MP_REQUEST_ID" \
+  --header 'Content-Type: application/json' \
+  --data '{"reason":"暂停向新用户分发"}'
+```
+
+```json catalog-dtos
+{
+  "dev.apps.delist": {
+    "request": {
+      "type": "object",
+      "required": ["reason"],
+      "properties": { "reason": { "type": "string", "minLength": 1 } }
+    },
+    "response": {
+      "type": "object",
+      "required": ["listing", "revision", "event_ref"],
+      "properties": {
+        "listing": { "type": "string", "enum": ["delisted"] },
+        "revision": { "type": "integer" },
+        "event_ref": { "type": "string", "pattern": "^[0-9]+$" }
+      }
+    }
+  }
+}
+```

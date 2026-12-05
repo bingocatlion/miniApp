@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "62021f94",
+    "version": "5de0492d",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17303,10 +17303,39 @@
         "type": "object"
       },
       "DevAppsDelistRequest": {
-        "x-loose": true
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
       },
       "DevAppsDelistResponse": {
-        "x-loose": true
+        "properties": {
+          "event_ref": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "listing": {
+            "enum": [
+              "delisted"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing",
+          "revision",
+          "event_ref"
+        ],
+        "type": "object"
       },
       "DevAppsHostBindingsListRequest": {
         "x-loose": true

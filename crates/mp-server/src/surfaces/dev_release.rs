@@ -5,7 +5,8 @@ use std::{sync::Arc, time::Duration};
 use actix_web::{web, HttpMessage, HttpRequest};
 use mp_contract::{
     server::{mount_scoped, Handle},
-    DevReleasesCreate, DevReleasesCreateRequest, DevReleasesCreateResponse,
+    DevAppsDelist, DevAppsDelistRequest, DevAppsDelistResponse, DevReleasesCreate,
+    DevReleasesCreateRequest, DevReleasesCreateResponse, MethodSpec,
 };
 use uuid::Uuid;
 
@@ -14,7 +15,7 @@ use crate::{
     idempotency::TxOutcome,
     middleware::{request_id::RequestId, TenantContext},
     repository::diesel_impl::release_lifecycle::{
-        CreateRelease, ReleaseActor, ReleaseError, ReleasePackage,
+        CreateRelease, DelistRelease, ReleaseActor, ReleaseError, ReleasePackage,
     },
     services::snapshot_reader::SnapshotReader,
     storage::{package_integrity::matches_package_digest, ObjectKey, StorageBackend},
@@ -64,15 +65,20 @@ impl ReleaseRuntime {
     }
 }
 
-/// Registers the create method inside the developer scope.
+/// Registers the release and listing methods inside the developer scope.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
-    mount_scoped::<DevReleasesCreate, _, _>(cfg, prefix, GuardedCreate, Envelope);
+    mount_scoped::<DevReleasesCreate, _, _>(cfg, prefix, GuardedRelease(Create), Envelope);
+    mount_scoped::<DevAppsDelist, _, _>(cfg, prefix, GuardedRelease(Delist), Envelope);
 }
 
 #[derive(Clone, Copy)]
-struct GuardedCreate;
+struct GuardedRelease<H>(H);
 
-impl Handle<DevReleasesCreate> for GuardedCreate {
+impl<M, H> Handle<M> for GuardedRelease<H>
+where
+    M: MethodSpec + 'static,
+    H: Handle<M, Error = JsonApiError> + Copy,
+{
     type Error = JsonApiError;
 
     /// Applies the standard developer catalog guard before dispatching the command.
@@ -80,13 +86,13 @@ impl Handle<DevReleasesCreate> for GuardedCreate {
         &self,
         request: HttpRequest,
         path: Vec<String>,
-        body: DevReleasesCreateRequest,
-    ) -> Result<DevReleasesCreateResponse, JsonApiError> {
+        body: M::Req,
+    ) -> Result<M::Resp, JsonApiError> {
         let permissions = request
             .app_data::<web::Data<dyn PermissionChecker>>()
             .cloned()
             .ok_or_else(unavailable)?;
-        Guarded::new(Create, permissions.into_inner())
+        Guarded::new(self.0, permissions.into_inner())
             .handle(request, path, body)
             .await
     }
@@ -163,6 +169,64 @@ impl Handle<DevReleasesCreate> for Create {
                 .get()
                 .map_err(crate::repository::RepositoryError::from)?;
             command.commit(&mut conn, verified.as_ref(), audit.as_deref())
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(public_error)?;
+        match written {
+            TxOutcome::Done((app, response)) => {
+                runtime.snapshot.invalidate(&tenant, app).await;
+                Ok(response)
+            }
+            TxOutcome::Replay(stored) => idempotent::settle(&request, TxOutcome::Replay(stored)),
+            TxOutcome::Conflict => idempotent::settle(&request, TxOutcome::Conflict),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Delist;
+
+impl Handle<DevAppsDelist> for Delist {
+    type Error = JsonApiError;
+
+    /// Applies the organization-scoped listing transition and evicts the committed snapshot.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: DevAppsDelistRequest,
+    ) -> Result<DevAppsDelistResponse, JsonApiError> {
+        let (tenant, actor) = current_actor(&request)?;
+        let replay = idempotent::tx_context::<DevAppsDelist>(&request);
+        if replay
+            .as_ref()
+            .is_some_and(|ctx| ctx.key.tenant_id != tenant.tenant_id)
+        {
+            return Err(JsonApiError::new(ErrorCode::PermissionDenied));
+        }
+        let command = DelistRelease {
+            actor,
+            app_ref: path
+                .into_iter()
+                .next()
+                .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?,
+            reason: body.reason,
+            replay,
+        };
+        let state = request
+            .app_data::<web::Data<AppState>>()
+            .ok_or_else(unavailable)?;
+        let runtime = request
+            .app_data::<web::Data<ReleaseRuntime>>()
+            .ok_or_else(unavailable)?;
+        let pool = state.pool.clone().ok_or_else(unavailable)?;
+        let audit = state.audit.clone();
+        let written = web::block(move || {
+            let mut conn = pool
+                .get()
+                .map_err(crate::repository::RepositoryError::from)?;
+            command.commit(&mut conn, audit.as_deref())
         })
         .await
         .map_err(|_| unavailable())?
