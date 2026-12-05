@@ -196,6 +196,8 @@
     "core/2026-12-05-000095_0095_release_quota/up.sql": "cdbe3f349c3e07988df30f9ec8cf15c7171ddb1c63e24005ebd2a3c1da718d6a",
     "core/2026-12-05-000096_0096_release_history/down.sql": "0bc3656463cd4a369771357e870bbec19dbdd66e5149d94de89e19bcafcda9a0",
     "core/2026-12-05-000096_0096_release_history/up.sql": "4a83e664bddba90f9bd06468c95d3acf3f13d48ad0c8eaef341a390195ea8ca9",
+    "core/2026-12-05-000097_0097_upload_session_file_ref/down.sql": "82a5d36ce2995da544fbb577744d83204fb5b43f0a7a35ddf0f513615693d375",
+    "core/2026-12-05-000097_0097_upload_session_file_ref/up.sql": "81b5ff9bf8e3397d691959d60244c561287a20c73af021e85dc1f86bb019fb8e",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

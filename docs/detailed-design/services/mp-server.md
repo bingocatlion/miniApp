@@ -457,6 +457,8 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 小程序文件完成使用 `UploadSessionService::complete_file(scope, session_id, etags, limit_bytes, publish)`。通过已有业务回调写文件行和事件。`FileQuota::reserve` 按核验后的对象大小计量，3700 会回滚回调写入、清理合并对象并将会话设为 `aborted`。删除事务用实际删除行的 `file_size` 调用 `FileQuota::release(conn, tenant_id, miniapp_id, size_bytes)`，并传播错误以同时回滚删除。并发或重复删除只有首次成功改变文件状态的事务释放配额。
 
+Open 完成路径使用 `UploadSessionService::complete_file_by_ref(scope, file_ref, etags, limit_bytes, publish)`。该入口解码 `mp_file_` 中的文件 UUID，在租户事务内按租户、应用、文件和 `user_file` 用途定位会话并锁行。终端用户还须与会话所有者匹配。服务对无法唯一定位的会话返回 1002，重复完成已发布的会话返回原回执。旧上传流程继续使用上传会话 UUID。
+
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
 回收器由 `MP_ROLE=worker` 或 `all` 启动，使用配置中的存储桶和 `mp_file_worker` 角色。未满批时每分钟轮询，满批后立即继续。单批选择最多 1,000 条开放会话，跳过正在完成或取消的行。在每条会话的受租约保护事务中取消底层上传，并清理该会话预留的未发布对象，成功后写入 `expired`。存储失败的会话留待退避重试。

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::{Connection, PgConnection};
+use mp_kernel::ids::PublicIdKind;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -91,10 +92,49 @@ pub struct UploadSessionService {
     storage: Arc<dyn StorageBackend>,
 }
 
+/// The identifier used to lock a session before each phase of a storage operation.
+#[derive(Clone, Copy)]
+enum SessionLocator {
+    Session(Uuid),
+    File(Uuid),
+}
+
 impl UploadSessionService {
     /// Uses a shared storage backend and a database pool.
     pub fn new(pool: DbPool, storage: Arc<dyn StorageBackend>) -> Self {
         Self { pool, storage }
+    }
+
+    /// Completes an upload using the file reference returned to the Open API caller.
+    pub async fn complete_file_by_ref<F>(
+        &self,
+        scope: UploadSessionScope,
+        file_ref: &str,
+        etags: Vec<String>,
+        limit_bytes: u64,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let file = PublicIdKind::File
+            .decode(file_ref)
+            .map(Uuid::from_u128)
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))?;
+        self.complete_metered_file(
+            scope,
+            SessionLocator::File(file),
+            etags,
+            limit_bytes,
+            publish,
+        )
+        .await
     }
 
     /// Completes a user file and meters the verified size against the caller's plan limit.
@@ -115,10 +155,38 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
+        self.complete_metered_file(
+            scope,
+            SessionLocator::Session(id),
+            etags,
+            limit_bytes,
+            publish,
+        )
+        .await
+    }
+
+    /// Applies the same file quota reservation to both completion entry points.
+    async fn complete_metered_file<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        limit_bytes: u64,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
         if scope.purpose != UploadPurpose::UserFile {
             return Err(JsonApiError::new(ErrorCode::InvalidParams));
         }
-        self.complete(scope, id, etags, move |conn, session, object| {
+        self.complete_scoped(scope, locator, etags, move |conn, session, object| {
             FileQuota::reserve(
                 conn,
                 scope.tenant_id,
@@ -148,16 +216,37 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
+        self.complete_scoped(scope, SessionLocator::Session(id), etags, publish)
+            .await
+    }
+
+    /// Looks up the same scoped session when preparing and finalizing the backend merge.
+    async fn complete_scoped<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
         let preparation_tags = etags.clone();
         if let Some(reply) = self
-            .with_locked_session(scope, id, move |service, rt, conn, session| {
+            .with_locked_session(scope, locator, move |service, rt, conn, session| {
                 service.prepare_completion(rt, conn, session, &preparation_tags)
             })
             .await?
         {
             return Ok(reply);
         }
-        self.with_locked_session(scope, id, move |service, rt, conn, session| {
+        self.with_locked_session(scope, locator, move |service, rt, conn, session| {
             service.finish_completion(rt, conn, session, &etags, publish)
         })
         .await?
@@ -165,7 +254,7 @@ impl UploadSessionService {
 
     /// Cancels the backend upload and records the aborted state.
     pub async fn abort(&self, scope: UploadSessionScope, id: Uuid) -> Result<(), JsonApiError> {
-        self.with_locked_session(scope, id, |service, runtime, conn, mut session| {
+        self.with_locked_session(scope, SessionLocator::Session(id), |service, runtime, conn, mut session| {
             match session.state {
                 UploadSessionState::Aborted => return Ok(()),
                 UploadSessionState::Open => {}
@@ -185,7 +274,7 @@ impl UploadSessionService {
     async fn with_locked_session<T, F>(
         &self,
         scope: UploadSessionScope,
-        id: Uuid,
+        locator: SessionLocator,
         operate: F,
     ) -> Result<T, JsonApiError>
     where
@@ -207,7 +296,17 @@ impl UploadSessionService {
                 .get()
                 .map_err(|_| UploadOperationError::Database)?;
             TenantTx::run_with(&mut conn, scope.tenant_id, |conn| {
-                let row = UploadSessionRepository::find_locked(conn, scope.tenant_id, id)?;
+                let row = match locator {
+                    SessionLocator::Session(id) => {
+                        UploadSessionRepository::find_locked(conn, scope.tenant_id, id)?
+                    }
+                    SessionLocator::File(id) => UploadSessionRepository::find_file_locked(
+                        conn,
+                        scope.tenant_id,
+                        scope.miniapp_id,
+                        id,
+                    )?,
+                };
                 operate(&service, &runtime, conn, scope.authorize(row)?)
             })
         })

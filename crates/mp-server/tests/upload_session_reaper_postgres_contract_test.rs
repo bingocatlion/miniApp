@@ -47,14 +47,18 @@ impl Clock for TestClock {
 fn runtime_database() -> (PgConnection, String) {
     let url = pg_test_db::fresh_database_url("upload_reaper_runtime");
     let mut admin = PgConnection::establish(&url).unwrap();
-    admin.batch_execute(concat!(
-        "DO $$ BEGIN CREATE ROLE mp_upload_reaper_runtime LOGIN; ",
-        "EXCEPTION WHEN duplicate_object THEN NULL; END $$; ",
-        "GRANT mp_platform_worker, mp_file_worker, mp_analytics_worker TO mp_upload_reaper_runtime; ",
-        "CREATE TABLE public.__diesel_schema_migrations (",
-        "version varchar(50) PRIMARY KEY, run_on timestamp NOT NULL DEFAULT now()); ",
-        "GRANT SELECT ON public.__diesel_schema_migrations TO mp_upload_reaper_runtime;"
-    )).unwrap();
+    admin
+        .batch_execute(concat!(
+            "DO $$ BEGIN CREATE ROLE mp_upload_reaper_runtime LOGIN; ",
+            "EXCEPTION WHEN duplicate_object THEN NULL; END $$; ",
+            // Startup initializes the PostgreSQL Casbin catalog using the identity app role.
+            "GRANT mp_platform_worker, mp_file_worker, mp_analytics_worker, mp_identity_app ",
+            "TO mp_upload_reaper_runtime; ",
+            "CREATE TABLE public.__diesel_schema_migrations (",
+            "version varchar(50) PRIMARY KEY, run_on timestamp NOT NULL DEFAULT now()); ",
+            "GRANT SELECT ON public.__diesel_schema_migrations TO mp_upload_reaper_runtime;"
+        ))
+        .unwrap();
     for (path, _) in mp_migrations::embedded::EMBEDDED_FILES {
         let Some((set, migration)) = path
             .strip_suffix("/up.sql")
