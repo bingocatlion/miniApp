@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/ci/static-checks.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/verify-feature-matrix.test.mjs
+      - run: node --test scripts/ci/static-checks.test.mjs scripts/ci/source-workflows.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/verify-feature-matrix.test.mjs
       - run: node scripts/ci/sdk-static.mjs
       - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_android_jitpack_release.py
@@ -83,9 +83,11 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p test_verify_sdk_versions.py
           python3 scripts/ci/verify_sdk_versions.py
       - name: Check native SDK management isolation
-        run: MATRIX_ONLY=no-management bash sdk/scripts/verify-feature-matrix.sh
+        run: |
+          MATRIX_ONLY=no-management bash sdk/scripts/verify-feature-matrix.sh
+          MATRIX_ONLY=core/host/management- bash sdk/scripts/verify-feature-matrix.sh
       - run: |
-          cargo test -p mp-sdk-core --features management
+          cargo test -p mp-sdk-core --locked
           cargo test --locked -p mp-sdk-core --features animation
 
   sdk-wasm:

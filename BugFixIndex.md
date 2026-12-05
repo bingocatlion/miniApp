@@ -688,3 +688,4 @@
 | 2026-12-05 | BF-20261205-F3-WAL-METHOD-01 | 分发压测无法显式对照 WAL 同步方式 | F3 / 压测诊断 | 隔离 PostgreSQL 沿用镜像默认同步方式，回执没有配置 | 外部实例拒绝回归、Docker PostgreSQL SQL 回读 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md) |
 | 2026-12-05 | BF-20261205-F6-HOST-WASM-SIZE-01 | 默认 Web 宿主未纳入发布 WASM 体积门禁 | F6 / SDK CI | 旧脚本只扫描固定目录，找不到产物时仍报告成功 | 超限、缺文件及预算内回归，实际浏览器包计量 | [详情](docs/bugfix/BugFix-20261205-host-wasm-size.md) |
 | 2026-12-05 | BF-20261205-F3-DIST-TIMING-01 | 受休眠影响的压测时段仍可进入阶段汇总 | F3 / 压测诊断 | 运行器只判断 k6 返回码，忽略实际耗时 | k6 退出 0 的异常耗时重放、正常收尾和原始文件保留 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md#宿主休眠造成的计时偏差) |
+| 2026-12-05 | BF-20261205-F6-NATIVE-CI-MANAGEMENT-01 | 原生 SDK 作业在运行普通测试前退出 | F6 / SDK CI | 原生测试命令选用了只给 WASM 控制台构建的管理 feature | 执行实际工作流 shell，复验原生默认和动画测试的命令及缺少源码时的退出状态 | [详情](docs/bugfix/BugFix-20261205-sdk-native-ci-management.md) |

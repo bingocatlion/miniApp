@@ -49,30 +49,50 @@ test('frontend discovery keeps automatic builds for tracked platform apps', t =>
   ]);
 });
 
-test('SDK core and WASM jobs fail when the SDK core crate is missing', t => {
+/** Extract and run a checked-in SDK crate step with an isolated Cargo fixture. */
+function runSdkCrateStep(t, job, cargoScript) {
   const cwd = mkdtempSync(join(tmpdir(), 'miniapp-ci-sdk-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFileSync(join(cwd, 'cargo'), `#!/bin/sh
+  writeFileSync(join(cwd, 'cargo'), `#!/bin/sh\n${cargoScript}\n`, { mode: 0o700 });
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  const run = section?.match(/\n      - run: (?:\|\n((?: {10}[^\n]*\n)+)|([^\n]+))/);
+  const body = run?.[1] ?? run?.[2];
+  assert.ok(body, `${job} needs a direct crate check`);
+  const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', body], {
+    cwd,
+    env: { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}` },
+    encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  return result;
+}
+
+test('SDK core and WASM jobs fail when the SDK core crate is missing', t => {
+  for (const job of ['sdk-core', 'sdk-wasm']) {
+    const result = runSdkCrateStep(t, job, `
 if [ "$2" = "-p" ] && [ "$3" = "mp-sdk-core" ]; then
   echo "missing sdk/core/Cargo.toml" >&2
   exit 1
 fi
-exit 0
-`, { mode: 0o700 });
-
-  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
-  for (const job of ['sdk-core', 'sdk-wasm']) {
-    const section = workflow.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
-    const run = section?.match(/\n      - run: (?:\|\n((?: {10}[^\n]*\n)+)|([^\n]+))/);
-    const body = run?.[1] ?? run?.[2];
-    assert.ok(body, `${job} needs a direct crate check`);
-    const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', body], {
-      cwd,
-      env: { ...process.env, PATH: `${cwd}${delimiter}${process.env.PATH}` },
-      encoding: 'utf8',
-    });
-    assert.ifError(result.error);
+exit 0`);
     assert.equal(result.status, 1, `${job}: ${result.stdout}`);
     assert.match(result.stderr, /sdk\/core\/Cargo\.toml/);
   }
+});
+
+test('SDK core runs the default and animation suites on the native target', t => {
+  const result = runSdkCrateStep(t, 'sdk-core', `
+case " $* " in
+  *' --features management '* | *' --features management-'*)
+    echo 'management-* features are wasm32-only console builds' >&2
+    exit 101
+    ;;
+esac
+printf '%s\\n' "$*"`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'test -p mp-sdk-core --locked',
+    'test --locked -p mp-sdk-core --features animation',
+  ]);
 });
