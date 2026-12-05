@@ -27,4 +27,4 @@
 
 ## 5. 开发者控制台接口集成验收
 
-- [ ] 5.1 用全量 Rust catalog、TypeScript SDK 和 PostgreSQL 集成合约验证六条路由同时注册，复核已提交事务能被分发读取；把可用的接口、合约版本和验证回执交给 [开发者控制台 D1.9](../mvp1-web-pages/tasks.md)。
+- [x] 5.1 用全量 Rust catalog、TypeScript SDK 和 PostgreSQL 集成合约验证六条路由同时注册，复核已提交事务能被分发读取；把可用的接口、合约版本和验证回执交给 [开发者控制台 D1.9](../mvp1-web-pages/tasks.md)。 [六接口验收与交接](../../../docs/gates/evidence/mvp1-release-lifecycle-20261205/README.md)
