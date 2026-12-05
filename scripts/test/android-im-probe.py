@@ -158,7 +158,8 @@ def run_device(args):
     actions = [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"]
     instrumentation_args = []
     if args.with_ios_ui:
-        actions = [sys.executable, str(IOS_FIXTURE), "--run-with-android"]
+        ios_mode = "--run-with-android-standalone" if args.standalone_gateway else "--run-with-android"
+        actions = [sys.executable, str(IOS_FIXTURE), ios_mode]
         instrumentation_args = ["-e", "mp.im.host_count", "1"]
     if args.p2p_ui:
         instrumentation_args = ["-e", "mp.p2p.receiver_screen", "1"]
@@ -213,6 +214,7 @@ def main():
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
     parser.add_argument("--p2p-sender-app-apk", type=Path, help="Second P2P demo APK built with mp.demo.p2pSender")
     parser.add_argument("--p2p-sender-apk", type=Path, help="Instrumentation APK for the second P2P demo")
+    parser.add_argument("--standalone-gateway", action="store_true", help="Run the paired UI contract against packaged Auth and IM")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
     mode.add_argument("--p2p-ui", action="store_true", help="Receive and confirm messages in the Android P2P demo screen")
@@ -226,6 +228,13 @@ def main():
             parser.error("Dual Android screens require --p2p-ui, --p2p-sender-app-apk and --p2p-sender-apk")
     if args.with_ios_ui and args.demo_app_apk is None:
         parser.error("--with-ios-ui requires --demo-app-apk")
+    if args.standalone_gateway:
+        if not args.with_ios_ui:
+            parser.error("--standalone-gateway requires --with-ios-ui")
+        for variable in ("MP_TEST_STANDALONE_AUTH_BIN", "MP_TEST_STANDALONE_GATEWAY_BIN"):
+            executable = Path(os.environ.get(variable, ""))
+            if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):
+                parser.error(f"--standalone-gateway requires an absolute executable path in {variable}")
     if args.sdk_perf and args.demo_app_apk is None:
         parser.error("--sdk-perf requires --demo-app-apk")
     run_device(args)

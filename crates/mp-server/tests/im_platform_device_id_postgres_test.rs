@@ -1162,6 +1162,18 @@ async fn should_exchange_bound_android_and_ios_host_im_over_wss() {
     .await;
 }
 
+/// Runs the two mobile demo screens against separately launched Auth and IM processes.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+#[ignore = "requires both mobile demo test bundles and the packaged Auth and Wire2 binaries"]
+async fn should_exchange_bound_android_and_ios_host_im_through_standalone_gateway() {
+    run_platform_wss_case(
+        "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway",
+        Some(BoundAppCase::PackagedAndroidIos),
+    )
+    .await;
+}
+
 /// Drives the Harmony ArkTS host API and real N-API addon in two local Node processes.
 #[actix_web::test]
 #[ignore = "requires the Harmony real-kernel IM addon and typed host probe"]
@@ -1216,6 +1228,8 @@ enum BoundAppCase {
     NativeBinding,
     PushTokens(GatewayRepository),
     GeneratedIm(GeneratedImProbe),
+    #[cfg(feature = "redis-cache")]
+    PackagedAndroidIos,
     SdkPerf(SdkPerfPlatform),
     PeerRegistration(GatewayRepository),
     BrowserHost,
@@ -1447,6 +1461,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_STANDALONE_PASS ")
                 || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
                 || line.starts_with("IOS_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
@@ -1825,9 +1840,19 @@ async fn exercise_bound_platform_credentials(
         }
     }
 
+    #[cfg(feature = "redis-cache")]
+    let packaged_mobile = matches!(bound_app, Some(BoundAppCase::PackagedAndroidIos));
+    #[cfg(not(feature = "redis-cache"))]
+    let packaged_mobile = false;
+    let generated_im = match bound_app {
+        Some(BoundAppCase::GeneratedIm(probe)) => Some(probe),
+        _ if packaged_mobile => Some(GeneratedImProbe::AndroidIos),
+        _ => None,
+    };
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
     let packaged_backend = match bound_app {
+        _ if packaged_mobile => Some(GatewayRepository::Postgres),
         Some(BoundAppCase::Gate(repository)) if repository.uses_packaged_gateway() => {
             Some(repository)
         }
@@ -2002,7 +2027,13 @@ async fn exercise_bound_platform_credentials(
         // Keep packaged-only futures out of the shared WSS fixture's stack frame.
         Some(
             Box::pin(standalone_process::PackagedG4::start(
-                repository, &url, tenant, app_id, &app_ref, &secret,
+                repository,
+                &url,
+                tenant,
+                app_id,
+                &app_ref,
+                &secret,
+                packaged_mobile,
             ))
             .await,
         )
@@ -2090,16 +2121,21 @@ async fn exercise_bound_platform_credentials(
     } else {
         None
     };
-    let interrupted_link = if matches!(
-        bound_app,
-        Some(BoundAppCase::Resume | BoundAppCase::GeneratedIm(_))
-    ) {
+    let interrupted_link = if !packaged_gate
+        && (generated_im.is_some() || matches!(bound_app, Some(BoundAppCase::Resume)))
+    {
         Some(InterruptedWssLink::relay(&tls_gateway.as_ref().unwrap().0).await)
     } else {
         None
     };
-    let endpoint = interrupted_link
+    #[cfg(feature = "redis-cache")]
+    let packaged_link = packaged_g4
         .as_ref()
+        .and_then(|gate| gate.interrupted_link.as_ref());
+    #[cfg(not(feature = "redis-cache"))]
+    let packaged_link: Option<&InterruptedWssLink> = None;
+    let endpoint = packaged_link
+        .or(interrupted_link.as_ref())
         .map(|link| &link.endpoint)
         .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint))
         .cloned();
@@ -2322,6 +2358,61 @@ async fn exercise_bound_platform_credentials(
     let http_handle = http.handle();
     let http_task = actix_web::rt::spawn(http);
     let noise_private = [0x7a; 32];
+    let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
+                          signer: SigningKey,
+                          token: &OpaqueToken,
+                          noise_key: [u8; 32]| {
+        serde_json::json!({
+            "app_id": miniapp_id,
+            "wire_app_ref": app_ref,
+            "wire_endpoint": endpoint.as_deref(),
+            "origin": origin,
+            "host_key": config.host_key,
+            "host_secret": config.secret.as_str(),
+            "host_user_token": token.expose(),
+            "signer_seed": signer.to_bytes(),
+            "signer_public_key": signer.verifying_key().to_bytes(),
+            "noise_key": noise_key,
+            "bridge_request_id": Uuid::now_v7(),
+        })
+    };
+    if let Some(probe) = generated_im {
+        let program_env = probe.program_env();
+        let program = std::env::var_os(program_env)
+            .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
+        let (other_config, other_signer, other_token) = peer.unwrap();
+        #[cfg(feature = "redis-cache")]
+        if let Some(gate) = packaged_g4.as_ref() {
+            // This case runs in a dedicated WSS child. Both adapters inherit its test CA.
+            std::env::set_var("SSL_CERT_FILE", gate.tls_certificate());
+        }
+        verify_bound_generated_im(
+            (&program, probe),
+            native_fixture(
+                host_config.unwrap(),
+                device_signer,
+                &host_token.token,
+                noise_private,
+            ),
+            native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
+            (!packaged_mobile).then_some(protocol.as_ref()),
+            packaged_link.or(interrupted_link.as_ref()).unwrap(),
+            (&mut seed, tenant, app_id),
+        )
+        .await;
+        if let Some((_, gateway, gateway_task)) = tls_gateway {
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+        }
+        socket_server.stop().await;
+        http_handle.stop(false).await;
+        http_task.await.unwrap().unwrap();
+        #[cfg(feature = "redis-cache")]
+        if let Some(gate) = packaged_g4 {
+            gate.finish_mobile().await;
+        }
+        return;
+    }
     if matches!(bound_app, Some(BoundAppCase::Gate(_)))
         && (packaged_gate || std::env::var_os("MP_TEST_G3_IM_GATE").is_none())
     {
@@ -2517,24 +2608,6 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
-            let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
-                                  signer: SigningKey,
-                                  token: &OpaqueToken,
-                                  noise_key: [u8; 32]| {
-                serde_json::json!({
-                    "app_id": miniapp_id,
-                    "wire_app_ref": app_ref,
-                    "wire_endpoint": endpoint.as_deref(),
-                    "origin": origin,
-                    "host_key": config.host_key,
-                    "host_secret": config.secret.as_str(),
-                    "host_user_token": token.expose(),
-                    "signer_seed": signer.to_bytes(),
-                    "signer_public_key": signer.verifying_key().to_bytes(),
-                    "noise_key": noise_key,
-                    "bridge_request_id": Uuid::now_v7(),
-                })
-            };
             if let Some(BoundAppCase::SdkPerf(platform)) = bound_app {
                 let (program_env, receipt_marker) = platform.adapter();
                 let program = std::env::var_os(program_env)
@@ -2575,32 +2648,6 @@ async fn exercise_bound_platform_credentials(
                 .unwrap()
                 .unwrap()
                 .success());
-                gateway.stop(false).await;
-                gateway_task.await.unwrap().unwrap();
-                socket_server.stop().await;
-                http_handle.stop(false).await;
-                http_task.await.unwrap().unwrap();
-                return;
-            }
-            if let Some(BoundAppCase::GeneratedIm(probe)) = bound_app {
-                let program_env = probe.program_env();
-                let program = std::env::var_os(program_env)
-                    .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
-                let (other_config, other_signer, other_token) = peer.unwrap();
-                verify_bound_generated_im(
-                    (&program, probe),
-                    native_fixture(
-                        config_secret,
-                        device_signer,
-                        &host_token.token,
-                        noise_private,
-                    ),
-                    native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
-                    &protocol,
-                    interrupted_link.as_ref().unwrap(),
-                    (&mut seed, tenant, app_id),
-                )
-                .await;
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
                 socket_server.stop().await;
@@ -4160,14 +4207,14 @@ impl InterruptedWssLink {
     async fn relay(endpoint: &str) -> Self {
         use tokio::net::{TcpListener, TcpStream};
 
-        let upstream = endpoint
+        let (upstream, path) = endpoint
             .strip_prefix("wss://")
             .unwrap()
-            .strip_suffix("/ws")
-            .unwrap()
-            .to_owned();
+            .split_once('/')
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
+        let endpoint = format!("wss://{}/{path}", listener.local_addr().unwrap());
+        let upstream = upstream.to_owned();
         let interrupt = tokio_util::sync::CancellationToken::new();
         let mut first_link = Some(interrupt.clone());
         let task = tokio::spawn(async move {
@@ -6339,7 +6386,7 @@ async fn verify_bound_generated_im(
     (program, probe): (&std::ffi::OsStr, GeneratedImProbe),
     first: serde_json::Value,
     second: serde_json::Value,
-    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    protocol: Option<&mp_server::messaging::protocol_server::ProtocolServer>,
     link: &InterruptedWssLink,
     (seed, tenant, app_id): (&mut PgConnection, Uuid, i64),
 ) {
@@ -6391,13 +6438,15 @@ async fn verify_bound_generated_im(
         panic!("expected two independent accounts authenticated through Auth");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
-    let consumer = protocol
-        .updates_manager()
-        .build_event_consumer()
-        .unwrap()
-        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
-            protocol.message_server().clone(),
-        )));
+    let consumer = protocol.map(|protocol| {
+        protocol
+            .updates_manager()
+            .build_event_consumer()
+            .unwrap()
+            .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+                protocol.message_server().clone(),
+            )))
+    });
 
     let command = |text: &str| {
         json!({
@@ -6406,7 +6455,9 @@ async fn verify_bound_generated_im(
     };
     left.write(command("left-online")).await;
     let first_seq: i64 = left.read(&sent).await.parse().unwrap();
-    assert!(consumer.consume_once_async(32).await > 0);
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     let incoming: Value =
         serde_json::from_str(&right.read(&right_marker("MESSAGE")).await).unwrap();
     assert_eq!(
@@ -6417,7 +6468,9 @@ async fn verify_bound_generated_im(
     let right_sent = right_marker("SENT");
     let second_seq: i64 = right.read(&right_sent).await.parse().unwrap();
     assert_eq!(second_seq, first_seq + 1);
-    assert!(consumer.consume_once_async(32).await > 0);
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     let incoming: Value = serde_json::from_str(&left.read(&message).await).unwrap();
     assert_eq!(
         incoming,
@@ -6431,7 +6484,9 @@ async fn verify_bound_generated_im(
         let received: i64 = right.read(&right_sent).await.parse().unwrap();
         assert_eq!(received, second_seq + index);
     }
-    assert!(consumer.consume_once_async(32).await > 0);
+    if let Some(consumer) = &consumer {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     left.write(json!({"action": "reconnect"})).await;
     // The reader may receive catch-up callbacks before the connect call returns.
     for index in 1..=5 {

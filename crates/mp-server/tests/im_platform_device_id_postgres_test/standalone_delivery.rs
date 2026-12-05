@@ -102,6 +102,7 @@ pub(crate) struct PackagedG4 {
     auth: Auth,
     node: Node,
     gateway_mode: &'static str,
+    pub(crate) interrupted_link: Option<crate::InterruptedWssLink>,
     _logins: [Login; 2],
 }
 
@@ -114,6 +115,7 @@ impl PackagedG4 {
         app_id: i64,
         app_ref: &str,
         secret: &[u8; 32],
+        interrupt_first_link: bool,
     ) -> Self {
         assert!(
             std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some(),
@@ -123,6 +125,7 @@ impl PackagedG4 {
         let mut db = PgConnection::establish(database).unwrap();
         let auth_login = Login::create(database, &mut db);
         let (directory, https, _) = prepare_tls(secret).await;
+        let telemetry = directory.path().join("gateway-mobile.log");
         let hosts =
             serde_json::json!([{ "app_ref": app_ref, "app_id": app_id, "tenant_id": tenant }]);
         let root = SigningKey::from_bytes(&[0x72; 32]);
@@ -145,7 +148,10 @@ impl PackagedG4 {
                     &hosts.to_string(),
                     0x81,
                     &root,
-                    NodeOptions::default(),
+                    NodeOptions {
+                        telemetry: interrupt_first_link.then_some(telemetry.as_path()),
+                        ..Default::default()
+                    },
                 );
                 (node, im_login, "packaged", "redis")
             }
@@ -168,11 +174,18 @@ impl PackagedG4 {
         node.wait_ready_for(&https, readiness).await;
         let key = discover(&https, &node, &root.verifying_key()).await;
         let endpoint = format!("wss://{}/ws/integrated", node.address);
+        let interrupted_link = if interrupt_first_link {
+            Some(crate::InterruptedWssLink::relay(&endpoint).await)
+        } else {
+            None
+        };
         let mut auth = Auth::start(
             directory.path(),
             &auth_login.url,
             secret,
-            &endpoint,
+            interrupted_link
+                .as_ref()
+                .map_or(endpoint.as_str(), |link| &link.endpoint),
             &key,
             None,
             None,
@@ -184,6 +197,7 @@ impl PackagedG4 {
             auth,
             node,
             gateway_mode,
+            interrupted_link,
             _logins: [auth_login, im_login],
         }
     }
@@ -196,6 +210,29 @@ impl PackagedG4 {
     /// Identifies the actual Wire2 listener used by the packaged gate.
     pub(crate) fn gateway_endpoint(&self) -> String {
         format!("wss://{}/ws/integrated", self.node.address)
+    }
+
+    /// Returns the public TLS certificate that the native test adapters should trust.
+    pub(crate) fn tls_certificate(&self) -> std::path::PathBuf {
+        self.directory.path().join("cert.pem")
+    }
+
+    /// Confirms the independent gateway delivered messages and stops the child processes.
+    pub(crate) async fn finish_mobile(self) {
+        self.node.stop().await;
+        let mut auth = self.auth;
+        auth.process.kill().await.unwrap();
+        let log =
+            std::fs::read_to_string(self.directory.path().join("gateway-mobile.log")).unwrap();
+        let enqueues = log
+            .lines()
+            .filter(|line| line.contains("push_enqueue_us="))
+            .count();
+        assert!(
+            enqueues >= 2,
+            "the standalone gateway must enqueue both online deliveries"
+        );
+        println!("BOUND_ANDROID_IOS_STANDALONE_PASS gateway_push_enqueues={enqueues}");
     }
 
     /// Runs the operator probe with the gateway's TLS trust and then stops both processes.

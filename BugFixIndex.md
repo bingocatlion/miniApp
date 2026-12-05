@@ -765,3 +765,4 @@
 | 2026-12-06 | BF-20261206-F7-ANDROID-P2P-ACTIVITY-01 | 同一模拟器上的 P2P 双界面验收等待监听超时 | F7 / Android 验收夹具 | 两个应用同时调度前台 Activity，其中一个等待系统恢复窗口 | 监听回执控制启动顺序，双账号发现与界面收件合同 | [详情](docs/bugfix/BugFix-20261206-f7-android-p2p-activity-order.md) |
 | 2026-12-06 | BF-20261206-F7-IOS-P2P-CONTROLS-01 | iOS P2P 粘贴长密文后键盘遮挡发送，界面探针误读端点和展开行 | F7 / iOS P2P 演示 | 多行输入缺少关闭键盘操作，SwiftUI 会组合标签并向展开内容传播父标识 | 实际粘贴 1 KiB 密文、关闭键盘发送、核对监听和展开行 | [详情](docs/bugfix/BugFix-20261206-f7-ios-p2p-controls.md) |
 | 2026-12-06 | BF-20261206-F7-HARMONY-P2P-PEER-01 | Harmony 旧连接释放失败时，P2P 显示目标与实际发送目标不一致 | F7 / Harmony P2P 演示 | 已在释放旧句柄之前替换实际连接 | 注入释放失败后，核对界面目标与实际发送目标一致 | [详情](docs/bugfix/BugFix-20261206-f7-harmony-p2p-peer-switch.md) |
+| 2026-12-06 | BF-20261206-MOBILE-IM-GATEWAY-01 | Android 与 iOS 双端界面合同缺少独立网关路径 | F6 / 原生 IM 验收 | 跨端测试固定使用内嵌 Wire2，测试进程手动消费消息 | 独立 Auth、独立网关、两个模拟器、断线回补、数据库位置与网关入队日志 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-standalone-mobile-im.md) |

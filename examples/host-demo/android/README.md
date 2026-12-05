@@ -95,6 +95,10 @@ scripts/test/android-im-probe.py --with-ios-ui \
 
 回执 `BOUND_ANDROID_IOS_IM_PASS` 需要 Android 和 iOS 两个界面在线互发消息。合同切断 Android 的 Wire2 连接，由 iOS 发送五条消息，Android 重连后核对消息回补、历史位置和退出时清理。服务端按同一会话核对持久位置。
 
+验证独立部署时，使用启用了 `im,redis-cache` 的合同二进制，并在同一命令加上 `--standalone-gateway`。将 `MP_TEST_STANDALONE_AUTH_BIN` 设为 `mp-server` 的绝对路径，将 `MP_TEST_STANDALONE_GATEWAY_BIN` 设为独立 `mp-im-gateway` 的绝对路径。二进制和传给 `MP_TEST_MIGRATE_BIN` 的可选迁移程序应从同一检出构建。未设置迁移程序时，合同使用内置迁移 runner。使用 `scripts/migrate/test-env.sh run --` 为命令提供一次性 PostgreSQL 与 Redis。 [独立网关构建](../../../docs/detailed-design/services/mp-im.md#独立可执行入口)
+
+独立模式由 Auth 进程签发 Wire2 凭据，独立网关进程读取 PostgreSQL 并投递更新。测试保留同样的两个界面和消息位置断言，并从独立网关日志核对 WebSocket 投递。成功回执包含 `BOUND_ANDROID_IOS_STANDALONE_PASS`。
+
 ### Android SDK 冷启动与主线程基线
 
 复用前面的 Android 演示和测试 APK。使用一次性本机 PostgreSQL 和启用 `im` 的 `im_platform_device_id_postgres_test` 二进制。

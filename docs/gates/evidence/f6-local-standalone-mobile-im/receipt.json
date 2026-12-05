@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 12.1 local Android and iOS interoperability with a standalone IM gateway",
+  "base_revision": "51c341d9757bbc356bbcf4a12e6c136ebc715ffc",
+  "topology": [
+    "local host launch fixture",
+    "independent Auth process",
+    "loopback TLS relay",
+    "independent mp-im-gateway process",
+    "Docker PostgreSQL 17",
+    "Docker Redis 7"
+  ],
+  "devices": {
+    "android": {
+      "avd": "zymi_api34",
+      "api": 34,
+      "abi": "arm64-v8a"
+    },
+    "ios": {
+      "model": "iPhone 17e",
+      "os": "27.2",
+      "abi": "arm64"
+    }
+  },
+  "artifact_digests": {
+    "issuer_executable_sha256": "4411c184533b500e50e68569dff192474a99501a6b7c986f13e5754ae2d79a9d",
+    "standalone_gateway_sha256": "19d8e3320e85e3a350941959a80e159311c1cd089504cbccb341cbb7f48a4a61",
+    "contract_binary_sha256": "86aa7b0c0417d52aff7079761215bd5d910722d9edbe6dbef1ab0e2bcac2893f",
+    "android_demo_sha256": "59380b794e5c5031e342af70ea2b5b12d75a47184a09fc0df53d04e870059f3d",
+    "android_instrumentation_sha256": "0c07f108d54d9b0cf4fa27d93f26e86fa7ab0430c3fdcd8a134cde2138ee8b12",
+    "ios_demo_sha256": "eb3e8bb324eb20db5047b8e377060177a37b4a635dab20751fc9c2c783b8f3ae"
+  },
+  "red": {
+    "case": "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway",
+    "failed": 1,
+    "reason": "the mobile standalone contract requires packaged Auth and Wire2"
+  },
+  "standalone": {
+    "case": "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway",
+    "android_passed": 1,
+    "ios_passed": 1,
+    "ios_elapsed_seconds": 50.789,
+    "contract_elapsed_seconds": 47.22,
+    "online_messages": 2,
+    "offline_messages": 5,
+    "history_messages": 5,
+    "persisted_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "gateway_push_enqueues": 9
+  },
+  "embedded_regression": {
+    "case": "should_exchange_bound_android_and_ios_host_im_over_wss",
+    "android_passed": 1,
+    "ios_passed": 1,
+    "ios_elapsed_seconds": 62.32,
+    "contract_elapsed_seconds": 49.76,
+    "online_messages": 2,
+    "offline_messages": 5,
+    "history_messages": 5,
+    "persisted_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "standalone_process_regression": {
+    "case": "standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes",
+    "passed": 1,
+    "elapsed_seconds": 37.12,
+    "cross_node_delivery": 1,
+    "catch_up_messages": 5,
+    "redis_revocation": 1,
+    "sweep_revocation": 1
+  },
+  "remaining_acceptance": [
+    "F7 11.1 four-host distribution wiring",
+    "Harmony device UI"
+  ]
+}

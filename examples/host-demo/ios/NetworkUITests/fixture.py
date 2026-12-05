@@ -143,7 +143,7 @@ def perf_host(first, endpoint):
     print(f"IOS_SDK_PERF_RECEIPT {json.dumps(receipt)}", flush=True)
 
 
-def run_ui_contract(with_android=False, sdk_perf=False):
+def run_ui_contract(with_android=False, sdk_perf=False, standalone_gateway=False):
     """Start the requested XCUITest before providing signed backend credentials."""
     database = urlsplit(os.environ["TEST_DATABASE_URL"])
     if database.hostname not in ("127.0.0.1", "localhost", "::1"):
@@ -240,10 +240,12 @@ def run_ui_contract(with_android=False, sdk_perf=False):
                         case = "should_measure_ios_host_sdk_cold_start_and_store"
                         adapter = "MP_TEST_F6_IOS_SDK_PERF"
                     else:
-                        case = (
-                            "should_exchange_bound_android_and_ios_host_im_over_wss" if with_android
-                            else "should_reconnect_bound_swift_host_demo_im_over_wss"
-                        )
+                        if standalone_gateway:
+                            case = "should_exchange_bound_android_and_ios_host_im_through_standalone_gateway"
+                        elif with_android:
+                            case = "should_exchange_bound_android_and_ios_host_im_over_wss"
+                        else:
+                            case = "should_reconnect_bound_swift_host_demo_im_over_wss"
                         adapter = "MP_TEST_F7_IM_SWIFT_DEMO"
                     backend = subprocess.run(
                         [os.environ["MP_F7_IOS_BACKEND"], "--exact", case, "--ignored", "--nocapture"],
@@ -268,6 +270,8 @@ def main():
         return run_ui_contract()
     if sys.argv[1:] == ["--run-with-android"]:
         return run_ui_contract(with_android=True)
+    if sys.argv[1:] == ["--run-with-android-standalone"]:
+        return run_ui_contract(with_android=True, standalone_gateway=True)
     if sys.argv[1:] == ["--run-sdk-perf"]:
         return run_ui_contract(sdk_perf=True)
     first = sys.stdin.buffer.readline()
