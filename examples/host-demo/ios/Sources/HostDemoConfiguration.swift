@@ -44,7 +44,7 @@ struct HostDemoConfiguration: Decodable {
     }
 
     /// Applies the same validation to configuration obtained through either host input.
-    static func parse(_ data: Data) throws -> HostDemoConfiguration {
+    static func parse(_ data: Data, requireImUserId: Bool = true) throws -> HostDemoConfiguration {
         guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw HostDemoConfigurationError.invalidConfiguration
         }
@@ -62,7 +62,7 @@ struct HostDemoConfiguration: Decodable {
               config.signerSeed.count == 32, config.noiseKey.count == 32 else {
             throw HostDemoConfigurationError.invalidConfiguration
         }
-        if config.nativeAccount != true && (config.hostUserToken == nil || config.imUserId == nil) {
+        if config.nativeAccount != true && (config.hostUserToken == nil || (requireImUserId && config.imUserId == nil)) {
             throw HostDemoConfigurationError.invalidConfiguration
         }
         if let value = config.imUserId {
@@ -78,7 +78,7 @@ struct HostDemoConfiguration: Decodable {
 /// Admits only an ephemeral loopback fixture. JSON credentials stay in memory.
 enum HostImFixtureConfig {
     /// Stages the fixture's public trust certificate and parses the same host configuration as Files.
-    static func fetch(_ endpoint: String) async throws -> HostDemoConfiguration {
+    static func fetch(_ endpoint: String, requireImUserId: Bool = true) async throws -> HostDemoConfiguration {
         guard let base = URL(string: endpoint), base.scheme == "http", base.host == "127.0.0.1" else {
             throw HostDemoConfigurationError.invalidConfiguration
         }
@@ -90,7 +90,7 @@ enum HostImFixtureConfig {
         try cert.write(to: certURL, options: .atomic)
         setenv("SSL_CERT_FILE", certURL.path, 1)
         let (data, _) = try await source.data(from: base.appendingPathComponent("configuration"))
-        return try HostDemoConfiguration.parse(data)
+        return try HostDemoConfiguration.parse(data, requireImUserId: requireImUserId)
     }
 }
 #endif

@@ -1135,7 +1135,18 @@ async fn should_reconnect_bound_android_im_over_wss() {
 async fn should_measure_android_host_sdk_cold_start_and_store() {
     run_platform_wss_case(
         "should_measure_android_host_sdk_cold_start_and_store",
-        Some(BoundAppCase::AndroidSdkPerf),
+        Some(BoundAppCase::SdkPerf(SdkPerfPlatform::Android)),
+    )
+    .await;
+}
+
+/// Measures the iOS demo from a cold process through the same signed Store workload.
+#[actix_web::test]
+#[ignore = "requires the iOS host SDK performance XCUITest bundle"]
+async fn should_measure_ios_host_sdk_cold_start_and_store() {
+    run_platform_wss_case(
+        "should_measure_ios_host_sdk_cold_start_and_store",
+        Some(BoundAppCase::SdkPerf(SdkPerfPlatform::Ios)),
     )
     .await;
 }
@@ -1205,7 +1216,7 @@ enum BoundAppCase {
     NativeBinding,
     PushTokens(GatewayRepository),
     GeneratedIm(GeneratedImProbe),
-    AndroidSdkPerf,
+    SdkPerf(SdkPerfPlatform),
     PeerRegistration(GatewayRepository),
     BrowserHost,
     Resume,
@@ -1214,6 +1225,23 @@ enum BoundAppCase {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// Selects the platform-specific transport for the shared signed performance workload.
+#[derive(Clone, Copy)]
+enum SdkPerfPlatform {
+    Android,
+    Ios,
+}
+
+impl SdkPerfPlatform {
+    /// Returns the harness path variable and its receipt marker.
+    fn adapter(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Android => ("MP_TEST_F6_ANDROID_SDK_PERF", "ANDROID_SDK_PERF_RECEIPT "),
+            Self::Ios => ("MP_TEST_F6_IOS_SDK_PERF", "IOS_SDK_PERF_RECEIPT "),
+        }
+    }
 }
 
 /// Selects the capabilities and transcript of a generated SDK or demo probe.
@@ -1416,6 +1444,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
                 || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
+                || line.starts_with("IOS_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
@@ -2127,7 +2156,7 @@ async fn exercise_bound_platform_credentials(
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
     let (developer_auth, store_enabled) = match bound_app {
         Some(BoundAppCase::GeneratedIm(probe)) => (probe.developer_auth(), probe.store()),
-        Some(BoundAppCase::AndroidSdkPerf) => (false, true),
+        Some(BoundAppCase::SdkPerf(_)) => (false, true),
         _ => (false, false),
     };
     if developer_auth {
@@ -2502,9 +2531,10 @@ async fn exercise_bound_platform_credentials(
                     "bridge_request_id": Uuid::now_v7(),
                 })
             };
-            if matches!(bound_app, Some(BoundAppCase::AndroidSdkPerf)) {
-                let program = std::env::var_os("MP_TEST_F6_ANDROID_SDK_PERF")
-                    .expect("set MP_TEST_F6_ANDROID_SDK_PERF to the Android device adapter");
+            if let Some(BoundAppCase::SdkPerf(platform)) = bound_app {
+                let (program_env, receipt_marker) = platform.adapter();
+                let program = std::env::var_os(program_env)
+                    .unwrap_or_else(|| panic!("{program_env} must point to the device adapter"));
                 let mut probe = NativeHostProbe::start(
                     &program,
                     &[],
@@ -2516,11 +2546,11 @@ async fn exercise_bound_platform_credentials(
                     ),
                 )
                 .await;
-                let transcript = probe.read("ANDROID_SDK_PERF_RECEIPT ").await;
+                let transcript = probe.read(receipt_marker).await;
                 let receipt: serde_json::Value = serde_json::from_str(&transcript).unwrap();
-                println!("ANDROID_SDK_PERF_RECEIPT {receipt}");
+                println!("{receipt_marker}{receipt}");
                 assert_eq!(receipt["bindStoreRounds"], 20);
-                for metric in ["coldBuildNs", "coldMainSlices", "workMainSlices", "frames"] {
+                for metric in ["coldBuildNs", "coldMainSlices", "workMainSlices"] {
                     assert!(receipt[metric].as_u64().unwrap() > 0, "missing {metric}");
                 }
                 for metric in ["coldMainMaxNs", "workMainMaxNs"] {
@@ -2529,7 +2559,10 @@ async fn exercise_bound_platform_credentials(
                         "{metric} exceeds 16 ms"
                     );
                 }
-                assert_eq!(receipt["frameMetricDrops"], 0);
+                if matches!(platform, SdkPerfPlatform::Android) {
+                    assert!(receipt["frames"].as_u64().unwrap() > 0);
+                    assert_eq!(receipt["frameMetricDrops"], 0);
+                }
                 assert!(tokio::time::timeout(
                     std::time::Duration::from_secs(15),
                     probe.child.wait()

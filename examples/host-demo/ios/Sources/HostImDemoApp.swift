@@ -52,6 +52,10 @@ private struct HostImScreen: View {
                     } else {
                         Button("导入本机配置") {
                             #if MP_HOST_IM_UI_TEST
+                            if let endpoint = ProcessInfo.processInfo.environment["MP_HOST_SDK_PERF_FIXTURE"] {
+                                Task { await model.measureHostSdk(endpoint) }
+                                return
+                            }
                             if let endpoint = ProcessInfo.processInfo.environment["MP_HOST_IM_UI_FIXTURE"] {
                                 Task { await model.start(consent: consent) { try await HostImFixtureConfig.fetch(endpoint) } }
                                 return
@@ -203,6 +207,22 @@ private final class HostImModel: ObservableObject {
     private var sdk: MpSdk?
     private var session: HostImSession?
     private var generation = UUID()
+
+    #if MP_HOST_IM_UI_TEST
+    /// Runs the signed performance probe on the normal demo screen in test builds.
+    func measureHostSdk(_ endpoint: String) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await HostSdkPerformance.run(endpoint)
+            notice = "SDK 性能已测量"
+        } catch {
+            notice = "SDK 性能测量失败"
+            logger.error("SDK performance probe failed")
+        }
+    }
+    #endif
 
     /// Requests an approved ticket, binds the configured account and connects to its IM runtime.
     func start(consent: PlatformConsentUi, loadConfiguration: () async throws -> HostDemoConfiguration) async {

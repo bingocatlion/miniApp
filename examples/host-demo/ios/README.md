@@ -213,6 +213,26 @@ python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 
 要让这一 iOS 界面与 Android 演示收发，可使用 Android 运行器的 `--with-ios-ui` 选项。保留上面的 iOS 测试包、模拟器和 Swift 探针配置。 [Android 与 iOS 跨端运行命令](../android/README.md#android-与-ios-跨端界面)
 
+## iOS SDK 冷启动与主线程基线
+
+复用网络界面测试构建、隔离模拟器及本机 PostgreSQL。每次运行创建新应用进程和独立 SDK 目录，测量首次 SDK 构建及 20 轮签名启动、应用绑定和 SQLite 写后读。
+
+```sh
+TEST_DATABASE_URL="$local_postgres_url" MP_F7_IOS_BACKEND="$im_platform_contract_executable" \
+MP_F7_IOS_SIMULATOR="$simulator_id" MP_F7_IOS_XCTESTRUN="$network_xctestrun" \
+MP_F7_IOS_RESULT="$demo_build/sdk-perf.xcresult" MP_F7_IOS_TEST_LOG="$demo_build/sdk-perf.log" \
+python3 examples/host-demo/ios/NetworkUITests/fixture.py --run-sdk-perf
+```
+
+回执 `IOS_SDK_PERF_RECEIPT` 分别记录冷启动总时间和两段操作期间的主 RunLoop 活跃片段。16 ms 门禁检查最长活跃片段。`Cold SDK Build` 与 `Signed Bind and Store` 两个 signpost 区间包含 SDK 异步等待时间，可用于 Instruments 对照。也可在测试前用模拟器统一日志采集。
+
+```sh
+xcrun simctl spawn "$simulator_id" log stream --style ndjson --level debug --signpost \
+  --predicate 'subsystem == "co.mp.host-demo" AND category == "sdk-performance"'
+```
+
+本机采样汇总见 [移动 SDK 性能基线](../../../sdk/perf-baseline.json)。
+
 ## Dimina 发布启动与一次性桥合同
 
 `MiniAppHostBridgeDemo` 通过实际 Dimina 小程序调用 `MPAuth.__hello`。界面验证 SDK 握手、App 声明和票据不匹配的结构化错误，以及完整参数经过 `DMPMap` 后的命名格式错误。构建需使用包含 `bridgeInvokeWithDetails` 的同批 Swift 与原生库。当前 iOS 全局桥提供一次性请求，订阅需要携带容器或票据的入口。

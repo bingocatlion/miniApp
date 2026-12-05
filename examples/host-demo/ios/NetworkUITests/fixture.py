@@ -131,8 +131,20 @@ def right_peer(first, probe):
             return
 
 
-def run_ui_contract(with_android=False):
-    """Start XCUITest before opening the two signed backend fixture accounts."""
+def perf_host(first, endpoint):
+    """Give the iOS performance test a signed host and return only its numeric receipt."""
+    fixture = json.loads(first)
+    fixture["device_id"] = "ffi-swift-sdk-perf"
+    certificate = Path(os.environ["SSL_CERT_FILE"]).read_bytes()
+    exchange(endpoint, "register", {"fixture": fixture, "certificate": base64.b64encode(certificate).decode()})
+    event, receipt = json.loads(exchange(endpoint, "event"))
+    if event != "performance":
+        raise RuntimeError("missing iOS SDK performance receipt")
+    print(f"IOS_SDK_PERF_RECEIPT {json.dumps(receipt)}", flush=True)
+
+
+def run_ui_contract(with_android=False, sdk_perf=False):
+    """Start the requested XCUITest before providing signed backend credentials."""
     database = urlsplit(os.environ["TEST_DATABASE_URL"])
     if database.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("iOS interface contract requires a loopback PostgreSQL URL")
@@ -189,7 +201,7 @@ def run_ui_contract(with_android=False):
                 registered.set()
             elif route == "action":
                 actions.put(body)
-            elif route in ("ready", "received", "sent", "finished"):
+            elif route in ("ready", "received", "sent", "finished", "performance"):
                 events.put((route, body))
             else:
                 self.send_error(404)
@@ -205,8 +217,10 @@ def run_ui_contract(with_android=False):
             test_targets = (target for item in config["TestConfigurations"] for target in item["TestTargets"])
         else:
             test_targets = (target for name, target in config.items() if not name.startswith("__"))
+        fixture_env = "MP_HOST_SDK_PERF_FIXTURE" if sdk_perf else "MP_HOST_IM_UI_FIXTURE"
         for target in test_targets:
-            target.setdefault("EnvironmentVariables", {})["MP_HOST_IM_UI_FIXTURE"] = base
+            target.setdefault("EnvironmentVariables", {})[fixture_env] = base
+        test_class = "HostSdkPerformanceUITests" if sdk_perf else "BoundImUITests"
         with tempfile.NamedTemporaryFile(dir=original_run.parent, suffix=".xctestrun") as staged_run:
             # The runner plist holds only a loopback URL, and configuration stays in memory.
             plistlib.dump(config, staged_run)
@@ -215,21 +229,27 @@ def run_ui_contract(with_android=False):
                 "xcodebuild", "test-without-building", "-xctestrun", staged_run.name,
                 "-destination", f"platform=iOS Simulator,id={os.environ['MP_F7_IOS_SIMULATOR']}",
                 "-parallel-testing-enabled", "NO",
+                f"-only-testing:MiniAppHostImNetworkUITests/{test_class}",
                 "-resultBundlePath", os.environ["MP_F7_IOS_RESULT"],
             ]
             with open(os.environ["MP_F7_IOS_TEST_LOG"], "w", encoding="utf-8") as log:
                 ui = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                 try:
                     assert armed.wait(60), "XCUITest did not open the IM tab"
-                    case = (
-                        "should_exchange_bound_android_and_ios_host_im_over_wss" if with_android
-                        else "should_reconnect_bound_swift_host_demo_im_over_wss"
-                    )
+                    if sdk_perf:
+                        case = "should_measure_ios_host_sdk_cold_start_and_store"
+                        adapter = "MP_TEST_F6_IOS_SDK_PERF"
+                    else:
+                        case = (
+                            "should_exchange_bound_android_and_ios_host_im_over_wss" if with_android
+                            else "should_reconnect_bound_swift_host_demo_im_over_wss"
+                        )
+                        adapter = "MP_TEST_F7_IM_SWIFT_DEMO"
                     backend = subprocess.run(
                         [os.environ["MP_F7_IOS_BACKEND"], "--exact", case, "--ignored", "--nocapture"],
                         env={
-                            **os.environ, "MP_HOST_IM_UI_FIXTURE": base,
-                            "MP_TEST_F7_IM_SWIFT_DEMO": str(Path(__file__).resolve()),
+                            **os.environ, fixture_env: base,
+                            adapter: str(Path(__file__).resolve()),
                         },
                         timeout=180, check=False,
                     )
@@ -248,9 +268,14 @@ def main():
         return run_ui_contract()
     if sys.argv[1:] == ["--run-with-android"]:
         return run_ui_contract(with_android=True)
+    if sys.argv[1:] == ["--run-sdk-perf"]:
+        return run_ui_contract(sdk_perf=True)
     first = sys.stdin.buffer.readline()
     if not first:
         raise RuntimeError("native test fixture missing")
+    if endpoint := os.environ.get("MP_HOST_SDK_PERF_FIXTURE"):
+        perf_host(first, endpoint)
+        return 0
     probe = os.environ["MP_F7_IOS_NATIVE_PEER"]
     if json.loads(first)["noise_key"] == [0x7b] * 32:
         right_peer(first, probe)

@@ -65,6 +65,70 @@
       ],
       "imRegressionReceipt": "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5",
       "reproduction": "examples/host-demo/android/README.md#android-sdk-冷启动与主线程基线"
+    },
+    "ios": {
+      "baseRevision": "c84de2a4dbde0528eed5575daf72f8461c5c3bae",
+      "environment": {
+        "host": "macOS 27.2.1 / Apple M4 Pro",
+        "device": "iPhone 17 simulator",
+        "os": "27.2 (24B114)",
+        "abi": "arm64",
+        "buildType": "debug",
+        "backend": "isolated Docker PostgreSQL 17 / signed loopback launch"
+      },
+      "test": "should_measure_ios_host_sdk_cold_start_and_store",
+      "appDebugImageSha256": "ce1c30ca2be3d9a586cee28218c582bcc58102a40217b2ae2bfef7121cf6ddc5",
+      "negativeControl": {
+        "injectedMainThreadDelayNs": 35000000,
+        "receipt": {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 215302209,
+          "coldMainMaxNs": 44778750,
+          "coldMainSlices": 20,
+          "workMainMaxNs": 388750,
+          "workMainSlices": 61
+        }
+      },
+      "runs": [
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 149646584,
+          "coldMainMaxNs": 10791,
+          "coldMainSlices": 20,
+          "workMainMaxNs": 13757000,
+          "workMainSlices": 62,
+          "signposts": {
+            "coldBuildNs": 149543000,
+            "signedBindAndStoreNs": 227425000
+          }
+        },
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 49934750,
+          "coldMainMaxNs": 10458,
+          "coldMainSlices": 20,
+          "workMainMaxNs": 57917,
+          "workMainSlices": 61,
+          "signposts": {
+            "coldBuildNs": 49843000,
+            "signedBindAndStoreNs": 188175000
+          }
+        },
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 61250916,
+          "coldMainMaxNs": 17334,
+          "coldMainSlices": 20,
+          "workMainMaxNs": 43375,
+          "workMainSlices": 61,
+          "signposts": {
+            "coldBuildNs": 61096000,
+            "signedBindAndStoreNs": 148695000
+          }
+        }
+      ],
+      "imRegressionReceipt": "BOUND_SWIFT_HOST_DEMO_IM_PASS hosts=2 online=2 offline=5 history=5",
+      "reproduction": "examples/host-demo/ios/README.md#ios-sdk-冷启动与主线程基线"
     }
   }
 }
