@@ -461,6 +461,10 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 Open 完成路径使用 `UploadSessionService::complete_file_by_ref(scope, file_ref, etags, limit_bytes, publish)`。该入口解码 `mp_file_` 中的文件 UUID，在租户事务内按租户、应用、文件和 `user_file` 用途定位会话并锁行。终端用户还须与会话所有者匹配。服务对无法唯一定位的会话返回 1002，重复完成已发布的会话返回原回执。旧上传流程继续使用上传会话 UUID。
 
+`OpenFileUploadService::complete` 复验签发方和文件写入授权，在合并对象通过核验后再次检查授权与套餐。在同一个发布事务中预留应用与租户存储配额、写入 `public.files` 和订阅客户端的 `file.uploaded`，并保存完成回执。租户累计计量使用 `storage_bytes` 台账做原子累加，首次写入时以应用文件和包用量初始化。配额拒绝会回滚文件、两级计量与通知，清理未发布对象并终止会话。
+
+应用文件使用 `scope='miniapp_user'` 和 `owner_user_id`，机密客户端拥有的文件将用户列留空。该作用域允许省略旧上传账号和 MD5，旧文件仓储按作用域隔离读写。迁移 `0099` 的回滚在存在缺少旧字段的应用文件时由 PostgreSQL 阻止，以保护已发布记录。
+
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
 回收器由 `MP_ROLE=worker` 或 `all` 启动，使用配置中的存储桶和 `mp_file_worker` 角色。未满批时每分钟轮询，满批后立即继续。单批选择最多 1,000 条开放会话，跳过正在完成或取消的行。在每条会话的受租约保护事务中取消底层上传，并清理该会话预留的未发布对象，成功后写入 `expired`。存储失败的会话留待退避重试。

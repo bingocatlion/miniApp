@@ -109,7 +109,7 @@ diesel::table! {
         original_name -> Varchar,
         file_size -> Int8,
         #[max_length = 32]
-        md5_hash -> Varchar,
+        md5_hash -> Nullable<Varchar>,
         #[max_length = 100]
         mime_type -> Nullable<Varchar>,
         encrypt_type -> AttachmentEncryptType,
@@ -130,7 +130,7 @@ diesel::table! {
         completed_at -> Nullable<Timestamptz>,
         deleted_at -> Nullable<Timestamptz>,
         encryption_key -> Nullable<Text>,
-        uploader_id -> Int8,
+        uploader_id -> Nullable<Int8>,
         #[max_length = 32]
         media_role -> Nullable<Varchar>,
         relation_flags -> Nullable<Int4>,

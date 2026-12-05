@@ -200,6 +200,8 @@
     "core/2026-12-05-000097_0097_upload_session_file_ref/up.sql": "81b5ff9bf8e3397d691959d60244c561287a20c73af021e85dc1f86bb019fb8e",
     "core/2026-12-05-000098_0098_open_file_upload_policy/down.sql": "e5a7ad5badec10d27b15c4b0a6bd4018ea9f40d70bb5402b644e8bd8366a82ba",
     "core/2026-12-05-000098_0098_open_file_upload_policy/up.sql": "032e248477ee356b719b7d760b666391c75613fd9a501853c8d8f114317c7c78",
+    "core/2026-12-05-000099_0099_open_file_publication/down.sql": "7ca78199b525265be67d4dc939caff2d16e12fa28d78af03cba233bd886bba8e",
+    "core/2026-12-05-000099_0099_open_file_publication/up.sql": "75ba8ed98a7d56ae40e22cf20ed74460e7feece336399866dc4a33c9b212489d",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

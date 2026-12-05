@@ -1,5 +1,7 @@
 //! Authorized presigning for the Open API's user and client file uploads.
 
+mod publication;
+
 use std::sync::Arc;
 
 use diesel::{
@@ -7,13 +9,15 @@ use diesel::{
     OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_contract::{
-    OpenFilesPresignRequest, OpenFilesPresignResponse, OpenFilesPresignResponseParts,
+    OpenFilesCompleteRequest, OpenFilesCompleteResponse, OpenFilesPresignRequest,
+    OpenFilesPresignResponse, OpenFilesPresignResponseParts,
 };
 use mp_kernel::ids::PublicIdKind;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
+    config::StorageModeConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     repository::{
@@ -31,7 +35,7 @@ use crate::{
 
 use super::{
     tenant_key::{TenantDerivationKey, TenantKeyService},
-    upload_session::{CreateUploadSession, UploadSessionService},
+    upload_session::{CreateUploadSession, UploadSessionScope, UploadSessionService},
 };
 
 const MIB: u64 = 1 << 20;
@@ -42,6 +46,7 @@ pub struct OpenFileUploadService {
     pool: DbPool,
     uploads: UploadSessionService,
     bucket: String,
+    mode: StorageModeConfig,
     keys: Arc<TenantKeyService>,
     clock: Arc<dyn Clock>,
     base_domain: Option<String>,
@@ -61,6 +66,7 @@ impl OpenFileUploadService {
         pool: DbPool,
         storage: Arc<dyn StorageBackend>,
         bucket: String,
+        mode: StorageModeConfig,
         keys: Arc<TenantKeyService>,
         clock: Arc<dyn Clock>,
         base_domain: Option<String>,
@@ -69,10 +75,46 @@ impl OpenFileUploadService {
             uploads: UploadSessionService::new(pool.clone(), storage),
             pool,
             bucket,
+            mode,
             keys,
             clock,
             base_domain,
         }
+    }
+
+    /// Completes and publishes a file for the active Open API grant.
+    pub async fn complete(
+        &self,
+        host: &str,
+        digest: [u8; 32],
+        file_ref: &str,
+        request: OpenFilesCompleteRequest,
+    ) -> Result<OpenFilesCompleteResponse, JsonApiError> {
+        let grant = self.authorize(host, digest, None, None).await?;
+        let scope = UploadSessionScope {
+            tenant_id: grant.tenant,
+            miniapp_id: grant.app,
+            purpose: UploadPurpose::UserFile,
+            user_id: grant.user,
+        };
+        let mode = self.mode.clone();
+        let clock = self.clock.clone();
+        self.uploads
+            .publish_file_by_ref(
+                scope,
+                file_ref,
+                request.etags,
+                move |conn, session, object| {
+                    let verified = load_file_access(conn, grant.tenant, &digest, clock.now())
+                        .map_err(|_| unavailable())?
+                        .map_err(access_error)?;
+                    if verified.app != grant.app || verified.user != grant.user {
+                        return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+                    }
+                    publication::publish(conn, session, object, mode)
+                },
+            )
+            .await
     }
 
     /// Returns the multipart plan after checking the issuer, grant and request limits.
@@ -83,9 +125,8 @@ impl OpenFileUploadService {
         input: OpenFilesPresignRequest,
     ) -> Result<OpenFilesPresignResponse, JsonApiError> {
         let (size, sha256) = validate_input(&input)?;
-        let mut grant = self
-            .authorize(host, digest, &input.content_type, size, None)
-            .await?;
+        let requested = Some((input.content_type.as_str(), size));
+        let mut grant = self.authorize(host, digest, requested, None).await?;
         if grant.user.is_some() {
             let key = self
                 .keys
@@ -93,13 +134,7 @@ impl OpenFileUploadService {
                 .await
                 .map_err(|_| unavailable())?;
             grant = self
-                .authorize(
-                    host,
-                    digest,
-                    &input.content_type,
-                    size,
-                    Some((grant.tenant, key)),
-                )
+                .authorize(host, digest, requested, Some((grant.tenant, key)))
                 .await?;
         }
         let owner = match (grant.user, grant.openid.as_deref()) {
@@ -157,14 +192,13 @@ impl OpenFileUploadService {
         &self,
         host: &str,
         digest: [u8; 32],
-        content_type: &str,
-        size: u64,
+        requested: Option<(&str, u64)>,
         identity_key: Option<(Uuid, TenantDerivationKey)>,
     ) -> Result<UploadGrant, JsonApiError> {
         let pool = self.pool.clone();
         let host = host.to_owned();
         let base_domain = self.base_domain.clone();
-        let content_type = content_type.to_owned();
+        let requested = requested.map(|(content_type, size)| (content_type.to_owned(), size));
         let clock = self.clock.clone();
         tokio::task::spawn_blocking(move || {
             let mut conn = pool.get().map_err(RepositoryError::from)?;
@@ -179,8 +213,11 @@ impl OpenFileUploadService {
                     Ok(access) => access,
                     Err(denial) => return Ok(Err(access_error(denial))),
                 };
-                let limits = match UploadPolicy::load(conn, tenant, access.app)?
-                    .check(&content_type, size) {
+                let policy = UploadPolicy::load(conn, tenant, access.app)?;
+                let limits = match policy.check_scope().and_then(|()| match requested {
+                    Some((content_type, size)) => policy.check(&content_type, size),
+                    None => policy.file_size_limit(),
+                }) {
                     Ok(max_size) => max_size,
                     Err(error) => return Ok(Err(error)),
                 };
@@ -229,24 +266,26 @@ impl UploadPolicy {
     }
 
     /// Checks plan, MIME type and advisory budget before allocating any object storage state.
-    fn check(self, content_type: &str, size: u64) -> Result<u64, JsonApiError> {
-        if !self.scope_available {
-            return Err(JsonApiError::new(ErrorCode::OAuthInsufficientScope));
-        }
-        let max_size = u64::try_from(self.max_file_mb).map_err(|_| unavailable())? * MIB;
+    fn check(&self, content_type: &str, size: u64) -> Result<u64, JsonApiError> {
+        let max_size = self.file_size_limit()?;
         if size > max_size {
             return Err(JsonApiError::new(ErrorCode::FileTooLargeForPlan));
         }
-        let allowed: Vec<String> =
-            serde_json::from_value(self.content_types.ok_or_else(unavailable)?)
-                .map_err(|_| unavailable())?;
-        if !allowed
-            .iter()
-            .any(|mime| mime.eq_ignore_ascii_case(content_type))
-        {
+        let allowed = self
+            .content_types
+            .as_ref()
+            .and_then(Value::as_array)
+            .ok_or_else(unavailable)?;
+        if !allowed.iter().all(Value::is_string) {
+            return Err(unavailable());
+        }
+        if !allowed.iter().any(|mime| {
+            mime.as_str()
+                .is_some_and(|allowed| allowed.eq_ignore_ascii_case(content_type))
+        }) {
             return Err(JsonApiError::new(ErrorCode::FileTypeNotAllowed));
         }
-        let limit = u64::try_from(self.file_quota_gb).map_err(|_| unavailable())? * GIB;
+        let limit = self.app_quota_limit()?;
         let used = u64::try_from(self.used_bytes).map_err(|_| unavailable())?;
         let left = limit.saturating_sub(used);
         if size > left {
@@ -254,6 +293,27 @@ impl UploadPolicy {
                 .with_details(json!({"left_bytes": left})));
         }
         Ok(max_size)
+    }
+
+    /// Checks the plan and scope catalog for file-write access.
+    fn check_scope(&self) -> Result<(), JsonApiError> {
+        self.scope_available
+            .then_some(())
+            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthInsufficientScope))
+    }
+
+    /// Converts the plan's file size ceiling into bytes.
+    fn file_size_limit(&self) -> Result<u64, JsonApiError> {
+        u64::try_from(self.max_file_mb)
+            .map(|size| size * MIB)
+            .map_err(|_| unavailable())
+    }
+
+    /// Converts the plan's per-application storage quota into bytes.
+    fn app_quota_limit(&self) -> Result<u64, JsonApiError> {
+        u64::try_from(self.file_quota_gb)
+            .map(|size| size * GIB)
+            .map_err(|_| unavailable())
     }
 }
 

@@ -99,6 +99,17 @@ enum SessionLocator {
     File(Uuid),
 }
 
+impl SessionLocator {
+    /// Parses the public address without accepting a session reference in its place.
+    fn from_file_ref(reference: &str) -> Result<Self, JsonApiError> {
+        PublicIdKind::File
+            .decode(reference)
+            .map(Uuid::from_u128)
+            .map(Self::File)
+            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))
+    }
+}
+
 impl UploadSessionService {
     /// Uses a shared storage backend and a database pool.
     pub fn new(pool: DbPool, storage: Arc<dyn StorageBackend>) -> Self {
@@ -123,18 +134,31 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
-        let file = PublicIdKind::File
-            .decode(file_ref)
-            .map(Uuid::from_u128)
-            .ok_or_else(|| JsonApiError::new(ErrorCode::ResourceNotFound))?;
-        self.complete_metered_file(
-            scope,
-            SessionLocator::File(file),
-            etags,
-            limit_bytes,
-            publish,
-        )
-        .await
+        let locator = SessionLocator::from_file_ref(file_ref)?;
+        self.complete_metered_file(scope, locator, etags, limit_bytes, publish)
+            .await
+    }
+
+    /// Lets the Open service enforce both live quotas inside its publication savepoint.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) async fn publish_file_by_ref<F>(
+        &self,
+        scope: UploadSessionScope,
+        file_ref: &str,
+        etags: Vec<String>,
+        publish: F,
+    ) -> Result<Value, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
+        let locator = SessionLocator::from_file_ref(file_ref)?;
+        self.complete_scoped(scope, locator, etags, publish).await
     }
 
     /// Completes a user file and meters the verified size against the caller's plan limit.
@@ -410,7 +434,10 @@ impl UploadSessionService {
         let reply = match publication {
             Ok(reply) => reply,
             Err(UploadOperationError::Client(error))
-                if error.code == ErrorCode::FileQuotaExceeded =>
+                if matches!(
+                    error.code,
+                    ErrorCode::FileQuotaExceeded | ErrorCode::TenantQuotaExceeded
+                ) =>
             {
                 runtime.block_on(discard_object(self.storage.as_ref(), &target))?;
                 clear_completion_intent(&mut session);

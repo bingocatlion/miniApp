@@ -457,10 +457,12 @@ impl FromSql<crate::schema::sql_types::StorageMode, Pg> for StorageMode {
 #[cfg_attr(feature = "diesel-backend", diesel(table_name = files))]
 pub struct FileEntity {
     pub id: Uuid,
+    #[cfg_attr(feature = "diesel-backend", diesel(select_expression = files::uploader_id.assume_not_null()))]
     pub uploader_id: i64,
     pub file_id: String,
     pub original_name: String,
     pub file_size: i64,
+    #[cfg_attr(feature = "diesel-backend", diesel(select_expression = files::md5_hash.assume_not_null()))]
     pub md5_hash: String,
     pub mime_type: Option<String>,
     pub encrypt_type: AttachmentEncryptType,
