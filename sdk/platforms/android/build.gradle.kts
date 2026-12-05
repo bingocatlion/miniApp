@@ -61,6 +61,9 @@ android {
             if (providers.gradleProperty("mp.android.imProbe").orNull == "true") {
                 java.srcDirs("src/androidTestIm/kotlin", "../../bindings-ffi/tests/kotlin-im")
             }
+            if (providers.gradleProperty("mp.android.legacyClient").orNull == "true") {
+                java.srcDir("src/androidTestLegacy/kotlin")
+            }
         }
         getByName("test") {
             resources.srcDirs("../../../demos")

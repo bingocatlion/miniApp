@@ -616,12 +616,12 @@ impl FileManager {
         };
 
         // Check authentication
-        if !self.file_client.auth_manager.is_authenticated().await {
+        let transport = self.file_client.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
-        let token = self
-            .file_client
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -630,7 +630,7 @@ impl FileManager {
         // Check which chunks are missing on the server
         let status_url = format!(
             "{}/api/v1/files/upload/chunked/{}/status",
-            self.file_client.api_endpoint, upload_id
+            transport.api_endpoint, upload_id
         );
 
         let status_response = self
@@ -773,7 +773,9 @@ impl FileManager {
             let chunk = file_data.slice(chunk_start..chunk_end);
             let chunk_url = format!(
                 "{}/api/v1/files/upload/chunked/{}/chunk/{}",
-                self.file_client.api_endpoint, upload_id, chunk_index
+                self.file_client.legacy_transport()?.api_endpoint,
+                upload_id,
+                chunk_index
             );
             let chunk_response = self
                 .file_client
@@ -822,7 +824,8 @@ impl FileManager {
         let token = self.auth_token_for_file_upload().await?;
         let status_url = format!(
             "{}/api/v1/files/upload/chunked/{}/status",
-            self.file_client.api_endpoint, upload_id
+            self.file_client.legacy_transport()?.api_endpoint,
+            upload_id
         );
         let status_response = self
             .file_client
@@ -869,7 +872,8 @@ impl FileManager {
     ) -> SdkResult<()> {
         let finalize_url = format!(
             "{}/api/v1/files/upload/chunked/{}/finalize",
-            self.file_client.api_endpoint, upload_id
+            self.file_client.legacy_transport()?.api_endpoint,
+            upload_id
         );
         let finalize_response = self
             .file_client
@@ -896,10 +900,11 @@ impl FileManager {
 
     /// Returns the auth token for file upload.
     pub(super) async fn auth_token_for_file_upload(&self) -> SdkResult<String> {
-        if !self.file_client.auth_manager.is_authenticated().await {
+        let transport = self.file_client.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
-        self.file_client
+        transport
             .auth_manager
             .get_token()
             .await

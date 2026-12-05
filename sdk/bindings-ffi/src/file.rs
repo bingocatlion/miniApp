@@ -1017,6 +1017,22 @@ impl FileManager {
         Self::create_for_app(file_client, app_id).await
     }
 
+    /// Opens the native media cache in the host's directory without configuring remote access.
+    pub async fn open_local(storage_root: String) -> FfiResult<Self> {
+        if !std::path::Path::new(&storage_root).is_absolute() {
+            return Err(crate::SdkError::invalid_input());
+        }
+        tracing::debug!("opening native local media cache");
+        let runtime = InstanceRuntime::default();
+        let result = runtime
+            .run(async move {
+                let client = CoreFileClient::for_local_media()?;
+                CoreFileManager::new_with_storage_path(client, Some(storage_root)).await
+            })
+            .await?;
+        Ok(Self::from_core(convert_result(result)?, runtime))
+    }
+
     /// Opens the manager with the app scope captured when the request was accepted.
     pub(crate) async fn create_for_app(
         file_client: Arc<FileClient>,

@@ -19,19 +19,19 @@ impl FileManager {
             hint.merge(rpc_hint);
         }
 
-        if !self.file_client.auth_manager.is_authenticated().await {
+        let Ok(transport) = self.file_client.legacy_transport() else {
+            return hint;
+        };
+        if !transport.auth_manager.is_authenticated().await {
             return hint;
         }
 
-        let token = match self.file_client.auth_manager.get_token().await {
+        let token = match transport.auth_manager.get_token().await {
             Some(token) => token,
             None => return hint,
         };
 
-        let url = format!(
-            "{}/api/v1/files/{}/info",
-            self.file_client.api_endpoint, file_id
-        );
+        let url = format!("{}/api/v1/files/{}/info", transport.api_endpoint, file_id);
         let response = match self
             .file_client
             .client

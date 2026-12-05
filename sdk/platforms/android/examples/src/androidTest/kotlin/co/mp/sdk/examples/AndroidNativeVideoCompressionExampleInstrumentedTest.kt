@@ -9,8 +9,6 @@ import android.widget.ImageView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import co.mp.sdk.AuthManager
-import co.mp.sdk.FileClient
 import co.mp.sdk.FileManager
 import co.mp.sdk.animation.MpAnimationPlayerController
 import co.mp.sdk.animation.MpAnimationPlayerView
@@ -121,9 +119,7 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
     @Test
     fun webmCustomEmojiDemoAssetDecodesFrameSequenceFromImportedLocalCache() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val authManager = AuthManager("https://api.example.com")
-        val fileClient = FileClient("https://api.example.com", authManager)
-        val manager = FileManager.create(fileClient)
+        val manager = FileManager.openLocal(File(context.cacheDir, "sdk-webm-decode").absolutePath)
         try {
             val capabilities = MpMediaEngineCapabilities.fromJson(manager.ffmpegProbeJson())
             assertTrue(capabilities.unavailableReason, capabilities.canDecodeWebmVp9)
@@ -146,17 +142,13 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
             assertTrue(File(sequence.frameRecords.first().path).exists())
         } finally {
             manager.close()
-            fileClient.close()
-            authManager.close()
         }
     }
 
     @Test
     fun webmEmojiPlayerViewKeepsFixedCanvasAndStillDisplaysWhenAppObservesFrames() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val authManager = AuthManager("https://api.example.com")
-        val fileClient = FileClient("https://api.example.com", authManager)
-        val manager = FileManager.create(fileClient)
+        val manager = FileManager.openLocal(File(context.cacheDir, "sdk-webm-view").absolutePath)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         try {
             val localWebm = File(context.cacheDir, "WEBM_AgADLT8AAgiT0Uk.webm")
@@ -187,8 +179,6 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
             }
         } finally {
             manager.close()
-            fileClient.close()
-            authManager.close()
         }
     }
 

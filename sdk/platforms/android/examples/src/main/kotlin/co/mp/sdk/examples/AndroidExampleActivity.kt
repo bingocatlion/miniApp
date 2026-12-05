@@ -33,7 +33,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import co.mp.sdk.AuthManager
-import co.mp.sdk.FileClient
 import co.mp.sdk.FileTransferConnectionConfig
 import co.mp.sdk.FileManager
 import co.mp.sdk.FileTransportMode
@@ -385,8 +384,6 @@ class AndroidExampleActivity : AppCompatActivity() {
     private var pendingGeneratedVideoLabel: String? = null
     private var generatedVideoStatusSink: TextView? = null
     private var nativeVideoCompressionHandle: MpNativeVideoCompressionHandle? = null
-    private var mediaDemoAuthManager: AuthManager? = null
-    private var mediaDemoFileClient: FileClient? = null
     private var mediaDemoFileManager: FileManager? = null
     private var fileResourceFacade: MpAndroidFileResourceFacade? = null
     private val fileResourceFacadeMutex = Mutex()
@@ -2185,11 +2182,8 @@ class AndroidExampleActivity : AppCompatActivity() {
 
     private fun ensureMediaDemoFileManager(): FileManager {
         mediaDemoFileManager?.let { return it }
-        val authManager = AuthManager("https://api.example.com")
-        val fileClient = FileClient("https://api.example.com", authManager)
-        val fileManager = runBlocking { FileManager.create(fileClient) }
-        mediaDemoAuthManager = authManager
-        mediaDemoFileClient = fileClient
+        val storageRoot = File(cacheDir, "sdk-local-media").absolutePath
+        val fileManager = runBlocking { FileManager.openLocal(storageRoot) }
         mediaDemoFileManager = fileManager
         return fileManager
     }
@@ -2450,13 +2444,9 @@ class AndroidExampleActivity : AppCompatActivity() {
         try {
             nativeVideoCompressionHandle?.cancel()
             mediaDemoFileManager?.close()
-            mediaDemoFileClient?.close()
-            mediaDemoAuthManager?.close()
         } catch (_: Throwable) {
             // Best effort cleanup in example app.
         }
         mediaDemoFileManager = null
-        mediaDemoFileClient = null
-        mediaDemoAuthManager = null
     }
 }

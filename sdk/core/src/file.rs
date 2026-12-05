@@ -337,8 +337,7 @@ fn notify_optional_progress(
 /// File client for basic upload/download operations
 #[derive(Clone)]
 pub struct FileClient {
-    api_endpoint: String,
-    auth_manager: AuthManager,
+    legacy_transport: Option<LegacyFileTransport>,
     client: reqwest::Client,
     app_id: Arc<AtomicI64>,
     active_operations: Arc<StdMutex<HashMap<String, CancellationToken>>>,
@@ -348,6 +347,13 @@ pub struct FileClient {
     protocol_client: Arc<RwLock<Option<crate::file_protocol_client::FileProtocolClient>>>,
     file_transport_mode: Arc<RwLock<FileTransportMode>>,
     file_metadata_hints: Arc<RwLock<HashMap<String, FileMetadataHint>>>,
+}
+
+/// Endpoint and credentials used together by the compatibility file transport.
+#[derive(Clone)]
+struct LegacyFileTransport {
+    api_endpoint: String,
+    auth_manager: AuthManager,
 }
 
 /// Media description of an upload. Only the IM file RPC sends it; the HTTP upload path (the
@@ -522,6 +528,7 @@ impl FileClient {
             ));
         }
         let session = self
+            .legacy_transport()?
             .auth_manager
             .get_session_info()
             .await
@@ -559,6 +566,7 @@ impl FileClient {
             ));
         }
         let session = self
+            .legacy_transport()?
             .auth_manager
             .get_session_info()
             .await
@@ -593,6 +601,20 @@ impl FileClient {
 
     /// Configures a file client without connecting to its endpoint.
     pub fn from_endpoint(api_endpoint: String, auth_manager: AuthManager) -> SdkResult<Self> {
+        Self::with_legacy_transport(Some(LegacyFileTransport {
+            api_endpoint,
+            auth_manager,
+        }))
+    }
+
+    /// Configures the file cache and media tools without any remote file authority.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn for_local_media() -> SdkResult<Self> {
+        Self::with_legacy_transport(None)
+    }
+
+    /// Initializes the shared cache-side file state for the selected transport.
+    fn with_legacy_transport(legacy_transport: Option<LegacyFileTransport>) -> SdkResult<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)); // 5 minutes for file operations
         #[cfg(target_arch = "wasm32")]
@@ -602,8 +624,7 @@ impl FileClient {
             .map_err(|e| SdkError::network(e.to_string()))?;
 
         Ok(Self {
-            api_endpoint,
-            auth_manager,
+            legacy_transport,
             client,
             app_id: Arc::new(AtomicI64::new(0)),
             active_operations: Arc::new(StdMutex::new(HashMap::new())),
@@ -613,6 +634,13 @@ impl FileClient {
             protocol_client: Arc::new(RwLock::new(None)),
             file_transport_mode: Arc::new(RwLock::new(FileTransportMode::Auto)),
             file_metadata_hints: Arc::new(RwLock::new(HashMap::new())),
+        })
+    }
+
+    /// Requires explicit legacy credentials before performing a compatibility request.
+    fn legacy_transport(&self) -> SdkResult<&LegacyFileTransport> {
+        self.legacy_transport.as_ref().ok_or_else(|| {
+            SdkError::api_failure(9012, "remote files require an authorized AppSession".into())
         })
     }
 
@@ -806,7 +834,8 @@ impl FileClient {
         tracing::info!("Uploading file: {} ({} bytes)", filename, file_data.len());
 
         // Check authentication
-        if !self.auth_manager.is_authenticated().await {
+        let transport = self.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
@@ -967,8 +996,8 @@ impl FileClient {
             ActiveFileOperation::register(self.active_operations.clone()).await;
 
         // Prepare the upload
-        let upload_url = format!("{}/api/v1/files/upload", self.api_endpoint);
-        let token = self
+        let upload_url = format!("{}/api/v1/files/upload", transport.api_endpoint);
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -1143,7 +1172,8 @@ impl FileClient {
         use futures::StreamExt;
 
         // Check authentication
-        if !self.auth_manager.is_authenticated().await {
+        let transport = self.legacy_transport()?;
+        if !transport.auth_manager.is_authenticated().await {
             return Err(SdkError::auth("Not authenticated"));
         }
 
@@ -1272,8 +1302,11 @@ impl FileClient {
             ActiveFileOperation::register(self.active_operations.clone()).await;
 
         // Prepare the download
-        let download_url = format!("{}/api/v1/files/{}/download", self.api_endpoint, file_id);
-        let token = self
+        let download_url = format!(
+            "{}/api/v1/files/{}/download",
+            transport.api_endpoint, file_id
+        );
+        let token = transport
             .auth_manager
             .get_token()
             .await
@@ -1430,7 +1463,11 @@ impl FileClient {
             return Ok(response);
         }
 
-        let legacy_url = format!("{}/api/v1/file-download/{}", self.api_endpoint, file_id);
+        let legacy_url = format!(
+            "{}/api/v1/file-download/{}",
+            self.legacy_transport()?.api_endpoint,
+            file_id
+        );
         let legacy = self.build_legacy_download_request(&legacy_url, range_start, range_end, token);
         tokio::select! {
             result = legacy.send() => {

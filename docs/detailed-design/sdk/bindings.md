@@ -47,7 +47,7 @@ sdk/
 
 需要显式群聊和频道命令时，构建 `mp-sdk-ffi` 时启用 `im-group`，该特性同时启用 `im`。只启用 `host,im` 仍可使用 `AppSession.im()` 的私聊接口。两种配置分别从各自的 `OUT_DIR/api.udl` 生成绑定。
 
-使用 `SdkClient`、`SdkConfig`、`create_client` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im-group`，标准 Kotlin 和 Swift 平台产物也显式启用 `host,im-group`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
+使用 `SdkClient`、`SdkConfig`、`create_client`、旧 `AuthManager`、旧 `FileClient` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im-group`，标准 Kotlin 和 Swift 平台产物也显式启用 `host,im-group`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
 
 平台宿主通过 `AppSession.im()` 打开 IM。独立集成已持有 Wire2 授权时，可用 `MessagingClient.forWire2` 创建独立存储和监听器，再调用 `configureProtocolRuntimeWithStorageAndAppId` 导入协议授权。Swift 和 Kotlin 的恢复诊断也使用这一入口。接收旧 HTTP `AuthManager` 的两种 IM 构造器位于 `legacy-client` 原生产物。Android 发布门禁要求标准工厂存在，并检查旧构造符号。
 
@@ -161,6 +161,20 @@ let downloaded = try await appSession.downloadFileToPath(fileRef: file, destinat
 ```kotlin
 val metadata = appSession.fileMetadata(file)
 val downloaded = appSession.downloadFileToPath(file, cacheFile.absolutePath)
+```
+
+### 原生本地媒体缓存
+
+宿主用 `FileManager.openLocal` 在自己的缓存目录中处理本地媒体。可以导入本地文件、处理封面、合成视频或读取已缓存的动图帧。使用宿主可写的绝对目录，文件索引和缓存存放在其 `file_cache/` 子目录。应用文件的授权上传与下载由 `AppSession` 提供。
+
+```swift
+let media = try await FileManager.openLocal(storageRoot: mediaCacheURL.path)
+let file = try await media.importLocalMediaFile(localPath: sourceURL.path, fileIdHint: nil)
+```
+
+```kotlin
+val media = FileManager.openLocal(mediaCacheDirectory.absolutePath)
+val file = media.importLocalMediaFile(sourceFile.absolutePath, null)
 ```
 
 ### Swift 和 Kotlin 映射账号

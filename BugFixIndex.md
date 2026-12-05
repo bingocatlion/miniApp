@@ -720,3 +720,4 @@
 | 2026-12-05 | BF-20261205-OPEN-FILE-READ-01 | 已发布的应用文件缺少 Open 元数据和下载路由 | F6 / Open API 文件读取 | 契约已登记，HTTP 只挂载了上传方法 | PostgreSQL 实库复现 404，核对签名 GET、应用与账号隔离及授权撤销 | [详情](docs/bugfix/BugFix-20261205-open-file-read.md) |
 | 2026-12-05 | BF-20261205-NATIVE-OPEN-FILE-READ-01 | 原生应用会话缺少已发布文件的读取入口 | F6 / 原生文件下载 | 内核和 UniFFI 只提供应用授权上传 | 回环 HTTP 核对凭据隔离、字节数、重定向和解绑中断，验证 Swift 与 Kotlin 生成声明 | [详情](docs/bugfix/BugFix-20261205-native-open-file-download.md) |
 | 2026-12-05 | BF-20261205-FOUNDATION-SHUTDOWN-CALLERS-01 | 自有执行器关闭前丢失结果 | F6 / SDK 实例生命周期 | 上传排空任务在相同执行器上触发停机，随后才转发关闭结果 | 从自有和注入执行器关闭、并发等待、取消一个等待者、SQLite 重开恢复 | [详情](docs/bugfix/BugFix-20261205-foundation-shutdown-callers.md) |
+| 2026-12-05 | BF-20261205-NATIVE-FILE-LOCAL-01 | 原生本地媒体缓存依赖旧 HTTP 认证 | F6 / 原生文件绑定 | 本地文件管理器仅有从旧文件客户端创建的入口 | 标准与兼容生成、缓存重开、远程调用拒绝及 Android 发布门禁 | [详情](docs/bugfix/BugFix-20261205-native-local-file-manager.md) |

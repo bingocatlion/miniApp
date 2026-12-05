@@ -37,14 +37,10 @@ class GeneratedBindingsTest {
     @Test
     fun `no pointer constructors exist for test doubles`() {
         val sdk = MpSdk(NoPointer)
-        val authManager = AuthManager(NoPointer)
-        val fileClient = FileClient(NoPointer)
         val fileManager = FileManager(NoPointer)
         val messagingClient = MessagingClient(NoPointer)
 
         assertNotNull(sdk)
-        assertNotNull(authManager)
-        assertNotNull(fileClient)
         assertNotNull(fileManager)
         assertNotNull(messagingClient)
     }

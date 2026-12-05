@@ -111,10 +111,8 @@ The app writes `Documents/native-video-smoke-results.jsonl` and `Documents/examp
 
 ### SDK Initialization
 ```swift
-func createFileManager(endpoint: String) async throws -> MpSdk.FileManager {
-    let auth = try await AuthManager.create(apiEndpoint: endpoint)
-    let fileClient = try FileClient(apiEndpoint: endpoint, authManager: auth)
-    return try await MpSdk.FileManager.create(fileClient: fileClient)
+func openLocalMediaCache(directory: URL) async throws -> MpSdk.FileManager {
+    try await MpSdk.FileManager.openLocal(storageRoot: directory.path)
 }
 ```
 

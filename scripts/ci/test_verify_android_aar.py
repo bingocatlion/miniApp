@@ -74,6 +74,9 @@ class AndroidAarChecks(unittest.TestCase):
                 "mp_sdk_ffi_create_client",
                 "uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create",
                 "uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig",
+                "uniffi_mp_sdk_ffi_fn_free_authmanager",
+                "uniffi_mp_sdk_ffi_fn_free_fileclient",
+                "uniffi_mp_sdk_ffi_fn_constructor_filemanager_create",
             ):
                 with self.subTest(symbol=symbol):
                     nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS | {symbol})) + "\n")

@@ -569,6 +569,38 @@ mod tests {
         );
     }
 
+    /// Separates the platform's authorized files and local media from legacy HTTP credentials.
+    #[test]
+    fn real_udl_separates_platform_files_from_legacy_authentication() {
+        let native = filter_api_udl(&set(&["host", "im", "im-group", "animation"])).unwrap();
+        for entry in [
+            "interface AuthManager",
+            "interface AuthEventListener",
+            "interface FileClient",
+        ] {
+            assert!(!native.contains(entry), "platform UDL exposes {entry}");
+        }
+        for entry in [
+            "Name=open_local",
+            "OpenFileMetadata file_metadata(",
+            "string upload_file(",
+            "interface PlatformMediaProcessor",
+        ] {
+            assert!(native.contains(entry), "platform UDL lacks {entry}");
+        }
+        let compatibility = filter_api_udl(&set(&["host", "im", "legacy-client"])).unwrap();
+        for entry in [
+            "interface AuthManager",
+            "constructor(string api_endpoint, AuthManager auth_manager);",
+            "constructor(FileClient file_client);",
+        ] {
+            assert!(
+                compatibility.contains(entry),
+                "compatibility UDL lacks {entry}"
+            );
+        }
+    }
+
     /// Callers of the previous SDK can generate their compatibility artifact explicitly.
     #[test]
     fn real_udl_with_legacy_client_preserves_the_compatibility_api() {
@@ -602,7 +634,7 @@ mod tests {
         ] {
             assert!(!filtered.contains(name), "non-im UDL still exposes {name}");
         }
-        assert!(filtered.contains("interface AuthManager"));
+        assert!(!filtered.contains("interface AuthManager"));
         assert!(filtered.contains("interface FileManager"));
         assert!(filtered.contains("interface AnimationManager"));
     }

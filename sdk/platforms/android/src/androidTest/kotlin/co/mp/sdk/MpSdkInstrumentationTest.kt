@@ -67,17 +67,15 @@ class MpSdkInstrumentationTest {
 
     @Test
     fun testFileManagerUsesCurrentGeneratedFactory() = runBlocking {
-        val authManager = AuthManager("https://api.example.com")
-        assertNotNull(authManager)
-
-        val fileClient = FileClient("https://api.example.com", authManager)
-        val fileManager = FileManager.create(fileClient)
-        assertNotNull(fileManager)
-
-        assertEquals(0UL, fileManager.getCacheSize())
-        assertNotNull(fileManager.getStorageStats())
-        assertTrue(context.cacheDir.exists())
-        assertTrue(context.cacheDir.canWrite())
+        val fileManager = FileManager.openLocal(File(tempDir, "local-media").absolutePath)
+        try {
+            assertEquals(0UL, fileManager.getCacheSize())
+            assertNotNull(fileManager.getStorageStats())
+            assertTrue(context.cacheDir.exists())
+            assertTrue(context.cacheDir.canWrite())
+        } finally {
+            fileManager.close()
+        }
     }
 
     @Test

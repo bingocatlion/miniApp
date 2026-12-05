@@ -4,7 +4,9 @@ Swift bindings for the Owl SDK, providing authentication, file management, and m
 
 Platform hosts use `MpSdkBuilder`, `MpSdk.bindApp`, and `AppSession.im()`. See the [native host binding guide](../../../docs/detailed-design/sdk/bindings.md#21-新增-udl节选).
 
-The upstream examples that call `createClient` use a compatibility XCFramework. Set `MP_SDK_LEGACY_CLIENT=true` for `sdk/scripts/build-ios.sh`, or include `legacy-client` in `MP_SDK_FFI_FEATURES` for `sdk/scripts/build-xcframework.sh --sync-swift`.
+Use `AppSession` for authorized file transfers and `FileManager.openLocal(storageRoot:)` for local media and cache operations.
+
+The upstream examples and authentication and file snippets below use a compatibility XCFramework. Set `MP_SDK_LEGACY_CLIENT=true` for `sdk/scripts/build-ios.sh`, or include `legacy-client` in `MP_SDK_FFI_FEATURES` for `sdk/scripts/build-xcframework.sh --sync-swift`. To compile the legacy HTTP logout contract tests with that artifact, pass `-Xswiftc -DMP_SDK_LEGACY_CLIENT` to SwiftPM.
 
 ## Features
 

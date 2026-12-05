@@ -4,7 +4,11 @@ A comprehensive Android SDK for authentication, file management, and real-time m
 
 Platform hosts use `MpSdkBuilder`, `MpSdk.bindApp`, and `AppSession.im()`. See the [platform host binding guide](../../../docs/detailed-design/sdk/bindings.md#3-androidkotlin).
 
+Use `AppSession` for authorized file transfers and `FileManager.openLocal(storageRoot)` for local media and cache operations.
+
 The upstream example module uses the integrated client. Build its compatibility AAR with `MP_SDK_LEGACY_CLIENT=true sdk/scripts/build-android.sh` in an isolated checkout. The P2P example also uses `MP_P2P_IROH=true` during the build and `-Pmp.p2p=true` in Gradle.
+
+Run the legacy HTTP logout instrumentation with the matching compatibility bindings and the Gradle property `-Pmp.android.legacyClient=true`.
 
 ## Features
 

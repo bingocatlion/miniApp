@@ -933,6 +933,7 @@ interface PlatformMediaCompositionProcessor {
     boolean cancel_composition_task(string task_id);
 };
 
+// @feature(legacy-client) begin
 // Authentication event listener trait
 [Trait, WithForeign]
 interface AuthEventListener {
@@ -1139,11 +1140,17 @@ interface FileClient {
     [Async, Throws=SdkError]
     void verify_file_integrity(string file_id, string expected_checksum);
 };
+// @feature(legacy-client) end
 
 // Enhanced File Manager with advanced file management features
 interface FileManager {
+    [Async, Name=open_local, Throws=SdkError]
+    constructor(string storage_root);
+
+    // @feature(legacy-client) begin
     [Async, Name=create, Throws=SdkError]
     constructor(FileClient file_client);
+    // @feature(legacy-client) end
 
 // @feature(im) begin
     [Throws=SdkError]

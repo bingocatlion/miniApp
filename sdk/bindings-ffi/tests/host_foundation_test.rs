@@ -287,6 +287,37 @@ async fn should_preserve_structured_native_bridge_rejections() {
 }
 
 /// Generates both host bindings directly from the feature-filtered UDL outside a crate.
+/// Keeps local media usable without a network client or a shared cache root.
+#[tokio::test]
+async fn should_open_and_reopen_native_local_media_without_authentication() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = directory.path().join("local-media").display().to_string();
+    let files = mp_sdk_ffi::FileManager::open_local(storage.clone())
+        .await
+        .unwrap();
+    let source = directory.path().join("media.webm");
+    std::fs::write(&source, b"local media").unwrap();
+    let file_id = files
+        .import_local_media_file(source.display().to_string(), Some("local-media".to_owned()))
+        .await
+        .unwrap();
+    let error = files
+        .upload_large_file(b"remote".to_vec(), "remote.txt".into(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.failure().code, 9012);
+    drop(files);
+    let reopened = mp_sdk_ffi::FileManager::open_local(storage).await.unwrap();
+    let cached = reopened
+        .probe_cached_file_json(file_id, None)
+        .await
+        .unwrap();
+    let cached: serde_json::Value = serde_json::from_str(&cached).unwrap();
+    let cached_path = std::path::Path::new(cached["local_path"].as_str().unwrap());
+    assert!(cached_path.starts_with(directory.path().join("local-media")));
+    assert_eq!(std::fs::read(cached_path).unwrap(), b"local media");
+}
+
 #[test]
 fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let temporary = tempfile::tempdir().unwrap();
@@ -331,6 +362,8 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         "SdkConfig",
         "createClient(",
         "newWithStorageConfig(",
+        "class AuthManager",
+        "class FileClient",
     ] {
         assert_eq!(
             swift.contains(name),
@@ -372,6 +405,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         (
             "func openFileQueue() async throws",
             "suspend fun openFileQueue(): OpenFileQueue",
+        ),
+        (
+            "func openLocal(storageRoot: String)async throws",
+            "suspend fun openLocal(storageRoot: kotlin.String) : FileManager",
         ),
         (
             "func fileMetadata(fileRef: String) async throws",

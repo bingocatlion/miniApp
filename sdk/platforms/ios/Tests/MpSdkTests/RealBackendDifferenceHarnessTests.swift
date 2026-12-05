@@ -96,6 +96,7 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
         )
     }
 
+    #if MP_SDK_LEGACY_CLIENT
     func testAppFacingPublicLogoutAgainstRealBackendWhenConfigured() async throws {
         let env = try harnessEnvironment()
         let mode = env["SMOKE_MODE"] ?? ""
@@ -130,6 +131,7 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
         XCTAssertNil(tokenAfterLogout)
         print("ios_real_backend_public_logout_success_harness ok: local_token_cleared=true")
     }
+    #endif
 
     private func required(_ env: [String: String], _ key: String) throws -> String {
         guard let value = env[key], !value.isEmpty else {
