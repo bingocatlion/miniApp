@@ -225,7 +225,7 @@ pnpm -F @mp/console-sdk build:wasm
 node --test sdk/platforms/web/browser/console-contract.mjs
 ```
 
-构建命令需要与 Cargo.lock 同版的 `wasm-bindgen`、WASM Rust 目标及 LLVM。每个管理面使用独立的 Cargo 目标目录，构建并检查三套产物后，将 `mp_console_<surface>_bg.wasm`、ESM 和 TypeScript 声明写入 `sdk/console-sdk/wasm/`。发布构建使用 Binaryen `wasm-opt -Oz` 优化，并与服务端使用同一个 `MP_CONTRACT_RELEASE_ID`，默认由发布脚本按当前提交和契约哈希生成。浏览器复验使用本机 Chrome 和回环 HTTP。 [wasm-bindgen 浏览器模块](https://wasm-bindgen.github.io/wasm-bindgen/reference/deployment.html#without-a-bundler)
+构建命令需要与 Cargo.lock 同版的 `wasm-bindgen`、WASM Rust 目标及 LLVM。每个管理面使用独立的 Cargo 目标目录，构建并检查三套产物后，将 `mp_console_<surface>_bg.wasm`、ESM 和 TypeScript 声明写入 `sdk/console-sdk/wasm/`。发布构建先用 Rust `opt-level=z`、fat LTO 和单个 codegen unit 编译，再执行 Binaryen `wasm-opt -Oz`。发布脚本默认按当前提交和契约哈希生成 `MP_CONTRACT_RELEASE_ID`，并与服务端使用同一个值。浏览器复验使用本机 Chrome 和回环 HTTP。 [wasm-bindgen 浏览器模块](https://wasm-bindgen.github.io/wasm-bindgen/reference/deployment.html#without-a-bundler)
 
 直接向 `sdk/scripts/build-console-wasm.sh` 传入诊断输出目录时，脚本保留 `dev/`、`tenant/`、`ops/` 子目录布局。浏览器验收可用 `MP_TEST_CONSOLE_WASM_DIR` 指向该目录。
 

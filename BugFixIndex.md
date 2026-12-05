@@ -756,3 +756,4 @@
 | 2026-12-06 | BF-20261206-WEB-IM-SURFACE-01 | 标准 Web IM 构建导出旧客户端与认证接口 | F6 / WASM 与 npm 包 | 历史客户端由 `im` 一并启用，包入口指向手写声明 | 浏览器导出、npm ESM 与 CommonJS、TypeScript、标准 IM 与显式兼容构建 | [详情](docs/bugfix/BugFix-20261206-web-im-surface.md) |
 | 2026-12-06 | BF-20261206-F7-IOS-DEMO-SOURCES-01 | iOS 宿主演示构建缺少 Keychain 与媒体实现 | F7 / iOS 演示 | 演示包只编译生成绑定，旧 Xcode 工程保留已移除文件 | 实际 Xcode 构建、Android 与 iOS 双界面 Wire2 收发和 PG 日志校验 | [详情](docs/bugfix/BugFix-20261206-f7-ios-demo-shared-platform-sources.md) |
 | 2026-12-06 | BF-20261206-ANDROID-SDK-COLD-01 | Android 演示首次构建 SDK 阻塞主线程 | F6 / Android 宿主 | 原生绑定加载和构建配置同步运行在主 Looper | 冷启动主线程红绿对照、20 轮签名绑定及 SQLite 写后读、原 IM 界面回归 | [详情](docs/bugfix/BugFix-20261206-android-sdk-cold-start-thread.md) |
+| 2026-12-06 | BF-20261206-CONSOLE-WASM-RUST-SIZE-01 | 开发者 WASM 超出发布体积预算 | F6 / 控制台 WASM | 默认 Rust Release 配置生成的完整目录制品在 Binaryen 优化后仍超限 | 默认构建门禁失败，体积配置下三面达标，Chrome 目录及路由隔离合同通过 | [详情](docs/bugfix/BugFix-20261206-console-wasm-rust-size-profile.md) |

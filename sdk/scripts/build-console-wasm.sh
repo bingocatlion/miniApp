@@ -20,6 +20,10 @@ case "$profile" in
     dev) artifact_profile=debug ;;
     release)
         artifact_profile=release
+        # Optimize Rust before Binaryen so the complete generated console APIs fit their budgets.
+        export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
+        export CARGO_PROFILE_RELEASE_LTO=fat
+        export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
         if ! command -v wasm-opt >/dev/null 2>&1; then
             echo 'Install Binaryen wasm-opt for optimized console release builds.' >&2
             exit 2

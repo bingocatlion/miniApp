@@ -128,8 +128,9 @@ bash sdk/scripts/verify-feature-matrix.sh
 # Android .so（release, strip）
 cargo build -p mp-sdk-ffi --release --target aarch64-linux-android --features android
 llvm-strip target/aarch64-linux-android/release/libmp_sdk_ffi.so && ls -l $_
-# iOS staticlib → 通过 example app 的 IPA 增量测量（Xcode App Thinking Size Report）
-bash sdk/scripts/build-xcframework.sh
+# iOS 设备版控制组与 SDK 组，输出本机 IPA 增量
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+  bash sdk/scripts/measure-ios-host-ipa.sh /path/to/new-ios-size-directory
 # wasm
 wasm-pack build sdk/bindings-wasm --release --target web -- --no-default-features --features console-dev
 wasm-opt -Oz -o out.wasm pkg/mp_sdk_wasm_bg.wasm && gzip -9 -c out.wasm | wc -c
@@ -147,6 +148,10 @@ node sdk/bindings-wasm/scripts/check-bundle-size.js --host /path/to/wasm-bindgen
 每次 PR 记录到 `sdk/size-report.json`，超出预算 10% CI 失败。
 
 SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen --target web` 产物运行 `wasm-opt -Oz`，再以 gzip level 9 计量 WASM 二进制及 JS 加载器。两文件须存在且非空，合计不得超过 2 MiB。作业保留 `host-wasm-size` JSON 报告。
+
+iOS 本机测量需要完整 Xcode、`aarch64-apple-ios` Rust 目标和当前 Rust 工具链的 `llvm-tools`。两个 IPA 使用同一个 Swift 宿主、iOS 16 最低系统和 ARM64 设备目标。SDK 组使用 `host,native-tls,bundled-sqlite` 及同次构建生成的 Swift 绑定。链接器保留 SDK 的全部公开 Rust FFI 符号。脚本验证签名、设备架构和符号差异，记录压缩包和解压后 Payload 的增量。正式分发尺寸仍由带分发签名的 Xcode App Thinning Size Report 验证。
+
+省略 Cargo 的三个配置变量可按默认 Release 对照。2026-12-06 的本机测量使用 Xcode 27.2。剥离局部符号后，默认 Rust Release 的 IPA 增量约 9.16 MiB。采用上述 Rust 体积配置后为 5.13 MiB。 [两组测量记录](../../../sdk/size-report.json)
 
 Android ARM64 体积对比可在同一工具链及同一 feature 集下使用下列命令。`ndk_bin` 指向 NDK LLVM 工具目录。查看剥离前后的 `.so` 体积和运行时依赖，并用 `llvm-nm -D --defined-only` 核对导出名称。
 

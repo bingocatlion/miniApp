@@ -72,6 +72,67 @@
      "sha256": "5ee647e811218c30adf649d9b53b0db92b584fc4423a8c7f20d70f6dfbd30259"
     }
    ]
+  },
+  {
+   "name": "iOS non-IM SDK incremental IPA (arm64, release, local signature)",
+   "measured_at": "2026-12-06",
+   "features": "host,native-tls,bundled-sqlite",
+   "default_features": false,
+   "bytes": 5381080,
+   "budget_bytes": 8388608,
+   "budget_applies": true,
+   "within_budget": true
+  },
+  {
+   "name": "wasm console-dev (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-dev",
+   "default_features": false,
+   "bytes": 914332,
+   "gzip_bytes": 338732,
+   "previous_gzip_bytes": 422572,
+   "budget_gzip_bytes": 380000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "31cdb9f2aeb12374e60b135e5ba2583d983b9d2c6e224fe516902e7c76c5492f",
+   "routes": [
+    "/api/v1/dev",
+    "/api/v1/public"
+   ]
+  },
+  {
+   "name": "wasm console-tenant (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-tenant",
+   "default_features": false,
+   "bytes": 752232,
+   "gzip_bytes": 290355,
+   "previous_gzip_bytes": 361738,
+   "budget_gzip_bytes": 380000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "e7f3ebed1b87775bd543979fcffad48902d256b5dc606c5c65689821949f9754",
+   "routes": [
+    "/api/v1/public",
+    "/api/v1/tenant"
+   ]
+  },
+  {
+   "name": "wasm console-ops (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-06",
+   "features": "console-ops",
+   "default_features": false,
+   "bytes": 699111,
+   "gzip_bytes": 274197,
+   "previous_gzip_bytes": 338940,
+   "budget_gzip_bytes": 400000,
+   "budget_applies": true,
+   "within_budget": true,
+   "sha256": "0acbbd20f07ae72dd91639629125ab51f2ef90da9d7d5574a6b2e8913b5c7662",
+   "routes": [
+    "/api/v1/admin",
+    "/api/v1/public"
+   ]
   }
  ],
  "experiments": [
@@ -82,7 +143,11 @@
    "contract_release_id": "34a145b6ba8b-d8b7153b",
    "features": "android,host",
    "default_features": false,
-   "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
    "bytes": 8381152,
    "sha256": "36d7074cec61fa4af259bf52b1584f41578f8a583baa151c9edc5cc3094b5b0b",
    "budget_bytes": 6291456,
@@ -100,33 +165,62 @@
   "android_api_level": 24,
   "features": "android,host",
   "default_features": false,
-  "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
+  "profile_overrides": {
+   "opt_level": "z",
+   "lto": "fat",
+   "codegen_units": 1
+  },
   "budget_bytes": 6291456,
   "within_budget": false,
   "baseline": {
    "bytes": 11446080,
    "sha256": "bde066b6711e12ba6df6cbe52ecbedf910c7ee952b8a5267bec05f4abf6b97f2",
-   "sections": {"text": 6514808, "rodata": 1084500, "rela_dyn": 629640, "exception_tables": 2648892}
+   "sections": {
+    "text": 6514808,
+    "rodata": 1084500,
+    "rela_dyn": 629640,
+    "exception_tables": 2648892
+   }
   },
   "linker_only_control": {
-   "linker_flags": ["--icf=safe", "-O2"],
+   "linker_flags": [
+    "--icf=safe",
+    "-O2"
+   ],
    "bytes": 11446080,
    "sha256": "e742c881e2a295c4513eece8405a5a357e1ebb07b6d17ea2737d228a60dfa561"
   },
   "optimized": {
-   "linker_flags": ["--icf=safe", "-O2"],
-   "regex_features": ["std", "perf", "unicode-case", "unicode-perl"],
+   "linker_flags": [
+    "--icf=safe",
+    "-O2"
+   ],
+   "regex_features": [
+    "std",
+    "perf",
+    "unicode-case",
+    "unicode-perl"
+   ],
    "bytes": 11186960,
    "saved_bytes": 259120,
    "sha256": "a3c6df1f706dde9357a5cd234c11d830ed17eb8f0c2a178cb21545fb404bc515",
-   "sections": {"text": 6513904, "rodata": 867412, "rela_dyn": 604944, "exception_tables": 2649164}
+   "sections": {
+    "text": 6513904,
+    "rodata": 867412,
+    "rela_dyn": 604944,
+    "exception_tables": 2649164
+   }
   },
   "abi_check": {
    "dynamic_export_names": 602,
    "dynamic_export_names_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
    "filtered_udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
    "all_variants_match": true,
-   "needed": ["libc.so", "libdl.so", "libm.so"]
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ]
   },
   "runtime": {
    "android_api_level": 34,
@@ -136,5 +230,115 @@
    "signed_bind_sqlite_round_trips": 20
   },
   "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md"
+ },
+ "ios_host_ipa": {
+  "measured_at": "2026-12-06",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md",
+  "distribution_size_report_verified": false,
+  "default_release": {
+   "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "xcode": "Xcode 27.2\nBuild version 27B48",
+   "target": "aarch64-apple-ios",
+   "minimum_ios": "16.0",
+   "features": [
+    "host",
+    "native-tls",
+    "bundled-sqlite"
+   ],
+   "default_features": false,
+   "rust_profile": "release",
+   "swift_optimization": "-Osize -whole-module-optimization",
+   "packaging": "local single-architecture IPA with ad hoc signature",
+   "archive_bytes": 95082808,
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "retained_ffi_exports": 598,
+   "control": {
+    "ipa_bytes": 13685,
+    "uncompressed_payload_bytes": 85893,
+    "sha256": "b7088f46740c679530785cea84bcf5ccbd2135b8807bd0c22c48d4969e85291a"
+   },
+   "sdk": {
+    "ipa_bytes": 10718881,
+    "uncompressed_payload_bytes": 31456805,
+    "sha256": "7539daf4883e4abe9641ae06f5e7829913735936475e2f610d61060220b38c5f"
+   },
+   "ipa_delta_bytes": 10705196,
+   "uncompressed_payload_delta_bytes": 31370912,
+   "budget_bytes": 8388608,
+   "within_budget": false,
+   "strip_flags": "-S"
+  },
+  "strip_local_symbols_only": {
+   "control": {
+    "ipa_bytes": 11932,
+    "uncompressed_payload_bytes": 77045,
+    "sha256": "1202a8841b3f506bd0c1ded5c494f8d6bc55c9676f1037f699612574659d9c0d"
+   },
+   "sdk": {
+    "ipa_bytes": 9615464,
+    "uncompressed_payload_bytes": 24176389,
+    "sha256": "aede5a6eae2aedcd99628db0a40505a6b8730133e24df93543cc2128520e3114"
+   },
+   "strip_flags": "-S -x",
+   "ipa_delta_bytes": 9603532,
+   "uncompressed_payload_delta_bytes": 24099344
+  },
+  "optimized_release": {
+   "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "xcode": "Xcode 27.2\nBuild version 27B48",
+   "target": "aarch64-apple-ios",
+   "minimum_ios": "16.0",
+   "features": [
+    "host",
+    "native-tls",
+    "bundled-sqlite"
+   ],
+   "default_features": false,
+   "rust_profile": "release",
+   "rust_profile_overrides": {
+    "OPT_LEVEL": "z",
+    "LTO": "fat",
+    "CODEGEN_UNITS": "1"
+   },
+   "swift_optimization": "-Osize -whole-module-optimization",
+   "strip_flags": "-S -x",
+   "packaging": "local single-architecture IPA with ad hoc signature",
+   "archive_bytes": 28447160,
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "retained_ffi_exports": 598,
+   "control": {
+    "ipa_bytes": 11931,
+    "uncompressed_payload_bytes": 77045,
+    "sha256": "5c40bd961ae4a7961531bb7fc36f402639a060ffdf232c38c7edef0b28d30cab"
+   },
+   "sdk": {
+    "ipa_bytes": 5393011,
+    "uncompressed_payload_bytes": 10271749,
+    "sha256": "c203099e771a531fe3de9a32ce27c53bafc2066791d4e7b043e7bf8b15c60950"
+   },
+   "ipa_delta_bytes": 5381080,
+   "uncompressed_payload_delta_bytes": 10194704,
+   "budget_bytes": 8388608,
+   "within_budget": true
+  }
+ },
+ "console_wasm_optimization": {
+  "measured_at": "2026-12-06",
+  "source_revision": "1eb9b9d6a827f9e0583f39de06de528b6ccaba30",
+  "contract_release_id": "1eb9b9d6a827-f983484f",
+  "wasm_bindgen": "0.2.130",
+  "wasm_opt": "133",
+  "gzip": {
+   "level": 6,
+   "zlib": "1.2.12"
+  },
+  "rust_profile_overrides": {
+   "OPT_LEVEL": "z",
+   "LTO": "fat",
+   "CODEGEN_UNITS": "1"
+  },
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md"
  }
 }
