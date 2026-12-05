@@ -96,3 +96,11 @@ printf '%s\\n' "$*"`);
     'test --locked -p mp-sdk-core --features animation',
   ]);
 });
+
+test('the Dart native job verifies the actual shared platform artifact', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  sdk-dart-native-surface:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(section);
+  assert.match(section, /cargo build --locked --release -p mp-sdk-dart-platform --lib/);
+  assert.match(section, /verify_native_sdk_surface\.py --dart-platform\s+\\\s+target\/release\/libmp_sdk_dart_platform\.so/);
+});

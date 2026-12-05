@@ -1,14 +1,23 @@
-"""Verify that packaged native SDKs contain no management endpoints."""
+"""Verify native SDK endpoint isolation and the shared Dart platform exports."""
 
 import argparse
 from pathlib import Path
 import plistlib
 import re
+import subprocess
 from zipfile import BadZipFile, ZipFile
 
 BLOCK_SIZE = 1024 * 1024
 PREFIX_LENGTH = len(b"/api/v1/tenant")
 MANAGEMENT_PATH = re.compile(rb"/api/v1/(?:admin|tenant|dev)")
+SHARED_HEADER = Path(__file__).resolve().parents[2] / "sdk/bindings-harmony/include/mp_sdk.h"
+DART_TRANSPORT = {
+    "mp_sdk_ffi_dart_create",
+    "mp_sdk_ffi_dart_free",
+    "mp_sdk_ffi_dart_invoke",
+    "mp_sdk_ffi_dart_port_complete",
+    "mp_sdk_ffi_dart_port_request",
+}
 
 
 def scan_payload(payload, name):
@@ -68,16 +77,50 @@ def verify_artifact(artifact):
         raise ValueError(f"Unsupported SDK artifact: {artifact}")
 
 
+def dart_platform_exports():
+    """Read the shared C ABI and add the five Dart listener transport functions."""
+    header = SHARED_HEADER.read_text(encoding="utf-8")
+    shared = set(re.findall(r"\b(mp_sdk_ffi_\w+)\s*\(", header))
+    if not shared:
+        raise ValueError(f"{SHARED_HEADER} has no shared SDK declarations")
+    return shared | DART_TRANSPORT
+
+
+def verify_dart_platform(artifact):
+    """Require the shared SDK C ABI and reject all other defined dynamic exports."""
+    if artifact.suffix == ".dylib":
+        args = ["nm", "-gUj"]
+    elif artifact.suffix == ".so":
+        args = ["nm", "-D", "--defined-only", "--format=posix"]
+    else:
+        raise ValueError(f"Unsupported Dart platform library: {artifact}")
+    result = subprocess.check_output([*args, str(artifact)], text=True)
+    names = {line.split()[0] for line in result.splitlines() if line.strip()}
+    if artifact.suffix == ".dylib":
+        names = {name.removeprefix("_") for name in names}
+    expected = dart_platform_exports()
+    if names - expected:
+        raise ValueError(f"unexpected Dart platform export: {', '.join(sorted(names - expected))}")
+    if expected - names:
+        raise ValueError(f"missing Dart platform export: {', '.join(sorted(expected - names))}")
+
+
 def main():
     """Check release artifacts passed by a caller or CI packaging job."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dart-platform", action="store_true", help="verify the shared Dart platform ABI exports")
     parser.add_argument("artifacts", type=Path, nargs="+")
-    for artifact in parser.parse_args().artifacts:
+    args = parser.parse_args()
+    for artifact in args.artifacts:
         try:
             verify_artifact(artifact)
-        except (BadZipFile, KeyError, OSError, ValueError) as error:
+            if args.dart_platform:
+                verify_dart_platform(artifact)
+        except (BadZipFile, KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
             parser.exit(1, f"native SDK surface: {error}\n")
         print(f"{artifact}: no management paths")
+        if args.dart_platform:
+            print(f"{artifact}: shared Dart platform exports verified")
 
 
 if __name__ == "__main__":

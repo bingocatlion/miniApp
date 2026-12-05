@@ -240,7 +240,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
-      - name: Build and verify the Dart Linux native library
+      - name: Build and verify the shared Dart platform library
+        run: |
+          cargo build --locked --release -p mp-sdk-dart-platform --lib
+          python3 scripts/ci/verify_native_sdk_surface.py --dart-platform \
+            target/release/libmp_sdk_dart_platform.so
+      - name: Scan the compatibility Dart library for management endpoints
         run: |
           cargo build --locked --release -p mp-sdk-ffi --lib --no-default-features \
             --features bundled-sqlite,native-tls,animation,legacy-client

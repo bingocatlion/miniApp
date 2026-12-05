@@ -1,12 +1,22 @@
 """Regression tests for the native SDK management surface gate."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 import plistlib
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from verify_native_sdk_surface import BLOCK_SIZE, verify_artifact
+from verify_native_sdk_surface import (
+    BLOCK_SIZE,
+    dart_platform_exports,
+    main,
+    verify_artifact,
+    verify_dart_platform,
+)
 
 
 class NativeSurfaceTest(unittest.TestCase):
@@ -59,3 +69,35 @@ class NativeSurfaceTest(unittest.TestCase):
                 package.writestr("AndroidManifest.xml", b"manifest")
             with self.assertRaisesRegex(ValueError, "has no packaged libmp_sdk_ffi.so"):
                 verify_artifact(artifact)
+
+    def test_dart_platform_gate_rejects_a_legacy_export_with_the_sdk_prefix(self):
+        """A legacy constructor cannot enter the shared platform binary."""
+        with TemporaryDirectory() as directory:
+            library = Path(directory) / "libmp_sdk_dart_platform.so"
+            library.write_bytes(b"binary fixture")
+            symbols = "mp_sdk_ffi_dart_create T 100 40\nmp_sdk_ffi_create_client T 140 40\n"
+            error = StringIO()
+            with (
+                patch.object(sys, "argv", ["verify_native_sdk_surface.py", "--dart-platform", str(library)]),
+                patch("subprocess.check_output", return_value=symbols),
+                redirect_stdout(StringIO()),
+                redirect_stderr(error),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                main()
+            self.assertEqual(failure.exception.code, 1, error.getvalue())
+            self.assertIn("unexpected Dart platform export: mp_sdk_ffi_create_client", error.getvalue())
+
+    def test_dart_platform_gate_requires_the_transport_and_shared_abi(self):
+        """Mach-O labels use an underscore and the Dart free function must be present."""
+        library = Path("libmp_sdk_dart_platform.dylib")
+        expected = dart_platform_exports()
+        self.assertIn("mp_sdk_ffi_free_string", expected)
+        symbols = "\n".join(f"_{name}" for name in expected)
+        with patch("subprocess.check_output", return_value=symbols) as nm:
+            verify_dart_platform(library)
+        nm.assert_called_once_with(["nm", "-gUj", str(library)], text=True)
+        missing = "\n".join(f"_{name}" for name in expected - {"mp_sdk_ffi_dart_free"})
+        with patch("subprocess.check_output", return_value=missing):
+            with self.assertRaisesRegex(ValueError, "missing Dart platform export: mp_sdk_ffi_dart_free"):
+                verify_dart_platform(library)
