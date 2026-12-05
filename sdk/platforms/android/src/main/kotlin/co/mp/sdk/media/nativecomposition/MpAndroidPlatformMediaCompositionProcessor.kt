@@ -105,8 +105,9 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
     @OptIn(UnstableApi::class)
     private fun composeApplicationVideo(taskId: String, request: JSONObject, output: File): String {
         val draft = File(output.parentFile, ".mp-compose-${UUID.randomUUID()}.mp4")
+        val audioScratch = File(output.parentFile, "${draft.nameWithoutExtension}-audio")
         try {
-            val plan = AndroidAppVideoComposition(request)
+            val plan = AndroidAppVideoComposition(request, audioScratch)
             if (output.exists()) throw IOException("Native composition output already exists")
             Log.d(TAG, "Starting application video composition (encode audio: ${plan.encodeAudio})")
             val exporter = AndroidVideoExport(appContext)
@@ -116,7 +117,7 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
                     check(activeTasks.putIfAbsent(taskId, cancel) == null) { "Android composition already active" }
                     exporter.export(
                         plan.composition, draft, MediaFormat.MIMETYPE_VIDEO_AVC, plan.encodeAudio, timeoutSeconds,
-                        videoDurationMs = plan.durationMs,
+                        videoDurationMs = plan.durationMs, alignAudio = plan.alignAudio,
                     )
                 }
             } finally {
@@ -139,6 +140,9 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
             throw AndroidAppVideoComposition.unsupported()
         } finally {
             if (draft.exists() && !draft.delete()) Log.d(TAG, "Composition draft remains for SDK sandbox cleanup")
+            if (audioScratch.exists() && !audioScratch.deleteRecursively()) {
+                Log.d(TAG, "Composition audio remains for SDK sandbox cleanup")
+            }
         }
     }
 

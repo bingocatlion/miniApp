@@ -14,7 +14,13 @@ export interface TranscodeOptions {
   path: string; container: 'mp4'; videoCodec?: 'h264' | 'hevc'; audioCodec?: 'aac'
 }
 export interface ComposeOptions {
-  timeline: Fields; output: { container: 'mp4'; resolution?: [number, number] }
+  timeline: Fields
+  output: {
+    container: 'mp4'
+    resolution?: [number, number]
+    audioCodec?: 'aac' | 'none'
+    audioMixPolicy?: 'none' | 'replace' | 'mix' | 'keep_original'
+  }
 }
 export interface AnimationOptions { path?: string; stickerId?: string; format?: 'lottie' | 'apng' }
 export interface AnimationAsset { assetId: string; width: number; height: number; frameRate: number; durationMs: number }
@@ -112,10 +118,14 @@ export function createMedia(runtime: SdkRuntime) {
     compressVideo: ({ onProgress, ...args }: VideoOptions & { onProgress?: Progress }) => start('compressVideo', args, onProgress),
     /** Starts a host video transcode task. */
     transcode: ({ onProgress, ...args }: TranscodeOptions & { onProgress?: Progress }) => start('transcode', args, onProgress),
-    /** Starts a composition using the protocol timeline and output resolution. */
+    /** Starts a composition using the protocol timeline and selected output settings. */
     compose: ({ timeline, output, onProgress }: ComposeOptions & { onProgress?: Progress }) => {
-      const { container, resolution } = output
-      return start('compose', { timeline, output: { container, resolution: resolution && { width: resolution[0], height: resolution[1] } } }, onProgress)
+      const { container, resolution, audioCodec, audioMixPolicy } = output
+      const encodedOutput: Fields = { container }
+      if (resolution) encodedOutput.resolution = { width: resolution[0], height: resolution[1] }
+      if (audioCodec !== undefined) encodedOutput.audio_codec = audioCodec
+      if (audioMixPolicy !== undefined) encodedOutput.audio_mix_policy = audioMixPolicy
+      return start('compose', { timeline, output: encodedOutput }, onProgress)
     },
     /** Reads the device codec and maximum dimensions. */
     probe: () => runtime.invoke<{ videoEncode: string[]; maxResolution: { width: number; height: number }; ffmpeg: boolean }>('MPMedia', 'probe'),

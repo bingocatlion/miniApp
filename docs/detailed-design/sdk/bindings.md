@@ -308,7 +308,9 @@ iOS 默认处理器接受一条从时间线起点开始的主视频轨。`source
 
 默认将源音轨编码为 AAC。支持单条外部音轨替换和多条音轨混音，按各轨的 `start_ms`、`source_start_ms`、`duration_ms`、音量与淡入淡出参数合成。设置 `audio_codec: "none"` 可输出静音视频。当前 iOS 默认处理器对图层轨道、精确码率、分辨率预设或非默认质量选项返回 9016。
 
-Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。默认保留源 AAC 音轨或将源音轨转为 AAC，`audio_codec: "none"` 移除音轨。外部音轨、图层轨道、指定帧率和非默认编码设置当前返回 9016。 [Android 合成验收](../../bugfix/BugFix-20261205-android-video-composition.md)
+Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。图层轨道、指定帧率和非默认编码设置当前返回 9016。 [Android 合成验收](../../bugfix/BugFix-20261205-android-video-composition.md)
+
+Android 默认保留源音轨的 AAC 或将其转为 AAC。提供一个外部音轨时可替换原声，也可用 `audio_mix_policy: "mix"` 将原声和外部音轨混合。外部音轨接受单声道或双声道，起点、素材偏移、时长、增益及淡入淡出由时间线指定。设置 `audio_codec: "none"` 可输出静音视频。 [Android 音轨验收](../../bugfix/BugFix-20261205-android-composition-audio.md)
 
 ```swift
 try builder.setMediaCompositionProcessor(processor: renderer)

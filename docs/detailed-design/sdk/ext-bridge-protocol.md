@@ -192,7 +192,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `compressImage` | `{path, quality:0.0–1.0, max_width?, max_height?, format?:"jpeg"\|"png"\|"webp"}` | `{path, width, height, size}` |
 | `compressVideo` | `{path, quality?:"low"\|"medium"\|"high", bitrate_kbps?, max_resolution?}` | `{task_id}`（异步） |
 | `transcode` | `{path, container:"mp4", video_codec?:"h264"\|"hevc", audio_codec?:"aac"}` | `{task_id}` |
-| `compose` `[C:file]` | `{timeline:{duration_ms, canvas:{width,height}, tracks:[{id, kind, source:{file_id}, time:{start_ms?,duration_ms?,source_start_ms?}}]}, output:{container:"mp4",resolution?:{width,height}}}` | `{task_id}` |
+| `compose` `[C:file]` | `{timeline:{duration_ms, canvas:{width,height}, tracks:[{id, kind, source:{file_id}, time:{start_ms?,duration_ms?,source_start_ms?}, mix?:{volume?,fade_in_ms?,fade_out_ms?}}]}, output:{container:"mp4",resolution?:{width,height},audio_codec?:"aac"\|"none",audio_mix_policy?:"none"\|"replace"\|"mix"\|"keep_original"}}` | `{task_id}` |
 | `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?, error_code?, error?}` |
 | `probe` | `{}` | `{video_encode:["h264",…], max_resolution, ffmpeg:boolean}` |
 | `animationLoad` `[C:animation]` | `{path \| sticker_id, format?:"lottie"\|"apng"}` | `{asset_id, width, height, frame_rate, duration_ms}` |

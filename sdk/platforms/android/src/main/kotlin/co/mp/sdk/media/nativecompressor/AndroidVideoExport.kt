@@ -53,6 +53,7 @@ internal class AndroidVideoExport(private val context: Context) : Closeable {
         encodeAudio: Boolean,
         timeoutSeconds: Long,
         videoDurationMs: Long = C.TIME_UNSET,
+        alignAudio: Boolean = false,
     ) {
         handler.post {
             if (completed.count == 0L) return@post
@@ -72,10 +73,11 @@ internal class AndroidVideoExport(private val context: Context) : Closeable {
                 val encoderFactory = DefaultEncoderFactory.Builder(context).setEnableFallback(false).build()
                 // Let the muxer write the final video sample with the requested clip end time.
                 val muxerFactory = DefaultMuxer.Factory(videoDurationMs)
+                val audioTimeline = if (alignAudio) AndroidAacTimeline(videoDurationMs) else null
                 val export = Transformer.Builder(context)
                     .setLooper(thread.looper)
-                    .setEncoderFactory(encoderFactory)
-                    .setMuxerFactory(muxerFactory)
+                    .setEncoderFactory(audioTimeline?.observe(encoderFactory) ?: encoderFactory)
+                    .setMuxerFactory(audioTimeline?.align(muxerFactory) ?: muxerFactory)
                     .setVideoMimeType(videoMime)
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(listener)

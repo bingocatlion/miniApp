@@ -180,7 +180,7 @@ interface MpMedia {
   compressImage(o: { path: string; quality?: number /*0–1，默认0.8*/; maxWidth?: number; maxHeight?: number; format?: 'jpeg'|'png'|'webp' }): Promise<{ path: string; width: number; height: number; size: number }>
   compressVideo(o: { path: string; quality?: 'low'|'medium'|'high'; bitrateKbps?: number; maxResolution?: number; onProgress?: (p: number) => void }): MediaTask
   transcode(o: { path: string; container: 'mp4'; videoCodec?: 'h264'|'hevc'; audioCodec?: 'aac'; onProgress?: (p: number) => void }): MediaTask
-  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number] }; onProgress?: (p: number) => void }): MediaTask
+  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number]; audioCodec?: 'aac'|'none'; audioMixPolicy?: 'none'|'replace'|'mix'|'keep_original' }; onProgress?: (p: number) => void }): MediaTask
   probe(): Promise<{ videoEncode: string[]; maxResolution: { width: number; height: number }; ffmpeg: boolean }>
   animation: {
     load(o: { path?: string; stickerId?: string; format?: 'lottie'|'apng' }): Promise<{ assetId: string; width: number; height: number; frameRate: number; durationMs: number }>
@@ -215,6 +215,8 @@ const { path: mp4 } = await sdk.media.transcode({ path: selectedVirtualPath, con
 
 `compose` 需要合成处理器以及应用的 `media`、`file` 能力和 `file.read` 授权。配置沙箱解析器的 iOS 和 Android Dimina 宿主自带处理器。使用上传后获得的文件引用填充 `source.file_id`。时间线内的字段沿用桥协议的下划线命名。成功结果返回当前应用临时目录中的 MP4 虚拟路径。 [宿主支持范围](bindings.md#swift-和-kotlin-的应用视频合成)
 
+`audioMixPolicy` 默认是 `replace`，有外部音轨时用它替换原声。`mix` 保留原声并混合外部音轨。`keep_original` 只保留原声，`none` 移除音轨。`audioCodec: 'none'` 也可直接输出静音视频。
+
 ```ts
 const task = sdk.media.compose({
   timeline: {
@@ -223,9 +225,13 @@ const task = sdk.media.compose({
     tracks: [{
       id: 'base', kind: 'video', source: { file_id: uploadedFileRef },
       time: { start_ms: 0, duration_ms: 1500, source_start_ms: 500 },
+    }, {
+      id: 'voice', kind: 'audio', source: { file_id: uploadedAudioRef },
+      time: { start_ms: 200, duration_ms: 1000, source_start_ms: 100 },
+      mix: { volume: 0.7, fade_in_ms: 100, fade_out_ms: 100 },
     }],
   },
-  output: { container: 'mp4', resolution: [640, 360] },
+  output: { container: 'mp4', resolution: [640, 360], audioMixPolicy: 'mix' },
 })
 const { path: composition } = await task
 ```

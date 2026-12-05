@@ -97,6 +97,31 @@ it('settles a media task from its own watch and releases the subscription', asyn
   await vi.waitFor(() => expect(extBridge.mock.calls.map(([call]) => call.event)).toContain('MPMedia.unwatch'))
 })
 
+it('forwards composition audio options with their nested wire names', async () => {
+  const hello = catalog.modules[0].events.find(entry => entry.event === '__hello')!.success
+  const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>()
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    if (event === 'MPAuth.__hello') success(hello)
+    if (event === 'MPMedia.compose') success({ task_id: 'task_mix' })
+    if (event === 'MPMedia.watch') success({ sub: 'watch_mix' })
+    if (event === 'MPMedia.getTask') success({ task_id: 'task_mix', status: 'completed', output_path: 'difile://tmp/mix.mp4' })
+    if (event === 'MPMedia.unwatch') success({})
+  })
+  const sdk = createMiniProgramSdk(() => ({
+    getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'mix-media-ticket' } }),
+    extBridge, extOnBridge,
+  }))
+  const timeline = { duration_ms: 500, tracks: [{ kind: 'audio', time: { start_ms: 120 } }] }
+  const task = sdk.media.compose({
+    timeline, output: { container: 'mp4', resolution: [320, 240], audioCodec: 'aac', audioMixPolicy: 'mix' },
+  })
+  await expect(task).resolves.toEqual({ path: 'difile://tmp/mix.mp4' })
+  expect(extBridge.mock.calls.find(([call]) => call.event === 'MPMedia.compose')?.[0].data).toMatchObject({
+    timeline,
+    output: { container: 'mp4', resolution: { width: 320, height: 240 }, audio_codec: 'aac', audio_mix_policy: 'mix' },
+  })
+})
+
 it('cancels a media ID assigned after local cancellation and never watches that task', async () => {
   const media = catalog.modules.find(module => module.module === 'MPMedia')!.events
   let acceptVideo: ((value: unknown) => void) | undefined

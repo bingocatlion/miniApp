@@ -21,9 +21,10 @@ import kotlin.math.abs
 
 /** Builds and verifies an application-owned MP4 timeline on Android. */
 @OptIn(UnstableApi::class)
-internal class AndroidAppVideoComposition(request: JSONObject) {
+internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: File) {
     val composition: Composition
     val encodeAudio: Boolean
+    val alignAudio: Boolean
     val durationMs: Long
     private val width: Int
     private val height: Int
@@ -33,15 +34,13 @@ internal class AndroidAppVideoComposition(request: JSONObject) {
 
     init {
         val timeline = request.getJSONObject("timeline")
-        val tracks = timeline.getJSONArray("tracks")
-        if (tracks.length() != 1) throw unsupported()
-        val track = tracks.getJSONObject(0)
-        if (track.getString("kind") != "video" || !usesDefaultTransform(track.optJSONObject("transform"))) {
-            throw unsupported()
-        }
+        val tracks = timeline.getJSONArray("tracks").let { values -> (0 until values.length()).map(values::getJSONObject) }
+        val track = tracks.singleOrNull { it.getString("kind") == "video" } ?: throw unsupported()
+        val extraAudio = tracks.filter { it.getString("kind") == "audio" }
+        if (tracks.size != 1 + extraAudio.size || !usesDefaultTransform(track.optJSONObject("transform"))) throw unsupported()
         val output = request.getJSONObject("output")
-        val audio = output.optString("audio_codec", "aac").lowercase()
-        val audioPolicy = output.optString("audio_mix_policy", "replace")
+        val audio = output.optString("audio_codec", "aac").trim().lowercase()
+        val audioPolicy = output.optString("audio_mix_policy", "replace").trim().ifEmpty { "replace" }
         if (!output.keys().asSequence().all(supportedOutputFields::contains) ||
             !output.optString("container", "mp4").equals("mp4", ignoreCase = true) ||
             !output.optString("video_codec", "h264").equals("h264", ignoreCase = true) ||
@@ -69,27 +68,35 @@ internal class AndroidAppVideoComposition(request: JSONObject) {
         if (!video.containsKey(MediaFormat.KEY_DURATION) || video.getLong(MediaFormat.KEY_DURATION) < sourceEndMs * 1_000) {
             throw unsupported()
         }
-        val keepAudio = audio == "aac" && audioPolicy != "none"
-        if (keepAudio && audioStreams.size > 1) throw unsupported()
+        val useAudio = audio == "aac" && audioPolicy != "none"
+        if (useAudio && audioPolicy == "replace" && extraAudio.size > 1) throw unsupported()
+        val keepOriginal = useAudio && (audioPolicy != "replace" || extraAudio.isEmpty())
+        if (keepOriginal && audioStreams.size > 1) throw unsupported()
         val inputAudio = audioStreams.singleOrNull()
-        hasAudio = keepAudio && inputAudio != null &&
+        val originalHasAudio = keepOriginal && inputAudio != null &&
             (!inputAudio.containsKey(MediaFormat.KEY_DURATION) || inputAudio.getLong(MediaFormat.KEY_DURATION) > sourceStartMs * 1_000)
-        encodeAudio = hasAudio && inputAudio?.getString(MediaFormat.KEY_MIME) != MediaFormat.MIMETYPE_AUDIO_AAC
+        val originalSampleRate = inputAudio?.takeIf { originalHasAudio && it.containsKey(MediaFormat.KEY_SAMPLE_RATE) }
+            ?.getInteger(MediaFormat.KEY_SAMPLE_RATE)?.takeIf { it > 0 }
+        val addedAudio = if (useAudio && audioPolicy != "keep_original") {
+            AndroidCompositionAudio.sequences(extraAudio, durationMs, originalSampleRate, audioScratch)
+        } else {
+            emptyList()
+        }
+        alignAudio = addedAudio.isNotEmpty()
+        hasAudio = originalHasAudio || addedAudio.isNotEmpty()
+        encodeAudio = addedAudio.isNotEmpty() ||
+            (originalHasAudio && inputAudio?.getString(MediaFormat.KEY_MIME) != MediaFormat.MIMETYPE_AUDIO_AAC)
         val sourceFps = if (video.containsKey(MediaFormat.KEY_FRAME_RATE)) video.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
         frameToleranceUs = 1_000_000L / sourceFps.coerceAtLeast(1) + 1_000
 
-        val clip = MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionMs(sourceStartMs)
-            .setEndPositionMs(sourceEndMs)
-            .build()
-        val item = EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(source)).setClippingConfiguration(clip).build())
-            .setRemoveAudio(!hasAudio)
+        val item = EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, sourceEndMs))
+            .setRemoveAudio(!originalHasAudio)
             .setEffects(Effects(emptyList(), listOf(
                 Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
                 AndroidVideoExport.forceVideoEncoding,
             )))
             .build()
-        composition = Composition.Builder(EditedMediaItemSequence(item)).build()
+        composition = Composition.Builder(listOf(EditedMediaItemSequence(item)) + addedAudio).build()
     }
 
     /** Reads the muxed output to confirm the display canvas, duration and actual track codecs. */
@@ -123,7 +130,7 @@ internal class AndroidAppVideoComposition(request: JSONObject) {
         )
 
         /** Reads all tracks while ensuring the extractor closes on validation failure. */
-        private fun readTracks(file: File): List<MediaFormat> {
+        fun readTracks(file: File): List<MediaFormat> {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(file.absolutePath)
@@ -131,6 +138,12 @@ internal class AndroidAppVideoComposition(request: JSONObject) {
             } finally {
                 extractor.release()
             }
+        }
+
+        /** Maps millisecond source bounds to a clipped local Media3 item. */
+        fun clippedMediaItem(source: File, startMs: Long, endMs: Long): MediaItem {
+            val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+            return MediaItem.Builder().setUri(Uri.fromFile(source)).setClippingConfiguration(clip).build()
         }
 
         /** Accepts either an implicit fit or the equivalent written base-track defaults. */
