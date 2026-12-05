@@ -690,3 +690,4 @@
 | 2026-12-05 | BF-20261205-F3-DIST-TIMING-01 | 受休眠影响的压测时段仍可进入阶段汇总 | F3 / 压测诊断 | 运行器只判断 k6 返回码，忽略实际耗时 | k6 退出 0 的异常耗时重放、正常收尾和原始文件保留 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md#宿主休眠造成的计时偏差) |
 | 2026-12-05 | BF-20261205-F6-NATIVE-CI-MANAGEMENT-01 | 原生 SDK 作业在运行普通测试前退出 | F6 / SDK CI | 原生测试命令选用了只给 WASM 控制台构建的管理 feature | 执行实际工作流 shell，复验原生默认和动画测试的命令及缺少源码时的退出状态 | [详情](docs/bugfix/BugFix-20261205-sdk-native-ci-management.md) |
 | 2026-12-05 | BF-20261205-F2-MANIFEST-ALERT-01 | 清单令牌拒绝告警缺少指标输入 | F2 / CT-30 | 清单凭据拒绝返回业务错误后未写入告警计数 | `/metrics` 验证三种固定原因，Prometheus 规则复验基线和持续峰值 | [详情](docs/bugfix/BugFix-20261205-manifest-token-alert-counter.md) |
+| 2026-12-05 | BF-20261205-F3-DIST-API-EXIT-01 | 分发压测在 API 退出后仍继续计时 | F3 / 压测诊断 | 运行器只等待 k6，漏查 API 子进程的退出状态 | 回归覆盖 k6 正常退出与中途终止，隔离 Docker 验证故障后停止并保留采样 | [详情](docs/bugfix/BugFix-20261205-dist-api-process-exit.md) |

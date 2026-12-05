@@ -43,4 +43,6 @@
 
 正式混合阶段第 760.52 秒的采样开始触及服务容器 5 GiB 上限，三个 API 匿名常驻内存合计约 4.31 GiB，线程数仍各为 114。第 771.66 秒采样记录两次 OOM kill，两台 API 已退出。k6 容器内存峰值约 1.68 GiB，无 OOM。发现后主动停止本次窗口，正式吞吐汇总缺失，F3 15.4 继续验收。 [中断回执](../gates/evidence/f3-dist-20261205-k6-sidecar-service-oom/receipt.json)
 
+运行器现在会在任一 API 退出时中止当前窗口，保留诊断及已完成阶段回执。本机 Docker 使用真实 API 和 k6 核对了退出原因、保留采样及终止行为。 [回归记录](../bugfix/BugFix-20261205-dist-api-process-exit.md)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)

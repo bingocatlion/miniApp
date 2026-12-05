@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -54,6 +54,54 @@ class BenchmarkPhases(unittest.TestCase):
 
 class ResourceSamples(unittest.TestCase):
     """Verify memory observations distinguish anonymous memory from tmpfs."""
+
+    def test_run_phase_rejects_a_normal_k6_exit_when_an_api_has_exited(self):
+        """A successful load summary cannot certify a window with fewer API instances."""
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            summary = output / "cold-k6.json"
+            payload = {"durationMs": 60_000,
+                       "manifest": {"requests": 18_001, "failed": 0}, "launch": None}
+            summary.write_text(json.dumps(payload), encoding="utf-8")
+            args = SimpleNamespace(output=output, k6="fixture-k6", diagnostics=False, scale=1,
+                                   manifest_vu_buffer_ms=500)
+            services = SimpleNamespace(redis_cli=(), sample_postgres_cpu=lambda: 0)
+            api = Mock(pid=42)
+            api.poll.return_value = -9
+            with patch.object(baseline, "snapshot_loads", return_value=0), \
+                 patch.object(baseline, "redis_info", return_value="0"), \
+                 patch.object(baseline, "cpu_seconds", return_value=[0]), \
+                 patch.object(baseline.subprocess, "Popen") as process:
+                process.return_value.wait.return_value = 0
+                process.return_value.poll.return_value = 0
+                with self.assertRaisesRegex(RuntimeError, "cold API process 42 exited -9"):
+                    baseline.run_phase(args, output, "fixture-db", services, ((), (api,)),
+                                       "fixture:", ({}, [], [], []), "cold", 60)
+            self.assertEqual(json.loads(summary.read_text(encoding="utf-8")), payload)
+
+    def test_run_phase_flushes_diagnostics_and_stops_k6_when_an_api_exits(self):
+        """End an invalid window early while keeping the latest resource sample."""
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            args = SimpleNamespace(output=output, k6="fixture-k6", diagnostics=True, scale=1,
+                                   manifest_vu_buffer_ms=500, inside_container=True)
+            services = SimpleNamespace(redis_cli=(), sample_postgres_cpu=lambda: 0)
+            api = Mock(pid=42)
+            api.poll.return_value = -9
+            resource = {"processResources": {"api": [None]}}
+            with patch.object(baseline, "snapshot_loads", return_value=0), \
+                 patch.object(baseline, "redis_info", return_value="0"), \
+                 patch.object(baseline, "cpu_seconds", return_value=[0]), \
+                 patch.object(baseline, "resource_sample", return_value=resource), \
+                 patch.object(baseline.subprocess, "Popen") as process:
+                load = process.return_value
+                load.wait.side_effect = [subprocess.TimeoutExpired("fixture-k6", 10), -15]
+                load.poll.return_value = None
+                with self.assertRaisesRegex(RuntimeError, "cold API process 42 exited -9"):
+                    baseline.run_phase(args, output, "fixture-db", services, ((), (api,)),
+                                       "fixture:", ({}, [], [], []), "cold", 60)
+                load.terminate.assert_called_once_with()
+            self.assertEqual(json.loads((output / "cold-resources.jsonl").read_text()), resource)
 
     def test_run_phase_rejects_a_suspended_k6_window_and_retains_its_raw_summary(self):
         """A successful k6 exit cannot certify a window stretched by host sleep."""

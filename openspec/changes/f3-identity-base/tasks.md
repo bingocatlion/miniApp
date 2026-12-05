@@ -258,3 +258,4 @@
   - 2026-12-05 防休眠 `fsync` 复跑正式阶段采集 142 个样本，最后采样第 1,428.73 秒后因 OOM 退出。预热计时正常，运行期间未观察到系统睡眠，API 线程峰值各 114。正式吞吐汇总缺失。 [复跑回执](../../../docs/gates/evidence/f3-dist-20261205-fsync-awake-oom/receipt.json)
   - 2026-12-05 保留 API 与数据服务的 5 GiB 限额，将 k6 改由共享回环网络的 2 GiB 容器运行。5% 速率试跑三阶段全程零失败、零丢弃，已启动原定速率的 60 秒冷测和 1,800 秒混合负载。 [对照试跑回执](../../../docs/gates/evidence/f3-dist-20261205-k6-sidecar-pilot/receipt.json)
   - 2026-12-05 分离容器满载复验的冷测和预热均达到速率且零失败、零丢弃。正式混合阶段第 771.66 秒已观察到服务容器两次 OOM kill，两台 API 因此退出，随后主动停止试验。k6 容器无 OOM。正式吞吐汇总仍待取得。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-k6-sidecar-service-oom/receipt.json)
+  - 2026-12-05 运行器在轮询和收尾时检查三台 API 的进程状态，任一退出便终止当前窗口并保留诊断。真实 Docker 故障注入已验证此行为。 [回归记录](../../../docs/bugfix/BugFix-20261205-dist-api-process-exit.md)

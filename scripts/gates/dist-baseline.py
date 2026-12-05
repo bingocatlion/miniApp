@@ -529,20 +529,26 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
                 try:
                     status = load.wait(timeout=10)
                 except subprocess.TimeoutExpired:
+                    status = None
+                exits = [f'API process {proc.pid} exited {code}' for proc in processes
+                         if (code := proc.poll()) is not None]
+                if status is None or exits:
                     pg_cpu.append(services.sample_postgres_cpu())
-                    if workload == 'warm' and time.monotonic() - last_eviction >= 150:
-                        evict_cold(redis_cli, prefix, cold_keys)
-                        last_eviction = time.monotonic()
-                        print(f'{phase} phase at {round(last_eviction - started)}s', flush=True)
                     if samples_log is not None:
                         sample = resource_sample(database, started, pg_cpu[-1], args.inside_container,
                                                  load, processes)
                         samples_log.write(json.dumps(sample) + '\n')
                         resources.append(sample)
-                else:
+                if exits:
+                    raise RuntimeError(f'{phase} {"; ".join(exits)}; see {log.name}')
+                if status is not None:
                     if status:
                         raise RuntimeError(f'k6 {phase} exited {status}; see {log.name}')
                     break
+                if workload == 'warm' and time.monotonic() - last_eviction >= 150:
+                    evict_cold(redis_cli, prefix, cold_keys)
+                    last_eviction = time.monotonic()
+                    print(f'{phase} phase at {round(last_eviction - started)}s', flush=True)
         finally:
             stop(load)
     after = cpu_seconds(processes)
