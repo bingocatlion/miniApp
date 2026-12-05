@@ -381,6 +381,7 @@
 
 - [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
   - 2026-12-05 重新构建的默认 Web 宿主使用 Binaryen 优化，WASM 与 JS 加载器 gzip 合计 615,768 字节，通过 2 MiB 上限。非 IM Android ARM64 Release 库剥离符号后为 17,354,192 字节，超过 6 MiB 预算。两者均已写入体积报告。Android 减重、iOS 安装包增量、管理端 WASM 和 feature 增量测量继续跟踪。 [验证记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md)
+  - 单独应用体积优化参数后，Android 库为 8,381,152 字节，较默认 Release 减少 51.7%，仍超过 6 MiB。594 个动态导出名称与默认制品一致，运行时兼容性需在 Android 上复验。
 - [ ] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
 - [ ] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
 

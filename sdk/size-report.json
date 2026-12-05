@@ -73,5 +73,23 @@
     }
    ]
   }
+ ],
+ "experiments": [
+  {
+   "name": "android libmp_sdk_ffi.so (arm64-v8a, size-optimized release, stripped)",
+   "measured_at": "2026-12-05",
+   "source_revision": "34a145b6ba8bd9b1ea9836f7ae68af0e40e27da4",
+   "contract_release_id": "34a145b6ba8b-d8b7153b",
+   "features": "android,host",
+   "default_features": false,
+   "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
+   "bytes": 8381152,
+   "sha256": "36d7074cec61fa4af259bf52b1584f41578f8a583baa151c9edc5cc3094b5b0b",
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "dynamic_export_names": 594,
+   "dynamic_export_names_match_default": true,
+   "dynamic_export_names_sha256": "94309b46fb4387f01a431d34ee85aa54279616c2f722c11fae022692c3192fcf"
+  }
  ]
 }

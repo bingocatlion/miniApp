@@ -20,3 +20,9 @@ cargo rustc --locked --offline -j 2 -p mp-sdk-ffi --lib --crate-type cdylib \
 ```
 
 [配置与复验命令](../bugfix/BugFix-20261205-host-wasm-size.md)
+
+## Android 体积优化试验
+
+在相同 Android 目标、工具链和 feature 下，为同一个 `cargo rustc` 命令单独设置 `CARGO_PROFILE_RELEASE_OPT_LEVEL=z`、`CARGO_PROFILE_RELEASE_LTO=fat`、`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1`。剥离后的库为 8,381,152 字节，较默认 Release 减少 51.7%，离预算仍差 2,089,696 字节。
+
+两份 ELF 的 594 个动态导出名称一致，动态库依赖也一致。这里只验证了制品和符号清单，Android 运行时验收仍需实测。试验参数仅在此轮构建启用。
