@@ -121,7 +121,7 @@ def postgres_cpu_sampler(pid):
 
 
 @contextlib.contextmanager
-def isolated_services(private, diagnostics):
+def isolated_services(private, diagnostics, wal_sync_method):
     """Start both services next to k6 and the API inside one dedicated container."""
     if not Path('/.dockerenv').is_file():
         raise ValueError('The shared loopback fixture must run inside Docker')
@@ -135,6 +135,8 @@ def isolated_services(private, diagnostics):
                 '-c', 'shared_preload_libraries=pg_stat_statements']
     if diagnostics:
         postgres += ['-c', 'track_wal_io_timing=on']
+    if wal_sync_method:
+        postgres += ['-c', f'wal_sync_method={wal_sync_method}']
     with contextlib.ExitStack() as cleanup:
         for name, command in (
             ('postgres', postgres),
@@ -158,10 +160,10 @@ def isolated_services(private, diagnostics):
 
 
 @contextlib.contextmanager
-def test_services(private, inside_container, diagnostics):
+def test_services(private, inside_container, diagnostics, wal_sync_method):
     """Choose the dedicated Linux fixture or the published-port Desktop fixture."""
     if inside_container:
-        with isolated_services(private, diagnostics) as services:
+        with isolated_services(private, diagnostics, wal_sync_method) as services:
             yield services
     else:
         yield docker_services()
@@ -586,11 +588,15 @@ def main():
                         metavar='1..3000', help='request-time budget used to preallocate manifest VUs')
     parser.add_argument('--inside-container', action='store_true',
                         help='start private PostgreSQL and Redis in the dedicated benchmark container')
+    parser.add_argument('--wal-sync-method', choices=('fdatasync', 'fsync'),
+                        help='override the durable WAL sync method only for the private PostgreSQL')
     args = parser.parse_args()
     if args.warm_seconds < 1 or args.warmup_seconds < 0 or not 0 < args.scale <= 1:
         parser.error('invalid workload duration or rate scale')
     if args.phase == 'cold' and args.warmup_seconds:
         parser.error('--warmup-seconds requires the warm phase')
+    if args.wal_sync_method and not args.inside_container:
+        parser.error('--wal-sync-method requires --inside-container')
     for tool in ('server', 'migrate', 'k6', 'output'):
         setattr(args, tool, getattr(args, tool).resolve())
     args.output.mkdir(parents=True, exist_ok=True)
@@ -598,7 +604,7 @@ def main():
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory(prefix='miniapp-dist-perf-') as directory:
         private = Path(directory)
-        with test_services(private, args.inside_container, args.diagnostics) as services:
+        with test_services(private, args.inside_container, args.diagnostics, args.wal_sync_method) as services:
             run_benchmark(args, private, services)
 
 
@@ -620,6 +626,10 @@ def run_benchmark(args, private, services):
     for relative in ('config', 'locales'):
         (private / relative).symlink_to(SERVER / relative, target_is_directory=True)
     database, env = storage_env(args, private, services.database_url, services.redis_url)
+    postgres_settings = json.loads(sql(database, """
+        SELECT json_object_agg(name, setting) FROM pg_settings
+        WHERE name IN ('fsync', 'synchronous_commit', 'track_wal_io_timing', 'wal_sync_method')
+    """))
     environment = {
         'architecture': os.uname().machine,
         'logicalCpus': os.cpu_count(),
@@ -646,6 +656,7 @@ def run_benchmark(args, private, services):
                 'environment': environment,
                 'fixture': COUNTS, 'rateScale': args.scale, 'apiProcesses': 3,
                 'databaseServices': 'docker',
+                'postgresSettings': postgres_settings,
                 'networkTopology': 'shared-loopback' if args.inside_container else 'published-ports',
                 'scheduledPhases': dict(schedule),
                 'phases': phases,

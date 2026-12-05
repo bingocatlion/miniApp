@@ -685,3 +685,4 @@
 | 2026-12-05 | BF-20261205-F1-SOURCE-GATES-01 | SDK 检查及前端矩阵容许已交付源码缺失 | F1 / CI | SDK shell 保留骨架回退，前端仅按剩余清单生成矩阵 | 执行工作流实际 shell，复现缺失步骤成功并验证修复后失败 | [详情](docs/bugfix/BugFix-20261205-f1-source-gates.md) |
 | 2026-12-05 | BF-20261205-F3-HTTP-BLOCKING-LIMIT-01 | HTTP 阻塞任务线程上限无法随部署配置 | F3 / 服务装配 | 服务器直接采用 Actix 的默认阻塞池 | 复现零值被忽略，覆盖环境覆盖、文件配置和缺省行为 | [详情](docs/bugfix/BugFix-20261205-http-worker-blocking-limit.md) |
 | 2026-12-05 | BF-20261205-F7-HAR-VERSION-01 | Harmony HAR 工程清单固定为旧版本 | F7 / Harmony 工程装配 | 两个 HAR 模块和 NAPI 类型清单各自固定版本 | 非 0.1.0 夹具、版本不一致拒绝及双 ABI 实物装配 | [详情](docs/bugfix/BugFix-20261205-harmony-har-version.md) |
+| 2026-12-05 | BF-20261205-F3-WAL-METHOD-01 | 分发压测无法显式对照 WAL 同步方式 | F3 / 压测诊断 | 隔离 PostgreSQL 沿用镜像默认同步方式，回执没有配置 | 外部实例拒绝回归、Docker PostgreSQL SQL 回读 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md) |

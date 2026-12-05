@@ -252,3 +252,4 @@
   - 2026-12-05 同镜像 5 GiB 长测预热达到配置速率，零丢弃。正式阶段最后一个资源样本在 283.27 秒，随后回执记录 OOM 和 k6 `-9`，没有正式吞吐汇总。三个 API 在第 140.32 秒各达到 522 个线程，随后匿名内存继续增长。持续混合负载仍待验收。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
   - 2026-12-05 新增每 HTTP worker 的可选阻塞线程上限。配置合同 19 项通过，实际 CLI 复验正值和零值。随后保留 5 GiB 限额和混合负载，测量线程上限对内存增长与吞吐的影响。 [配置回归](../../../docs/bugfix/BugFix-20261205-http-worker-blocking-limit.md)
   - 2026-12-05 每 HTTP worker 限 8 个阻塞线程的对照预热达标。正式 600 秒计划运行因 OOM 中断，最后采样为第 574.05 秒，三个 API 的线程峰值为 115、114、114。正式吞吐汇总缺失，持续负载验收仍开放。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-http-blocking-cap8-oom/receipt.json)
+  - 2026-12-05 增加一次性 PostgreSQL 的 WAL 同步方式对照及实际配置回执。以原服务镜像启动独立 30 分钟混合负载，SQL 确认 `wal_sync_method=fsync`、持久化开关开启。 [复验记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-launch-ticket-transaction.md#wal-同步方式对照)

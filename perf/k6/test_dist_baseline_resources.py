@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -36,6 +38,17 @@ class BenchmarkPhases(unittest.TestCase):
             baseline.benchmark_phases(60, 120, 1800, phase="warm"),
             [("warmup", 120), ("warm", 1800)],
         )
+
+
+    def test_wal_sync_override_requires_the_isolated_database(self):
+        """Reject overrides before connecting to an externally managed PostgreSQL."""
+        result = subprocess.run(
+            [sys.executable, baseline.__file__, "--server", "unused", "--migrate", "unused",
+             "--k6", "unused", "--output", "unused", "--wal-sync-method", "fsync"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--wal-sync-method requires --inside-container", result.stderr)
 
 
 class ResourceSamples(unittest.TestCase):
