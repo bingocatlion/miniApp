@@ -11,6 +11,8 @@ pub(crate) mod virtual_path;
 
 pub use auth::AuthBridgeEvent;
 pub use events::BRIDGE_EVENTS;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use media::MediaTaskEvent;
 #[cfg(feature = "im")]
 pub use subscription::ImConnectionEvent;
 pub use subscription::{BridgeEvent, BridgeSubscription};
@@ -193,6 +195,10 @@ enum Rejection {
     MediaLimitExceeded,
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     MediaUnsupported,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaTaskNotFound,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    VideoTaskLimitExceeded,
     SurfaceDisabled(&'static str),
     UnknownEvent,
     RequestDomain,
@@ -260,9 +266,11 @@ impl BridgeError {
             #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
             Rejection::FileNotFound => 1600,
             #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-            Rejection::MediaLimitExceeded => 1304,
+            Rejection::MediaLimitExceeded | Rejection::VideoTaskLimitExceeded => 1304,
             #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
             Rejection::MediaUnsupported => 9016,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaTaskNotFound => 1002,
             Rejection::BridgeTooOld => 9014,
             Rejection::AccountNotBound => 9011,
             Rejection::NotInitialized => 9010,
@@ -335,6 +343,18 @@ impl BridgeError {
             Rejection::MediaUnsupported => (
                 "sdk.media_unsupported",
                 "media format unsupported",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaTaskNotFound => (
+                "error.resource.not_found",
+                "video task not found",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::VideoTaskLimitExceeded => (
+                "error.tenant.quota_exceeded",
+                "video task limit reached",
                 Value::Null,
             ),
             Rejection::SurfaceDisabled(reason) => (
@@ -424,6 +444,11 @@ impl MpSdk {
                 let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
                 return media::compress_image(self, call).await;
             }
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.compressVideo" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return media::compress_video(self, call).await;
+            }
             _ => {}
         }
         #[cfg(feature = "request")]
@@ -503,6 +528,10 @@ impl MpSdk {
         match entry.name {
             #[cfg(feature = "request")]
             "MPRequest.abort" => request::abort(self, call),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.getTask" | "MPMedia.cancelTask" => {
+                media::video_task(self, call, entry.name == "MPMedia.cancelTask")
+            }
             "MPAuth.watch" => {
                 let watches = self
                     .tickets
@@ -544,10 +573,22 @@ impl MpSdk {
                 {
                     return Err(error(Rejection::InvalidField("task_id")));
                 }
-                let (_, watches) = self
+                let (_session, watches) = self
                     .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
-                Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Waiting)}))
+                let initial = subscription::BridgeSnapshot::Waiting;
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                let initial = if let (BridgeStream::Media, Some(task_id)) =
+                    (stream, media::task_id(&call.parameters))
+                {
+                    self.video_tasks(&_session)
+                        .and_then(|tasks| tasks.find(task_id))
+                        .map_err(|cause| BridgeError::from_sdk(cause, request_id))?
+                        .map_or(initial, subscription::BridgeSnapshot::MediaTask)
+                } else {
+                    initial
+                };
+                Ok(json!({"sub": watches.watch(initial)}))
             }
             "MPAuth.unwatch" | "MPFile.unwatch" | "MPMedia.unwatch" | "MPP2P.unwatch"
             | "MPUpdate.unwatch" | "MPIM.unwatch" => {
@@ -608,15 +649,22 @@ impl MpSdk {
             let (session, watches) = self
                 .bound_bridge_container(&policy.namespace, ticket, stream)
                 .map_err(failure)?;
-            let source = if matches!(
-                stream,
-                BridgeStream::File | BridgeStream::Media | BridgeStream::P2p
-            ) {
-                subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
-            } else {
-                subscription::BridgeSource::Readiness(Box::new(
+            let source = match stream {
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                BridgeStream::Media => subscription::BridgeSource::Media {
+                    lifetime: session.lifetime(self).map_err(failure)?,
+                    changes: self.video_tasks(&session).map_err(failure)?.subscribe(),
+                },
+                #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
+                BridgeStream::Media => {
+                    subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
+                }
+                BridgeStream::File | BridgeStream::P2p => {
+                    subscription::BridgeSource::Lifetime(session.lifetime(self).map_err(failure)?)
+                }
+                _ => subscription::BridgeSource::Readiness(Box::new(
                     session.subscribe_readiness().map_err(failure)?,
-                ))
+                )),
             };
             (watches, source)
         };

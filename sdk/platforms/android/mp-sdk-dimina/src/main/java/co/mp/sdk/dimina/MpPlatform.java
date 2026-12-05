@@ -22,6 +22,7 @@ import co.mp.sdk.MpSdkBuilder;
 import co.mp.sdk.PlatformConsentUi;
 import co.mp.sdk.PlatformDeviceSigner;
 import co.mp.sdk.VirtualPathResolver;
+import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -100,22 +101,26 @@ public final class MpPlatform implements AutoCloseable {
         init(context, config, signer, consent, null, callback);
     }
 
-    /** Installs the trusted Dimina sandbox mapping before starting the SDK runtime. */
+    /** Installs the Dimina sandbox mapping and native encoder before starting the SDK runtime. */
     public static void init(Context context, MpConfig config, PlatformDeviceSigner signer,
         PlatformConsentUi consent, VirtualPathResolver pathResolver, InitCallback callback) {
         Context application = context.getApplicationContext();
+        Context sdkContext = application == null ? context : application;
         Handler main = new Handler(Looper.getMainLooper());
         ExecutorService worker = Executors.newSingleThreadExecutor();
         worker.execute(() -> {
             try {
-                if (!MpAndroidRuntime.initialize(application == null ? context : application).getInitialized()) {
+                if (!MpAndroidRuntime.initialize(sdkContext).getInitialized()) {
                     failInit(worker, main, callback);
                     return;
                 }
                 MpSdkBuilder builder = new MpSdkBuilder(config, signer);
                 try {
                     if (consent != null) builder.setConsentUi(consent);
-                    if (pathResolver != null) builder.setPathResolver(pathResolver);
+                    if (pathResolver != null) {
+                        builder.setPathResolver(pathResolver);
+                        builder.setMediaProcessor(new MpAndroidPlatformMediaProcessor(sdkContext));
+                    }
                 } catch (Exception | LinkageError failure) {
                     builder.close();
                     throw failure;

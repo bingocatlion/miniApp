@@ -128,7 +128,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 
 `MPUpdate` 的 Rust 订阅从 `watch` 成功时开始收集账号转换，覆盖 `onEvent` 回调接入前的间隔。同一账号状态下，连接和同步进度只保留最新快照。每个逻辑订阅独立维护 256 条待送事件和自己的 `seq`。新增一条不可合并的转换导致超限时，该订阅丢弃积压，发送一次 `9015`，随后等待 JS 用 `unwatch` 和 `watch` 恢复。重建后的订阅在已有物理回调上从 `seq=1` 取得当前快照。票据关闭、过期或解绑时，已排队的快照作废，回调收到 `end`。
 
-文件、媒体和原生 P2P 的 `watch` 在编译特性、票据能力和账号绑定通过后登记订阅。文件、媒体请求须提供非空 `task_id`。订阅按票据和模块隔离，取消时仅释放所属订阅，票据失效时发送 `end`。文件传输、媒体任务与 P2P 业务消息接线按各业务变更交付。
+文件、媒体和原生 P2P 的 `watch` 在编译特性、票据能力和账号绑定通过后登记订阅。文件、媒体请求须提供非空 `task_id`。订阅按票据和模块隔离，取消时仅释放所属订阅，票据失效时发送 `end`。当前票据的原生视频任务从首个回调包开始提供最新状态，未绑定任务的订阅仍提供票据生命周期通知。文件传输与 P2P 业务消息按各业务变更交付。
 
 ## 6. 事件目录
 
@@ -193,16 +193,16 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `compressVideo` | `{path, quality?:"low"\|"medium"\|"high", bitrate_kbps?, max_resolution?}` | `{task_id}`（异步） |
 | `transcode` | `{path, container:"mp4", video_codec?:"h264"\|"hevc", audio_codec?:"aac"}` | `{task_id}` |
 | `compose` | `{timeline:{…CompositionVideoWithOverlays…}, output:{container, resolution}}`（[搬: media/composition.rs] 结构） | `{task_id}` |
-| `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?}` |
+| `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?, error_code?, error?}` |
 | `probe` | `{}` | `{video_encode:["h264",…], max_resolution, ffmpeg:boolean}` |
 | `animationLoad` `[C:animation]` | `{path \| sticker_id, format?:"lottie"\|"apng"}` | `{asset_id, width, height, frame_rate, duration_ms}` |
 | `animationCreatePlayer` / `play` / `pause` / `seek` / `release` | `{asset_id}` / `{player_id, …}` | `{player_id, state, frame}` |
 | `stickerPacks` `[C:animation]` | `{cursor?}` | `{items:[{pack_id, title, items:[{id, thumb_url, format}]}], next_cursor}` |
-| `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
+| `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?, error_code?, error?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
 
 配置沙箱解析器的 Swift 和 Kotlin 宿主可通过小程序的 `sdk.media.compressImage` 调用原生图片编码。入口检查当前票据的 `media` 能力、应用绑定和文件归属，回执只包含输出虚拟路径及图片元数据。输入缺失返回 1600，格式不支持返回 9016，超限返回 1304。Web 的画布处理接入前，WASM 对此原生入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用图片压缩)
 
-视频处理走 `PlatformMediaProcessor`（`bindings.md` §7）；无编码器 → 9016 `MediaUnsupported`，不得复制原文件冒充结果（与 dimina `compressVideo` 规则一致）。
+原生视频压缩复用 `PlatformMediaProcessor`。编码器缺失或无法生成重新编码的 MP4 时返回 9016。提交返回 `task_id`，应用随后用同一票据调用 `watch`。任务完成在订阅建立前也能通过首包和 `getTask` 取得。排队和运行进度为 0，终态为 100。失败快照嵌入脱敏的 `error`；取消或失败时 `error_code` 保留稳定代码。其他票据和不存在的任务查询或取消统一返回 1002。WASM 此阶段对三个原生视频入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用视频任务)
 
 ### MPStore `[C:store]`
 

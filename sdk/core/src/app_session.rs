@@ -29,7 +29,7 @@ mod media;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-mod video;
+pub(crate) mod video;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub use video::{AppVideoTask, CompressVideoOptions, VideoQuality};
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]
@@ -937,7 +937,10 @@ impl MpSdk {
 
     /// Returns the task table for this precise bound launch, without adopting another generation.
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-    fn video_tasks(self: &Arc<Self>, session: &AppSession) -> SdkResult<Arc<video::VideoTasks>> {
+    pub(crate) fn video_tasks(
+        self: &Arc<Self>,
+        session: &AppSession,
+    ) -> SdkResult<Arc<video::VideoTasks>> {
         self.with_bound_bridge_container(
             &session.namespace,
             session.ticket,

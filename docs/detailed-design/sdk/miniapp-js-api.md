@@ -200,6 +200,13 @@ type CompositionTimeline = Record<string, unknown>   // 结构见 mp-sdk-core me
 
 `MediaTask.taskId` 在宿主接受任务后可用。提交期间取消时，若宿主随后返回任务 ID，SDK 会取消该任务并释放订阅。媒体结果由任务流提供，订阅建立后再读取一次宿主状态，覆盖订阅前已经完成的任务。`AnimationPlayer.seek(ms)` 按素材帧率定位到协议的帧编号。
 
+配置沙箱解析器的 iOS 和 Android 宿主支持小程序压缩本地视频。返回的 `path` 指向当前应用临时目录中的 MP4。`onProgress` 当前报告运行前后的 0 和 100，终态区分成功、失败与取消。
+
+```ts
+const task = sdk.media.compressVideo({ path: selectedVirtualPath, quality: 'medium', maxResolution: 720 })
+const { path: compressedVideo } = await task
+```
+
 ## 8. mp.store
 
 ```ts

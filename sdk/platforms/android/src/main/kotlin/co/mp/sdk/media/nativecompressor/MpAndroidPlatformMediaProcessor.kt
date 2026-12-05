@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-class MpAndroidPlatformMediaProcessor(
+class MpAndroidPlatformMediaProcessor @JvmOverloads constructor(
     context: Context,
     private val timeoutSeconds: Long = 180,
 ) : PlatformMediaProcessor {

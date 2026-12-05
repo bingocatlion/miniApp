@@ -162,7 +162,9 @@ function runCatalogProbe(launch) {
         const rejected = !event.implemented ? 'not_implemented'
           : current === 'MPAuth.authorize' ? 'invalid_scope'
           : current === 'MPRequest.request' ? 'manifest_domain_denied'
-          : current === 'MPMedia.compressImage' ? 'path_resolver_unavailable' : null
+          : current === 'MPMedia.compressImage' ? 'path_resolver_unavailable'
+          : current === 'MPMedia.compressVideo' ? 'media_unsupported'
+          : current === 'MPMedia.getTask' || current === 'MPMedia.cancelTask' ? 'media_task_missing' : null
         if (rejected) {
           if (!equals(response.failure, failure(rejected, current))) return fail(current + ':failure')
         } else if (event.event === '__hello') {

@@ -271,6 +271,8 @@ val thumbnail = media.compressImage(CompressImageOptions(
 
 `videoTask` 查询当前状态，`cancelVideoTask` 取消待处理或运行中的任务。取消或关闭票据后，SDK 请求编码器停止，等待其回执并清除未发布文件。缺少编码器时返回 9016。SDK 每个启动票据最多保留 128 条视频任务记录。
 
+Swift 和 Android 的 Dimina 宿主用 `MpPlatform` 初始化时，传入 `VirtualPathResolver` 会同时装配该平台的视频编码器，小程序可调用 `sdk.media.compressVideo`。自行构建 SDK 的宿主可用 `setMediaProcessor` 注册自己的编码器。 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia)
+
 ```swift
 try builder.setMediaProcessor(processor: MpIOSPlatformMediaProcessor())
 let media = try appSession.media()

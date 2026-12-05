@@ -11,7 +11,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
-use tokio::sync::Semaphore;
+use tokio::sync::{watch, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -81,7 +81,7 @@ impl CompressVideoOptions {
 }
 
 /// One video job's public snapshot. Local filenames and encoder diagnostics stay with the host.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AppVideoTask {
     pub task_id: String,
     pub status: MediaTaskStatus,
@@ -91,12 +91,15 @@ pub struct AppVideoTask {
 }
 
 #[derive(Default)]
-pub(super) struct VideoTasks(Mutex<HashMap<String, Arc<VideoTask>>>);
+pub(crate) struct VideoTasks {
+    tasks: Mutex<HashMap<String, Arc<VideoTask>>>,
+    changed: watch::Sender<()>,
+}
 
 impl VideoTasks {
     /// Reserves a task without evicting completed results that the launch may still query.
     fn insert(&self, task_id: String) -> SdkResult<(Arc<VideoTask>, AppVideoTask)> {
-        let mut tasks = self.0.lock().map_err(|_| task_store_error())?;
+        let mut tasks = self.tasks.lock().map_err(|_| task_store_error())?;
         if tasks.len() >= MAX_TASKS_PER_LAUNCH {
             return Err(SdkError::api_failure(
                 1304,
@@ -113,6 +116,7 @@ impl VideoTasks {
         let task = Arc::new(VideoTask {
             snapshot: Mutex::new(initial.clone()),
             cancelled: CancellationToken::new(),
+            changed: self.changed.clone(),
         });
         tasks.insert(task_id, task.clone());
         Ok((task, initial))
@@ -120,24 +124,37 @@ impl VideoTasks {
 
     /// Looks up only IDs belonging to this launch.
     fn get(&self, task_id: &str) -> SdkResult<Arc<VideoTask>> {
-        self.0
-            .lock()
-            .map_err(|_| task_store_error())?
-            .get(task_id)
-            .cloned()
+        self.find(task_id)?
             .ok_or_else(|| SdkError::not_found("video task not found for this launch"))
+    }
+
+    /// Resolves the task for a logical watch without changing legacy lifetime-only watches.
+    pub(crate) fn find(&self, task_id: &str) -> SdkResult<Option<Arc<VideoTask>>> {
+        let tasks = self.tasks.lock().map_err(|_| task_store_error())?;
+        Ok(tasks.get(task_id).cloned())
+    }
+
+    /// Wakes the physical bridge stream when any task on this ticket changes.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
     }
 }
 
-struct VideoTask {
+pub(crate) struct VideoTask {
     snapshot: Mutex<AppVideoTask>,
     cancelled: CancellationToken,
+    changed: watch::Sender<()>,
 }
 
 impl VideoTask {
     /// Reads the task under the same lock used to settle completion and cancellation.
     fn snapshot(&self) -> SdkResult<MutexGuard<'_, AppVideoTask>> {
         self.snapshot.lock().map_err(|_| task_store_error())
+    }
+
+    /// Copies the public state without holding a lock during bridge delivery.
+    pub(crate) fn current(&self) -> SdkResult<AppVideoTask> {
+        Ok(self.snapshot()?.clone())
     }
 
     /// Moves an admitted task to running unless it was cancelled in the queue.
@@ -147,6 +164,7 @@ impl VideoTask {
             return Ok(false);
         }
         state.status = MediaTaskStatus::Running;
+        self.changed.send_replace(());
         Ok(true)
     }
 
@@ -161,6 +179,7 @@ impl VideoTask {
             state.progress = 100;
             state.error_code = Some(9003);
             self.cancelled.cancel();
+            self.changed.send_replace(());
         }
         Ok(state.clone())
     }
@@ -179,6 +198,7 @@ impl VideoTask {
         if lifetime.check().is_err() {
             state.status = MediaTaskStatus::Cancelled;
             state.error_code = Some(9003);
+            self.changed.send_replace(());
             return Ok(());
         }
         match result {
@@ -192,6 +212,7 @@ impl VideoTask {
                 state.error_code = Some(error.record().code);
             }
         }
+        self.changed.send_replace(());
         Ok(())
     }
 }
@@ -222,7 +243,7 @@ impl MediaClient {
     pub fn video_task(&self, task_id: &str) -> SdkResult<AppVideoTask> {
         let (_, lifetime, tasks) = self.video_context()?;
         let task = tasks.get(task_id)?;
-        let snapshot = task.snapshot()?.clone();
+        let snapshot = task.current()?;
         lifetime.check()?;
         Ok(snapshot)
     }
