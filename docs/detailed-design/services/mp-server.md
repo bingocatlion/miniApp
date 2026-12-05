@@ -285,6 +285,8 @@ Source 映射：search 的完成标记为 `processed_at`，analytics 为 `flushe
 
 IM updates 的配置和消费约定见 [IM 服务](mp-im.md)。
 
+发布接口先提交发布状态和 `search_outbox`，再返回成功。发布进程退出后，独立 worker 从 PostgreSQL 读取原代号，投影到租户索引并确认同一行。两种搜索引擎均通过发布进程被强制终止后启动 worker 的本机合同。两个进程各自使用进程内 Basu。 [崩溃恢复合同](../../../crates/mp-server/tests/contract/dev_release_sa01.rs) [双引擎回执](../../gates/evidence/f4-local-search-after-api-crash/receipt.json)
+
 `MqClient::subscribe_with_group(topic, Some(group))` 为同组成员共享每条消息。独立消费组各自收到完整副本。传入 `None` 或调用 `subscribe(topic)` 建立普通订阅。Basu 的主题、消息和游标都属于当前进程。Core NATS 按 subject 路由在线订阅，JetStream 的持久主题由流配置管理。
 
 ```rust

@@ -497,3 +497,151 @@ async fn should_publish_and_delist_via_native_search_projection(
     captcha.stop(true).await;
     index.delete_index(&schema.name).await.unwrap();
 }
+
+/// A fresh worker projects a committed publication even after the API process loses its local bus.
+#[rstest::rstest]
+#[case::typesense("TYPESENSE", "typesense", SearchBackend::Typesense)]
+#[case::meilisearch("MEILISEARCH", "meilisearch", SearchBackend::Meilisearch)]
+#[actix_web::test]
+async fn should_project_search_after_crash_before_bus_delivery(
+    #[case] fixture_engine: &str,
+    #[case] engine: &str,
+    #[case] backend: SearchBackend,
+) {
+    let (database_url, mut db, tenant) = fixture();
+    let app = Uuid::now_v7();
+    let app_ref = PublicIdKind::MiniApp.encode(app.as_u128());
+    let org = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let mut worker_url = reqwest::Url::parse(&database_url).unwrap();
+    let api_role = worker_url.username();
+    let worker_role = format!("search_recovery_{}", Uuid::new_v4().simple());
+    db.batch_execute(&format!(
+        "GRANT mp_release_app TO {api_role};
+         CREATE ROLE {worker_role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_identity_app,mp_platform_app,mp_search_worker TO {worker_role};
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES ('g','u:81','developer_account','{tenant}');
+         INSERT INTO mp_saas.tenant_plan (name,is_default,storage_quota_gb) VALUES ('Search recovery',true,1);
+         INSERT INTO mp_developer.developer_org (id,tenant_id,org_ref,name,owner_user_id,state)
+            VALUES ('{org}','{tenant}','search-recovery-org','Search recovery org',81,'active');
+         INSERT INTO mp_developer.developer_member (org_id,user_id,role) VALUES ('{org}',81,'owner');
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name,state,revision)
+            VALUES ('{app}','{tenant}','{org}','{app_ref}','Crash recovery notes','active',5);
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+            VALUES ('{host}','{tenant}','search-recovery-host','Search recovery host',ARRAY['web']);
+         INSERT INTO mp_release.miniapp_host_binding (tenant_id,miniapp_id,host_app_id,state)
+            VALUES ('{tenant}','{app}','{host}','approved');"
+    )).unwrap();
+    worker_url.set_username(&worker_role).unwrap();
+
+    let endpoint = std::env::var(format!("MP_TEST_{fixture_engine}_URL")).unwrap();
+    assert_eq!(
+        reqwest::Url::parse(&endpoint).unwrap().host_str(),
+        Some("127.0.0.1")
+    );
+    let engine_key = std::env::var(format!("MP_TEST_{fixture_engine}_API_KEY")).unwrap();
+    let index = SearchClient::configured(
+        Default::default(),
+        backend,
+        Some(&endpoint),
+        Some(&engine_key),
+    )
+    .await
+    .unwrap();
+    let index_prefix = "mp_search_crash_contract_";
+    let alias = IndexKind::MiniApps.alias(index_prefix, tenant);
+    assert!(index.get_alias(&alias).await.unwrap().is_none());
+    let redis = std::env::var("MP_TEST_REDIS_URL").unwrap();
+    let cache_prefix = format!("search-crash-contract-{tenant}");
+    let api_dir = tempfile::tempdir().unwrap();
+    let (version, _) = seed_version(&mut db, api_dir.path(), tenant, app, "1.0.0");
+    let (mut api, captcha, client, origin) = running_console_with_settings(
+        &database_url,
+        api_dir.path(),
+        &redis,
+        &cache_prefix,
+        &[("PACKAGE_BUCKET", "private"), ("MQ_BACKEND", "basu")],
+    )
+    .await;
+    let token = developer_token(&client, &origin).await;
+    let (status, response, replayed) = publish(
+        &client,
+        &format!("{origin}/api/v1/dev/apps/{app_ref}/releases"),
+        &token,
+        Uuid::now_v7(),
+        &json!({"version_ref":version,"ratio":100,"expected_revision":5}),
+    )
+    .await;
+    assert_eq!((status, replayed), (StatusCode::OK, false), "{response}");
+    let version_code = response["data"]["release"]["version_code"]
+        .as_i64()
+        .unwrap();
+    let api_pid = api.id().unwrap();
+    // No indexer has started. Force-kill the API and its in-process Basu bus after the commit.
+    api.kill().await.unwrap();
+    assert!(!api.wait().await.unwrap().success());
+    captcha.stop(true).await;
+    let pending = outbox(&mut db, tenant, app);
+    let [pending] = pending.as_slice() else {
+        panic!("exactly one projection must survive the API crash: {pending:?}");
+    };
+    assert!(pending.generation > 0 && !pending.processed, "{pending:?}");
+    assert!(
+        index.get_alias(&alias).await.unwrap().is_none(),
+        "no projection before worker startup"
+    );
+
+    let worker_dir = tempfile::tempdir().unwrap();
+    let worker_port = TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut worker = adapter_startup::spawn_server(
+        worker_dir.path(),
+        worker_url.as_str(),
+        worker_port,
+        &[
+            ("MP_ROLE", "worker"),
+            ("MQ_BACKEND", "basu"),
+            ("REDIS_URL", &redis),
+            ("REDIS_KEY_PREFIX", &cache_prefix),
+            ("SEARCH_ENGINE", engine),
+            ("SEARCH_URL", &endpoint),
+            ("SEARCH_API_KEY", &engine_key),
+            ("SEARCH_INDEX_PREFIX", index_prefix),
+        ],
+    );
+    assert_ne!(worker.id(), Some(api_pid));
+    let recovered = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            assert!(
+                worker.try_wait().unwrap().is_none(),
+                "search worker exited: {}",
+                fs::read_to_string(worker_dir.path().join("stderr.log")).unwrap()
+            );
+            let rows = outbox(&mut db, tenant, app);
+            let [row] = rows.as_slice() else {
+                panic!("recovery changed the outbox identity: {rows:?}")
+            };
+            assert_eq!(row.generation, pending.generation);
+            if row.processed {
+                break row.generation;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the independent search worker must acknowledge the committed outbox");
+    let document = index.get_document(&alias, &app.to_string()).await.unwrap();
+    assert_eq!(document["app_id"], app_ref);
+    assert_eq!(document["listing"], "listed");
+    assert_eq!(document["version_code"], version_code);
+    assert_eq!(document["generation"], recovered);
+    worker.kill().await.unwrap();
+    let physical = index.get_alias(&alias).await.unwrap().unwrap();
+    index.delete_index(&physical).await.unwrap();
+    println!(
+        "SEARCH_AFTER_API_CRASH_PASS engine={engine} generation={recovered} version={version_code}"
+    );
+}

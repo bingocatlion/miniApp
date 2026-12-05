@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-06",
+  "task": "F4 6.4 durable search projection after API process crash",
+  "base_revision": "f219a1a0e0ae25528718d04b888a1bd593311dfb",
+  "runtime": {
+    "postgres": "Docker PostgreSQL 17",
+    "redis": "Docker Redis 7",
+    "typesense": "27.1",
+    "meilisearch": "1.12.8",
+    "platform_bus": "process-local Basu"
+  },
+  "artifact_digests": {
+    "server_executable_sha256": "2675250eb1377203f73766d035529ea0d218d61252e43155e8ff6c6503d46be5",
+    "contract_executable_sha256": "2b6a6e8b1653d3837daadac283d4b0a48cdcdb0f2e0591373ea8f39359cfdf07"
+  },
+  "recovery_contracts": [
+    {
+      "case": "dev_release_runtime::sa01::should_project_search_after_crash_before_bus_delivery::case_1_typesense",
+      "engine": "typesense",
+      "version": 1000,
+      "generation_acknowledged": 1,
+      "outbox_rows_present_after_crash": 1,
+      "index_alias_present_before_worker": false,
+      "publisher_force_killed": true,
+      "worker_process_recovered_document": true
+    },
+    {
+      "case": "dev_release_runtime::sa01::should_project_search_after_crash_before_bus_delivery::case_2_meilisearch",
+      "engine": "meilisearch",
+      "version": 1000,
+      "generation_acknowledged": 1,
+      "outbox_rows_present_after_crash": 1,
+      "index_alias_present_before_worker": false,
+      "publisher_force_killed": true,
+      "worker_process_recovered_document": true
+    }
+  ],
+  "normal_publication_contracts": [
+    {
+      "case": "dev_release_runtime::sa01::should_publish_and_delist_via_native_search_projection::case_1_typesense",
+      "engine": "typesense",
+      "stable_version": 1000,
+      "published_generation": 2,
+      "delisted_generation": 4,
+      "search_hits": [
+        1,
+        0,
+        0
+      ],
+      "delisted_manifest_code": 3301
+    },
+    {
+      "case": "dev_release_runtime::sa01::should_publish_and_delist_via_native_search_projection::case_2_meilisearch",
+      "engine": "meilisearch",
+      "stable_version": 1000,
+      "published_generation": 2,
+      "delisted_generation": 4,
+      "search_hits": [
+        1,
+        0,
+        0
+      ],
+      "delisted_manifest_code": 3301
+    }
+  ],
+  "passed": 4,
+  "failed": 0,
+  "documentation_links_checked": 8
+}
