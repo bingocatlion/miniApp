@@ -959,10 +959,10 @@ impl TransferExecutionContext {
     /// Fail fast when a pause or cancel command has interrupted the current request.
     pub async fn check_control(&self) -> SdkResult<()> {
         if self.cancel_token.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         if self.pause_token.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         Ok(())
     }
@@ -1692,7 +1692,7 @@ impl FileTransferQueue {
     /// Rejects commands that could schedule work or overwrite snapshots on a closed queue.
     pub(crate) fn ensure_open(&self) -> SdkResult<()> {
         if self.inner.closing.is_cancelled() {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         Ok(())
     }
@@ -1761,7 +1761,7 @@ impl FileTransferQueue {
             Ok(result) => result,
             Err(_) => {
                 tracing::warn!("file transfer shutdown deadline expired");
-                Err(SdkError::Timeout)
+                Err(crate::SdkError::timeout())
             }
         }
     }
@@ -1877,11 +1877,11 @@ impl FileTransferQueue {
         let kind = queued.request.kind;
         let ctx = TransferExecutionContext::new(queue.clone(), queued.control.clone());
         let result = if queue.inner.closing.is_cancelled() {
-            Err(SdkError::OperationCancelled)
+            Err(crate::SdkError::operation_cancelled())
         } else {
             tokio::select! {
                 biased;
-                _ = queue.inner.force_stop.cancelled() => Err(SdkError::OperationCancelled),
+                _ = queue.inner.force_stop.cancelled() => Err(crate::SdkError::operation_cancelled()),
                 result = async {
                     match kind {
                         FileTransferKind::Upload => executor.execute_upload(queued.request, ctx).await,
@@ -1942,7 +1942,10 @@ impl FileTransferQueue {
                             task.touch();
                             release_request = true;
                         }
-                        Err(SdkError::OperationCancelled) => {
+                        Err(crate::SdkError {
+                            diagnostic: crate::SdkErrorKind::OperationCancelled,
+                            ..
+                        }) => {
                             task.status = match task.status {
                                 FileTransferStatus::Cancelling | FileTransferStatus::Cancelled => {
                                     FileTransferStatus::Cancelled
@@ -2026,10 +2029,10 @@ impl FileTransferQueue {
                 limit = MAX_UNFINISHED_UPLOADS,
                 "application upload queue is full"
             );
-            return Err(SdkError::Api {
-                code: 9017,
-                message: "application upload queue is full".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                9017,
+                "application upload queue is full".into(),
+            ));
         }
         Ok(())
     }
@@ -2083,7 +2086,10 @@ impl FileTransferQueue {
 
     fn failure_code_for_error(err: &SdkError) -> Option<String> {
         match err {
-            SdkError::NotFound(_) => Some("not_found".to_string()),
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotFound(_),
+                ..
+            } => Some("not_found".to_string()),
             _ => None,
         }
     }
@@ -2253,7 +2259,13 @@ mod tests {
             .unwrap();
 
         let started = tokio::time::Instant::now();
-        assert!(matches!(queue.shutdown().await, Err(SdkError::Timeout)));
+        assert!(matches!(
+            queue.shutdown().await,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Timeout,
+                ..
+            })
+        ));
         assert_eq!(started.elapsed(), TRANSFER_SHUTDOWN_TIMEOUT);
         tokio::time::resume();
         tokio::time::timeout(
@@ -2339,7 +2351,7 @@ mod tests {
             ctx: TransferExecutionContext,
         ) -> SdkResult<Option<String>> {
             ctx.interruption_token().cancelled().await;
-            Err(SdkError::OperationCancelled)
+            Err(crate::SdkError::operation_cancelled())
         }
     }
 

@@ -1094,7 +1094,10 @@ async fn failed_upload_admission_or_cancellation_does_not_change_quota_state() {
     store.fail_next_save.store(true, Ordering::SeqCst);
     assert!(matches!(
         queue.enqueue_upload(request()).await,
-        Err(SdkError::StorageError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        })
     ));
     assert!(queue
         .list_tasks(Some(FileTransferKind::Upload), None)
@@ -1106,7 +1109,10 @@ async fn failed_upload_admission_or_cancellation_does_not_change_quota_state() {
     store.fail_next_save.store(true, Ordering::SeqCst);
     assert!(matches!(
         queue.cancel_task(&task.task_id).await,
-        Err(SdkError::StorageError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        })
     ));
     assert_eq!(
         queue.get_task(&task.task_id).await.unwrap().status,

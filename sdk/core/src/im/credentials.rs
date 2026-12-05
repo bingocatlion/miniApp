@@ -431,7 +431,7 @@ impl ImCredentials {
             .await
             .map_err(|error| match error {
                 im_protocol::ProtocolError::RpcError { code, message } => {
-                    SdkError::Api { code, message }
+                    crate::SdkError::api_failure(code, message)
                 }
                 other => SdkError::ConnectionError(other.to_string()),
             })
@@ -589,15 +589,27 @@ fn is_transient(error: &SdkError) -> bool {
     const AUTH_RATE_LIMITED: i32 = 1005;
     matches!(
         error,
-        SdkError::NetworkError(_) | SdkError::Network(_) | SdkError::ConnectionError(_)
-    ) || matches!(error, SdkError::Platform(failure) if matches!(failure.code, AUTH_UNAVAILABLE | AUTH_RATE_LIMITED))
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        } | crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Network(_),
+            ..
+        } | crate::SdkError {
+            diagnostic: crate::SdkErrorKind::ConnectionError(_),
+            ..
+        }
+    ) || matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::Platform, record: failure, .. } if matches!(failure.code, AUTH_UNAVAILABLE | AUTH_RATE_LIMITED))
         || matches!(
             error,
-            SdkError::Api {
-                code: AUTH_UNAVAILABLE
-                    | AUTH_RATE_LIMITED
-                    | error_code::UNAVAILABLE
-                    | error_code::RATE_LIMITED,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api {
+                    code: AUTH_UNAVAILABLE
+                        | AUTH_RATE_LIMITED
+                        | error_code::UNAVAILABLE
+                        | error_code::RATE_LIMITED,
+                    ..
+                },
                 ..
             }
         )

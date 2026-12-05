@@ -81,7 +81,11 @@ pub(super) fn inbox_position_ahead(error: &SdkError, requested_qts: i64) -> Opti
 
 /// Decodes a named range error from either the gateway message or its direct form.
 fn position_ahead_details(error: &SdkError) -> Option<serde_json::Value> {
-    let SdkError::Api { code: 400, message } = error else {
+    let crate::SdkError {
+        diagnostic: crate::SdkErrorKind::Api { code: 400, message },
+        ..
+    } = error
+    else {
         return None;
     };
     let message = message.strip_prefix("RPC error: 400 - ").unwrap_or(message);
@@ -92,7 +96,11 @@ fn position_ahead_details(error: &SdkError) -> Option<serde_json::Value> {
 
 /// Recognizes the guard that reports an ACK beyond this connection's delivery watermark.
 pub(super) fn inbox_ack_beyond_delivered(error: &SdkError) -> bool {
-    let SdkError::Api { code: 400, message } = error else {
+    let crate::SdkError {
+        diagnostic: crate::SdkErrorKind::Api { code: 400, message },
+        ..
+    } = error
+    else {
         return false;
     };
     let message = message.strip_prefix("RPC error: 400 - ").unwrap_or(message);

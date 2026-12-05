@@ -185,7 +185,7 @@ pub use conversations::{
 };
 #[cfg(feature = "im")]
 pub use dialog_id::{DialogId, PeerType as DialogPeerType};
-pub use error::{SdkError, SdkResult};
+pub use error::{SdkError, SdkErrorKind, SdkResult};
 pub use error_record::SdkErrorRecord;
 #[cfg(feature = "updates")]
 pub use facade::HostIdentity;

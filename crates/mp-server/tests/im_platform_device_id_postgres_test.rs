@@ -3892,7 +3892,10 @@ async fn exercise_bound_platform_credentials(
     renewed.device_id = 0;
     assert!(matches!(
         renewed.reauthenticate(&runtime).await,
-        Err(mp_sdk_core::errors::SdkError::Auth(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Auth(_),
+            ..
+        })
     ));
     renewed.device_id = expected_device;
     assert_eq!(
@@ -5208,7 +5211,10 @@ async fn verify_bound_app_outbox(
     let invalid_id = Uuid::now_v7();
     assert!(matches!(
         connected.queue_message(Uuid::nil(), invalid.clone()).await,
-        Err(mp_sdk_core::SdkError::InvalidInput(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
     ));
     assert_eq!(connected.outbox_status(invalid_id).await.unwrap(), None);
     connected.queue_message(invalid_id, invalid).await.unwrap();
@@ -6382,12 +6388,18 @@ async fn verify_sdk_peer_registration(
     publish_foreign_key.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(matches!(
         bound.p2p_certificate_identity().await,
-        Err(mp_sdk_core::SdkError::AuthenticationError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        })
     ));
     publish_foreign_key.store(false, std::sync::atomic::Ordering::SeqCst);
     assert!(matches!(
         bound.register_p2p_endpoint(endpoint(""), 60).await,
-        Err(mp_sdk_core::SdkError::InvalidInput(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
     ));
     let registered = bound
         .register_p2p_endpoint(endpoint("bound-peer"), 60)

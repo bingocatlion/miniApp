@@ -100,12 +100,12 @@ impl ModuleSet {
         any(feature = "store", feature = "im", feature = "request")
     ))]
     pub(crate) fn require(self, module: SdkModule) -> SdkResult<()> {
-        self.contains(module)
-            .then_some(())
-            .ok_or_else(|| SdkError::Api {
-                code: 9012,
-                message: format!("{} module is disabled by the SDK host", module.name()),
-            })
+        self.contains(module).then_some(()).ok_or_else(|| {
+            SdkError::api_failure(
+                9012,
+                format!("{} module is disabled by the SDK host", module.name()),
+            )
+        })
     }
 
     /// Rejects unavailable module configuration before taking ownership of storage or a runtime.
@@ -114,16 +114,13 @@ impl ModuleSet {
             .into_iter()
             .find(|module| self.contains(*module) && !module.is_compiled())
         {
-            return Err(SdkError::Api {
-                code: 9012,
-                message: format!("{} module is not compiled for this target", module.name()),
-            });
+            return Err(SdkError::api_failure(
+                9012,
+                format!("{} module is not compiled for this target", module.name()),
+            ));
         }
         if self.contains(SdkModule::P2p) && !self.contains(SdkModule::Im) {
-            return Err(SdkError::Api {
-                code: 9012,
-                message: "p2p module requires im".into(),
-            });
+            return Err(SdkError::api_failure(9012, "p2p module requires im".into()));
         }
         Ok(())
     }

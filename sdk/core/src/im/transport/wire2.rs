@@ -277,7 +277,10 @@ mod tests {
         let settings = Wire2Settings::from_auth_json(&doc).unwrap();
         assert!(matches!(
             settings.wire_client_config(now()),
-            Err(SdkError::Crypto(_))
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Crypto(_),
+                ..
+            })
         ));
     }
 
@@ -329,7 +332,10 @@ mod tests {
         let bad = serde_json::json!({"wire2_device_key": hex::encode(DEVICE), "wire2_server_public_key": hex::encode([1u8; 32]), "device_id": 2001});
         assert!(matches!(
             Wire2Settings::from_auth_json(&bad),
-            Err(SdkError::Config(_))
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Config(_),
+                ..
+            })
         ));
     }
 
@@ -368,7 +374,10 @@ mod tests {
         .await;
         assert!(matches!(
             fetch_signed_key_set(&url, &root_public(ROOT_SEED), now()).await,
-            Err(SdkError::Crypto(_))
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Crypto(_),
+                ..
+            })
         ));
         let url = serve_once(
             "503 Service Unavailable",
@@ -377,7 +386,10 @@ mod tests {
         .await;
         assert!(matches!(
             fetch_signed_key_set(&url, &root_public(ROOT_SEED), now()).await,
-            Err(SdkError::Network(_))
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Network(_),
+                ..
+            })
         ));
     }
 }

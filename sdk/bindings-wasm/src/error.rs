@@ -76,8 +76,15 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
     );
 
     let api_code = match &error {
-        mp_sdk_core::errors::SdkError::Api { code, .. } => Some(*code),
-        mp_sdk_core::errors::SdkError::Platform(error) => Some(error.code),
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code, .. },
+            ..
+        } => Some(*code),
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+            record: error,
+            ..
+        } => Some(error.code),
         _ => None,
     };
     if let Some(code) = api_code {
@@ -87,7 +94,12 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
             &JsValue::from_f64(code as f64),
         );
     }
-    if let mp_sdk_core::errors::SdkError::Platform(record) = &error {
+    if let mp_sdk_core::SdkError {
+        diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+        record,
+        ..
+    } = &error
+    {
         if let Ok(data) = js_sys::JSON::parse(&record.to_json()) {
             Object::assign(&js_object, &Object::from(data));
         }

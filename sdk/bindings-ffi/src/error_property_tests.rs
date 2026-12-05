@@ -17,19 +17,19 @@ fn core_error_strategy() -> impl Strategy<Value = CoreSdkError> {
         short_message().prop_map(CoreSdkError::AuthenticationError),
         short_message().prop_map(CoreSdkError::FileOperationError),
         short_message().prop_map(CoreSdkError::InvalidInput),
-        Just(CoreSdkError::OperationCancelled),
+        Just(mp_sdk_core::SdkError::operation_cancelled()),
         short_message().prop_map(CoreSdkError::StorageError),
-        Just(CoreSdkError::NotInitialized),
+        Just(mp_sdk_core::SdkError::not_initialized()),
         short_message().prop_map(CoreSdkError::ConfigurationError),
         short_message().prop_map(CoreSdkError::SerializationError),
-        Just(CoreSdkError::Timeout),
+        Just(mp_sdk_core::SdkError::timeout()),
         short_message().prop_map(CoreSdkError::PermissionDenied),
         short_message().prop_map(CoreSdkError::NotFound),
         short_message().prop_map(CoreSdkError::AlreadyExists),
         short_message().prop_map(CoreSdkError::Internal),
         short_message().prop_map(CoreSdkError::Unknown),
         (0i32..=999i32, short_message())
-            .prop_map(|(code, message)| CoreSdkError::Api { code, message }),
+            .prop_map(|(code, message)| mp_sdk_core::SdkError::api_failure(code, message)),
     ]
 }
 
@@ -113,8 +113,8 @@ proptest! {
         let round_trip = CoreSdkError::from(ffi_error);
 
         prop_assert_eq!(
-            std::mem::discriminant(&core_error),
-            std::mem::discriminant(&round_trip),
+            std::mem::discriminant(&core_error.diagnostic),
+            std::mem::discriminant(&round_trip.diagnostic),
             "Core error variant should be preserved after FFI round-trip"
         );
     }

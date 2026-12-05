@@ -119,10 +119,9 @@ fn wire2_outbox_not_ready() -> JsValue {
 /// Preserves input, rejection and storage categories across the browser boundary.
 #[cfg(target_arch = "wasm32")]
 fn map_outbox_error(error: mp_sdk_core::SdkError) -> JsValue {
-    use mp_sdk_core::SdkError;
     let kind = match error {
-        SdkError::InvalidInput(_) => "InvalidInput",
-        SdkError::Api { code: 409, .. } => "Conflict",
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_), .. } => "InvalidInput",
+        mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, .. }, .. } => "Conflict",
         _ => "StorageUnavailable",
     };
     to_js_sdk_error(kind, error.to_string())

@@ -166,7 +166,10 @@ mod tests {
         *host.0.lock().unwrap() = Some("malformed!".into());
         assert!(matches!(
             port.get("sdk-profile").await,
-            Err(SdkError::StorageError(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+                ..
+            })
         ));
         port.delete("sdk-profile").await.unwrap();
         assert!(port.get("sdk-profile").await.unwrap().is_none());

@@ -248,11 +248,20 @@ pub(crate) fn response(
 
 /// Maps canonical validation and readiness failures to stable JavaScript error kinds.
 pub(super) fn history_error(error: mp_sdk_core::errors::SdkError) -> JsValue {
-    use mp_sdk_core::errors::SdkError::{Config, InvalidInput, NotConnected};
+    use mp_sdk_core::{SdkError, SdkErrorKind};
     match error {
-        Config(message) => to_js_sdk_error("NotReady", message),
-        InvalidInput(message) => to_js_sdk_error("InvalidInput", message),
-        NotConnected(message) => to_js_sdk_error("NotConnected", message),
+        SdkError {
+            diagnostic: SdkErrorKind::Config(message),
+            ..
+        } => to_js_sdk_error("NotReady", message),
+        SdkError {
+            diagnostic: SdkErrorKind::InvalidInput(message),
+            ..
+        } => to_js_sdk_error("InvalidInput", message),
+        SdkError {
+            diagnostic: SdkErrorKind::NotConnected(message),
+            ..
+        } => to_js_sdk_error("NotConnected", message),
         other => map_core_error(other),
     }
 }

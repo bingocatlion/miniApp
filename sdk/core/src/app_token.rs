@@ -576,7 +576,7 @@ impl Drop for TokenOperation {
     /// Wakes waiters if the leader was cancelled, with the old refresh already retired locally.
     fn drop(&mut self) {
         if !self.finished {
-            let _cancelled = self.publish(Err(SdkError::OperationCancelled));
+            let _cancelled = self.publish(Err(crate::SdkError::operation_cancelled()));
         }
     }
 }
@@ -618,10 +618,7 @@ fn invalid_scope() -> SdkError {
 
 /// Reports platform Auth rejection without showing a bearer or verification proof.
 pub(crate) fn auth_rejected(code: i32) -> SdkError {
-    SdkError::Api {
-        code,
-        message: "SDK application OAuth grant rejected".into(),
-    }
+    crate::SdkError::api_failure(code, "SDK application OAuth grant rejected".into())
 }
 
 /// Rejects a response with mismatched scope, invalid fields or expired authority.
@@ -631,8 +628,5 @@ pub(crate) fn invalid_receipt() -> SdkError {
 
 /// Rejects a token provider for an application binding that is no longer current.
 fn inactive() -> SdkError {
-    SdkError::Api {
-        code: 9010,
-        message: "application token provider is no longer bound".into(),
-    }
+    crate::SdkError::api_failure(9010, "application token provider is no longer bound".into())
 }

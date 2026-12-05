@@ -2,161 +2,206 @@
 //!
 //! This module defines the error types used throughout the SDK.
 
-use thiserror::Error;
+use std::{fmt, ops::Deref};
+
+use crate::SdkErrorRecord;
 
 /// Result type alias for SDK operations
 pub type SdkResult<T> = Result<T, SdkError>;
 
-/// Main error type for the Owl SDK
-#[derive(Error, Debug, Clone)]
-pub enum SdkError {
+/// Structured failure returned by the platform and IM SDK.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct SdkError {
+    /// Legacy diagnostic, used by IM recovery and error adapters.
+    #[doc(hidden)]
+    pub diagnostic: SdkErrorKind,
+    /// Canonical error fields shared by Rust, C ABI, WASM and UniFFI.
+    #[doc(hidden)]
+    pub record: Box<SdkErrorRecord>,
+}
+
+/// Legacy diagnostic carried by an SDK error where compatibility code needs it.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub enum SdkErrorKind {
     /// Network-related errors
-    #[error("Network error: {0}")]
     NetworkError(String),
 
     /// Authentication-related errors
-    #[error("Authentication error: {0}")]
     AuthenticationError(String),
 
     /// File operation errors
-    #[error("File operation error: {0}")]
     FileOperationError(String),
 
     /// Invalid input provided
-    #[error("Invalid input: {0}")]
     InvalidInput(String),
 
     /// Validation error (legacy compatibility)
-    #[error("Validation error: {0}")]
     Validation(String),
 
     /// Operation was cancelled
-    #[error("Operation cancelled")]
     OperationCancelled,
 
     /// Storage-related errors
-    #[error("Storage error: {0}")]
     StorageError(String),
 
     /// SDK not initialized
-    #[error("SDK not initialized")]
     NotInitialized,
 
     /// A live platform SDK already holds the requested storage root.
-    #[error("SDK already initialized with different configuration")]
     AlreadyInitialized,
 
     /// Configuration error
-    #[error("Configuration error: {0}")]
     ConfigurationError(String),
 
     /// Serialization/deserialization error
-    #[error("Serialization error: {0}")]
     SerializationError(String),
 
     /// Parse error (legacy compatibility)
-    #[error("Parse error: {0}")]
     Parse(String),
 
     /// API error with status code (legacy compatibility)
-    #[error("API error: {code} - {message}")]
     Api { code: i32, message: String },
 
     /// Structured error returned by a platform HTTP endpoint.
-    #[error(transparent)]
-    Platform(#[from] Box<crate::PlatformError>),
+    Platform,
 
     /// Timeout error
-    #[error("Operation timed out")]
     Timeout,
 
     /// Permission denied
-    #[error("Permission denied: {0}")]
     PermissionDenied(String),
 
     /// Resource not found
-    #[error("Resource not found: {0}")]
     NotFound(String),
 
     /// Resource already exists
-    #[error("Resource already exists: {0}")]
     AlreadyExists(String),
 
     /// Internal error
-    #[error("Internal error: {0}")]
     Internal(String),
 
     /// Unknown error
-    #[error("Unknown error: {0}")]
     Unknown(String),
 
     /// Transport failure reported by the IM protocol.
-    #[error("Network error: {0}")]
     Network(String),
 
     /// Authentication failure reported by the IM protocol.
-    #[error("Authentication error: {0}")]
     Auth(String),
 
     /// 序列化/反序列化错误
-    #[error("Serialization error: {0}")]
     Serialization(String),
 
     /// 配置错误
-    #[error("Configuration error: {0}")]
     Config(String),
 
     /// 加密/解密错误
-    #[error("Crypto error: {0}")]
     Crypto(String),
 
     /// IO 错误
-    #[error("IO error: {0}")]
     Io(String),
 
     /// 连接错误
-    #[error("Connection error: {0}")]
     ConnectionError(String),
 
     /// 未连接错误
-    #[error("Not connected: {0}")]
     NotConnected(String),
 
     /// 消息错误
-    #[error("Message error: {0}")]
     MessageError(String),
 
     /// 内部错误
-    #[error("Internal error: {0}")]
     InternalError(String),
 
     /// 数据库操作错误（Updates 存储层）
-    #[error("Database error: {0}")]
     DatabaseError(String),
 
     /// RPC 调用超时
-    #[error("RPC timeout")]
     RpcTimeout,
 
     /// 数据库迁移错误
-    #[error("Migration v{version} failed: {message}")]
     MigrationError { version: i32, message: String },
 
     /// 跨租户通信被拒绝（403）
-    #[error("Tenant isolation violation")]
     TenantIsolationViolation,
 
     /// 增值功能未开通（403）
-    #[error("Feature not available: {0}")]
     FeatureNotAvailable(String),
 
     /// 配额超限（429）
-    #[error("Quota exceeded: resource={resource}, limit={limit}, current={current}")]
     QuotaExceeded {
         resource: String,
         limit: u64,
         current: u64,
     },
+}
+
+impl fmt::Display for SdkErrorKind {
+    /// Formats the legacy diagnostic for callers that use its established text.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NetworkError(message) => write!(formatter, "Network error: {message}"),
+            Self::AuthenticationError(message) => {
+                write!(formatter, "Authentication error: {message}")
+            }
+            Self::FileOperationError(message) => {
+                write!(formatter, "File operation error: {message}")
+            }
+            Self::InvalidInput(message) => write!(formatter, "Invalid input: {message}"),
+            Self::Validation(message) => write!(formatter, "Validation error: {message}"),
+            Self::OperationCancelled => write!(formatter, "Operation cancelled"),
+            Self::StorageError(message) => write!(formatter, "Storage error: {message}"),
+            Self::NotInitialized => write!(formatter, "SDK not initialized"),
+            Self::AlreadyInitialized => write!(
+                formatter,
+                "SDK already initialized with different configuration"
+            ),
+            Self::ConfigurationError(message) => {
+                write!(formatter, "Configuration error: {message}")
+            }
+            Self::SerializationError(message) => {
+                write!(formatter, "Serialization error: {message}")
+            }
+            Self::Parse(message) => write!(formatter, "Parse error: {message}"),
+            Self::Api { code, message } => write!(formatter, "API error: {code} - {message}"),
+            Self::Platform => write!(formatter, "Platform rejection"),
+            Self::Timeout => write!(formatter, "Operation timed out"),
+            Self::PermissionDenied(message) => write!(formatter, "Permission denied: {message}"),
+            Self::NotFound(message) => write!(formatter, "Resource not found: {message}"),
+            Self::AlreadyExists(message) => write!(formatter, "Resource already exists: {message}"),
+            Self::Internal(message) => write!(formatter, "Internal error: {message}"),
+            Self::Unknown(message) => write!(formatter, "Unknown error: {message}"),
+            Self::Network(message) => write!(formatter, "Network error: {message}"),
+            Self::Auth(message) => write!(formatter, "Authentication error: {message}"),
+            Self::Serialization(message) => write!(formatter, "Serialization error: {message}"),
+            Self::Config(message) => write!(formatter, "Configuration error: {message}"),
+            Self::Crypto(message) => write!(formatter, "Crypto error: {message}"),
+            Self::Io(message) => write!(formatter, "IO error: {message}"),
+            Self::ConnectionError(message) => write!(formatter, "Connection error: {message}"),
+            Self::NotConnected(message) => write!(formatter, "Not connected: {message}"),
+            Self::MessageError(message) => write!(formatter, "Message error: {message}"),
+            Self::InternalError(message) => write!(formatter, "Internal error: {message}"),
+            Self::DatabaseError(message) => write!(formatter, "Database error: {message}"),
+            Self::RpcTimeout => write!(formatter, "RPC timeout"),
+            Self::MigrationError { version, message } => {
+                write!(formatter, "Migration v{version} failed: {message}")
+            }
+            Self::TenantIsolationViolation => write!(formatter, "Tenant isolation violation"),
+            Self::FeatureNotAvailable(message) => {
+                write!(formatter, "Feature not available: {message}")
+            }
+            Self::QuotaExceeded {
+                resource,
+                limit,
+                current,
+            } => write!(
+                formatter,
+                "Quota exceeded: resource={resource}, limit={limit}, current={current}"
+            ),
+        }
+    }
 }
 
 impl SdkError {
@@ -218,7 +263,7 @@ impl SdkError {
 
     /// Create an API error (legacy compatibility)
     pub fn api(code: i32, message: String) -> Self {
-        let error = Self::Api { code, message };
+        let error = Self::api_failure(code, message);
         tracing::error!(category = "api", error = %error, "API error occurred");
         error
     }
@@ -260,222 +305,215 @@ impl SdkError {
 
     /// Check if this is a retryable error
     pub fn is_retryable(&self) -> bool {
-        match self {
-            Self::Internal(_)
-            | Self::InternalError(_)
-            | Self::Crypto(_)
-            | Self::MessageError(_) => true,
-            Self::Platform(error) => error.retryable,
-            error => error.local_error().is_some_and(|info| info.retryable),
+        match &self.diagnostic {
+            SdkErrorKind::Internal(_)
+            | SdkErrorKind::InternalError(_)
+            | SdkErrorKind::Crypto(_)
+            | SdkErrorKind::MessageError(_) => true,
+            SdkErrorKind::Platform => self.record.retryable,
+            _ => self.local_error().is_some_and(|info| info.retryable),
         }
     }
 
     /// Resolves a known SDK-local failure to its canonical code and display metadata.
     /// The `error_code` method also serves legacy callers with earlier numeric assignments.
     pub fn local_error(&self) -> Option<&'static crate::LocalErrorInfo> {
-        let code = match self {
-            Self::NetworkError(_)
-            | Self::Network(_)
-            | Self::ConnectionError(_)
-            | Self::NotConnected(_) => 9001,
-            Self::Timeout | Self::RpcTimeout => 9002,
-            Self::OperationCancelled => 9003,
-            Self::NotInitialized => 9010,
-            Self::StorageError(_) | Self::DatabaseError(_) | Self::MigrationError { .. } => 9020,
-            Self::AlreadyInitialized => 9021,
-            Self::Api { code, .. } => *code,
-            _ => return None,
-        };
-        crate::LocalErrorInfo::for_code(code)
+        self.diagnostic
+            .local_code()
+            .and_then(crate::LocalErrorInfo::for_code)
     }
 
     /// Returns the platform error record when the HTTP endpoint supplied one.
     pub fn as_platform_error(&self) -> Option<&crate::PlatformError> {
-        match self {
-            Self::Platform(error) => Some(error),
-            _ => None,
-        }
+        matches!(self.diagnostic, SdkErrorKind::Platform).then_some(&self.record)
     }
 
     /// Preserves the host-facing classification of errors originating in the IM protocol.
     #[cfg(feature = "im")]
     pub(crate) fn into_host_error(self) -> Self {
-        match self {
-            Self::Network(message)
-            | Self::ConnectionError(message)
-            | Self::NotConnected(message) => Self::NetworkError(message),
-            Self::Auth(message) => Self::AuthenticationError(message),
-            Self::Serialization(message) => Self::SerializationError(message),
-            Self::Config(message) => Self::ConfigurationError(message),
-            Self::Crypto(message) | Self::MessageError(message) | Self::InternalError(message) => {
-                Self::Internal(message)
-            }
-            Self::Io(message) => Self::FileOperationError(message),
-            Self::DatabaseError(message) => Self::StorageError(message),
-            Self::RpcTimeout => Self::Timeout,
-            Self::MigrationError { version, message } => {
+        match self.diagnostic {
+            SdkErrorKind::Network(message)
+            | SdkErrorKind::ConnectionError(message)
+            | SdkErrorKind::NotConnected(message) => Self::NetworkError(message),
+            SdkErrorKind::Auth(message) => Self::AuthenticationError(message),
+            SdkErrorKind::Serialization(message) => Self::SerializationError(message),
+            SdkErrorKind::Config(message) => Self::ConfigurationError(message),
+            SdkErrorKind::Crypto(message)
+            | SdkErrorKind::MessageError(message)
+            | SdkErrorKind::InternalError(message) => Self::Internal(message),
+            SdkErrorKind::Io(message) => Self::FileOperationError(message),
+            SdkErrorKind::DatabaseError(message) => Self::StorageError(message),
+            SdkErrorKind::RpcTimeout => Self::timeout(),
+            SdkErrorKind::MigrationError { version, message } => {
                 Self::StorageError(format!("Migration v{version} failed: {message}"))
             }
-            Self::QuotaExceeded { .. } => Self::Unknown(self.to_string()),
-            Self::TenantIsolationViolation => {
+            diagnostic @ SdkErrorKind::QuotaExceeded { .. } => {
+                Self::Unknown(diagnostic.to_string())
+            }
+            SdkErrorKind::TenantIsolationViolation => {
                 Self::AuthenticationError("Tenant isolation violation".into())
             }
-            Self::FeatureNotAvailable(message) => Self::PermissionDenied(message),
-            other => other,
+            SdkErrorKind::FeatureNotAvailable(message) => Self::PermissionDenied(message),
+            diagnostic => Self {
+                diagnostic,
+                record: self.record,
+            },
         }
     }
 
     /// Returns codes carried by API rejections, excluding local transport errors.
     pub(crate) fn api_code(&self) -> Option<i32> {
-        match self {
-            Self::Api { code, .. } => Some(*code),
-            Self::Platform(error) => Some(error.code),
+        match &self.diagnostic {
+            SdkErrorKind::Api { code, .. } => Some(*code),
+            SdkErrorKind::Platform => Some(self.record.code),
             _ => None,
         }
     }
 
     /// Returns a stable numeric error code (legacy compatibility)
     pub fn error_code(&self) -> i32 {
-        match self {
-            SdkError::NetworkError(_) => 1000,
-            SdkError::AuthenticationError(_) => 2000,
-            SdkError::FileOperationError(_) => 3000,
-            SdkError::InvalidInput(_) => 4000,
-            SdkError::Validation(_) => 4001,
-            SdkError::OperationCancelled => 5000,
-            SdkError::StorageError(_) => 6000,
-            SdkError::NotInitialized => 7000,
-            SdkError::AlreadyInitialized => 9021,
-            SdkError::ConfigurationError(_) => 8000,
-            SdkError::SerializationError(_) => 9000,
-            SdkError::Parse(_) => 9001,
-            SdkError::Timeout => 10000,
-            SdkError::PermissionDenied(_) => 11000,
-            SdkError::NotFound(_) => 12000,
-            SdkError::AlreadyExists(_) => 13000,
-            SdkError::Internal(_) => 14000,
-            SdkError::Unknown(_) => 9999,
-            SdkError::Api { code, .. } => *code,
-            SdkError::Platform(error) => error.code,
-            SdkError::Network(_) => 1000,
-            SdkError::Auth(_) => 2000,
-            SdkError::Serialization(_) => 3000,
-            SdkError::Config(_) => 4000,
-            SdkError::Crypto(_) => 6000,
-            SdkError::Io(_) => 7000,
-            SdkError::ConnectionError(_) => 8100,
-            SdkError::NotConnected(_) => 8200,
-            SdkError::MessageError(_) => 8300,
-            SdkError::InternalError(_) => 8500,
-            SdkError::DatabaseError(_) => 9000,
-            SdkError::RpcTimeout => 9100,
-            SdkError::MigrationError { .. } => 9200,
-            SdkError::TenantIsolationViolation => 4030,
-            SdkError::FeatureNotAvailable(_) => 4031,
-            SdkError::QuotaExceeded { .. } => 4290,
+        match &self.diagnostic {
+            SdkErrorKind::NetworkError(_) => 1000,
+            SdkErrorKind::AuthenticationError(_) => 2000,
+            SdkErrorKind::FileOperationError(_) => 3000,
+            SdkErrorKind::InvalidInput(_) => 4000,
+            SdkErrorKind::Validation(_) => 4001,
+            SdkErrorKind::OperationCancelled => 5000,
+            SdkErrorKind::StorageError(_) => 6000,
+            SdkErrorKind::NotInitialized => 7000,
+            SdkErrorKind::AlreadyInitialized => 9021,
+            SdkErrorKind::ConfigurationError(_) => 8000,
+            SdkErrorKind::SerializationError(_) => 9000,
+            SdkErrorKind::Parse(_) => 9001,
+            SdkErrorKind::Timeout => 10000,
+            SdkErrorKind::PermissionDenied(_) => 11000,
+            SdkErrorKind::NotFound(_) => 12000,
+            SdkErrorKind::AlreadyExists(_) => 13000,
+            SdkErrorKind::Internal(_) => 14000,
+            SdkErrorKind::Unknown(_) => 9999,
+            SdkErrorKind::Api { code, .. } => *code,
+            SdkErrorKind::Platform => self.record.code,
+            SdkErrorKind::Network(_) => 1000,
+            SdkErrorKind::Auth(_) => 2000,
+            SdkErrorKind::Serialization(_) => 3000,
+            SdkErrorKind::Config(_) => 4000,
+            SdkErrorKind::Crypto(_) => 6000,
+            SdkErrorKind::Io(_) => 7000,
+            SdkErrorKind::ConnectionError(_) => 8100,
+            SdkErrorKind::NotConnected(_) => 8200,
+            SdkErrorKind::MessageError(_) => 8300,
+            SdkErrorKind::InternalError(_) => 8500,
+            SdkErrorKind::DatabaseError(_) => 9000,
+            SdkErrorKind::RpcTimeout => 9100,
+            SdkErrorKind::MigrationError { .. } => 9200,
+            SdkErrorKind::TenantIsolationViolation => 4030,
+            SdkErrorKind::FeatureNotAvailable(_) => 4031,
+            SdkErrorKind::QuotaExceeded { .. } => 4290,
         }
     }
 
     /// Returns the numeric diagnostic used by the legacy IM error response.
     pub fn legacy_im_error_code(&self) -> i32 {
-        match self {
-            Self::Validation(_) => 5000,
-            Self::Parse(_) => 8000,
-            Self::SerializationError(_) => 8400,
-            Self::StorageError(_) => 9050,
+        match &self.diagnostic {
+            SdkErrorKind::Validation(_) => 5000,
+            SdkErrorKind::Parse(_) => 8000,
+            SdkErrorKind::SerializationError(_) => 8400,
+            SdkErrorKind::StorageError(_) => 9050,
             _ => self.error_code(),
         }
     }
 
     /// Get the error category for logging/metrics
     pub fn category(&self) -> &'static str {
-        match self {
-            SdkError::NetworkError(_)
-            | SdkError::Network(_)
-            | SdkError::ConnectionError(_)
-            | SdkError::NotConnected(_) => "network",
-            SdkError::AuthenticationError(_)
-            | SdkError::Auth(_)
-            | SdkError::TenantIsolationViolation => "auth",
-            SdkError::FileOperationError(_) | SdkError::Io(_) => "file",
-            SdkError::InvalidInput(_) => "input",
-            SdkError::Validation(_) => "validation",
-            SdkError::OperationCancelled => "cancelled",
-            SdkError::StorageError(_)
-            | SdkError::DatabaseError(_)
-            | SdkError::MigrationError { .. } => "storage",
-            SdkError::NotInitialized | SdkError::AlreadyInitialized => "initialization",
-            SdkError::ConfigurationError(_) | SdkError::Config(_) => "config",
-            SdkError::SerializationError(_) | SdkError::Serialization(_) => "serialization",
-            SdkError::Parse(_) => "parse",
-            SdkError::Api { .. } | SdkError::Platform(_) => "api",
-            SdkError::Timeout | SdkError::RpcTimeout => "timeout",
-            SdkError::PermissionDenied(_) | SdkError::FeatureNotAvailable(_) => "permission",
-            SdkError::NotFound(_) => "not_found",
-            SdkError::AlreadyExists(_) => "already_exists",
-            SdkError::Internal(_)
-            | SdkError::InternalError(_)
-            | SdkError::Crypto(_)
-            | SdkError::MessageError(_) => "internal",
-            SdkError::Unknown(_) | SdkError::QuotaExceeded { .. } => "unknown",
+        match &self.diagnostic {
+            SdkErrorKind::NetworkError(_)
+            | SdkErrorKind::Network(_)
+            | SdkErrorKind::ConnectionError(_)
+            | SdkErrorKind::NotConnected(_) => "network",
+            SdkErrorKind::AuthenticationError(_)
+            | SdkErrorKind::Auth(_)
+            | SdkErrorKind::TenantIsolationViolation => "auth",
+            SdkErrorKind::FileOperationError(_) | SdkErrorKind::Io(_) => "file",
+            SdkErrorKind::InvalidInput(_) => "input",
+            SdkErrorKind::Validation(_) => "validation",
+            SdkErrorKind::OperationCancelled => "cancelled",
+            SdkErrorKind::StorageError(_)
+            | SdkErrorKind::DatabaseError(_)
+            | SdkErrorKind::MigrationError { .. } => "storage",
+            SdkErrorKind::NotInitialized | SdkErrorKind::AlreadyInitialized => "initialization",
+            SdkErrorKind::ConfigurationError(_) | SdkErrorKind::Config(_) => "config",
+            SdkErrorKind::SerializationError(_) | SdkErrorKind::Serialization(_) => "serialization",
+            SdkErrorKind::Parse(_) => "parse",
+            SdkErrorKind::Api { .. } | SdkErrorKind::Platform => "api",
+            SdkErrorKind::Timeout | SdkErrorKind::RpcTimeout => "timeout",
+            SdkErrorKind::PermissionDenied(_) | SdkErrorKind::FeatureNotAvailable(_) => {
+                "permission"
+            }
+            SdkErrorKind::NotFound(_) => "not_found",
+            SdkErrorKind::AlreadyExists(_) => "already_exists",
+            SdkErrorKind::Internal(_)
+            | SdkErrorKind::InternalError(_)
+            | SdkErrorKind::Crypto(_)
+            | SdkErrorKind::MessageError(_) => "internal",
+            SdkErrorKind::Unknown(_) | SdkErrorKind::QuotaExceeded { .. } => "unknown",
         }
     }
 
     /// Convert to a user-friendly error message
     pub fn user_message(&self) -> String {
-        match self {
-            SdkError::NetworkError(_)
-            | SdkError::Network(_)
-            | SdkError::ConnectionError(_)
-            | SdkError::NotConnected(_) => {
+        match &self.diagnostic {
+            SdkErrorKind::NetworkError(_)
+            | SdkErrorKind::Network(_)
+            | SdkErrorKind::ConnectionError(_)
+            | SdkErrorKind::NotConnected(_) => {
                 "Network connection failed. Please check your internet connection.".to_string()
             }
-            SdkError::AuthenticationError(_)
-            | SdkError::Auth(_)
-            | SdkError::TenantIsolationViolation => {
+            SdkErrorKind::AuthenticationError(_)
+            | SdkErrorKind::Auth(_)
+            | SdkErrorKind::TenantIsolationViolation => {
                 "Authentication failed. Please check your credentials.".to_string()
             }
-            SdkError::FileOperationError(_) | SdkError::Io(_) => {
+            SdkErrorKind::FileOperationError(_) | SdkErrorKind::Io(_) => {
                 "File operation failed. Please try again.".to_string()
             }
-            SdkError::InvalidInput(_) => {
+            SdkErrorKind::InvalidInput(_) => {
                 "Invalid input provided. Please check your data.".to_string()
             }
-            SdkError::Validation(_) => "Validation failed. Please check your data.".to_string(),
-            SdkError::OperationCancelled => "Operation was cancelled.".to_string(),
-            SdkError::StorageError(_)
-            | SdkError::DatabaseError(_)
-            | SdkError::MigrationError { .. } => {
+            SdkErrorKind::Validation(_) => "Validation failed. Please check your data.".to_string(),
+            SdkErrorKind::OperationCancelled => "Operation was cancelled.".to_string(),
+            SdkErrorKind::StorageError(_)
+            | SdkErrorKind::DatabaseError(_)
+            | SdkErrorKind::MigrationError { .. } => {
                 "Storage operation failed. Please try again.".to_string()
             }
-            SdkError::NotInitialized => {
+            SdkErrorKind::NotInitialized => {
                 "SDK not initialized. Please initialize the SDK first.".to_string()
             }
-            SdkError::AlreadyInitialized => self.to_string(),
-            SdkError::ConfigurationError(_) | SdkError::Config(_) => {
+            SdkErrorKind::AlreadyInitialized => self.to_string(),
+            SdkErrorKind::ConfigurationError(_) | SdkErrorKind::Config(_) => {
                 "Configuration error. Please check your settings.".to_string()
             }
-            SdkError::SerializationError(_) | SdkError::Serialization(_) => {
+            SdkErrorKind::SerializationError(_) | SdkErrorKind::Serialization(_) => {
                 "Data processing error. Please try again.".to_string()
             }
-            SdkError::Parse(_) => "Response parsing failed. Please try again.".to_string(),
-            SdkError::Api { message, .. } => message.clone(),
-            SdkError::Platform(error) => error.message.clone(),
-            SdkError::Timeout | SdkError::RpcTimeout => {
+            SdkErrorKind::Parse(_) => "Response parsing failed. Please try again.".to_string(),
+            SdkErrorKind::Api { message, .. } => message.clone(),
+            SdkErrorKind::Platform => self.record.message.clone(),
+            SdkErrorKind::Timeout | SdkErrorKind::RpcTimeout => {
                 "Operation timed out. Please try again.".to_string()
             }
-            SdkError::PermissionDenied(_) | SdkError::FeatureNotAvailable(_) => {
+            SdkErrorKind::PermissionDenied(_) | SdkErrorKind::FeatureNotAvailable(_) => {
                 "Permission denied. Please check your access rights.".to_string()
             }
-            SdkError::NotFound(_) => "Resource not found.".to_string(),
-            SdkError::AlreadyExists(_) => "Resource already exists.".to_string(),
-            SdkError::Internal(_)
-            | SdkError::InternalError(_)
-            | SdkError::Crypto(_)
-            | SdkError::MessageError(_) => {
+            SdkErrorKind::NotFound(_) => "Resource not found.".to_string(),
+            SdkErrorKind::AlreadyExists(_) => "Resource already exists.".to_string(),
+            SdkErrorKind::Internal(_)
+            | SdkErrorKind::InternalError(_)
+            | SdkErrorKind::Crypto(_)
+            | SdkErrorKind::MessageError(_) => {
                 "Internal error occurred. Please contact support.".to_string()
             }
-            SdkError::Unknown(_) | SdkError::QuotaExceeded { .. } => {
+            SdkErrorKind::Unknown(_) | SdkErrorKind::QuotaExceeded { .. } => {
                 "An unexpected error occurred. Please try again.".to_string()
             }
         }
@@ -483,29 +521,29 @@ impl SdkError {
 
     /// Returns the established error type string used by the legacy WASM API.
     pub fn error_type(&self) -> &'static str {
-        match self {
-            Self::NetworkError(_)
-            | Self::Network(_)
-            | Self::ConnectionError(_)
-            | Self::NotConnected(_)
-            | Self::RpcTimeout
-            | Self::Timeout => "NetworkError",
-            Self::AuthenticationError(_)
-            | Self::Auth(_)
-            | Self::TenantIsolationViolation
-            | Self::FeatureNotAvailable(_)
-            | Self::PermissionDenied(_) => "AuthenticationError",
-            Self::FileOperationError(_) | Self::Io(_) => "FileOperationError",
-            Self::InvalidInput(_)
-            | Self::Config(_)
-            | Self::ConfigurationError(_)
-            | Self::Validation(_)
-            | Self::Parse(_)
-            | Self::Serialization(_)
-            | Self::SerializationError(_) => "InvalidInput",
-            Self::OperationCancelled => "OperationCancelled",
-            Self::DatabaseError(_) | Self::MigrationError { .. } => "DatabaseError",
-            Self::StorageError(_) => "StorageError",
+        match &self.diagnostic {
+            SdkErrorKind::NetworkError(_)
+            | SdkErrorKind::Network(_)
+            | SdkErrorKind::ConnectionError(_)
+            | SdkErrorKind::NotConnected(_)
+            | SdkErrorKind::RpcTimeout
+            | SdkErrorKind::Timeout => "NetworkError",
+            SdkErrorKind::AuthenticationError(_)
+            | SdkErrorKind::Auth(_)
+            | SdkErrorKind::TenantIsolationViolation
+            | SdkErrorKind::FeatureNotAvailable(_)
+            | SdkErrorKind::PermissionDenied(_) => "AuthenticationError",
+            SdkErrorKind::FileOperationError(_) | SdkErrorKind::Io(_) => "FileOperationError",
+            SdkErrorKind::InvalidInput(_)
+            | SdkErrorKind::Config(_)
+            | SdkErrorKind::ConfigurationError(_)
+            | SdkErrorKind::Validation(_)
+            | SdkErrorKind::Parse(_)
+            | SdkErrorKind::Serialization(_)
+            | SdkErrorKind::SerializationError(_) => "InvalidInput",
+            SdkErrorKind::OperationCancelled => "OperationCancelled",
+            SdkErrorKind::DatabaseError(_) | SdkErrorKind::MigrationError { .. } => "DatabaseError",
+            SdkErrorKind::StorageError(_) => "StorageError",
             _ => "Unknown",
         }
     }
@@ -517,9 +555,173 @@ impl SdkError {
 
     /// Creates an error for an operation cancelled by the caller or the system.
     pub fn operation_cancelled() -> Self {
-        Self::OperationCancelled
+        SdkErrorKind::OperationCancelled.into()
     }
 }
+
+impl SdkError {
+    /// Returns the public data shared by the SDK bindings.
+    pub fn record(&self) -> &SdkErrorRecord {
+        &self.record
+    }
+
+    /// Creates a coded failure while keeping the original diagnostic message.
+    pub fn api_failure(code: i32, message: String) -> Self {
+        SdkErrorKind::Api { code, message }.into()
+    }
+
+    /// Constructs an error from a previously decoded platform rejection.
+    #[allow(non_snake_case)]
+    pub fn Platform(record: Box<SdkErrorRecord>) -> Self {
+        Self {
+            diagnostic: SdkErrorKind::Platform,
+            record,
+        }
+    }
+
+    /// Creates the Timeout diagnostic with its catalog data.
+    pub fn timeout() -> Self {
+        SdkErrorKind::Timeout.into()
+    }
+
+    /// Creates the NotInitialized diagnostic with its catalog data.
+    pub fn not_initialized() -> Self {
+        SdkErrorKind::NotInitialized.into()
+    }
+
+    /// Creates the AlreadyInitialized diagnostic with its catalog data.
+    pub fn already_initialized() -> Self {
+        SdkErrorKind::AlreadyInitialized.into()
+    }
+
+    /// Creates the RpcTimeout diagnostic with its catalog data.
+    pub fn rpc_timeout() -> Self {
+        SdkErrorKind::RpcTimeout.into()
+    }
+
+    /// Creates the TenantIsolationViolation diagnostic with its catalog data.
+    pub fn tenant_isolation_violation() -> Self {
+        SdkErrorKind::TenantIsolationViolation.into()
+    }
+}
+
+// Legacy names remain constructor functions. They now store a canonical error record.
+macro_rules! diagnostic_constructors {
+    ($($variant:ident),* $(,)?) => {
+        #[allow(non_snake_case)]
+        impl SdkError {
+            $(
+                #[doc = concat!("Creates an SDK error with the ", stringify!($variant), " diagnostic.")]
+                pub fn $variant(message: String) -> Self {
+                    SdkErrorKind::$variant(message).into()
+                }
+            )*
+        }
+    };
+}
+
+diagnostic_constructors! {
+    NetworkError,
+    AuthenticationError,
+    FileOperationError,
+    InvalidInput,
+    Validation,
+    StorageError,
+    ConfigurationError,
+    SerializationError,
+    Parse,
+    PermissionDenied,
+    NotFound,
+    AlreadyExists,
+    Internal,
+    Unknown,
+    Network,
+    Auth,
+    Serialization,
+    Config,
+    Crypto,
+    Io,
+    ConnectionError,
+    NotConnected,
+    MessageError,
+    InternalError,
+    DatabaseError,
+    FeatureNotAvailable,
+}
+
+impl SdkErrorKind {
+    /// Maps SDK-local and explicitly coded diagnostics to their canonical numeric code.
+    fn local_code(&self) -> Option<i32> {
+        let code = match self {
+            SdkErrorKind::NetworkError(_)
+            | SdkErrorKind::Network(_)
+            | SdkErrorKind::ConnectionError(_)
+            | SdkErrorKind::NotConnected(_) => 9001,
+            SdkErrorKind::Timeout | SdkErrorKind::RpcTimeout => 9002,
+            SdkErrorKind::OperationCancelled => 9003,
+            SdkErrorKind::NotInitialized => 9010,
+            SdkErrorKind::StorageError(_)
+            | SdkErrorKind::DatabaseError(_)
+            | SdkErrorKind::MigrationError { .. } => 9020,
+            SdkErrorKind::AlreadyInitialized => 9021,
+            SdkErrorKind::Api { code, .. } => *code,
+            _ => return None,
+        };
+        Some(code)
+    }
+}
+
+impl From<SdkErrorKind> for SdkError {
+    /// Wraps an SDK diagnostic with its canonical error information.
+    fn from(diagnostic: SdkErrorKind) -> Self {
+        let code = match &diagnostic {
+            SdkErrorKind::InvalidInput(_) | SdkErrorKind::Validation(_) => 1001,
+            SdkErrorKind::NotFound(_) => 1002,
+            SdkErrorKind::PermissionDenied(_) | SdkErrorKind::FeatureNotAvailable(_) => 1103,
+            other => other.local_code().unwrap_or(1000),
+        };
+        Self {
+            diagnostic,
+            record: Box::new(SdkErrorRecord::from_code(code)),
+        }
+    }
+}
+
+impl From<Box<SdkErrorRecord>> for SdkError {
+    /// Keeps the platform's exact code, display text, correlation and recovery policy.
+    fn from(record: Box<SdkErrorRecord>) -> Self {
+        Self::Platform(record)
+    }
+}
+
+impl Deref for SdkError {
+    type Target = SdkErrorRecord;
+
+    /// Exposes the structured fields directly to Rust SDK callers.
+    fn deref(&self) -> &Self::Target {
+        self.record()
+    }
+}
+
+impl fmt::Display for SdkError {
+    /// Keeps diagnostic formatting used by existing Rust and IM clients.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let SdkErrorKind::Platform = self.diagnostic {
+            fmt::Display::fmt(&self.record, formatter)
+        } else {
+            fmt::Display::fmt(&self.diagnostic, formatter)
+        }
+    }
+}
+
+impl fmt::Debug for SdkError {
+    /// Identifies the error without including private server response text.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.record, formatter)
+    }
+}
+
+impl std::error::Error for SdkError {}
 
 // Implement the ErrorHandling trait
 impl crate::traits::ErrorHandling for SdkError {
@@ -540,7 +742,7 @@ impl crate::traits::ErrorHandling for SdkError {
 impl From<reqwest::Error> for SdkError {
     fn from(err: reqwest::Error) -> Self {
         if err.is_timeout() {
-            return SdkError::Timeout;
+            return SdkError::timeout();
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -569,7 +771,7 @@ impl From<std::io::Error> for SdkError {
         match err.kind() {
             std::io::ErrorKind::NotFound => SdkError::NotFound(err.to_string()),
             std::io::ErrorKind::PermissionDenied => SdkError::PermissionDenied(err.to_string()),
-            std::io::ErrorKind::TimedOut => SdkError::Timeout,
+            std::io::ErrorKind::TimedOut => SdkError::timeout(),
             _ => SdkError::Internal(err.to_string()),
         }
     }
@@ -598,10 +800,98 @@ impl From<&str> for SdkError {
 mod tests {
     use super::*;
 
+    /// Callers receive one Rust error shape for both local and service failures.
+    #[test]
+    fn local_and_platform_failures_share_one_structured_shape() {
+        let local = SdkError::network("fixture transport diagnostic");
+        let mut record = crate::SdkErrorRecord::from_code(1206);
+        record.request_id = Some("fixture-request".into());
+        let platform = SdkError::from(Box::new(record));
+        let SdkError { .. } = &local;
+        let SdkError { .. } = &platform;
+        assert_eq!(local.code, 9001);
+        assert_eq!(local.error_key, "sdk.network_unreachable");
+        assert!(local.retryable);
+        assert_eq!(platform.code, 1206);
+        assert_eq!(platform.request_id.as_deref(), Some("fixture-request"));
+    }
+
+    /// Every legacy diagnostic yields a public catalog code without exposing its payload.
+    #[test]
+    fn legacy_diagnostics_fold_into_canonical_records() {
+        const DIAGNOSTIC: &str = "private diagnostic fixture";
+        for (diagnostic, code) in [
+            (SdkErrorKind::NetworkError(DIAGNOSTIC.into()), 9001),
+            (SdkErrorKind::AuthenticationError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::FileOperationError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::InvalidInput(DIAGNOSTIC.into()), 1001),
+            (SdkErrorKind::Validation(DIAGNOSTIC.into()), 1001),
+            (SdkErrorKind::OperationCancelled, 9003),
+            (SdkErrorKind::StorageError(DIAGNOSTIC.into()), 9020),
+            (SdkErrorKind::NotInitialized, 9010),
+            (SdkErrorKind::AlreadyInitialized, 9021),
+            (SdkErrorKind::ConfigurationError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::SerializationError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Parse(DIAGNOSTIC.into()), 1000),
+            (
+                SdkErrorKind::Api {
+                    code: 3801,
+                    message: DIAGNOSTIC.into(),
+                },
+                3801,
+            ),
+            (SdkErrorKind::Timeout, 9002),
+            (SdkErrorKind::PermissionDenied(DIAGNOSTIC.into()), 1103),
+            (SdkErrorKind::NotFound(DIAGNOSTIC.into()), 1002),
+            (SdkErrorKind::AlreadyExists(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Internal(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Unknown(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Network(DIAGNOSTIC.into()), 9001),
+            (SdkErrorKind::Auth(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Serialization(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Config(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Crypto(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::Io(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::ConnectionError(DIAGNOSTIC.into()), 9001),
+            (SdkErrorKind::NotConnected(DIAGNOSTIC.into()), 9001),
+            (SdkErrorKind::MessageError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::InternalError(DIAGNOSTIC.into()), 1000),
+            (SdkErrorKind::DatabaseError(DIAGNOSTIC.into()), 9020),
+            (SdkErrorKind::RpcTimeout, 9002),
+            (
+                SdkErrorKind::MigrationError {
+                    version: 1,
+                    message: DIAGNOSTIC.into(),
+                },
+                9020,
+            ),
+            (SdkErrorKind::TenantIsolationViolation, 1000),
+            (SdkErrorKind::FeatureNotAvailable(DIAGNOSTIC.into()), 1103),
+            (
+                SdkErrorKind::QuotaExceeded {
+                    resource: DIAGNOSTIC.into(),
+                    limit: 1,
+                    current: 2,
+                },
+                1000,
+            ),
+        ] {
+            let error = SdkError::from(diagnostic);
+            assert_eq!(error.record(), &SdkErrorRecord::from_code(code));
+            assert!(!error.record().to_json().contains(DIAGNOSTIC));
+        }
+    }
+
     #[test]
     fn test_error_creation() {
         let err = SdkError::network("Connection failed");
-        assert!(matches!(err, SdkError::NetworkError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NetworkError(_),
+                ..
+            }
+        ));
         assert_eq!(err.category(), "network");
         assert!(err.is_retryable());
     }
@@ -629,7 +919,7 @@ mod tests {
     #[test]
     fn test_retryable_errors() {
         assert!(SdkError::NetworkError("test".to_string()).is_retryable());
-        assert!(SdkError::Timeout.is_retryable());
+        assert!(crate::SdkError::timeout().is_retryable());
         assert!(SdkError::Internal("test".to_string()).is_retryable());
         assert!(!SdkError::AuthenticationError("test".to_string()).is_retryable());
         assert!(!SdkError::InvalidInput("test".to_string()).is_retryable());

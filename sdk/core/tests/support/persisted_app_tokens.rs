@@ -157,7 +157,13 @@ async fn should_require_durable_retirement_and_never_replay_an_uncertain_refresh
     let error = provider.refresh_expired(&first.unwrap()).await.unwrap_err();
 
     // then the credential was never sent
-    assert!(matches!(error, mp_sdk_core::SdkError::StorageError(_)));
+    assert!(matches!(
+        error,
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        }
+    ));
     storage.assert_saved(&refresh, &access);
     assert!(
         tokio::time::timeout(Duration::from_millis(50), fixture.server.accept())
@@ -413,7 +419,10 @@ async fn should_retry_protected_cleanup_before_using_a_revoked_apps_credentials(
     .unwrap();
     assert!(matches!(
         result,
-        Err(mp_sdk_core::SdkError::StorageError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        })
     ));
     assert!(storage_contains(&storage, &old_refresh));
     let new_provider = app.token_provider(&scopes).unwrap();
@@ -422,7 +431,10 @@ async fn should_retry_protected_cleanup_before_using_a_revoked_apps_credentials(
         .unwrap();
     assert!(matches!(
         result,
-        Err(mp_sdk_core::SdkError::StorageError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        })
     ));
     assert!(
         tokio::time::timeout(Duration::from_millis(50), fixture.server.accept())

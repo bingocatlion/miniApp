@@ -25,7 +25,11 @@ mod tests {
         // Test empty endpoint
         let result = AuthManager::new("".to_string()).await;
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for empty endpoint");
@@ -34,7 +38,11 @@ mod tests {
         // Test invalid URL
         let result = AuthManager::new("not-a-url".to_string()).await;
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for invalid URL");
@@ -43,7 +51,11 @@ mod tests {
         // Test empty username
         let result = Credentials::new("".to_string(), "password".to_string());
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for empty username");
@@ -52,7 +64,11 @@ mod tests {
         // Test empty password
         let result = Credentials::new("username".to_string(), "".to_string());
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for empty password");
@@ -62,7 +78,11 @@ mod tests {
         let long_username = "a".repeat(300);
         let result = Credentials::new(long_username, "password".to_string());
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for oversized username");
@@ -72,7 +92,11 @@ mod tests {
         let long_password = "a".repeat(2000);
         let result = Credentials::new("username".to_string(), long_password);
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for oversized password");
@@ -208,7 +232,11 @@ mod tests {
         // Should fail to get auth header when not authenticated
         let result = auth_manager.get_auth_header().await;
         assert!(result.is_err());
-        if let Err(SdkError::AuthenticationError(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected AuthenticationError when not authenticated");
@@ -217,7 +245,11 @@ mod tests {
         // Should fail to ensure valid token when not authenticated
         let result = auth_manager.ensure_valid_token().await;
         assert!(result.is_err());
-        if let Err(SdkError::AuthenticationError(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected AuthenticationError when not authenticated");
@@ -226,7 +258,11 @@ mod tests {
         // Should fail to refresh token when not authenticated
         let result = auth_manager.refresh_token().await;
         assert!(result.is_err());
-        if let Err(SdkError::AuthenticationError(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected AuthenticationError when no refresh token available");
@@ -247,7 +283,11 @@ mod tests {
             None,
         );
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for empty access token");
@@ -262,7 +302,11 @@ mod tests {
             None,
         );
         assert!(result.is_err());
-        if let Err(SdkError::InvalidInput(_)) = result {
+        if let Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        }) = result
+        {
             // Expected
         } else {
             panic!("Expected InvalidInput error for whitespace-only access token");

@@ -110,7 +110,10 @@ async fn should_cancel_only_the_closed_foundations_requests_on_a_host_runtime() 
     closing.shutdown().await.unwrap();
     assert!(matches!(
         enrolling.await.unwrap(),
-        Err(mp_sdk_core::SdkError::OperationCancelled),
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::OperationCancelled,
+            ..
+        }),
     ));
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(2), abandoned.read(&mut [0u8; 1]))
@@ -960,7 +963,10 @@ async fn should_acknowledge_only_the_claimed_distribution_batch() {
     .unwrap();
     assert!(matches!(
         invalid,
-        Err(mp_sdk_core::SdkError::SerializationError(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::SerializationError(_),
+            ..
+        })
     ));
     assert_eq!(queue.pending_count().await.unwrap(), 1);
     let peer = async {
@@ -1596,7 +1602,10 @@ async fn should_page_only_live_store_entries_with_a_literal_prefix() {
     assert!(second.next_cursor.is_none());
     assert!(matches!(
         store.query("draft", 1, Some(cursor)).await,
-        Err(mp_sdk_core::SdkError::InvalidInput(_))
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        })
     ));
 }
 
@@ -1908,7 +1917,10 @@ async fn should_list_authorizations_for_the_bound_application() {
         for _ in 0..2 {
             assert!(matches!(
                 app.get_authorizations().await,
-                Err(mp_sdk_core::SdkError::SerializationError(_))
+                Err(mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::SerializationError(_),
+                    ..
+                })
             ));
         }
         receipts
@@ -2151,7 +2163,7 @@ async fn should_invalidate_offline_grants_after_authority_rejection() {
 #[cfg(all(feature = "updates", feature = "im"))]
 #[tokio::test]
 async fn should_reject_a_different_im_gateway_before_opening_a_socket() {
-    use mp_sdk_core::{app_session::BindOptions, SdkError};
+    use mp_sdk_core::app_session::BindOptions;
 
     let wrong_gateway = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let announced = format!(
@@ -2197,7 +2209,7 @@ async fn should_reject_a_different_im_gateway_before_opening_a_socket() {
             }})).await;
         };
         let ((), result) = tokio::join!(auth, session.im());
-        assert!(matches!(result, Err(SdkError::ConfigurationError(ref message))
+        assert!(matches!(result, Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::ConfigurationError(ref message), .. })
             if message == "platform IM credentials point to a different gateway"));
         assert!(tokio::time::timeout(Duration::from_millis(25), wrong_gateway.accept()).await.is_err());
     }).await.unwrap();
@@ -2929,10 +2941,10 @@ async fn should_make_one_sdk_refresh_for_ten_expired_access_receipts() {
         provider.with_access(async |receipt| {
             if std::ptr::eq(receipt, first.as_ref()) {
                 all_rejected.wait().await;
-                return Err(mp_sdk_core::SdkError::Api {
-                    code: 1101,
-                    message: "fixture access token expired".into(),
-                });
+                return Err(mp_sdk_core::SdkError::api_failure(
+                    1101,
+                    "fixture access token expired".into(),
+                ));
             }
             Ok(receipt.access_token() == next_access.expose())
         })

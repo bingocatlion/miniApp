@@ -169,10 +169,10 @@ impl AppSession {
             sdk.modules().require(module)?;
         }
         if !approved {
-            return Err(SdkError::Api {
-                code: 3004,
-                message: format!("{capability} capability not approved for this launch"),
-            });
+            return Err(crate::SdkError::api_failure(
+                3004,
+                format!("{capability} capability not approved for this launch"),
+            ));
         }
         Ok(sdk)
     }
@@ -237,10 +237,10 @@ impl AppSession {
             },
         )?;
         if !approved {
-            return Err(SdkError::Api {
-                code: 3412,
-                message: "application scope not approved for this launch".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                3412,
+                "application scope not approved for this launch".into(),
+            ));
         }
         Ok((sdk, user))
     }
@@ -297,10 +297,10 @@ impl AppSession {
                     .iter()
                     .any(|capability| capability == "request")
                 {
-                    return Err(SdkError::Api {
-                        code: 3004,
-                        message: "request capability not approved for this launch".into(),
-                    });
+                    return Err(crate::SdkError::api_failure(
+                        3004,
+                        "request capability not approved for this launch".into(),
+                    ));
                 }
                 request.prepare(&policy.allowed_domains.request)
             },
@@ -348,10 +348,10 @@ impl AppSession {
         let (sdk, _) = self.oauth_context(&[])?;
         sdk.modules().require(SdkModule::Im)?;
         if sdk.app_im.is_none() {
-            return Err(SdkError::Api {
-                code: 9012,
-                message: "application IM is not configured".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                9012,
+                "application IM is not configured".into(),
+            ));
         }
         let (ticket, expires) = sdk
             .tickets
@@ -497,7 +497,7 @@ impl Drop for BindLeader<'_> {
         if self.flight.result.borrow().is_none() {
             self.flight
                 .result
-                .send_replace(Some(Err(SdkError::OperationCancelled)));
+                .send_replace(Some(Err(crate::SdkError::operation_cancelled())));
         }
         if let Ok(mut state) = self.registry.state.lock() {
             state.flights.remove(&self.key);
@@ -588,7 +588,7 @@ impl ApplicationBindings {
     fn enter(&self, key: BindKey) -> SdkResult<(Arc<BindFlight>, Option<BindLeader<'_>>)> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         if let Some(existing) = state.flights.get(&key).and_then(Weak::upgrade) {
             return Ok((existing, None));
@@ -616,7 +616,7 @@ impl ApplicationBindings {
     ) -> SdkResult<u64> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         if state.account.as_deref() != Some(account) {
             state.epochs.clear();
@@ -707,10 +707,10 @@ impl ApplicationBindings {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
         let binding = state.epochs.get(app).ok_or_else(inactive_session)?;
         if store_write && binding.epoch > epoch {
-            return Err(SdkError::Api {
-                code: 9022,
-                message: "store writer belongs to a previous application binding".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                9022,
+                "store writer belongs to a previous application binding".into(),
+            ));
         }
         if binding.epoch != epoch {
             return Err(inactive_session());
@@ -826,7 +826,7 @@ impl ApplicationBindings {
     fn accept_host_refresh(&self, user_ref: &str) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.closed {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         match state.account.as_deref() {
             Some(current) => Ok(current == user_ref),
@@ -1074,9 +1074,8 @@ impl MpSdk {
                 return Err(error);
             }
         };
-        let account = authenticated.user_ref().ok_or_else(|| SdkError::Api {
-            code: 9011,
-            message: "platform account not bound".into(),
+        let account = authenticated.user_ref().ok_or_else(|| {
+            crate::SdkError::api_failure(9011, "platform account not bound".into())
         })?;
         let _credential_turn = match &self.credential_vault {
             Some(vault) => Some(vault.lock_account(self, account).await?),
@@ -1131,10 +1130,10 @@ impl MpSdk {
             let _launches = self.launch_gate.lock().await;
             self.tickets.revoke_all()?;
             self.clear_app_credentials(None).await?;
-            return Err(SdkError::Api {
-                code: 3414,
-                message: "host account changed during device session refresh".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                3414,
+                "host account changed during device session refresh".into(),
+            ));
         }
         pending.authenticated();
         tracing::debug!("platform host account credential refreshed");
@@ -1217,10 +1216,7 @@ impl MpSdk {
 
 /// A valid launch still needs an account binding before opening its readiness stream.
 fn bridge_account_not_bound() -> SdkError {
-    SdkError::Api {
-        code: 9011,
-        message: "platform account not bound".into(),
-    }
+    crate::SdkError::api_failure(9011, "platform account not bound".into())
 }
 
 /// Remove only the canonical application's directory under the configured root.
@@ -1252,8 +1248,5 @@ fn registry_unavailable() -> SdkError {
 
 /// Use the platform's initialization code for an invalidated binding.
 fn inactive_session() -> SdkError {
-    SdkError::Api {
-        code: 9010,
-        message: "application session is no longer bound".into(),
-    }
+    crate::SdkError::api_failure(9010, "application session is no longer bound".into())
 }

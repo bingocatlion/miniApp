@@ -16,6 +16,7 @@ use crate::updates::PendingRequest;
 use crate::updates::{
     LocalDialog, LocalMessage, PendingRequestStatus, UpdatesConfig, UpdatesStorage,
 };
+use crate::SdkErrorKind;
 use async_trait::async_trait;
 use im_protocol::protocol::{
     account_authorizations, account_privacy_rules, auth_sent_code, authorization,
@@ -219,10 +220,10 @@ impl SessionRpcTransport for RejectedModerationReportTransport {
     }
 
     async fn call_with_response(&self, _method_id: i32, _payload: Vec<u8>) -> SdkResult<Vec<u8>> {
-        Err(SdkError::Api {
-            code: 501,
-            message: "moderation reporting is not implemented".into(),
-        })
+        Err(SdkError::api_failure(
+            501,
+            "moderation reporting is not implemented".into(),
+        ))
     }
 }
 
@@ -338,15 +339,18 @@ async fn moderation_report_calls_surface_backend_not_implemented_errors() {
         .report_channel_spam(101, 202, 303, &[404])
         .await
         .unwrap_err();
-    assert!(matches!(spam_error, SdkError::Api { code: 501, .. }));
+    assert!(matches!(
+        spam_error.diagnostic,
+        SdkErrorKind::Api { code: 501, .. }
+    ));
 
     let false_positive_error = api
         .report_channel_antispam_false_positive(101, 202, 404)
         .await
         .unwrap_err();
     assert!(matches!(
-        false_positive_error,
-        SdkError::Api { code: 501, .. }
+        false_positive_error.diagnostic,
+        SdkErrorKind::Api { code: 501, .. }
     ));
 }
 
@@ -565,13 +569,13 @@ async fn send_message_validates_inputs() {
         .send_message(0, 1, "hello")
         .await
         .expect_err("peer_type should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let err = api
         .send_message(1, 1, "   ")
         .await
         .expect_err("empty text should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[tokio::test]
@@ -581,7 +585,7 @@ async fn send_message_returns_unwired_error_for_valid_input() {
         .send_message(1, 100, "hello")
         .await
         .expect_err("current sdk api is an unwired shell");
-    assert!(matches!(err, SdkError::InternalError(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InternalError(_)));
     assert!(err.to_string().contains("send_message"));
 }
 
@@ -593,13 +597,13 @@ async fn send_media_validates_inputs() {
         .send_media(0, 1, sample_input_media(), Some("caption"))
         .await
         .expect_err("peer_type should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let err = api
         .send_media(1, 1, im_protocol::protocol::InputMedia { kind: None }, None)
         .await
         .expect_err("missing media should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[tokio::test]
@@ -609,7 +613,7 @@ async fn send_media_returns_unwired_error_for_valid_input() {
         .send_media(1, 100, sample_input_media(), Some("caption"))
         .await
         .expect_err("current sdk api is an unwired shell");
-    assert!(matches!(err, SdkError::InternalError(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InternalError(_)));
     assert!(err.to_string().contains("send_media"));
 }
 
@@ -620,7 +624,7 @@ async fn sign_up_validates_required_inputs() {
         .sign_up("+8613800000000", "1234", "hash", "  ", "W")
         .await
         .expect_err("first_name should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[tokio::test]
@@ -631,13 +635,19 @@ async fn resend_and_cancel_code_validate_required_inputs() {
         .resend_code("+8613800000000", " ")
         .await
         .expect_err("phone_code_hash should be validated for resend");
-    assert!(matches!(resend_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        resend_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let cancel_err = api
         .cancel_code("", "hash")
         .await
         .expect_err("phone_number should be validated for cancel");
-    assert!(matches!(cancel_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        cancel_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -647,7 +657,7 @@ async fn terminate_session_validates_session_id() {
         .terminate_session(0)
         .await
         .expect_err("session_id should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[tokio::test]
@@ -658,25 +668,37 @@ async fn check_password_and_user_related_methods_validate_inputs() {
         .check_password(" ")
         .await
         .expect_err("password should be validated");
-    assert!(matches!(password_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        password_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let get_user_err = api
         .get_user(0)
         .await
         .expect_err("user_id should be validated");
-    assert!(matches!(get_user_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_user_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let get_users_err = api
         .get_users(&[])
         .await
         .expect_err("user_ids should be validated");
-    assert!(matches!(get_users_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_users_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let update_username_err = api
         .update_username(" ")
         .await
         .expect_err("username should be validated");
-    assert!(matches!(update_username_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        update_username_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -687,25 +709,37 @@ async fn contacts_privacy_notify_methods_validate_inputs() {
         .delete_contacts(&[])
         .await
         .expect_err("delete_contacts should validate ids");
-    assert!(matches!(contacts_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        contacts_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let import_err = api
         .import_contacts(Vec::new())
         .await
         .expect_err("import_contacts should validate empty list");
-    assert!(matches!(import_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        import_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let search_err = api
         .search_contacts(" ", 10)
         .await
         .expect_err("search query should be validated");
-    assert!(matches!(search_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        search_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let blocked_err = api
         .get_blocked_list(-1, 10)
         .await
         .expect_err("offset should be validated");
-    assert!(matches!(blocked_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        blocked_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let privacy_err = api
         .set_privacy(
@@ -718,13 +752,19 @@ async fn contacts_privacy_notify_methods_validate_inputs() {
         )
         .await
         .expect_err("privacy key should be validated");
-    assert!(matches!(privacy_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        privacy_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let notify_err = api
         .get_notify_settings(PEER_TYPE_USER, 0)
         .await
         .expect_err("peer_id should be validated");
-    assert!(matches!(notify_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        notify_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -735,43 +775,61 @@ async fn sticker_and_reaction_methods_validate_inputs() {
         .get_sticker_set(0)
         .await
         .expect_err("set_id should be validated");
-    assert!(matches!(get_set_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_set_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let reorder_err = api
         .reorder_sticker_sets(&[])
         .await
         .expect_err("set_ids should be validated");
-    assert!(matches!(reorder_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        reorder_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let search_set_err = api
         .search_sticker_sets(" ")
         .await
         .expect_err("search query should be validated");
-    assert!(matches!(search_set_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        search_set_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let emoji_err = api
         .get_stickers_by_emoji(" ")
         .await
         .expect_err("emoji should be validated");
-    assert!(matches!(emoji_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        emoji_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let save_recent_err = api
         .save_recent_sticker(0)
         .await
         .expect_err("document_id should be validated");
-    assert!(matches!(save_recent_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        save_recent_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let fave_err = api
         .fave_sticker(0)
         .await
         .expect_err("document_id should be validated");
-    assert!(matches!(fave_err, SdkError::InvalidInput(_)));
+    assert!(matches!(fave_err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let custom_docs_err = api
         .get_custom_emoji_documents(&[])
         .await
         .expect_err("document_ids should be validated");
-    assert!(matches!(custom_docs_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        custom_docs_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let send_reaction_msg_err = api
         .send_reaction(
@@ -784,7 +842,10 @@ async fn sticker_and_reaction_methods_validate_inputs() {
         )
         .await
         .expect_err("message_id should be validated");
-    assert!(matches!(send_reaction_msg_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        send_reaction_msg_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let send_reaction_payload_err = api
         .send_reaction(
@@ -798,15 +859,18 @@ async fn sticker_and_reaction_methods_validate_inputs() {
         .await
         .expect_err("reaction emoji should be validated");
     assert!(matches!(
-        send_reaction_payload_err,
-        SdkError::InvalidInput(_)
+        send_reaction_payload_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
     ));
 
     let get_reaction_err = api
         .get_message_reactions(PEER_TYPE_CHAT, 0, 1)
         .await
         .expect_err("peer_id should be validated");
-    assert!(matches!(get_reaction_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_reaction_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -817,19 +881,28 @@ async fn message_history_methods_validate_inputs() {
         .get_messages_backward(PEER_TYPE_CHAT, 1001, 0, 20)
         .await
         .expect_err("before_message_id should be validated");
-    assert!(matches!(backward_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        backward_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let forward_err = api
         .get_messages_forward(PEER_TYPE_CHAT, 1001, 1, 0)
         .await
         .expect_err("limit should be validated");
-    assert!(matches!(forward_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        forward_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let around_err = api
         .get_messages_around(PEER_TYPE_CHAT, 0, 100, 20)
         .await
         .expect_err("peer_id should be validated");
-    assert!(matches!(around_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        around_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -840,73 +913,109 @@ async fn group_and_channel_methods_validate_inputs() {
         .edit_chat_title(0, "New Title")
         .await
         .expect_err("chat_id should be validated");
-    assert!(matches!(edit_chat_title_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        edit_chat_title_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let edit_chat_photo_err = api
         .edit_chat_photo(1001, InputChatPhoto { kind: None })
         .await
         .expect_err("photo.kind should be validated");
-    assert!(matches!(edit_chat_photo_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        edit_chat_photo_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let add_chat_user_err = api
         .add_chat_user(1001, 0)
         .await
         .expect_err("user_id should be validated");
-    assert!(matches!(add_chat_user_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        add_chat_user_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let leave_chat_err = api
         .leave_chat(0)
         .await
         .expect_err("chat_id should be validated");
-    assert!(matches!(leave_chat_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        leave_chat_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let get_full_chat_err = api
         .get_full_chat(0)
         .await
         .expect_err("chat_id should be validated");
-    assert!(matches!(get_full_chat_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_full_chat_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let get_chat_members_err = api
         .get_chat_members(0)
         .await
         .expect_err("chat_id should be validated");
-    assert!(matches!(get_chat_members_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        get_chat_members_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let edit_channel_title_err = api
         .edit_channel_title(8801, " ")
         .await
         .expect_err("channel title should be validated");
-    assert!(matches!(edit_channel_title_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        edit_channel_title_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let edit_channel_about_err = api
         .edit_channel_about(8801, " ")
         .await
         .expect_err("channel about should be validated");
-    assert!(matches!(edit_channel_about_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        edit_channel_about_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let join_channel_err = api
         .join_channel(0)
         .await
         .expect_err("channel_id should be validated");
-    assert!(matches!(join_channel_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        join_channel_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let full_channel_err = api
         .get_full_channel(0)
         .await
         .expect_err("channel_id should be validated");
-    assert!(matches!(full_channel_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        full_channel_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let members_offset_err = api
         .get_channel_members(8801, SdkChannelMembersFilter::Recent, -1, 20)
         .await
         .expect_err("offset should be validated");
-    assert!(matches!(members_offset_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        members_offset_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let members_limit_err = api
         .get_channel_members(8801, SdkChannelMembersFilter::Recent, 0, 0)
         .await
         .expect_err("limit should be validated");
-    assert!(matches!(members_limit_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        members_limit_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let members_search_err = api
         .get_channel_members(
@@ -917,25 +1026,37 @@ async fn group_and_channel_methods_validate_inputs() {
         )
         .await
         .expect_err("search query should be validated");
-    assert!(matches!(members_search_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        members_search_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let admin_err = api
         .edit_admin(8801, 42, ChatAdminRights { kind: None }, "owner")
         .await
         .expect_err("admin rights should be validated");
-    assert!(matches!(admin_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        admin_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let banned_err = api
         .edit_banned(8801, 42, ChatBannedRights { kind: None })
         .await
         .expect_err("banned rights should be validated");
-    assert!(matches!(banned_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        banned_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let slowmode_err = api
         .toggle_slow_mode(8801, -1)
         .await
         .expect_err("seconds should be validated");
-    assert!(matches!(slowmode_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        slowmode_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -946,49 +1067,70 @@ async fn forum_topic_methods_validate_inputs() {
         .create_forum_topic(0, "topic", None, None)
         .await
         .expect_err("channel_id should be validated");
-    assert!(matches!(create_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        create_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let title_err = api
         .create_forum_topic(8001, "  ", None, None)
         .await
         .expect_err("topic title should be validated");
-    assert!(matches!(title_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        title_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let edit_err = api
         .edit_forum_topic(8001, 1, None, None, None, None)
         .await
         .expect_err("edit should require at least one changed field");
-    assert!(matches!(edit_err, SdkError::InvalidInput(_)));
+    assert!(matches!(edit_err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let list_offset_err = api
         .get_forum_topics(8001, -1, 20)
         .await
         .expect_err("offset_topic should be validated");
-    assert!(matches!(list_offset_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        list_offset_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let list_limit_err = api
         .get_forum_topics(8001, 0, 0)
         .await
         .expect_err("limit should be validated");
-    assert!(matches!(list_limit_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        list_limit_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let by_id_err = api
         .get_forum_topics_by_id(8001, &[])
         .await
         .expect_err("topic_ids should be validated");
-    assert!(matches!(by_id_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        by_id_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let delete_err = api
         .delete_forum_topic_history(8001, 0)
         .await
         .expect_err("topic_id should be validated");
-    assert!(matches!(delete_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        delete_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let toggle_err = api
         .toggle_forum(0, true)
         .await
         .expect_err("channel_id should be validated");
-    assert!(matches!(toggle_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        toggle_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -998,7 +1140,7 @@ async fn data_retention_methods_require_initialized_runtime() {
         .run_data_retention_cleanup(&SdkRetentionPolicy::default())
         .await
         .expect_err("retention cleanup should require initialized runtime");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let db_size = api
         .get_database_size()
@@ -1015,13 +1157,19 @@ async fn retry_and_cancel_validate_request_id() {
         .retry_failed_request(0)
         .await
         .expect_err("retry should validate request id");
-    assert!(matches!(retry_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        retry_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let cancel_err = api
         .cancel_failed_request(-1)
         .await
         .expect_err("cancel should validate request id");
-    assert!(matches!(cancel_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        cancel_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 }
 
 #[tokio::test]
@@ -1032,19 +1180,28 @@ async fn failed_request_ops_require_wiring() {
         .retry_failed_request(1)
         .await
         .expect_err("retry should require real wiring");
-    assert!(matches!(retry_err, SdkError::InternalError(_)));
+    assert!(matches!(
+        retry_err.diagnostic,
+        SdkErrorKind::InternalError(_)
+    ));
 
     let cancel_err = api
         .cancel_failed_request(1)
         .await
         .expect_err("cancel should require real wiring");
-    assert!(matches!(cancel_err, SdkError::InternalError(_)));
+    assert!(matches!(
+        cancel_err.diagnostic,
+        SdkErrorKind::InternalError(_)
+    ));
 
     let list_err = api
         .get_failed_requests()
         .await
         .expect_err("list should require real wiring");
-    assert!(matches!(list_err, SdkError::InternalError(_)));
+    assert!(matches!(
+        list_err.diagnostic,
+        SdkErrorKind::InternalError(_)
+    ));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1179,7 +1336,10 @@ async fn get_dialog_by_id_uses_sdk_app_id_and_peer_coords() {
         .get_dialog_by_id(DialogId::new(api.app_id() + 1, DialogPeerType::User, 8201))
         .await
         .expect_err("dialog app_id should be validated");
-    assert!(matches!(wrong_app, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        wrong_app.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     drop(api);
     drop(storage);
@@ -1193,19 +1353,25 @@ async fn dialog_page_methods_validate_inputs() {
         .get_dialogs_page(-1, 20, 0)
         .await
         .expect_err("folder_id should be validated");
-    assert!(matches!(folder_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        folder_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let limit_err = api
         .get_dialogs_page(0, 0, 0)
         .await
         .expect_err("limit should be validated");
-    assert!(matches!(limit_err, SdkError::InvalidInput(_)));
+    assert!(matches!(
+        limit_err.diagnostic,
+        SdkErrorKind::InvalidInput(_)
+    ));
 
     let peer_err = api
         .get_dialog(0, 1)
         .await
         .expect_err("peer_type should be validated");
-    assert!(matches!(peer_err, SdkError::InvalidInput(_)));
+    assert!(matches!(peer_err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1314,7 +1480,7 @@ async fn save_draft_validates_inputs() {
         .save_draft(0, 1, "draft", None)
         .await
         .expect_err("peer_type should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let err = api
         .save_draft(
@@ -1325,19 +1491,19 @@ async fn save_draft_validates_inputs() {
         )
         .await
         .expect_err("media.kind should be validated");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let err = api
         .clear_draft(0, 1)
         .await
         .expect_err("clear_draft should validate peer");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 
     let err = api
         .get_draft(0, 1)
         .await
         .expect_err("get_draft should validate peer");
-    assert!(matches!(err, SdkError::InvalidInput(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::InvalidInput(_)));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -3475,7 +3641,7 @@ async fn check_password_returns_error_when_server_missing_srp_parameters() {
         .check_password("secret-password")
         .await
         .expect_err("missing srp params should fail");
-    assert!(matches!(err, SdkError::Auth(_)));
+    assert!(matches!(err.diagnostic, SdkErrorKind::Auth(_)));
 
     let calls = rpc_impl.calls_snapshot();
     assert_eq!(calls.len(), 1);
@@ -4965,7 +5131,10 @@ async fn logout_keeps_failed_push_token_removal_scoped_to_its_owner() {
     assert!(matches!(
         api.register_push_token(PushTokenProvider::Harmony, "original-token".into())
             .await,
-        Err(SdkError::Auth(_))
+        Err(crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Auth(_),
+            ..
+        })
     ));
     assert!(rpc.calls_snapshot().is_empty());
     *rpc.authenticated_scope.lock().unwrap() = Some(original.clone());

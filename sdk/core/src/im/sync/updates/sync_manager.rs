@@ -388,11 +388,16 @@ impl AccountWakeupHandler for UpdatesSyncManager {
             Err(error) => {
                 let retryable = matches!(
                     &error,
-                    SdkError::Network(_)
-                        | SdkError::Api {
+                    crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::Network(_),
+                        ..
+                    } | crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::Api {
                             code: 408 | 429 | 500 | 502..=504,
                             ..
-                        }
+                        },
+                        ..
+                    }
                 );
                 warn!(%error, retryable, "could not fill the Wire2 device inbox gap");
                 if retryable {
@@ -428,11 +433,16 @@ impl AccountWakeupHandler for UpdatesSyncManager {
                     if attempt == 2
                         || !matches!(
                             error,
-                            SdkError::Network(_)
-                                | SdkError::Api {
+                            crate::SdkError {
+                                diagnostic: crate::SdkErrorKind::Network(_),
+                                ..
+                            } | crate::SdkError {
+                                diagnostic: crate::SdkErrorKind::Api {
                                     code: 429 | 502..=504,
                                     ..
-                                }
+                                },
+                                ..
+                            }
                         )
                     {
                         warn!(%error, app_id = scope.app_id, "Wire2 dialog continuation paused");
@@ -767,7 +777,7 @@ impl UpdatesSyncManager {
         {
             let commit = Arc::new(self.account_commit.clone().lock_owned().await);
             if self.active_envelope_scope()?.as_ref() != Some(scope) {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
             if has_new_account_positions(requested, self.state_machine.lock().state()) {
                 return Ok(false);
@@ -1147,7 +1157,7 @@ impl UpdatesSyncManager {
         expected: Option<u64>,
     ) -> Result<(), SdkError> {
         if self.dialog_cache_generation(scope).await? != expected {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         self.check_cache_scope(scope)
     }
@@ -1289,7 +1299,7 @@ impl UpdatesSyncManager {
                     let _slot = self.account_sync_rpc.lock().await;
                     self.check_transport_scope(envelope_scope.as_ref())?;
                     if self.wire2_sync_halted() {
-                        return Err(SdkError::OperationCancelled);
+                        return Err(crate::SdkError::operation_cancelled());
                     }
                     self.rpc.call_with_response(ApiMethodId::ApiUpdatesGetdifference as i32, payload).await
                 };
@@ -1319,7 +1329,7 @@ impl UpdatesSyncManager {
                         }
                         continue;
                     }
-                    (Err(SdkError::Api { code: 428, message }), Some(scope))
+                    (Err(crate::SdkError { diagnostic: crate::SdkErrorKind::Api { code: 428, message }, .. }), Some(scope))
                         if !established_envelope_baseline
                             && message == "SYNC_BASELINE_REQUIRED" =>
                     {
@@ -1393,7 +1403,7 @@ impl UpdatesSyncManager {
                     return Err(SdkError::Config("account sync session scope changed".into()));
                 }
                 if self.wire2_sync_halted() {
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
                 let difference_too_long = is_difference_too_long(&difference);
                 let mut next_state_machine = self.state_machine.lock().clone();
@@ -1680,11 +1690,16 @@ impl UpdatesSyncManager {
             if pending.retry_allowed
                 && matches!(
                     error,
-                    SdkError::Network(_)
-                        | SdkError::Api {
+                    crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::Network(_),
+                        ..
+                    } | crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::Api {
                             code: 429 | 502..=504,
                             ..
-                        }
+                        },
+                        ..
+                    }
                 )
                 && self.is_wire2_session_current(&pending.session)
             {
@@ -3767,7 +3782,7 @@ fn has_new_account_positions(before: UpdatesStateSnapshot, after: UpdatesStateSn
 fn is_persistent_timestamp_invalid(err: &SdkError) -> bool {
     matches!(
         err,
-        SdkError::Api { code: 400, message } if message.contains("PERSISTENT_TIMESTAMP_INVALID")
+        crate::SdkError { diagnostic: crate::SdkErrorKind::Api { code: 400, message }, .. } if message.contains("PERSISTENT_TIMESTAMP_INVALID")
     )
 }
 
@@ -4547,7 +4562,13 @@ pub(super) mod tests {
             .trigger_get_channel_difference(0)
             .await
             .expect_err("invalid channel_id should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 
     #[tokio::test]

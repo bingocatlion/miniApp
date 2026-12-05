@@ -157,8 +157,5 @@ fn invalid_peer_list() -> SdkError {
 /// Reports the native-only capability on the Web SDK.
 #[cfg(target_arch = "wasm32")]
 fn web_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "platform P2P is unavailable on the Web SDK".into(),
-    }
+    crate::SdkError::api_failure(9012, "platform P2P is unavailable on the Web SDK".into())
 }

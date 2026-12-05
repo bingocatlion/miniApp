@@ -3350,7 +3350,10 @@ async fn test_file_upload_without_auth() {
     assert!(result.is_err());
     assert!(matches!(
         result.unwrap_err(),
-        SdkError::AuthenticationError(_)
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+            ..
+        }
     ));
 }
 
@@ -3370,7 +3373,13 @@ async fn test_file_transport_mode_http_forces_http_without_protocol_calls() {
     let result = file_client
         .download_with_progress::<TestProgressCallback>("fid-local", None)
         .await;
-    assert!(matches!(result, Err(SdkError::NetworkError(_))));
+    assert!(matches!(
+        result,
+        Err(crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        })
+    ));
     assert!(transport.method_calls().is_empty());
 }
 
@@ -3385,7 +3394,10 @@ async fn test_file_transport_mode_rpc_requires_protocol_runtime() {
         .download_with_progress::<TestProgressCallback>("fid-local", None)
         .await;
     match result {
-        Err(SdkError::FileOperationError(message)) => {
+        Err(crate::SdkError {
+            diagnostic: crate::SdkErrorKind::FileOperationError(message),
+            ..
+        }) => {
             assert!(
                 message.contains("file transport mode is rpc"),
                 "unexpected error message: {}",
@@ -9314,8 +9326,14 @@ async fn test_file_upload_with_auth() {
     // Should fail with network error, not auth error
     assert!(result.is_err());
     match result.unwrap_err() {
-        SdkError::NetworkError(_) => {} // Expected
-        SdkError::AuthenticationError(_) => panic!("Should not be auth error"),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        } => {} // Expected
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::AuthenticationError(_),
+            ..
+        } => panic!("Should not be auth error"),
         _ => {} // Other errors are also acceptable for this test
     }
 }

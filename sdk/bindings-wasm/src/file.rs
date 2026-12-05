@@ -389,10 +389,10 @@ fn check_upload_capacity(app_id: i64) -> Result<(), JsValue> {
 
 /// Uses the queue's public error for in-memory and durable admission.
 fn upload_capacity_error() -> JsValue {
-    crate::error::sdk_error_to_js_value(mp_sdk_core::errors::SdkError::Api {
-        code: 9017,
-        message: "application upload queue is full".into(),
-    })
+    crate::error::sdk_error_to_js_value(mp_sdk_core::SdkError::api_failure(
+        9017,
+        "application upload queue is full".into(),
+    ))
 }
 
 /// Identifies resource tasks that reserve an upload slot.

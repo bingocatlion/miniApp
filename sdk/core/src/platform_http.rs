@@ -294,7 +294,7 @@ impl PlatformOrigin {
             })
         })
         .await
-        .map_err(|_| SdkError::Timeout)?
+        .map_err(|_| crate::SdkError::timeout())?
     }
 }
 
@@ -313,8 +313,13 @@ fn transport_error() -> SdkError {
 /// Distinguishes failures to reach the platform from explicit HTTP response errors.
 #[cfg(feature = "updates")]
 pub(crate) fn is_offline(error: &SdkError) -> bool {
-    matches!(error, SdkError::Timeout)
-        || matches!(error, SdkError::NetworkError(message) if message == TRANSPORT_FAILURE)
+    matches!(
+        error,
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Timeout,
+            ..
+        }
+    ) || matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::NetworkError(message), .. } if message == TRANSPORT_FAILURE)
 }
 
 /// Parse a platform origin with the loopback exception for local development.

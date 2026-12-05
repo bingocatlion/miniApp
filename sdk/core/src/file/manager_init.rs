@@ -236,11 +236,26 @@ impl FileManager {
     /// Returns whether not found error holds.
     pub(super) fn is_not_found_error(error: &SdkError) -> bool {
         match error {
-            SdkError::Api { code, .. } => *code == 404,
-            SdkError::NotFound(_) => true,
-            SdkError::FileOperationError(message)
-            | SdkError::NetworkError(message)
-            | SdkError::Unknown(message) => {
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code, .. },
+                ..
+            } => *code == 404,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotFound(_),
+                ..
+            } => true,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::FileOperationError(message),
+                ..
+            }
+            | crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NetworkError(message),
+                ..
+            }
+            | crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Unknown(message),
+                ..
+            } => {
                 let lower = message.to_ascii_lowercase();
                 lower.contains("404") || lower.contains("not found")
             }

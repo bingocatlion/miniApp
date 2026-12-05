@@ -3406,10 +3406,10 @@ mod tests {
 
     #[test]
     fn test_map_channel_session_error_preserves_backend_api_failure() {
-        let mapped = map_channel_session_error(CoreSessionError::Api {
-            code: 501,
-            message: "moderation reporting is not implemented".into(),
-        });
+        let mapped = map_channel_session_error(mp_sdk_core::SdkError::api_failure(
+             501,
+             "moderation reporting is not implemented".into(),
+        ));
         assert!(matches!(mapped, crate::error::SdkError::ApiError501 { .. }));
         assert!(mapped.to_string().contains("501"));
     }

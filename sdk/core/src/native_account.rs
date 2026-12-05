@@ -161,7 +161,7 @@ impl NativeAccountProvider<'_> {
         tracing::debug!(method = M::ID, "sending native account request");
         tokio::select! {
             biased;
-            _ = sdk.closing().cancelled() => Err(SdkError::OperationCancelled),
+            _ = sdk.closing().cancelled() => Err(crate::SdkError::operation_cancelled()),
             response = app_token::auth_json(sdk, device, M::PATH, request) => response,
         }
     }

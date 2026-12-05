@@ -132,7 +132,7 @@ impl ConsentUi for PortConsent {
         tokio::task::spawn_blocking(move || {
             mark_current_thread_as_blocking_pool();
             if stopped.is_cancelled() {
-                return Err(SdkError::NotInitialized);
+                return Err(mp_sdk_core::SdkError::not_initialized());
             }
             let decision = match ports.call(CONSENT_PORT, &body) {
                 Ok(None) => return Err(consent_error(3413)),
@@ -149,8 +149,8 @@ impl ConsentUi for PortConsent {
 
 /// Preserves the host's rejection code without reflecting foreign response text.
 fn consent_error(code: i32) -> SdkError {
-    SdkError::Api {
+    mp_sdk_core::SdkError::api_failure(
         code,
-        message: "native consent port did not approve the request".into(),
-    }
+        "native consent port did not approve the request".into(),
+    )
 }

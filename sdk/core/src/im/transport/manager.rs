@@ -1398,7 +1398,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1411,7 +1414,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1474,7 +1480,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1547,7 +1556,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1561,7 +1573,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }
@@ -1575,7 +1590,10 @@ mod tests {
         assert!(result.is_err());
 
         match result {
-            Err(SdkError::NotConnected(_)) => {}
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotConnected(_),
+                ..
+            }) => {}
             _ => panic!("Expected NotConnected error"),
         }
     }

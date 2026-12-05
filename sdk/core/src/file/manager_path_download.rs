@@ -44,7 +44,7 @@ impl FileClient {
             let token = ctx.interruption_token();
             tokio::select! {
                 access = gate.lock_owned() => access,
-                _ = token.cancelled() => return Err(SdkError::OperationCancelled),
+                _ = token.cancelled() => return Err(crate::SdkError::operation_cancelled()),
             }
         } else {
             gate.lock_owned().await
@@ -75,7 +75,7 @@ impl FileClient {
                 let token = ctx.interruption_token();
                 tokio::select! {
                     result = fetch => result?,
-                    _ = token.cancelled() => return Err(SdkError::OperationCancelled),
+                    _ = token.cancelled() => return Err(crate::SdkError::operation_cancelled()),
                 }
             } else {
                 fetch.await?

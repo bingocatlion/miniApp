@@ -42,10 +42,7 @@ pub fn unsupported_message() -> String {
 
 /// Reports an execution capability that this SDK or device does not have.
 pub(crate) fn unsupported_error(message: impl Into<String>) -> crate::SdkError {
-    crate::SdkError::Api {
-        code: 9016,
-        message: message.into(),
-    }
+    crate::SdkError::api_failure(9016, message.into())
 }
 
 #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]

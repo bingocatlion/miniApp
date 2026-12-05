@@ -620,10 +620,10 @@ mod tests {
 
         async fn call_with_response(&self, method_id: i32, _payload: Vec<u8>) -> Result<Vec<u8>> {
             self.calls.lock().unwrap().push((true, method_id));
-            Err(SdkError::Api {
-                code: 501,
-                message: "channels moderation reporting is not implemented".into(),
-            })
+            Err(crate::SdkError::api_failure(
+                 501,
+                 "channels moderation reporting is not implemented".into(),
+            ))
         }
     }
 
@@ -684,7 +684,7 @@ mod tests {
         );
 
         let error = session.report_spam(8, &[9]).await.unwrap_err();
-        assert!(matches!(error, SdkError::Api { code: 501, .. }));
+        assert!(matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::Api { code: 501, .. }, .. }));
         assert_eq!(
             transport.calls.lock().unwrap().as_slice(),
             &[(true, UK_METHOD_CHANNELS_REPORTSPAM)]
@@ -704,7 +704,7 @@ mod tests {
         );
 
         let error = session.report_antispam_false_positive(9).await.unwrap_err();
-        assert!(matches!(error, SdkError::Api { code: 501, .. }));
+        assert!(matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::Api { code: 501, .. }, .. }));
         assert_eq!(
             transport.calls.lock().unwrap().as_slice(),
             &[(true, UK_METHOD_CHANNELS_REPORTANTISPAMFALSEPOSITIVE)]
@@ -785,7 +785,7 @@ mod tests {
             .await
             .expect_err("random_length above the protocol maximum must be rejected locally");
 
-        assert!(matches!(error, SdkError::InternalError(message) if message.contains("256")));
+        assert!(matches!(error, crate::SdkError { diagnostic: crate::SdkErrorKind::InternalError(message), .. } if message.contains("256")));
         assert!(transport.calls.lock().unwrap().is_empty());
     }
 
@@ -3104,7 +3104,7 @@ mod tests {
                     request
                 );
             } else {
-                assert!(matches!(result, Err(SdkError::InternalError(ref reason))
+                assert!(matches!(result, Err(crate::SdkError { diagnostic: crate::SdkErrorKind::InternalError(ref reason), .. })
                     if reason == "messages.reorderPinnedDialogs order cannot be empty"));
                 assert!(calls.is_empty());
             }

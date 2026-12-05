@@ -151,14 +151,16 @@ impl StoreClient {
         return runtime
             .spawn(operation)
             .await
-            .map_err(|_| SdkError::NotInitialized)?;
+            .map_err(|_| crate::SdkError::not_initialized())?;
         #[cfg(target_arch = "wasm32")]
         {
             let (complete, result) = tokio::sync::oneshot::channel();
             wasm_bindgen_futures::spawn_local(async move {
                 let _ = complete.send(operation.await);
             });
-            result.await.map_err(|_| SdkError::NotInitialized)?
+            result
+                .await
+                .map_err(|_| crate::SdkError::not_initialized())?
         }
     }
 }

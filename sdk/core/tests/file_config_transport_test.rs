@@ -121,7 +121,9 @@ async fn should_preserve_file_config_and_error_contract_across_refreshes() {
         refresh_with_response(&listener, &files, "503 Service Unavailable", "", "offline")
             .await
             .unwrap_err();
-    assert!(matches!(rejected, SdkError::Api { code: 503, message } if message == "offline"));
+    assert!(
+        matches!(rejected, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 503, message }, .. } if message == "offline")
+    );
     let business = refresh_with_response(
         &listener,
         &files,
@@ -132,12 +134,18 @@ async fn should_preserve_file_config_and_error_contract_across_refreshes() {
     .await
     .unwrap_err();
     assert!(
-        matches!(business, SdkError::Api { code: 1200, message } if message == "account disabled")
+        matches!(business, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 1200, message }, .. } if message == "account disabled")
     );
     let malformed = refresh_with_response(&listener, &files, "200 OK", "", "{}")
         .await
         .unwrap_err();
-    assert!(matches!(malformed, SdkError::Parse(_)));
+    assert!(matches!(
+        malformed,
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Parse(_),
+            ..
+        }
+    ));
     assert_eq!(
         files.get_fs_config_snapshot().await.unwrap().max_file_size,
         8000
@@ -159,7 +167,13 @@ async fn should_refuse_to_follow_file_config_redirect() {
         "",
     )
     .await;
-    assert!(matches!(result, Err(SdkError::Api { code: 307, .. })));
+    assert!(matches!(
+        result,
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 307, .. },
+            ..
+        })
+    ));
     assert!(files.get_fs_config_snapshot().await.is_none());
 }
 
@@ -314,7 +328,13 @@ async fn should_retry_decryption_of_completed_range_bytes_with_correct_key() {
     })
     .await
     .unwrap();
-    assert!(matches!(wrong_key, Err(SdkError::Crypto(_))));
+    assert!(matches!(
+        wrong_key,
+        Err(mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Crypto(_),
+            ..
+        })
+    ));
     let metadata = files.get_metadata(FILE_ID).await.unwrap().unwrap();
     assert_eq!(metadata.status, FileStatus::Downloading);
     assert_eq!(metadata.downloaded_bytes, encoded.len() as i64);
@@ -815,7 +835,16 @@ async fn should_preserve_metadata_when_cache_cleanup_cannot_remove_content() {
     let result = files.clean_cache_by_ids(&[FILE_ID.into()]).await;
 
     // then
-    assert!(matches!(result, Err(SdkError::Io(_))), "{result:?}");
+    assert!(
+        matches!(
+            result,
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Io(_),
+                ..
+            })
+        ),
+        "{result:?}"
+    );
     let record = files.get_metadata(FILE_ID).await.unwrap().unwrap();
     assert_eq!(record.status, FileStatus::Completed);
     assert_eq!(record.local_path.as_deref(), Some(path.as_str()));

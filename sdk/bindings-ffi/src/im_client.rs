@@ -48,7 +48,11 @@ impl From<mp_sdk_core::SdkError> for PlatformImOpenError {
     /// Preserves the platform response while retaining the legacy class for local errors.
     fn from(error: mp_sdk_core::SdkError) -> Self {
         match error {
-            mp_sdk_core::SdkError::Platform(error) => Self::PlatformRejected {
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                record: error,
+                ..
+            } => Self::PlatformRejected {
                 failure: (*error).into(),
             },
             error => Self::OpenFailed {
@@ -251,7 +255,13 @@ impl ImClient {
             ImBackend::Bound(session) => session.queue_text(&conversation, id, text).await,
         };
         result.map_err(|error| {
-            if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
+            if matches!(
+                error,
+                mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, .. },
+                    ..
+                }
+            ) {
                 crate::error::set_last_error_detail(error.to_string());
                 SdkError::already_exists()
             } else {
@@ -494,7 +504,11 @@ impl ImClient {
         .await
         .map_err(|reason| PlatformImOpenError::OpenFailed { reason })?
         .map_err(|error| match error {
-            ProtocolError::Platform(error) => mp_sdk_core::SdkError::from(error).into(),
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                record: error,
+                ..
+            } => mp_sdk_core::SdkError::from(error).into(),
             other => PlatformImOpenError::OpenFailed {
                 reason: map_channel_session_error(other),
             },

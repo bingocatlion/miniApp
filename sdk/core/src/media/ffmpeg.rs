@@ -4882,7 +4882,7 @@ fn media_type_name(value: c_int) -> &'static str {
 
 fn ensure_not_cancelled(token: Option<&CancellationToken>) -> SdkResult<()> {
     if token.is_some_and(CancellationToken::is_cancelled) {
-        Err(SdkError::OperationCancelled)
+        Err(crate::SdkError::operation_cancelled())
     } else {
         Ok(())
     }

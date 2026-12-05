@@ -91,7 +91,7 @@ impl UpdatesWriteBatch for SaveBaseline {
                 progress.generation == self.generation
                     && progress.phase == EnvelopeSnapshotPhase::AwaitingBaseline as i32
             })
-            .ok_or(SdkError::OperationCancelled)?;
+            .ok_or(crate::SdkError::operation_cancelled())?;
         storage
             .save_envelope_sync_state(&self.scope, &self.cursor)
             .await?;

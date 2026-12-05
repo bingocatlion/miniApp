@@ -174,7 +174,7 @@ mod tests {
 
         // Operation cancelled
         assert_eq!(
-            SdkError::OperationCancelled.error_type(),
+            crate::SdkError::operation_cancelled().error_type(),
             "OperationCancelled"
         );
 
@@ -235,9 +235,21 @@ mod tests {
     fn test_backward_compatibility() {
         // Test that old error creation methods still work
         let err = SdkError::network("test");
-        assert!(matches!(err, SdkError::NetworkError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NetworkError(_),
+                ..
+            }
+        ));
 
         let err = SdkError::validation("test");
-        assert!(matches!(err, SdkError::Validation(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Validation(_),
+                ..
+            }
+        ));
     }
 }

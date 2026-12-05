@@ -48,10 +48,7 @@ mod tests {
             serde_json::from_str(include_str!("../../locales/error-messages.json")).unwrap();
         assert_eq!(LOCAL_CODES.len(), source.as_object().unwrap().len());
         for info in LOCAL_CODES {
-            let error = SdkError::Api {
-                code: info.code,
-                message: "fixture local error".into(),
-            };
+            let error = crate::SdkError::api_failure(info.code, "fixture local error".into());
             assert_eq!(error.local_error(), Some(info));
             assert_eq!(error.is_retryable(), info.retryable);
             assert_eq!(RetryClass::for_code(info.code), info.retry_class);
@@ -76,11 +73,11 @@ mod tests {
     fn classifies_legacy_errors_using_their_typed_cause() {
         for (error, code) in [
             (SdkError::NetworkError("unreachable".into()), 9001),
-            (SdkError::Timeout, 9002),
-            (SdkError::OperationCancelled, 9003),
-            (SdkError::NotInitialized, 9010),
+            (crate::SdkError::timeout(), 9002),
+            (crate::SdkError::operation_cancelled(), 9003),
+            (crate::SdkError::not_initialized(), 9010),
             (SdkError::StorageError("unavailable".into()), 9020),
-            (SdkError::AlreadyInitialized, 9021),
+            (crate::SdkError::already_initialized(), 9021),
         ] {
             assert_eq!(error.local_error().unwrap().code, code);
         }

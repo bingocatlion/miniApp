@@ -213,7 +213,7 @@ impl P2pPeerSubscription {
             .run_local(move || async move {
                 tokio::select! {
                     biased;
-                    () = cancel.cancelled() => Err(mp_sdk_core::SdkError::OperationCancelled),
+                    () = cancel.cancelled() => Err(mp_sdk_core::SdkError::operation_cancelled()),
                     event = async { core.lock().await.next().await } => event,
                 }
             })

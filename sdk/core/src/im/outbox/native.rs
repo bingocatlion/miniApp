@@ -103,7 +103,13 @@ impl DispatchQueue for NativeImOutbox {
     /// Requests a fresh baseline when the gateway says the host has not established one yet.
     async fn send_next(&self, messages: &AccountSession) -> SdkResult<bool> {
         let result = self.store.send_next(messages).await;
-        if matches!(result, Err(SdkError::Api { code: 428, .. })) {
+        if matches!(
+            result,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code: 428, .. },
+                ..
+            })
+        ) {
             self.runtime.schedule_account_catch_up();
         }
         result

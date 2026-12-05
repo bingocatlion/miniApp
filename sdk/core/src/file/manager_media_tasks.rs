@@ -209,7 +209,7 @@ impl FileManager {
                         Some(output.result_json),
                         crate::media::now_ms(),
                     ),
-                    Err(SdkError::OperationCancelled) => task.cancel("media task cancelled", crate::media::now_ms()),
+                    Err(crate::SdkError { diagnostic: crate::SdkErrorKind::OperationCancelled, .. }) => task.cancel("media task cancelled", crate::media::now_ms()),
                     Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                 }
             }
@@ -302,7 +302,7 @@ impl FileManager {
                         Some(result_json),
                         crate::media::now_ms(),
                     ),
-                    Err(SdkError::OperationCancelled) => {
+                    Err(crate::SdkError { diagnostic: crate::SdkErrorKind::OperationCancelled, .. }) => {
                         task.cancel("media task cancelled", crate::media::now_ms())
                     }
                     Err(error) => task.fail_sdk(error, crate::media::now_ms()),
@@ -323,7 +323,7 @@ impl FileManager {
                         Some(result_json),
                         crate::media::now_ms(),
                     ),
-                    Err(SdkError::OperationCancelled) => {
+                    Err(crate::SdkError { diagnostic: crate::SdkErrorKind::OperationCancelled, .. }) => {
                         task.cancel("media task cancelled", crate::media::now_ms())
                     }
                     Err(error) => task.fail_sdk(error, crate::media::now_ms()),

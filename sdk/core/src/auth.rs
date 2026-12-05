@@ -440,10 +440,10 @@ impl AuthManager {
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(SdkError::Api {
-                code: status.as_u16() as i32,
-                message: format!("Logout failed with status {}: {}", status.as_u16(), body),
-            });
+            return Err(crate::SdkError::api_failure(
+                status.as_u16() as i32,
+                format!("Logout failed with status {}: {}", status.as_u16(), body),
+            ));
         }
 
         // The durable server-side revoke succeeded; now clear local state.
@@ -770,7 +770,13 @@ mod tests {
 
         let error = auth.logout().await.expect_err("503 must fail logout");
 
-        assert!(matches!(error, SdkError::Api { code: 503, .. }));
+        assert!(matches!(
+            error,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code: 503, .. },
+                ..
+            }
+        ));
         assert_eq!(
             auth.get_token().await.as_deref(),
             Some("server-issued-access-token")

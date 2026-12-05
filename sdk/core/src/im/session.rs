@@ -300,9 +300,8 @@ impl AppImSession {
                 "P2P credential does not match the active device".into(),
             ));
         }
-        let wire = receipt.device_certificate.ok_or_else(|| SdkError::Api {
-            code: 9012,
-            message: "P2P device certificate unavailable".into(),
+        let wire = receipt.device_certificate.ok_or_else(|| {
+            crate::SdkError::api_failure(9012, "P2P device certificate unavailable".into())
         })?;
         self.runtime()?;
         Ok(PeerCertificate {
@@ -1063,20 +1062,30 @@ impl ImLease {
 /// Keeps public API codes and classifies transient OAuth transport failures for renewal.
 fn im_error(error: SdkError) -> ImError {
     match error {
-        SdkError::Api { code, message } => ImError::Api { code, message },
-        SdkError::Platform(error) => ImError::Platform(error),
-        SdkError::NetworkError(message) => ImError::Network(message),
-        SdkError::Timeout => ImError::Network("application IM authorization timed out".into()),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Api { code, message },
+            ..
+        } => crate::SdkError::api_failure(code, message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Platform,
+            record: error,
+            ..
+        } => ImError::Platform(error),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(message),
+            ..
+        } => ImError::Network(message),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Timeout,
+            ..
+        } => ImError::Network("application IM authorization timed out".into()),
         other => ImError::Auth(other.to_string()),
     }
 }
 
 /// Reports missing host IM settings through the platform SDK error dictionary.
 pub(crate) fn surface_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "application IM is not configured".into(),
-    }
+    crate::SdkError::api_failure(9012, "application IM is not configured".into())
 }
 
 #[cfg(test)]

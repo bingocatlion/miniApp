@@ -159,48 +159,50 @@ sdk_errors! {
 impl From<CoreSdkError> for SdkError {
     fn from(error: CoreSdkError) -> Self {
         set_last_error_detail(error.to_string());
-        let kind = match &error {
-            CoreSdkError::NetworkError(_)
-            | CoreSdkError::Network(_)
-            | CoreSdkError::ConnectionError(_)
-            | CoreSdkError::NotConnected(_) => SdkErrorKind::NetworkError,
-            CoreSdkError::AuthenticationError(_)
-            | CoreSdkError::Auth(_)
-            | CoreSdkError::TenantIsolationViolation => SdkErrorKind::AuthenticationError,
-            CoreSdkError::FileOperationError(_) | CoreSdkError::Io(_) => {
+        let kind = match &error.diagnostic {
+            mp_sdk_core::SdkErrorKind::NetworkError(_)
+            | mp_sdk_core::SdkErrorKind::Network(_)
+            | mp_sdk_core::SdkErrorKind::ConnectionError(_)
+            | mp_sdk_core::SdkErrorKind::NotConnected(_) => SdkErrorKind::NetworkError,
+            mp_sdk_core::SdkErrorKind::AuthenticationError(_)
+            | mp_sdk_core::SdkErrorKind::Auth(_)
+            | mp_sdk_core::SdkErrorKind::TenantIsolationViolation => {
+                SdkErrorKind::AuthenticationError
+            }
+            mp_sdk_core::SdkErrorKind::FileOperationError(_) | mp_sdk_core::SdkErrorKind::Io(_) => {
                 SdkErrorKind::FileOperationError
             }
-            CoreSdkError::InvalidInput(_) => SdkErrorKind::InvalidInput,
-            CoreSdkError::Validation(_) => SdkErrorKind::InvalidInput,
-            CoreSdkError::OperationCancelled => SdkErrorKind::OperationCancelled,
-            CoreSdkError::StorageError(_) => SdkErrorKind::StorageError,
-            CoreSdkError::DatabaseError(_) | CoreSdkError::MigrationError { .. } => {
-                SdkErrorKind::DatabaseError
+            mp_sdk_core::SdkErrorKind::InvalidInput(_) => SdkErrorKind::InvalidInput,
+            mp_sdk_core::SdkErrorKind::Validation(_) => SdkErrorKind::InvalidInput,
+            mp_sdk_core::SdkErrorKind::OperationCancelled => SdkErrorKind::OperationCancelled,
+            mp_sdk_core::SdkErrorKind::StorageError(_) => SdkErrorKind::StorageError,
+            mp_sdk_core::SdkErrorKind::DatabaseError(_)
+            | mp_sdk_core::SdkErrorKind::MigrationError { .. } => SdkErrorKind::DatabaseError,
+            mp_sdk_core::SdkErrorKind::NotInitialized => SdkErrorKind::NotInitialized,
+            mp_sdk_core::SdkErrorKind::ConfigurationError(_)
+            | mp_sdk_core::SdkErrorKind::Config(_) => SdkErrorKind::ConfigurationError,
+            mp_sdk_core::SdkErrorKind::SerializationError(_)
+            | mp_sdk_core::SdkErrorKind::Serialization(_) => SdkErrorKind::SerializationError,
+            mp_sdk_core::SdkErrorKind::Parse(_) => SdkErrorKind::SerializationError,
+            mp_sdk_core::SdkErrorKind::Api { code: 501, .. } => SdkErrorKind::ApiError501,
+            mp_sdk_core::SdkErrorKind::Platform if error.code == 501 => SdkErrorKind::ApiError501,
+            mp_sdk_core::SdkErrorKind::Api { .. } | mp_sdk_core::SdkErrorKind::Platform => {
+                SdkErrorKind::ApiError
             }
-            CoreSdkError::NotInitialized => SdkErrorKind::NotInitialized,
-            CoreSdkError::ConfigurationError(_) | CoreSdkError::Config(_) => {
-                SdkErrorKind::ConfigurationError
+            mp_sdk_core::SdkErrorKind::Timeout | mp_sdk_core::SdkErrorKind::RpcTimeout => {
+                SdkErrorKind::Timeout
             }
-            CoreSdkError::SerializationError(_) | CoreSdkError::Serialization(_) => {
-                SdkErrorKind::SerializationError
-            }
-            CoreSdkError::Parse(_) => SdkErrorKind::SerializationError,
-            CoreSdkError::Api { code: 501, .. } => SdkErrorKind::ApiError501,
-            CoreSdkError::Platform(error) if error.code == 501 => SdkErrorKind::ApiError501,
-            CoreSdkError::Api { .. } | CoreSdkError::Platform(_) => SdkErrorKind::ApiError,
-            CoreSdkError::Timeout | CoreSdkError::RpcTimeout => SdkErrorKind::Timeout,
-            CoreSdkError::PermissionDenied(_) => SdkErrorKind::PermissionDenied,
-            CoreSdkError::NotFound(_) => SdkErrorKind::NotFound,
-            CoreSdkError::AlreadyExists(_) | CoreSdkError::AlreadyInitialized => {
-                SdkErrorKind::AlreadyExists
-            }
-            CoreSdkError::Internal(_)
-            | CoreSdkError::InternalError(_)
-            | CoreSdkError::MessageError(_) => SdkErrorKind::Internal,
-            CoreSdkError::Crypto(_) => SdkErrorKind::CryptographicError,
-            CoreSdkError::FeatureNotAvailable(_) => SdkErrorKind::FeatureNotSupported,
-            CoreSdkError::QuotaExceeded { .. } => SdkErrorKind::QuotaExceeded,
-            CoreSdkError::Unknown(_) => SdkErrorKind::Unknown,
+            mp_sdk_core::SdkErrorKind::PermissionDenied(_) => SdkErrorKind::PermissionDenied,
+            mp_sdk_core::SdkErrorKind::NotFound(_) => SdkErrorKind::NotFound,
+            mp_sdk_core::SdkErrorKind::AlreadyExists(_)
+            | mp_sdk_core::SdkErrorKind::AlreadyInitialized => SdkErrorKind::AlreadyExists,
+            mp_sdk_core::SdkErrorKind::Internal(_)
+            | mp_sdk_core::SdkErrorKind::InternalError(_)
+            | mp_sdk_core::SdkErrorKind::MessageError(_) => SdkErrorKind::Internal,
+            mp_sdk_core::SdkErrorKind::Crypto(_) => SdkErrorKind::CryptographicError,
+            mp_sdk_core::SdkErrorKind::FeatureNotAvailable(_) => SdkErrorKind::FeatureNotSupported,
+            mp_sdk_core::SdkErrorKind::QuotaExceeded { .. } => SdkErrorKind::QuotaExceeded,
+            mp_sdk_core::SdkErrorKind::Unknown(_) => SdkErrorKind::Unknown,
         };
         kind.with_core_error(error)
     }
@@ -221,18 +223,18 @@ impl From<SdkError> for CoreSdkError {
             SdkError::InvalidInput { .. } => {
                 CoreSdkError::InvalidInput("Invalid input".to_string())
             }
-            SdkError::OperationCancelled { .. } => CoreSdkError::OperationCancelled,
+            SdkError::OperationCancelled { .. } => mp_sdk_core::SdkError::operation_cancelled(),
             SdkError::StorageError { .. } => {
                 CoreSdkError::StorageError("Storage error".to_string())
             }
-            SdkError::NotInitialized { .. } => CoreSdkError::NotInitialized,
+            SdkError::NotInitialized { .. } => mp_sdk_core::SdkError::not_initialized(),
             SdkError::ConfigurationError { .. } => {
                 CoreSdkError::ConfigurationError("Configuration error".to_string())
             }
             SdkError::SerializationError { .. } => {
                 CoreSdkError::SerializationError("Serialization error".to_string())
             }
-            SdkError::Timeout { .. } => CoreSdkError::Timeout,
+            SdkError::Timeout { .. } => mp_sdk_core::SdkError::timeout(),
             SdkError::PermissionDenied { .. } => {
                 CoreSdkError::PermissionDenied("Permission denied".to_string())
             }
@@ -242,14 +244,12 @@ impl From<SdkError> for CoreSdkError {
             }
             SdkError::Internal { .. } => CoreSdkError::Internal("Internal error".to_string()),
             SdkError::Unknown { .. } => CoreSdkError::Unknown("Unknown error".to_string()),
-            SdkError::ApiError { failure } => CoreSdkError::Api {
-                code: failure.code,
-                message: failure.display_message,
-            },
-            SdkError::ApiError501 { .. } => CoreSdkError::Api {
-                code: 501,
-                message: "Backend API error: 501".to_string(),
-            },
+            SdkError::ApiError { failure } => {
+                mp_sdk_core::SdkError::api_failure(failure.code, failure.display_message)
+            }
+            SdkError::ApiError501 { .. } => {
+                mp_sdk_core::SdkError::api_failure(501, "Backend API error: 501".to_string())
+            }
             // Map additional error types to appropriate core errors
             SdkError::RateLimitExceeded { .. } => {
                 CoreSdkError::NetworkError("Rate limit exceeded".to_string())
@@ -339,7 +339,10 @@ mod tests {
         let core_error = CoreSdkError::from(ffi_error);
 
         match core_error {
-            CoreSdkError::AuthenticationError(msg) => {
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(msg),
+                ..
+            } => {
                 assert_eq!(msg, "Authentication error");
             }
             _ => panic!("Wrong error type"),
@@ -348,7 +351,7 @@ mod tests {
 
     #[test]
     fn test_convert_result() {
-        let core_result: mp_sdk_core::SdkResult<String> = Err(CoreSdkError::Timeout);
+        let core_result: mp_sdk_core::SdkResult<String> = Err(mp_sdk_core::SdkError::timeout());
         let ffi_result = convert_result(core_result);
 
         assert!(ffi_result.is_err());

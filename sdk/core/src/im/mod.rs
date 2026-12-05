@@ -80,8 +80,5 @@ impl ImEncryption {
 
 /// Reports reserved encryption consistently for session opening and message submission.
 fn encryption_disabled() -> crate::errors::SdkError {
-    crate::errors::SdkError::Api {
-        code: 9012,
-        message: "application IM encryption mode is unavailable".into(),
-    }
+    crate::SdkError::api_failure(9012, "application IM encryption mode is unavailable".into())
 }

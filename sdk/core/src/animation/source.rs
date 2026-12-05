@@ -118,6 +118,12 @@ mod tests {
     fn rejects_invalid_json() {
         let err = prepare_animation_source(AnimationSource::from_bytes(b"not json".to_vec()))
             .expect_err("invalid json must fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 }

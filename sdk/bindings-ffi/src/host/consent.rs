@@ -77,9 +77,8 @@ impl ConsentUi for NativeConsentUi {
         tokio::task::spawn_blocking(move || ui.show_consent(prompt, completion))
             .await
             .map_err(|_| SdkError::Internal("native consent callback stopped".into()))?;
-        receiver.await.map_err(|_| SdkError::Api {
-            code: 9003,
-            message: "native consent prompt closed".into(),
+        receiver.await.map_err(|_| {
+            mp_sdk_core::SdkError::api_failure(9003, "native consent prompt closed".into())
         })
     }
 }
@@ -139,7 +138,10 @@ mod tests {
         let ui = NativeConsentUi(Arc::new(PromptCallback { approve: false }));
         assert!(matches!(
             ui.decide(prompt()).await,
-            Err(SdkError::Api { code: 9003, .. })
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 9003, .. },
+                ..
+            })
         ));
     }
 }

@@ -80,8 +80,15 @@ impl From<CoreError> for NativeAccountError {
     /// Keeps rejection codes without retaining potentially sensitive response text.
     fn from(error: CoreError) -> Self {
         match error {
-            CoreError::Api { code, .. } => Self::Platform { code },
-            CoreError::Platform(failure) => Self::Platform { code: failure.code },
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Api { code, .. },
+                ..
+            } => Self::Platform { code },
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                record: failure,
+                ..
+            } => Self::Platform { code: failure.code },
             other => Self::Sdk {
                 reason: other.into(),
             },
@@ -396,8 +403,15 @@ impl MpSdk {
             .await
             .map_err(|reason| LaunchCheckError::Sdk { reason })?
             .map_err(|error| match error {
-                CoreError::Api { code, .. } => LaunchCheckError::Platform { code },
-                CoreError::Platform(failure) => LaunchCheckError::Platform { code: failure.code },
+                mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Api { code, .. },
+                    ..
+                } => LaunchCheckError::Platform { code },
+                mp_sdk_core::SdkError {
+                    diagnostic: mp_sdk_core::SdkErrorKind::Platform,
+                    record: failure,
+                    ..
+                } => LaunchCheckError::Platform { code: failure.code },
                 error => LaunchCheckError::Sdk {
                     reason: error.into(),
                 },
@@ -873,9 +887,6 @@ impl Drop for Subscription {
 
 /// Converts the bridge rejection for callers of the legacy native methods.
 fn bridge_failure(error: BridgeError, event: &'static str) -> SdkError {
-    CoreError::Api {
-        code: error.error_code(),
-        message: error.to_failure_body(event).to_string(),
-    }
-    .into()
+    mp_sdk_core::SdkError::api_failure(error.error_code(), error.to_failure_body(event).to_string())
+        .into()
 }

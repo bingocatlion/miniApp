@@ -4224,10 +4224,10 @@ mod tests {
         let fallback = Mutex::new(VecDeque::from([
             (
                 UK_METHOD_HELP_GETDCOPTIONS,
-                Err(SdkError::Api {
-                    code: 404,
-                    message: "DC options unavailable".into(),
-                }),
+                Err(crate::SdkError::api_failure(
+                    404,
+                    "DC options unavailable".into(),
+                )),
             ),
             (
                 UK_METHOD_HELP_GETCONFIG,
@@ -4462,7 +4462,13 @@ mod tests {
             .load_messages_with_cursor(200, 2, Some("invalid"))
             .await
             .unwrap_err();
-        assert!(matches!(err, SdkError::Validation(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Validation(_),
+                ..
+            }
+        ));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

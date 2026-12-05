@@ -291,7 +291,7 @@ impl TicketBook {
     fn insert(&self, digest: [u8; 32], record: TicketRecord, now: DateTime<Utc>) -> SdkResult<()> {
         let mut tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         if self.closed.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         tickets.retain(|_, stored| stored.expires_at > now);
         if tickets.contains_key(&digest) {
@@ -438,10 +438,10 @@ impl TicketBook {
                 .iter()
                 .any(|value| matches!(value.as_str(), "im" | "im.session"))
             {
-                return Err(SdkError::Api {
-                    code: 3004,
-                    message: "IM capability not approved".into(),
-                });
+                return Err(crate::SdkError::api_failure(
+                    3004,
+                    "IM capability not approved".into(),
+                ));
             }
             Ok((record.closed.clone(), record.expires_at))
         })?
@@ -795,10 +795,10 @@ fn invalid_launch() -> SdkError {
 
 /// Reports loss of the platform without a usable cached decision.
 fn offline_unavailable() -> SdkError {
-    SdkError::Api {
-        code: 9001,
-        message: "network unavailable and no usable launch decision".into(),
-    }
+    crate::SdkError::api_failure(
+        9001,
+        "network unavailable and no usable launch decision".into(),
+    )
 }
 
 /// Report a poisoned index without leaking ticket contents.
@@ -809,10 +809,7 @@ fn unavailable_ticket_book() -> SdkError {
 /// Use one public error and a redacted security log for all invalid or foreign receipts.
 pub(crate) fn ticket_mismatch() -> SdkError {
     tracing::warn!("launch ticket rejected");
-    SdkError::Api {
-        code: 1302,
-        message: "ticket_mismatch".into(),
-    }
+    crate::SdkError::api_failure(1302, "ticket_mismatch".into())
 }
 
 impl LaunchPlan {

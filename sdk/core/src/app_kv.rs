@@ -284,7 +284,13 @@ mod tests {
     async fn kv_set_ttl_requires_existing_key() {
         let storage = test_storage();
         let err = kv_set_ttl(&storage, 1, "missing", 1).await.unwrap_err();
-        assert!(matches!(err, SdkError::NotFound(_)));
+        assert!(matches!(
+            err,
+            SdkError {
+                diagnostic: crate::SdkErrorKind::NotFound(_),
+                ..
+            }
+        ));
     }
 
     #[tokio::test]

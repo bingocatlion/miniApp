@@ -9,9 +9,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use super::encryption_disabled;
-use crate::{
-    errors::SdkError as ImError, group_channel_session::AccountSession, SdkError, SdkResult,
-};
+use crate::{group_channel_session::AccountSession, SdkError, SdkResult};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
@@ -151,8 +149,12 @@ async fn send(
             }
             Ok((Some(result.encode_to_vec()), None))
         }
-        Err(ImError::Api {
-            code: code @ (400 | 409 | 413 | 422),
+        Err(crate::SdkError {
+            diagnostic:
+                crate::SdkErrorKind::Api {
+                    code: code @ (400 | 409 | 413 | 422),
+                    ..
+                },
             ..
         }) => Ok((None, Some(code))),
         Err(error) => Err(error.into()),
@@ -183,10 +185,10 @@ fn validate_client_id(id: Uuid) -> SdkResult<()> {
 
 /// Reports a repeated application message ID whose canonical payload changed.
 fn conflict() -> SdkError {
-    SdkError::Api {
-        code: 409,
-        message: "client message ID already used with different content".into(),
-    }
+    crate::SdkError::api_failure(
+        409,
+        "client message ID already used with different content".into(),
+    )
 }
 
 /// Reports malformed success replies as uncertain sends so the original key stays queued.

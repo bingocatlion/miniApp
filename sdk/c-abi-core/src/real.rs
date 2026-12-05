@@ -174,14 +174,11 @@ impl DeviceSigner for PortSigner {
         tokio::task::spawn_blocking(move || {
             mark_current_thread_as_blocking_pool();
             if stopped.is_cancelled() {
-                return Err(SdkError::NotInitialized);
+                return Err(mp_sdk_core::SdkError::not_initialized());
             }
-            let response = ports
-                .call("device.sign", &body)
-                .map_err(|error| SdkError::Api {
-                    code: error.code,
-                    message: "device signing port failed".into(),
-                })?;
+            let response = ports.call("device.sign", &body).map_err(|error| {
+                mp_sdk_core::SdkError::api_failure(error.code, "device signing port failed".into())
+            })?;
             let signature = response
                 .and_then(|value| serde_json::from_str::<Signature>(&value).ok())
                 .and_then(|value| URL_SAFE_NO_PAD.decode(value.signature_b64).ok())
@@ -671,12 +668,22 @@ impl SdkKernel for RealKernel {
 /// Maps native-specific reasons and carries service rejections to the completion callback.
 fn sdk_error(error: SdkError) -> FfiError {
     let record = match error {
-        SdkError::ConfigurationError(_) | SdkError::InvalidInput(_) => SdkErrorRecord {
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::ConfigurationError(_),
+            ..
+        }
+        | mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        } => SdkErrorRecord {
             message: "invalid config".into(),
             details: Some(json!({"reason": "invalid_config"})),
             ..SdkErrorRecord::from_code(1001)
         },
-        SdkError::Api { code: 1302, .. } => SdkErrorRecord {
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 1302, .. },
+            ..
+        } => SdkErrorRecord {
             message: "ticket mismatch".into(),
             details: Some(json!({"reason": "ticket_mismatch"})),
             ..SdkErrorRecord::from_code(1302)

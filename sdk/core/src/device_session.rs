@@ -154,7 +154,11 @@ pub struct ManifestTokenProvider<'a> {
 impl ManifestTokenProvider<'_> {
     /// Return the current manifest token, rotating it when it nears expiry.
     pub async fn current(&self) -> SdkResult<Arc<ManifestCredential>> {
-        let sdk = self.device.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .device
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         let mut state = self.device.state.lock().await;
         let enrollment = self.device.enrollment(&sdk, &mut state).await?;
         let now = crate::time::utc_now();
@@ -182,8 +186,16 @@ impl ManifestTokenProvider<'_> {
             Ok(response) => response,
             Err(error)
                 if enrollment.manifest.expires_at() > crate::time::utc_now()
-                    && (matches!(error, SdkError::NetworkError(_) | SdkError::Timeout)
-                        || matches!(error.api_code(), Some(1003 | 1005))) =>
+                    && (matches!(
+                        error,
+                        crate::SdkError {
+                            diagnostic: crate::SdkErrorKind::NetworkError(_),
+                            ..
+                        } | crate::SdkError {
+                            diagnostic: crate::SdkErrorKind::Timeout,
+                            ..
+                        }
+                    ) || matches!(error.api_code(), Some(1003 | 1005))) =>
             {
                 tracing::debug!(
                     code = error.error_code(),
@@ -252,7 +264,10 @@ impl DeviceSessionProvider {
     /// Return the enrolled device reference used by distribution launches.
     #[cfg(feature = "updates")]
     pub(crate) async fn enrolled_ref(&self) -> SdkResult<String> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         Ok(self
@@ -296,10 +311,10 @@ impl DeviceSessionProvider {
     pub(crate) async fn anonymous(&self) -> SdkResult<Arc<DeviceSession>> {
         let receipt = self.current(None).await?;
         if receipt.user_ref().is_some() {
-            return Err(SdkError::Api {
-                code: 9011,
-                message: "native authentication requires an anonymous device".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                9011,
+                "native authentication requires an anonymous device".into(),
+            ));
         }
         Ok(receipt)
     }
@@ -356,7 +371,10 @@ impl DeviceSessionProvider {
     /// Borrow or renew the currently bound account without taking a new host identity.
     #[cfg(feature = "updates")]
     pub(crate) async fn current_bound(&self, user_ref: &str) -> SdkResult<Arc<DeviceSession>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         sdk.ensure_open()?;
@@ -401,7 +419,10 @@ impl DeviceSessionProvider {
         host_user_token: Option<&str>,
         rejected: Option<&DeviceSession>,
     ) -> SdkResult<Arc<DeviceSession>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let host_user = host_user_token
             .map(|token| {
@@ -433,7 +454,10 @@ impl DeviceSessionProvider {
 
     /// Return the cached manifest credential, enrolling the device if needed.
     pub async fn initial_manifest(&self) -> SdkResult<Arc<ManifestCredential>> {
-        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let sdk = self
+            .sdk
+            .upgrade()
+            .ok_or(crate::SdkError::not_initialized())?;
         sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         let enrollment = self.enrollment(&sdk, &mut state).await?;
@@ -507,9 +531,9 @@ impl DeviceSessionProvider {
         let remaining = expires.saturating_sub(requested_at.elapsed());
         let signature = crate::time::timeout(remaining, self.signer.sign(&message))
             .await
-            .map_err(|_| SdkError::Timeout)??;
+            .map_err(|_| crate::SdkError::timeout())??;
         if requested_at.elapsed() >= expires {
-            return Err(SdkError::Timeout);
+            return Err(crate::SdkError::timeout());
         }
         let body = ProofRequest(OauthDeviceSessionRequest {
             challenge: challenge.challenge,
@@ -541,8 +565,8 @@ fn invalid_receipt(stage: &'static str) -> SdkError {
 /// Reject an operation whose app account no longer matches the device binding.
 #[cfg(feature = "updates")]
 fn missing_binding() -> SdkError {
-    SdkError::Api {
-        code: 9011,
-        message: "application account is no longer bound to the device".into(),
-    }
+    crate::SdkError::api_failure(
+        9011,
+        "application account is no longer bound to the device".into(),
+    )
 }

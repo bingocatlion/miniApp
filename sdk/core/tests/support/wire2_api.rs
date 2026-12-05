@@ -7,7 +7,6 @@ use im_protocol::protocol::{
     MessagesSendRequest, SendResult, TextContent,
 };
 use mp_sdk_core::{
-    errors::SdkError,
     im::{
         group::{AccountSession, ProtocolClientRpcTransport},
         sync::updates::{
@@ -159,7 +158,10 @@ pub(super) async fn verify_public_messaging_api(texts: &[String], history_limit:
         receiver.disconnect().await.unwrap();
         assert!(matches!(
             api.get_envelope_history(request).await,
-            Err(SdkError::Config(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+                ..
+            })
         ));
         assert!(matches!(
             received.try_recv(),

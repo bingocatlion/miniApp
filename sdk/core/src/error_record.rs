@@ -64,18 +64,9 @@ impl SdkErrorRecord {
 }
 
 impl From<SdkError> for SdkErrorRecord {
-    /// Keeps upstream records intact and classifies local errors without exposing diagnostic text.
+    /// Takes the canonical data without rebuilding any error fields.
     fn from(error: SdkError) -> Self {
-        match error {
-            SdkError::Platform(record) => *record,
-            SdkError::Api { code, .. } => Self::from_code(code),
-            SdkError::InvalidInput(_) | SdkError::Validation(_) => Self::from_code(1001),
-            SdkError::NotFound(_) => Self::from_code(1002),
-            SdkError::PermissionDenied(_) | SdkError::FeatureNotAvailable(_) => {
-                Self::from_code(1103)
-            }
-            other => Self::from_code(other.local_error().map_or(1000, |info| info.code)),
-        }
+        *error.record
     }
 }
 
@@ -116,8 +107,8 @@ mod tests {
                 "sdk.network_unreachable",
             ),
             (
-                SdkError::Timeout,
-                ProtocolError::RpcTimeout,
+                crate::SdkError::timeout(),
+                crate::SdkError::rpc_timeout(),
                 9002,
                 "sdk.timeout",
             ),

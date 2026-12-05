@@ -531,7 +531,7 @@ impl UpdatesWriteBatch for HistoryBatch {
             .await?
             .unwrap_or_default();
         if meta.unresolved_reply_seq != self.revision.unresolved_reply_seq {
-            return Err(SdkError::OperationCancelled);
+            return Err(crate::SdkError::operation_cancelled());
         }
         let mut messages = Vec::with_capacity(self.page.messages.len());
         for message in std::mem::take(&mut self.page.messages) {
@@ -568,7 +568,7 @@ pub(super) async fn require_ready_generation(
     if ready {
         Ok(())
     } else {
-        Err(SdkError::OperationCancelled)
+        Err(crate::SdkError::operation_cancelled())
     }
 }
 
@@ -825,7 +825,10 @@ mod tests {
             .unwrap();
         assert!(matches!(
             store.try_commit_batch(&mut stale).await,
-            Err(SdkError::OperationCancelled)
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
         ));
         assert!(query.read(&store, &scope).await.unwrap().is_none());
 
@@ -889,7 +892,10 @@ mod tests {
             .unwrap();
         assert!(matches!(
             store.try_commit_batch(&mut in_flight).await,
-            Err(SdkError::OperationCancelled)
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            })
         ));
         assert!(load_meta(&store, &scope, 3).await.unwrap().is_none());
     }

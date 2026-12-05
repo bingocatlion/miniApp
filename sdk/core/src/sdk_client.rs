@@ -521,19 +521,23 @@ impl SdkClient {
 
     /// Get the authentication manager
     pub fn auth_manager(&self) -> SdkResult<&AuthManager> {
-        self.auth_manager.as_ref().ok_or(SdkError::NotInitialized)
+        self.auth_manager
+            .as_ref()
+            .ok_or(crate::SdkError::not_initialized())
     }
 
     /// Get the file manager
     pub fn file_manager(&self) -> SdkResult<&FileManager> {
-        self.file_manager.as_ref().ok_or(SdkError::NotInitialized)
+        self.file_manager
+            .as_ref()
+            .ok_or(crate::SdkError::not_initialized())
     }
 
     /// Get the storage manager
     pub fn storage_manager(&self) -> SdkResult<&Arc<dyn StorageManager>> {
         self.storage_manager
             .as_ref()
-            .ok_or(SdkError::NotInitialized)
+            .ok_or(crate::SdkError::not_initialized())
     }
 
     /// Set application KV entry.
@@ -570,12 +574,14 @@ impl SdkClient {
     pub fn updates_storage(&self) -> SdkResult<&Arc<dyn updates::UpdatesStorage>> {
         self.updates_storage
             .as_ref()
-            .ok_or(SdkError::NotInitialized)
+            .ok_or(crate::SdkError::not_initialized())
     }
 
     /// Get the wired SDK API facade.
     pub fn sdk_api(&self) -> SdkResult<&sdk_api::SdkApi> {
-        self.sdk_api.as_ref().ok_or(SdkError::NotInitialized)
+        self.sdk_api
+            .as_ref()
+            .ok_or(crate::SdkError::not_initialized())
     }
 
     /// Rewire SDK API runtime with an injected RPC transport.
@@ -591,14 +597,14 @@ impl SdkClient {
             .updates_storage
             .as_ref()
             .cloned()
-            .ok_or(SdkError::NotInitialized)?;
+            .ok_or(crate::SdkError::not_initialized())?;
         let updates_config = self.config.updates.clone().unwrap_or_default();
         #[cfg(feature = "p2p")]
         let p2p_mailbox_storage = self
             .sdk_api
             .as_ref()
             .and_then(|api| api.p2p_mailbox_storage().cloned())
-            .ok_or(SdkError::NotInitialized)?;
+            .ok_or(crate::SdkError::not_initialized())?;
         self.sdk_api = Some(
             sdk_api::SdkApi::with_updates_runtime(updates_storage, rpc_transport, &updates_config)
                 .with_app_id(self.config.app_id),
@@ -628,7 +634,7 @@ impl SdkClient {
             .sdk_api
             .as_ref()
             .and_then(|api| api.p2p_mailbox_storage().cloned())
-            .ok_or(SdkError::NotInitialized)?;
+            .ok_or(crate::SdkError::not_initialized())?;
         self.updates_storage = Some(updates_storage.clone());
         self.sdk_api = Some(
             sdk_api::SdkApi::with_updates_runtime(updates_storage, rpc_transport, &updates_config)
@@ -864,7 +870,13 @@ mod tests {
             .initialize()
             .await
             .expect_err("default config should reject placeholder rpc transport");
-        assert!(matches!(err, SdkError::ConfigurationError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::ConfigurationError(_),
+                ..
+            }
+        ));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1127,7 +1139,13 @@ mod tests {
 
         let rpc: Arc<dyn SessionRpcTransport> = Arc::new(RecordingRpcTransport::default());
         let result = client.rewire_sdk_api_with_transport(rpc);
-        assert!(matches!(result, Err(SdkError::NotInitialized)));
+        assert!(matches!(
+            result,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NotInitialized,
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
@@ -1211,7 +1229,13 @@ mod tests {
             )
             .await
             .expect_err("file RPC requires dedicated file runtime");
-        assert!(matches!(err, SdkError::FileOperationError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::FileOperationError(_),
+                ..
+            }
+        ));
         assert!(recording_transport
             .called_method_ids
             .lock()
@@ -1244,7 +1268,13 @@ mod tests {
             )
             .await
             .expect_err("main protocol runtime cannot be used for file RPC");
-        assert!(matches!(err, SdkError::FileOperationError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::FileOperationError(_),
+                ..
+            }
+        ));
 
         client.shutdown().await.unwrap();
     }
@@ -1288,7 +1318,16 @@ mod tests {
             .initialize()
             .await
             .expect_err("file must be rejected");
-        assert!(matches!(err, SdkError::ConfigurationError(_)), "{err:?}");
+        assert!(
+            matches!(
+                err,
+                crate::SdkError {
+                    diagnostic: crate::SdkErrorKind::ConfigurationError(_),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
         assert!(err.to_string().contains("storage_path must be a directory"));
         assert_eq!(std::fs::read(&file).unwrap(), b"x");
     }

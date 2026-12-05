@@ -48,10 +48,10 @@ impl TrustedRequest {
                 .iter()
                 .any(|header| self.headers.contains_key(header))
         {
-            return Err(SdkError::Api {
-                code: 1001,
-                message: "invalid developer request options".into(),
-            });
+            return Err(crate::SdkError::api_failure(
+                1001,
+                "invalid developer request options".into(),
+            ));
         }
         Ok(PreparedRequest {
             url,
@@ -92,10 +92,7 @@ fn matches_domain(url: &Url, entry: &str) -> bool {
 
 /// Creates the fail-closed error for an unapproved URL or a missing launch allowlist.
 fn domain_denied() -> SdkError {
-    SdkError::Api {
-        code: 3416,
-        message: "developer request domain not allowed".into(),
-    }
+    crate::SdkError::api_failure(3416, "developer request domain not allowed".into())
 }
 
 /// Developer HTTP transport owned by the platform SDK.
@@ -194,10 +191,7 @@ impl PreparedRequest {
 
 /// Bounds the size of a response across both transports.
 fn response_too_large() -> SdkError {
-    SdkError::Api {
-        code: 1001,
-        message: "developer response exceeds 10 MiB".into(),
-    }
+    crate::SdkError::api_failure(1001, "developer response exceeds 10 MiB".into())
 }
 
 /// Maps network and timeout failures without disclosing the request URL or credentials.
@@ -211,25 +205,25 @@ fn transport_failure(error: reqwest::Error) -> SdkError {
 
 /// Canonical developer request connection error.
 fn unreachable_error() -> SdkError {
-    SdkError::Api {
-        code: 9001,
-        message: "developer server is unreachable".into(),
-    }
+    crate::SdkError::api_failure(9001, "developer server is unreachable".into())
 }
 
 /// Canonical developer request deadline error.
 pub(crate) fn timeout_error() -> SdkError {
-    SdkError::Api {
-        code: 9002,
-        message: "developer request timed out".into(),
-    }
+    crate::SdkError::api_failure(9002, "developer request timed out".into())
 }
 
 /// Applies the same network contract to the platform requests that obtain the bearer.
 pub(crate) fn map_platform_failure(error: SdkError) -> SdkError {
     match error {
-        SdkError::NetworkError(_) => unreachable_error(),
-        SdkError::Timeout => timeout_error(),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::NetworkError(_),
+            ..
+        } => unreachable_error(),
+        crate::SdkError {
+            diagnostic: crate::SdkErrorKind::Timeout,
+            ..
+        } => timeout_error(),
         error => error,
     }
 }
@@ -342,7 +336,10 @@ mod tests {
         assert!(prepare("https://west.service.example.test:8443/v1", &domains).is_ok());
         assert!(matches!(
             prepare("https://api.example.test/v1", &[]),
-            Err(SdkError::Api { code: 3416, .. }),
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Api { code: 3416, .. },
+                ..
+            }),
         ));
         for url in [
             "http://api.example.test/",
@@ -357,7 +354,10 @@ mod tests {
             assert!(
                 matches!(
                     prepare(url, &domains),
-                    Err(SdkError::Api { code: 3416, .. }),
+                    Err(crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::Api { code: 3416, .. },
+                        ..
+                    }),
                 ),
                 "{url}"
             );

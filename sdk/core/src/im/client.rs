@@ -1338,7 +1338,10 @@ mod tests {
             .await
             .unwrap_err();
         match err {
-            SdkError::Validation(_) => {}
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::Validation(_),
+                ..
+            } => {}
             other => panic!("expected Validation, got {:?}", other),
         }
     }

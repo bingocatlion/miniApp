@@ -302,7 +302,13 @@ mod tests {
     fn test_empty_storage_path_is_rejected() {
         for value in ["", "   "] {
             let err = StorageLayout::parse(Some(value)).expect_err("empty must fail");
-            assert!(matches!(err, SdkError::ConfigurationError(_)));
+            assert!(matches!(
+                err,
+                crate::SdkError {
+                    diagnostic: crate::SdkErrorKind::ConfigurationError(_),
+                    ..
+                }
+            ));
             assert!(err.to_string().contains("storage_path must be a directory"));
         }
     }
@@ -319,7 +325,13 @@ mod tests {
         ] {
             let err = StorageLayout::parse(Some(value)).expect_err(value);
             assert!(
-                matches!(err, SdkError::ConfigurationError(_)),
+                matches!(
+                    err,
+                    crate::SdkError {
+                        diagnostic: crate::SdkErrorKind::ConfigurationError(_),
+                        ..
+                    }
+                ),
                 "{value}: {err:?}"
             );
             let message = err.to_string();
@@ -361,7 +373,13 @@ mod tests {
         let err = StorageLayout::Directory(file.clone())
             .prepare()
             .expect_err("existing file must be rejected");
-        assert!(matches!(err, SdkError::ConfigurationError(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::ConfigurationError(_),
+                ..
+            }
+        ));
         let message = err.to_string();
         assert!(
             message.contains("storage_path must be a directory"),

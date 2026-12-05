@@ -30,7 +30,10 @@ fn should_reject_invalid_expected_gateway_before_exchange() {
             .with_expected_gateway(endpoint.parse().unwrap());
         assert!(matches!(
             result,
-            Err(mp_sdk_core::errors::SdkError::Config(_))
+            Err(mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+                ..
+            })
         ));
     }
 }
@@ -122,8 +125,6 @@ async fn should_pair_bearer_with_signed_device_session() {
 /// Even a temporary redirect cannot forward the bound device session to another origin.
 #[tokio::test]
 async fn should_stop_when_auth_redirects() {
-    use mp_sdk_core::errors::SdkError;
-
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let redirected = TcpListener::bind("127.0.0.1:0").unwrap();
     redirected.set_nonblocking(true).unwrap();
@@ -151,7 +152,9 @@ async fn should_stop_when_auth_redirects() {
             std::future::ready(Ok(key.sign(&input).to_bytes()))
         })
         .await;
-    assert!(matches!(res, Err(SdkError::Network(message)) if message.contains("HTTP 307")));
+    assert!(
+        matches!(res, Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Network(message), .. }) if message.contains("HTTP 307"))
+    );
     assert!(
         matches!(redirected.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
     );

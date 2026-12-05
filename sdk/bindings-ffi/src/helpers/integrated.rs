@@ -967,7 +967,9 @@ impl SdkClient {
             .runtime
             .run(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.get_pending_requests().await
             })
             .await?;
@@ -990,7 +992,9 @@ impl SdkClient {
             .runtime
             .run_local(move || async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 Ok(client
                     .sdk_api()?
                     .sync_p2p_mailbox_once(account_id, device_id, limit, now_ms)
@@ -1010,7 +1014,9 @@ impl SdkClient {
             .runtime
             .run_local(move || async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 Ok(client.sdk_api()?.trigger_updates_sync_once().await)
             })
             .await?;
@@ -1023,7 +1029,9 @@ impl SdkClient {
     ) -> FfiResult<core::sdk_api::SdkE2eeMetricsSnapshot> {
         self.check_operation_allowed().await?;
         let inner = self.inner.read().await;
-        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        let client = inner
+            .as_ref()
+            .ok_or(mp_sdk_core::SdkError::not_initialized())?;
         Ok(client.sdk_api()?.e2ee_metrics_snapshot())
     }
 
@@ -1035,7 +1043,9 @@ impl SdkClient {
             .runtime
             .run(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.pending_request_count().await
             })
             .await?;
@@ -1050,7 +1060,9 @@ impl SdkClient {
             .runtime
             .run_local_to_completion(move || async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.retry_all_failed_requests().await
             })
             .await?;
@@ -1065,7 +1077,9 @@ impl SdkClient {
             .runtime
             .run_local_to_completion(move || async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.retry_failed_request(local_request_id).await
             })
             .await?;
@@ -1080,7 +1094,9 @@ impl SdkClient {
             .runtime
             .run_to_completion(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.cancel_failed_request(local_request_id).await
             })
             .await?;
@@ -1090,7 +1106,9 @@ impl SdkClient {
     /// Retrieves the active instance's authentication handle.
     pub async fn get_auth_manager(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
         let inner = self.inner.read().await;
-        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        let client = inner
+            .as_ref()
+            .ok_or(mp_sdk_core::SdkError::not_initialized())?;
         let auth_manager = client.auth_manager()?.clone();
 
         Ok(Arc::new(crate::auth::AuthManager::from_core_on_runtime(
@@ -1444,7 +1462,9 @@ impl SdkClient {
     pub async fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
         self.check_operation_allowed().await?;
         let inner = self.inner.read().await;
-        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        let client = inner
+            .as_ref()
+            .ok_or(mp_sdk_core::SdkError::not_initialized())?;
         Ok(client
             .drain_file_runtime_diagnostics()?
             .into_iter()
@@ -1578,7 +1598,9 @@ impl SdkClient {
             .runtime
             .run_to_completion(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.kv_set(&key, &value).await
             })
             .await?;
@@ -1593,7 +1615,9 @@ impl SdkClient {
             .runtime
             .run(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.kv_get(&key).await
             })
             .await?;
@@ -1608,7 +1632,9 @@ impl SdkClient {
             .runtime
             .run_to_completion(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.kv_set_ttl(&key, ttl_secs).await
             })
             .await?;
@@ -1628,7 +1654,9 @@ impl SdkClient {
             .runtime
             .run_to_completion(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.kv_set_with_ttl(&key, &value, ttl_secs).await
             })
             .await?;
@@ -1643,7 +1671,9 @@ impl SdkClient {
             .runtime
             .run_to_completion(async move {
                 let inner = inner.read().await;
-                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                let client = inner
+                    .as_ref()
+                    .ok_or(mp_sdk_core::SdkError::not_initialized())?;
                 client.kv_delete(&key).await
             })
             .await?;

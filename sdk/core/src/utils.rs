@@ -346,7 +346,13 @@ mod tests {
         let result: Result<&str, _> = retry_with_backoff(operation, config).await;
 
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), SdkError::InvalidInput(_)));
+        assert!(matches!(
+            result.unwrap_err(),
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 
     #[test]

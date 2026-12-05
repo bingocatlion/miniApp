@@ -192,12 +192,24 @@ async fn expect_legacy_state(address: &str, app_id: i64, wire: WireClientConfig)
         .messages_send(MessagesSendRequest::default())
         .await
         .unwrap_err();
-    assert!(matches!(error, SdkError::Config(_)));
+    assert!(matches!(
+        error,
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        }
+    ));
     let error = AccountSession::from_runtime(RECIPIENT, &runtime)
         .messages_read_history(private_read_request(1))
         .await
         .unwrap_err();
-    assert!(matches!(error, SdkError::Config(_)));
+    assert!(matches!(
+        error,
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Config(_),
+            ..
+        }
+    ));
     runtime.disconnect().await.unwrap();
 }
 
@@ -421,7 +433,7 @@ async fn check_wire2_inbox_confirmation(
         .await
         .unwrap_err();
     assert!(
-        matches!(premature, SdkError::Api { code: 400, message } if message.ends_with("QTS_ACK_BEYOND_DELIVERED"))
+        matches!(premature, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, message }, .. } if message.ends_with("QTS_ACK_BEYOND_DELIVERED"))
     );
     push_device_update(message_server, scope, push_qts).await;
     expect_local_inbox_confirmation(sdk, push_qts).await;
@@ -628,7 +640,7 @@ async fn check_canonical_history(
         .await
         .unwrap_err();
     assert!(
-        matches!(gate, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+        matches!(gate, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 428, ref message }, .. } if message.ends_with("SYNC_BASELINE_REQUIRED"))
     );
     fresh.api.trigger_updates_sync_once().await.unwrap();
     let history_result = fresh
@@ -705,7 +717,7 @@ async fn check_canonical_history(
         .await
         .unwrap_err();
     assert!(
-        matches!(invalid, SdkError::Api { code: 400, ref message } if message.ends_with("LIMIT_INVALID"))
+        matches!(invalid, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with("LIMIT_INVALID"))
     );
 
     let missing = account
@@ -734,7 +746,7 @@ async fn check_canonical_history(
         .await
         .unwrap_err();
     assert!(
-        matches!(foreign, SdkError::Api { code: 403, ref message } if message.ends_with("NOT_A_MEMBER"))
+        matches!(foreign, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 403, ref message }, .. } if message.ends_with("NOT_A_MEMBER"))
     );
 }
 
@@ -957,7 +969,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(premature, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED")),
+        matches!(premature, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 428, ref message }, .. } if message.ends_with("SYNC_BASELINE_REQUIRED")),
         "{premature:?}"
     );
     sender.api.trigger_updates_sync_once().await.unwrap();
@@ -971,7 +983,13 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             })
             .await
             .unwrap_err();
-        assert!(matches!(error, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            error,
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
     let baseline = recipient
         .store
@@ -981,7 +999,16 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .unwrap();
     assert_eq!(baseline.pts, initial_pts);
     let invalid = read_private_history(&recipient, 0).await.unwrap_err();
-    assert!(matches!(invalid, SdkError::InvalidInput(_)), "{invalid:?}");
+    assert!(
+        matches!(
+            invalid,
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ),
+        "{invalid:?}"
+    );
     let canonical_read = MessagesReadHistoryRequest {
         peer: Some(super::user_peer(SENDER)),
         max_id: 1,
@@ -1003,7 +1030,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api { code: 400, ref message } if message.ends_with("POSITION_INVALID")),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with("POSITION_INVALID")),
         "{error:?}"
     );
     assert_eq!(fixture.count(&format!(
@@ -1124,7 +1151,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api {code: 403, ref message} if message == "RPC error: 403 - APP_ID_MISMATCH"),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 403, ref message}, .. } if message == "RPC error: 403 - APP_ID_MISMATCH"),
         "{error:?}"
     );
 
@@ -1201,7 +1228,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api {code: 503, ref message} if message == "RPC error: 503 - IM_STATE_WRITE_UNAVAILABLE"),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 503, ref message}, .. } if message == "RPC error: 503 - IM_STATE_WRITE_UNAVAILABLE"),
         "{error:?}"
     );
     assert_eq!(
@@ -1387,14 +1414,14 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(early_peer, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+        matches!(early_peer, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 428, ref message }, .. } if message.ends_with("SYNC_BASELINE_REQUIRED"))
     );
     let before_baseline = fresh_account
         .messages_get_dialogs(MessagesGetDialogsRequest::default())
         .await
         .unwrap_err();
     assert!(
-        matches!(before_baseline, SdkError::Api { code: 428, ref message } if message.ends_with("SYNC_BASELINE_REQUIRED"))
+        matches!(before_baseline, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 428, ref message }, .. } if message.ends_with("SYNC_BASELINE_REQUIRED"))
     );
     check_canonical_history(&fresh, &sender, online_seq, offline_seq).await;
     let cached = fresh.api.get_dialog(1, SENDER).await.unwrap().unwrap();
@@ -1546,7 +1573,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(malformed, SdkError::Api { code: 400, ref message } if message.ends_with("SESSION_REF_INVALID"))
+        matches!(malformed, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with("SESSION_REF_INVALID"))
     );
     let conflicting = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
@@ -1556,7 +1583,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(conflicting, SdkError::Api { code: 400, ref message } if message.ends_with("DIALOG_SELECTOR_CONFLICT"))
+        matches!(conflicting, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with("DIALOG_SELECTOR_CONFLICT"))
     );
 
     fixture.exec(&format!(
@@ -1620,7 +1647,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(too_many, SdkError::Api { code: 400, ref message } if message.ends_with("LIMIT_INVALID"))
+        matches!(too_many, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with("LIMIT_INVALID"))
     );
     let foreign_peer = InputDialogPeer {
         kind: Some(input_dialog_peer::Kind::InputDialogPeer(
@@ -1643,7 +1670,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(foreign, SdkError::Api { code: 403, ref message } if message.ends_with("PEER_APP_SCOPE_MISMATCH"))
+        matches!(foreign, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 403, ref message }, .. } if message.ends_with("PEER_APP_SCOPE_MISMATCH"))
     );
 
     let first = fresh_account
@@ -1690,7 +1717,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(malformed, SdkError::Api {code: 400, ref message} if message.ends_with("LIMIT_INVALID"))
+        matches!(malformed, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 400, ref message}, .. } if message.ends_with("LIMIT_INVALID"))
     );
     let sender_snapshot = AccountSession::from_runtime(SENDER, &sender.runtime)
         .messages_get_dialogs(MessagesGetDialogsRequest::default())
@@ -1714,7 +1741,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api {code: 409, ref message} if message.ends_with("IM_DIALOG_FOLDER_UNAVAILABLE")),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 409, ref message}, .. } if message.ends_with("IM_DIALOG_FOLDER_UNAVAILABLE")),
         "{error:?}"
     );
     let mixed = MessagesReorderPinnedDialogsRequest {
@@ -1736,7 +1763,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api {code: 409, ref message} if message.ends_with("IM_PIN_ORDER_MIXED_DIALOGS")),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 409, ref message}, .. } if message.ends_with("IM_PIN_ORDER_MIXED_DIALOGS")),
         "{error:?}"
     );
     assert_eq!(
@@ -1789,7 +1816,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(error, SdkError::Api {code: 503, ref message} if message.ends_with("IM_STATE_WRITE_UNAVAILABLE")),
+        matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api {code: 503, ref message}, .. } if message.ends_with("IM_STATE_WRITE_UNAVAILABLE")),
         "{error:?}"
     );
     assert_eq!(
@@ -2048,7 +2075,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
         assert!(
-            matches!(error, SdkError::Api { code: 400, ref message } if message.ends_with(reason)),
+            matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 400, ref message }, .. } if message.ends_with(reason)),
             "{error:?}"
         );
     }
@@ -2202,7 +2229,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(conflict, SdkError::Api { code: 409, ref message } if message.contains("REQUEST_CONFLICT")),
+        matches!(conflict, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 409, ref message }, .. } if message.contains("REQUEST_CONFLICT")),
         "{conflict:?}"
     );
     let absent_target = MessageRelation {
@@ -2216,7 +2243,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(absent, SdkError::Api { code: 404, ref message } if message.ends_with("MESSAGE_NOT_FOUND")),
+        matches!(absent, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 404, ref message }, .. } if message.ends_with("MESSAGE_NOT_FOUND")),
         "{absent:?}"
     );
     fixture.fail_inserts("pts_messages", &format!("NEW.user_id = {RECIPIENT}"));
@@ -2224,7 +2251,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         .await
         .unwrap_err();
     assert!(
-        matches!(failed, SdkError::Api { code: 503, ref message } if message.ends_with("IM_SEND_UNAVAILABLE")),
+        matches!(failed, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 503, ref message }, .. } if message.ends_with("IM_SEND_UNAVAILABLE")),
         "{failed:?}"
     );
     assert_eq!(fixture.published(), published);
@@ -2278,7 +2305,13 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     fixture.fail_inserts("pts_messages", &format!("NEW.user_id = {RECIPIENT}"));
     let failed = read_private_history(&reopened, i64::MAX).await.unwrap_err();
     assert!(
-        matches!(failed, SdkError::Api { code: 503, .. }),
+        matches!(
+            failed,
+            mp_sdk_core::SdkError {
+                diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 503, .. },
+                ..
+            }
+        ),
         "{failed:?}"
     );
     assert_eq!(fixture.published(), pushes);
@@ -2967,7 +3000,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .await
         .unwrap_err();
     assert!(
-        matches!(unavailable, SdkError::Api { code: 503, ref message } if message.ends_with("DEVICE_TOKEN_KEY_UNAVAILABLE")),
+        matches!(unavailable, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 503, ref message }, .. } if message.ends_with("DEVICE_TOKEN_KEY_UNAVAILABLE")),
         "{unavailable:?}"
     );
     let after_failure = repository.list_for_owner(&owner).await.unwrap();

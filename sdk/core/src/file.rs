@@ -1011,7 +1011,7 @@ impl FileClient {
                 result.map_err(|e| SdkError::network(e.to_string()))?
             }
             _ = cancellation_token.cancelled() => {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
         };
 
@@ -1067,7 +1067,7 @@ impl FileClient {
                     encryption_key,
                     None,
                 ) => result,
-                _ = token.cancelled() => Err(SdkError::OperationCancelled),
+                _ = token.cancelled() => Err(crate::SdkError::operation_cancelled()),
             }
         } else {
             self.upload_with_progress_with_options::<NoopProgressCallback>(
@@ -1103,7 +1103,7 @@ impl FileClient {
             let token = ctx.interruption_token();
             tokio::select! {
                 result = self.download_with_progress::<NoopProgressCallback>(file_id, None) => result,
-                _ = token.cancelled() => Err(SdkError::OperationCancelled),
+                _ = token.cancelled() => Err(crate::SdkError::operation_cancelled()),
             }
         } else {
             self.download_with_progress::<NoopProgressCallback>(file_id, None)
@@ -1326,7 +1326,7 @@ impl FileClient {
         while let Some(chunk_result) = stream.next().await {
             // Check for cancellation
             if cancellation_token.is_cancelled() {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
 
             let chunk = chunk_result.map_err(|e| SdkError::network(e.to_string()))?;
@@ -1422,7 +1422,7 @@ impl FileClient {
                 result.map_err(|e| SdkError::network(e.to_string()))?
             }
             _ = cancellation_token.cancelled() => {
-                return Err(SdkError::OperationCancelled);
+                return Err(crate::SdkError::operation_cancelled());
             }
         };
 
@@ -1437,7 +1437,7 @@ impl FileClient {
                 result.map_err(|e| SdkError::network(e.to_string()))
             }
             _ = cancellation_token.cancelled() => {
-                Err(SdkError::OperationCancelled)
+                Err(crate::SdkError::operation_cancelled())
             }
         }
     }
@@ -2447,7 +2447,10 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
             .await;
         let file_id = match upload_result {
             Ok(file_id) => file_id,
-            Err(SdkError::OperationCancelled) => return Err(SdkError::OperationCancelled),
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::OperationCancelled,
+                ..
+            }) => return Err(crate::SdkError::operation_cancelled()),
             Err(err) => {
                 self.mark_queue_upload_session_failed(ctx.task_id(), err.to_string())
                     .await?;
@@ -2626,7 +2629,7 @@ impl CoreFileTransferExecutor {
                     _ = interruption_token.cancelled() => {
                         self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                             .await?;
-                        return Err(SdkError::OperationCancelled);
+                        return Err(crate::SdkError::operation_cancelled());
                     }
                 };
                 let upload_response = match upload_response {
@@ -2819,7 +2822,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let response = match response {
@@ -3024,7 +3027,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let upload_response = match upload_response {
@@ -3210,7 +3213,7 @@ impl CoreFileTransferExecutor {
                 _ = interruption_token.cancelled() => {
                     self.mark_interrupted_queue_multipart_part(&mut session, part_number, ctx)
                         .await?;
-                    return Err(SdkError::OperationCancelled);
+                    return Err(crate::SdkError::operation_cancelled());
                 }
             };
             let response = match response {

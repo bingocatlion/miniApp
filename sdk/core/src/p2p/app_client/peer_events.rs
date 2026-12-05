@@ -8,7 +8,7 @@ use std::{
 use tokio::time::{sleep_until, Instant};
 
 use super::{P2pClient, P2pDiscoveredPeer};
-use crate::{app_session::AppLifetime, p2p::P2pDeviceTarget, SdkError, SdkResult};
+use crate::{app_session::AppLifetime, p2p::P2pDeviceTarget, SdkResult};
 
 const DIRECTORY_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -55,7 +55,7 @@ impl P2pPeerSubscription {
             }
             let snapshot = tokio::select! {
                 biased;
-                () = self.lifetime.ended() => return self.lifetime.check().and(Err(SdkError::OperationCancelled)),
+                () = self.lifetime.ended() => return self.lifetime.check().and(Err(crate::SdkError::operation_cancelled())),
                 snapshot = async {
                     sleep_until(self.next_poll).await;
                     self.client.discover().await

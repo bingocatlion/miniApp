@@ -120,7 +120,7 @@ impl MpSdk {
             result.clone().expect("shutdown returned a result")
         })
         .await
-        .map_err(|_| SdkError::Timeout)?
+        .map_err(|_| crate::SdkError::timeout())?
     }
 
     /// Cancels this instance's work and starts teardown independently of the caller.
@@ -203,7 +203,7 @@ impl MpSdk {
     /// Rejects operations on a foundation after shutdown has begun.
     pub(crate) fn ensure_open(&self) -> SdkResult<()> {
         if self.closing.is_cancelled() {
-            return Err(SdkError::NotInitialized);
+            return Err(crate::SdkError::not_initialized());
         }
         Ok(())
     }
@@ -347,7 +347,7 @@ impl MpSdk {
         let post = origin.post(endpoint, &headers, body);
         tokio::select! {
             biased;
-            _ = self.closing.cancelled() => Err(SdkError::OperationCancelled),
+            _ = self.closing.cancelled() => Err(crate::SdkError::operation_cancelled()),
             reply = post => reply,
         }
     }
@@ -596,7 +596,7 @@ impl MpSdkBuilder {
             .map_err(|_| SdkError::Internal("SDK instance registry unavailable".into()))?;
         if let Some(instance) = instances.get(&storage_root).and_then(Weak::upgrade) {
             if instance.closing.is_cancelled() {
-                return Err(SdkError::AlreadyInitialized);
+                return Err(crate::SdkError::already_initialized());
             }
             #[cfg(not(target_arch = "wasm32"))]
             let same_runtime =
@@ -659,7 +659,7 @@ impl MpSdkBuilder {
                 tracing::debug!("reused platform SDK foundation");
                 return Ok(instance);
             }
-            return Err(SdkError::AlreadyInitialized);
+            return Err(crate::SdkError::already_initialized());
         }
         instances.retain(|_, instance| instance.strong_count() != 0);
         #[cfg(feature = "updates")]
@@ -906,9 +906,21 @@ mod tests {
     fn restricts_oauth_fallback_to_rfc_error_responses() {
         let body = br#"{"error":"invalid_grant"}"#;
         let dist = reply(400, body).decode::<mp_contract::DistManifestTokenRotate>();
-        assert!(matches!(dist, Err(SdkError::NetworkError(_))));
+        assert!(matches!(
+            dist,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::NetworkError(_),
+                ..
+            })
+        ));
         let success = reply(200, body).decode::<mp_contract::OauthDeviceSession>();
-        assert!(matches!(success, Err(SdkError::SerializationError(_))));
+        assert!(matches!(
+            success,
+            Err(crate::SdkError {
+                diagnostic: crate::SdkErrorKind::SerializationError(_),
+                ..
+            })
+        ));
         for invalid in [
             br#"{"error":"invalid_grant","code":0}"#.as_slice(),
             br#"{"error":"invalid_grant","code":null}"#,
@@ -916,7 +928,13 @@ mod tests {
             br#"{"error":"unknown_oauth_error"}"#,
         ] {
             let result = reply(400, invalid).decode::<mp_contract::OauthDeviceSession>();
-            assert!(matches!(result, Err(SdkError::NetworkError(_))));
+            assert!(matches!(
+                result,
+                Err(crate::SdkError {
+                    diagnostic: crate::SdkErrorKind::NetworkError(_),
+                    ..
+                })
+            ));
         }
     }
 

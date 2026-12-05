@@ -803,17 +803,13 @@ let renewals = provider.start_renewal(
 
 ## 9. 错误类型与 error-codes.md 映射
 
+`SdkError` 是平台和 IM SDK 共用的 Rust 错误结构体。调用方可直接读取 `code`、`error_key`、`message`、`request_id`、`retryable`、`details` 和 `retry_class`，也可以调用 `record()` 借用同一份 `SdkErrorRecord`。本地故障在构造时按目录生成记录，服务端拒绝沿用收到的记录。
+
 ```rust
-#[derive(Debug, thiserror::Error, Clone)]
-#[error("{code} {error_key}: {message}")]
-pub struct SdkError {
-    pub code: i32,                 // error-codes.md 的码；客户端本地错误用保留段 9000–9099（下表）
-    pub error_key: String,         // 如 error.oauth.consent_required
-    pub message: String,           // 本地化文本，仅展示
-    pub request_id: Option<String>,
-    pub retryable: bool,
-    pub details: Option<serde_json::Value>,
-    pub retry_class: RetryClass,   // R0..R4
+use mp_sdk_core::SdkError;
+
+fn launch_failure(error: &SdkError) -> (i32, &str, Option<&str>) {
+    (error.code, &error.message, error.request_id.as_deref())
 }
 ```
 
@@ -835,7 +831,7 @@ fn platform_retry_class(error: &mp_sdk_core::SdkError) -> Option<mp_sdk_core::Re
 }
 ```
 
-从平台或 IM 协议错误生成对外响应时，Rust 可以调用 `SdkErrorRecord::from(error)`。服务端记录保留原有字段，本地错误通过目录生成稳定错误键和显示文案。C ABI 与 WASM Host 共同使用此记录。旧的 WASM `Error` 对象也携带平台响应里的请求 ID、详情和恢复类别。
+Rust 可以调用 `SdkErrorRecord::from(error)` 取得结构体中的记录。C ABI、WASM Host 和通用 UniFFI 错误共同采用该记录。旧 IM JSON 和 WASM 接口使用 `legacy_im_error_code()` 保留约定的诊断编号。Rust 新调用方使用 `error.code` 读取目录编号。
 
 Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-sdk.mjs` 生成。OAuth 错误名对应多个码时，无数字字段的响应使用词典同一行的首个码，例如 `invalid_client` 对应 `3410`，`invalid_grant` 对应 `3411`。有数字字段时保留具体的服务端码。未知数字码保留原值，恢复类别为 R0。
 

@@ -992,25 +992,49 @@ mod tests {
             .submit(0, "x", Vec::new(), 0, None)
             .await
             .expect_err("zero method id should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
 
         let err = manager
             .submit(1, "   ", Vec::new(), 0, None)
             .await
             .expect_err("blank method name should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
 
         let err = manager
             .submit(1, "ok", Vec::new(), 0, Some(0))
             .await
             .expect_err("invalid dependency id should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
 
         let err = manager
             .retry_failed(0)
             .await
             .expect_err("invalid request id should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 
     #[tokio::test]
@@ -1023,7 +1047,13 @@ mod tests {
             .retry_failed(123)
             .await
             .expect_err("missing request should fail");
-        assert!(matches!(err, SdkError::InvalidInput(_)));
+        assert!(matches!(
+            err,
+            crate::SdkError {
+                diagnostic: crate::SdkErrorKind::InvalidInput(_),
+                ..
+            }
+        ));
     }
 
     #[tokio::test]

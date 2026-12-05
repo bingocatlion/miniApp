@@ -106,7 +106,7 @@ async fn should_cancel_stalled_browser_handshakes_before_retrying() {
     let counts = Array::from(&restore.call0(&JsValue::UNDEFINED).unwrap());
 
     assert!(
-        matches!(result, Ok(Err(SdkError::ConnectionError(reason))) if reason == "Connection timeout")
+        matches!(result, Ok(Err(mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::ConnectionError(reason), .. })) if reason == "Connection timeout")
     );
     assert_eq!(counts.get(0).as_f64(), Some(2.0));
     assert_eq!(counts.get(1).as_f64(), Some(2.0));

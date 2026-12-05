@@ -22,16 +22,46 @@ fn js_error(kind: &str, message: impl Into<String>) -> JsValue {
 
 fn js_core_error(err: mp_sdk_core::SdkError) -> JsValue {
     let kind = match &err {
-        mp_sdk_core::SdkError::NetworkError(_) => "NetworkError",
-        mp_sdk_core::SdkError::AuthenticationError(_) => "AuthenticationError",
-        mp_sdk_core::SdkError::FileOperationError(_) => "FileOperationError",
-        mp_sdk_core::SdkError::InvalidInput(_) => "InvalidInput",
-        mp_sdk_core::SdkError::OperationCancelled => "OperationCancelled",
-        mp_sdk_core::SdkError::StorageError(_) => "StorageError",
-        mp_sdk_core::SdkError::NotInitialized => "NotInitialized",
-        mp_sdk_core::SdkError::ConfigurationError(_) => "ConfigurationError",
-        mp_sdk_core::SdkError::SerializationError(_) => "SerializationError",
-        mp_sdk_core::SdkError::Timeout => "Timeout",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::NetworkError(_),
+            ..
+        } => "NetworkError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::AuthenticationError(_),
+            ..
+        } => "AuthenticationError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::FileOperationError(_),
+            ..
+        } => "FileOperationError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::InvalidInput(_),
+            ..
+        } => "InvalidInput",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::OperationCancelled,
+            ..
+        } => "OperationCancelled",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::StorageError(_),
+            ..
+        } => "StorageError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::NotInitialized,
+            ..
+        } => "NotInitialized",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::ConfigurationError(_),
+            ..
+        } => "ConfigurationError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::SerializationError(_),
+            ..
+        } => "SerializationError",
+        mp_sdk_core::SdkError {
+            diagnostic: mp_sdk_core::SdkErrorKind::Timeout,
+            ..
+        } => "Timeout",
         _ => "Unknown",
     };
     js_error(kind, err.to_string())

@@ -364,43 +364,44 @@ fn now_ms_i64() -> i64 {
 }
 
 fn map_core_error(error: mp_sdk_core::errors::SdkError) -> SdkError {
-    let kind = match &error {
-        mp_sdk_core::errors::SdkError::Network(_)
-        | mp_sdk_core::errors::SdkError::ConnectionError(_)
-        | mp_sdk_core::errors::SdkError::NotConnected(_)
-        | mp_sdk_core::errors::SdkError::RpcTimeout => crate::error::SdkErrorKind::NetworkError,
-        mp_sdk_core::errors::SdkError::Auth(_)
-        | mp_sdk_core::errors::SdkError::TenantIsolationViolation
-        | mp_sdk_core::errors::SdkError::FeatureNotAvailable(_) => {
+    let kind = match &error.diagnostic {
+        mp_sdk_core::SdkErrorKind::Network(_)
+        | mp_sdk_core::SdkErrorKind::ConnectionError(_)
+        | mp_sdk_core::SdkErrorKind::NotConnected(_)
+        | mp_sdk_core::SdkErrorKind::RpcTimeout => crate::error::SdkErrorKind::NetworkError,
+        mp_sdk_core::SdkErrorKind::Auth(_)
+        | mp_sdk_core::SdkErrorKind::TenantIsolationViolation
+        | mp_sdk_core::SdkErrorKind::FeatureNotAvailable(_) => {
             crate::error::SdkErrorKind::AuthenticationError
         }
-        mp_sdk_core::errors::SdkError::InvalidInput(_)
-        | mp_sdk_core::errors::SdkError::Config(_)
-        | mp_sdk_core::errors::SdkError::Validation(_)
-        | mp_sdk_core::errors::SdkError::Parse(_) => crate::error::SdkErrorKind::InvalidInput,
-        mp_sdk_core::errors::SdkError::Serialization(_)
-        | mp_sdk_core::errors::SdkError::SerializationError(_) => {
+        mp_sdk_core::SdkErrorKind::InvalidInput(_)
+        | mp_sdk_core::SdkErrorKind::Config(_)
+        | mp_sdk_core::SdkErrorKind::Validation(_)
+        | mp_sdk_core::SdkErrorKind::Parse(_) => crate::error::SdkErrorKind::InvalidInput,
+        mp_sdk_core::SdkErrorKind::Serialization(_)
+        | mp_sdk_core::SdkErrorKind::SerializationError(_) => {
             crate::error::SdkErrorKind::SerializationError
         }
-        mp_sdk_core::errors::SdkError::OperationCancelled => {
+        mp_sdk_core::SdkErrorKind::OperationCancelled => {
             crate::error::SdkErrorKind::OperationCancelled
         }
-        mp_sdk_core::errors::SdkError::DatabaseError(_)
-        | mp_sdk_core::errors::SdkError::MigrationError { .. } => {
+        mp_sdk_core::SdkErrorKind::DatabaseError(_)
+        | mp_sdk_core::SdkErrorKind::MigrationError { .. } => {
             crate::error::SdkErrorKind::DatabaseError
         }
-        mp_sdk_core::errors::SdkError::StorageError(_) => crate::error::SdkErrorKind::StorageError,
-        mp_sdk_core::errors::SdkError::FileOperationError(_)
-        | mp_sdk_core::errors::SdkError::Io(_) => crate::error::SdkErrorKind::FileOperationError,
-        mp_sdk_core::errors::SdkError::QuotaExceeded { .. } => {
+        mp_sdk_core::SdkErrorKind::StorageError(_) => crate::error::SdkErrorKind::StorageError,
+        mp_sdk_core::SdkErrorKind::FileOperationError(_) | mp_sdk_core::SdkErrorKind::Io(_) => {
+            crate::error::SdkErrorKind::FileOperationError
+        }
+        mp_sdk_core::SdkErrorKind::QuotaExceeded { .. } => {
             crate::error::SdkErrorKind::QuotaExceeded
         }
-        mp_sdk_core::errors::SdkError::Crypto(_) => crate::error::SdkErrorKind::CryptographicError,
-        mp_sdk_core::errors::SdkError::InternalError(_)
-        | mp_sdk_core::errors::SdkError::MessageError(_)
-        | mp_sdk_core::errors::SdkError::Api { .. }
-        | mp_sdk_core::errors::SdkError::Platform(_)
-        | mp_sdk_core::errors::SdkError::Unknown(_) => crate::error::SdkErrorKind::Internal,
+        mp_sdk_core::SdkErrorKind::Crypto(_) => crate::error::SdkErrorKind::CryptographicError,
+        mp_sdk_core::SdkErrorKind::InternalError(_)
+        | mp_sdk_core::SdkErrorKind::MessageError(_)
+        | mp_sdk_core::SdkErrorKind::Api { .. }
+        | mp_sdk_core::SdkErrorKind::Platform
+        | mp_sdk_core::SdkErrorKind::Unknown(_) => crate::error::SdkErrorKind::Internal,
         _ => return error.into(),
     };
     kind.with_core_error(error)

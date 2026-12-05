@@ -281,18 +281,18 @@ fn text_auth_api_response_result(
 ) -> Result<Vec<u8>, CoreSessionError> {
     match response.result {
         Some(api_response::Result::Data(data)) if response.success => Ok(data),
-        Some(api_response::Result::Error(error)) => Err(CoreSessionError::Api {
-            code: error.code,
-            message: error.message,
-        }),
-        Some(api_response::Result::Data(_)) => Err(CoreSessionError::Api {
-            code: 500,
-            message: format!("{method} returned data with success=false"),
-        }),
-        None => Err(CoreSessionError::Api {
-            code: 500,
-            message: format!("{method} failed without an API error payload"),
-        }),
+        Some(api_response::Result::Error(error)) => Err(mp_sdk_core::SdkError::api_failure(
+             error.code,
+             error.message,
+        )),
+        Some(api_response::Result::Data(_)) => Err(mp_sdk_core::SdkError::api_failure(
+             500,
+             format!("{method} returned data with success=false"),
+        )),
+        None => Err(mp_sdk_core::SdkError::api_failure(
+             500,
+             format!("{method} failed without an API error payload"),
+        )),
     }
 }
 
@@ -432,7 +432,7 @@ mod text_auth_response_tests {
         };
 
         let error = text_auth_api_response_result("channels.reportSpam", response).unwrap_err();
-        assert!(matches!(error, CoreSessionError::Api { code: 501, .. }));
+        assert!(matches!(error, mp_sdk_core::SdkError { diagnostic: mp_sdk_core::SdkErrorKind::Api { code: 501, .. }, .. }));
     }
 
     #[test]
@@ -1309,37 +1309,37 @@ pub(crate) fn map_channel_session_error(error: CoreSessionError) -> crate::error
     let detail = error.to_string();
     eprintln!("[mp-sdk-ffi] channel session error: {detail}");
     crate::error::set_last_error_detail(detail);
-    let kind = match &error {
-        CoreSessionError::InvalidInput(_)
-        | CoreSessionError::Validation(_)
-        | CoreSessionError::Config(_)
-        | CoreSessionError::Parse(_)
-        | CoreSessionError::Serialization(_)
-        | CoreSessionError::SerializationError(_) => crate::error::SdkErrorKind::InvalidInput,
-        CoreSessionError::Network(_)
-        | CoreSessionError::ConnectionError(_)
-        | CoreSessionError::NotConnected(_) => crate::error::SdkErrorKind::NetworkError,
-        CoreSessionError::Auth(_) => crate::error::SdkErrorKind::AuthenticationError,
-        CoreSessionError::FileOperationError(_) | CoreSessionError::Io(_) => {
+    let kind = match &error.diagnostic {
+        mp_sdk_core::SdkErrorKind::InvalidInput(_)
+        | mp_sdk_core::SdkErrorKind::Validation(_)
+        | mp_sdk_core::SdkErrorKind::Config(_)
+        | mp_sdk_core::SdkErrorKind::Parse(_)
+        | mp_sdk_core::SdkErrorKind::Serialization(_)
+        | mp_sdk_core::SdkErrorKind::SerializationError(_) => crate::error::SdkErrorKind::InvalidInput,
+        mp_sdk_core::SdkErrorKind::Network(_)
+        | mp_sdk_core::SdkErrorKind::ConnectionError(_)
+        | mp_sdk_core::SdkErrorKind::NotConnected(_) => crate::error::SdkErrorKind::NetworkError,
+        mp_sdk_core::SdkErrorKind::Auth(_) => crate::error::SdkErrorKind::AuthenticationError,
+        mp_sdk_core::SdkErrorKind::FileOperationError(_) | mp_sdk_core::SdkErrorKind::Io(_) => {
             crate::error::SdkErrorKind::FileOperationError
         }
-        CoreSessionError::OperationCancelled => crate::error::SdkErrorKind::OperationCancelled,
-        CoreSessionError::StorageError(_) => crate::error::SdkErrorKind::StorageError,
-        CoreSessionError::DatabaseError(_) => crate::error::SdkErrorKind::DatabaseError,
-        CoreSessionError::RpcTimeout => crate::error::SdkErrorKind::Timeout,
-        CoreSessionError::MigrationError { .. } => crate::error::SdkErrorKind::DatabaseError,
-        CoreSessionError::TenantIsolationViolation => crate::error::SdkErrorKind::AuthenticationError,
-        CoreSessionError::FeatureNotAvailable(_) => crate::error::SdkErrorKind::FeatureNotSupported,
-        CoreSessionError::QuotaExceeded { .. } => crate::error::SdkErrorKind::QuotaExceeded,
-        CoreSessionError::InternalError(_) => crate::error::SdkErrorKind::Internal,
-        CoreSessionError::Api { code: 501, .. } => crate::error::SdkErrorKind::ApiError501,
-        CoreSessionError::Platform(error) if error.code == 501 => crate::error::SdkErrorKind::ApiError501,
-        CoreSessionError::Api { .. } | CoreSessionError::Platform(_) => {
+        mp_sdk_core::SdkErrorKind::OperationCancelled => crate::error::SdkErrorKind::OperationCancelled,
+        mp_sdk_core::SdkErrorKind::StorageError(_) => crate::error::SdkErrorKind::StorageError,
+        mp_sdk_core::SdkErrorKind::DatabaseError(_) => crate::error::SdkErrorKind::DatabaseError,
+        mp_sdk_core::SdkErrorKind::RpcTimeout => crate::error::SdkErrorKind::Timeout,
+        mp_sdk_core::SdkErrorKind::MigrationError { .. } => crate::error::SdkErrorKind::DatabaseError,
+        mp_sdk_core::SdkErrorKind::TenantIsolationViolation => crate::error::SdkErrorKind::AuthenticationError,
+        mp_sdk_core::SdkErrorKind::FeatureNotAvailable(_) => crate::error::SdkErrorKind::FeatureNotSupported,
+        mp_sdk_core::SdkErrorKind::QuotaExceeded { .. } => crate::error::SdkErrorKind::QuotaExceeded,
+        mp_sdk_core::SdkErrorKind::InternalError(_) => crate::error::SdkErrorKind::Internal,
+        mp_sdk_core::SdkErrorKind::Api { code: 501, .. } => crate::error::SdkErrorKind::ApiError501,
+        mp_sdk_core::SdkErrorKind::Platform if error.code == 501 => crate::error::SdkErrorKind::ApiError501,
+        mp_sdk_core::SdkErrorKind::Api { .. } | mp_sdk_core::SdkErrorKind::Platform => {
             crate::error::SdkErrorKind::ApiError
         }
-        CoreSessionError::Crypto(_)
-        | CoreSessionError::MessageError(_)
-        | CoreSessionError::Unknown(_) => crate::error::SdkErrorKind::Unknown,
+        mp_sdk_core::SdkErrorKind::Crypto(_)
+        | mp_sdk_core::SdkErrorKind::MessageError(_)
+        | mp_sdk_core::SdkErrorKind::Unknown(_) => crate::error::SdkErrorKind::Unknown,
         _ => return error.into(),
     };
     kind.with_core_error(error)
