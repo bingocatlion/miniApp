@@ -173,7 +173,6 @@ pub struct MpConfig {
     pub identity: HostIdentity,           // Mapped{provider} | Native
     pub modules: ModuleSet,               // 位集；未编译的 feature 置位 → ConfigurationError
     pub timeouts: TimeoutConfig,          // [搬]
-    pub logging: LoggingConfig,           // [搬] + scrub 开关
     pub offline_queue: OfflineQueueConfig,
 }
 pub enum HostIdentity { Mapped { provider: Arc<dyn HostUserTokenProvider> }, Native }
@@ -189,6 +188,7 @@ impl MpSdkBuilder {
     pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;
     pub fn composition_processor(self, p: Arc<dyn PlatformMediaCompositionProcessor>) -> Self;
     pub fn path_resolver(self, r: Arc<dyn VirtualPathResolver>) -> Self;
+    pub fn logging(self, config: LoggingConfig) -> Self;
     pub fn log_sink(self, s: Arc<dyn SdkLogSink>) -> Self;
     pub fn runtime(self, rt: tokio::runtime::Handle) -> Self;   // 可选：宿主共享 runtime（引用计数，不 drop 宿主执行器）
     /// 阶段一 Foundation：装配配置、HTTP、存储 factory、能力表；不登录、不同步、不扫描宿主数据。
@@ -1215,9 +1215,10 @@ try {
 
 ## 11. 日志与脱敏
 
-- `tracing` 订阅器按实例 `span!(instance=…, app_id=…)`；级别由 `LoggingConfig.level`；输出到 `SdkLogSink`（宿主）与可选文件（[搬: LoggingConfig.enable_file_logging]）。
-- `log/scrub.rs` 在格式化前替换：`mpat_*`、`mprt_*`、`Bearer …`、`host_user_token`、`code_verifier`、`sign=`、手机号 / 邮箱（正则）、文件真实路径（替换为 `difile://…`）。CI 用 `E-LOG` 泄漏扫描（关键字清单在 `testing/strategy.md`）。
-- 错误 `message` 不进日志原文，只记 `code`/`error_key`/`request_id`。
+- 原生 `MpSdkBuilder` 可配置 `LoggingConfig.level`、`SdkLogSink` 和可选文件。拥有的执行器使用实例订阅器，借用的执行器在应用启动、绑定和异步桥调用期间进入应用日志作用域。文件包含时间戳、实例标识、级别、来源和脱敏消息。
+- `logging/scrub.rs` 处理访问令牌、刷新令牌、设备会话、`Bearer` 凭据、PKCE verifier、签名、联系方式、请求 URL 与私有文件路径。本地路径替换为 `difile://…`。订阅器在格式化前筛选允许字段中的数据，ERROR 事件使用通用描述并保留受支持的 `code`、`error_key`、`request_id`。
+- 回调与文件由独立日志线程消费容量为 256 条的队列。队列满时丢弃新事件。文件限定于 SDK 根目录下的单个文件名，追加写入，在 SDK 关闭后异步交付已接收的事件。既有进程级日志另由兼容初始化入口管理。 [原生宿主配置](bindings.md#swift-和-kotlin-的实例日志)
+- `E-LOG` 验收覆盖两种输出渠道，检查凭据、联系方式和本地路径是否泄露。签名请求回归额外核对应用 ID 和请求 ID。 [日志脱敏门槛](../testing/strategy.md#2-覆盖与质量门禁)
 
 ## 12. Harmony 绑定（D10）
 

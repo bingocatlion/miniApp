@@ -21,6 +21,69 @@ use tokio::{
     net::TcpListener,
 };
 
+/// Trace lines from a real signed distribution request carry the app context and correlation ID.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_log_signed_launch_metadata_without_logging_the_device_session() {
+    struct LogSink(tokio::sync::mpsc::UnboundedSender<String>);
+
+    impl mp_sdk_core::logging::SdkLogSink for LogSink {
+        /// Captures the sanitized operation text in request order.
+        fn log(&self, _: tracing::Level, _: &str, message: &str) {
+            let _ = self.0.send(message.into());
+        }
+    }
+
+    let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let fixture = AppBindingFixture::with_builder(|builder| {
+        builder
+            .logging(mp_sdk_core::LoggingConfig {
+                level: "debug".into(),
+                ..Default::default()
+            })
+            .log_sink(Arc::new(LogSink(send)))
+    })
+    .await;
+    // An unconfigured SDK may be the first to reach the shared tracing callsites.
+    let unlogged = AppBindingFixture::new().await;
+    unlogged.authorize(true).await;
+    unlogged.sdk.shutdown().await.unwrap();
+
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    fixture.bind_launch(Some(&device), &[]).await;
+    fixture.sdk.shutdown().await.unwrap();
+
+    let lines = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut lines = Vec::new();
+        while let Some(line) = received.recv().await {
+            lines.push(line);
+        }
+        lines
+    })
+    .await
+    .unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("method=dist.launch.check")
+                && line.contains(&format!("app_id={}", fixture.app_id))
+                && line.contains("request_id=")),
+        "missing signed launch correlation in {lines:?}"
+    );
+    assert!(lines.iter().all(|line| !line.contains(device.expose())));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| {
+                line.starts_with("sending signed platform request")
+                    && line.contains("method=dist.launch.check")
+            })
+            .count(),
+        1,
+        "each logged request must belong to the configured instance: {lines:?}"
+    );
+}
+
 #[path = "support/signed_host.rs"]
 mod signed_host;
 

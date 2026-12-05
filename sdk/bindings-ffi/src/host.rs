@@ -8,14 +8,16 @@ use mp_sdk_core::{
     },
     app_store::AppStoreBackend,
     bridge::{qualified_bridge_event, qualified_bridge_subscription, BridgeError},
+    config::LoggingConfig as CoreLoggingConfig,
     device_session::DeviceSigner,
+    logging::SdkLogSink as CoreLogSink,
     native_account::NativeLoginProof as CoreLoginProof,
     ModuleSet, MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder,
     SdkError as CoreError,
 };
 use zeroize::Zeroizing;
 
-use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError, StorageBackendType};
+use crate::{error::FfiResult, runtime::InstanceRuntime, LogLevel, SdkError, StorageBackendType};
 
 mod auth;
 mod consent;
@@ -52,6 +54,40 @@ pub use store::StoreClient;
 pub use track::{LaunchTrackEvent, LaunchTrackEventKind, TrackClient, TrackFlushResult};
 use virtual_files::NativeVirtualPathResolver;
 pub use virtual_files::VirtualPathResolver;
+
+/// Native platform log level and optional output file within the SDK storage root.
+pub struct LoggingConfig {
+    /// Least severe log level delivered by the instance.
+    pub level: LogLevel,
+    /// Enables a private append-only file in addition to the callback.
+    pub enable_file_logging: bool,
+    /// Optional file name. The default is sdk.log.
+    pub log_file_path: Option<String>,
+    /// Emits newline-delimited JSON records in the file.
+    pub enable_json_format: bool,
+}
+
+/// Native host callback for one redacted SDK event.
+pub trait SdkLogSink: Send + Sync {
+    /// Receives an event on the asynchronous log delivery worker.
+    fn log(&self, level: LogLevel, target: String, message: String);
+}
+
+struct NativeLogSink(Arc<dyn SdkLogSink>);
+
+impl CoreLogSink for NativeLogSink {
+    /// Converts the core's tracing level and transfers the already sanitized event.
+    fn log(&self, level: tracing::Level, target: &str, message: &str) {
+        let level = match level {
+            tracing::Level::TRACE => LogLevel::Trace,
+            tracing::Level::DEBUG => LogLevel::Debug,
+            tracing::Level::INFO => LogLevel::Info,
+            tracing::Level::WARN => LogLevel::Warn,
+            tracing::Level::ERROR => LogLevel::Error,
+        };
+        self.0.log(level, target.into(), message.into());
+    }
+}
 
 /// Failure to invoke or attach a host bridge operation.
 #[derive(Debug, thiserror::Error)]
@@ -243,6 +279,8 @@ enum HostFoundation {
         locale: Option<String>,
         store_limit_bytes: Option<u64>,
         store_backend: AppStoreBackend,
+        logging: CoreLoggingConfig,
+        log_sink: Option<Arc<NativeLogSink>>,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
@@ -284,6 +322,8 @@ impl MpSdkBuilder {
                 locale: None,
                 store_limit_bytes: None,
                 store_backend: AppStoreBackend::default(),
+                logging: CoreLoggingConfig::default(),
+                log_sink: None,
                 consent_ui: None,
                 credential_store: None,
                 path_resolver: None,
@@ -397,6 +437,49 @@ impl MpSdkBuilder {
         Ok(())
     }
 
+    /// Sets instance-wide log filtering and file output before build.
+    pub fn set_logging(&self, config: LoggingConfig) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured { logging, .. } = &mut *foundation else {
+            return Err(SdkError::already_exists());
+        };
+        let level = match config.level {
+            LogLevel::Trace => "trace",
+            LogLevel::Debug => "debug",
+            LogLevel::Info => "info",
+            LogLevel::Warn => "warn",
+            LogLevel::Error => "error",
+        };
+        *logging = CoreLoggingConfig {
+            level: level.into(),
+            enable_file_logging: config.enable_file_logging,
+            log_file_path: config.log_file_path,
+            enable_json_format: config.enable_json_format,
+        };
+        Ok(())
+    }
+
+    /// Installs the host log sink before the first successful build.
+    pub fn set_log_sink(&self, sink: Arc<dyn SdkLogSink>) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured { log_sink, .. } = &mut *foundation else {
+            return Err(SdkError::already_exists());
+        };
+        if log_sink
+            .as_ref()
+            .is_none_or(|slot| !Arc::ptr_eq(&slot.0, &sink))
+        {
+            *log_sink = Some(Arc::new(NativeLogSink(sink)));
+        }
+        Ok(())
+    }
+
     /// Installs the trusted host's UI before initialization starts.
     pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
         let mut foundation = self
@@ -438,6 +521,8 @@ impl MpSdkBuilder {
             locale,
             store_limit_bytes,
             store_backend,
+            logging,
+            log_sink,
             consent_ui,
             credentials,
             path_resolver,
@@ -450,6 +535,8 @@ impl MpSdkBuilder {
                 locale,
                 store_limit_bytes,
                 store_backend,
+                logging,
+                log_sink,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -461,6 +548,8 @@ impl MpSdkBuilder {
                 locale,
                 store_limit_bytes,
                 store_backend,
+                logging,
+                log_sink,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -484,7 +573,11 @@ impl MpSdkBuilder {
         .device(&self.device_id, &self.platform, self.signer.clone())
         .identity(self.identity)
         .modules(*modules)
-        .store_backend(*store_backend);
+        .store_backend(*store_backend)
+        .logging(logging.clone());
+        if let Some(sink) = log_sink {
+            builder = builder.log_sink(sink.clone());
+        }
         if let Some(locale) = locale {
             builder = builder.locale(locale);
         }
@@ -520,6 +613,8 @@ impl MpSdkBuilder {
             builder = builder.im_wire2(app_ref, **key);
         }
         let core = self.runtime.run_local(move || builder.build()).await??;
+        self.runtime
+            .install_log_dispatch(core.native_log_dispatch());
         let sdk = Arc::new(MpSdk {
             core,
             runtime: self.runtime.clone(),

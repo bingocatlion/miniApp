@@ -490,6 +490,19 @@ impl MpSdk {
         options: LaunchOptions<'_>,
         scene: u32,
     ) -> SdkResult<LaunchPlan> {
+        let launch = self.prepare_launch_for_app(app_id, options, scene);
+        #[cfg(not(target_arch = "wasm32"))]
+        let launch = self.trace_app(app_id, launch);
+        launch.await
+    }
+
+    /// Applies the launch policy and cache under the current application operation.
+    async fn prepare_launch_for_app(
+        &self,
+        app_id: &str,
+        options: LaunchOptions<'_>,
+        scene: u32,
+    ) -> SdkResult<LaunchPlan> {
         if app_id.trim().is_empty() {
             return Err(SdkError::InvalidInput("missing launch app ID".into()));
         }

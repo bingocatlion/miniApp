@@ -28,7 +28,14 @@ use crate::{
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-use {crate::runtime::RuntimeHolder, tokio::runtime::Handle};
+use {
+    crate::{
+        config::LoggingConfig,
+        logging::{LogSettings, NativeLog, SdkLogSink},
+        runtime::RuntimeHolder,
+    },
+    tokio::runtime::Handle,
+};
 
 static INSTANCES: LazyLock<Mutex<HashMap<PathBuf, Weak<MpSdk>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -107,6 +114,8 @@ pub struct MpSdk {
     shutdown_result: OnceLock<tokio::sync::watch::Receiver<Option<SdkResult<()>>>>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: RuntimeHolder,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_log: Option<NativeLog>,
 }
 
 impl MpSdk {
@@ -277,11 +286,52 @@ impl MpSdk {
                 ..Default::default()
             });
         let result = scopes.and(registry);
-        tracing::debug!(
-            success = result.is_ok(),
-            "published SDK foundation shutdown result"
+        self.log_lifecycle(
+            tracing::Level::INFO,
+            "published SDK foundation shutdown result",
+            Some(result.is_ok()),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(log) = &self.native_log {
+            log.close();
+        }
         result
+    }
+
+    /// Publishes lifecycle events to the instance queue even outside its executor.
+    fn log_lifecycle(&self, level: tracing::Level, message: &'static str, success: Option<bool>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(log) = &self.native_log {
+            log.lifecycle(level, module_path!(), message, success);
+            return;
+        }
+        let _ = level;
+        tracing::debug!(success, "{message}");
+    }
+
+    /// Shares the instance dispatch with the native binding's executor.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn native_log_dispatch(&self) -> Option<tracing::Dispatch> {
+        self.native_log.as_ref().map(NativeLog::dispatch)
+    }
+
+    /// Scopes an application operation to the SDK dispatch while its future is polled.
+    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) async fn trace_app<F: std::future::Future>(
+        &self,
+        app_id: &str,
+        future: F,
+    ) -> F::Output {
+        use tracing::{instrument::WithSubscriber, Instrument};
+        let Some(logger) = &self.native_log else {
+            return future.await;
+        };
+        let dispatch = logger.dispatch();
+        let span = tracing::dispatcher::with_default(&dispatch, || {
+            tracing::trace_span!("sdk_application", app_id = app_id)
+        });
+        future.instrument(span).with_subscriber(dispatch).await
     }
 
     /// Rejects operations on a foundation after shutdown has begun.
@@ -430,7 +480,11 @@ impl MpSdk {
             ("x-request-id", request_id.as_str()),
         ];
         headers.extend_from_slice(device_proof);
-        tracing::debug!(method = M::ID, "sending signed platform request");
+        tracing::debug!(
+            method = M::ID,
+            request_id,
+            "sending signed platform request"
+        );
         #[cfg(not(target_arch = "wasm32"))]
         let post = origin.post(endpoint, &headers, body, self.runtime());
         #[cfg(target_arch = "wasm32")]
@@ -516,6 +570,10 @@ pub struct MpSdkBuilder {
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<Handle>,
+    #[cfg(not(target_arch = "wasm32"))]
+    logging: LoggingConfig,
+    #[cfg(not(target_arch = "wasm32"))]
+    log_sink: Option<Arc<dyn SdkLogSink>>,
 }
 
 struct DeviceConfig {
@@ -563,6 +621,10 @@ impl MpSdkBuilder {
             app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            logging: LoggingConfig::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            log_sink: None,
         }
     }
 
@@ -697,6 +759,20 @@ impl MpSdkBuilder {
         self
     }
 
+    /// Configures the native SDK log level and optional file output.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn logging(mut self, config: LoggingConfig) -> Self {
+        self.logging = config;
+        self
+    }
+
+    /// Delivers sanitized SDK logs to a trusted native host callback.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn log_sink(mut self, sink: Arc<dyn SdkLogSink>) -> Self {
+        self.log_sink = Some(sink);
+        self
+    }
+
     /// Initialize the SDK foundation and reuse an identical live instance.
     pub async fn build(self) -> SdkResult<Arc<MpSdk>> {
         self.build_foundation()
@@ -706,6 +782,8 @@ impl MpSdkBuilder {
     /// Synchronous bindings use this before dispatching SDK operations on the runtime.
     pub fn build_foundation(self) -> SdkResult<Arc<MpSdk>> {
         self.modules.validate()?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let log_settings = LogSettings::new(&self.logging)?;
         if let Some(locale) = self.locale.as_deref() {
             validate_locale(locale)?;
         }
@@ -772,6 +850,13 @@ impl MpSdkBuilder {
                 self.runtime.as_ref().map(Handle::id) == instance.runtime.borrowed_id();
             #[cfg(target_arch = "wasm32")]
             let same_runtime = true;
+            #[cfg(not(target_arch = "wasm32"))]
+            let same_log = match &instance.native_log {
+                Some(log) => log.matches(&log_settings, self.log_sink.as_ref()),
+                None => !log_settings.enabled(self.log_sink.as_ref()),
+            };
+            #[cfg(target_arch = "wasm32")]
+            let same_log = true;
             #[cfg(all(feature = "im", feature = "updates"))]
             let same_im = app_im.as_deref() == instance.app_im.as_deref();
             #[cfg(not(all(feature = "im", feature = "updates")))]
@@ -844,6 +929,7 @@ impl MpSdkBuilder {
             #[cfg(not(all(feature = "store", feature = "updates", not(target_arch = "wasm32"))))]
             let same_store_backend = true;
             if same_runtime
+                && same_log
                 && same_im
                 && same_prefix
                 && same_path_resolver
@@ -866,7 +952,11 @@ impl MpSdkBuilder {
                         .map(DeviceSessionProvider::metadata)
                 && bool::from(sign_key.as_slice().ct_eq(instance.sign_key.as_slice()))
             {
-                tracing::debug!("reused platform SDK foundation");
+                instance.log_lifecycle(
+                    tracing::Level::DEBUG,
+                    "reused platform SDK foundation",
+                    None,
+                );
                 return Ok(instance);
             }
             return Err(crate::SdkError::already_initialized());
@@ -891,7 +981,12 @@ impl MpSdkBuilder {
         #[cfg(all(feature = "request", feature = "updates"))]
         let developer_http = crate::trusted_request::DeveloperClient::new()?;
         #[cfg(not(target_arch = "wasm32"))]
-        let runtime = RuntimeHolder::new(self.runtime)?;
+        let native_log = NativeLog::start(log_settings, self.log_sink, &storage_root)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let runtime = RuntimeHolder::with_log_dispatch(
+            self.runtime,
+            native_log.as_ref().map(NativeLog::dispatch),
+        )?;
         let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
             modules: self.modules,
@@ -949,9 +1044,15 @@ impl MpSdkBuilder {
             shutdown_result: OnceLock::new(),
             #[cfg(not(target_arch = "wasm32"))]
             runtime,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_log,
         });
         instances.insert(storage_root, Arc::downgrade(&instance));
-        tracing::debug!("initialized platform SDK foundation");
+        instance.log_lifecycle(
+            tracing::Level::INFO,
+            "initialized platform SDK foundation",
+            None,
+        );
         Ok(instance)
     }
 }

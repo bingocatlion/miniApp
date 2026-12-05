@@ -9565,6 +9565,10 @@ public protocol MpSdkBuilderProtocol : AnyObject {
     
     func setLocale(locale: String) throws
 
+    func setLogSink(sink: SdkLogSink) throws
+
+    func setLogging(config: LoggingConfig) throws
+
     func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor) throws
 
     func setMediaProcessor(processor: PlatformMediaProcessor) throws
@@ -9686,6 +9690,20 @@ open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiC
 open func setLocale(locale: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(self.uniffiClonePointer(),
         FfiConverterString.lower(locale),$0
+    )
+}
+}
+
+open func setLogSink(sink: SdkLogSink)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(self.uniffiClonePointer(),
+        FfiConverterTypeSdkLogSink.lower(sink),$0
+    )
+}
+}
+
+open func setLogging(config: LoggingConfig)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(self.uniffiClonePointer(),
+        FfiConverterTypeLoggingConfig.lower(config),$0
     )
 }
 }
@@ -11947,6 +11965,180 @@ public func FfiConverterTypeRequestClient_lift(_ pointer: UnsafeMutableRawPointe
 #endif
 public func FfiConverterTypeRequestClient_lower(_ value: RequestClient) -> UnsafeMutableRawPointer {
     return FfiConverterTypeRequestClient.lower(value)
+}
+
+
+
+
+public protocol SdkLogSink : AnyObject {
+
+    func log(level: LogLevel, target: String, message: String)
+
+}
+
+open class SdkLogSinkImpl:
+    SdkLogSink {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_sdklogsink(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_sdklogsink(pointer, $0) }
+    }
+
+
+
+
+open func log(level: LogLevel, target: String, message: String) {try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(self.uniffiClonePointer(),
+        FfiConverterTypeLogLevel.lower(level),
+        FfiConverterString.lower(target),
+        FfiConverterString.lower(message),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSdkLogSink {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceSdkLogSink = UniffiVTableCallbackInterfaceSdkLogSink(
+        log: { (
+            uniffiHandle: UInt64,
+            level: RustBuffer,
+            target: RustBuffer,
+            message: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSdkLogSink.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.log(
+                     level: try FfiConverterTypeLogLevel.lift(level),
+                     target: try FfiConverterString.lift(target),
+                     message: try FfiConverterString.lift(message)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeSdkLogSink.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface SdkLogSink: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitSdkLogSink() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(&UniffiCallbackInterfaceSdkLogSink.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSdkLogSink: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<SdkLogSink>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SdkLogSink
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkLogSink {
+        return SdkLogSinkImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SdkLogSink) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkLogSink {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SdkLogSink, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkLogSink_lift(_ pointer: UnsafeMutableRawPointer) throws -> SdkLogSink {
+    return try FfiConverterTypeSdkLogSink.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkLogSink_lower(_ value: SdkLogSink) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSdkLogSink.lower(value)
 }
 
 
@@ -15563,6 +15755,88 @@ public func FfiConverterTypeLaunchTrackEvent_lift(_ buf: RustBuffer) throws -> L
 #endif
 public func FfiConverterTypeLaunchTrackEvent_lower(_ value: LaunchTrackEvent) -> RustBuffer {
     return FfiConverterTypeLaunchTrackEvent.lower(value)
+}
+
+
+public struct LoggingConfig {
+    public var level: LogLevel
+    public var enableFileLogging: Bool
+    public var logFilePath: String?
+    public var enableJsonFormat: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: LogLevel, enableFileLogging: Bool, logFilePath: String?, enableJsonFormat: Bool) {
+        self.level = level
+        self.enableFileLogging = enableFileLogging
+        self.logFilePath = logFilePath
+        self.enableJsonFormat = enableJsonFormat
+    }
+}
+
+
+
+extension LoggingConfig: Equatable, Hashable {
+    public static func ==(lhs: LoggingConfig, rhs: LoggingConfig) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.enableFileLogging != rhs.enableFileLogging {
+            return false
+        }
+        if lhs.logFilePath != rhs.logFilePath {
+            return false
+        }
+        if lhs.enableJsonFormat != rhs.enableJsonFormat {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(enableFileLogging)
+        hasher.combine(logFilePath)
+        hasher.combine(enableJsonFormat)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLoggingConfig: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LoggingConfig {
+        return
+            try LoggingConfig(
+                level: FfiConverterTypeLogLevel.read(from: &buf),
+                enableFileLogging: FfiConverterBool.read(from: &buf),
+                logFilePath: FfiConverterOptionString.read(from: &buf),
+                enableJsonFormat: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LoggingConfig, into buf: inout [UInt8]) {
+        FfiConverterTypeLogLevel.write(value.level, into: &buf)
+        FfiConverterBool.write(value.enableFileLogging, into: &buf)
+        FfiConverterOptionString.write(value.logFilePath, into: &buf)
+        FfiConverterBool.write(value.enableJsonFormat, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoggingConfig_lift(_ buf: RustBuffer) throws -> LoggingConfig {
+    return try FfiConverterTypeLoggingConfig.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLoggingConfig_lower(_ value: LoggingConfig) -> RustBuffer {
+    return FfiConverterTypeLoggingConfig.lower(value)
 }
 
 
@@ -23340,6 +23614,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale() != 54880) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink() != 25611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging() != 39521) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23446,6 +23726,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_requestclient_send() != 32063) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log() != 3439) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {
@@ -23558,6 +23841,7 @@ private var initializationResult: InitializationResult = {
     uniffiCallbackInitPlatformMediaProcessor()
     uniffiCallbackInitPlatformSecureCredentialStore()
     uniffiCallbackInitProgressListener()
+    uniffiCallbackInitSdkLogSink()
     uniffiCallbackInitSdkUpdateListener()
     uniffiCallbackInitVirtualPathResolver()
     return InitializationResult.ok

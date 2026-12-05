@@ -1,5 +1,6 @@
 //! Native runtime ownership shared by the SDK foundation and host bindings.
 
+use std::cell::RefCell;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Mutex,
@@ -7,6 +8,10 @@ use std::sync::{
 use tokio::runtime::{Handle, Runtime};
 
 use crate::{SdkError, SdkResult};
+
+thread_local! {
+    static SDK_LOG_DISPATCH: RefCell<Option<tracing::dispatcher::DefaultGuard>> = const { RefCell::new(None) };
+}
 
 /// Executor owned by one SDK instance or borrowed from its host.
 #[derive(Debug)]
@@ -37,6 +42,15 @@ pub(crate) struct ShutdownCaller<'a>(&'a OwnedRuntime);
 impl RuntimeHolder {
     /// Borrows the supplied executor or creates a native runtime with up to four workers.
     pub fn new(borrowed: Option<Handle>) -> SdkResult<Self> {
+        Self::with_log_dispatch(borrowed, None)
+    }
+
+    /// Installs the SDK dispatch only on workers owned by this instance.
+    #[doc(hidden)]
+    pub fn with_log_dispatch(
+        borrowed: Option<Handle>,
+        dispatch: Option<tracing::Dispatch>,
+    ) -> SdkResult<Self> {
         if let Some(handle) = borrowed {
             return Ok(Self::Borrowed(handle));
         }
@@ -44,10 +58,22 @@ impl RuntimeHolder {
 
         let workers = std::thread::available_parallelism().map_or(1, |count| count.get().min(4));
         let number = NEXT_RUNTIME.fetch_add(1, Ordering::Relaxed);
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let mut builder = tokio::runtime::Builder::new_multi_thread();
+        builder
             .worker_threads(workers)
             .thread_name(format!("mp-sdk-{number}"))
-            .enable_all()
+            .enable_all();
+        if let Some(dispatch) = dispatch {
+            builder.on_thread_start(move || {
+                SDK_LOG_DISPATCH.with(|slot| {
+                    *slot.borrow_mut() = Some(tracing::dispatcher::set_default(&dispatch))
+                });
+            });
+            builder.on_thread_stop(|| {
+                SDK_LOG_DISPATCH.with(|slot| slot.borrow_mut().take());
+            });
+        }
+        let runtime = builder
             .build()
             .map_err(|_| SdkError::Internal("could not create SDK runtime".into()))?;
         Ok(Self::Owned(OwnedRuntime {

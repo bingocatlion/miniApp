@@ -431,6 +431,20 @@ impl MpSdk {
         data_json: &str,
         platform_app_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
+        let operation = self.dispatch_bridge_async(module, event, data_json, platform_app_id);
+        #[cfg(not(target_arch = "wasm32"))]
+        let operation = self.trace_app(platform_app_id.unwrap_or_default(), operation);
+        operation.await
+    }
+
+    /// Routes the asynchronous operation with the same admission policy as the synchronous bridge.
+    async fn dispatch_bridge_async(
+        self: &Arc<Self>,
+        module: &str,
+        event: &str,
+        data_json: &str,
+        platform_app_id: Option<&str>,
+    ) -> Result<Value, BridgeError> {
         match event {
             "MPAuth.authorize" => {
                 let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;

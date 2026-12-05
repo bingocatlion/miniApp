@@ -161,6 +161,9 @@ pub use im_protocol::protocol::FeedContentKindValue;
 pub use tracing;
 pub use tracing_subscriber;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod logging;
+
 // Re-export main types for convenience
 #[cfg(feature = "animation")]
 pub use animation::{

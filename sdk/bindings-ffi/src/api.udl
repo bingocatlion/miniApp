@@ -130,6 +130,18 @@ interface PlatformConsentUi {
 
 enum SdkModule { "File", "Media", "Store", "Request", "Updates", "Im", "P2p" };
 
+dictionary LoggingConfig {
+    LogLevel level;
+    boolean enable_file_logging;
+    string? log_file_path;
+    boolean enable_json_format;
+};
+
+[Trait, WithForeign]
+interface SdkLogSink {
+    void log(LogLevel level, string target, string message);
+};
+
 interface MpSdkBuilder {
     [Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
@@ -151,6 +163,12 @@ interface MpSdkBuilder {
 
     [Throws=SdkError]
     void set_storage_backend(StorageBackendType backend);
+
+    [Throws=SdkError]
+    void set_logging(LoggingConfig config);
+
+    [Throws=SdkError]
+    void set_log_sink(SdkLogSink sink);
 
     [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);

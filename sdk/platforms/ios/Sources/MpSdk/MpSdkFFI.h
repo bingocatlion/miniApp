@@ -517,6 +517,13 @@ typedef void (*UniffiCallbackInterfaceProgressListenerMethod5)(uint64_t, RustBuf
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_LOG_SINK_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_LOG_SINK_METHOD0
+typedef void (*UniffiCallbackInterfaceSdkLogSinkMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER_METHOD0
 typedef void (*UniffiCallbackInterfaceSdkUpdateListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
@@ -672,6 +679,14 @@ typedef struct UniffiVTableCallbackInterfaceProgressListener {
     UniffiCallbackInterfaceProgressListenerMethod5 _Nonnull onStageChanged;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceProgressListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_LOG_SINK
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_LOG_SINK
+typedef struct UniffiVTableCallbackInterfaceSdkLogSink {
+    UniffiCallbackInterfaceSdkLogSinkMethod0 _Nonnull log;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceSdkLogSink;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SDK_UPDATE_LISTENER
@@ -2833,6 +2848,16 @@ void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(void*_Nonnull ptr, 
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(void*_Nonnull ptr, RustBuffer locale, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOG_SINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOG_SINK
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(void*_Nonnull ptr, void*_Nonnull sink, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOGGING
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOGGING
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(void*_Nonnull ptr, RustBuffer config, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(void*_Nonnull ptr, void*_Nonnull processor, RustCallStatus *_Nonnull out_status
@@ -3151,6 +3176,26 @@ void uniffi_mp_sdk_ffi_fn_free_requestclient(void*_Nonnull ptr, RustCallStatus *
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
 uint64_t uniffi_mp_sdk_ffi_fn_method_requestclient_send(void*_Nonnull ptr, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKLOGSINK
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_sdklogsink(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SDKLOGSINK
+void uniffi_mp_sdk_ffi_fn_free_sdklogsink(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SDKLOGSINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SDKLOGSINK
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(UniffiVTableCallbackInterfaceSdkLogSink* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKLOGSINK_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKLOGSINK_LOG
+void uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(void*_Nonnull ptr, RustBuffer level, RustBuffer target, RustBuffer message, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKUPDATELISTENER
@@ -5933,6 +5978,18 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale(void
 
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOG_SINK
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOG_SINK
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOGGING
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOGGING
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(void
@@ -6146,6 +6203,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(voi
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
 uint16_t uniffi_mp_sdk_ffi_checksum_method_requestclient_send(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKLOGSINK_LOG
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKLOGSINK_LOG
+uint16_t uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log(void
 
 );
 #endif

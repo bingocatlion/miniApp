@@ -5,6 +5,7 @@ use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use tokio::task::JoinHandle;
 use tokio_util::task::{AbortOnDropHandle, LocalPoolHandle};
+use tracing::instrument::WithSubscriber;
 
 use crate::error::{FfiResult, SdkError};
 
@@ -16,6 +17,7 @@ pub(crate) struct InstanceRuntime(Arc<InstanceExecutors>);
 struct InstanceExecutors {
     runtime: OnceLock<RuntimeHolder>,
     local: OnceLock<LocalPoolHandle>,
+    logs: OnceLock<tracing::Dispatch>,
 }
 
 impl InstanceRuntime {
@@ -26,6 +28,7 @@ impl InstanceRuntime {
         Ok(Self(Arc::new(InstanceExecutors {
             runtime: OnceLock::from(runtime),
             local: OnceLock::new(),
+            logs: OnceLock::new(),
         })))
     }
 
@@ -34,7 +37,8 @@ impl InstanceRuntime {
         self.0
             .runtime
             .get_or_init(|| {
-                RuntimeHolder::new(None).expect("failed to create SDK instance runtime")
+                RuntimeHolder::with_log_dispatch(None, self.0.logs.get().cloned())
+                    .expect("failed to create SDK instance runtime")
             })
             .handle()
     }
@@ -55,8 +59,15 @@ impl InstanceRuntime {
         Fut: Future + 'static,
         Fut::Output: Send + 'static,
     {
-        let local = self.0.local.get_or_init(|| LocalPoolHandle::new(1));
-        Self::wait(local.spawn_pinned(spawn)).await
+        Self::wait(self.spawn_local(spawn)).await
+    }
+
+    /// Shares the foundation's dispatch after a successful host build.
+    #[cfg(feature = "host")]
+    pub(crate) fn install_log_dispatch(&self, dispatch: Option<tracing::Dispatch>) {
+        if let Some(dispatch) = dispatch {
+            let _ = self.0.logs.set(dispatch);
+        }
     }
 
     /// Finishes a pinned protocol command after accepting its durable state change.
@@ -68,15 +79,32 @@ impl InstanceRuntime {
         Fut::Output: Send + 'static,
     {
         let owner = self.clone();
-        self.0
-            .local
-            .get_or_init(|| LocalPoolHandle::new(1))
-            .spawn_pinned(move || async move {
-                let _owner = owner;
+        self.spawn_local(move || async move {
+            let _owner = owner;
+            spawn().await
+        })
+        .await
+        .map_err(Self::worker_error)
+    }
+
+    /// Shares the instance trace scope with cancellable and durable pinned operations.
+    fn spawn_local<F, Fut>(&self, spawn: F) -> JoinHandle<Fut::Output>
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future + 'static,
+        Fut::Output: Send + 'static,
+    {
+        let local = self.0.local.get_or_init(|| LocalPoolHandle::new(1));
+        let logs = self.0.logs.get().cloned();
+        local.spawn_pinned(move || async move {
+            if let Some(dispatch) = logs {
+                tracing::dispatcher::with_default(&dispatch, spawn)
+                    .with_subscriber(dispatch)
+                    .await
+            } else {
                 spawn().await
-            })
-            .await
-            .map_err(Self::worker_error)
+            }
+        })
     }
 
     /// Offloads finite synchronous work while the foreign future waits asynchronously.

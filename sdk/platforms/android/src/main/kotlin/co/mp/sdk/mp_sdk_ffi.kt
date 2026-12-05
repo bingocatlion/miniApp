@@ -777,6 +777,9 @@ internal interface UniffiCallbackInterfaceProgressListenerMethod4 : com.sun.jna.
 internal interface UniffiCallbackInterfaceProgressListenerMethod5 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceSdkLogSinkMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`level`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceSdkUpdateListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`event`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -1068,6 +1071,22 @@ internal open class UniffiVTableCallbackInterfaceProgressListener(
         `onProgress` = other.`onProgress`
         `onProgressWithSpeed` = other.`onProgressWithSpeed`
         `onStageChanged` = other.`onStageChanged`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+@Structure.FieldOrder("log", "uniffiFree")
+internal open class UniffiVTableCallbackInterfaceSdkLogSink(
+    @JvmField internal var `log`: UniffiCallbackInterfaceSdkLogSinkMethod0? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `log`: UniffiCallbackInterfaceSdkLogSinkMethod0? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfaceSdkLogSink(`log`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceSdkLogSink) {
+        `log` = other.`log`
         `uniffiFree` = other.`uniffiFree`
     }
 
@@ -2146,6 +2165,7 @@ internal interface UniffiLib : Library {
                 uniffiCallbackInterfacePlatformMediaProcessor.register(lib)
                 uniffiCallbackInterfacePlatformSecureCredentialStore.register(lib)
                 uniffiCallbackInterfaceProgressListener.register(lib)
+                uniffiCallbackInterfaceSdkLogSink.register(lib)
                 uniffiCallbackInterfaceSdkUpdateListener.register(lib)
                 uniffiCallbackInterfaceVirtualPathResolver.register(lib)
                 }
@@ -3013,6 +3033,10 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(`ptr`: Pointer,`locale`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(`ptr`: Pointer,`sink`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(`ptr`: Pointer,`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -3141,6 +3165,14 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_requestclient_send(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_clone_sdklogsink(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_sdklogsink(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(`vtable`: UniffiVTableCallbackInterfaceSdkLogSink,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(`ptr`: Pointer,`level`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -4099,6 +4131,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor(
@@ -4170,6 +4206,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_requestclient_send(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(
     ): Short
@@ -5401,6 +5439,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale() != 54880.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_log_sink() != 25611.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_logging() != 39521.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5507,6 +5551,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_requestclient_send() != 32063.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log() != 3439.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576.toShort()) {
@@ -18246,6 +18293,10 @@ public interface MpSdkBuilderInterface {
 
     fun `setLocale`(`locale`: kotlin.String)
 
+    fun `setLogSink`(`sink`: SdkLogSink)
+
+    fun `setLogging`(`config`: LoggingConfig)
+
     fun `setMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor)
 
     fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
@@ -18391,6 +18442,30 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(
         it, FfiConverterString.lower(`locale`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setLogSink`(`sink`: SdkLogSink)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_log_sink(
+        it, FfiConverterTypeSdkLogSink.lower(`sink`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setLogging`(`config`: LoggingConfig)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_logging(
+        it, FfiConverterTypeLoggingConfig.lower(`config`),_status)
 }
     }
 
@@ -21832,6 +21907,277 @@ public object FfiConverterTypeRequestClient: FfiConverter<RequestClient, Pointer
 //
 
 
+public interface SdkLogSink {
+
+    fun `log`(`level`: LogLevel, `target`: kotlin.String, `message`: kotlin.String)
+
+    companion object
+}
+
+open class SdkLogSinkImpl: Disposable, AutoCloseable, SdkLogSink {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_sdklogsink(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_sdklogsink(pointer!!, status)
+        }
+    }
+
+    override fun `log`(`level`: LogLevel, `target`: kotlin.String, `message`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdklogsink_log(
+        it, FfiConverterTypeLogLevel.lower(`level`),FfiConverterString.lower(`target`),FfiConverterString.lower(`message`),_status)
+}
+    }
+
+
+
+
+
+
+
+    companion object
+
+}
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceSdkLogSink {
+    internal object `log`: UniffiCallbackInterfaceSdkLogSinkMethod0 {
+        override fun callback(`uniffiHandle`: Long,`level`: RustBuffer.ByValue,`target`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeSdkLogSink.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`log`(
+                    FfiConverterTypeLogLevel.lift(`level`),
+                    FfiConverterString.lift(`target`),
+                    FfiConverterString.lift(`message`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeSdkLogSink.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceSdkLogSink.UniffiByValue(
+        `log`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdklogsink(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSdkLogSink: FfiConverter<SdkLogSink, Pointer> {
+    internal val handleMap = UniffiHandleMap<SdkLogSink>()
+
+    override fun lower(value: SdkLogSink): Pointer {
+        return Pointer(handleMap.insert(value))
+    }
+
+    override fun lift(value: Pointer): SdkLogSink {
+        return SdkLogSinkImpl(value)
+    }
+
+    override fun read(buf: ByteBuffer): SdkLogSink {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: SdkLogSink) = 8UL
+
+    override fun write(value: SdkLogSink, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface SdkUpdateListener {
 
     fun `onUpdate`(`event`: SdkUpdateEvent)
@@ -24805,6 +25151,46 @@ public object FfiConverterTypeLaunchTrackEvent: FfiConverterRustBuffer<LaunchTra
             FfiConverterLong.write(value.`timestampMs`, buf)
             FfiConverterOptionalUInt.write(value.`scene`, buf)
             FfiConverterOptionalString.write(value.`reason`, buf)
+    }
+}
+
+
+
+data class LoggingConfig (
+    val `level`: LogLevel,
+    val `enableFileLogging`: kotlin.Boolean,
+    val `logFilePath`: kotlin.String?,
+    val `enableJsonFormat`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLoggingConfig: FfiConverterRustBuffer<LoggingConfig> {
+    override fun read(buf: ByteBuffer): LoggingConfig {
+        return LoggingConfig(
+            FfiConverterTypeLogLevel.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LoggingConfig) = (
+            FfiConverterTypeLogLevel.allocationSize(value.`level`) +
+            FfiConverterBoolean.allocationSize(value.`enableFileLogging`) +
+            FfiConverterOptionalString.allocationSize(value.`logFilePath`) +
+            FfiConverterBoolean.allocationSize(value.`enableJsonFormat`)
+    )
+
+    override fun write(value: LoggingConfig, buf: ByteBuffer) {
+            FfiConverterTypeLogLevel.write(value.`level`, buf)
+            FfiConverterBoolean.write(value.`enableFileLogging`, buf)
+            FfiConverterOptionalString.write(value.`logFilePath`, buf)
+            FfiConverterBoolean.write(value.`enableJsonFormat`, buf)
     }
 }
 

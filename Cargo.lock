@@ -5428,6 +5428,7 @@ dependencies = [
  "prost 0.12.6",
  "rand 0.8.8",
  "redb",
+ "regex",
  "reqwest 0.12.28",
  "rexie",
  "ring",

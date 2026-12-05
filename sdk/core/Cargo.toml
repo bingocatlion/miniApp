@@ -155,6 +155,7 @@ uuid = { workspace = true, features = ["v4","js"] }
 
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+regex = "1"
 oxideav-core = { version = "0.1.43", optional = true }
 oxideav-mkv = { version = "0.0.12", optional = true }
 oxideav-pixfmt = { version = "0.1.13", optional = true }

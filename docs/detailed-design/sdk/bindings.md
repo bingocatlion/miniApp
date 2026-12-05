@@ -131,6 +131,23 @@ builder.setStorageBackend(StorageBackendType.MEMORY)
 val sdk = builder.build()
 ```
 
+### Swift 和 Kotlin 的实例日志
+
+在 `build()` 前用 `setLogSink` 安装 `SdkLogSink`，用 `setLogging` 配置最低级别和文件输出。默认级别为 Info。启用文件日志时，可提供存储根下的单个文件名，默认 `sdk.log`，可选每行一条 JSON。首次成功构建后日志配置固定。宿主回调由后台线程按序调用，更新界面时由宿主切回主线程。
+
+```swift
+try builder.setLogSink(sink: logSink)
+try builder.setLogging(config: LoggingConfig(level: .info,
+    enableFileLogging: true, logFilePath: "sdk.jsonl", enableJsonFormat: true))
+```
+
+```kotlin
+builder.setLogSink(logSink)
+builder.setLogging(LoggingConfig(LogLevel.INFO, true, "sdk.jsonl", true))
+```
+
+回调和文件共享同一份脱敏文本。日志可包含应用 ID、请求 ID 和错误码。队列满时丢弃新事件，SDK 业务请求继续执行。已有的 `initLogging` 接口仍面向进程级兼容日志。
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -656,10 +673,12 @@ if let peer = try await p2p.discover().first {
 dictionary MpConfig {
   string host_key; string host_secret; string base_url; string? auth_issuer;
   DeviceMetadata device; string storage_root;
-  IdentityMode identity; LoggingConfig logging;
+  IdentityMode identity;
 };
 enum IdentityMode { "Mapped", "Native" };
 enum SdkModule { "File", "Media", "Store", "Request", "Updates", "Im", "P2p" };
+dictionary LoggingConfig { LogLevel level; boolean enable_file_logging; string? log_file_path; boolean enable_json_format; };
+[Trait, WithForeign] interface SdkLogSink { void log(LogLevel level, string target, string message); };
 
 interface MpSdkBuilder {
   constructor(MpConfig config);
@@ -667,6 +686,8 @@ interface MpSdkBuilder {
   [Throws=SdkError] void set_locale(string locale);
   [Throws=SdkError] void set_store_limit_bytes(u64 limit_bytes);
   [Throws=SdkError] void set_storage_backend(StorageBackendType backend);
+  [Throws=SdkError] void set_logging(LoggingConfig config);
+  [Throws=SdkError] void set_log_sink(SdkLogSink sink);
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);

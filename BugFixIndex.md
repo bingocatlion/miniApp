@@ -751,3 +751,4 @@
 | 2026-12-06 | BF-20261206-STORE-QUOTA-01 | 应用 Store 写入与云同步未校验本地配额 | F6 / Store、SQLite、IndexedDB | 写入事务没有统计当前应用的逻辑用量 | 默认上限、并发竞争、过期回收、拉取页原子重试及原生实库 | [详情](docs/bugfix/BugFix-20261206-store-quota.md) |
 | 2026-12-06 | BF-20261206-IM-ERROR-CONTEXT-01 | IM 参数校验、撤回与应答解析丢失 Rust 调试原因 | F6 / IM 与 SDK 错误 | 合并错误记录后 `Debug` 仅显示公共目录字段 | 六项原有断言与助理应答脱敏回归 | [详情](docs/bugfix/BugFix-20261206-im-error-context.md) |
 | 2026-12-06 | BF-20261206-NATIVE-STORE-BACKEND-01 | 原生宿主无法选择应用 Store 后端 | F6 / 原生绑定与 Store | Store 构造固定打开应用目录中的 SQLite 文件 | 后端冻结、内存重绑及清理、恢复磁盘数据、真实分发票据 | [详情](docs/bugfix/BugFix-20261206-native-store-backend.md) |
+| 2026-12-06 | BF-20261206-NATIVE-LOG-SINK-01 | 原生宿主无法按实例接收脱敏 SDK 日志 | F6 / UniFFI 与 Rust | 原有订阅器按进程初始化，宿主构造器无日志端口 | 两实例分发、签名请求日志、文件路径保护及 Swift Kotlin 验证 | [详情](docs/bugfix/BugFix-20261206-native-log-sink.md) |

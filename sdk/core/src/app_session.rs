@@ -1079,6 +1079,18 @@ impl MpSdk {
         app_id: &str,
         options: BindOptions<'_>,
     ) -> SdkResult<AppSession> {
+        let binding = self.bind_app_session(app_id, options);
+        #[cfg(not(target_arch = "wasm32"))]
+        let binding = self.trace_app(app_id, binding);
+        binding.await
+    }
+
+    /// Admits a launch ticket and coalesces concurrent account bindings.
+    async fn bind_app_session(
+        self: &Arc<Self>,
+        app_id: &str,
+        options: BindOptions<'_>,
+    ) -> SdkResult<AppSession> {
         self.ensure_open()?;
         let namespace = AppNamespace::new(app_id)?;
         self.verify_launch_ticket(options.launch_ticket, app_id)?;

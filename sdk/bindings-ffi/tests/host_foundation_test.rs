@@ -5,12 +5,21 @@
 use std::sync::{Arc, Mutex};
 
 use mp_sdk_ffi::{
-    BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, MpConfig,
-    MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, PlatformSecureCredentialStore, SdkError,
-    SdkModule, StorageBackendType,
+    BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, LogLevel,
+    LoggingConfig, MpConfig, MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner,
+    PlatformSecureCredentialStore, SdkError, SdkLogSink, SdkModule, StorageBackendType,
 };
 
 struct NoNetworkSigner;
+
+struct LogCollector(tokio::sync::mpsc::UnboundedSender<(LogLevel, String, String)>);
+
+impl SdkLogSink for LogCollector {
+    /// Receives the event through the native host callback port.
+    fn log(&self, level: LogLevel, target: String, message: String) {
+        let _ = self.0.send((level, target, message));
+    }
+}
 
 struct NoConsentPrompt;
 
@@ -93,6 +102,54 @@ async fn should_advertise_only_the_selected_native_bridge_modules() {
     ));
     assert!(Arc::ptr_eq(&sdk, &builder.build().await.unwrap()));
     sdk.shutdown().await.unwrap();
+}
+
+/// Writes a usable redacted file through the native callback setup and rejects an escaping path.
+#[tokio::test]
+async fn should_deliver_filtered_native_logs_and_write_the_requested_private_file() {
+    let storage = tempfile::tempdir().unwrap();
+    let builder = MpSdkBuilder::new(
+        offline_host_config(storage.path()),
+        Arc::new(NoNetworkSigner),
+    )
+    .unwrap();
+    let (send, mut logs) = tokio::sync::mpsc::unbounded_channel();
+    builder.set_log_sink(Arc::new(LogCollector(send))).unwrap();
+    let config = |name: &str| LoggingConfig {
+        level: LogLevel::Info,
+        enable_file_logging: true,
+        log_file_path: Some(name.into()),
+        enable_json_format: true,
+    };
+    builder.set_logging(config("../outside.jsonl")).unwrap();
+    assert!(matches!(
+        builder.build().await,
+        Err(SdkError::ConfigurationError { .. })
+    ));
+    builder.set_logging(config("sdk-instance.jsonl")).unwrap();
+    let sdk = builder.build().await.unwrap();
+    let (level, target, startup) =
+        tokio::time::timeout(std::time::Duration::from_secs(3), logs.recv())
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(matches!(level, LogLevel::Info));
+    assert_eq!(target, "mp_sdk_core::facade");
+    assert_eq!(startup, "initialized platform SDK foundation");
+    let file = std::fs::read_to_string(storage.path().join("sdk-instance.jsonl")).unwrap();
+    let event: serde_json::Value = serde_json::from_str(file.trim_end()).unwrap();
+    assert_eq!(event["message"], startup);
+    assert_eq!(event["level"], "INFO");
+    assert!(matches!(
+        builder.set_logging(config("other.jsonl")),
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    sdk.shutdown().await.unwrap();
+    let (_, _, stopped) = tokio::time::timeout(std::time::Duration::from_secs(3), logs.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stopped.starts_with("published SDK foundation shutdown result"));
 }
 
 /// Rejects a browser-only backend and keeps the native mode fixed for a live storage root.
@@ -487,6 +544,13 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(
+        swift.contains("func setLogSink(sink: SdkLogSink) throws"),
+        "Swift needs an instance log sink callback"
+    );
+    assert!(swift.contains("func setLogging(config: LoggingConfig) throws"));
+    assert!(kotlin.contains("fun setLogSink(sink: SdkLogSink)"));
+    assert!(kotlin.contains("fun setLogging(config: LoggingConfig)"));
     assert!(
         swift.contains("func setStorageBackend(backend: StorageBackendType) throws"),
         "Swift needs the typed native Store backend selection"
