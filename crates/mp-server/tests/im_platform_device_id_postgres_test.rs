@@ -1455,6 +1455,8 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
                 || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
+                || line.starts_with("BOUND_IOS_PUSH_OPEN_PASS ")
+                || line.starts_with("BOUND_ANDROID_PUSH_OPEN_PASS ")
                 || line.starts_with("BOUND_SWIFT_STORE_PASS ")
                 || line.starts_with("BOUND_SWIFT_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
@@ -6546,10 +6548,21 @@ async fn verify_bound_generated_im(
         &conversation,
         first_seq..=second_seq + 5,
     );
-    if matches!(probe, GeneratedImProbe::SwiftHostDemo)
-        && std::env::var_os("MP_TEST_F7_IOS_PUSH_HARNESS").is_some()
-    {
-        let gateway = protocol.expect("the iOS push contract observes the local Wire2 gateway");
+    let push_recipient = match probe {
+        GeneratedImProbe::SwiftHostDemo
+            if std::env::var_os("MP_TEST_F7_IOS_PUSH_HARNESS").is_some() =>
+        {
+            Some((&mut right, &mut left, right_runtime, runtime, "ios"))
+        }
+        GeneratedImProbe::AndroidIos
+            if std::env::var_os("MP_TEST_F7_ANDROID_PUSH_HARNESS").is_some() =>
+        {
+            Some((&mut left, &mut right, runtime, right_runtime, "android"))
+        }
+        _ => None,
+    };
+    if let Some((recipient, sender, recipient_runtime, sender_runtime, platform)) = push_recipient {
+        let gateway = protocol.expect("the notification contract observes the local Wire2 gateway");
         let online_peer_count = || async {
             let server = gateway.message_server().read().await;
             let registry = server.online_registry();
@@ -6563,8 +6576,12 @@ async fn verify_bound_generated_im(
                 .count()
         };
         assert_eq!(online_peer_count().await, 2);
-        right.write(json!({"action":"background-for-push"})).await;
-        right.read(&right_marker("PUSH_BACKGROUNDED")).await;
+        recipient
+            .write(json!({"action":"background-for-push"}))
+            .await;
+        recipient
+            .read(&format!("{recipient_runtime}_IM_PUSH_BACKGROUNDED "))
+            .await;
         tokio::time::timeout(std::time::Duration::from_secs(8), async {
             while online_peer_count().await != 1 {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -6574,19 +6591,29 @@ async fn verify_bound_generated_im(
         .expect("the app entering the background must release its Wire2 connection");
         let previous = second_seq + 5;
         for index in 1..=5 {
-            left.write(command(&format!("ios-offline-{index}"))).await;
-            let position: i64 = left.read(&sent).await.parse().unwrap();
+            sender
+                .write(command(&format!("{platform}-offline-{index}")))
+                .await;
+            let position: i64 = sender
+                .read(&format!("{sender_runtime}_IM_SENT "))
+                .await
+                .parse()
+                .unwrap();
             assert_eq!(position, previous + index);
         }
         if let Some(consumer) = &consumer {
             assert!(consumer.consume_once_async(32).await > 0);
         }
         let reference = native_push_reference(seed, tenant, app_id, lo.im_user_id, hi.im_user_id);
-        right
+        recipient
             .write(json!({"action":"open-push", "session_ref": reference}))
             .await;
-        let positions: Vec<i64> =
-            serde_json::from_str(&right.read(&right_marker("PUSH_OPENED")).await).unwrap();
+        let positions: Vec<i64> = serde_json::from_str(
+            &recipient
+                .read(&format!("{recipient_runtime}_IM_PUSH_OPENED "))
+                .await,
+        )
+        .unwrap();
         assert_eq!(positions, (previous + 1..=previous + 5).collect::<Vec<_>>());
         assert_eq!(online_peer_count().await, 2);
         verify_message_journal(
@@ -6597,7 +6624,8 @@ async fn verify_bound_generated_im(
             first_seq..=previous + 5,
         );
         println!(
-            "BOUND_IOS_PUSH_OPEN_PASS backgrounded=1 notification_tap=1 history=5 first={} last={}",
+            "BOUND_{}_PUSH_OPEN_PASS backgrounded=1 notification_tap=1 history=5 first={} last={}",
+            platform.to_uppercase(),
             previous + 1,
             previous + 5
         );

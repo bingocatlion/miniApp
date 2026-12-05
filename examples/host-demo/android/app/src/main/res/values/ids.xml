@@ -9,4 +9,6 @@
     <item name="im_history" type="id" />
     <item name="im_send" type="id" />
     <item name="im_logout" type="id" />
+    <item name="im_enable_notifications" type="id" />
+    <string name="host_im_notification_channel" translatable="false">host-im</string>
 </resources>

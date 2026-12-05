@@ -78,6 +78,24 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
 
 回执 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5` 表示两个 Android 宿主界面已在本机联调通过，包含退出后的界面清理。物理双设备和四端合并验收由 F7 12.1 继续跟踪。
 
+### 后台通知与私聊恢复
+
+在 Firebase 中登记与 APK 应用 ID 一致的 Android 应用。用 Gradle 用户属性 `mp.demo.firebaseAppId`、`mp.demo.firebaseSenderId`、`mp.demo.firebaseProjectId`、`mp.demo.firebaseApiKey` 分别提供 Firebase 配置中的 `mobilesdk_app_id`、`project_number`、`project_id` 和 `current_key`。四项都留空时，演示仍可连接 IM 和执行本机系统通知测试。FCM 服务端凭据配置在服务端。 [Firebase Android 配置](https://firebase.google.com/docs/cloud-messaging/android/get-started)
+
+连接“宿主内 IM”，点击“启用系统通知”并允许系统通知。收到的 FCM token 通过当前已绑定的 IM 会话登记，后续换发由 FCM 回调传递。按 Home 键后宿主暂停 Wire2。点击通知时，启动页把 `session_ref` 交给 IM 页。当前账号重连并完成同步后，SDK 解析会话引用并读取历史。 [FCM 后台消息行为](https://firebase.google.com/docs/cloud-messaging/android/receive-messages)
+
+本机 Android 合同复用上节的 APK 和 PostgreSQL 环境，并通过 Swift 模拟器探针发送消息。为 iOS 探针设置 `MP_F7_IOS_SIMULATOR`，将 `IOS_PEER_RUNNER` 指向执行该探针的脚本。测试在应用没有预置私有 `files/im-host.json` 的 Android 模拟器上运行，以便创建并清理本轮的独立账号配置。
+
+```sh
+scripts/migrate/test-env.sh run -- scripts/test/android-im-probe.py \
+  --serial "$ANDROID_SERIAL" --test-binary "$IM_PLATFORM_TEST_BINARY" \
+  --demo-app-apk examples/host-demo/android/app/build/outputs/apk/debug/app-debug.apk \
+  --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+  --push-peer "$IOS_PEER_RUNNER"
+```
+
+用例在通知栏实际点击包含持久化私聊引用的本机通知，核对网关在线数、自动重连及五条离线消息。实际 FCM 送达由 F7 12.3 真机验收覆盖。
+
 ### Android 与 iOS 跨端界面
 
 保留本机 PostgreSQL、Android 演示 APK、测试 APK 和 Rust 合同二进制。另准备 iOS 的签名模拟器探针、网络界面测试配置和专用模拟器。两个账号由同一次服务端夹具签发授权。 [iOS 测试构建](../ios/README.md#模拟器界面收发合同)

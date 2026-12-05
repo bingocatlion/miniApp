@@ -1,6 +1,11 @@
 package co.mp.demo.android
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -10,11 +15,16 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import co.mp.sdk.EventListener
 import co.mp.sdk.ImClient
 import co.mp.sdk.ImHistoryQuery
 import co.mp.sdk.ImMessageEvent
 import co.mp.sdk.ImMessageListener
+import co.mp.sdk.ImPushTokenProvider
 import co.mp.sdk.ImSendState
 import co.mp.sdk.NativeAccountException
 import kotlinx.coroutines.CancellationException
@@ -32,6 +42,7 @@ import java.io.File
 internal const val IM_PROFILE = "co.mp.demo.android.im_profile"
 internal const val IM_HISTORY_PAGE_SIZE = 5
 private val PRIVATE_CONVERSATION = Regex("dm:[1-9][0-9]*:[1-9][0-9]*")
+private const val NOTIFICATION_PERMISSION = 41
 
 /** Local host controls for an admitted SDK private conversation. */
 class ImActivity : Activity() {
@@ -47,10 +58,24 @@ class ImActivity : Activity() {
     private lateinit var sendButton: Button
     private var host: BoundHostIm? = null
     private var client: ImClient? = null
-    private var operation: Job? = null
+    private var busy = false
     private var sending: Job? = null
     private var pending: PendingMessage? = null
     private var generation: Int = 0
+    private var pendingPush: String? = null
+    private var suspendRequested = false
+    private var tokenRegistrationRequested = false
+    private var registeredToken: String? = null
+    private val processObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = drainPendingWork()
+
+        override fun onStop(owner: LifecycleOwner) {
+            if (client != null || busy) {
+                suspendRequested = true
+                drainPendingWork()
+            }
+        }
+    }
 
     private data class PendingMessage(val conversation: String, val text: String, val requestId: String)
     internal data class Row(val conversation: String, val sequence: Long, val outgoing: Boolean, val text: String?)
@@ -66,10 +91,26 @@ class ImActivity : Activity() {
         }
         setContentView(buildPanel())
         status.text = if (profileFile().isFile) "未连接" else "请配置本机 IM 宿主"
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
+        scope.launch {
+            HostImNotifications.tokens.collect {
+                tokenRegistrationRequested = it != null && it != registeredToken
+                drainPendingWork()
+            }
+        }
+        acceptNotification(intent)
+    }
+
+    /** Reuses the current screen and bound launch when a notification opens the same activity. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptNotification(intent)
     }
 
     /** Cancels UI callbacks and releases the native application launch. */
     override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(processObserver)
         scope.cancel()
         client?.close()
         host?.let { previous -> CoroutineScope(Dispatchers.IO).launch { closeHost(previous) } }
@@ -86,6 +127,7 @@ class ImActivity : Activity() {
         account = TextView(context).apply { id = R.id.im_account }
         addView(account)
         connectButton = addAction(R.id.im_connect, "连接 / 重连", ::connect)
+        addAction(R.id.im_enable_notifications, "启用系统通知", ::enableNotifications)
         conversation = EditText(context).apply {
             id = R.id.im_conversation
             hint = "私聊会话 dm:<较小账号 ID>:<较大账号 ID>"
@@ -129,13 +171,14 @@ class ImActivity : Activity() {
 
     /** Connects the approved app and renders real readiness updates across reconnects. */
     private fun connect() {
-        if (operation?.isActive == true) return
+        if (busy) return
         if (!profileFile().isFile) {
             status.text = "请配置本机 IM 宿主"
             return
         }
-        operation = scope.launch {
-            connectButton.isEnabled = false
+        val notification = pendingPush
+        pendingPush = null
+        runOperation {
             status.text = "连接中"
             try {
                 val session = host ?: openProfile().also { host = it }
@@ -150,6 +193,11 @@ class ImActivity : Activity() {
                 client = connected
                 account.text = "账号 $userId"
                 status.text = "在线"
+                if (notificationsAllowed()) {
+                    HostImNotifications.requestToken(this, enable = false, onFailure = ::showTokenFailure)
+                    tokenRegistrationRequested = HostImNotifications.tokens.value != registeredToken
+                }
+                if (notification != null) openPushConversation(session, connected, userId, notification)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -159,8 +207,122 @@ class ImActivity : Activity() {
                 } else {
                     "连接失败，请重试"
                 }
-            } finally {
+            }
+        }
+    }
+
+    /** Stores one locator until the screen can reconnect with an admitted account. */
+    private fun acceptNotification(intent: Intent) {
+        val reference = privatePushReference(intent.getStringExtra(IM_PUSH_REFERENCE)) ?: return
+        intent.removeExtra(IM_PUSH_REFERENCE)
+        pendingPush = reference
+        drainPendingWork()
+    }
+
+    /** Resolves and reads the ordinary private conversation after the SDK has synchronized. */
+    private suspend fun openPushConversation(session: BoundHostIm, active: ImClient, account: Long, reference: String) {
+        try {
+            session.awaitSynchronizedIm()
+            val peer = active.resolvePrivatePushPeer(reference)
+            if (peer == null || peer <= 0 || peer == account) {
+                receipt.text = "该通知对应的会话不可用"
+                return
+            }
+            val target = "dm:${minOf(account, peer)}:${maxOf(account, peer)}"
+            conversation.setText(target)
+            if (readHistory(active, target) == null) return
+            receipt.text = "已打开通知中的私聊"
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            logFailure("open-push", failure)
+            receipt.text = "无法打开通知中的私聊"
+        }
+    }
+
+    /** Requests Android notification permission on explicit opt-in. */
+    private fun enableNotifications() {
+        HostImNotifications.createChannel(this)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION)
+        } else {
+            finishNotificationOptIn()
+        }
+    }
+
+    /** Applies both approval and denial according to the current OS permission state. */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIFICATION_PERMISSION) finishNotificationOptIn()
+    }
+
+    /** Starts the provider only after Android allows visible notifications. */
+    private fun finishNotificationOptIn() {
+        if (!notificationsAllowed()) {
+            receipt.text = "系统通知权限未开启"
+            return
+        }
+        receipt.text = "系统通知已启用"
+        HostImNotifications.requestToken(this, enable = true, onFailure = ::showTokenFailure)
+        tokenRegistrationRequested = HostImNotifications.tokens.value != registeredToken
+        drainPendingWork()
+    }
+
+    /** Reads the system notification setting without checking a provider token. */
+    private fun notificationsAllowed(): Boolean = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    /** Surfaces provider failure without logging its token or configuration. */
+    private fun showTokenFailure() {
+        if (!isDestroyed) receipt.text = "FCM token 获取失败，请重新启用系统通知"
+    }
+
+    /** Serializes background disconnect, notification navigation and token registration. */
+    private fun drainPendingWork() {
+        if (busy || isDestroyed || isFinishing) return
+        val active = client
+        if (suspendRequested) {
+            suspendRequested = false
+            if (active != null) {
+                runOperation {
+                    try { active.disconnect() }
+                    catch (failure: CancellationException) { throw failure }
+                    catch (failure: Exception) { logFailure("suspend", failure) }
+                }
+                return
+            }
+        }
+        if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (pendingPush != null) {
+            connect()
+            return
+        }
+        val token = HostImNotifications.tokens.value
+        if (tokenRegistrationRequested && token != null && active != null && notificationsAllowed()) {
+            tokenRegistrationRequested = false
+            runOperation {
+                try {
+                    active.registerPushToken(ImPushTokenProvider.FCM, token)
+                    registeredToken = token
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    logFailure("register-push", failure)
+                    receipt.text = "IM 通知设备登记失败，请重新启用系统通知"
+                }
+            }
+        }
+    }
+
+    /** Runs one connection or lifecycle operation before servicing queued work. */
+    private fun runOperation(work: suspend () -> Unit) {
+        busy = true
+        connectButton.isEnabled = false
+        scope.launch {
+            try { work() }
+            finally {
                 connectButton.isEnabled = true
+                busy = false
+                drainPendingWork()
             }
         }
     }
@@ -214,13 +376,8 @@ class ImActivity : Activity() {
         scope.launch {
             receipt.text = "读取历史中"
             try {
-                val page = active.history(target, ImHistoryQuery(null, null, null, IM_HISTORY_PAGE_SIZE))
-                if (instance != generation || target != currentConversation()) return@launch
-                removeOtherConversations(target)
-                page.messages.sortedBy { it.convSeq }.forEach {
-                    addMessage(Row(target, it.convSeq, it.outgoing, it.text))
-                }
-                receipt.text = "已读历史 ${page.messages.size} 条"
+                val size = readHistory(active, target) ?: return@launch
+                receipt.text = "已读历史 $size 条"
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
@@ -228,6 +385,18 @@ class ImActivity : Activity() {
                 if (instance == generation) receipt.text = "读取历史失败，请重试"
             }
         }
+    }
+
+    /** Merges one verified page without replaying another generation's rows. */
+    private suspend fun readHistory(active: ImClient, target: String): Int? {
+        val instance = generation
+        val page = active.history(target, ImHistoryQuery(null, null, null, IM_HISTORY_PAGE_SIZE))
+        if (instance != generation || target != currentConversation()) return null
+        removeOtherConversations(target)
+        page.messages.sortedBy { it.convSeq }.forEach {
+            addMessage(Row(target, it.convSeq, it.outgoing, it.text))
+        }
+        return page.messages.size
     }
 
     /** Queues one exact draft and reuses its client request ID while its outcome is unknown. */
@@ -277,10 +446,9 @@ class ImActivity : Activity() {
 
     /** Clears this UI and invites a fresh authorized bind after host logout. */
     private fun logout() {
-        if (operation?.isActive == true) return
+        if (busy) return
         val previous = host ?: return
-        operation = scope.launch {
-            connectButton.isEnabled = false
+        runOperation {
             generation++
             sending?.cancel()
             try {
@@ -293,6 +461,9 @@ class ImActivity : Activity() {
                 status.text = "已关闭会话，撤销需重试"
             } finally {
                 pending = null
+                pendingPush = null
+                registeredToken = null
+                tokenRegistrationRequested = false
                 client?.close()
                 client = null
                 host = null
@@ -301,11 +472,7 @@ class ImActivity : Activity() {
                 conversation.text.clear()
                 draft.text.clear()
                 receipt.text = ""
-                try {
-                    closeHost(previous)
-                } finally {
-                    connectButton.isEnabled = true
-                }
+                closeHost(previous)
             }
         }
     }

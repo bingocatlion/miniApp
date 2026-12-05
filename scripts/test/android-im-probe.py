@@ -59,6 +59,8 @@ def forward_host():
     """Transparently exchange the command stream for one Android SDK instance."""
     fixture = json.loads(sys.stdin.buffer.readline())
     sender_screen = fixture.pop("android_p2p_sender", False)
+    if "MP_TEST_F7_ANDROID_PUSH_HARNESS" in os.environ:
+        fixture["android_push_ui"] = True
     fixture["tls_certificate"] = Path(os.environ["SSL_CERT_FILE"]).read_text()
     reverse_ports(fixture)
     port_key = "MP_ANDROID_PROBE_SENDER_FORWARD" if sender_screen else "MP_ANDROID_PROBE_FORWARD"
@@ -161,6 +163,10 @@ def run_device(args):
         ios_mode = "--run-with-android-standalone" if args.standalone_gateway else "--run-with-android"
         actions = [sys.executable, str(IOS_FIXTURE), ios_mode]
         instrumentation_args = ["-e", "mp.im.host_count", "1"]
+    if args.push_peer:
+        actions = [str(args.test_binary.resolve()), "--exact",
+                   "should_exchange_bound_android_and_ios_host_im_over_wss", "--ignored", "--nocapture"]
+        instrumentation_args = ["-e", "mp.im.host_count", "1"]
     if args.p2p_ui:
         instrumentation_args = ["-e", "mp.p2p.receiver_screen", "1"]
     if paired_p2p:
@@ -183,6 +189,9 @@ def run_device(args):
                 }
                 if args.with_ios_ui:
                     env["MP_F7_IOS_BACKEND"] = str(args.test_binary.resolve())
+                if args.push_peer:
+                    env["MP_TEST_F7_ANDROID_PUSH_HARNESS"] = "1"
+                    env["MP_TEST_F7_IM_SWIFT_DEMO"] = str(args.push_peer.resolve())
                 if args.p2p or args.p2p_ui:
                     env["MP_TEST_F7_P2P_RECEIVER_SCREEN"] = "1" if args.p2p_ui else "0"
                     env["MP_TEST_F7_P2P_DUAL_SCREEN"] = "1" if paired_p2p else "0"
@@ -219,6 +228,7 @@ def main():
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
     mode.add_argument("--p2p-ui", action="store_true", help="Receive and confirm messages in the Android P2P demo screen")
     mode.add_argument("--with-ios-ui", action="store_true", help="Pair the Android demo screen with an iOS XCUITest host")
+    mode.add_argument("--push-peer", type=Path, help="Run Android notification clicks with an independent Swift IM probe")
     mode.add_argument("--sdk-perf", action="store_true", help="Measure Android SDK cold build and main-thread Store calls")
     args = parser.parse_args()
     if (args.p2p or args.p2p_ui) and args.demo_app_apk is None:
@@ -228,6 +238,8 @@ def main():
             parser.error("Dual Android screens require --p2p-ui, --p2p-sender-app-apk and --p2p-sender-apk")
     if args.with_ios_ui and args.demo_app_apk is None:
         parser.error("--with-ios-ui requires --demo-app-apk")
+    if args.push_peer and (not args.demo_app_apk or not args.push_peer.is_file() or not os.access(args.push_peer, os.X_OK)):
+        parser.error("--push-peer requires an executable Swift probe and --demo-app-apk")
     if args.standalone_gateway:
         if not args.with_ios_ui:
             parser.error("--standalone-gateway requires --with-ios-ui")

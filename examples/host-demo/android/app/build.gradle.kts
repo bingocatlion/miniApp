@@ -48,6 +48,16 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
+        val firebaseResources = mapOf(
+            "google_app_id" to "mp.demo.firebaseAppId",
+            "gcm_defaultSenderId" to "mp.demo.firebaseSenderId",
+            "project_id" to "mp.demo.firebaseProjectId",
+            "google_api_key" to "mp.demo.firebaseApiKey",
+        ).mapValues { (_, property) -> providers.gradleProperty(property).orNull }
+        if (firebaseResources.values.any { it != null }) {
+            require(firebaseResources.values.all { !it.isNullOrBlank() }) { "Supply all four Firebase project properties" }
+            firebaseResources.forEach { (name, value) -> resValue("string", name, requireNotNull(value)) }
+        }
     }
 
     if (p2pSender) buildTypes.getByName("debug").applicationIdSuffix = ".p2psender"
@@ -116,6 +126,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("androidx.lifecycle:lifecycle-process:2.9.3")
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
     if (p2pDemo) testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

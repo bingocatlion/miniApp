@@ -231,6 +231,7 @@
   - 2026-12-06 Harmony ArkUI 所用控制器经两个独立 macOS NAPI 进程、真实 Auth、Wire2、Iroh 和 Docker PostgreSQL 核对双向各 1 KiB 收发、端点失效、离线入库及重开后确认。修复切换设备失败后显示与发送目标不一致的问题。当前版本的 ARM64 和 x86_64 原生库已重新构建并装配四模块工程。ArkUI 渲染、HAR/HAP 打包和双物理设备直连待验。 [本机控制器回执](../../../docs/gates/evidence/f7-local-harmony-p2p-panel/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
   - 2026-12-06 iOS 演示接入通知权限、APNs 设备登记和普通私聊点击。iOS 27.2 模拟器进入后台后由网关确认 Wire2 连接关闭。通过 `simctl push` 注入持久化私聊引用，点击系统通知回到 IM 页，自动重连并读取位置 8–12 的五条离线消息。供应商真机送达仍待验收。 [本机点击回执](../../../docs/gates/evidence/f7-local-ios-im-notification-20261206/receipt.json)
+  - 2026-12-06 Android 演示接入通知权限、FCM token 登记和更新回调。API 34 模拟器退到桌面后，网关确认在线账号从两个减为一个。点击本机通知栏中带有持久化私聊引用的通知，自动恢复连接并读取位置 8–12 的五条离线消息。PostgreSQL 核对位置 1–12。真实 FCM 送达和 Harmony 通知演示继续验收。 [本机点击回执](../../../docs/gates/evidence/f7-local-android-im-notification-20261206/receipt.json)
 
 ## 13. F 退出联调（第 13–14 周，C2）
 

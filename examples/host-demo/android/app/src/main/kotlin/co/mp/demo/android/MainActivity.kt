@@ -39,6 +39,22 @@ class MainActivity : Activity() {
                 })
             }
         })
+        openNotification(intent)
+    }
+
+    /** Handles warm and cold notification launches through the same validated route. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openNotification(intent)
+    }
+
+    /** Forwards only the opaque reference to the app-private IM Activity. */
+    private fun openNotification(intent: Intent) {
+        val reference = intent.takeImPushReference() ?: return
+        startActivity(Intent(this, ImActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(IM_PUSH_REFERENCE, reference))
     }
 
     /** Passes the bundled package metadata to the public Dimina launch API. */

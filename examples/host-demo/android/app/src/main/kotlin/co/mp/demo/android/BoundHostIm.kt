@@ -9,9 +9,12 @@ import co.mp.sdk.ImMessageListener
 import co.mp.sdk.MpNativeAccountBinder
 import co.mp.sdk.MpNativeConsentUi
 import co.mp.sdk.MpSdk
+import co.mp.sdk.ReadinessIm
 import co.mp.sdk.Subscription
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -27,6 +30,14 @@ internal class BoundHostIm private constructor(
 ) {
     /** Connects or resumes the exact application session. */
     suspend fun connect(): ImClient = if (consent == null) app.im() else app.imWithConsent()
+
+    /** Waits for the current connected account to complete its initial catch-up. */
+    suspend fun awaitSynchronizedIm() {
+        val synchronized = withTimeoutOrNull(10_000) {
+            while (app.readiness().im != ReadinessIm.CAUGHT_UP) delay(100)
+        }
+        checkNotNull(synchronized) { "IM catch-up timed out" }
+    }
 
     /** Revokes the current host account through the SDK. */
     suspend fun logout() = sdk.onHostLogout()

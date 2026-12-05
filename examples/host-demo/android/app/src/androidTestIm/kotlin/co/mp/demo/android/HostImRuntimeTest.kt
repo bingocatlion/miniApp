@@ -1,6 +1,9 @@
 package co.mp.demo.android
 
 import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
 import android.system.Os
@@ -10,6 +13,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -73,14 +79,20 @@ class HostImRuntimeTest {
             }
         }
         val context = instrumentation.targetContext
-        val directory = File(context.cacheDir, "im-fixture-${UUID.randomUUID()}")
-        check(directory.mkdir())
-        File(directory, "im-host.json").writeText(fixture.toString())
+        val pushProbe = fixture.optBoolean("android_push_ui")
+        val directory = if (pushProbe) context.filesDir else File(context.cacheDir, "im-fixture-${UUID.randomUUID()}")
+        check(directory.isDirectory || directory.mkdir())
+        val profileFile = File(directory, "im-host.json")
+        check(profileFile.createNewFile()) { "the Android test must own its host profile" }
+        profileFile.writeText(fixture.toString())
+        val monitor = if (pushProbe) instrumentation.addMonitor(ImActivity::class.java.name, null, false) else null
         val intent = Intent(context, ImActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            .putExtra(IM_PROFILE, directory.name)
-        val activity = instrumentation.startActivitySync(intent) as ImActivity
-        val ui = Screen(instrumentation, activity)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!pushProbe) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(IM_PROFILE, directory.name)
+        }
+        var activity = instrumentation.startActivitySync(intent) as ImActivity
+        var ui = Screen(instrumentation, activity)
         fun report(kind: String, payload: String = "") = synchronized(output) {
             output.write("ANDROID_IM_$kind $payload")
             output.newLine()
@@ -131,6 +143,27 @@ class HostImRuntimeTest {
                                 val sequences = ui.rows().takeLast(IM_HISTORY_PAGE_SIZE).asReversed().map { it.sequence }
                                 report("HISTORY", JSONArray(sequences).toString())
                             }
+                            "background-for-push" -> {
+                                check(pushProbe)
+                                observer.cancelAndJoin()
+                                ui.click(R.id.im_enable_notifications)
+                                val device = UiDevice.getInstance(instrumentation)
+                                device.wait(Until.findObject(By.res("com.android.permissioncontroller", "permission_allow_button")), 3_000)?.click()
+                                ui.waitForText(R.id.im_receipt) { it == "系统通知已启用" }
+                                check(device.pressHome())
+                                check(device.wait(Until.gone(By.res(context.packageName, "im_connect")), 5_000))
+                                report("PUSH_BACKGROUNDED")
+                            }
+                            "open-push" -> {
+                                check(pushProbe)
+                                postNotificationAndClick(instrumentation, command.getString("session_ref"))
+                                activity = (monitor?.lastActivity as? ImActivity) ?: activity
+                                ui = Screen(instrumentation, activity)
+                                ui.waitForText(R.id.im_receipt) { it == "已打开通知中的私聊" }
+                                val rows = ui.rows().takeLast(IM_HISTORY_PAGE_SIZE)
+                                check(rows.map { it.text } == (1..5).map { "android-offline-$it" })
+                                report("PUSH_OPENED", JSONArray(rows.map { it.sequence }).toString())
+                            }
                             "logout" -> {
                                 ui.click(R.id.im_logout)
                                 ui.waitForText(R.id.im_connection) { it == "已退出" }
@@ -149,8 +182,31 @@ class HostImRuntimeTest {
         } finally {
             instrumentation.runOnMainSync { activity.finish() }
             instrumentation.waitForIdleSync()
-            directory.deleteRecursively()
+            if (monitor != null) instrumentation.removeMonitor(monitor)
+            profileFile.delete()
+            if (!pushProbe) directory.deleteRecursively()
         }
+    }
+
+    /** Posts the real launcher intent and opens it through the Android notification shade. */
+    private fun postNotificationAndClick(instrumentation: Instrumentation, reference: String) {
+        val context = instrumentation.targetContext
+        val launcher = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra("type", "im")
+            .putExtra("session_ref", reference)
+        val pending = PendingIntent.getActivity(context, 33, launcher, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val notification = Notification.Builder(context, "host-im")
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("New message")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        context.getSystemService(NotificationManager::class.java).notify(33, notification)
+        val device = UiDevice.getInstance(instrumentation)
+        check(device.openNotification())
+        checkNotNull(device.wait(Until.findObject(By.text("New message")), 8_000)).click()
+        check(device.wait(Until.hasObject(By.res(context.packageName, "im_connect")), 8_000))
     }
 
     /** Reads and actuates real Android views on the UI thread. */
