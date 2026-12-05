@@ -132,7 +132,7 @@ bash sdk/scripts/build-xcframework.sh
 # wasm
 wasm-pack build sdk/bindings-wasm --release --target web -- --no-default-features --features console-dev
 wasm-opt -Oz -o out.wasm pkg/mp_sdk_wasm_bg.wasm && gzip -9 -c out.wasm | wc -c
-node sdk/bindings-wasm/scripts/check-bundle-size.js        # 阈值 2 MB gzip [搬]
+node sdk/bindings-wasm/scripts/check-bundle-size.js --host /path/to/wasm-bindgen-web-output
 ```
 
 | 产物 | 预算 | 说明 |
@@ -144,6 +144,8 @@ node sdk/bindings-wasm/scripts/check-bundle-size.js        # 阈值 2 MB gzip [�
 | wasm `host`（gzip） | ≤ 2 MB | 现有门禁 |
 
 每次 PR 记录到 `sdk/size-report.json`，超出预算 10% CI 失败。
+
+SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen --target web` 产物运行 `wasm-opt -Oz`，再以 gzip level 9 计量 WASM 二进制及 JS 加载器。两文件须存在且非空，合计不得超过 2 MiB。作业保留 `host-wasm-size` JSON 报告。
 
 ## 7. 验收清单
 

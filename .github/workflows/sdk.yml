@@ -100,6 +100,8 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Test console WASM route and size checks
         run: node --test sdk/scripts/check-console-wasm.test.mjs
+      - name: Test the host WASM size check
+        run: node --test sdk/bindings-wasm/scripts/check-host-bundle-size.test.mjs
       - name: Verify the explicit Web host feature builds
         run: MATRIX_ONLY=bindings-wasm/host- bash sdk/scripts/verify-feature-matrix.sh
       - run: cargo check -p mp-sdk-core --target wasm32-unknown-unknown --no-default-features --features management-dev
@@ -127,6 +129,29 @@ jobs:
           name: console-wasm-report-${{ github.sha }}
           path: ${{ runner.temp }}/console-wasm-report.json
           if-no-files-found: error
+      - name: Build and measure the default optimized host WASM package
+        id: host_wasm_size
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: '0'
+        run: |
+          source sdk/scripts/setup-wasm-toolchain.sh
+          setup_wasm_toolchain
+          host="$RUNNER_TEMP/host-wasm"
+          target="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.target_directory')"
+          export MP_CONTRACT_RELEASE_ID="$(node scripts/contract/release-id.mjs)"
+          cargo build --locked --release -p mp-sdk-wasm --target wasm32-unknown-unknown \
+            --no-default-features --features host,js,single-threaded
+          wasm-bindgen --target web --out-dir "$host" "$target/wasm32-unknown-unknown/release/mp_sdk_wasm.wasm"
+          wasm-opt -Oz "$host/mp_sdk_wasm_bg.wasm" -o "$host/mp_sdk_wasm_bg.wasm"
+          node sdk/bindings-wasm/scripts/check-bundle-size.js --host "$host" | tee "$RUNNER_TEMP/host-wasm-size.json"
+      - name: Save host WASM size report
+        if: ${{ !cancelled() && steps.host_wasm_size.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-wasm-size-${{ github.sha }}
+          path: ${{ runner.temp }}/host-wasm-size.json
+          if-no-files-found: warn
 
   sdk-android:
     runs-on: ubuntu-24.04

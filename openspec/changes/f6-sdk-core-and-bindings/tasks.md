@@ -380,6 +380,7 @@
 ## 11. 体积与性能基线（第 12–14 周，C1）
 
 - [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
+  - 2026-12-05 默认 Web 宿主已接入 Release 构建、Binaryen 优化和两文件合计 2 MiB gzip 门禁。缺文件或超限退出非零并生成 JSON。既有默认宿主包按同口径测得 1,609,528 字节。Android、iOS 和各 feature 增量仍待测。 [验证记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md)
 - [ ] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
 - [ ] 11.3 迁移上游综合测试套件 `agent-code-platform/sdk/tests/comprehensive` 为 `sdk/tests/comprehensive`，删除 UakWeb 专用用例并改用 mp 服务端夹具（F 退出标准第 2 条 SDK 部分）；验证：`cargo test -p comprehensive-tests` 全绿，删除的用例逐条记录理由
 

@@ -24,7 +24,7 @@ function formatSize(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
-function checkFileSize(filePath, target) {
+function checkFileSize(filePath, target, gzipOptions) {
   if (!fs.existsSync(filePath)) {
     console.warn(`⚠️  Warning: ${filePath} does not exist for target ${target}`);
     return { exists: false };
@@ -32,7 +32,7 @@ function checkFileSize(filePath, target) {
 
   const stats = fs.statSync(filePath);
   const fileBuffer = fs.readFileSync(filePath);
-  const gzippedBuffer = zlib.gzipSync(fileBuffer);
+  const gzippedBuffer = zlib.gzipSync(fileBuffer, gzipOptions);
   
   const originalSize = stats.size;
   const gzippedSize = gzippedBuffer.length;
@@ -129,8 +129,36 @@ function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  main();
+/** Report and gate the browser host's WASM binary and JavaScript loader together. */
+function checkHostSize(directory) {
+  const level = 9;
+  const files = ['mp_sdk_wasm_bg.wasm', 'mp_sdk_wasm.js'].map(name => {
+    const size = checkFileSize(path.join(directory, name), 'host', { level });
+    return { name, bytes: size.originalSize ?? 0, gzipBytes: size.gzippedSize ?? 0 };
+  });
+  const gzipBytes = files.reduce((total, file) => total + file.gzipBytes, 0);
+  const passed = files.every(file => file.bytes > 0) && gzipBytes <= MAX_SIZE_BYTES;
+  console.log(JSON.stringify({
+    artifact: 'wasm-host',
+    gzip: { level, zlib: process.versions.zlib },
+    files,
+    gzipBytes,
+    limitGzipBytes: MAX_SIZE_BYTES,
+    passed,
+  }, null, 2));
+  if (!passed) process.exitCode = 1;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  const args = process.argv.slice(2);
+  if (args.length === 0) {
+    main();
+  } else if (args.length === 2 && args[0] === '--host') {
+    checkHostSize(args[1]);
+  } else {
+    console.error('Usage: node check-bundle-size.js [--host <browser package directory>]');
+    process.exitCode = 2;
+  }
 }
 
 export { checkFileSize, formatSize };

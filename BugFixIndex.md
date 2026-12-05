@@ -686,3 +686,4 @@
 | 2026-12-05 | BF-20261205-F3-HTTP-BLOCKING-LIMIT-01 | HTTP 阻塞任务线程上限无法随部署配置 | F3 / 服务装配 | 服务器直接采用 Actix 的默认阻塞池 | 复现零值被忽略，覆盖环境覆盖、文件配置和缺省行为 | [详情](docs/bugfix/BugFix-20261205-http-worker-blocking-limit.md) |
 | 2026-12-05 | BF-20261205-F7-HAR-VERSION-01 | Harmony HAR 工程清单固定为旧版本 | F7 / Harmony 工程装配 | 两个 HAR 模块和 NAPI 类型清单各自固定版本 | 非 0.1.0 夹具、版本不一致拒绝及双 ABI 实物装配 | [详情](docs/bugfix/BugFix-20261205-harmony-har-version.md) |
 | 2026-12-05 | BF-20261205-F3-WAL-METHOD-01 | 分发压测无法显式对照 WAL 同步方式 | F3 / 压测诊断 | 隔离 PostgreSQL 沿用镜像默认同步方式，回执没有配置 | 外部实例拒绝回归、Docker PostgreSQL SQL 回读 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md) |
+| 2026-12-05 | BF-20261205-F6-HOST-WASM-SIZE-01 | 默认 Web 宿主未纳入发布 WASM 体积门禁 | F6 / SDK CI | 旧脚本只扫描固定目录，找不到产物时仍报告成功 | 超限、缺文件及预算内回归，实际浏览器包计量 | [详情](docs/bugfix/BugFix-20261205-host-wasm-size.md) |
