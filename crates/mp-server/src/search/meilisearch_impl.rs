@@ -422,6 +422,18 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         query.with_query(&request.query);
         query.with_limit(request.per_page);
         query.with_offset((request.page - 1) * request.per_page);
+        // Native ranking rules already put relevance before the dynamic sort rule.
+        let sort = request
+            .sort_by
+            .iter()
+            .flatten()
+            .filter(|sort| sort.field != "_text_match")
+            .map(SortBy::native)
+            .collect::<SearchResult<Vec<_>>>()?;
+        let sort: Vec<_> = sort.iter().map(String::as_str).collect();
+        if !sort.is_empty() {
+            query.with_sort(&sort);
+        }
 
         let fields = request.search_fields();
         let attributes: Option<Vec<&str>> = fields

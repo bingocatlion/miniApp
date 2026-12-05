@@ -191,8 +191,9 @@ END $$;
 
 -- Distribution snapshots join only the columns used by manifest and launch decisions.
 -- These column grants leave the joined rows subject to RLS and preserve ownership of writes.
-GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity, mp_auth TO mp_dist_app;
-GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, capabilities, approved_scopes)
+GRANT USAGE ON SCHEMA mp_miniapp, mp_release, mp_identity, mp_auth, mp_saas TO mp_dist_app;
+GRANT SELECT (id, tenant_id, app_id, app_alias, state, listing, name, category, icon_file_id,
+              capabilities, approved_scopes)
   ON mp_miniapp.miniapp TO mp_dist_app;
 GRANT SELECT (miniapp_id, locale, name) ON mp_miniapp.miniapp_i18n TO mp_dist_app;
 GRANT SELECT (id, tenant_id, miniapp_id, package_id, version_name)
@@ -203,7 +204,8 @@ GRANT SELECT (tenant_id, miniapp_id, version_id, version_code, slot, ratio, stat
   ON mp_release.release TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
-GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
+GRANT SELECT (id, tenant_id, state) ON mp_identity.host_app TO mp_dist_app;
+GRANT SELECT (id, is_default, search_tier) ON mp_saas.tenant_plan TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, environment, allowed_domains) ON mp_auth.oauth_client TO mp_dist_app;
 -- Host-signed SDK events can be the tenant's first device activity.
 GRANT EXECUTE ON FUNCTION mp_auth.initialize_tenant_key(uuid, bytea) TO mp_dist_app;

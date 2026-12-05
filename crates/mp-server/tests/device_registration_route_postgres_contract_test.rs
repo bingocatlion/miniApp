@@ -3,6 +3,14 @@
 
 #[path = "support/adapter_startup.rs"]
 mod adapter_startup;
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+#[path = "support/manifest_fixture.rs"]
+#[allow(dead_code)] // Search shares release rows without issuing a device token.
+mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -42,6 +50,372 @@ const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
 const HOST_SESSION: &str = "/v1/dist/host-sessions:issue";
 const ROTATE: &str = "/v1/dist/manifest-token:rotate";
 const EVENTS: &str = "/v1/dist/events";
+
+/// Indexed candidates are returned only when their current release is visible to the signed host.
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+#[rstest::rstest]
+#[case::typesense(
+    "TYPESENSE",
+    "typesense",
+    mp_server::search::config::SearchBackend::Typesense
+)]
+#[case::meilisearch(
+    "MEILISEARCH",
+    "meilisearch",
+    mp_server::search::config::SearchBackend::Meilisearch
+)]
+#[tokio::test]
+async fn should_return_current_release_when_signed_host_searches_stale_projection(
+    #[case] fixture: &str,
+    #[case] engine: &str,
+    #[case] backend: mp_server::search::config::SearchBackend,
+) {
+    use mp_server::{
+        search::{client::SearchClient, config::SearchConfig, schema::projection_schema},
+        search_index::IndexKind,
+    };
+
+    // given
+    let search_url = std::env::var(format!("MP_TEST_{fixture}_URL")).unwrap();
+    assert_eq!(
+        reqwest::Url::parse(&search_url).unwrap().host_str(),
+        Some("127.0.0.1")
+    );
+    let search_key = std::env::var(format!("MP_TEST_{fixture}_API_KEY")).unwrap();
+    let index = SearchClient::configured(
+        SearchConfig::default(),
+        backend,
+        Some(&search_url),
+        Some(&search_key),
+    )
+    .await
+    .unwrap();
+    let initialized = adapter_startup::serving_database("dist_search_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin.username()).unwrap();
+    database.set_password(admin.password()).unwrap();
+    let mut owner = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("dist_search_{}", Uuid::new_v4().simple());
+    let (tenant, host, plan) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (second_host, second_tenant, foreign_host) =
+        (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (visible, delisted, unbound) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let app_ref = PublicIdKind::MiniApp.encode(visible.as_u128());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+         INSERT INTO mp_saas.tenant_plan(id,name,search_tier) VALUES ('{plan}','Search','multilingual');
+         INSERT INTO public.tenants(id,name,domain,plan_id,default_locale)
+           VALUES ('{tenant}','Search','search.example','{plan}','en-US'),
+                  ('{second_tenant}','Other','other.example','{plan}','en-US');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','search-host','Search',ARRAY['web']),
+                  ('{second_host}','{tenant}','second-host','Second',ARRAY['web']),
+                  ('{foreign_host}','{second_tenant}','foreign-host','Foreign',ARRAY['web']);"
+    )).unwrap();
+    let device = manifest_fixture::Device {
+        tenant,
+        host,
+        id: Uuid::nil(),
+    };
+    for (app, code) in [(visible, 71), (delisted, 72), (unbound, 73)] {
+        manifest_fixture::seed_manifest_release(&mut owner, &device, app, "stable", code, "4.0.0");
+    }
+    owner.batch_execute(&format!(
+        "UPDATE mp_miniapp.miniapp SET app_id='{app_ref}', category='weather' WHERE id='{visible}';
+         INSERT INTO mp_miniapp.miniapp_i18n(miniapp_id,locale,name) VALUES ('{visible}','ja-JP','天気 予報');
+         UPDATE mp_miniapp.miniapp SET listing='delisted' WHERE id='{delisted}';
+         DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id='{unbound}' AND host_app_id='{host}';"
+    )).unwrap();
+    let prefix = "mp_dist_contract_";
+    let locales = ["en-US".into(), "ja-JP".into()];
+    let schema = projection_schema(IndexKind::MiniApps, prefix, tenant, 0, &locales).unwrap();
+    index.create_index(&schema).await.unwrap();
+    index.add_documents(&schema.name, [(visible, 1), (delisted, 100), (unbound, 50)].map(|(id, launches)| json!({
+        "id": id, "tenant_id": tenant, "app_id": "stale-index-id", "org_id": "org_fixture",
+        "state": "active", "listing": "listed", "name": "Weather", "name_en": "Weather",
+        "name_ja": "天気 予報", "tags": [], "host_app_ids": [host],
+        "updated_at": 1, "generation": 1, "launch_30d": launches,
+    })).to_vec()).await.unwrap();
+    index
+        .swap_alias(&IndexKind::MiniApps.alias(prefix, tenant), &schema.name)
+        .await
+        .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    std::fs::write(&kms_key, [0x62; 32]).unwrap();
+    let icon_contents = b"fixture icon bytes";
+    let icon_key = "current-search-icon.png";
+    let icon_path = directory
+        .path()
+        .join("uploads/public")
+        .join(mp_server::storage::utils::generate_hash_path(icon_key));
+    std::fs::create_dir_all(icon_path.parent().unwrap()).unwrap();
+    std::fs::write(icon_path, icon_contents).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let (key, signing_key) = seed_host_key(&mut owner, &kms, host).await;
+    let (second_key, second_signing_key) = seed_host_key(&mut owner, &kms, second_host).await;
+    let (foreign_key, foreign_signing_key) = seed_host_key(&mut owner, &kms, foreign_host).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let (mut server, origin) = start_server(
+        &client,
+        directory.path(),
+        database.as_str(),
+        &[
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+            ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
+            ("SEARCH_ENGINE", engine),
+            ("SEARCH_URL", &search_url),
+            ("SEARCH_API_KEY", &search_key),
+            ("SEARCH_INDEX_PREFIX", prefix),
+            ("APP__STORAGE_TRANSFER__BASE_URL", "http://127.0.0.1"),
+            (
+                "APP__STORAGE_TRANSFER__SIGNING_KEY",
+                "local-search-test-only-signing-key",
+            ),
+        ],
+    )
+    .await;
+
+    // when
+    let response = client
+        .get(search_url_for(
+            &origin,
+            &key.host_key,
+            &signing_key,
+            &[("q", "天気"), ("lang", "ja-JP")],
+        ))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let body = response.json::<Value>().await.unwrap();
+
+    // then
+    assert_eq!(status, 200, "{engine}: {body}");
+    assert_eq!(
+        body["data"]["items"],
+        json!([{
+            "appId": app_ref, "name": "天気 予報", "icon_url": null, "category": "weather",
+            "versionCode": 71, "highlight": [{"text": "天気", "matched": true}, {"text": " 予報", "matched": false}],
+        }])
+    );
+    assert!(body["data"]["next_cursor"].is_null());
+
+    // The cursor consumes indexed positions even when a whole page is stale.
+    let lookup = |terms: &[(&str, &str)]| {
+        client.get(search_url_for(&origin, &key.host_key, &signing_key, terms))
+    };
+    let unsigned: Value = client
+        .get(format!("{origin}/v1/dist/search?q=Weather"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unsigned["code"], 3400);
+    let invalid_limit: Value = lookup(&[("q", "Weather"), ("limit", "101")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(invalid_limit["code"], 1001);
+    let first: Value = lookup(&[("q", "天気"), ("limit", "1")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        first["data"]["items"],
+        json!([]),
+        "ranked delisted app was the first engine candidate on {engine}"
+    );
+    let cursor = first["data"]["next_cursor"].as_str().unwrap();
+    for (other, other_signing_key) in [
+        (&second_key, &second_signing_key),
+        (&foreign_key, &foreign_signing_key),
+    ] {
+        let body: Value = client
+            .get(search_url_for(
+                &origin,
+                &other.host_key,
+                other_signing_key,
+                &[("q", "天気"), ("limit", "1"), ("cursor", cursor)],
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(body["code"], 1004);
+    }
+    let changed_query: Value = lookup(&[("q", "Weather"), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(changed_query["code"], 1004);
+    let icon_id = Uuid::now_v7();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO mp_release.miniapp_host_binding(tenant_id,miniapp_id,host_app_id,state)
+             VALUES ('{tenant}','{unbound}','{host}','approved');
+             INSERT INTO public.files(id,tenant_id,file_id,original_name,file_size,md5_hash,bucket,storage_path,upload_status,uploader_id)
+             VALUES ('{icon_id}','{tenant}','{icon_key}','icon.png',{},repeat('a',32),'public','fixture','completed',100073);
+             UPDATE mp_miniapp.miniapp SET icon_file_id='{icon_id}' WHERE id='{unbound}';",
+            icon_contents.len(),
+        ))
+        .unwrap();
+    let second: Value = lookup(&[("q", " 天気 "), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(second["data"]["items"][0]["versionCode"], 73);
+    let mut icon =
+        reqwest::Url::parse(second["data"]["items"][0]["icon_url"].as_str().unwrap()).unwrap();
+    assert_eq!(icon.host_str(), Some("127.0.0.1"));
+    assert_eq!(icon.path(), "/api/v1/storage/transfer");
+    icon.set_port(reqwest::Url::parse(&origin).unwrap().port())
+        .unwrap();
+    let downloaded = client
+        .get(icon)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(downloaded.as_ref(), icon_contents);
+    let cursor = second["data"]["next_cursor"].as_str().unwrap();
+    let last: Value = lookup(&[("q", "天気"), ("limit", "1"), ("cursor", cursor)])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(last["data"]["items"][0]["versionCode"], 71);
+    assert_eq!(last["data"]["items"][0]["name"], "天気 予報");
+    assert!(last["data"]["next_cursor"].is_null());
+
+    let default_language: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(default_language["data"]["items"][0]["name"], "English name");
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='vector' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let vector_without_index: Value = lookup(&[("q", "天気")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        vector_without_index["data"]["items"][1]["name"],
+        "天気 予報"
+    );
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='none' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let plan_disabled: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(plan_disabled["code"], 3500);
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET search_tier='keyword' WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let keyword_only: Value = lookup(&[("q", "天気"), ("lang", "ja-JP")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(keyword_only["data"]["items"], json!([]));
+    index.delete_index(&schema.name).await.unwrap();
+    let unavailable: Value = lookup(&[("q", "Weather")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(unavailable["code"], 3501);
+    server.kill().await.unwrap();
+}
+
+/// Signs a real distribution query so tests exercise the normal query-signature path.
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+fn search_url_for(
+    origin: &str,
+    key: &str,
+    signing_key: &[u8; 32],
+    params: &[(&str, &str)],
+) -> reqwest::Url {
+    let path = "/v1/dist/search";
+    let mut url = reqwest::Url::parse(&format!("{origin}{path}")).unwrap();
+    let timestamp = Utc::now().timestamp().to_string();
+    url.query_pairs_mut()
+        .append_pair("host", key)
+        .append_pair("ts", &timestamp)
+        .extend_pairs(params);
+    let signature = sign(
+        signing_key,
+        &HostSignatureRequest {
+            method: "GET",
+            path,
+            query: url.query().unwrap(),
+            timestamp: &timestamp,
+            body: b"",
+        },
+    )
+    .unwrap();
+    url.query_pairs_mut().append_pair("sign", &signature);
+    url
+}
 
 #[derive(QueryableByName)]
 struct Check {

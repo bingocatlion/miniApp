@@ -1,7 +1,9 @@
 //! Search route authorization before any engine or fallback request.
 
 mod console_queries;
+mod distribution_queries;
 pub use console_queries::ConsoleSearchRuntime;
+pub use distribution_queries::DistSearchRuntime;
 
 use std::sync::Arc;
 

@@ -351,6 +351,8 @@ pub fn collect_routes(chains: &SurfaceChains) -> serde_json::Value {
     ]);
     #[cfg(feature = "miniapp-distribution")]
     let search = search::ConsoleSearchRuntime::offline();
+    #[cfg(feature = "miniapp-distribution")]
+    let dist_search = search::DistSearchRuntime::offline();
     let _ = actix_web::App::new().configure(|cfg| {
         #[cfg(feature = "diesel-backend")]
         console_login::mount_routes(cfg);
@@ -358,6 +360,10 @@ pub fn collect_routes(chains: &SurfaceChains) -> serde_json::Value {
             mount_all(surface, prefix, cfg);
             #[cfg(feature = "miniapp-distribution")]
             search.mount(cfg, surface, prefix, chains.console.permissions.clone());
+            #[cfg(feature = "miniapp-distribution")]
+            if surface == mp_contract::Surface::Dist {
+                search::mount_dist(cfg, prefix, dist_search.clone());
+            }
         });
     });
     mounted_routes_json()

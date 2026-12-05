@@ -1199,21 +1199,32 @@ async fn main() -> std::io::Result<()> {
         idempotency: idempotency_deps,
     };
     #[cfg(feature = "miniapp-distribution")]
-    let console_search = if let Some(pool) = db_pool.clone().filter(|_| business_routes_enabled) {
-        let query = search::query::MiniAppSearch::disabled();
-        #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
-        let query = if let Some(client) = &search_client {
-            search::query::MiniAppSearch::with_engine(
-                app_config.search.projection_prefix(&search_run_mode)?,
-                client.clone(),
-            )
+    let (console_search, dist_search) =
+        if let Some(pool) = db_pool.clone().filter(|_| business_routes_enabled) {
+            let query = search::query::MiniAppSearch::disabled();
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            let query = if let Some(client) = &search_client {
+                search::query::MiniAppSearch::with_engine(
+                    app_config.search.projection_prefix(&search_run_mode)?,
+                    client.clone(),
+                )
+            } else {
+                query
+            };
+            let query = Arc::new(query);
+            let console = surfaces::search::ConsoleSearchRuntime::new(pool.clone(), query.clone());
+            let distribution = serves_dist.then(|| {
+                surfaces::search::DistSearchRuntime::new(
+                    pool,
+                    query,
+                    file_storage.backend(),
+                    app_config.i18n.supported_locales.clone(),
+                )
+            });
+            (Some(console), distribution)
         } else {
-            query
+            (None, None)
         };
-        Some(surfaces::search::ConsoleSearchRuntime::new(pool, query))
-    } else {
-        None
-    };
     #[cfg(feature = "diesel-backend")]
     let host_signature_verifier = if serves_dist || serves_oauth {
         match (
@@ -1659,6 +1670,12 @@ async fn main() -> std::io::Result<()> {
                                 prefix,
                                 surface_chains.console.permissions.clone(),
                             );
+                        }
+                        #[cfg(feature = "miniapp-distribution")]
+                        if surface == mp_contract::Surface::Dist {
+                            if let Some(search) = &dist_search {
+                                surfaces::search::mount_dist(cfg, prefix, search.clone());
+                            }
                         }
                     },
                 )

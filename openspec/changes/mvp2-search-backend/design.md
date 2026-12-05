@@ -4,7 +4,7 @@
 
 搜索请求的目录和行为来源是 [API 目录](../../../docs/detailed-design/api/catalog.md)、[搜索服务](../../../docs/detailed-design/services/mp-search.md) §7–§8、[分发服务](../../../docs/detailed-design/services/mp-dist.md) §7 与 [API 约定](../../../docs/detailed-design/_conventions/api-conventions.md) §4。F4 的 [索引规格](../f4-platform-adapters/specs/platform/search-index/spec.md) 约束查询和投影使用的租户别名及过滤。
 
-三个方法的查询与公开结果由目录 DTO 定义。应用启动会装配开发者和租户查询处理器，由 `MiniAppSearch` 按结果类型查询外部索引或 PostgreSQL。控制台权限和开发者组织范围在查询前解析。分发授权挂载入口已就绪，分发查询与发布校验由阶段 3 装配。 [ADR-0012](../../../docs/adr/0012-search-query-contracts.md) · [请求边界验收](../../../docs/gates/evidence/mvp2-search-scope-20261205/README.md)
+三个方法的查询与公开结果由目录 DTO 定义。应用启动会装配开发者、租户和分发查询处理器，共用 `MiniAppSearch`。控制台权限和开发者组织范围在查询前解析，外部索引不可用时执行 PostgreSQL 关键词查询。分发在宿主验签后查外部索引，再按当前宿主绑定和稳定版本筛选候选。 [ADR-0012](../../../docs/adr/0012-search-query-contracts.md) · [请求边界验收](../../../docs/gates/evidence/mvp2-search-scope-20261205/README.md)
 
 ## Goals / Non-Goals
 
@@ -26,7 +26,9 @@
 
 ### 3. 分发用当前发布事实生成响应
 
-外部引擎产生候选应用 ID 和高亮，批量校验路径读取当前租户、宿主绑定、上架状态与稳定发布数据。结果的公开 ID、图标和版本取自当前业务记录。高亮通过纯文本及命中区段表达，或者使用前端已明确采用的转义表示。失败的权威读取走标准依赖不可用响应。
+外部引擎产生候选应用 ID，批量校验路径读取当前租户、宿主绑定、上架状态与稳定发布数据。结果的公开 ID、图标和版本取自当前业务记录。读取失败时返回标准依赖不可用响应。
+
+分发根据 PostgreSQL 返回的当前翻译名称生成纯文本高亮，以便名称更新后仍返回与展示内容相符的区段。关联图片文件须为同一租户、上传完成且未删除，并沿用存储后端生成有效期一小时的下载链接。分页按相关度和近 30 天启动量请求引擎，过滤后的空页仍可继续读取。 [分发搜索验收](../../../docs/gates/evidence/mvp2-dist-search-20261205/README.md)
 
 套餐由已验证租户读取，沿用搜索服务的关键词、语言与混合规则。用与索引一致的 locale 及字段构造查询。向量可用性按实际适配器能力判断，并保留关键词路径。
 

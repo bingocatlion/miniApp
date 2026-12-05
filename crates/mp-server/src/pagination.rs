@@ -196,7 +196,7 @@ impl CursorCodec {
     }
 
     /// Derives an independent cursor signer for an endpoint, principal and query view.
-    #[cfg(feature = "miniapp-sdk-oauth")]
+    #[cfg(any(feature = "miniapp-sdk-oauth", feature = "miniapp-distribution"))]
     pub(crate) fn scoped(&self, parts: &[&[u8]]) -> Self {
         let mut mac = self.mac(b"mp-cursor-scope-v1");
         for part in parts {

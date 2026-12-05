@@ -38,12 +38,12 @@ pub struct ConsoleSearchRuntime {
 
 struct ConsoleSearchDependencies {
     pool: DbPool,
-    search: MiniAppSearch,
+    search: Arc<MiniAppSearch>,
 }
 
 impl ConsoleSearchRuntime {
     /// Uses the serving pool and the process's configured search client.
-    pub fn new(pool: DbPool, search: MiniAppSearch) -> Self {
+    pub fn new(pool: DbPool, search: Arc<MiniAppSearch>) -> Self {
         Self {
             deps: Some(Arc::new(ConsoleSearchDependencies { pool, search })),
         }
@@ -309,7 +309,10 @@ fn page_metadata(page: &SearchResponse) -> Result<PageMetadata, JsonApiError> {
 }
 
 /// Marks a literal name match as text segments without returning markup from the search engine.
-fn highlight<'a>(name: &'a str, keyword: &str) -> impl Iterator<Item = (String, bool)> + 'a {
+pub(super) fn highlight<'a>(
+    name: &'a str,
+    keyword: &str,
+) -> impl Iterator<Item = (String, bool)> + 'a {
     let keyword_len = keyword.len();
     let hit = (!keyword.is_empty())
         .then(|| {

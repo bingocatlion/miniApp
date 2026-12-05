@@ -294,6 +294,26 @@ pub struct SortBy {
     pub direction: SortDirection,
 }
 
+impl SortBy {
+    /// Formats a single field and direction for the native search APIs.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn native(&self) -> SearchResult<String> {
+        if self.field.is_empty()
+            || !self
+                .field
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(super::error::SearchError::InvalidFilter);
+        }
+        let direction = match self.direction {
+            SortDirection::Asc => "asc",
+            SortDirection::Desc => "desc",
+        };
+        Ok(format!("{}:{direction}", self.field))
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SortDirection {

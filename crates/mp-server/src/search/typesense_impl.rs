@@ -605,6 +605,17 @@ impl SearchEngineAdapter for TypesenseAdapter {
         let query_by = request
             .search_fields()
             .map_or_else(|| "*".into(), |fields| fields.join(","));
+        let sort_by = request
+            .sort_by
+            .as_deref()
+            .filter(|sort| !sort.is_empty())
+            .map(|sort| {
+                sort.iter()
+                    .map(SortBy::native)
+                    .collect::<SearchResult<Vec<_>>>()
+            })
+            .transpose()?
+            .map(|sort| sort.join(","));
 
         let params = SearchCollectionParams {
             collection_name: request.index_name.clone(),
@@ -617,7 +628,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
             infix: None,
             max_extra_prefix: None,
             max_extra_suffix: None,
-            sort_by: None,
+            sort_by,
             facet_by: None,
             max_facet_values: None,
             facet_query: None,

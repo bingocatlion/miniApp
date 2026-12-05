@@ -43,6 +43,8 @@ pub mod device_session;
 mod device_token_endpoint;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod dialog;
+#[cfg(feature = "miniapp-distribution")]
+pub(crate) mod distribution_search;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
