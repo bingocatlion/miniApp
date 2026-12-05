@@ -1,9 +1,16 @@
 {
- "$comment": "Measured artifact sizes (sdk-fork-plan.md §6). The budgets there are for non-IM builds; these builds include im + animation because the ffi / wasm SdkClient wraps the IM client until the MpSdk facade (f6 groups 4 / 7). Re-measure after the facade lands.",
- "measured_at": "2026-11-02",
+ "$comment": "Measured artifact sizes (sdk-fork-plan.md §6). The November artifacts used the legacy IM and animation features. The December Android and Web host artifacts were built without IM and use the corresponding host budgets.",
+ "latest_measurement": {
+  "date": "2026-12-05",
+  "source_revision": "1cccadc46d890bb4aa4291c46d3980102d40f2a5",
+  "contract_release_id": "1cccadc46d89-d8b7153b",
+  "rustc": "1.96.0",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md"
+ },
  "artifacts": [
   {
    "name": "android libmp_sdk_ffi.so (arm64-v8a, release, stripped)",
+   "measured_at": "2026-11-02",
    "features": "android,im,animation",
    "bytes": 28801864,
    "budget_bytes": 6291456,
@@ -11,16 +18,60 @@
   },
   {
    "name": "android mp-sdk-android-release.aar",
+   "measured_at": "2026-11-02",
    "features": "android,im,animation (arm64-v8a only)",
    "bytes": 12365812
   },
   {
    "name": "wasm mp_sdk_wasm_bg.wasm (release, wasm-pack --target web)",
+   "measured_at": "2026-11-02",
    "features": "default: indexeddb,js,single-threaded,client-storage-indexeddb,im,animation",
    "bytes": 13809549,
    "gzip_bytes": 3175170,
    "budget_gzip_bytes": 2097152,
    "budget_applies": false
+  },
+  {
+   "name": "android libmp_sdk_ffi.so (arm64-v8a, release, stripped)",
+   "measured_at": "2026-12-05",
+   "features": "android,host",
+   "default_features": false,
+   "android_ndk": "27.2.12479018",
+   "android_api_level": 24,
+   "bytes": 17354192,
+   "sha256": "4a372e2cec86b7f031fc720bf7f3d26ae7b66529063492324ca7e8caddd70dc9",
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false
+  },
+  {
+   "name": "wasm-host browser bundle (release, wasm-bindgen --target web, wasm-opt -Oz)",
+   "measured_at": "2026-12-05",
+   "features": "host,js,single-threaded",
+   "default_features": false,
+   "wasm_bindgen": "0.2.130",
+   "wasm_opt": "133",
+   "gzip_level": 9,
+   "gzip_zlib": "1.2.12",
+   "bytes": 1589123,
+   "gzip_bytes": 615768,
+   "budget_gzip_bytes": 2097152,
+   "budget_applies": true,
+   "within_budget": true,
+   "files": [
+    {
+     "name": "mp_sdk_wasm_bg.wasm",
+     "bytes": 1524364,
+     "gzip_bytes": 604382,
+     "sha256": "79029e681fcfae523980656a2c1b05ca3f0504814f2c0010a1950fef38b160ca"
+    },
+    {
+     "name": "mp_sdk_wasm.js",
+     "bytes": 64759,
+     "gzip_bytes": 11386,
+     "sha256": "5ee647e811218c30adf649d9b53b0db92b584fc4423a8c7f20d70f6dfbd30259"
+    }
+   ]
   }
  ]
 }
