@@ -720,7 +720,10 @@ impl AppSession {
 
     /// Opens the local Store allowed by the application's current launch ticket.
     pub fn store(&self) -> FfiResult<Arc<StoreClient>> {
-        Ok(Arc::new(StoreClient::new(self.core.store()?)))
+        Ok(Arc::new(StoreClient::new(
+            self.core.store()?,
+            self.runtime.clone(),
+        )))
     }
 
     /// Receives committed private messages for the same launch across Wire2 reconnects.

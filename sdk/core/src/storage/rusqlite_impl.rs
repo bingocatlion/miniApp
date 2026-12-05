@@ -24,6 +24,34 @@ pub struct RusqliteSdkStorage {
 }
 
 impl RusqliteSdkStorage {
+    /// Writes Store data and its checkpoint atomically if the observed checkpoint still matches.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn update_store_checkpoint(
+        &self,
+        key: String,
+        expected: Option<Vec<u8>>,
+        writes: Vec<(String, Option<Vec<u8>>)>,
+    ) -> Result<bool> {
+        self.with_connection(move |conn, app_id| {
+            let error = |error| SdkError::StorageError(format!("update Store checkpoint: {error}"));
+            let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+            let current = tx.query_row(
+                "SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2",
+                params![app_id, key], |row| row.get::<_, Vec<u8>>(0),
+            ).optional().map_err(error)?;
+            if current != expected { return Ok(false); }
+            for (key, data) in writes {
+                if let Some(data) = data {
+                    tx.execute("INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)", params![app_id, key, data]).map_err(error)?;
+                } else {
+                    tx.execute("DELETE FROM session_data WHERE app_id = ?1 AND key = ?2", params![app_id, key]).map_err(error)?;
+                }
+            }
+            tx.commit().map_err(error)?;
+            Ok(true)
+        }).await
+    }
+
     /// Deletes only the application Store namespace with one atomic SQL statement.
     #[cfg(all(feature = "store", feature = "updates"))]
     pub(crate) async fn clear_store_rows(&self, prefix: &str) -> Result<u64> {

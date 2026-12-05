@@ -12450,6 +12450,8 @@ public protocol StoreClientProtocol : AnyObject {
     
     func set(key: String, value: Data, ttlSecs: UInt64?) async throws 
     
+    func sync() async throws  -> SyncReport
+
 }
 
 open class StoreClient:
@@ -12583,6 +12585,23 @@ open func set(key: String, value: Data, ttlSecs: UInt64?)async throws  {
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
             liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func sync()async throws  -> SyncReport {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_storeclient_sync(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeSyncReport.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
 }
@@ -16442,6 +16461,80 @@ public func FfiConverterTypeStorageStats_lift(_ buf: RustBuffer) throws -> Stora
 #endif
 public func FfiConverterTypeStorageStats_lower(_ value: StorageStats) -> RustBuffer {
     return FfiConverterTypeStorageStats.lower(value)
+}
+
+
+public struct SyncReport {
+    public var pushed: UInt64
+    public var pulled: UInt64
+    public var conflicts: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(pushed: UInt64, pulled: UInt64, conflicts: UInt64) {
+        self.pushed = pushed
+        self.pulled = pulled
+        self.conflicts = conflicts
+    }
+}
+
+
+
+extension SyncReport: Equatable, Hashable {
+    public static func ==(lhs: SyncReport, rhs: SyncReport) -> Bool {
+        if lhs.pushed != rhs.pushed {
+            return false
+        }
+        if lhs.pulled != rhs.pulled {
+            return false
+        }
+        if lhs.conflicts != rhs.conflicts {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(pushed)
+        hasher.combine(pulled)
+        hasher.combine(conflicts)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SyncReport {
+        return
+            try SyncReport(
+                pushed: FfiConverterUInt64.read(from: &buf),
+                pulled: FfiConverterUInt64.read(from: &buf),
+                conflicts: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SyncReport, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.pushed, into: &buf)
+        FfiConverterUInt64.write(value.pulled, into: &buf)
+        FfiConverterUInt64.write(value.conflicts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncReport_lift(_ buf: RustBuffer) throws -> SyncReport {
+    return try FfiConverterTypeSyncReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer {
+    return FfiConverterTypeSyncReport.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -21017,6 +21110,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_set() != 7241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_storeclient_sync() != 34130) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607) {

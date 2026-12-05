@@ -1,5 +1,7 @@
 //! Persistent Store operations owned by the application binding.
 
+mod sync;
+
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,8 +14,15 @@ use crate::{
 #[cfg(target_arch = "wasm32")]
 use crate::{storage::IndexedDbSdkStorage as StoreBackend, SdkStorage};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use sha2::{Digest, Sha256};
 
-pub(crate) type StoreSlot = tokio::sync::OnceCell<StoreBackend>;
+#[derive(Default)]
+pub(crate) struct StoreSlot {
+    storage: tokio::sync::OnceCell<StoreBackend>,
+    sync: tokio::sync::Mutex<()>,
+}
+
+pub(crate) const SYNC_SCOPE: &str = "store.sync";
 
 #[cfg(not(target_arch = "wasm32"))]
 type StoreTask<'a, T> = futures::future::BoxFuture<'a, SdkResult<T>>;
@@ -43,6 +52,7 @@ impl StoreAccess {
 #[derive(Clone)]
 pub struct StoreClient {
     session: AppSession,
+    cloud: Option<String>,
 }
 
 /// An unexpired entry in the current application's Store.
@@ -60,17 +70,52 @@ pub struct KvPage {
     pub next_cursor: Option<String>,
 }
 
+/// Counts confirmed cloud Store writes, imported values, and reconciled conflicts.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    pub pushed: u64,
+    pub pulled: u64,
+    pub conflicts: u64,
+}
+
 impl StoreClient {
+    /// Synchronizes this authorized Store with the issuer's Open API.
+    pub async fn sync(&self) -> SdkResult<SyncReport> {
+        let sdk = self.session.require_store_write()?;
+        let account = self
+            .cloud
+            .as_deref()
+            .ok_or_else(|| crate::app_token::auth_rejected(3413))?;
+        let slot = sdk.bindings.store_slot(&self.session)?;
+        let _turn = slot.sync.lock().await;
+        self.synchronize(account).await
+    }
+
     /// Retains the app's authority without extending the lifetime of the SDK.
-    pub(crate) fn new(session: AppSession) -> Self {
-        Self { session }
+    pub(crate) fn new(session: AppSession, cloud_user: Option<&str>) -> Self {
+        let cloud = cloud_user.map(|user| {
+            let account = Sha256::digest(user.as_bytes());
+            format!(
+                "appkv-cloud::v1::{}::{account:x}::",
+                session.namespace().app_id()
+            )
+        });
+        Self { session, cloud }
+    }
+
+    /// Namespaces cloud values by the bound user and preserves local-only records.
+    fn prefix(&self) -> String {
+        self.cloud
+            .clone()
+            .unwrap_or_else(|| self.session.namespace().kv_prefix())
     }
 
     /// Retrieves an unexpired value for this application.
     pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
         let key = key.to_owned();
-        self.execute(StoreAccess::Read, move |storage, app| {
-            Box::pin(async move { AppKv::from_backend(storage, app).get(&key).await })
+        let prefix = self.prefix();
+        self.execute(StoreAccess::Read, move |storage| {
+            Box::pin(async move { AppKv::from_backend(storage, &prefix).get(&key).await })
         })
         .await
     }
@@ -78,10 +123,14 @@ impl StoreClient {
     /// Persists a value for this application with an optional TTL in seconds.
     pub async fn set(&self, key: &str, value: Vec<u8>, ttl_secs: Option<u64>) -> SdkResult<()> {
         let key = key.to_owned();
-        self.execute(StoreAccess::Write, move |storage, app| {
+        let prefix = self.prefix();
+        let cloud = self.cloud.is_some();
+        self.execute(StoreAccess::Write, move |storage| {
             Box::pin(async move {
-                let kv = AppKv::from_backend(storage, app);
-                if let Some(ttl) = ttl_secs {
+                let kv = AppKv::from_backend(storage, &prefix);
+                if cloud {
+                    sync::local_set(storage, &prefix, key, value, ttl_secs).await
+                } else if let Some(ttl) = ttl_secs {
                     kv.set_with_ttl(&key, &value, ttl).await
                 } else {
                     kv.set(&key, &value).await
@@ -94,8 +143,16 @@ impl StoreClient {
     /// Removes a value from this application's storage.
     pub async fn delete(&self, key: &str) -> SdkResult<()> {
         let key = key.to_owned();
-        self.execute(StoreAccess::Write, move |storage, app| {
-            Box::pin(async move { AppKv::from_backend(storage, app).delete(&key).await })
+        let prefix = self.prefix();
+        let cloud = self.cloud.is_some();
+        self.execute(StoreAccess::Write, move |storage| {
+            Box::pin(async move {
+                if cloud {
+                    sync::local_delete(storage, &prefix, key).await
+                } else {
+                    AppKv::from_backend(storage, &prefix).delete(&key).await
+                }
+            })
         })
         .await
     }
@@ -103,19 +160,28 @@ impl StoreClient {
     /// Lists unexpired entries with the literal prefix in key order.
     pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<&str>) -> SdkResult<KvPage> {
         let prefix = prefix.to_owned();
+        let app_prefix = self.prefix();
         let cursor = cursor.map(str::to_owned);
-        self.execute(StoreAccess::Read, move |storage, app| {
-            Box::pin(
-                async move { query_page(storage, app, &prefix, limit, cursor.as_deref()).await },
-            )
+        self.execute(StoreAccess::Read, move |storage| {
+            Box::pin(async move {
+                query_page(storage, &app_prefix, &prefix, limit, cursor.as_deref()).await
+            })
         })
         .await
     }
 
     /// Deletes all records in the bound Store and returns the number removed, including expired rows.
     pub async fn clear(&self) -> SdkResult<u64> {
-        self.execute(StoreAccess::Write, move |storage, app| {
-            Box::pin(async move { Ok(storage.clear_store_rows(&app.kv_prefix()).await?) })
+        let prefix = self.prefix();
+        let cloud = self.cloud.is_some();
+        self.execute(StoreAccess::Write, move |storage| {
+            Box::pin(async move {
+                if cloud {
+                    sync::local_clear(storage, &prefix).await
+                } else {
+                    Ok(storage.clear_store_rows(&prefix).await?)
+                }
+            })
         })
         .await
     }
@@ -124,9 +190,7 @@ impl StoreClient {
     async fn execute<T: Send + 'static>(
         &self,
         access: StoreAccess,
-        operation: impl for<'a> FnOnce(&'a StoreBackend, &'a AppNamespace) -> StoreTask<'a, T>
-            + Send
-            + 'static,
+        operation: impl for<'a> FnOnce(&'a StoreBackend) -> StoreTask<'a, T> + Send + 'static,
     ) -> SdkResult<T> {
         let sdk = access.authorize(&self.session)?;
         let session = self.session.clone();
@@ -138,6 +202,7 @@ impl StoreClient {
             let slot = sdk.bindings.store_slot(&session)?;
             let namespace = session.namespace();
             let storage = slot
+                .storage
                 .get_or_try_init(|| open_backend(&sdk, namespace))
                 .await?;
             access.authorize(&session)?;
@@ -145,7 +210,7 @@ impl StoreClient {
                 app_id = namespace.app_id(),
                 "executing application Store operation"
             );
-            operation(storage, namespace).await
+            operation(storage).await
         };
         #[cfg(not(target_arch = "wasm32"))]
         return runtime
@@ -168,7 +233,7 @@ impl StoreClient {
 /// Collects a bounded page of live entries, moving past expired rows between batches.
 async fn query_page(
     storage: &StoreBackend,
-    app: &AppNamespace,
+    app_prefix: &str,
     prefix: &str,
     limit: u32,
     cursor: Option<&str>,
@@ -179,10 +244,9 @@ async fn query_page(
         ));
     }
     let limit = if limit == 0 { DEFAULT_PAGE_SIZE } else { limit };
-    let app_prefix = app.kv_prefix();
     let physical_prefix = format!("{app_prefix}{prefix}");
     let mut after = cursor
-        .map(|cursor| decode_cursor(cursor, &app_prefix, &physical_prefix))
+        .map(|cursor| decode_cursor(cursor, app_prefix, &physical_prefix))
         .transpose()?;
     let now = now_ms();
     let mut items: Vec<KvEntry> = Vec::new();
@@ -203,7 +267,7 @@ async fn query_page(
                         next_cursor: Some(URL_SAFE_NO_PAD.encode(cursor)),
                     });
                 }
-                let logical = key.strip_prefix(&app_prefix).ok_or_else(open_error)?;
+                let logical = key.strip_prefix(app_prefix).ok_or_else(open_error)?;
                 items.push(KvEntry {
                     key: logical.to_owned(),
                     value: entry.payload,

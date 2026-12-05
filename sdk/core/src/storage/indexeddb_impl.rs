@@ -114,6 +114,72 @@ pub struct IndexedDbSdkStorage {
 }
 
 impl IndexedDbSdkStorage {
+    /// Writes a Store page and checkpoint in the same IndexedDB transaction.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) async fn update_store_checkpoint(
+        &self,
+        key: String,
+        expected: Option<Vec<u8>>,
+        writes: Vec<(String, Option<Vec<u8>>)>,
+    ) -> Result<bool> {
+        let records = writes
+            .into_iter()
+            .map(|(key, data)| {
+                let id = Self::session_record_id(self.app_id, &key);
+                let value = data
+                    .map(|value| {
+                        serde_wasm_bindgen::to_value(&SessionDataRecord {
+                            id: id.clone(),
+                            app_id: self.app_id,
+                            key,
+                            value,
+                        })
+                    })
+                    .transpose()
+                    .map_err(|e| SdkError::Serialization(e.to_string()))?;
+                Ok((id, value))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.ensure_schema().await?;
+        let db = self.open_db().await?;
+        let error = |error| SdkError::StorageError(format!("update Store checkpoint: {error}"));
+        let tx = db
+            .transaction(&[STORE_SESSION_DATA], TransactionMode::ReadWrite)
+            .map_err(error)?;
+        let result = async {
+            let store = tx.store(STORE_SESSION_DATA).map_err(error)?;
+            let id = JsValue::from_str(&Self::session_record_id(self.app_id, &key));
+            let current = store.get(id).await.map_err(error)?;
+            let current = current
+                .map(serde_wasm_bindgen::from_value::<SessionDataRecord>)
+                .transpose()
+                .map_err(|e| SdkError::Serialization(e.to_string()))?
+                .map(|record| record.value);
+            if current != expected {
+                return Ok(false);
+            }
+            for (id, value) in records {
+                if let Some(value) = value {
+                    store.put(&value, None).await.map_err(error)?;
+                } else {
+                    store.delete(JsValue::from_str(&id)).await.map_err(error)?;
+                }
+            }
+            Ok(true)
+        }
+        .await;
+        match result {
+            Ok(changed) => {
+                tx.done().await.map_err(error)?;
+                Ok(changed)
+            }
+            Err(error) => {
+                let _ = tx.abort().await;
+                Err(error)
+            }
+        }
+    }
+
     /// Counts and deletes only the application Store namespace in one transaction.
     #[cfg(all(feature = "store", feature = "updates"))]
     pub(crate) async fn clear_store_rows(&self, prefix: &str) -> Result<u64> {

@@ -3322,6 +3322,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_query(void*_Nonnull ptr, RustBu
 uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_set(void*_Nonnull ptr, RustBuffer key, RustBuffer value, RustBuffer ttl_secs
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_STORECLIENT_SYNC
+uint64_t uniffi_mp_sdk_ffi_fn_method_storeclient_sync(void*_Nonnull ptr
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SUBSCRIPTION
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_subscription(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -6317,6 +6322,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_query(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SET
 uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_set(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SYNC
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_SYNC
+uint16_t uniffi_mp_sdk_ffi_checksum_method_storeclient_sync(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SUBSCRIPTION_CANCEL

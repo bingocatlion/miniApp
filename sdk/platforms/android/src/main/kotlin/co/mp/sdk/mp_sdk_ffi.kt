@@ -2183,6 +2183,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -3259,6 +3261,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_storeclient_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_storeclient_sync(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_subscription(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_subscription(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -4280,6 +4284,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_query(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_set(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_storeclient_sync(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(
     ): Short
@@ -5658,6 +5664,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_set() != 7241.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_storeclient_sync() != 34130.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607.toShort()) {
@@ -22411,6 +22420,8 @@ public interface StoreClientInterface {
 
     suspend fun `set`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong?)
 
+    suspend fun `sync`(): SyncReport
+
     companion object
 }
 
@@ -22597,6 +22608,27 @@ open class StoreClient: Disposable, AutoCloseable, StoreClientInterface {
         // lift function
         { Unit },
 
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sync`() : SyncReport {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_storeclient_sync(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeSyncReport.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
     )
@@ -24908,6 +24940,42 @@ public object FfiConverterTypeStorageStats: FfiConverterRustBuffer<StorageStats>
             FfiConverterUInt.write(value.`messageCount`, buf)
             FfiConverterULong.write(value.`cacheSize`, buf)
             FfiConverterDouble.write(value.`usagePercentage`, buf)
+    }
+}
+
+
+
+data class SyncReport (
+    val `pushed`: kotlin.ULong,
+    val `pulled`: kotlin.ULong,
+    val `conflicts`: kotlin.ULong
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
+    override fun read(buf: ByteBuffer): SyncReport {
+        return SyncReport(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SyncReport) = (
+            FfiConverterULong.allocationSize(value.`pushed`) +
+            FfiConverterULong.allocationSize(value.`pulled`) +
+            FfiConverterULong.allocationSize(value.`conflicts`)
+    )
+
+    override fun write(value: SyncReport, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`pushed`, buf)
+            FfiConverterULong.write(value.`pulled`, buf)
+            FfiConverterULong.write(value.`conflicts`, buf)
     }
 }
 

@@ -311,6 +311,12 @@ dictionary KvPage {
     string? next_cursor;
 };
 
+dictionary SyncReport {
+    u64 pushed;
+    u64 pulled;
+    u64 conflicts;
+};
+
 interface StoreClient {
     [Async, Throws=SdkError]
     bytes? get(string key);
@@ -326,6 +332,9 @@ interface StoreClient {
 
     [Async, Throws=SdkError]
     u64 clear();
+
+    [Async, Throws=SdkError]
+    SyncReport sync();
 };
 
 [Trait, WithForeign]

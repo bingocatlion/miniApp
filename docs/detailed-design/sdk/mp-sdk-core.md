@@ -321,6 +321,10 @@ impl TrustedRequestClient {
 impl TrackClient { pub fn track(&self, ev: SdkEvent) -> SdkResult<()>; pub async fn flush(&self) -> SdkResult<u32>; }
 ```
 
+具备 `store.sync` 授权的启动会话使用当前应用账号的本地 Store。旧的仅限本地 Store 继续使用原有命名空间。SDK 在 SQLite 或 IndexedDB 的同一事务中保存值与待推送变更。待发送批次保存完整请求及请求 ID，回执丢失后可在重开绑定时重放。客户端持久化服务端版本和读取游标，提交一页结果时同时推进游标。
+
+服务端返回冲突时，SDK 将败方值以 `__conflict::{key}` 保存 7 天，并按最新服务端版本重试本地变更。按实际提交的服务端版本确定最终值。SDK 值封装携带绝对过期时间，同步到其他设备时沿用原过期时间。同步日志只记录变更与冲突计数。
+
 ## 6. 就绪向量
 
 ```rust

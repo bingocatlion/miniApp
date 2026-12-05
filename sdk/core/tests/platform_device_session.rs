@@ -1798,6 +1798,161 @@ async fn should_isolate_equal_scope_tokens_across_applications_and_foundations()
     .expect("independent credential exchanges should finish");
 }
 
+/// A lost response leaves the exact queued batch available after rebinding the app.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_replay_store_batch_after_reopening_the_binding() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let bind = |enroll| {
+        let fixture = &fixture;
+        let device = &device;
+        async move {
+            let ticket = fixture
+                .authorize_for_scopes(
+                    &fixture.app_id,
+                    enroll,
+                    &["store"],
+                    None,
+                    None,
+                    &["store.sync"],
+                )
+                .await;
+            let app = fixture.sdk.bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(fixture.host_user.expose()),
+                },
+            );
+            if enroll {
+                let (bound, ()) =
+                    tokio::join!(app, fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session": device.expose(), "expires_in": 86400,"user_ref":fixture.user_ref
+            }})));
+                bound.unwrap().store().unwrap()
+            } else {
+                app.await.unwrap().store().unwrap()
+            }
+        }
+    };
+    let store = bind(true).await;
+    store.set("draft", vec![0, 231], None).await.unwrap();
+
+    let peer = || async {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let (mut stream, _, body) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["scope"],
+            "store.sync"
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{"status":"code","code":code.expose(),"expires_in":60}}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(&mut stream,"200 OK",json!({"access_token":access.expose(),"token_type":"Bearer","scope":"store.sync","expires_in":900})).await;
+        let (stream, headers, body) = read_request(&fixture.server, "/v1/open/store:push").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        (stream, headers["x-request-id"].clone(), body)
+    };
+    tokio::time::timeout(Duration::from_secs(12), async {
+        let interrupted = async {
+            let (stream, id, body) = peer().await;
+            drop(stream);
+            (id, body)
+        };
+        let (result, (id, body)) = tokio::join!(store.sync(), interrupted);
+        assert!(result.is_err());
+        fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+        let reopened = bind(false).await;
+        assert_eq!(reopened.get("draft").await.unwrap(), Some(vec![0, 231]));
+
+        let replay = async {
+            let (mut stream, resent_id, resent) = peer().await;
+            assert_eq!(resent_id,id);
+            assert_eq!(resent,body);
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["items"][0]["base_version"], 0);
+            assert_eq!(request["items"][0]["key"], "draft");
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"applied":[],"conflicts":[{"key":"draft","server_version":1,"server_value":"earlier"}]}})).await;
+            let (mut stream, retry, body) = read_request(&fixture.server,"/v1/open/store:push").await;
+            assert_ne!(retry["x-request-id"], id);
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["items"][0]["base_version"], 1);
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"applied":[{"key":"draft","version":2}],"conflicts":[]}})).await;
+            let (mut stream, _, _) = signed_host::read_request_with_method(&fixture.server,"GET","/v1/open/store?since=0").await;
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"items":[{"key":"remote","value":{"enabled":true},"deleted":false,"version":3}],"next_since":3,"has_more":false}})).await;
+        };
+        let (result, ()) = tokio::join!(reopened.sync(), replay);
+        let report = result.unwrap();
+        assert_eq!((report.pushed,report.pulled,report.conflicts),(1,1,1));
+        assert_eq!(reopened.get("remote").await.unwrap().as_deref(),Some(br#"{"enabled":true}"#.as_slice()));
+        assert_eq!(reopened.get("__conflict::draft").await.unwrap().as_deref(),Some(br#""earlier""#.as_slice()));
+        assert_eq!(reopened.get("draft").await.unwrap(),Some(vec![0,231]));
+        let poll = async {
+            let (mut stream, _, _) = signed_host::read_request_with_method(&fixture.server,"GET","/v1/open/store?since=3").await;
+            reply(&mut stream,"200 OK",json!({"code":0,"data":{"items":[{"key":"remote","value":null,"deleted":true,"version":4}],"next_since":4,"has_more":false}})).await;
+        };
+        let (result, ()) = tokio::join!(reopened.sync(), poll);
+        assert_eq!(result.unwrap().pulled, 1);
+        assert!(reopened.get("remote").await.unwrap().is_none());
+    }).await.expect("Store replay must finish on the loopback issuer");
+}
+
+/// A second account in the same SDK root cannot read the first account's cloud Store or the legacy local Store.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_keep_cloud_store_values_with_their_bound_account() {
+    async fn bind_cloud(
+        fixture: &AppBindingFixture,
+        enroll: bool,
+    ) -> mp_sdk_core::app_store::StoreClient {
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ticket = fixture
+            .authorize_for_scopes(
+                &fixture.app_id,
+                enroll,
+                &["store"],
+                None,
+                None,
+                &["store.sync"],
+            )
+            .await;
+        let (bound, ()) = tokio::join!(fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+            launch_ticket: &ticket, host_user_token: Some(fixture.host_user.expose())
+        }), fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+            "device_session": device.expose(), "expires_in": 86400, "user_ref":fixture.user_ref
+        }})));
+        bound.unwrap().store().unwrap()
+    }
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let mut fixture = AppBindingFixture::new().await;
+        let first = bind_cloud(&fixture, true).await;
+        first.set("draft", vec![4], None).await.unwrap();
+        let legacy = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+        legacy.set("legacy", vec![5], None).await.unwrap();
+        assert_eq!(first.get("legacy").await.unwrap(), None);
+        assert_eq!(legacy.sync().await.unwrap_err().error_code(), 3413);
+        fixture.sdk.on_host_logout().await.unwrap();
+        fixture.user_ref = PublicIdKind::EndUser.encode(42133);
+        fixture.host_user = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+        let second = bind_cloud(&fixture, false).await;
+        assert_eq!(second.get("draft").await.unwrap(), None);
+        assert_eq!(second.get("legacy").await.unwrap(), None);
+        assert_eq!(first.get("draft").await.unwrap_err().error_code(), 9010);
+        assert!(second.query("", 0, None).await.unwrap().items.is_empty());
+    })
+    .await
+    .expect("bound account isolation must finish on the loopback issuer");
+}
+
 /// Obtains a fresh app bearer after 1101 and projects only the requested UserInfo fields.
 #[cfg(feature = "updates")]
 #[tokio::test]

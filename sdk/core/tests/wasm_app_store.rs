@@ -24,6 +24,8 @@ wasm_bindgen_test_configure!(run_in_browser);
 export function installAppStoreFixture(fixtureJson) {
     const fixture = JSON.parse(fixtureJson);
     const original = globalThis.fetch;
+    const cloud = new Map();
+    let version = 0;
     globalThis.fetch = async function (request, ...options) {
         const url = new URL(request.url);
         if (!fixture.origins.includes(url.origin)) {
@@ -36,6 +38,31 @@ export function installAppStoreFixture(fixtureJson) {
             Object.defineProperty(response, 'url', { value: request.url });
             return response;
         };
+        if (fixture.access_token) {
+            switch (url.pathname) {
+                case '/oauth2/authorize':
+                    if ((await request.json()).scope !== 'store.sync') throw new Error('incorrect Store scope');
+                    return reply({status:'code', code:fixture.code, expires_in:60});
+                case '/oauth2/token':
+                    return new Response(JSON.stringify({token_type:'Bearer', access_token:fixture.access_token, scope:'store.sync', expires_in:900}), {status:200});
+                case '/v1/open/store:push': {
+                    if (!request.headers.has('x-request-id')) throw new Error('missing request ID');
+                    if (request.headers.get('authorization') !== `Bearer ${fixture.access_token}`) throw new Error('incorrect Store bearer');
+                    const {items} = await request.json();
+                    const applied = items.map(({key, value, base_version}) => {
+                        if ((cloud.get(key)?.version ?? 0) !== base_version) throw new Error('incorrect Store base version');
+                        cloud.set(key, {key, value, version:++version, deleted:value === null});
+                        return {key, version};
+                    });
+                    return reply({applied, conflicts:[]});
+                }
+                case '/v1/open/store': {
+                    const since = Number(url.searchParams.get('since'));
+                    const items = Array.from(cloud.values()).filter(item => item.version > since).sort((a,b) => a.version - b.version);
+                    return reply({items, next_since: items.at(-1)?.version ?? since, has_more:false});
+                }
+            }
+        }
         if (!request.headers.has('x-host-sign') || request.method !== 'POST') {
             throw new Error('expected a signed platform POST');
         }
@@ -51,7 +78,7 @@ export function installAppStoreFixture(fixtureJson) {
                 return reply({
                     allowed: true, app_id: body.app_id, path: 'pages/index',
                     launch_ticket: ticket, ticket_expires_at: fixture.ticket_expires_at,
-                    capabilities: ['store', 'p2p'], scopes: [],
+                    capabilities: ['store', 'p2p'], scopes: fixture.access_token ? ['store.sync'] : [],
                     allowed_domains: {request: [], download: [], upload: [], socket: []},
                 });
             }
@@ -218,4 +245,40 @@ async fn should_persist_and_clear_only_the_bound_browser_store() {
     second.unbind_app(&app, false).await.unwrap();
     first.shutdown().await.unwrap();
     second.shutdown().await.unwrap();
+}
+
+/// Saves an IndexedDB checkpoint, then uses it to publish a delete after rebinding.
+#[wasm_bindgen_test]
+async fn should_sync_indexeddb_batches_across_a_binding_reopen() {
+    let origin = "https://cloud-store.invalid";
+    let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+    let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let tickets: Vec<_> = (0..2)
+        .map(|_| OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap())
+        .collect();
+    let now = mp_sdk_core::time::utc_now();
+    let fixture = json!({
+        "origins": [origin], "code": code.expose(), "access_token": access.expose(),
+        "enrollment": {"device_key_ref": PublicIdKind::DeviceKey.encode(81), "manifest_token": manifest.expose(),
+            "manifest_token_expires_at": (now + chrono::Duration::days(30)).to_rfc3339()},
+        "device_session": {"device_session":session.expose(), "expires_in":86_400, "user_ref":PublicIdKind::EndUser.encode(82)},
+        "tickets":tickets.iter().map(OpaqueToken::expose).collect::<Vec<_>>(),
+        "ticket_expires_at":(now + chrono::Duration::hours(24)).to_rfc3339(),
+    });
+    let _fetch = RestoreFetch(install_app_store_fixture(&fixture.to_string()));
+    let sdk = host(origin).await;
+    let app = PublicIdKind::MiniApp.encode(83);
+    let store = bind(&sdk, &app).await.store().unwrap();
+    store.set("draft", vec![9, 0, 199], None).await.unwrap();
+    assert_eq!(store.sync().await.unwrap().pushed, 1);
+    sdk.unbind_app(&app, true).await.unwrap();
+    let reopened = bind(&sdk, &app).await.store().unwrap();
+    assert_eq!(reopened.get("draft").await.unwrap(), Some(vec![9, 0, 199]));
+    reopened.delete("draft").await.unwrap();
+    assert_eq!(reopened.sync().await.unwrap().pushed, 1);
+    assert!(reopened.get("draft").await.unwrap().is_none());
+    sdk.unbind_app(&app, false).await.unwrap();
+    sdk.shutdown().await.unwrap();
 }

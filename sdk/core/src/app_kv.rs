@@ -9,7 +9,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct AppKvEnvelope {
     pub(crate) payload: Vec<u8>,
-    expires_at_ms: Option<i64>,
+    pub(crate) expires_at_ms: Option<i64>,
     pub(crate) updated_at_ms: i64,
 }
 
@@ -26,7 +26,7 @@ pub(crate) fn now_ms() -> i64 {
     crate::time::utc_now().timestamp_millis()
 }
 
-fn validate_user_key(key: &str) -> SdkResult<()> {
+pub(crate) fn validate_user_key(key: &str) -> SdkResult<()> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
         return Err(SdkError::invalid_input("kv key cannot be empty"));
@@ -45,7 +45,7 @@ fn validate_ttl(ttl_secs: u64) -> SdkResult<i64> {
     Ok(ttl_ms_u128 as i64)
 }
 
-fn encode_envelope(envelope: &AppKvEnvelope) -> SdkResult<Vec<u8>> {
+pub(crate) fn encode_envelope(envelope: &AppKvEnvelope) -> SdkResult<Vec<u8>> {
     serde_json::to_vec(envelope).map_err(|e| SdkError::storage(format!("encode kv envelope: {e}")))
 }
 
@@ -120,10 +120,10 @@ impl<'a> AppKv<'a> {
 
     /// Reuses the envelope on a platform-bound application's dedicated backend.
     #[cfg(all(feature = "store", feature = "updates"))]
-    pub(crate) fn from_backend(storage: &'a dyn SdkStorage, namespace: &AppNamespace) -> Self {
+    pub(crate) fn from_backend(storage: &'a dyn SdkStorage, prefix: &str) -> Self {
         Self {
             storage: KvStorage::Backend(storage),
-            prefix: namespace.kv_prefix(),
+            prefix: prefix.to_owned(),
         }
     }
 
@@ -154,13 +154,7 @@ impl<'a> AppKv<'a> {
     /// Encode the existing on-disk envelope and write it under the scoped key.
     async fn write(&self, key: &str, value: &[u8], ttl_secs: Option<u64>) -> SdkResult<()> {
         let physical_key = self.key(key)?;
-        let ttl_ms = ttl_secs.map(validate_ttl).transpose()?;
-        let now = now_ms();
-        let envelope = AppKvEnvelope {
-            payload: value.to_vec(),
-            expires_at_ms: ttl_ms.map(|ttl| now.saturating_add(ttl)),
-            updated_at_ms: now,
-        };
+        let envelope = AppKvEnvelope::new(value.to_vec(), ttl_secs)?;
         self.storage
             .write(&physical_key, &encode_envelope(&envelope)?)
             .await
@@ -203,6 +197,19 @@ impl<'a> AppKv<'a> {
     pub async fn delete(&self, key: &str) -> SdkResult<()> {
         let physical_key = self.key(key)?;
         self.storage.delete(&physical_key).await
+    }
+}
+
+impl AppKvEnvelope {
+    /// Creates a local envelope with the same absolute expiry used for cloud values.
+    pub(crate) fn new(payload: Vec<u8>, ttl_secs: Option<u64>) -> SdkResult<Self> {
+        let ttl_ms = ttl_secs.map(validate_ttl).transpose()?;
+        let now = now_ms();
+        Ok(Self {
+            payload,
+            expires_at_ms: ttl_ms.map(|ttl| now.saturating_add(ttl)),
+            updated_at_ms: now,
+        })
     }
 }
 

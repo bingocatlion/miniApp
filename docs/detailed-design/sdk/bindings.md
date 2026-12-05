@@ -115,6 +115,20 @@ val drafts = store.query("draft", limit = 25u, cursor = null)
 store.delete("draft")
 ```
 
+应用启动票据批准 `store.sync` 后，Store 按账号保存本地数据，宿主可显式调用 `sync()`。返回的 `SyncReport` 包含服务端已确认写入数 `pushed`、本地已应用的拉取变更数 `pulled` 和已协调冲突数 `conflicts`。写入先记入本地队列，连接恢复后可再次调用 `sync()`。未授权同步时调用返回 `3413`。既有仅限本地的数据保留在原存储中。
+
+云同步键最多 1024 字节，二进制值连同 Base64 和过期时间的 JSON 封装最多 64 KiB。发生版本冲突时可通过 `get("__conflict::draft")` 读取保留七天的败方值。
+
+```swift
+let store = try appSession.store()
+let report = try await store.sync()
+```
+
+```kotlin
+val store = appSession.store()
+val report = store.sync()
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。

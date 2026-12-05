@@ -132,8 +132,23 @@ impl AppSession {
     /// Opens the Store facade of the current launch and binding generation.
     #[cfg(feature = "store")]
     pub fn store(&self) -> SdkResult<crate::app_store::StoreClient> {
-        self.require_capability("store")?;
-        Ok(crate::app_store::StoreClient::new(self.clone()))
+        let sdk = self.require_capability("store")?;
+        let cloud = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| {
+                policy
+                    .scopes
+                    .iter()
+                    .any(|scope| scope == crate::app_store::SYNC_SCOPE)
+            },
+        )?;
+        let account = cloud.then(|| self.bound_account(&sdk)).transpose()?;
+        Ok(crate::app_store::StoreClient::new(
+            self.clone(),
+            account.as_deref(),
+        ))
     }
 
     /// Rechecks a module's capability against the exact approved launch.

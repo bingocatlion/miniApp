@@ -109,8 +109,22 @@ impl PlatformOrigin {
         body: Zeroizing<Vec<u8>>,
         runtime: &tokio::runtime::Handle,
     ) -> SdkResult<PlatformReply> {
+        self.post_with_limit(url, headers, body, None, runtime)
+            .await
+    }
+
+    /// Sends an issuer POST with an optional response size limit.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn post_with_limit(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        body: Zeroizing<Vec<u8>>,
+        limit: Option<usize>,
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<PlatformReply> {
         let request = self.client.post(url).body(bytes::Bytes::from_owner(body));
-        self.send_native(request, headers, runtime, None).await
+        self.send_native(request, headers, runtime, limit).await
     }
 
     /// Sends a bounded GET on the same redirect-free platform transport.
@@ -121,13 +135,21 @@ impl PlatformOrigin {
         headers: &[(&'static str, &str)],
         runtime: &tokio::runtime::Handle,
     ) -> SdkResult<PlatformReply> {
-        self.send_native(
-            self.client.get(url),
-            headers,
-            runtime,
-            Some(MAX_PLATFORM_GET_BYTES),
-        )
-        .await
+        self.get_with_limit(url, headers, MAX_PLATFORM_GET_BYTES, runtime)
+            .await
+    }
+
+    /// Reads an issuer response with an operation-specific upper bound.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn get_with_limit(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        limit: usize,
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<PlatformReply> {
+        self.send_native(self.client.get(url), headers, runtime, Some(limit))
+            .await
     }
 
     /// Sends a bounded DELETE on the same redirect-free platform transport.
@@ -212,7 +234,20 @@ impl PlatformOrigin {
         headers: &[(&'static str, &str)],
         body: Zeroizing<Vec<u8>>,
     ) -> SdkResult<PlatformReply> {
-        self.fetch_browser("POST", url, headers, Some(body)).await
+        self.post_with_limit(url, headers, body, None).await
+    }
+
+    /// Sends an issuer POST with an optional response size limit.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn post_with_limit(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        body: Zeroizing<Vec<u8>>,
+        limit: Option<usize>,
+    ) -> SdkResult<PlatformReply> {
+        self.fetch_browser("POST", url, headers, Some(body), limit)
+            .await
     }
 
     /// Sends a browser GET with no ambient cookies or redirect forwarding.
@@ -222,7 +257,20 @@ impl PlatformOrigin {
         url: Url,
         headers: &[(&'static str, &str)],
     ) -> SdkResult<PlatformReply> {
-        self.fetch_browser("GET", url, headers, None).await
+        self.get_with_limit(url, headers, MAX_PLATFORM_GET_BYTES)
+            .await
+    }
+
+    /// Reads an issuer response with an operation-specific upper bound.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn get_with_limit(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        limit: usize,
+    ) -> SdkResult<PlatformReply> {
+        self.fetch_browser("GET", url, headers, None, Some(limit))
+            .await
     }
 
     /// Sends a browser DELETE without ambient cookies or redirect forwarding.
@@ -232,7 +280,8 @@ impl PlatformOrigin {
         url: Url,
         headers: &[(&'static str, &str)],
     ) -> SdkResult<PlatformReply> {
-        self.fetch_browser("DELETE", url, headers, None).await
+        self.fetch_browser("DELETE", url, headers, None, Some(MAX_PLATFORM_GET_BYTES))
+            .await
     }
 
     /// Uses the browser's native async transport for platform requests.
@@ -243,6 +292,7 @@ impl PlatformOrigin {
         url: Url,
         headers: &[(&'static str, &str)],
         body: Option<Zeroizing<Vec<u8>>>,
+        limit: Option<usize>,
     ) -> SdkResult<PlatformReply> {
         use wasm_bindgen::JsCast;
         use wasm_bindgen_futures::JsFuture;
@@ -251,7 +301,6 @@ impl PlatformOrigin {
         };
 
         let options = RequestInit::new();
-        let bounded = body.is_none();
         options.set_method(method);
         if let Some(body) = body {
             let body = js_sys::Uint8Array::from(body.as_slice());
@@ -283,7 +332,7 @@ impl PlatformOrigin {
                 .await
                 .map_err(|_| transport_error())?;
             let bytes = js_sys::Uint8Array::new(&bytes);
-            if bounded && bytes.length() as usize > MAX_PLATFORM_GET_BYTES {
+            if limit.is_some_and(|limit| bytes.length() as usize > limit) {
                 return Err(response_too_large());
             }
             Ok(PlatformReply {
