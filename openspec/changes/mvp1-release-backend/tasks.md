@@ -16,7 +16,7 @@
 
 ## 3. 本地发布与搜索验收
 
-- [ ] 3.1 对 Typesense 和 Meilisearch 分别运行完整 SA-01，使用本地 Docker 依赖、真实开发者发布与下架 API、原生投影消费者和签名分发搜索。断言命中正确版本号、下架后过滤、最新 generation 完成及索引状态；保存可重跑命令和双引擎回执，再更新 [搜索任务 4.3](../mvp2-search-backend/tasks.md)。
+- [x] 3.1 对 Typesense 和 Meilisearch 分别运行完整 SA-01，使用本地 Docker 依赖、真实开发者发布与下架 API、原生投影消费者和签名分发搜索。断言命中正确版本号、下架后过滤、最新 generation 完成及索引状态；保存可重跑命令和双引擎回执，再更新 [搜索任务 4.3](../mvp2-search-backend/tasks.md)。 [本地双引擎回执](../../../docs/gates/evidence/mvp2-search-sa01-20261205/README.md)
 
 ## 4. 补齐开发者发布生命周期
 

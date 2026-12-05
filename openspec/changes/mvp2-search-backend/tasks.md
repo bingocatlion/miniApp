@@ -20,4 +20,4 @@
 
 - [x] 4.1 把固定标签的搜索计数接到三条实际路由。用隔离引擎断线、恢复及配置关闭样例核对 HTTP 输出、`/metrics` 与 Prometheus 告警。[真实指标及告警验收](../../../docs/gates/evidence/mvp2-search-outage-20261205/README.md#真实指标与告警)
 - [x] 4.2 用本机 PostgreSQL 与两个搜索引擎复跑真实路由合同，归档鉴权、语言、分页、降级及过期投影证据，交付 D2.2 / T2.4 接入说明。[运行验收](../../../docs/gates/evidence/mvp2-search-outage-20261205/README.md) · [D2.2 / T2.4 指南](../../../docs/server/console-search-integration.md)
-- [ ] 4.3 在 [发布与下架后端](../mvp1-release-backend/tasks.md) 的业务入口可用后，执行发布、索引投影、分发搜索命中、下架及搜索消失的 SA-01 全链路并记录回执。
+- [x] 4.3 在 [发布与下架后端](../mvp1-release-backend/tasks.md) 的业务入口可用后，执行发布、索引投影、分发搜索命中、下架及搜索消失的 SA-01 全链路并记录回执。 [本地双引擎回执](../../../docs/gates/evidence/mvp2-search-sa01-20261205/README.md)
