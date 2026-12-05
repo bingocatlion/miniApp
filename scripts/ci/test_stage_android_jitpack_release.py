@@ -1,16 +1,18 @@
 """Test the Android JitPack handoff against a release artifact fixture."""
 
+from hashlib import sha256
 from io import BytesIO
+import json
 from pathlib import Path
 import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from stage_android_jitpack_release import stage_release
-from verify_android_aar import ABI_ELF, HOST_CLASSES, HOST_SYMBOLS
+from verify_android_aar import ABI_ELF, HOST_CLASSES, HOST_SUSPEND_METHODS, HOST_SYMBOLS
 
 
 class AndroidJitPackReleaseTests(unittest.TestCase):
@@ -32,11 +34,13 @@ class AndroidJitPackReleaseTests(unittest.TestCase):
                 header = b"\x7fELF" + bytes((elf_class, 1)) + bytes(10) + struct.pack("<HH", 3, machine)
                 archive.writestr(f"jni/{abi}/libmp_sdk_ffi.so", header)
         self.bindings = self.root / "MpSdk.kt"
-        self.bindings.write_text(
-            "\n".join(f"fun {symbol}()" for symbol in HOST_SYMBOLS)
-            + "\npublic interface MpSdkBuilderInterface {\n    suspend fun `build`(): MpSdk\n}\n"
-            + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
-        )
+        interfaces = {}
+        for owner, method in HOST_SUSPEND_METHODS:
+            interfaces.setdefault(owner, []).append(f"    suspend fun `{method}`(): Unit")
+        declarations = [f"fun {symbol}()" for symbol in sorted(HOST_SYMBOLS)]
+        for owner, methods in interfaces.items():
+            declarations.extend([f"public interface {owner}Interface {{", *methods, "}"])
+        self.bindings.write_text("\n".join(declarations) + "\n")
         self.nm = self.root / "llvm-nm"
         self.nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS)) + "\n")
         self.nm.chmod(0o755)
@@ -63,6 +67,18 @@ class AndroidJitPackReleaseTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def runtime_apk(self, abis=tuple(ABI_ELF), altered_abi=None, dex=b"dex fixture"):
+        """Write a compressed APK with the same SDK libraries as the release."""
+        apk = self.root / "sdk-androidTest.apk"
+        with ZipFile(self.aar) as release, ZipFile(apk, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("classes.dex", dex)
+            for abi in abis:
+                library = release.read(f"jni/{abi}/libmp_sdk_ffi.so")
+                if abi == altered_abi:
+                    library += b"stale native code"
+                archive.writestr(f"lib/{abi}/libmp_sdk_ffi.so", library)
+        return apk
 
     def test_tagged_checkout_installs_the_exact_aar_and_a_standalone_pom(self):
         """Keep the binary and dependency types intact when the consumer uses Maven metadata."""
@@ -95,6 +111,34 @@ class AndroidJitPackReleaseTests(unittest.TestCase):
             archive.writestr("jni/arm64-v8a/libmp_sdk_ffi.so", b"")
         with self.assertRaisesRegex(ValueError, "armeabi-v7a.*x86_64"):
             stage_release(self.aar, self.pom, self.bindings, str(self.nm), "0.1.0", self.output)
+        self.assertFalse(self.output.exists())
+
+    def test_staging_records_the_verified_apk_alongside_the_release(self):
+        """Record which APK was scanned when all its SDK slices match."""
+        apk = self.runtime_apk()
+        stage_release(self.aar, self.pom, self.bindings, str(self.nm), "0.1.0", self.output, apk=apk)
+        receipt = json.loads((self.output / "receipt.json").read_text())
+        self.assertEqual(receipt["instrumentation_apk"]["sha256"], sha256(apk.read_bytes()).hexdigest())
+
+    def test_staging_rejects_a_management_route_in_the_installable_apk(self):
+        """Reject a route in a compressed APK member even when the AAR is clean."""
+        apk = self.runtime_apk(dex=b"/api/v1/tenant")
+        with self.assertRaisesRegex(ValueError, r"classes.dex.*?/api/v1/tenant"):
+            stage_release(self.aar, self.pom, self.bindings, str(self.nm), "0.1.0", self.output, apk=apk)
+        self.assertFalse(self.output.exists())
+
+    def test_staging_rejects_an_apk_missing_one_release_abi(self):
+        """A clean ARM-only APK cannot cover all three release slices."""
+        apk = self.runtime_apk(abis=("arm64-v8a", "armeabi-v7a"))
+        with self.assertRaisesRegex(ValueError, r"Expected JNI slices.*x86_64"):
+            stage_release(self.aar, self.pom, self.bindings, str(self.nm), "0.1.0", self.output, apk=apk)
+        self.assertFalse(self.output.exists())
+
+    def test_staging_rejects_clean_but_different_apk_sdk_bytes(self):
+        """A stale native SDK must not be accepted as evidence for the release."""
+        apk = self.runtime_apk(altered_abi="x86_64")
+        with self.assertRaisesRegex(ValueError, r"lib/x86_64/libmp_sdk_ffi.so differs"):
+            stage_release(self.aar, self.pom, self.bindings, str(self.nm), "0.1.0", self.output, apk=apk)
         self.assertFalse(self.output.exists())
 
 

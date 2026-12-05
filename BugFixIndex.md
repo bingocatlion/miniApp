@@ -758,3 +758,4 @@
 | 2026-12-06 | BF-20261206-ANDROID-SDK-COLD-01 | Android 演示首次构建 SDK 阻塞主线程 | F6 / Android 宿主 | 原生绑定加载和构建配置同步运行在主 Looper | 冷启动主线程红绿对照、20 轮签名绑定及 SQLite 写后读、原 IM 界面回归 | [详情](docs/bugfix/BugFix-20261206-android-sdk-cold-start-thread.md) |
 | 2026-12-06 | BF-20261206-CONSOLE-WASM-RUST-SIZE-01 | 开发者 WASM 超出发布体积预算 | F6 / 控制台 WASM | 默认 Rust Release 配置生成的完整目录制品在 Binaryen 优化后仍超限 | 默认构建门禁失败，体积配置下三面达标，Chrome 目录及路由隔离合同通过 | [详情](docs/bugfix/BugFix-20261206-console-wasm-rust-size-profile.md) |
 | 2026-12-06 | BF-20261206-F6-COMPREHENSIVE-01 | 综合测试入口误拒绝本机 PostgreSQL | F6 / 综合合同 | 非特殊 URL 协议中的 IPv4 被解析为域名 | 回环 IPv4、IPv6、localhost 通过；外部地址和主机重定向被拒绝 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-comprehensive-sdk.md) |
+| 2026-12-06 | BF-20261206-ANDROID-APK-SURFACE-01 | Android SDK 发布门禁漏扫安装 APK | F6 / Android 发布 | SDK 工作流只扫描了 AAR，staging 夹具未跟进 Kotlin suspend 合同 | APK 路径扫描、三 ABI 字节一致性、缺失或不同 ABI 拒绝发布 | [详情](docs/bugfix/BugFix-20261206-android-apk-surface-gate.md) |

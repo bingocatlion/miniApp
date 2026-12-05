@@ -75,12 +75,12 @@ LEGACY_SYMBOLS = {
 }
 
 
-def verify_jni_entries(archive, expected_abis):
+def verify_jni_entries(archive, expected_abis, prefix="jni"):
     """Return the SDK JNI paths after checking the archive has the requested slices."""
-    expected = {abi: f"jni/{abi}/libmp_sdk_ffi.so" for abi in expected_abis}
+    expected = {abi: f"{prefix}/{abi}/libmp_sdk_ffi.so" for abi in expected_abis}
     libraries = [
         name for name in archive.namelist()
-        if name.startswith("jni/") and name.endswith(".so")
+        if name.startswith(f"{prefix}/") and name.endswith(".so")
     ]
     entries = [name for name in libraries if name.endswith("/libmp_sdk_ffi.so")]
     if sorted(entries) != sorted(expected.values()):

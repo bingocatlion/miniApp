@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-06",
+  "scope": "F6 7.8 Android APK and AAR executed locally",
+  "sdkSourceRevision": "160dcd1056c05231ddd2bc9d05612e68ef62e7ed",
+  "androidNdk": "27.2.12479018",
+  "jdk": 17,
+  "gradle": "8.7",
+  "offlineGradle": true,
+  "jitpackStage": {
+    "version": "0.1.0",
+    "coordinates": "co.mp:mp-sdk:0.1.0",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86_64"
+    ],
+    "sha256": {
+      "mp-sdk.aar": "8da313450650fe12cc9e419f0c02da6e9d1e6d3f3d25eea35ba258b88b50561e",
+      "pom.xml": "c7d8cfa220bb52825787e4a0db6d5f7f5fb2439cd764442a477e5329ba451d49"
+    },
+    "instrumentation_apk": {
+      "sha256": "fa1c9b35729cf6412a54b1507ea3c2ad6a202b051ae020f5ac1f0c3534930bad"
+    }
+  },
+  "udlSha256AllAbis": "64a1e5ca7fc6af93c0c2ce64abcf7805385e17a1fa22fa9c53762874d4620026",
+  "jniInBothPackages": {
+    "arm64-v8a": {
+      "bytes": 52551744,
+      "sha256": "7325421cd58bd0851bfbe5b24c5155855ff75f7957c90dcf4e6ef99c760d1c81"
+    },
+    "armeabi-v7a": {
+      "bytes": 36402264,
+      "sha256": "64c13c5c7403cec95f9d992b2dde5d7dc3b9d127c301eb5569b8cdbd676be18b"
+    },
+    "x86_64": {
+      "bytes": 57249096,
+      "sha256": "554d3a6cd7ed451dab79b1af5b2af42306b45de8e63029b99d39f51dff1c43be"
+    }
+  },
+  "uniffiExportsVerified": {
+    "arm64-v8a": 1060,
+    "armeabi-v7a": 1060,
+    "x86_64": 1060
+  },
+  "managementPathHitsInBothPackages": {
+    "admin": 0,
+    "tenant": 0,
+    "dev": 0
+  },
+  "apkSignatureVerified": [
+    "v1",
+    "v2"
+  ],
+  "gradleUnitTests": {
+    "testDebugUnitTest": {
+      "passed": 58,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0
+    },
+    "testReleaseUnitTest": {
+      "passed": 58,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0
+    }
+  },
+  "instrumentation": {
+    "runtime": "Android API 34 ARM64 read-only emulator",
+    "installedApkMatchesVerifiedArtifact": true,
+    "passed": 9,
+    "suites": [
+      "Keystore and keyed SDK storage",
+      "SDK initialization",
+      "FileManager",
+      "Wire2 constructor"
+    ]
+  },
+  "negativeFixture": {
+    "member": "assets/gate-regression.txt",
+    "path": "/api/v1/dev",
+    "stagingRejected": true,
+    "outputCreated": false
+  },
+  "localMavenInstallationVerified": true,
+  "githubSdkWorkflow": "disabled_manually"
+}

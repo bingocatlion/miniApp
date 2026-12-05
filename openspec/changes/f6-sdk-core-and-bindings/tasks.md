@@ -329,6 +329,7 @@
   - 进展（2026-12-02）：本机离线 Docker 按 CI 构建命令生成 Dart Linux x86-64 Release 库。C ABI 加载、三个管理面路径零命中、七项 Dart 原生测试均通过。GitHub SDK 工作流仍为手动停用，CI 门禁待验收。 [Linux Release 回执](../../../docs/gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
   - 进展（2026-12-05）：共享 Dart 平台库在 macOS、Android、Linux 的 ARM64 制品与三个 iOS 切片的三个管理面路径零命中。SDK 工作流改为扫描打包脚本装入的制品。远端作业回执待验收。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
   - 进展（2026-12-05）：本机标准 Android Release AAR 含全部三个 ABI，解压扫描包内三个管理面前缀零命中。远端作业回执待验收。 [三 ABI 回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
+  - 进展（2026-12-06）：SDK 工作流增加真实安装 APK 扫描。当前源码的 APK 和 AAR 对三个管理面路径均零命中，全部三个 ABI 的 SDK 库逐字节一致。签名 APK 在本机 ARM64 模拟器通过 9 项仪器测试。含管理路径的压缩测试副本被 staging 拒绝。远端作业仍待验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-apk-surface.md)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
   - 进展（2026-12-05）：从实际三 ABI AAR 与同次构建的 POM 组装 JitPack 目录，按 `0.1.0` 安装到隔离 Maven 仓库。独立 Android 工程离线解析 SDK 和 JNA 的 AAR 并编译 `MpSdkBuilder.build`、`MpSdk.bindApp` 调用。远端渠道验收继续跟踪。 [实际制品回执](../../../docs/gates/evidence/f6-local-android-three-abi-20261205/receipt.json)
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)

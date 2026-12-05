@@ -10,6 +10,26 @@ The upstream example module uses the integrated client. Build its compatibility 
 
 Run the legacy HTTP logout instrumentation with the matching compatibility bindings and the Gradle property `-Pmp.android.legacyClient=true`.
 
+## Verify the Android release
+
+Run the SDK build and release checks from the repository root with Java 17 and the Android NDK configured. Use the same NDK for both Gradle packages.
+
+```sh
+sdk/scripts/build-android.sh --all-abis
+(
+  cd sdk/platforms/android
+  ./gradlew --no-daemon -Pmp.android.abis=arm64-v8a,armeabi-v7a,x86_64 \
+    "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" \
+    test generatePomFileForReleasePublication assembleDebugAndroidTest
+)
+python3 scripts/ci/stage_android_jitpack_release.py \
+  --llvm-nm "$(command -v llvm-nm)" \
+  --apk sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk \
+  --output "$(mktemp -d)/jitpack"
+```
+
+Put the NDK's `llvm-nm` on `PATH` before running the staging command. Staging scans the uncompressed contents of both packages for management routes, compares all three SDK libraries byte for byte, and records the instrumentation APK SHA-256 in `receipt.json`. The staged checkout contains the consumer AAR and POM. Use `connectedDebugAndroidTest` separately to execute instrumentation on a device.
+
 ## Features
 
 - **Authentication**: Secure login/logout with token management and MFA support

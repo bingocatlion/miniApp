@@ -189,17 +189,18 @@ jobs:
           printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK_ROOT=%s\n' "$ndk" "$ndk" >> "$GITHUB_ENV"
       - name: Package the three-ABI Android AAR
         run: sdk/scripts/build-android.sh --all-abis
-      - name: Test the Kotlin bindings and generate the publication POM
+      - name: Test the Kotlin bindings and build the instrumentation APK
         working-directory: sdk/platforms/android
         run: >
           ./gradlew --no-daemon -Pmp.android.abis=arm64-v8a,armeabi-v7a,x86_64
-          "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" test generatePomFileForReleasePublication
+          "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" test generatePomFileForReleasePublication assembleDebugAndroidTest
       - name: Verify and stage the Android release for JitPack
         run: |
           python3 -m unittest discover -s scripts/ci -p test_verify_android_aar.py
           stage="$RUNNER_TEMP/mp-sdk-jitpack"
           python3 scripts/ci/stage_android_jitpack_release.py \
             --llvm-nm "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
+            --apk sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk \
             --output "$stage"
           version="$(jq -er .version "$stage/receipt.json")"
           python3 "$stage/install.py" "$version" --maven-repository "$RUNNER_TEMP/mp-sdk-maven"
@@ -209,6 +210,7 @@ jobs:
           if-no-files-found: error
           path: |
             sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar
+            sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk
             sdk/platforms/android/build/publications/release/pom-default.xml
       - uses: actions/upload-artifact@v4
         with:

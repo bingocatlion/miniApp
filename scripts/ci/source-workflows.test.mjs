@@ -97,6 +97,14 @@ printf '%s\\n' "$*"`);
   ]);
 });
 
+test('the Android release job builds and verifies the installable SDK APK', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  sdk-android:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(section);
+  assert.match(section, /test generatePomFileForReleasePublication assembleDebugAndroidTest/);
+  assert.match(section, /stage_android_jitpack_release\.py \\[\s\S]*?--apk sdk\/platforms\/android\/build\/outputs\/apk\/androidTest\/debug\/[^\s]+\.apk/);
+});
+
 test('the Dart native job verifies the actual shared platform artifact', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const section = workflow.split('\n  sdk-dart-native-surface:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
