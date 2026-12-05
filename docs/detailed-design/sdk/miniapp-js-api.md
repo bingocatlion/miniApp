@@ -236,9 +236,11 @@ const task = sdk.media.compose({
 const { path: composition } = await task
 ```
 
-### iOS 图片图层
+<a id="ios-图片图层"></a>
 
-把图片轨道加入 `timeline.tracks`。以下图层从输出视频第 300 毫秒开始显示，从画布右上方移到画布中央，完成移动后停留在中央。
+### 图片图层
+
+在 iOS 或 Android 宿主上，把图片轨道加入 `timeline.tracks`。以下图层从输出视频第 300 毫秒开始显示，从画布右上方移到画布中央，完成移动后停留在中央。
 
 ```ts
 const imageTrack = {

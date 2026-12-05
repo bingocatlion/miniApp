@@ -37,7 +37,10 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         val tracks = timeline.getJSONArray("tracks").let { values -> (0 until values.length()).map(values::getJSONObject) }
         val track = tracks.singleOrNull { it.getString("kind") == "video" } ?: throw unsupported()
         val extraAudio = tracks.filter { it.getString("kind") == "audio" }
-        if (tracks.size != 1 + extraAudio.size || !usesDefaultTransform(track.optJSONObject("transform"))) throw unsupported()
+        val images = tracks.filter { it.getString("kind") == "image" }
+        if (tracks.size != 1 + extraAudio.size + images.size ||
+            !usesDefaultTransform(track.optJSONObject("transform"))
+        ) throw unsupported()
         val output = request.getJSONObject("output")
         val audio = output.optString("audio_codec", "aac").trim().lowercase()
         val audioPolicy = output.optString("audio_mix_policy", "replace").trim().ifEmpty { "replace" }
@@ -89,12 +92,13 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         val sourceFps = if (video.containsKey(MediaFormat.KEY_FRAME_RATE)) video.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
         frameToleranceUs = 1_000_000L / sourceFps.coerceAtLeast(1) + 1_000
 
+        val imageEffects = AndroidImageCompositionLayers.effects(images, width, height, durationUs)
         val item = EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, sourceEndMs))
             .setRemoveAudio(!originalHasAudio)
             .setEffects(Effects(emptyList(), listOf(
                 Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
                 AndroidVideoExport.forceVideoEncoding,
-            )))
+            ) + imageEffects))
             .build()
         composition = Composition.Builder(listOf(EditedMediaItemSequence(item)) + addedAudio).build()
     }

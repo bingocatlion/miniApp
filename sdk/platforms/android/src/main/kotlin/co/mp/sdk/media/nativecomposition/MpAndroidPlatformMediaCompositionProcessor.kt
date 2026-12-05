@@ -34,6 +34,7 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
             true
         } ?: false
 
+    /** Reports the legacy resource exporter and the application timeline renderer. */
     override fun probeCompositionCapabilitiesJson(): String =
         JSONObject()
             .put("engine", "android-native-light-compressor-composition")
@@ -43,6 +44,12 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
             .put("single_video_export", true)
             .put("orientation_policy", "bake")
             .put("unsupported_tracks", JSONArray(listOf("image", "tgs", "webm", "audio")))
+            .put(
+                "app_session",
+                JSONObject().put("engine", "android-media3-composition")
+                    .put("tracks", JSONArray(listOf("video", "audio", "image")))
+                    .put("image_keyframe_interpolation", JSONArray(listOf("linear", "hold"))),
+            )
             .toString()
 
     override fun composeMediaJson(requestJson: String): String {

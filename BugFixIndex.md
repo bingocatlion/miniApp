@@ -735,3 +735,4 @@
 | 2026-12-05 | BF-20261205-ANDROID-VIDEO-COMPOSITION-01 | Android 合成沿用输入编码且裁切短于指定时长 | F6 / Media3 | 默认调用普通压缩，封装器按最后一帧自动估算结束时刻 | API 34 实际读取 250 ms、横竖画布与 H.264／AAC 轨道 | [详情](docs/bugfix/BugFix-20261205-android-video-composition.md) |
 | 2026-12-05 | BF-20261205-ANDROID-COMPOSITION-AUDIO-01 | Android 拒绝外部音轨，JS 未转发混音选项 | F6 / Media3 和小程序 | 合成仅接收源音轨，JS 丢弃新音频设置 | API 34 回读 AAC 波形，验证偏移、裁切、淡入淡出、混音和清理 | [详情](docs/bugfix/BugFix-20261205-android-composition-audio.md) |
 | 2026-12-06 | BF-20261206-IOS-COMPOSITION-IMAGE-01 | iOS 应用合成拒绝图片轨 | F6 / AVFoundation | 默认渲染器只接受视频和音频，初版 QuartzCore 图层在 iOS 模拟器的 IOSurface 分配中崩溃 | 解码带透明图片和关键帧的 MP4，核对像素、旋转、帧率和层级 | [详情](docs/bugfix/BugFix-20261206-ios-image-composition.md) |
+| 2026-12-06 | BF-20261206-ANDROID-COMPOSITION-IMAGE-01 | Android 应用合成拒绝图片轨 | F6 / Media3 | 默认应用合成器只接受视频和音频，未安装图片纹理处理 | API 34 实际回读竖屏 MP4，验证透明度、时间、跨渲染批次层级和关键帧 | [详情](docs/bugfix/BugFix-20261206-android-image-composition.md) |

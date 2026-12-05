@@ -206,7 +206,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 
 `transcode` 默认输出 H.264 和 AAC，输入没有音轨时输出无音轨。Apple 和 Android 可按设备能力输出 H.264／HEVC，将非 AAC 音轨转换为 AAC。Android 当前接受单条视频轨及最多一条音轨。SDK 校验编码器回读的轨道类型，收到不匹配或缺失的轨道信息时，任务以 9016 结束且不发布文件。终态回执仍使用原票据。 [转码回归合同](../../../crates/mp-server/tests/support/native_account_video.rs)
 
-在 iOS 默认合成器中，`kind: "image"` 的轨道通过 `source.file_id` 引用单帧图片。`time.start_ms` 是输出时间线上的起点。`keyframes[].at_ms`（也可写作 `time_ms`）从图层起点开始计算，须按时间严格递增。关键帧可设置 `center`、`scale`、`rotation_deg` 或 `opacity`，省略字段时使用 `transform` 的对应值。`interpolation` 控制此帧到下一帧的变化，默认 `linear`，设为 `hold` 则保持当前值。 [小程序调用示例](miniapp-js-api.md#ios-图片图层)
+在 iOS 和 Android 的默认合成器中，`kind: "image"` 的轨道通过 `source.file_id` 引用单帧图片。`time.start_ms` 是输出时间线上的起点。`keyframes[].at_ms`（也可写作 `time_ms`）从图层起点开始计算，须按时间严格递增。关键帧可设置 `center`、`scale`、`rotation_deg` 或 `opacity`，省略字段时使用 `transform` 的对应值。`interpolation` 控制此帧到下一帧的变化，默认 `linear`，设为 `hold` 则保持当前值。 [小程序调用示例](miniapp-js-api.md#图片图层)
 
 ### MPStore `[C:store]`
 
