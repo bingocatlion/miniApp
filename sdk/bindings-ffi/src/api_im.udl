@@ -275,10 +275,21 @@ interface PlatformImDeviceSigner {
 
 enum ImEncryption { "Plain", "E2ee" };
 
+dictionary PlatformRequestFailure {
+    i32 code;
+    string error_key;
+    string display_message;
+    string? request_id;
+    boolean retryable;
+    string? details_json;
+    string retry_class;
+};
+
 [Error]
 interface PlatformImOpenError {
     EncryptionUnavailable(i32 code);
     OpenFailed(SdkError reason);
+    PlatformRejected(PlatformRequestFailure failure);
 };
 
 // @feature(host) begin

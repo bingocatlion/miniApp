@@ -152,6 +152,55 @@ async fn should_preserve_no_cache_launch_code_in_native_host() {
     sdk.shutdown().await.unwrap();
 }
 
+/// Checks that an explicit device enrollment failure still reaches the typed launch wrapper.
+#[tokio::test]
+async fn should_preserve_platform_launch_rejection_code() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        time::Duration,
+    };
+
+    let storage = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let sdk = MpSdkBuilder::new(
+        MpConfig {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            ..offline_host_config(storage.path())
+        },
+        Arc::new(NoNetworkSigner),
+    )
+    .unwrap()
+    .build()
+    .await
+    .unwrap();
+    let reply = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut buffer = [0; 2048];
+        let mut request = Vec::new();
+        while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+            let count = socket.read(&mut buffer).unwrap();
+            assert!(count > 0);
+            request.extend_from_slice(&buffer[..count]);
+        }
+        assert!(request.starts_with(b"POST /v1/dist/device:register HTTP/1.1\r\n"));
+        let body = r#"{"code":1206,"error_key":"error.user.device_limit","request_id":"fixture-native-launch"}"#;
+        write!(socket, "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    let result = sdk
+        .prepare_launch_with_details("mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ".into())
+        .await;
+    assert!(matches!(
+        result,
+        Err(LaunchCheckError::Platform { code: 1206 })
+    ));
+    reply.join().unwrap();
+    sdk.shutdown().await.unwrap();
+}
+
 struct NoBridgeEvents;
 
 impl EventListener for NoBridgeEvents {
@@ -261,6 +310,22 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert_eq!(
+        swift.contains("func imWithDetails() async throws"),
+        cfg!(feature = "im")
+    );
+    assert_eq!(
+        kotlin.contains("suspend fun imWithDetails()"),
+        cfg!(feature = "im")
+    );
+    assert_eq!(
+        swift.contains("case PlatformRejected(failure: PlatformRequestFailure"),
+        cfg!(feature = "im")
+    );
+    assert_eq!(
+        kotlin.contains("class PlatformRejected("),
+        cfg!(feature = "im")
+    );
     for name in ["SdkClient", "SdkConfig", "createClient("] {
         assert_eq!(
             swift.contains(name),

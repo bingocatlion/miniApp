@@ -2179,6 +2179,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2262,6 +2264,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_appsession_im(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_im_with_consent(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_im_with_details(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
     ): Long
@@ -3439,6 +3443,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_store(
@@ -4395,6 +4401,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent() != 30951.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details() != 34164.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993.toShort()) {
@@ -6690,6 +6699,8 @@ public interface AppSessionInterface {
 
     suspend fun `imWithConsent`(): ImClient
 
+    suspend fun `imWithDetails`(): ImClient
+
     suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
 
     fun `store`(): StoreClient
@@ -6846,6 +6857,27 @@ open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
         { FfiConverterTypeImClient.lift(it) },
         // Error FFI converter
         NativeAccountException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(PlatformImOpenException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `imWithDetails`() : ImClient {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_im_with_details(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeImClient.lift(it) },
+        // Error FFI converter
+        PlatformImOpenException.ErrorHandler,
     )
     }
 
@@ -24460,6 +24492,58 @@ public object FfiConverterTypePeerId: FfiConverterRustBuffer<PeerId> {
 
 
 
+data class PlatformRequestFailure (
+    val `code`: kotlin.Int,
+    val `errorKey`: kotlin.String,
+    val `displayMessage`: kotlin.String,
+    val `requestId`: kotlin.String?,
+    val `retryable`: kotlin.Boolean,
+    val `detailsJson`: kotlin.String?,
+    val `retryClass`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlatformRequestFailure: FfiConverterRustBuffer<PlatformRequestFailure> {
+    override fun read(buf: ByteBuffer): PlatformRequestFailure {
+        return PlatformRequestFailure(
+            FfiConverterInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PlatformRequestFailure) = (
+            FfiConverterInt.allocationSize(value.`code`) +
+            FfiConverterString.allocationSize(value.`errorKey`) +
+            FfiConverterString.allocationSize(value.`displayMessage`) +
+            FfiConverterOptionalString.allocationSize(value.`requestId`) +
+            FfiConverterBoolean.allocationSize(value.`retryable`) +
+            FfiConverterOptionalString.allocationSize(value.`detailsJson`) +
+            FfiConverterString.allocationSize(value.`retryClass`)
+    )
+
+    override fun write(value: PlatformRequestFailure, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`code`, buf)
+            FfiConverterString.write(value.`errorKey`, buf)
+            FfiConverterString.write(value.`displayMessage`, buf)
+            FfiConverterOptionalString.write(value.`requestId`, buf)
+            FfiConverterBoolean.write(value.`retryable`, buf)
+            FfiConverterOptionalString.write(value.`detailsJson`, buf)
+            FfiConverterString.write(value.`retryClass`, buf)
+    }
+}
+
+
+
 data class SdkDialogId (
     val `appId`: kotlin.Long,
     val `peerType`: DialogPeerType,
@@ -25728,6 +25812,14 @@ sealed class PlatformImOpenException: kotlin.Exception() {
             get() = "reason=${ `reason` }"
     }
 
+    class PlatformRejected(
+
+        val `failure`: PlatformRequestFailure
+        ) : PlatformImOpenException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<PlatformImOpenException> {
         override fun lift(error_buf: RustBuffer.ByValue): PlatformImOpenException = FfiConverterTypePlatformImOpenError.lift(error_buf)
@@ -25750,6 +25842,9 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
             2 -> PlatformImOpenException.OpenFailed(
                 FfiConverterTypeSdkError.read(buf),
                 )
+            3 -> PlatformImOpenException.PlatformRejected(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -25766,6 +25861,11 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
                 4UL
                 + FfiConverterTypeSdkError.allocationSize(value.`reason`)
             )
+            is PlatformImOpenException.PlatformRejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
         }
     }
 
@@ -25779,6 +25879,11 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
             is PlatformImOpenException.OpenFailed -> {
                 buf.putInt(2)
                 FfiConverterTypeSdkError.write(value.`reason`, buf)
+                Unit
+            }
+            is PlatformImOpenException.PlatformRejected -> {
+                buf.putInt(3)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

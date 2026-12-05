@@ -21,6 +21,17 @@ pub enum RetryClass {
 }
 
 impl RetryClass {
+    /// Returns the recovery category label used in platform bindings.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::R0 => "R0",
+            Self::R1 => "R1",
+            Self::R2 => "R2",
+            Self::R3 => "R3",
+            Self::R4 => "R4",
+        }
+    }
+
     /// Finds the server code's recovery policy. Unknown codes use R0.
     pub fn for_code(code: i32) -> Self {
         code_metadata(code).map_or(Self::R0, |(_, _, class)| class)

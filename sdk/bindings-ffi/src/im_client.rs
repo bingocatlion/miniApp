@@ -38,6 +38,60 @@ pub enum PlatformImOpenError {
     /// The PLAIN session could not be opened.
     #[error(transparent)]
     OpenFailed { reason: SdkError },
+    /// Auth rejected the platform credential request.
+    #[error("platform IM credentials rejected (code {})", failure.code)]
+    PlatformRejected { failure: PlatformRequestFailure },
+}
+
+/// The platform request's error record at the native boundary.
+pub struct PlatformRequestFailure {
+    /// Numeric catalog code.
+    pub code: i32,
+    /// Localization key supplied by the platform or the catalog.
+    pub error_key: String,
+    /// Server message for display.
+    pub display_message: String,
+    /// Identifier used to correlate the failed request with server logs.
+    pub request_id: Option<String>,
+    /// Catalog retryable flag, separate from replay safety.
+    pub retryable: bool,
+    /// Structured platform details serialized as JSON.
+    pub details_json: Option<String>,
+    /// Catalog recovery behavior, R0 through R4.
+    pub retry_class: String,
+}
+
+impl std::fmt::Debug for PlatformRequestFailure {
+    /// Reports error classification without printing response contents.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PlatformRequestFailure")
+            .field("code", &self.code)
+            .field("retry_class", &self.retry_class)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<mp_sdk_core::SdkError> for PlatformImOpenError {
+    /// Preserves the platform response while retaining the legacy class for local errors.
+    fn from(error: mp_sdk_core::SdkError) -> Self {
+        match error {
+            mp_sdk_core::SdkError::Platform(error) => Self::PlatformRejected {
+                failure: PlatformRequestFailure {
+                    code: error.code,
+                    error_key: error.error_key,
+                    display_message: error.message,
+                    request_id: error.request_id,
+                    retryable: error.retryable,
+                    details_json: error.details.as_ref().map(serde_json::Value::to_string),
+                    retry_class: error.retry_class.as_str().into(),
+                },
+            },
+            error => Self::OpenFailed {
+                reason: error.into(),
+            },
+        }
+    }
 }
 
 /// Notification provider and environment used by the host.
@@ -314,7 +368,7 @@ impl ImClient {
         let device_session = Zeroizing::new(device_session);
         let app_access_token = app_access_token.map(Zeroizing::new);
         let noise_private_key = Zeroizing::new(noise_private_key);
-        Self::open_platform_on_runtime(
+        Self::dispatch_platform_open(
             auth_origin,
             wire_app_ref,
             device_session,
@@ -322,7 +376,8 @@ impl ImClient {
             noise_private_key,
             device_signer,
         )
-        .await
+        .await?
+        .map_err(map_channel_session_error)
     }
 
     /// Starts credential exchange and completes once on the new instance's executor.
@@ -367,15 +422,15 @@ impl ImClient {
             .map_err(|_| SdkError::InvalidInput)
     }
 
-    /// Runs platform credential exchange on the new IM instance.
-    async fn open_platform_on_runtime(
+    /// Runs platform credential exchange without flattening the runtime's error return.
+    async fn dispatch_platform_open(
         auth_origin: String,
         wire_app_ref: String,
         device_session: Zeroizing<String>,
         app_access_token: Option<Zeroizing<String>>,
         noise_private_key: Zeroizing<Vec<u8>>,
         device_signer: Arc<dyn PlatformImDeviceSigner>,
-    ) -> FfiResult<Self> {
+    ) -> FfiResult<ProtocolResult<Self>> {
         let noise_key = Self::platform_noise_key(&noise_private_key)?;
         let client = Self::new_instance()?;
         let runtime = client.runtime.clone();
@@ -388,8 +443,7 @@ impl ImClient {
                 noise_key,
                 device_signer,
             ))
-            .await?
-            .map_err(map_channel_session_error)
+            .await
     }
 
     /// Exchanges platform credentials on the runtime that owns the Wire2 connection.
@@ -456,7 +510,7 @@ impl ImClient {
                 code: error.error_code(),
             }
         })?;
-        Self::open_platform_on_runtime(
+        Self::dispatch_platform_open(
             auth_origin,
             wire_app_ref,
             device_session,
@@ -465,7 +519,13 @@ impl ImClient {
             device_signer,
         )
         .await
-        .map_err(|reason| PlatformImOpenError::OpenFailed { reason })
+        .map_err(|reason| PlatformImOpenError::OpenFailed { reason })?
+        .map_err(|error| match error {
+            ProtocolError::Platform(error) => mp_sdk_core::SdkError::from(error).into(),
+            other => PlatformImOpenError::OpenFailed {
+                reason: map_channel_session_error(other),
+            },
+        })
     }
 
     /// Open a Wire2 session with the host's device key and server trust settings.
@@ -724,6 +784,81 @@ mod tests {
         fn sign_im_device_proof(&self, _input: Vec<u8>) -> FfiResult<Vec<u8>> {
             panic!("the SDK requested a signature for an unsupported encryption mode")
         }
+    }
+
+    struct FixtureSigner;
+
+    impl PlatformImDeviceSigner for FixtureSigner {
+        /// Supplies a correctly sized proof to the rejection-only Auth fixture.
+        fn sign_im_device_proof(&self, _: Vec<u8>) -> FfiResult<Vec<u8>> {
+            Ok(vec![7; 64])
+        }
+    }
+
+    /// Retains catalog recovery fields from a real HTTP rejection at the native IM entry point.
+    #[tokio::test]
+    async fn should_expose_native_im_credential_rejection_details() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            time::Duration,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let auth_origin = format!("http://{}", listener.local_addr().unwrap());
+        let peer = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = BufReader::new(&mut socket);
+            let mut line = String::new();
+            request.read_line(&mut line).unwrap();
+            assert_eq!(line, "POST /oauth2/im:credentials HTTP/1.1\r\n");
+            loop {
+                line.clear();
+                assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"{"error":"slow_down","error_description":"wait before retrying",
+                "request_id":"native-im-fixture","details":{"quota":"credential_exchange"}}"#;
+            write!(socket, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+
+        let error = ImClient::from_platform_with_encryption(
+            auth_origin,
+            "app_test".into(),
+            format!("mpdv_{}", "A".repeat(43)),
+            None,
+            vec![9; 32],
+            Arc::new(FixtureSigner),
+            ImEncryption::Plain,
+        )
+        .await
+        .err()
+        .unwrap();
+        peer.join().unwrap();
+        let mut encoded = Vec::new();
+        <PlatformImOpenError as uniffi::Lower<crate::UniFfiTag>>::write(error, &mut encoded);
+        let decoded = <PlatformImOpenError as uniffi::Lift<crate::UniFfiTag>>::try_read(
+            &mut encoded.as_slice(),
+        )
+        .unwrap();
+        let PlatformImOpenError::PlatformRejected { failure } = decoded else {
+            panic!("IM credential rejection lost its platform error record: {decoded}");
+        };
+        assert_eq!(failure.code, 1005);
+        assert_eq!(failure.error_key, "error.rate_limited");
+        assert_eq!(failure.display_message, "wait before retrying");
+        assert_eq!(failure.request_id.as_deref(), Some("native-im-fixture"));
+        assert_eq!(
+            failure.details_json.as_deref(),
+            Some(r#"{"quota":"credential_exchange"}"#)
+        );
+        assert_eq!(failure.retry_class, "R2");
+        assert!(failure.retryable);
     }
 
     /// Rejects the reserved mode before inspecting host credentials.

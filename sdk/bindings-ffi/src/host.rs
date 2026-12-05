@@ -81,6 +81,7 @@ impl From<CoreError> for NativeAccountError {
     fn from(error: CoreError) -> Self {
         match error {
             CoreError::Api { code, .. } => Self::Platform { code },
+            CoreError::Platform(failure) => Self::Platform { code: failure.code },
             other => Self::Sdk {
                 reason: other.into(),
             },
@@ -396,6 +397,7 @@ impl MpSdk {
             .map_err(|reason| LaunchCheckError::Sdk { reason })?
             .map_err(|error| match error {
                 CoreError::Api { code, .. } => LaunchCheckError::Platform { code },
+                CoreError::Platform(failure) => LaunchCheckError::Platform { code: failure.code },
                 error => LaunchCheckError::Sdk {
                     reason: error.into(),
                 },
@@ -756,15 +758,29 @@ impl AppSession {
     /// Opens the PLAIN Wire2 channel and its persistent outbox for this launch.
     #[cfg(feature = "im")]
     pub async fn im(&self) -> FfiResult<Arc<crate::ImClient>> {
+        Ok(self.dispatch_im().await??)
+    }
+
+    /// Opens the bound channel while preserving structured platform rejections.
+    #[cfg(feature = "im")]
+    pub async fn im_with_details(
+        &self,
+    ) -> Result<Arc<crate::ImClient>, crate::PlatformImOpenError> {
+        self.dispatch_im()
+            .await
+            .map_err(|reason| crate::PlatformImOpenError::OpenFailed { reason })?
+            .map_err(Into::into)
+    }
+
+    /// Runs the bound opening on the instance executor and retains the core rejection.
+    #[cfg(feature = "im")]
+    async fn dispatch_im(&self) -> FfiResult<Result<Arc<crate::ImClient>, CoreError>> {
         let app = self.core.clone();
-        let session = self
+        Ok(self
             .runtime
             .run_local(move || async move { app.im().await })
-            .await??;
-        Ok(Arc::new(crate::ImClient::bound(
-            session,
-            self.runtime.clone(),
-        )))
+            .await?
+            .map(|session| Arc::new(crate::ImClient::bound(session, self.runtime.clone()))))
     }
 
     /// Opens IM interactively, asking for its scope only when the issuer requires consent.

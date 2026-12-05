@@ -235,6 +235,9 @@ interface AppSession {
     [Async, Throws=SdkError]
     ImClient im();
 
+    [Async, Throws=PlatformImOpenError]
+    ImClient im_with_details();
+
     [Async, Throws=NativeAccountError]
     ImClient im_with_consent();
 

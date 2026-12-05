@@ -97,7 +97,7 @@ pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};
 #[cfg(feature = "im")]
 pub use im_client::{
     ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
-    PlatformImOpenError,
+    PlatformImOpenError, PlatformRequestFailure,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use im_client::{ImHistoryMessage, ImHistoryPage, ImHistoryQuery};

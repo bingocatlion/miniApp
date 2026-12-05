@@ -883,6 +883,8 @@ public protocol AppSessionProtocol : AnyObject {
     
     func imWithConsent() async throws  -> ImClient
     
+    func imWithDetails() async throws  -> ImClient
+
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws 
     
     func store() throws  -> StoreClient
@@ -988,6 +990,23 @@ open func imWithConsent()async throws  -> ImClient {
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
             liftFunc: FfiConverterTypeImClient.lift,
             errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func imWithDetails()async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_im_with_details(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypePlatformImOpenError.lift
         )
 }
     
@@ -15617,6 +15636,112 @@ public func FfiConverterTypePeerId_lower(_ value: PeerId) -> RustBuffer {
 }
 
 
+public struct PlatformRequestFailure {
+    public var code: Int32
+    public var errorKey: String
+    public var displayMessage: String
+    public var requestId: String?
+    public var retryable: Bool
+    public var detailsJson: String?
+    public var retryClass: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(code: Int32, errorKey: String, displayMessage: String, requestId: String?, retryable: Bool, detailsJson: String?, retryClass: String) {
+        self.code = code
+        self.errorKey = errorKey
+        self.displayMessage = displayMessage
+        self.requestId = requestId
+        self.retryable = retryable
+        self.detailsJson = detailsJson
+        self.retryClass = retryClass
+    }
+}
+
+
+
+extension PlatformRequestFailure: Equatable, Hashable {
+    public static func ==(lhs: PlatformRequestFailure, rhs: PlatformRequestFailure) -> Bool {
+        if lhs.code != rhs.code {
+            return false
+        }
+        if lhs.errorKey != rhs.errorKey {
+            return false
+        }
+        if lhs.displayMessage != rhs.displayMessage {
+            return false
+        }
+        if lhs.requestId != rhs.requestId {
+            return false
+        }
+        if lhs.retryable != rhs.retryable {
+            return false
+        }
+        if lhs.detailsJson != rhs.detailsJson {
+            return false
+        }
+        if lhs.retryClass != rhs.retryClass {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(code)
+        hasher.combine(errorKey)
+        hasher.combine(displayMessage)
+        hasher.combine(requestId)
+        hasher.combine(retryable)
+        hasher.combine(detailsJson)
+        hasher.combine(retryClass)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformRequestFailure: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformRequestFailure {
+        return
+            try PlatformRequestFailure(
+                code: FfiConverterInt32.read(from: &buf),
+                errorKey: FfiConverterString.read(from: &buf),
+                displayMessage: FfiConverterString.read(from: &buf),
+                requestId: FfiConverterOptionString.read(from: &buf),
+                retryable: FfiConverterBool.read(from: &buf),
+                detailsJson: FfiConverterOptionString.read(from: &buf),
+                retryClass: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlatformRequestFailure, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.code, into: &buf)
+        FfiConverterString.write(value.errorKey, into: &buf)
+        FfiConverterString.write(value.displayMessage, into: &buf)
+        FfiConverterOptionString.write(value.requestId, into: &buf)
+        FfiConverterBool.write(value.retryable, into: &buf)
+        FfiConverterOptionString.write(value.detailsJson, into: &buf)
+        FfiConverterString.write(value.retryClass, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformRequestFailure_lift(_ buf: RustBuffer) throws -> PlatformRequestFailure {
+    return try FfiConverterTypePlatformRequestFailure.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlatformRequestFailure_lower(_ value: PlatformRequestFailure) -> RustBuffer {
+    return FfiConverterTypePlatformRequestFailure.lower(value)
+}
+
+
 public struct SdkDialogId {
     public var appId: Int64
     public var peerType: DialogPeerType
@@ -17925,6 +18050,8 @@ public enum PlatformImOpenError {
     )
     case OpenFailed(reason: SdkError
     )
+    case PlatformRejected(failure: PlatformRequestFailure
+    )
 }
 
 
@@ -17947,6 +18074,9 @@ public struct FfiConverterTypePlatformImOpenError: FfiConverterRustBuffer {
         case 2: return .OpenFailed(
             reason: try FfiConverterTypeSdkError.read(from: &buf)
             )
+        case 3: return .PlatformRejected(
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -17967,6 +18097,11 @@ public struct FfiConverterTypePlatformImOpenError: FfiConverterRustBuffer {
         case let .OpenFailed(reason):
             writeInt(&buf, Int32(2))
             FfiConverterTypeSdkError.write(reason, into: &buf)
+
+
+        case let .PlatformRejected(failure):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
             
         }
     }
@@ -19560,6 +19695,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent() != 30951) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details() != 34164) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993) {

@@ -248,6 +248,17 @@ let im = try await appSession.im()
 
 监听器运行在 SDK 回调工作线程。更新界面时，Swift 宿主切到 `MainActor`，Kotlin 宿主切到 `Dispatchers.Main`。订阅缓冲最近 64 条通知。接收速度落后时，`onHistoryRequired` 提供跳过的事件数，宿主通过历史页重新同步。取消、释放订阅或关闭应用票据会停止后续调度。已经开始的回调可以执行完毕。
 
+需要根据平台错误作出处理时，可用 Swift 或 Kotlin 的 `AppSession.imWithDetails()`。它使用同一应用票据、会话与发件箱。Swift 捕获 `PlatformImOpenError.PlatformRejected`，Kotlin 捕获 `PlatformImOpenException.PlatformRejected`。两端的 `failure` 均提供 `code`、`errorKey`、`displayMessage`、`requestId`、`retryable`、`detailsJson` 和 `retryClass`。`ImClient.fromPlatformWithEncryption` 也返回同一错误记录。
+
+```swift
+do {
+    let im = try await appSession.imWithDetails()
+    // Use im for the admitted application.
+} catch PlatformImOpenError.PlatformRejected(let failure) {
+    // Show failure.displayMessage and retain failure.requestId for support.
+}
+```
+
 #### Swift 私聊实库合同
 
 在 macOS 上使用同一次 `host,im` 构建输出的 `OUT_DIR/api.udl` 与静态库。以下命令中的 `SDK_BUILD_OUT` 指向该 `OUT_DIR`，`SDK_STATIC_LIB` 指向静态库。测试使用 `TEST_DATABASE_URL` 指定的 PostgreSQL 测试实例。
