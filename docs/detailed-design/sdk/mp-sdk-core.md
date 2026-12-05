@@ -45,7 +45,7 @@ mp-sdk-core/
     │   ├── transfer.rs            [搬: file_transfer.rs] FileTransferQueue、MultipartTransferSession、续传
     │   ├── client.rs              [搬: file_client.rs + file_client_enhanced.rs] 分片 PUT 到签名 URL（`open.files.presign/complete`）
     │   ├── resource_task.rs       [搬: file_resource_task.rs]
-    │   └── models.rs              [搬: file_models.rs]；删除 file_protocol_client.rs（走 IM 协议的文件通道，mp 不用）
+    │   └── models.rs              [搬: file_models.rs]；IM 文件 RPC 由 `file_protocol_client.rs` 在 `im` 下提供
     ├── store/                     feature `store`
     │   ├── kv.rs                  [搬: app_kv.rs] scoped_key 改为 `appkv::v1::{app_id}::{key}`，app_id 为字符串
     │   ├── backend.rs, factory.rs, redb_impl.rs, rusqlite_impl.rs, indexeddb_impl.rs, sqlite_wasm_impl.rs, memory_impl.rs  [搬: storage/*]
@@ -82,10 +82,12 @@ mp-sdk-core/
     ├── log/
     │   ├── mod.rs                 [参: lib.rs init_logging] tracing 订阅器，按实例 span
     │   └── scrub.rs               [新] 脱敏（§11）
-    └── sdk_api/                   删除（UakWeb 对话 API，被 im/ 取代）
+    └── sdk_api/                   `im` 下的绑定兼容模块，由平台 IM 会话和原生、Web 绑定使用
 ```
 
-**删除清单**（不进入 fork）：`integrated_sdk.rs`、`sdk_api/`（5647 行）、`file_protocol_client.rs`、`storage_legacy.rs`、`wire2_config.rs` 中 UakWeb 专用常量、`group_channel_session` 里 Bot/Matchmaking/Feed/Assistant 的 Summary 与方法、`platform_adapter.rs` 的 Rpc callback 桥、`bin/`、examples/`*_harness`、`sdk-difference-harness` feature。
+按 [逐模块迁移表 §2](../migration/sdk-fork-plan.md#2-core-逐模块处置src)，`integrated_sdk.rs`、`sdk_api.rs` 与 `sdk_api/`、`file_protocol_client.rs`、`storage_legacy.rs` 仅在 `im` 下编译。原生和 Web 的 IM 运行态仍使用其中的会话装配、对话读取、协议文件 RPC 和本地库兼容入口。默认平台宿主从 `facade.rs` 进入，应用文件可用 `AppSession` 的 Open HTTP 入口。
+
+F6 1.2 移除 SDK crate 的 `bin/`、`src/bin/`、`examples/*_harness` 和 `sdk-difference-harness` feature。上游专用符号的清理范围继续包括 `wire2_config.rs` 中的 UakWeb 专用常量、`group_channel_session` 的 Bot、Matchmaking、Feed 和 Assistant Summary 与方法，以及 `platform_adapter.rs` 的 Rpc callback 桥。
 
 IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 装配票据授权的应用会话，`adapter` 连接 Wire2 协议与 SDK，`transport` 负责端点设置、套接字和连接状态。`group` 提供账号、群组和频道的协议会话，`dialog` 定义对话身份，`sync` 管理游标与增量，`outbox` 持久化待发消息。Cargo 的 `im`、`updates` 和 `p2p` 门控继续按各入口生效。
 

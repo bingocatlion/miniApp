@@ -26,7 +26,7 @@
 ## Decisions
 
 ### D1. 分叉方式：整仓复制后从叶子到根逐步门控
-- 做法：按 `sdk-fork-plan.md` §4 复制到 `sdk/core`，先删除清单（`integrated_sdk.rs`、`sdk_api/`、`file_protocol_client.rs`、`storage_legacy.rs`、`bin/`、harness），再按 `file_protocol_client → storage_layout → im_updates → messaging_client / im_protocol_adapter → sdk_api → integrated_sdk → platform_adapter` 的顺序加门控；每步 `cargo check --no-default-features` 与默认各一次。
+- 按 `sdk-fork-plan.md` §2 与 §4 迁移到 `sdk/core`，移除 `bin/`、`src/bin/`、上游 harness 示例及 `sdk-difference-harness` feature。`file_protocol_client`、`storage_legacy`、`sdk_api` 与 `integrated_sdk` 留在 `im` feature，供原生和 Web IM 绑定复用。按从叶子到根的顺序完成门控，并在无默认、默认和启用 IM 的配置下分别验证编译。
 - 备选：从空 crate 逐模块“拉入”——拒绝，丢失上游测试与提交历史，且无法证明“全部模块迁移”。
 
 ### D2. 更新模块命名：IM 增量同步与小程序更新分离

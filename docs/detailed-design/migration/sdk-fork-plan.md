@@ -54,7 +54,7 @@ sqlite / bundled-sqlite / indexeddb / js / native-tls / rustls-tls   # [搬]
 | `conversations.rs`、`p2p/*` | — | 0 | gate(p2p)（已有） | |
 | `platform_adapter.rs` | 6502 | 30 | modify | 最大文件：平台检测 / 传输选择保留，IM 存储与协议注入（约 30 处）抽到 `platform_adapter_im.rs` gate(im) |
 | `im/session_rpc.rs` | — | — | gate(im) | DC 发现、账号会话与差量同步通过同一异步 RPC 传输提交请求。平台适配器解析 DC 响应，协议传输管理回执与超时。 |
-| `bin/updates_migration_audit.rs` | — | — | gate(im) | |
+| `bin/`、`src/bin/`、`examples/*_harness`、`sdk-difference-harness` | — | — | remove | 删除上游审计和差量测试的 SDK 构建入口 |
 | e2ee | — | — | **缺失** | 上游 `uk-sdk-crypto` 拒绝（UX-60），`src/e2ee` 已删；bindings 用 `crypto_unavailable.rs` 占位。D15：P7 取回或 MLS 重写 |
 | `management/` | — | — | [新] gate(management) | `ManagementClient{dev,tenant,ops}`，由 `scripts/gen-sdk.mjs` 从 `docs/contracts/catalog.json` 生成方法与 DTO |
 | `request/` | — | — | [新] gate(request) | `mp.request`：校验 `allowed_domains.request`（`3416`），附 `Authorization` 用户 token |
