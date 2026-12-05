@@ -240,6 +240,27 @@ val localPath = appSession.resolveVirtualPath(selectedVirtualPath)
 val virtualPath = appSession.toVirtualPath(localPath)
 ```
 
+### Swift 和 Kotlin 的应用图片压缩
+
+`AppSession.media()` 需要当前启动票据批准 `media`。配置 Dimina 路径解析器后，`compressImage` 可将 JPEG、PNG 或 WebP 文件按比例缩小并重新编码。省略格式时沿用输入格式。JPEG 的质量范围为 0 到 1，PNG 和 WebP 使用无损编码并保留透明度。SDK 读取图片方向后再计算缩放尺寸，输入文件保持原样。
+
+入口接受当前应用的虚拟路径，返回应用 `tmp` 下的新虚拟路径、宽度、高度和字节数。输入上限为 32 MiB、单边 8192 像素及总计 2400 万像素。超过上限返回 1304。文件必须符合当前应用的沙箱映射，SDK 会清理由未完成操作生成的临时文件。
+
+```swift
+let media = try appSession.media()
+let thumbnail = try await media.compressImage(options: CompressImageOptions(
+    path: selectedVirtualPath, quality: 0.7, maxWidth: 640, maxHeight: 640, format: .webp
+))
+```
+
+```kotlin
+val media = appSession.media()
+val thumbnail = media.compressImage(CompressImageOptions(
+    path = selectedVirtualPath, quality = 0.7,
+    maxWidth = 640u, maxHeight = 640u, format = MediaImageFormat.WEBP,
+))
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -518,7 +539,8 @@ interface MpSdk {
   [Throws=SdkError] Subscription bridge_subscribe(string module, string ticket, EventListener listener);
 };
 interface AppSession {
-  AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
+  AuthClient auth(); FileClient file(); StoreClient store();
+  [Throws=SdkError] MediaClient media();
   [Throws=SdkError] RequestClient request();
   [Throws=SdkError] TrackClient track();
   [Async, Throws=SdkError] string resolve_virtual_path(string path);
@@ -559,6 +581,9 @@ interface TrackClient {
   [Async, Throws=SdkError] u32 track_batch(sequence<LaunchTrackEvent> events);
   [Async, Throws=SdkError] u32 pending_count();
   [Async, Throws=SdkError] TrackFlushResult flush();
+};
+interface MediaClient {
+  [Async, Throws=SdkError] CompressedImage compress_image(CompressImageOptions options);
 };
 interface Subscription { void cancel(); };                  // 幂等，任意线程
 [Trait, WithForeign] interface EventListener { void on_event(string event_json); };

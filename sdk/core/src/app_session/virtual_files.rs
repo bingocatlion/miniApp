@@ -37,7 +37,7 @@ impl AppSession {
     }
 
     /// Checks authorization before scheduling a foreign callback and again before returning its result.
-    async fn with_sandbox<T: Send + 'static>(
+    pub(super) async fn with_sandbox<T: Send + 'static>(
         &self,
         operation: impl FnOnce(Sandbox<'_>) -> SdkResult<T> + Send + 'static,
     ) -> SdkResult<T> {
@@ -91,7 +91,7 @@ impl AppSession {
     }
 }
 
-struct Sandbox<'a> {
+pub(super) struct Sandbox<'a> {
     resolver: &'a dyn VirtualPathResolver,
     prefix: &'a VirtualFilePrefix,
     namespace: &'a AppNamespace,
@@ -100,7 +100,7 @@ struct Sandbox<'a> {
 
 impl Sandbox<'_> {
     /// Checks the virtual route before any host callback and validates the returned file.
-    fn resolve(&self, virtual_path: &str) -> SdkResult<PathBuf> {
+    pub(super) fn resolve(&self, virtual_path: &str) -> SdkResult<PathBuf> {
         self.check_virtual(virtual_path)?;
         let root = self.root()?;
         self.lifetime.check()?;
@@ -111,7 +111,7 @@ impl Sandbox<'_> {
     }
 
     /// Verifies the reverse mapping points at the same file within the same sandbox.
-    fn to_virtual(&self, real_path: &Path) -> SdkResult<String> {
+    pub(super) fn to_virtual(&self, real_path: &Path) -> SdkResult<String> {
         check_local_path(real_path)?;
         let root = self.root()?;
         let file = existing_file(&root, real_path)?;
@@ -128,6 +128,52 @@ impl Sandbox<'_> {
         Ok(virtual_path)
     }
 
+    /// Opens an image source without following a substituted file symlink or blocking on a pipe.
+    #[cfg(feature = "media")]
+    pub(super) fn open_source(&self, virtual_path: &str) -> SdkResult<std::fs::File> {
+        let path = self.resolve(virtual_path)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options.open(&path).map_err(path_error)?;
+        let metadata = file.metadata().map_err(path_error)?;
+        if !metadata.is_file() || existing_file(&self.root()?, &path)? != path {
+            return Err(denied());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let current = path.symlink_metadata().map_err(path_error)?;
+            if (metadata.dev(), metadata.ino()) != (current.dev(), current.ino()) {
+                return Err(denied());
+            }
+        }
+        Ok(file)
+    }
+
+    /// Creates the app's temporary directory if needed and refuses directory redirection.
+    #[cfg(feature = "media")]
+    pub(super) fn temporary_directory(&self) -> SdkResult<PathBuf> {
+        let temporary = self.root()?.join("tmp");
+        match std::fs::create_dir(&temporary) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => {
+                return Err(SdkError::file_operation(
+                    "cannot create application temporary directory",
+                ))
+            }
+        }
+        if temporary.canonicalize().map_err(path_error)? != temporary || !temporary.is_dir() {
+            return Err(denied());
+        }
+        Ok(temporary)
+    }
+
     /// Rejects paths that fail the same lexical rules as a bridge request.
     fn check_virtual(&self, path: &str) -> SdkResult<()> {
         self.prefix
@@ -138,6 +184,7 @@ impl Sandbox<'_> {
 
     /// Canonicalizes the configured sandbox and rejects a redirected application directory.
     fn root(&self) -> SdkResult<PathBuf> {
+        self.lifetime.check()?;
         let app_id = self.namespace.app_id();
         let root = self.resolver.sandbox_root(app_id)?;
         check_local_path(&root)?;

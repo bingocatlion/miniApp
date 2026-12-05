@@ -278,7 +278,8 @@ pub struct AppSession { ns: AppNamespace, sdk: Weak<MpSdk>, epoch: u64 }
 impl AppSession {
     pub fn auth(&self) -> AuthClient;                 // §8
     #[cfg(feature = "file")]    pub fn file(&self) -> FileClient;
-    #[cfg(feature = "media")]   pub fn media(&self) -> MediaClient;
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub fn media(&self) -> SdkResult<MediaClient>;
     #[cfg(feature = "store")]   pub fn store(&self) -> StoreClient;
     #[cfg(feature = "request")] pub fn request(&self) -> TrustedRequestClient;
     #[cfg(feature = "updates")] pub fn track(&self) -> SdkResult<TrackClient>;
@@ -310,7 +311,7 @@ impl StoreClient {
     pub async fn sync(&self) -> SdkResult<SyncReport>;   // feature store + scope store.sync：open.store.sync.push / pull
 }
 impl MediaClient {
-    pub async fn compress_image(&self, req: CompressImageRequest) -> SdkResult<LocalFile>;
+    pub async fn compress_image(&self, options: CompressImageOptions) -> SdkResult<CompressedImage>;
     pub async fn submit(&self, req: MediaTaskRequest) -> SdkResult<MediaTask>;   // [搬: media/types.rs] op ∈ compress_video | transcode | compose
     pub async fn task(&self, task_id: &str) -> SdkResult<MediaTask>;
     pub fn cancel(&self, task_id: &str) -> SdkResult<()>;

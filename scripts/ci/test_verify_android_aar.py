@@ -71,6 +71,8 @@ class AndroidAarChecks(unittest.TestCase):
                 + "public interface AppSessionInterface {\n"
                 + "    suspend fun resolveVirtualPath(path: String): String\n"
                 + "    suspend fun toVirtualPath(path: String): String\n}\n"
+                + "public interface MediaClientInterface {\n"
+                + "    suspend fun compressImage(options: CompressImageOptions): CompressedImage\n}\n"
                 + "\npublic interface RequestClientInterface {\n    suspend fun send(options: TrustedRequestOptions): TrustedRequestResponse\n}\n"
                 + "\npublic interface TrackClientInterface {\n"
                 + "    suspend fun trackBatch(events: List<LaunchTrackEvent>): UInt\n"

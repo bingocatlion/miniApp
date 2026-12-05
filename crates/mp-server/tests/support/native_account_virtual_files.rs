@@ -3,7 +3,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
 };
@@ -12,7 +12,8 @@ use diesel::{sql_types::Text, RunQueryDsl};
 use ed25519_dalek::SigningKey;
 use mp_kernel::ids::PublicIdKind;
 use mp_sdk_ffi::{
-    MpConfig, MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, SdkError, VirtualPathResolver,
+    AppSession, CompressImageOptions, MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder,
+    NativeLoginIdKind, NativeOtpPurpose, SdkError, VirtualPathResolver,
 };
 use uuid::Uuid;
 
@@ -23,6 +24,18 @@ const PREFIX: &str = "fixture+media://";
 struct Resolver {
     parent: PathBuf,
     calls: AtomicUsize,
+    misroute_output: AtomicBool,
+}
+
+impl Resolver {
+    /// Creates a fixture for the Dimina files of one platform host.
+    fn new(stack: &NativeAccountStack) -> Arc<Self> {
+        Arc::new(Self {
+            parent: stack.directory.path().join("dimina"),
+            calls: AtomicUsize::new(0),
+            misroute_output: AtomicBool::new(false),
+        })
+    }
 }
 
 impl VirtualPathResolver for Resolver {
@@ -51,6 +64,9 @@ impl VirtualPathResolver for Resolver {
         if file == Path::new("tmp/mislabeled.png") {
             return Ok(format!("{PREFIX}tmp/hello%20world.png"));
         }
+        if self.misroute_output.load(Ordering::Relaxed) {
+            return Ok(format!("{PREFIX}usr/input.png"));
+        }
         Ok(format!(
             "{PREFIX}{}",
             file.display().to_string().replace(' ', "%20")
@@ -58,25 +74,11 @@ impl VirtualPathResolver for Resolver {
     }
 }
 
-/// Checks that the admitted native session translates only existing, owned files in either direction.
-#[actix_web::test]
-async fn should_resolve_existing_virtual_files_only_for_the_bound_application() {
-    let mut stack = NativeAccountStack::start().await;
-    let resolver = Arc::new(Resolver {
-        parent: stack.directory.path().join("dimina"),
-        calls: AtomicUsize::new(0),
-    });
-    let local = resolver.parent.join(&stack.app_ref).join("tmp");
-    let photo = local.join("hello world.png");
-    let wrong = local.join("mislabeled.png");
-    let outside = resolver.parent.join("not-owned.png");
-    std::fs::create_dir_all(&local).unwrap();
-    std::fs::write(&photo, b"application photo").unwrap();
-    std::fs::write(&wrong, b"different application photo").unwrap();
-    std::fs::write(&outside, b"outside").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, local.join("link.png")).unwrap();
-
+/// Starts a signed native host and admits its app through the real platform launch.
+async fn open_host(
+    stack: &mut NativeAccountStack,
+    resolver: Arc<Resolver>,
+) -> (Arc<MpSdk>, Arc<AppSession>) {
     let signer = SigningKey::from_bytes(&[0x69; 32]);
     let builder = MpSdkBuilder::for_native_account(
         MpConfig {
@@ -122,6 +124,27 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
         .bind_native_app(stack.app_ref.clone(), launch.ticket.unwrap())
         .await
         .unwrap();
+    (sdk, app)
+}
+
+/// Checks that the admitted native session translates only existing, owned files in either direction.
+#[actix_web::test]
+async fn should_resolve_existing_virtual_files_only_for_the_bound_application() {
+    let mut stack = NativeAccountStack::start().await;
+    let resolver = Resolver::new(&stack);
+    let local = resolver.parent.join(&stack.app_ref).join("tmp");
+    let photo = local.join("hello world.png");
+    let wrong = local.join("mislabeled.png");
+    let outside = resolver.parent.join("not-owned.png");
+    std::fs::create_dir_all(&local).unwrap();
+    std::fs::write(&photo, b"application photo").unwrap();
+    std::fs::write(&wrong, b"different application photo").unwrap();
+    std::fs::write(&outside, b"outside").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, local.join("link.png")).unwrap();
+
+    let (sdk, app) = open_host(&mut stack, resolver.clone()).await;
+    assert!(matches!(app.media(), Err(error) if error.failure().code == 3004));
 
     let other = PublicIdKind::MiniApp.encode(1234);
     for path in [
@@ -230,6 +253,119 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
         9010
     );
     assert_eq!(resolver.calls.load(Ordering::Relaxed), calls);
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// Verifies actual image codecs, bounds, rollback and revocation under the signed media capability.
+#[actix_web::test]
+async fn should_compress_images_in_the_bound_application_sandbox() {
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"media\"]'::jsonb WHERE app_id=$1",
+    )
+    .bind::<Text, _>(&stack.app_ref)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let resolver = Resolver::new(&stack);
+    let root = resolver.parent.join(&stack.app_ref);
+    let local = root.join("usr");
+    std::fs::create_dir_all(&local).unwrap();
+    let source = local.join("input.png");
+    image::RgbaImage::from_fn(80, 40, |x, y| image::Rgba([x as u8, y as u8, 19, 113]))
+        .save(&source)
+        .unwrap();
+    let original = std::fs::read(&source).unwrap();
+    std::fs::write(local.join("invalid.png"), &original[..20]).unwrap();
+    let oversized = std::fs::File::create(local.join("huge.png")).unwrap();
+    oversized.set_len(32 * 1024 * 1024 + 1).unwrap();
+    let (sdk, app) = open_host(&mut stack, resolver.clone()).await;
+    let media = app.media().unwrap();
+    let request = |format| CompressImageOptions {
+        path: format!("{PREFIX}usr/input.png"),
+        quality: 0.65,
+        max_width: Some(20),
+        max_height: Some(30),
+        format,
+    };
+    assert_eq!(
+        media
+            .compress_image(CompressImageOptions {
+                quality: f64::NAN,
+                ..request(None)
+            })
+            .await
+            .unwrap_err()
+            .failure()
+            .code,
+        1001
+    );
+    assert!(!root.join("tmp").exists());
+    for (format, codec, suffix) in [
+        (None, image::ImageFormat::Png, ".png"),
+        (
+            Some(MediaImageFormat::Jpeg),
+            image::ImageFormat::Jpeg,
+            ".jpg",
+        ),
+        (
+            Some(MediaImageFormat::Webp),
+            image::ImageFormat::WebP,
+            ".webp",
+        ),
+    ] {
+        let output = media.compress_image(request(format)).await.unwrap();
+        assert_eq!((output.width, output.height), (20, 10));
+        assert!(output.path.starts_with(&format!("{PREFIX}tmp/mp-image-")));
+        assert!(output.path.ends_with(suffix));
+        let resolved = app.resolve_virtual_path(output.path).await.unwrap();
+        let bytes = std::fs::read(resolved).unwrap();
+        assert_eq!(output.size, bytes.len() as u64);
+        assert_eq!(image::guess_format(&bytes).unwrap(), codec);
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (20, 10));
+        if codec != image::ImageFormat::Jpeg {
+            assert_eq!(decoded.get_pixel(10, 5).0[3], 113);
+        }
+    }
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+    for (relative, code) in [
+        ("usr/invalid.png", 1001),
+        ("usr/huge.png", 1304),
+        ("usr/%2e%2e/input.png", 1103),
+    ] {
+        let failure = media
+            .compress_image(CompressImageOptions {
+                path: format!("{PREFIX}{relative}"),
+                ..request(None)
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(failure.failure().code, code);
+    }
+
+    resolver.misroute_output.store(true, Ordering::Relaxed);
+    assert_eq!(
+        media
+            .compress_image(request(None))
+            .await
+            .unwrap_err()
+            .failure()
+            .code,
+        1103
+    );
+    assert_eq!(std::fs::read_dir(root.join("tmp")).unwrap().count(), 3);
+
+    sdk.unbind_app(stack.app_ref.clone(), true).await.unwrap();
+    assert_eq!(
+        media
+            .compress_image(request(None))
+            .await
+            .unwrap_err()
+            .failure()
+            .code,
+        9010
+    );
     sdk.shutdown().await.unwrap();
     stack.stop().await;
 }

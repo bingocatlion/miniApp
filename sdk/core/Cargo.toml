@@ -11,7 +11,7 @@ description = "Owl SDK core (forked from mp-sdk-core, f6)"
 # sdk-fork-plan.md §1 / f6 design D4. Default: the non-IM host SDK; IM, P2P and animation are opt-in.
 default = ["file", "media", "store", "updates", "request", "native-tls"]
 file = ["dep:send_wrapper", "dep:tempfile"] # file upload / download / multipart / resume
-media = ["file"]     # media tasks through platform codecs (D14)
+media = ["file", "image/webp"] # image codecs and platform media tasks (D14)
 store = []           # offline KV (app_kv + storage backends)
 updates = ["dep:percent-encoding"] # mini-program manifest / package updates and host bridge
 request = []         # trusted requests (mp.request, OAuth domain allow-list)

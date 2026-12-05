@@ -31,8 +31,8 @@ im-group = ["im"]
 e2ee = ["im", "mp-sdk-core/e2ee"]
 # Compatibility artifact for the upstream examples and older Dart bindings.
 legacy-client = ["im-group"]
-# Platform application admission, files, local Store, and the host device port.
-host = ["mp-sdk-core/file", "mp-sdk-core/updates", "mp-sdk-core/request", "mp-sdk-core/store"]
+# Platform application admission, files, media, local Store, and the host device port.
+host = ["mp-sdk-core/media", "mp-sdk-core/updates", "mp-sdk-core/request", "mp-sdk-core/store"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 

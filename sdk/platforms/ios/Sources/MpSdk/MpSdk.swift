@@ -905,6 +905,8 @@ public protocol AppSessionProtocol : AnyObject {
     
     func imWithDetails() async throws  -> ImClient
 
+    func media() throws  -> MediaClient
+
     func openFileQueue() async throws  -> OpenFileQueue
 
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws 
@@ -1074,6 +1076,13 @@ open func imWithDetails()async throws  -> ImClient {
             liftFunc: FfiConverterTypeImClient.lift,
             errorHandler: FfiConverterTypePlatformImOpenError.lift
         )
+}
+
+open func media()throws  -> MediaClient {
+    return try  FfiConverterTypeMediaClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_media(self.uniffiClonePointer(),$0
+    )
+})
 }
     
 open func openFileQueue()async throws  -> OpenFileQueue {
@@ -4964,6 +4973,136 @@ public func FfiConverterTypeImMessageListener_lift(_ pointer: UnsafeMutableRawPo
 #endif
 public func FfiConverterTypeImMessageListener_lower(_ value: ImMessageListener) -> UnsafeMutableRawPointer {
     return FfiConverterTypeImMessageListener.lower(value)
+}
+
+
+
+
+public protocol MediaClientProtocol : AnyObject {
+
+    func compressImage(options: CompressImageOptions) async throws  -> CompressedImage
+
+}
+
+open class MediaClient:
+    MediaClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_mediaclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_mediaclient(pointer, $0) }
+    }
+
+
+
+
+open func compressImage(options: CompressImageOptions)async throws  -> CompressedImage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeCompressImageOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeCompressedImage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = MediaClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> MediaClient {
+        return MediaClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: MediaClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: MediaClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> MediaClient {
+    return try FfiConverterTypeMediaClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaClient_lower(_ value: MediaClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeMediaClient.lower(value)
 }
 
 
@@ -12830,6 +12969,178 @@ public func FfiConverterTypeBindOptions_lower(_ value: BindOptions) -> RustBuffe
 }
 
 
+public struct CompressImageOptions {
+    public var path: String
+    public var quality: Double
+    public var maxWidth: UInt32?
+    public var maxHeight: UInt32?
+    public var format: MediaImageFormat?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, quality: Double, maxWidth: UInt32?, maxHeight: UInt32?, format: MediaImageFormat?) {
+        self.path = path
+        self.quality = quality
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+        self.format = format
+    }
+}
+
+
+
+extension CompressImageOptions: Equatable, Hashable {
+    public static func ==(lhs: CompressImageOptions, rhs: CompressImageOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.quality != rhs.quality {
+            return false
+        }
+        if lhs.maxWidth != rhs.maxWidth {
+            return false
+        }
+        if lhs.maxHeight != rhs.maxHeight {
+            return false
+        }
+        if lhs.format != rhs.format {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(quality)
+        hasher.combine(maxWidth)
+        hasher.combine(maxHeight)
+        hasher.combine(format)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressImageOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressImageOptions {
+        return
+            try CompressImageOptions(
+                path: FfiConverterString.read(from: &buf),
+                quality: FfiConverterDouble.read(from: &buf),
+                maxWidth: FfiConverterOptionUInt32.read(from: &buf),
+                maxHeight: FfiConverterOptionUInt32.read(from: &buf),
+                format: FfiConverterOptionTypeMediaImageFormat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressImageOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterDouble.write(value.quality, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxWidth, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxHeight, into: &buf)
+        FfiConverterOptionTypeMediaImageFormat.write(value.format, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressImageOptions_lift(_ buf: RustBuffer) throws -> CompressImageOptions {
+    return try FfiConverterTypeCompressImageOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressImageOptions_lower(_ value: CompressImageOptions) -> RustBuffer {
+    return FfiConverterTypeCompressImageOptions.lower(value)
+}
+
+
+public struct CompressedImage {
+    public var path: String
+    public var width: UInt32
+    public var height: UInt32
+    public var size: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, width: UInt32, height: UInt32, size: UInt64) {
+        self.path = path
+        self.width = width
+        self.height = height
+        self.size = size
+    }
+}
+
+
+
+extension CompressedImage: Equatable, Hashable {
+    public static func ==(lhs: CompressedImage, rhs: CompressedImage) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.width != rhs.width {
+            return false
+        }
+        if lhs.height != rhs.height {
+            return false
+        }
+        if lhs.size != rhs.size {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(width)
+        hasher.combine(height)
+        hasher.combine(size)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressedImage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressedImage {
+        return
+            try CompressedImage(
+                path: FfiConverterString.read(from: &buf),
+                width: FfiConverterUInt32.read(from: &buf),
+                height: FfiConverterUInt32.read(from: &buf),
+                size: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressedImage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressedImage_lift(_ buf: RustBuffer) throws -> CompressedImage {
+    return try FfiConverterTypeCompressedImage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressedImage_lower(_ value: CompressedImage) -> RustBuffer {
+    return FfiConverterTypeCompressedImage.lower(value)
+}
+
+
 public struct ConsentPrompt {
     public var appName: String
     public var scopes: [ConsentScope]
@@ -17854,6 +18165,77 @@ extension LogLevel: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum MediaImageFormat {
+
+    case jpeg
+    case png
+    case webp
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMediaImageFormat: FfiConverterRustBuffer {
+    typealias SwiftType = MediaImageFormat
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MediaImageFormat {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .jpeg
+
+        case 2: return .png
+
+        case 3: return .webp
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MediaImageFormat, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .jpeg:
+            writeInt(&buf, Int32(1))
+
+
+        case .png:
+            writeInt(&buf, Int32(2))
+
+
+        case .webp:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaImageFormat_lift(_ buf: RustBuffer) throws -> MediaImageFormat {
+    return try FfiConverterTypeMediaImageFormat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMediaImageFormat_lower(_ value: MediaImageFormat) -> RustBuffer {
+    return FfiConverterTypeMediaImageFormat.lower(value)
+}
+
+
+
+extension MediaImageFormat: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum MediaTaskStatus {
     
     case pending
@@ -19377,6 +19759,30 @@ fileprivate struct FfiConverterOptionTypeFileTransferStatus: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMediaImageFormat: FfiConverterRustBuffer {
+    typealias SwiftType = MediaImageFormat?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMediaImageFormat.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMediaImageFormat.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeStorageBackendType: FfiConverterRustBuffer {
     typealias SwiftType = StorageBackendType?
 
@@ -20128,6 +20534,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details() != 34164) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_media() != 12856) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue() != 52368) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -20555,6 +20964,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022) {

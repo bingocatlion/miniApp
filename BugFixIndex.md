@@ -724,3 +724,4 @@
 | 2026-12-05 | BF-20261205-NATIVE-TRUSTED-REQUEST-01 | 原生应用会话缺少强类型受信请求入口 | F6 / RequestClient | 内核的受信传输未导出 Swift 和 Kotlin 接口 | 回环 HTTPS、实际平台授权、重复头与二进制字节回读及拒绝策略 | [详情](docs/bugfix/BugFix-20261205-native-trusted-request.md) |
 | 2026-12-05 | BF-20261205-NATIVE-TRACK-01 | 原生应用会话缺少持久事件上报入口 | F6 / TrackClient | Swift 和 Kotlin 未导出队列客户端，Updates 独立配置缺少模块校验方法 | 绑定生成、Updates 单特性编译、实际 PostgreSQL 入库及 SDK 重启补发 | [详情](docs/bugfix/BugFix-20261205-native-track.md) |
 | 2026-12-05 | BF-20261205-NATIVE-VPATH-01 | 原生应用会话缺少 Dimina 沙箱路径解析端口 | F6 / VirtualPathResolver | 桥只做虚拟路径字面校验，原生宿主未接入真实文件映射 | Swift/Kotlin 生成合同、真实启动票据、文件归属和反向映射 | [详情](docs/bugfix/BugFix-20261205-native-virtual-files.md) |
+| 2026-12-05 | BF-20261205-NATIVE-IMAGE-01 | 原生应用会话缺少沙箱图片处理入口 | F6 / MediaClient | 图片编码只在宿主文件缓存公开，应用票据与 Dimina 路径未接通 | Swift/Kotlin 生成合同、本机票据、三种真实编解码、沙箱输出回滚 | [详情](docs/bugfix/BugFix-20261205-native-image-compression.md) |

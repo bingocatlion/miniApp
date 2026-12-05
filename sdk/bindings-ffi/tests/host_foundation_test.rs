@@ -378,6 +378,11 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     }
     for (swift_entry, kotlin_entry) in [
         ("func auth() throws", "fun auth(): AuthClient"),
+        ("func media() throws", "fun media(): MediaClient"),
+        (
+            "func compressImage(options: CompressImageOptions) async throws",
+            "suspend fun compressImage(options: CompressImageOptions): CompressedImage",
+        ),
         (
             "func setPathResolver(resolver: VirtualPathResolver) throws",
             "fun setPathResolver(resolver: VirtualPathResolver)",

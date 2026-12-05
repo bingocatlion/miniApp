@@ -86,13 +86,14 @@ pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
     AppSession, AuthClient, AuthPrompt, Authorization, AuthorizeResult, BindOptions,
-    BridgeCallError, ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, EventListener,
-    HostTokenRefreshReason, LaunchCheckError, LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind,
-    MpConfig, MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind, NativeLoginProof,
-    NativeOtpPurpose, OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner,
-    PlatformHostUserTokenProvider, PlatformSecureCredentialStore, RequestClient, StoreClient,
-    Subscription, TrackClient, TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod,
-    TrustedRequestOptions, TrustedRequestResponse, UserInfo, VirtualPathResolver,
+    BridgeCallError, CompressImageOptions, CompressedImage, ConsentCallback, ConsentDecision,
+    ConsentPrompt, ConsentScope, EventListener, HostTokenRefreshReason, LaunchCheckError,
+    LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind, MediaClient, MediaImageFormat, MpConfig,
+    MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose,
+    OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider,
+    PlatformSecureCredentialStore, RequestClient, StoreClient, Subscription, TrackClient,
+    TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
+    TrustedRequestResponse, UserInfo, VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

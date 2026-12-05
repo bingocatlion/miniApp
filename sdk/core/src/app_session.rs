@@ -24,6 +24,10 @@ use crate::{
 
 mod track;
 pub use track::TrackClient;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod media;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]
 mod virtual_files;
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]

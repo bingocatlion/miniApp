@@ -220,9 +220,7 @@ impl FileManager {
         let img = image::load_from_memory(&raw).map_err(|e| {
             SdkError::file_operation(format!("failed to decode cached image: {}", e))
         })?;
-        let rgba = img.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        if w == 0 || h == 0 {
+        if img.width() == 0 || img.height() == 0 {
             return Err(SdkError::file_operation(
                 "source image dimensions are invalid",
             ));
@@ -240,28 +238,7 @@ impl FileManager {
         };
 
         let mut encoded = Vec::new();
-        match target_fmt {
-            image::ImageFormat::Png => {
-                use image::ImageEncoder as _;
-                // PNG has no quality control; we still re-encode to normalize/compress.
-                let encoder = image::codecs::png::PngEncoder::new(&mut encoded);
-                encoder
-                    .write_image(rgba.as_raw(), w, h, image::ColorType::Rgba8.into())
-                    .map_err(|e| {
-                        SdkError::file_operation(format!("failed to encode png: {}", e))
-                    })?;
-            }
-            _ => {
-                let mut encoder =
-                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality);
-                let rgb = image::DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
-                encoder
-                    .encode(rgb.as_raw(), w, h, image::ColorType::Rgb8.into())
-                    .map_err(|e| {
-                        SdkError::file_operation(format!("failed to encode jpeg: {}", e))
-                    })?;
-            }
-        }
+        crate::media::image_processing::encode(&img, target_fmt, quality, &mut encoded)?;
 
         let derived_id = format!("{}__compress_q{}", file_id, quality);
         let ext = if matches!(target_fmt, image::ImageFormat::Png) {

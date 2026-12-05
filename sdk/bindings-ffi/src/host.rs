@@ -22,6 +22,7 @@ mod auth;
 mod consent;
 mod credential_store;
 mod files;
+mod media;
 mod request;
 mod store;
 mod track;
@@ -34,6 +35,7 @@ pub use consent::{
 use credential_store::NativeCredentialStore;
 pub use credential_store::PlatformSecureCredentialStore;
 pub use files::OpenFileQueue;
+pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};
 pub use request::{
     RequestClient, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
     TrustedRequestResponse,

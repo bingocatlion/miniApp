@@ -247,6 +247,9 @@ interface AppSession {
     StoreClient store();
 
     [Throws=SdkError]
+    MediaClient media();
+
+    [Throws=SdkError]
     RequestClient request();
 
     [Throws=SdkError]
@@ -431,6 +434,28 @@ interface TrackClient {
 
     [Async, Throws=SdkError]
     TrackFlushResult flush();
+};
+
+enum MediaImageFormat { "Jpeg", "Png", "Webp" };
+
+dictionary CompressImageOptions {
+    string path;
+    double quality;
+    u32? max_width;
+    u32? max_height;
+    MediaImageFormat? format;
+};
+
+dictionary CompressedImage {
+    string path;
+    u32 width;
+    u32 height;
+    u64 size;
+};
+
+interface MediaClient {
+    [Async, Throws=SdkError]
+    CompressedImage compress_image(CompressImageOptions options);
 };
 
 interface OpenFileQueue {
