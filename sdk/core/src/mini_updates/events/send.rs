@@ -160,7 +160,7 @@ struct Receipt {
 async fn deliver(sdk: &MpSdk, request: &DistEventsBatchRequest) -> SdkResult<EventFlush> {
     let reply = sdk.send_host::<DistEventsBatch>(request, &[]).await?;
     let receipt = match reply.decode::<DistEventsBatch>() {
-        Err(SdkError::Api { code: 1005, .. }) => {
+        Err(error) if error.api_code() == Some(1005) => {
             let not_before = retry_deadline(reply.retry_after.as_deref(), crate::time::utc_now());
             return Ok(EventFlush::Deferred { not_before });
         }

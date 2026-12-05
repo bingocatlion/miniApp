@@ -74,7 +74,12 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
         &JsValue::from_f64(error_code as f64),
     );
 
-    if let mp_sdk_core::errors::SdkError::Api { code, .. } = error {
+    let api_code = match &error {
+        mp_sdk_core::errors::SdkError::Api { code, .. } => Some(*code),
+        mp_sdk_core::errors::SdkError::Platform(error) => Some(error.code),
+        _ => None,
+    };
+    if let Some(code) = api_code {
         let _ = Reflect::set(
             &js_object,
             &JsValue::from_str("apiCode"),

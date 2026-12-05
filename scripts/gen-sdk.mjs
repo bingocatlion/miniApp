@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loadCatalog } from './contract/parse-catalog.mjs';
 import { buildCatalog, serialize, checkCatalogJson, CATALOG_JSON } from './contract/catalog-json.mjs';
-import { loadErrorCodes, ERROR_CODES_JSON } from './contract/error-codes.mjs';
+import { loadErrorCodes, renderSdkErrorCodes, ERROR_CODES_JSON, SDK_ERROR_CODES } from './contract/error-codes.mjs';
 import { buildPermissions, checkPermissions, appendixSkeleton, loadPermissions, PERMISSIONS_JSON } from './contract/permissions.mjs';
 import { CATALOG_MD } from './contract/parse-catalog.mjs';
 import { renderRust } from './contract/gen-rust.mjs';
@@ -38,6 +38,7 @@ export function renderAll() {
     [CATALOG_JSON, serialize(doc)],
     [LOG_FIELDS_JSON, buildLogFields(doc)],
     [ERROR_CODES_JSON, JSON.stringify({ contract_hash: doc.contract_hash, ...errors }, null, 2) + '\n'],
+    [SDK_ERROR_CODES, renderSdkErrorCodes(errors)],
     [PERMISSIONS_JSON, JSON.stringify(permissions, null, 2) + '\n'],
     ['crates/mp-server/src/repository/casbin_catalog_generated.rs', renderCasbinSeeds(permissions)],
     [RUST_GENERATED, renderRust(doc)],

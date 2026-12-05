@@ -702,3 +702,4 @@
 | 2026-12-05 | BF-20261205-DIST-HYBRID-PAGE-01 | Meilisearch 混合查询的小页丢失后续语义命中 | MVP2 / 搜索适配器 | 每页一条时原生接口先报告一个关键词命中，增大偏移才出现语义候选 | 两种引擎真实签名查询核对两页结果及宿主过滤 | [详情](docs/bugfix/BugFix-20261205-dist-hybrid-pagination.md) |
 | 2026-12-05 | BF-20261205-CATALOG-NULLABLE-TYPE-01 | API 兼容检查误报未变化的可空字段 | 契约生成与兼容检查 | 单独解析的 JSON Schema 类型数组按对象引用比较 | 分别解析的目录、类型顺序变换和真实类型变更测试 | [详情](docs/bugfix/BugFix-20261205-catalog-nullable-type.md) |
 | 2026-12-05 | BF-20261205-SWIFT-HOST-IM-01 | Swift 演示私聊合同等待 SDK 综合回执 | F6 / F7 双宿主联调 | 两个 Swift 探针共用运行时名称，夹具由该名称启用 OAuth 与 Store 断言 | 本机 Auth、Wire2、PG17 双账号在线互发、断线补齐七条位置核对 | [详情](docs/bugfix/BugFix-20261205-swift-host-im-contract.md) |
+| 2026-12-05 | BF-20261205-SDK-OAUTH-ERROR-01 | SDK 将标准 OAuth 拒绝误判为网络故障 | F6 / SDK HTTP 与 IM 凭据 | 旧解码要求错误体包含数字码 | SC-07 全码契约、标准 OAuth 错误名与 IM 凭据回环 | [详情](docs/bugfix/BugFix-20261205-sdk-oauth-error-mapping.md) |

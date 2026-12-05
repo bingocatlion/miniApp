@@ -14,6 +14,9 @@
 /// - 6.7: 文件操作错误提供错误类型标识
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum SdkError {
+    /// Structured error returned by a platform HTTP endpoint.
+    #[error(transparent)]
+    Platform(#[from] Box<crate::PlatformError>),
     /// 网络错误
     ///
     /// 包括连接失败、超时、DNS 解析失败等网络相关错误
@@ -183,7 +186,7 @@ impl SdkError {
             SdkError::OperationCancelled => "OperationCancelled",
 
             // Unknown/Other errors
-            SdkError::Api { .. } => "Unknown",
+            SdkError::Api { .. } | SdkError::Platform(_) => "Unknown",
             SdkError::Crypto(_) => "Unknown",
             SdkError::MessageError(_) => "Unknown",
             SdkError::InternalError(_) => "Unknown",
@@ -269,6 +272,7 @@ impl SdkError {
             Self::Auth(_) => 2000,
             Self::Serialization(_) => 3000,
             Self::Api { code, .. } => *code,
+            Self::Platform(error) => error.code,
             Self::Config(_) => 4000,
             Self::Validation(_) => 5000,
             Self::Crypto(_) => 6000,

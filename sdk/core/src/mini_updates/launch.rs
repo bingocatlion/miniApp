@@ -618,7 +618,7 @@ impl MpSdk {
 
     /// Keeps an explicit host or device rejection from becoming an offline allowance later.
     async fn reject_online_error(&self, error: SdkError) -> SdkResult<LaunchPlan> {
-        if matches!(error, SdkError::Api { code: 3400, .. }) {
+        if error.api_code() == Some(3400) {
             self.tickets.revoke_all()?;
             if let Some(cache) = &self.launch_cache {
                 let now = crate::time::utc_now().timestamp_millis();

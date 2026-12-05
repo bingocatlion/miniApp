@@ -12,7 +12,7 @@ use mp_kernel::{
     host_key::derive_sign_key,
     host_signature::{sign, HostSignatureRequest},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
@@ -274,12 +274,6 @@ struct SignedPost<'a, T> {
     request: &'a T,
 }
 
-#[derive(Deserialize)]
-struct Envelope<T> {
-    code: i32,
-    data: Option<T>,
-}
-
 impl MpSdk {
     /// Send one cataloged host-signed POST to its configured service origin.
     pub(crate) async fn post_host<M: MethodSpec>(&self, request: &M::Req) -> SdkResult<M::Resp> {
@@ -373,33 +367,31 @@ pub(crate) fn signed_post_size(request: &impl Serialize) -> SdkResult<usize> {
 impl crate::platform_http::PlatformReply {
     /// Applies the catalog envelope without discarding HTTP metadata before callers inspect it.
     pub(crate) fn decode<M: MethodSpec>(&self) -> SdkResult<M::Resp> {
+        use crate::platform_error::{read_envelope, EnvelopeError};
+
         let status = self.status;
+        let success = (200..300).contains(&status);
         let unexpected_status =
             || SdkError::NetworkError(format!("platform method {} returned HTTP {status}", M::ID));
         let invalid_response = || SdkError::SerializationError(M::ID.into());
-        let envelope: Envelope<M::Resp> = serde_json::from_slice(&self.body).map_err(|_| {
-            if (200..300).contains(&status) {
-                invalid_response()
-            } else {
-                unexpected_status()
+        let oauth_fallback = M::SURFACE == Surface::Oauth && (400..600).contains(&status);
+        match read_envelope(&self.body, oauth_fallback) {
+            Err(EnvelopeError::Rejected(error)) => {
+                tracing::debug!(
+                    method = M::ID,
+                    status,
+                    code = error.code,
+                    "platform request rejected"
+                );
+                Err(error.into())
             }
-        })?;
-        tracing::debug!(
-            method = M::ID,
-            status,
-            code = envelope.code,
-            "received platform response"
-        );
-        if envelope.code != 0 {
-            return Err(SdkError::Api {
-                code: envelope.code,
-                message: format!("platform method {} rejected", M::ID),
-            });
+            Ok(Some(data)) if success => {
+                tracing::debug!(method = M::ID, status, "received platform response");
+                serde_json::from_str(data.get()).map_err(|_| invalid_response())
+            }
+            _ if success => Err(invalid_response()),
+            _ => Err(unexpected_status()),
         }
-        if !(200..300).contains(&status) {
-            return Err(unexpected_status());
-        }
-        envelope.data.ok_or_else(invalid_response)
     }
 }
 
@@ -816,6 +808,117 @@ fn derive_and_clear_host_secret(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Constructs a platform reply without making a network request.
+    fn reply(status: u16, body: &[u8]) -> crate::platform_http::PlatformReply {
+        crate::platform_http::PlatformReply {
+            status,
+            body: Zeroizing::new(body.to_vec()),
+            #[cfg(feature = "updates")]
+            retry_after: None,
+        }
+    }
+
+    /// OAuth errors without a numeric code still classify as platform errors.
+    #[test]
+    fn decodes_oauth_error_without_platform_code() {
+        let error = reply(400, br#"{"error":"invalid_grant"}"#)
+            .decode::<mp_contract::OauthDeviceSession>()
+            .unwrap_err();
+        assert_eq!(error.error_code(), 3411);
+    }
+
+    /// SC-07: every nonzero code and validation-range member survives actual envelope decoding.
+    #[test]
+    fn maps_every_server_error_code_from_the_contract() {
+        use crate::RetryClass;
+        use serde_json::{json, Value};
+
+        let catalog: Value =
+            serde_json::from_str(include_str!("../../../docs/contracts/error-codes.json")).unwrap();
+        let codes = catalog["codes"].as_array().unwrap();
+        let ranges = catalog["ranges"].as_array().unwrap();
+        let exact = codes.iter().map(|entry| {
+            let code = entry["code"].as_i64().unwrap();
+            (code..=code, entry)
+        });
+        let ranged = ranges.iter().map(|entry| {
+            (
+                entry["from"].as_i64().unwrap()..=entry["to"].as_i64().unwrap(),
+                entry,
+            )
+        });
+        let mut seen = std::collections::HashSet::new();
+        for (range, entry) in exact.chain(ranged) {
+            for code in range.filter(|code| *code != 0) {
+                assert!(seen.insert(code));
+                let body = json!({"code": code, "data": {"not_the_success_dto": true}});
+                let status = u16::try_from(entry["http"].as_u64().unwrap()).unwrap();
+                let error = reply(status, body.to_string().as_bytes())
+                    .decode::<mp_contract::OauthDeviceSession>()
+                    .unwrap_err();
+                let failure = error.as_platform_error().unwrap();
+                let expected_class = catalog["retry_classes"][code.to_string()]
+                    .as_str()
+                    .unwrap_or("R0");
+                let expected_class: RetryClass =
+                    serde_json::from_value(json!(expected_class)).unwrap();
+                assert_eq!(i64::from(error.error_code()), code);
+                assert_eq!(
+                    failure.error_key,
+                    entry["i18n_key"].as_str().unwrap(),
+                    "{code}"
+                );
+                assert_eq!(failure.retry_class, expected_class, "{code}");
+                assert_eq!(
+                    error.is_retryable(),
+                    entry["retryable"].as_bool().unwrap(),
+                    "{code}"
+                );
+            }
+        }
+        assert_eq!(seen.len() + 1, crate::codes::CODES.len());
+    }
+
+    /// Explicit codes and server-supplied metadata take precedence over RFC and dictionary defaults.
+    #[test]
+    fn preserves_platform_error_metadata_without_logging_response_text() {
+        let body = br#"{"code":3402,"error":"invalid_grant","error_key":"issuer.revoked",
+            "message":"fixture issuer text","error_description":"unused fallback",
+            "request_id":"fixture-request","details":{"reason":"fixture detail"}}"#;
+        let error = reply(401, body)
+            .decode::<mp_contract::OauthDeviceSession>()
+            .unwrap_err();
+        let failure = error.as_platform_error().unwrap();
+        assert_eq!(failure.code, 3402);
+        assert_eq!(failure.error_key, "issuer.revoked");
+        assert_eq!(failure.message, "fixture issuer text");
+        assert_eq!(failure.request_id.as_deref(), Some("fixture-request"));
+        assert_eq!(
+            failure.details.as_ref().unwrap()["reason"],
+            "fixture detail"
+        );
+        assert!(!format!("{error} {error:?}").contains("fixture"));
+    }
+
+    /// RFC inference is scoped to OAuth error HTTP statuses and never overrides an explicit code.
+    #[test]
+    fn restricts_oauth_fallback_to_rfc_error_responses() {
+        let body = br#"{"error":"invalid_grant"}"#;
+        let dist = reply(400, body).decode::<mp_contract::DistManifestTokenRotate>();
+        assert!(matches!(dist, Err(SdkError::NetworkError(_))));
+        let success = reply(200, body).decode::<mp_contract::OauthDeviceSession>();
+        assert!(matches!(success, Err(SdkError::SerializationError(_))));
+        for invalid in [
+            br#"{"error":"invalid_grant","code":0}"#.as_slice(),
+            br#"{"error":"invalid_grant","code":null}"#,
+            br#"{"error":"invalid_grant","code":"3411"}"#,
+            br#"{"error":"unknown_oauth_error"}"#,
+        ] {
+            let result = reply(400, invalid).decode::<mp_contract::OauthDeviceSession>();
+            assert!(matches!(result, Err(SdkError::NetworkError(_))));
+        }
+    }
 
     /// The SDK retains the fixture's signing key and wipes the original credential buffer.
     #[test]

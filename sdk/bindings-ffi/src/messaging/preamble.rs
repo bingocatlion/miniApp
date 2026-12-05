@@ -1333,7 +1333,10 @@ pub(crate) fn map_channel_session_error(error: CoreSessionError) -> crate::error
         CoreSessionError::QuotaExceeded { .. } => crate::error::SdkError::QuotaExceeded,
         CoreSessionError::InternalError(_) => crate::error::SdkError::Internal,
         CoreSessionError::Api { code: 501, .. } => crate::error::SdkError::ApiError501,
-        CoreSessionError::Api { .. } => crate::error::SdkError::ApiError,
+        CoreSessionError::Platform(error) if error.code == 501 => crate::error::SdkError::ApiError501,
+        CoreSessionError::Api { .. } | CoreSessionError::Platform(_) => {
+            crate::error::SdkError::ApiError
+        }
         CoreSessionError::Crypto(_)
         | CoreSessionError::MessageError(_)
         | CoreSessionError::Unknown(_) => crate::error::SdkError::Unknown,

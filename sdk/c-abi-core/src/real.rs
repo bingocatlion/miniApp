@@ -676,7 +676,7 @@ fn sdk_error(error: SdkError) -> FfiError {
             FfiError::invalid_with_reason("invalid_config")
         }
         SdkError::Timeout => FfiError::new(9002, "operation timed out"),
-        SdkError::Api { code: 1302, .. } => FfiError::ticket_mismatch(),
+        error if error.error_code() == 1302 => FfiError::ticket_mismatch(),
         error => FfiError::new(error.error_code(), "platform SDK operation failed"),
     }
 }

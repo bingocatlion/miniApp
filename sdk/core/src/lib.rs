@@ -68,6 +68,7 @@ pub mod auth;
 pub mod bridge;
 pub mod cache;
 pub mod callbacks;
+mod codes;
 pub mod config;
 #[cfg(feature = "updates")]
 pub mod credential_store;
@@ -113,6 +114,7 @@ pub mod native_account;
 #[cfg(feature = "p2p")]
 pub mod p2p;
 pub mod platform_adapter;
+mod platform_error;
 mod platform_http;
 pub mod readiness;
 #[cfg(not(target_arch = "wasm32"))]
@@ -230,6 +232,7 @@ pub use messaging_client::{ClientDeviceInfo, Message as MessagingMessage};
 #[cfg(feature = "p2p")]
 pub use p2p::{P2pConfig, P2pServerState, P2pService};
 pub use platform_adapter::{get_current_platform, PlatformType, TransportType};
+pub use platform_error::{PlatformError, RetryClass};
 #[cfg(feature = "im")]
 pub use sdk_api::{PushTokenProvider, SdkApi, SdkDialogPage, SdkDialogSummary};
 pub use storage::{

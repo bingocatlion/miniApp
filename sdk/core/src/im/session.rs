@@ -321,7 +321,7 @@ impl AppSession {
     /// Opens the bound channel, allowing the trusted host to request consent when required.
     pub async fn im_with_consent(&self) -> SdkResult<Arc<AppImSession>> {
         match self.im().await {
-            Err(SdkError::Api { code: 3413, .. }) => {
+            Err(error) if error.api_code() == Some(3413) => {
                 self.authorize(&["im.session"], crate::developer_auth::Prompt::Consent)
                     .await?;
                 self.im().await
@@ -1029,6 +1029,7 @@ impl ImLease {
 fn im_error(error: SdkError) -> ImError {
     match error {
         SdkError::Api { code, message } => ImError::Api { code, message },
+        SdkError::Platform(error) => ImError::Platform(error),
         SdkError::NetworkError(message) => ImError::Network(message),
         SdkError::Timeout => ImError::Network("application IM authorization timed out".into()),
         other => ImError::Auth(other.to_string()),

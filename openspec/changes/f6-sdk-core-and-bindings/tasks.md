@@ -200,7 +200,8 @@
 ## 5. 错误映射（第 6–8 周，C1）
 
 - [ ] 5.1 合并 `error.rs` / `errors.rs` 为 `SdkError` 结构体，UDL 改 `[Error] interface SdkError`；验证上游变体全部折叠、编译通过
-- [ ] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
+- [x] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
+  - SC-07 通过宿主 HTTP 解码覆盖 75 个显式错误码和 7 个区间码。应用令牌验收 6 个 OAuth 错误名，IM 凭据回环合同核对 `slow_down`、R2 和请求 ID。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-error-mapping.md)
 - [ ] 5.3 9000–9099 表逐码触发测试与 `sdk.*` 三语 i18n 词条；验证表驱动测试每码一例、三语 key 校验通过
 
 ## 6. 离线队列（第 8–9 周，C1）

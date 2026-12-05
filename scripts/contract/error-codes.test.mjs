@@ -33,3 +33,9 @@ test('should_fail_when_a_code_is_duplicated', () => {
 test('should_map_oauth_standard_errors', () => {
   assert.ok(doc.oauth_errors.some((o) => o.code === 3411 && o.error === 'invalid_grant'));
 });
+
+test('should_read_each_nondefault_retry_class_from_the_dictionary', () => {
+  assert.deepEqual(doc.retry_classes, {
+    1101: 'R1', 1003: 'R2', 1005: 'R2', 3501: 'R2', 3601: 'R2', 3901: 'R3', 3902: 'R4',
+  });
+});

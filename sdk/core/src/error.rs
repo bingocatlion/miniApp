@@ -62,6 +62,10 @@ pub enum SdkError {
     #[error("API error: {code} - {message}")]
     Api { code: i32, message: String },
 
+    /// Structured error returned by a platform HTTP endpoint.
+    #[error(transparent)]
+    Platform(#[from] Box<crate::PlatformError>),
+
     /// Timeout error
     #[error("Operation timed out")]
     Timeout,
@@ -188,16 +192,31 @@ impl SdkError {
 
     /// Check if this is a retryable error
     pub fn is_retryable(&self) -> bool {
-        matches!(
-            self,
-            SdkError::NetworkError(_)
-                | SdkError::Timeout
-                | SdkError::Internal(_)
-                | SdkError::Api {
-                    code: 9001 | 9002,
-                    ..
-                }
-        )
+        match self {
+            Self::NetworkError(_) | Self::Timeout | Self::Internal(_) => true,
+            Self::Api {
+                code: 9001 | 9002, ..
+            } => true,
+            Self::Platform(error) => error.retryable,
+            _ => false,
+        }
+    }
+
+    /// Returns the platform error record when the HTTP endpoint supplied one.
+    pub fn as_platform_error(&self) -> Option<&crate::PlatformError> {
+        match self {
+            Self::Platform(error) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// Returns codes carried by API rejections, excluding local transport errors.
+    pub(crate) fn api_code(&self) -> Option<i32> {
+        match self {
+            Self::Api { code, .. } => Some(*code),
+            Self::Platform(error) => Some(error.code),
+            _ => None,
+        }
     }
 
     /// Returns a stable numeric error code (legacy compatibility)
@@ -222,6 +241,7 @@ impl SdkError {
             SdkError::Internal(_) => 14000,
             SdkError::Unknown(_) => 9999,
             SdkError::Api { code, .. } => *code,
+            SdkError::Platform(error) => error.code,
         }
     }
 
@@ -239,7 +259,7 @@ impl SdkError {
             SdkError::ConfigurationError(_) => "config",
             SdkError::SerializationError(_) => "serialization",
             SdkError::Parse(_) => "parse",
-            SdkError::Api { .. } => "api",
+            SdkError::Api { .. } | SdkError::Platform(_) => "api",
             SdkError::Timeout => "timeout",
             SdkError::PermissionDenied(_) => "permission",
             SdkError::NotFound(_) => "not_found",
@@ -279,6 +299,7 @@ impl SdkError {
             }
             SdkError::Parse(_) => "Response parsing failed. Please try again.".to_string(),
             SdkError::Api { message, .. } => message.clone(),
+            SdkError::Platform(error) => error.message.clone(),
             SdkError::Timeout => "Operation timed out. Please try again.".to_string(),
             SdkError::PermissionDenied(_) => {
                 "Permission denied. Please check your access rights.".to_string()
@@ -364,6 +385,7 @@ impl From<crate::errors::SdkError> for SdkError {
                 SdkError::SerializationError(message)
             }
             crate::errors::SdkError::Api { code, message } => SdkError::Api { code, message },
+            crate::errors::SdkError::Platform(error) => SdkError::Platform(error),
             crate::errors::SdkError::Config(message) => SdkError::ConfigurationError(message),
             crate::errors::SdkError::Validation(message) => SdkError::Validation(message),
             crate::errors::SdkError::Crypto(message)

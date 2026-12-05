@@ -389,6 +389,7 @@ fn map_core_error(error: mp_sdk_core::errors::SdkError) -> SdkError {
         mp_sdk_core::errors::SdkError::InternalError(_)
         | mp_sdk_core::errors::SdkError::MessageError(_)
         | mp_sdk_core::errors::SdkError::Api { .. }
+        | mp_sdk_core::errors::SdkError::Platform(_)
         | mp_sdk_core::errors::SdkError::Unknown(_) => SdkError::Internal,
     }
 }

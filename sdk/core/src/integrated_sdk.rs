@@ -50,6 +50,7 @@ fn map_core_sdk_error(error: CoreSdkError) -> SdkError {
         CoreSdkError::SerializationError(message) => SdkError::Serialization(message),
         CoreSdkError::Parse(message) => SdkError::Parse(message),
         CoreSdkError::Api { code, message } => SdkError::Api { code, message },
+        CoreSdkError::Platform(error) => SdkError::Platform(error),
         CoreSdkError::Timeout => SdkError::RpcTimeout,
         CoreSdkError::PermissionDenied(message) => SdkError::Auth(message),
         CoreSdkError::NotFound(message) => SdkError::InvalidInput(message),

@@ -13,7 +13,7 @@ use mp_contract::{
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use rand::{rngs::OsRng, RngCore};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,7 +22,12 @@ use tokio::time::Instant;
 use web_time::Instant;
 use zeroize::Zeroizing;
 
-use crate::{app_session::AppSession, device_session::DeviceSession, MpSdk, SdkError, SdkResult};
+use crate::{
+    app_session::AppSession,
+    device_session::DeviceSession,
+    platform_error::{read_envelope, EnvelopeError},
+    MpSdk, SdkError, SdkResult,
+};
 
 const ACCESS_TTL_MAX: u64 = 900;
 pub(crate) const CODE_TTL_MAX: i64 = 60;
@@ -276,11 +281,7 @@ impl AppTokenProvider {
         let body = Zeroizing::new(serde_json::to_vec(&request).map_err(|_| invalid_receipt())?);
         let (status, bytes) =
             post(sdk, device, OauthAuthorize::PATH, "application/json", body).await?;
-        let response: AuthEnvelope = decode(status, &bytes)?;
-        if response.code != 0 {
-            return Err(auth_rejected(response.code));
-        }
-        let data = response.data.ok_or_else(invalid_receipt)?;
+        let data: OauthAuthorizeResponse = decode_envelope(status, &bytes)?;
         let code = data.code.map(Zeroizing::new);
         match data.status.as_str() {
             "login_required" => return Err(auth_rejected(9011)),
@@ -348,10 +349,7 @@ pub(crate) async fn logout_native(sdk: &MpSdk, device: &DeviceSession) -> SdkRes
         Zeroizing::new(b"{}".to_vec()),
     )
     .await?;
-    let reply: AuthError = decode(status, &body)?;
-    if reply.code != 0 {
-        return Err(auth_rejected(reply.code));
-    }
+    read_auth_envelope(status, &body)?;
     Ok(())
 }
 
@@ -389,7 +387,7 @@ pub(crate) async fn auth_json<T: DeserializeOwned>(
     auth_body(sdk, device, path, body).await
 }
 
-/// Reads a typed success envelope and retains only the platform code on rejection.
+/// Reads a typed success envelope or returns the platform rejection record.
 pub(crate) async fn auth_body<T: DeserializeOwned>(
     sdk: &MpSdk,
     device: &DeviceSession,
@@ -402,40 +400,51 @@ pub(crate) async fn auth_body<T: DeserializeOwned>(
 
 /// Unwraps standard Auth success data and preserves the issuer's error code.
 pub(crate) fn decode_envelope<T: DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
-    let response: TypedAuthEnvelope<T> = decode(status, body)?;
-    if response.code != 0 {
-        return Err(auth_rejected(response.code));
+    let data = read_auth_envelope(status, body)?.ok_or_else(invalid_receipt)?;
+    serde_json::from_str(data.get()).map_err(|_| invalid_receipt())
+}
+
+/// Reads Auth's envelope independently of the success DTO and verifies the HTTP status.
+fn read_auth_envelope(status: u16, body: &[u8]) -> SdkResult<Option<&serde_json::value::RawValue>> {
+    match read_envelope(body, (400..600).contains(&status)) {
+        Err(EnvelopeError::Rejected(error)) => Err(error.into()),
+        result if (200..300).contains(&status) => result.map_err(|_| invalid_receipt()),
+        _ => Err(SdkError::NetworkError(format!("SDK OAuth HTTP {status}"))),
     }
-    response.data.ok_or_else(invalid_receipt)
 }
 
-#[derive(Deserialize)]
-struct TypedAuthEnvelope<T> {
-    code: i32,
-    data: Option<T>,
-}
-
-#[derive(Deserialize)]
-struct AuthEnvelope {
-    code: i32,
-    data: Option<OauthAuthorizeResponse>,
-}
-
-#[derive(Deserialize)]
-struct AuthError {
-    code: i32,
-}
-
-/// Handles wrapped Auth errors and typed JSON successes without retaining error bodies.
+/// Decodes endpoints with a bare OAuth success body and a platform or RFC error body.
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(status: u16, body: &[u8]) -> SdkResult<T> {
     if !(200..300).contains(&status) {
-        return Err(serde_json::from_slice::<AuthError>(body)
-            .ok()
-            .filter(|error| error.code != 0)
-            .map(|error| auth_rejected(error.code))
-            .unwrap_or_else(|| SdkError::NetworkError(format!("SDK OAuth HTTP {status}"))));
+        read_auth_envelope(status, body)?;
     }
     serde_json::from_slice(body).map_err(|_| invalid_receipt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The raw OAuth token response decoder resolves standard error-only grant responses.
+    #[test]
+    fn maps_standard_token_errors_to_the_platform_dictionary() {
+        for (name, code) in [
+            ("invalid_client", 3410),
+            ("invalid_grant", 3411),
+            ("invalid_scope", 3412),
+            ("consent_required", 3413),
+            ("invalid_request", 3417),
+            ("slow_down", 1005),
+        ] {
+            let body =
+                serde_json::json!({"error": name, "error_description": "issuer description"});
+            let result = decode::<OauthTokenDeviceResponse>(400, body.to_string().as_bytes());
+            let error = result.err().unwrap();
+            let failure = error.as_platform_error().unwrap();
+            assert_eq!(failure.code, code, "{name}");
+            assert_eq!(failure.message, "issuer description");
+        }
+    }
 }
 
 struct Grant {

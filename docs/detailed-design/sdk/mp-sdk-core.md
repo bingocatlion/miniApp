@@ -827,6 +827,16 @@ pub struct SdkError {
 | 启动票据不符 | `1302 TenantAccessDenied`（`details.reason=ticket_mismatch`） |
 | 参数 | `1001 InvalidParams`（与服务端同码，`details.fields[]`） |
 
+Rust 宿主可通过 `SdkError::as_platform_error()` 读取宿主签名请求、Auth 或 IM 凭据交换的服务端拒绝记录。`retry_class` 来自错误码词典，调用方应用类别时仍须遵守请求自身的重放条件。日志使用 `Display` 或 `Debug`，显示服务端文案时读取 `message`。
+
+```rust
+fn platform_retry_class(error: &mp_sdk_core::SdkError) -> Option<mp_sdk_core::RetryClass> {
+    error.as_platform_error().map(|failure| failure.retry_class)
+}
+```
+
+Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-sdk.mjs` 生成。OAuth 错误名对应多个码时，无数字字段的响应使用词典同一行的首个码，例如 `invalid_client` 对应 `3410`，`invalid_grant` 对应 `3411`。有数字字段时保留具体的服务端码。未知数字码保留原值，恢复类别为 R0。
+
 **SDK 本地错误码（`error-codes.md` 保留段 9000–9099 的唯一定义处）**；均不经服务端，i18n key 前缀 `sdk.`，三语言词条随 SDK 发布：
 
 | 码 | 名 | error_key | 可重试 / 类别 | 触发 |

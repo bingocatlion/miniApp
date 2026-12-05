@@ -182,15 +182,8 @@ impl ManifestTokenProvider<'_> {
             Ok(response) => response,
             Err(error)
                 if enrollment.manifest.expires_at() > crate::time::utc_now()
-                    && matches!(
-                        error,
-                        SdkError::NetworkError(_)
-                            | SdkError::Timeout
-                            | SdkError::Api {
-                                code: 1003 | 1005,
-                                ..
-                            }
-                    ) =>
+                    && (matches!(error, SdkError::NetworkError(_) | SdkError::Timeout)
+                        || matches!(error.api_code(), Some(1003 | 1005))) =>
             {
                 tracing::debug!(
                     code = error.error_code(),
@@ -335,8 +328,10 @@ impl DeviceSessionProvider {
         state.session = None;
         let requested_at = Instant::now();
         let reply = match exchange(anonymous.clone()).await {
-            Err(error @ SdkError::Api { code, .. })
-                if !matches!(code, 1000 | 1003) && !rejected_device(code) =>
+            Err(error)
+                if error
+                    .api_code()
+                    .is_some_and(|code| !matches!(code, 1000 | 1003) && !rejected_device(code)) =>
             {
                 state.session = Some((None, anonymous));
                 return Err(error);
