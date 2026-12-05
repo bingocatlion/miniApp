@@ -445,9 +445,9 @@ impl MpSdk {
                 return media::compress_image(self, call).await;
             }
             #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-            "MPMedia.compressVideo" | "MPMedia.transcode" => {
+            "MPMedia.compressVideo" | "MPMedia.transcode" | "MPMedia.compose" => {
                 let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
-                return media::submit_video(self, call, event == "MPMedia.transcode").await;
+                return media::submit_video(self, call, event).await;
             }
             _ => {}
         }

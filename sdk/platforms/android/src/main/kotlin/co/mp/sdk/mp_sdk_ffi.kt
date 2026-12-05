@@ -2119,6 +2119,10 @@ internal open class UniffiVTableCallbackInterfaceVirtualPathResolver(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2555,6 +2559,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(`ptr`: Pointer,`compositionJson`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(`ptr`: Pointer,`options`: RustBuffer.ByValue,
@@ -2984,6 +2990,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(`ptr`: Pointer,`ui`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -3637,6 +3645,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video(
@@ -4040,6 +4050,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor(
     ): Short
@@ -4697,6 +4709,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json() != 3612.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5301,6 +5316,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714.toShort()) {
@@ -12214,6 +12232,8 @@ public interface MediaClientInterface {
 
     fun `cancelVideoTask`(`taskId`: kotlin.String): AppVideoTask
 
+    suspend fun `composeVideoJson`(`compositionJson`: kotlin.String): AppVideoTask
+
     suspend fun `compressImage`(`options`: CompressImageOptions): CompressedImage
 
     suspend fun `compressVideo`(`options`: CompressVideoOptions): AppVideoTask
@@ -12318,6 +12338,27 @@ open class MediaClient: Disposable, AutoCloseable, MediaClientInterface {
     )
     }
 
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `composeVideoJson`(`compositionJson`: kotlin.String) : AppVideoTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(
+                thisPtr,
+                FfiConverterString.lower(`compositionJson`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAppVideoTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
 
 
     @Throws(SdkException::class)
@@ -17736,6 +17777,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setConsentUi`(`ui`: PlatformConsentUi)
 
+    fun `setMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor)
+
     fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
 
     fun `setPathResolver`(`resolver`: VirtualPathResolver)
@@ -17861,6 +17904,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(
         it, FfiConverterTypePlatformConsentUi.lower(`ui`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(
+        it, FfiConverterTypePlatformMediaCompositionProcessor.lower(`processor`),_status)
 }
     }
 

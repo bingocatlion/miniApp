@@ -3,9 +3,13 @@
 use std::{
     collections::HashMap,
     fs::File,
+    future::Future,
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
     time::Duration,
 };
 
@@ -160,6 +164,27 @@ pub(crate) struct VideoTasks {
 }
 
 impl VideoTasks {
+    /// Schedules a single ticket-owned media job on the common encoder concurrency limit.
+    pub(super) fn submit<F>(
+        &self,
+        sdk: &MpSdk,
+        lifetime: AppLifetime,
+        id: String,
+        operation: impl FnOnce(AppLifetime, Arc<VideoTask>) -> F + Send + 'static,
+    ) -> SdkResult<AppVideoTask>
+    where
+        F: Future<Output = SdkResult<(TempDir, String)>> + Send + 'static,
+    {
+        lifetime.check()?;
+        let (task, initial) = self.insert(id)?;
+        sdk.runtime().spawn(async move {
+            if let Err(error) = task.run(lifetime, operation).await {
+                tracing::debug!(code = error.record().code, "video task worker unavailable");
+            }
+        });
+        Ok(initial)
+    }
+
     /// Reserves a task without evicting completed results that the launch may still query.
     fn insert(&self, task_id: String) -> SdkResult<(Arc<VideoTask>, AppVideoTask)> {
         let mut tasks = self.tasks.lock().map_err(|_| task_store_error())?;
@@ -210,6 +235,75 @@ pub(crate) struct VideoTask {
 }
 
 impl VideoTask {
+    /// Waits for an encoder slot before starting work for the active launch.
+    async fn run<F>(
+        self: Arc<Self>,
+        lifetime: AppLifetime,
+        operation: impl FnOnce(AppLifetime, Arc<Self>) -> F,
+    ) -> SdkResult<()>
+    where
+        F: Future<Output = SdkResult<(TempDir, String)>>,
+    {
+        let _worker = tokio::select! {
+            biased;
+            () = lifetime.ended() => { self.cancel()?; return Ok(()); }
+            () = self.cancelled.cancelled() => return Ok(()),
+            worker = VIDEO_WORKERS.acquire() => worker.map_err(|_| task_store_error())?,
+        };
+        if !self.start()? {
+            return Ok(());
+        }
+        let result = operation(lifetime.clone(), self.clone()).await;
+        self.finish(&lifetime, result)
+    }
+
+    /// Cancels work when the logical task or the launch lifetime ends.
+    pub(super) async fn ended(&self, lifetime: &AppLifetime) -> SdkResult<()> {
+        tokio::select! {
+            biased;
+            () = lifetime.ended() => { self.cancel()?; }
+            () = self.cancelled.cancelled() => {},
+        }
+        Ok(())
+    }
+
+    /// Keeps scratch files alive until a native worker completes or acknowledges cancellation.
+    pub(super) async fn wait_for_encoder<T, C>(
+        &self,
+        lifetime: &AppLifetime,
+        operation: impl Future<Output = SdkResult<T>>,
+        mut cancel: impl FnMut() -> C,
+    ) -> SdkResult<T>
+    where
+        C: Future<Output = SdkResult<()>>,
+    {
+        let started = AtomicBool::new(false);
+        let operation = async {
+            started.store(true, Ordering::Relaxed);
+            operation.await
+        };
+        tokio::pin!(operation);
+        tokio::select! {
+            biased;
+            ended = self.ended(lifetime) => ended?,
+            result = &mut operation => return result,
+        }
+        if !started.load(Ordering::Relaxed) {
+            return Err(SdkError::operation_cancelled());
+        }
+        loop {
+            if cancel().await.is_err() {
+                tracing::debug!("native video cancellation callback failed");
+            }
+            if tokio::time::timeout(CANCEL_RETRY, &mut operation)
+                .await
+                .is_ok()
+            {
+                return Err(SdkError::operation_cancelled());
+            }
+        }
+    }
+
     /// Reads the task under the same lock used to settle completion and cancellation.
     fn snapshot(&self) -> SdkResult<MutexGuard<'_, AppVideoTask>> {
         self.snapshot.lock().map_err(|_| task_store_error())
@@ -308,15 +402,10 @@ impl MediaClient {
             .ok_or_else(|| unsupported_error("native video processor unavailable"))?;
         let id = uuid::Uuid::new_v4().to_string();
         let job = VideoJob::prepare(&self.app, id.clone(), path, native?, transcode_codec).await?;
-        lifetime.check()?;
-        let (task, initial) = tasks.insert(id)?;
         let app = self.app.clone();
-        sdk.runtime().spawn(async move {
-            if let Err(error) = job.run(app, processor, lifetime, task).await {
-                tracing::debug!(code = error.record().code, "video task worker unavailable");
-            }
-        });
-        Ok(initial)
+        tasks.submit(&sdk, lifetime, id, move |lifetime, task| async move {
+            job.encode(app, processor, &lifetime, &task).await
+        })
     }
 
     /// Reads the status and approved output path for a task from this launch.
@@ -337,7 +426,7 @@ impl MediaClient {
     }
 
     /// Resolves the enabled media capability and the table for the exact active ticket.
-    fn video_context(&self) -> SdkResult<(Arc<MpSdk>, AppLifetime, Arc<VideoTasks>)> {
+    pub(super) fn video_context(&self) -> SdkResult<(Arc<MpSdk>, AppLifetime, Arc<VideoTasks>)> {
         let sdk = self.app.require_capability("media")?;
         let lifetime = self.app.lifetime(&sdk)?;
         let tasks = sdk.video_tasks(&self.app)?;
@@ -384,27 +473,6 @@ impl VideoJob {
         .await
     }
 
-    /// Retains the scratch directory until the encoder stops and suppresses stale publications.
-    async fn run(
-        self,
-        app: AppSession,
-        processor: Arc<dyn PlatformMediaProcessor>,
-        lifetime: AppLifetime,
-        task: Arc<VideoTask>,
-    ) -> SdkResult<()> {
-        let _worker = tokio::select! {
-            biased;
-            () = lifetime.ended() => { task.cancel()?; return Ok(()); }
-            () = task.cancelled.cancelled() => return Ok(()),
-            worker = VIDEO_WORKERS.acquire() => worker.map_err(|_| task_store_error())?,
-        };
-        if !task.start()? {
-            return Ok(());
-        }
-        let result = self.encode(app, processor, &lifetime, &task).await;
-        task.finish(&lifetime, result)
-    }
-
     /// Calls the processor, propagates cancellation, and verifies a fresh MP4 under the sandbox.
     async fn encode(
         self,
@@ -432,28 +500,9 @@ impl VideoJob {
                 processor.process_video_upload(request).await
             }
         };
-        tokio::pin!(encode);
-        let result = tokio::select! {
-            biased;
-            () = lifetime.ended() => { task.cancel()?; None }
-            () = task.cancelled.cancelled() => None,
-            encoded = &mut encode => Some(encoded),
-        };
-        let Some(result) = result else {
-            // A foreign callback can still be installing its native cancellation handle.
-            loop {
-                if processor.cancel_media_task(&task_id).await.is_err() {
-                    tracing::debug!("native video cancellation callback failed");
-                }
-                if tokio::time::timeout(CANCEL_RETRY, &mut encode)
-                    .await
-                    .is_ok()
-                {
-                    return Err(SdkError::operation_cancelled());
-                }
-            }
-        };
-        let result = result?;
+        let result = task
+            .wait_for_encoder(lifetime, encode, || processor.cancel_media_task(&task_id))
+            .await?;
         if let Some(codec) = transcode_codec {
             verify_codec(codec, result.video_result_json.as_deref())?;
         }
@@ -508,7 +557,7 @@ fn verify_codec(expected: VideoCodec, receipt: Option<&str>) -> SdkResult<()> {
 }
 
 /// Verifies container bytes and rejects a processor that simply copies source data.
-fn verify_mp4(input: &Path, output: &Path) -> SdkResult<()> {
+pub(super) fn verify_mp4(input: &Path, output: &Path) -> SdkResult<()> {
     let mut destination = File::open(output).map_err(|_| video_io())?;
     let mut header = [0; 12];
     destination
@@ -556,7 +605,7 @@ fn identical_bytes(mut source: File, mut destination: File) -> SdkResult<bool> {
 }
 
 /// Converts a validated native path for the existing platform codec callback.
-fn path_string(path: PathBuf) -> SdkResult<String> {
+pub(super) fn path_string(path: PathBuf) -> SdkResult<String> {
     path.into_os_string()
         .into_string()
         .map_err(|_| SdkError::invalid_input("unsupported native filename encoding"))
@@ -568,6 +617,6 @@ fn task_store_error() -> SdkError {
 }
 
 /// Reports a sandbox I/O failure without disclosing local filenames.
-fn video_io() -> SdkError {
+pub(super) fn video_io() -> SdkError {
     SdkError::file_operation("application video files unavailable")
 }

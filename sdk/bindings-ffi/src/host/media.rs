@@ -6,7 +6,11 @@ use mp_sdk_core::app_session::{AppVideoTask as CoreVideoTask, MediaClient as Cor
 
 use crate::{
     error::FfiResult,
-    file::{media_status_from_core, PlatformMediaProcessor, PlatformMediaProcessorAdapter},
+    file::{
+        media_status_from_core, PlatformMediaCompositionProcessor,
+        PlatformMediaCompositionProcessorAdapter, PlatformMediaProcessor,
+        PlatformMediaProcessorAdapter,
+    },
     MediaTaskStatus, SdkError,
 };
 
@@ -41,6 +45,28 @@ impl From<CoreVideoTask> for AppVideoTask {
 }
 
 impl MpSdkBuilder {
+    /// Installs the trusted native composition processor before initialization.
+    pub fn set_media_composition_processor(
+        &self,
+        processor: Arc<dyn PlatformMediaCompositionProcessor>,
+    ) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured {
+            composition_processor,
+            ..
+        } = &mut *foundation
+        else {
+            return Err(SdkError::already_exists());
+        };
+        *composition_processor = Some(Arc::new(PlatformMediaCompositionProcessorAdapter {
+            processor,
+        }));
+        Ok(())
+    }
+
     /// Registers the native video processor before the SDK is initialized.
     pub fn set_media_processor(&self, processor: Arc<dyn PlatformMediaProcessor>) -> FfiResult<()> {
         let mut foundation = self
@@ -69,6 +95,13 @@ impl AppSession {
 }
 
 impl MediaClient {
+    /// Queues a composition from the application timeline protocol serialized as JSON.
+    pub async fn compose_video_json(&self, composition_json: String) -> FfiResult<AppVideoTask> {
+        let options = serde_json::from_str(&composition_json)
+            .map_err(|_| mp_sdk_core::SdkError::invalid_input("invalid application composition"))?;
+        Ok(self.0.compose_video(options).await?.into())
+    }
+
     /// Encodes an existing application image and reports its new virtual path and dimensions.
     pub async fn compress_image(
         &self,

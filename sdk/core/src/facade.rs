@@ -84,6 +84,9 @@ pub struct MpSdk {
     pub(crate) path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
     #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
     pub(crate) media_processor: Option<Arc<dyn crate::file::PlatformMediaProcessor>>,
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) media_composition_processor:
+        Option<Arc<dyn crate::file::PlatformMediaCompositionProcessor>>,
     #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
@@ -493,6 +496,8 @@ pub struct MpSdkBuilder {
     path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
     #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
     media_processor: Option<Arc<dyn crate::file::PlatformMediaProcessor>>,
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    media_composition_processor: Option<Arc<dyn crate::file::PlatformMediaCompositionProcessor>>,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -533,6 +538,8 @@ impl MpSdkBuilder {
             path_resolver: None,
             #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
             media_processor: None,
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            media_composition_processor: None,
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -608,6 +615,16 @@ impl MpSdkBuilder {
         processor: Arc<dyn crate::file::PlatformMediaProcessor>,
     ) -> Self {
         self.media_processor = Some(processor);
+        self
+    }
+
+    /// Installs the trusted native renderer for app-session video composition.
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    pub fn media_composition_processor(
+        mut self,
+        processor: Arc<dyn crate::file::PlatformMediaCompositionProcessor>,
+    ) -> Self {
+        self.media_composition_processor = Some(processor);
         self
     }
 
@@ -733,6 +750,17 @@ impl MpSdkBuilder {
             };
             #[cfg(not(all(feature = "media", feature = "updates", not(target_arch = "wasm32"))))]
             let same_media_processor = true;
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            let same_composition_processor = match (
+                &self.media_composition_processor,
+                &instance.media_composition_processor,
+            ) {
+                (None, None) => true,
+                (Some(configured), Some(previous)) => Arc::ptr_eq(configured, previous),
+                _ => false,
+            };
+            #[cfg(not(all(feature = "media", feature = "updates", not(target_arch = "wasm32"))))]
+            let same_composition_processor = true;
             #[cfg(feature = "updates")]
             let same_provider = match (
                 &self.host_user_token_provider,
@@ -766,6 +794,7 @@ impl MpSdkBuilder {
                 && same_prefix
                 && same_path_resolver
                 && same_media_processor
+                && same_composition_processor
                 && same_provider
                 && same_identity
                 && same_storage
@@ -834,6 +863,8 @@ impl MpSdkBuilder {
             path_resolver: self.path_resolver,
             #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
             media_processor: self.media_processor,
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            media_composition_processor: self.media_composition_processor,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
             #[cfg(feature = "updates")]

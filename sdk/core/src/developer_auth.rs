@@ -131,15 +131,16 @@ impl AppSession {
             &["openid"],
             &path,
             Some("view=app"),
-            async |sdk, url, headers| {
+            |sdk, url, bearer| async move {
                 let gate = sdk.bindings.oauth_gate(self)?;
                 let mut pending = gate.write().await;
                 self.oauth_context(&[])?;
                 let origin = sdk.auth();
+                let headers = [("authorization", bearer.as_str())];
                 #[cfg(not(target_arch = "wasm32"))]
-                let reply = origin.delete(url, headers, sdk.runtime()).await?;
+                let reply = origin.delete(url, &headers, sdk.runtime()).await?;
                 #[cfg(target_arch = "wasm32")]
-                let reply = origin.delete(url, headers).await?;
+                let reply = origin.delete(url, &headers).await?;
                 let result =
                     decode_envelope::<OpenAuthorizationsRevokeResponse>(reply.status, &reply.body)
                         .map(|_| ());
@@ -150,8 +151,8 @@ impl AppSession {
                 {
                     *pending = true;
                     sdk.bindings.clear_oauth_tokens(self)?;
-                    self.publish_auth_revocation(sdk);
-                    self.finish_oauth_cleanup(sdk, &mut pending).await?;
+                    self.publish_auth_revocation(&sdk);
+                    self.finish_oauth_cleanup(&sdk, &mut pending).await?;
                 }
                 result
             },
@@ -199,42 +200,51 @@ impl AppSession {
         query: Option<&str>,
         decode_reply: impl Fn(u16, &[u8]) -> SdkResult<T>,
     ) -> SdkResult<T> {
-        self.with_app_access(scopes, path, query, async |sdk, url, headers| {
+        let decode_reply = &decode_reply;
+        self.with_app_access(scopes, path, query, |sdk, url, bearer| async move {
             let origin = sdk.auth();
+            let headers = [("authorization", bearer.as_str())];
             #[cfg(not(target_arch = "wasm32"))]
-            let reply = origin.get(url, headers, sdk.runtime()).await?;
+            let reply = origin.get(url, &headers, sdk.runtime()).await?;
             #[cfg(target_arch = "wasm32")]
-            let reply = origin.get(url, headers).await?;
+            let reply = origin.get(url, &headers).await?;
             decode_reply(reply.status, &reply.body)
         })
         .await
     }
 
     /// Runs a request against the configured issuer within the bound launch lifetime.
-    pub(crate) async fn with_app_access<T>(
+    pub(crate) async fn with_app_access<T, F>(
         &self,
         scopes: &[&str],
         path: &str,
         query: Option<&str>,
-        mut send: impl AsyncFnMut(&MpSdk, url::Url, &[(&'static str, &str)]) -> SdkResult<T>,
-    ) -> SdkResult<T> {
+        mut send: impl FnMut(std::sync::Arc<MpSdk>, url::Url, Zeroizing<String>) -> F,
+    ) -> SdkResult<T>
+    where
+        F: std::future::Future<Output = SdkResult<T>>,
+    {
         let approved = normalize_scopes(scopes)?;
         let (sdk, _) = self.oauth_context(&approved)?;
         let lifetime = self.lifetime(&sdk)?;
         let provider = self.token_provider(scopes)?;
         let operation = async {
-            let data = provider
-                .with_access(async |receipt| {
-                    self.oauth_context(&approved)?;
-                    let origin = sdk.auth();
-                    let mut url = origin.url().clone();
-                    url.set_path(path);
-                    url.set_query(query);
-                    let bearer = Zeroizing::new(format!("Bearer {}", receipt.access_token()));
-                    let headers = [("authorization", bearer.as_str())];
-                    send(&sdk, url, &headers).await
-                })
-                .await?;
+            let mut url = sdk.auth().url().clone();
+            url.set_path(path);
+            url.set_query(query);
+            let mut receipt = provider.current().await?;
+            let mut retried = false;
+            let data = loop {
+                self.oauth_context(&approved)?;
+                let bearer = Zeroizing::new(format!("Bearer {}", receipt.access_token()));
+                match send(sdk.clone(), url.clone(), bearer).await {
+                    Err(error) if error.error_code() == 1101 && !retried => {
+                        receipt = provider.refresh_expired(&receipt).await?;
+                        retried = true;
+                    }
+                    outcome => break outcome?,
+                }
+            };
             self.oauth_context(&approved)?;
             lifetime.check()?;
             Ok(data)

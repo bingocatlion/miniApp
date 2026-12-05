@@ -300,6 +300,22 @@ val transcode = media.transcodeVideo(TranscodeVideoOptions(
 ))
 ```
 
+### Swift 和 Kotlin 的应用视频合成
+
+构建 SDK 前调用 `setMediaCompositionProcessor` 安装支持所需轨道的宿主处理器，再通过 `AppSession.media().composeVideoJson` 提交时间线。JSON 使用 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia) 的字段，轨道素材引用来自应用授权的 Open API 文件。SDK 使用该启动票据的虚拟路径解析器与签名下载。宿主实现所支持的轨道和编码选项决定可接受的时间线。
+
+```swift
+try builder.setMediaCompositionProcessor(processor: renderer)
+// 构建 SDK 并绑定启动票据后调用。
+let task = try await appSession.media().composeVideoJson(compositionJson: timelineRequest)
+```
+
+```kotlin
+builder.setMediaCompositionProcessor(renderer)
+// 构建 SDK 并绑定启动票据后调用。
+val task = appSession.media().composeVideoJson(timelineRequest)
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。

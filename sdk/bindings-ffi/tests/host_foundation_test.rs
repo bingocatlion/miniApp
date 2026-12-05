@@ -384,12 +384,20 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "fun setMediaProcessor(processor: PlatformMediaProcessor)",
         ),
         (
+            "func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor) throws",
+            "fun setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor)",
+        ),
+        (
             "func compressVideo(options: CompressVideoOptions) async throws",
             "suspend fun compressVideo(options: CompressVideoOptions): AppVideoTask",
         ),
         (
             "func transcodeVideo(options: TranscodeVideoOptions) async throws",
             "suspend fun transcodeVideo(options: TranscodeVideoOptions): AppVideoTask",
+        ),
+        (
+            "func composeVideoJson(compositionJson: String) async throws",
+            "suspend fun composeVideoJson(compositionJson: kotlin.String): AppVideoTask",
         ),
         (
             "func videoTask(taskId: String) throws",

@@ -213,6 +213,23 @@ const { path: compressedVideo } = await task
 const { path: mp4 } = await sdk.media.transcode({ path: selectedVirtualPath, container: 'mp4', videoCodec: 'h264' })
 ```
 
+`compose` 需要宿主注册合成处理器，应用持有 `media`、`file` 能力和 `file.read` 授权。使用上传后获得的文件引用填充 `source.file_id`。时间线内的字段沿用桥协议的下划线命名。成功结果返回当前应用临时目录中的 MP4 虚拟路径。
+
+```ts
+const task = sdk.media.compose({
+  timeline: {
+    duration_ms: 1500,
+    canvas: { width: 640, height: 360 },
+    tracks: [{
+      id: 'base', kind: 'video', source: { file_id: uploadedFileRef },
+      time: { start_ms: 0, duration_ms: 1500, source_start_ms: 500 },
+    }],
+  },
+  output: { container: 'mp4', resolution: [640, 360] },
+})
+const { path: composition } = await task
+```
+
 ## 8. mp.store
 
 ```ts

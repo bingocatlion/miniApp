@@ -111,7 +111,7 @@ fn options(filename: &str) -> CompressVideoOptions {
 }
 
 /// Waits on a bounded interval for a native job to reach a terminal snapshot.
-async fn terminal(client: &MediaClient, id: &str) -> AppVideoTask {
+pub(super) async fn terminal(client: &MediaClient, id: &str) -> AppVideoTask {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let task = client.video_task(id.into()).unwrap();
@@ -249,7 +249,7 @@ impl EventListener for MediaEvents {
 }
 
 /// Invokes one media operation with the same flattened envelope as the mini-program client.
-async fn invoke_media(
+pub(super) async fn invoke_media(
     sdk: &MpSdk,
     app: &str,
     ticket: &str,

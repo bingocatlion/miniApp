@@ -150,6 +150,9 @@ interface MpSdkBuilder {
     [Throws=SdkError]
     void set_media_processor(PlatformMediaProcessor processor);
 
+    [Throws=SdkError]
+    void set_media_composition_processor(PlatformMediaCompositionProcessor processor);
+
     [Async, Throws=SdkError]
     MpSdk build();
 };
@@ -465,6 +468,9 @@ interface MediaClient {
 
     [Async, Throws=SdkError]
     AppVideoTask transcode_video(TranscodeVideoOptions options);
+
+    [Async, Throws=SdkError]
+    AppVideoTask compose_video_json(string composition_json);
 
     [Throws=SdkError]
     AppVideoTask video_task(string task_id);

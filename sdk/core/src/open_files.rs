@@ -81,18 +81,20 @@ impl crate::app_session::AppSession {
         request_id: &str,
         body: Zeroizing<Vec<u8>>,
     ) -> SdkResult<Option<Box<RawValue>>> {
-        self.with_app_access(&["file.write"], path, None, async |sdk, url, headers| {
-            let mut headers = headers.to_vec();
-            headers.push(("content-type", "application/json"));
-            headers.push(("x-request-id", request_id));
-            #[cfg(not(target_arch = "wasm32"))]
-            let reply = sdk
-                .auth()
-                .post(url, &headers, body.clone(), sdk.runtime())
-                .await?;
-            #[cfg(target_arch = "wasm32")]
-            let reply = sdk.auth().post(url, &headers, body.clone()).await?;
-            response_data(reply)
+        self.with_app_access(&["file.write"], path, None, |sdk, url, bearer| {
+            let body = body.clone();
+            async move {
+                let headers = [
+                    ("authorization", bearer.as_str()),
+                    ("content-type", "application/json"),
+                    ("x-request-id", request_id),
+                ];
+                #[cfg(not(target_arch = "wasm32"))]
+                let reply = sdk.auth().post(url, &headers, body, sdk.runtime()).await?;
+                #[cfg(target_arch = "wasm32")]
+                let reply = sdk.auth().post(url, &headers, body).await?;
+                response_data(reply)
+            }
         })
         .await
     }

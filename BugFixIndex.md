@@ -730,3 +730,4 @@
 | 2026-12-05 | BF-20261205-NATIVE-VIDEO-BRIDGE-01 | 小程序视频任务返回未实现，媒体订阅缺少任务状态 | F6 / MPMedia | 只接入宿主视频压缩，媒体流仅监听票据结束 | 真实签名票据、多任务订阅隔离、结构化失败与取消、Chrome WASM 门控 | [详情](docs/bugfix/BugFix-20261205-native-video-bridge.md) |
 | 2026-12-05 | BF-20261205-NATIVE-VIDEO-TRANSCODE-01 | 显式转码缺少入口和输出轨道校验 | F6 / MPMedia | 原生压缩未根据转码请求校验音视频格式 | 签名会话拒绝错轨及取消、本地 AVFoundation 和 Android 实际输出回读 | [详情](docs/bugfix/BugFix-20261205-native-video-transcode.md) |
 | 2026-12-05 | BF-20261205-ANDROID-VIDEO-TRANSCODE-01 | Android 无法输出 HEVC 或转换非 AAC 音轨 | F6 / Android 转码 | 显式转码复用固定 AVC 编码及音轨复制路径 | 模拟器实际回读 HEVC、AVC、AAC 输出及导出取消 | [详情](docs/bugfix/BugFix-20261205-android-video-transcode.md) |
+| 2026-12-05 | BF-20261205-NATIVE-VIDEO-COMPOSITION-01 | 小程序的视频合成入口返回 9012 | F6 / MPMedia | 合成处理器未接入应用票据和授权文件 | 本机签名票据、已发布文件下载、素材路径拒绝、输出校验与清理 | [详情](docs/bugfix/BugFix-20261205-native-video-composition.md) |

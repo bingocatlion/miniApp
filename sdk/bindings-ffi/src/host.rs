@@ -238,6 +238,7 @@ enum HostFoundation {
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
         media_processor: Option<Arc<crate::file::PlatformMediaProcessorAdapter>>,
+        composition_processor: Option<Arc<crate::file::PlatformMediaCompositionProcessorAdapter>>,
     },
     Ready(Arc<MpSdk>),
 }
@@ -274,6 +275,7 @@ impl MpSdkBuilder {
                 credential_store: None,
                 path_resolver: None,
                 media_processor: None,
+                composition_processor: None,
             }),
             auth_issuer: config.auth_issuer,
             identity: mp_sdk_core::HostIdentity::Mapped,
@@ -347,19 +349,28 @@ impl MpSdkBuilder {
     /// Initializes without contacting the platform and preserves core instance reuse.
     pub async fn build(&self) -> FfiResult<Arc<MpSdk>> {
         let mut foundation = self.foundation.lock().await;
-        let (config, consent_ui, credentials, path_resolver, media_processor) = match &*foundation {
+        let (
+            config,
+            consent_ui,
+            credentials,
+            path_resolver,
+            media_processor,
+            composition_processor,
+        ) = match &*foundation {
             HostFoundation::Configured {
                 config,
                 consent_ui,
                 credential_store,
                 path_resolver,
                 media_processor,
+                composition_processor,
             } => (
                 config,
                 consent_ui,
                 credential_store,
                 path_resolver,
                 media_processor,
+                composition_processor,
             ),
             HostFoundation::Ready(sdk) => {
                 if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
@@ -394,6 +405,9 @@ impl MpSdkBuilder {
         }
         if let Some(processor) = media_processor {
             builder = builder.media_processor(processor.clone());
+        }
+        if let Some(processor) = composition_processor {
+            builder = builder.media_composition_processor(processor.clone());
         }
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);

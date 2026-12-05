@@ -4982,6 +4982,8 @@ public protocol MediaClientProtocol : AnyObject {
 
     func cancelVideoTask(taskId: String) throws  -> AppVideoTask
 
+    func composeVideoJson(compositionJson: String) async throws  -> AppVideoTask
+
     func compressImage(options: CompressImageOptions) async throws  -> CompressedImage
 
     func compressVideo(options: CompressVideoOptions) async throws  -> AppVideoTask
@@ -5048,6 +5050,23 @@ open func cancelVideoTask(taskId: String)throws  -> AppVideoTask {
         FfiConverterString.lower(taskId),$0
     )
 })
+}
+
+open func composeVideoJson(compositionJson: String)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(compositionJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
 
 open func compressImage(options: CompressImageOptions)async throws  -> CompressedImage {
@@ -9321,6 +9340,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
     
     func setConsentUi(ui: PlatformConsentUi) throws 
     
+    func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor) throws
+
     func setMediaProcessor(processor: PlatformMediaProcessor) throws
 
     func setPathResolver(resolver: VirtualPathResolver) throws
@@ -9427,6 +9448,13 @@ open func build()async throws  -> MpSdk {
 open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(self.uniffiClonePointer(),
         FfiConverterTypePlatformConsentUi.lower(ui),$0
+    )
+}
+}
+
+open func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(self.uniffiClonePointer(),
+        FfiConverterTypePlatformMediaCompositionProcessor.lower(processor),$0
     )
 }
 }
@@ -21611,6 +21639,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json() != 3612) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -22215,6 +22246,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714) {

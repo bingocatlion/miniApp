@@ -25,6 +25,10 @@ use crate::{
 mod track;
 pub use track::TrackClient;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod composition;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use composition::ComposeVideoOptions;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 mod media;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};

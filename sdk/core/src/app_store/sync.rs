@@ -374,24 +374,28 @@ impl StoreClient {
                     &[SYNC_SCOPE],
                     "/v1/open/store:push",
                     None,
-                    async |sdk, url, headers| {
-                        let mut headers = headers.to_vec();
-                        headers.extend([
-                            ("content-type", "application/json"),
-                            ("x-request-id", request_id.as_str()),
-                        ]);
-                        let reply = sdk
-                            .auth()
-                            .post_with_limit(
-                                url,
-                                &headers,
-                                body.clone(),
-                                Some(MAX_REPLY_BYTES),
-                                #[cfg(not(target_arch = "wasm32"))]
-                                sdk.runtime(),
-                            )
-                            .await?;
-                        decode_reply(reply.status, &reply.body)
+                    |sdk, url, bearer| {
+                        let body = body.clone();
+                        let request_id = request_id.as_str();
+                        async move {
+                            let headers = [
+                                ("authorization", bearer.as_str()),
+                                ("content-type", "application/json"),
+                                ("x-request-id", request_id),
+                            ];
+                            let reply = sdk
+                                .auth()
+                                .post_with_limit(
+                                    url,
+                                    &headers,
+                                    body,
+                                    Some(MAX_REPLY_BYTES),
+                                    #[cfg(not(target_arch = "wasm32"))]
+                                    sdk.runtime(),
+                                )
+                                .await?;
+                            decode_reply(reply.status, &reply.body)
+                        }
                     },
                 )
                 .await?;
@@ -430,12 +434,12 @@ impl StoreClient {
                     &[SYNC_SCOPE],
                     "/v1/open/store",
                     Some(&query),
-                    async |sdk, url, headers| {
+                    |sdk, url, bearer| async move {
                         let reply = sdk
                             .auth()
                             .get_with_limit(
                                 url,
-                                headers,
+                                &[("authorization", bearer.as_str())],
                                 MAX_REPLY_BYTES,
                                 #[cfg(not(target_arch = "wasm32"))]
                                 sdk.runtime(),

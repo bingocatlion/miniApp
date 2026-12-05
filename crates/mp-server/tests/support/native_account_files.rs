@@ -1,14 +1,19 @@
 //! Native application-scoped transfer against the serving API and signed object storage.
 
 use super::{Durable, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
-use diesel::{connection::SimpleConnection, sql_types::Uuid as SqlUuid, RunQueryDsl};
+use diesel::{
+    connection::SimpleConnection,
+    sql_types::{Text, Uuid as SqlUuid},
+    RunQueryDsl,
+};
 use ed25519_dalek::{Signer, SigningKey};
 use mp_kernel::ids::PublicIdKind;
 use mp_sdk_ffi::{
     AppSession, AuthPrompt, ConsentCallback, ConsentDecision, ConsentPrompt, FileTransferStatus,
     MpConfig, MpSdk, MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, PlatformConsentUi,
-    PlatformDeviceSigner, SdkError,
+    PlatformDeviceSigner, PlatformMediaCompositionProcessor, SdkError,
 };
+use serde_json::json;
 use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
@@ -35,7 +40,10 @@ impl PlatformConsentUi for AllowFiles {
 }
 
 /// Registers one device and grants a file capability to its current application.
-async fn open_host(stack: &mut NativeAccountStack) -> Arc<MpSdk> {
+async fn open_host(
+    stack: &mut NativeAccountStack,
+    configure: impl FnOnce(&MpSdkBuilder),
+) -> Arc<MpSdk> {
     let plan = Uuid::new_v4();
     let tenant = stack.tenant;
     let app = stack.app_ref.as_str();
@@ -52,7 +60,7 @@ async fn open_host(stack: &mut NativeAccountStack) -> Arc<MpSdk> {
          INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id)
              SELECT tenant_id, id, 'production', app_id FROM mp_miniapp.miniapp WHERE app_id='{app}';
          INSERT INTO mp_platform.platform_settings (key, value)
-             VALUES ('file_content_types', '[\"text/plain\"]');",
+             VALUES ('file_content_types', '[\"text/plain\",\"video/mp4\"]');",
     )).unwrap();
 
     let signer = SigningKey::from_bytes(&[0x45; 32]);
@@ -71,13 +79,14 @@ async fn open_host(stack: &mut NativeAccountStack) -> Arc<MpSdk> {
             device_id: "native-open-file-device".into(),
             platform: "ios".into(),
             device_public_key: signer.verifying_key().to_bytes().to_vec(),
-            virtual_file_prefix: None,
+            virtual_file_prefix: Some(super::virtual_files::PREFIX.into()),
             im: None,
         },
         Arc::new(FixtureSigner(signer)),
     )
     .unwrap();
     builder.set_consent_ui(Arc::new(AllowFiles)).unwrap();
+    configure(&builder);
     let sdk = builder.build().await.unwrap();
     sdk.request_native_otp(CONTACT.into(), NativeOtpPurpose::Register)
         .await
@@ -102,11 +111,142 @@ async fn bind(sdk: &MpSdk, app: &str) -> Arc<AppSession> {
         .unwrap()
 }
 
+const COMPOSITION_SOURCE: &[u8] = b"\0\0\0\x18ftypisom\0\0\0\0isommp42";
+const COMPOSITION_RESULT: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom";
+
+struct FixtureComposition;
+
+impl PlatformMediaCompositionProcessor for FixtureComposition {
+    /// Advertises the fixture's MP4 timeline processor.
+    fn probe_composition_capabilities_json(&self) -> Result<String, SdkError> {
+        Ok("{}".into())
+    }
+
+    /// Requires the approved input to be staged independently from the output.
+    fn compose_media_json(&self, envelope: String) -> Result<String, SdkError> {
+        let envelope: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        let request: serde_json::Value =
+            serde_json::from_str(envelope["request_json"].as_str().unwrap()).unwrap();
+        let source = std::path::Path::new(
+            request["timeline"]["tracks"][0]["source"]["local_path"]
+                .as_str()
+                .unwrap(),
+        );
+        let output = std::path::Path::new(envelope["output_local_path"].as_str().unwrap());
+        assert!(source.starts_with(output.parent().unwrap()));
+        assert_eq!(std::fs::read(source).unwrap(), COMPOSITION_SOURCE);
+        assert_eq!(
+            request["timeline"]["tracks"][0]["time"]["source_start_ms"],
+            150
+        );
+        assert_eq!(
+            request["output"]["resolution"],
+            json!({"width":320,"height":240})
+        );
+        std::fs::write(output, COMPOSITION_RESULT).unwrap();
+        Ok(
+            json!({"engine":"fixture","output_local_path":output,"mime_type":"video/mp4"})
+                .to_string(),
+        )
+    }
+
+    /// This fixture completes synchronously after validating its source.
+    fn cancel_composition_task(&self, _task_id: String) -> Result<bool, SdkError> {
+        Ok(false)
+    }
+}
+
+/// Publishes a source through the file API before admitting a ticket-scoped composition job.
+#[actix_web::test]
+async fn should_compose_from_files_owned_by_the_application_launch() {
+    let mut stack = NativeAccountStack::start().await;
+    let app_id = stack.app_ref.clone();
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"file\",\"media\"]'::jsonb WHERE app_id=$1",
+    )
+    .bind::<Text, _>(&app_id)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let resolver = super::virtual_files::Resolver::new(&stack);
+    std::fs::create_dir_all(resolver.parent.join(&app_id)).unwrap();
+    let sdk = open_host(&mut stack, |builder| {
+        builder.set_path_resolver(resolver).unwrap();
+        builder
+            .set_media_composition_processor(Arc::new(FixtureComposition))
+            .unwrap();
+    })
+    .await;
+    let ticket = sdk
+        .prepare_launch(app_id.clone())
+        .await
+        .unwrap()
+        .ticket
+        .unwrap();
+    let app = sdk
+        .bind_native_app(app_id.clone(), ticket.clone())
+        .await
+        .unwrap();
+    for scope in [WRITE_SCOPE, READ_SCOPE] {
+        app.auth()
+            .unwrap()
+            .authorize(vec![scope.into()], AuthPrompt::Consent)
+            .await
+            .unwrap();
+    }
+    let file = app
+        .upload_file(
+            "source.mp4".into(),
+            "video/mp4".into(),
+            COMPOSITION_SOURCE.to_vec(),
+        )
+        .await
+        .unwrap();
+    let payload = json!({
+        "timeline": {
+            "duration_ms": 250,
+            "canvas": {"width":320,"height":240},
+            "tracks":[{"id":"base","kind":"video","source":{"file_id":file},
+                "time":{"start_ms":0,"duration_ms":250,"source_start_ms":150}}]
+        },
+        "output": {"container":"mp4", "resolution":{"width":320,"height":240}}
+    });
+    let mut malformed = payload.clone();
+    malformed["timeline"]["tracks"][0]["source"]["local_path"] = json!("/private/input.mp4");
+    let error = super::video::invoke_media(&sdk, &app_id, &ticket, "compose", malformed)
+        .await
+        .unwrap_err();
+    assert_eq!(error["code"], 1103);
+    let invalid_timeline = json!({"timeline":"invalid", "output":{"container":"mp4"}});
+    let error = super::video::invoke_media(&sdk, &app_id, &ticket, "compose", invalid_timeline)
+        .await
+        .unwrap_err();
+    assert_eq!(error["code"], 1001);
+    let task = super::video::invoke_media(&sdk, &app_id, &ticket, "compose", payload)
+        .await
+        .unwrap();
+    let result =
+        super::video::terminal(&app.media().unwrap(), task["task_id"].as_str().unwrap()).await;
+    assert_eq!(result.status, mp_sdk_ffi::MediaTaskStatus::Completed);
+    let output = app
+        .resolve_virtual_path(result.output_path.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&output).unwrap(), COMPOSITION_RESULT);
+    assert_eq!(
+        std::fs::read_dir(std::path::Path::new(&output).parent().unwrap())
+            .unwrap()
+            .count(),
+        1
+    );
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
 /// Exercises uploads and signed reads through the native entry points and the real Open API.
 #[actix_web::test]
 async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host() {
     let mut stack = NativeAccountStack::start().await;
-    let sdk = open_host(&mut stack).await;
+    let sdk = open_host(&mut stack, |_| {}).await;
     let session = bind(&sdk, &stack.app_ref).await;
     session
         .auth()

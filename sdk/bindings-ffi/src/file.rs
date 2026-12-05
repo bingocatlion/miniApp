@@ -106,11 +106,14 @@ pub(crate) struct PlatformMediaProcessorAdapter {
     pub(crate) processor: Arc<dyn PlatformMediaProcessor>,
 }
 
-struct PlatformMediaCompositionProcessorAdapter {
-    processor: Arc<dyn PlatformMediaCompositionProcessor>,
+pub(crate) struct PlatformMediaCompositionProcessorAdapter {
+    pub(crate) processor: Arc<dyn PlatformMediaCompositionProcessor>,
 }
 
 fn platform_media_ffi_error(error: crate::error::SdkError) -> mp_sdk_core::SdkError {
+    if error.failure().code == 9016 {
+        return mp_sdk_core::SdkError::api_failure(9016, "native codecs unavailable".into());
+    }
     mp_sdk_core::SdkError::file_operation(format!("platform media processor error: {error}"))
 }
 
@@ -129,12 +132,7 @@ impl PlatformMediaProcessorAdapter {
                 .map_err(|_| {
                     mp_sdk_core::SdkError::Internal("platform video worker stopped".into())
                 })?
-                .map_err(|error| match error.failure().code {
-                    9016 => {
-                        mp_sdk_core::SdkError::api_failure(9016, "native codecs unavailable".into())
-                    }
-                    _ => platform_media_ffi_error(error),
-                })?;
+                .map_err(platform_media_ffi_error)?;
         serde_json::from_str(&response_json)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
     }
@@ -189,17 +187,26 @@ impl CorePlatformMediaCompositionProcessor for PlatformMediaCompositionProcessor
     ) -> mp_sdk_core::SdkResult<CorePlatformMediaCompositionResult> {
         let request_json = serde_json::to_string(&request)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))?;
-        let response_json = self
-            .processor
-            .compose_media_json(request_json)
-            .map_err(platform_media_ffi_error)?;
+        let processor = self.processor.clone();
+        let response_json =
+            tokio::task::spawn_blocking(move || processor.compose_media_json(request_json))
+                .await
+                .map_err(|_| {
+                    mp_sdk_core::SdkError::Internal("platform composition worker stopped".into())
+                })?
+                .map_err(platform_media_ffi_error)?;
         serde_json::from_str(&response_json)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
     }
 
     async fn cancel_composition_task(&self, task_id: &str) -> mp_sdk_core::SdkResult<bool> {
-        self.processor
-            .cancel_composition_task(task_id.to_string())
+        let processor = self.processor.clone();
+        let task_id = task_id.to_owned();
+        tokio::task::spawn_blocking(move || processor.cancel_composition_task(task_id))
+            .await
+            .map_err(|_| {
+                mp_sdk_core::SdkError::Internal("platform composition cancel worker stopped".into())
+            })?
             .map_err(platform_media_ffi_error)
     }
 }

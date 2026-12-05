@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::{AuthorizedBridgeCall, BridgeError, Rejection};
 use crate::{
     app_session::{
-        AppVideoTask, CompressImageOptions, CompressVideoOptions, TranscodeVideoOptions,
+        AppVideoTask, ComposeVideoOptions, CompressImageOptions, CompressVideoOptions,
+        TranscodeVideoOptions,
     },
     media::MediaTaskStatus,
     MpSdk, SdkError,
@@ -40,7 +41,7 @@ pub(super) async fn compress_image(
 pub(super) async fn submit_video(
     sdk: &Arc<MpSdk>,
     call: AuthorizedBridgeCall,
-    transcode: bool,
+    event: &str,
 ) -> Result<Value, BridgeError> {
     let id = Some(call.request_id);
     let session = sdk
@@ -50,14 +51,22 @@ pub(super) async fn submit_video(
     let arguments = Value::Object(call.parameters);
     let failure = |error: SdkError| video_failure(error.record().code, id);
     let media = session.media().map_err(failure)?;
-    let task = if transcode {
-        let options: TranscodeVideoOptions =
-            serde_json::from_value(arguments).map_err(invalid_options)?;
-        media.transcode_video(options).await
-    } else {
-        let options: CompressVideoOptions =
-            serde_json::from_value(arguments).map_err(invalid_options)?;
-        media.compress_video(options).await
+    let task = match event {
+        "MPMedia.transcode" => {
+            let options: TranscodeVideoOptions =
+                serde_json::from_value(arguments).map_err(invalid_options)?;
+            media.transcode_video(options).await
+        }
+        "MPMedia.compose" => {
+            let options: ComposeVideoOptions =
+                serde_json::from_value(arguments).map_err(invalid_options)?;
+            media.compose_video(options).await
+        }
+        _ => {
+            let options: CompressVideoOptions =
+                serde_json::from_value(arguments).map_err(invalid_options)?;
+            media.compress_video(options).await
+        }
     }
     .map_err(failure)?;
     Ok(json!({"task_id": task.task_id}))

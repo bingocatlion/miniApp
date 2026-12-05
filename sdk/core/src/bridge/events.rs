@@ -29,7 +29,7 @@ pub static BRIDGE_EVENTS: &[BridgeEventSpec] = &[
     BridgeEventSpec { name: "MPMedia.compressImage", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.compressVideo", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.transcode", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
-    BridgeEventSpec { name: "MPMedia.compose", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },
+    BridgeEventSpec { name: "MPMedia.compose", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media", "file"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.getTask", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.cancelTask", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.probe", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },
