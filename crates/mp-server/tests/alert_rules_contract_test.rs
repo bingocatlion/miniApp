@@ -205,6 +205,72 @@ async fn redaction_alert_reads_the_actual_scrubber_counter() {
     assert_eq!(scrape().await, before + 1);
 }
 
+/// Token authentication failures for both form handlers use only bounded grant labels.
+#[cfg(feature = "miniapp-sdk-oauth")]
+#[actix_web::test]
+async fn oauth_failure_alert_observes_invalid_client_grants() {
+    use actix_web::{http::header, test, web, App};
+    use mp_contract::Surface;
+    use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+    use mp_server::{
+        middleware::observability::HttpObservabilityMiddleware,
+        monitoring::{self, SystemMetrics},
+        surfaces,
+    };
+    use std::sync::Arc;
+
+    let metrics = Arc::new(SystemMetrics::default());
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::from(metrics.clone()))
+            .wrap(HttpObservabilityMiddleware::new(metrics))
+            .service(web::scope("/oauth2").configure(|cfg| {
+                surfaces::mount_all(Surface::Oauth, "/oauth2", cfg);
+            }))
+            .configure(|cfg| monitoring::configure_with_path(cfg, "/metrics")),
+    )
+    .await;
+    let token = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let device = format!("Device {}", token.expose());
+    for (grant_type, authorization) in [
+        ("authorization_code", "Basic invalid"),
+        ("refresh_token", device.as_str()),
+        ("unknown-grant-fixture", "Basic invalid"),
+    ] {
+        let request = test::TestRequest::post()
+            .uri("/oauth2/token")
+            .insert_header((header::CONTENT_TYPE, "application/x-www-form-urlencoded"))
+            .insert_header((header::AUTHORIZATION, authorization))
+            .set_payload(format!("grant_type={grant_type}&client_id=fixture"))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status(), 401);
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], 3410);
+    }
+
+    let body =
+        test::call_and_read_body(&app, test::TestRequest::get().uri("/metrics").to_request()).await;
+    let body = std::str::from_utf8(&body).unwrap();
+    for grant in ["authorization_code", "refresh_token", "other"] {
+        let expected = format!(
+            "mp_oauth_token_failures_total{{grant_type=\"{grant}\",error=\"invalid_client\"}} 1"
+        );
+        assert!(
+            body.lines().any(|line| line == expected),
+            "missing {expected}"
+        );
+    }
+    assert!(body.lines().any(|line| {
+        line.starts_with("mp_http_requests_total{")
+            && line.contains("surface=\"oauth\"")
+            && line.contains("route=\"/oauth2/token\"")
+            && line.contains("method=\"POST\"")
+            && line.ends_with(" 3")
+    }));
+    assert!(!body.contains("unknown-grant-fixture"));
+}
+
 #[actix_web::test]
 async fn latency_and_readiness_alerts_read_request_and_probe_samples() {
     use actix_web::{test, web, App, HttpResponse};

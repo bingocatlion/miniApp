@@ -101,7 +101,7 @@
 | `mp_review_sla_breaches_total` | counter | `stage` | `due_at` 过期 |
 | `mp_release_events_total` | counter | `kind(create\|rollout\|full\|rollback\|delist\|relist\|force_offline\|restore)` | |
 | `mp_oauth_tokens_issued_total` | counter | `grant_type, kind` | |
-| `mp_oauth_token_failures_total` | counter | `grant_type, error(invalid_grant\|invalid_client\|invalid_scope\|reuse)` | |
+| `mp_oauth_token_failures_total` | counter | `grant_type, error(invalid_grant\|invalid_client\|invalid_scope\|reuse\|server_error)` | 授权码、刷新、客户端凭据与其他请求分别使用固定 grant 标签；依赖不可用计为 `server_error` |
 | `mp_oauth_token_duration_seconds` | histogram | `grant_type` | |
 | `mp_oauth_refresh_reuse_total` | counter | — | 安全信号 |
 | `mp_oauth_consent_total` | counter | `decision` | |

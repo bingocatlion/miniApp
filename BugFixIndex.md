@@ -692,3 +692,4 @@
 | 2026-12-05 | BF-20261205-F2-MANIFEST-ALERT-01 | 清单令牌拒绝告警缺少指标输入 | F2 / CT-30 | 清单凭据拒绝返回业务错误后未写入告警计数 | `/metrics` 验证三种固定原因，Prometheus 规则复验基线和持续峰值 | [详情](docs/bugfix/BugFix-20261205-manifest-token-alert-counter.md) |
 | 2026-12-05 | BF-20261205-F3-DIST-API-EXIT-01 | 分发压测在 API 退出后仍继续计时 | F3 / 压测诊断 | 运行器只等待 k6，漏查 API 子进程的退出状态 | 回归覆盖 k6 正常退出与中途终止，隔离 Docker 验证故障后停止并保留采样 | [详情](docs/bugfix/BugFix-20261205-dist-api-process-exit.md) |
 | 2026-12-05 | BF-20261205-F3-DIST-CHECKPOINT-SAMPLES-01 | 分发压测缺少 PostgreSQL 检查点采样 | F3 / 压测诊断 | WAL 采样没有同时记录检查点触发和写盘量 | PostgreSQL 17 手动检查点验证计数增长，正常冷测回执保留采样及设置 | [详情](docs/bugfix/BugFix-20261205-dist-checkpoint-samples.md) |
+| 2026-12-05 | BF-20261205-F2-OAUTH-ALERT-01 | OAuth 令牌失败与刷新重用告警缺少输入 | F2 / CT-30 | 两个令牌处理器返回业务结果时未记录告警计数 | 实际路由与指标端点合同、PostgreSQL 刷新合同及 Prometheus 规则用例 | [详情](docs/bugfix/BugFix-20261205-oauth-token-alert-counters.md) |

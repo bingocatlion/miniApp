@@ -27,6 +27,10 @@ use super::{
 use crate::{
     errors::{ErrorCode, JsonApiError},
     middleware::rate_limit::{check_oauth_token_client, OAuthTokenQuotaError},
+    monitoring::{
+        oauth_metrics::{OAuthGrantKind, OAuthTokenFailure},
+        SystemMetrics,
+    },
     repository::{
         diesel_impl::{
             device_session::DeviceSessionRepository,
@@ -93,6 +97,33 @@ enum TokenEndpointError {
     Quota(#[from] OAuthTokenQuotaError),
 }
 
+impl TokenEndpointError {
+    /// Reports the outcome once using only the request's normalized grant and error class.
+    fn observe(&self, request: &HttpRequest, grant: OAuthGrantKind) {
+        use OAuthTokenFailure as Failure;
+        let Some(metrics) = request.app_data::<web::Data<SystemMetrics>>() else {
+            return;
+        };
+        let failure = match self {
+            Self::Api(error) => match error.code {
+                ErrorCode::OAuthInvalidGrant | ErrorCode::OAuthTokenRevoked => {
+                    Failure::InvalidGrant
+                }
+                ErrorCode::OAuthInvalidClient
+                | ErrorCode::OAuthClientAuthRequired
+                | ErrorCode::TokenInvalid => Failure::InvalidClient,
+                ErrorCode::OAuthInvalidScope => Failure::InvalidScope,
+                ErrorCode::OAuthRefreshReuse => Failure::Reuse,
+                _ if error.status_code().is_server_error() => Failure::ServerError,
+                _ => return,
+            },
+            Self::Quota(OAuthTokenQuotaError::Unavailable) => Failure::ServerError,
+            Self::Quota(OAuthTokenQuotaError::Limited { .. }) => return,
+        };
+        metrics.oauth_token.record(grant, failure);
+    }
+}
+
 impl ResponseError for TokenEndpointError {
     /// Preserves the underlying HTTP error status.
     fn status_code(&self) -> actix_web::http::StatusCode {
@@ -125,19 +156,32 @@ impl ResponseError for TokenEndpointError {
 impl Handle<OauthTokenDevice> for DeviceGrant {
     type Error = TokenEndpointError;
 
-    /// Applies either the one-time code grant or a refresh using the same device authority.
+    /// Observes the final rejection after the selected device grant finishes.
     async fn handle(
         &self,
         req: HttpRequest,
         _path: Vec<String>,
         body: OauthTokenDeviceRequest,
     ) -> Result<OauthTokenDeviceResponse, Self::Error> {
+        let grant = OAuthGrantKind::from_form(Some(&body.grant_type));
+        Self::exchange(&req, body)
+            .await
+            .inspect_err(|error| error.observe(&req, grant))
+    }
+}
+
+impl DeviceGrant {
+    /// Applies either the one-time code grant or a refresh using the same device authority.
+    async fn exchange(
+        req: &HttpRequest,
+        body: OauthTokenDeviceRequest,
+    ) -> Result<OauthTokenDeviceResponse, TokenEndpointError> {
         let kind = CredentialKind::DeviceSession;
-        if !kind.is_present(&req) {
+        if !kind.is_present(req) {
             return Err(JsonApiError::new(kind.missing_code()).into());
         }
         let session =
-            session_digest(&req).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+            session_digest(req).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
         let (client, input) = parse_grant(body)?;
 
         let (pool, clock) = req
@@ -218,7 +262,7 @@ impl Handle<OauthTokenDevice> for DeviceGrant {
             SdkTokenOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
             SdkTokenOutcome::CodeReused(_revoked) => {
                 #[cfg(feature = "redis-cache")]
-                evict_replayed_access(&req, &_revoked).await;
+                evict_replayed_access(req, &_revoked).await;
                 Err(grant_error("code_reused").into())
             }
             SdkTokenOutcome::InvalidScope => {
@@ -227,7 +271,7 @@ impl Handle<OauthTokenDevice> for DeviceGrant {
             SdkTokenOutcome::Revoked => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into()),
             SdkTokenOutcome::RefreshReuse(_revoked) => {
                 #[cfg(feature = "redis-cache")]
-                evict_replayed_access(&req, &_revoked).await;
+                evict_replayed_access(req, &_revoked).await;
                 tracing::info!("SDK refresh reuse revoked a token family");
                 Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
             }

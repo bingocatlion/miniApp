@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     errors::{ErrorCode, JsonApiError},
+    monitoring::oauth_metrics::OAuthGrantKind,
     repository::{
         diesel_impl::sdk_token::{
             exchange_developer_grant, DeveloperExchange, DeveloperExchangeRequest,
@@ -81,15 +82,28 @@ struct DeveloperGrant;
 impl Handle<DeveloperFormMethod> for DeveloperGrant {
     type Error = TokenEndpointError;
 
-    /// Authenticates the client before processing either confidential grant.
+    /// Observes the final rejection after the selected confidential grant finishes.
     async fn handle(
         &self,
         request: HttpRequest,
         _path: Vec<String>,
-        mut form: DeveloperForm,
+        form: DeveloperForm,
     ) -> Result<OauthTokenResponse, Self::Error> {
-        let credential = Arc::new(credentials(&request, &mut form)?);
-        let host = request_host(&request).ok_or_else(invalid_client)?;
+        let grant = OAuthGrantKind::from_form(form.grant_type.as_deref());
+        Self::exchange(&request, form)
+            .await
+            .inspect_err(|error| error.observe(&request, grant))
+    }
+}
+
+impl DeveloperGrant {
+    /// Authenticates the client before processing either confidential grant.
+    async fn exchange(
+        request: &HttpRequest,
+        mut form: DeveloperForm,
+    ) -> Result<OauthTokenResponse, TokenEndpointError> {
+        let credential = Arc::new(credentials(request, &mut form)?);
+        let host = request_host(request).ok_or_else(invalid_client)?;
         let runtime = request
             .app_data::<web::Data<JwksRuntime>>()
             .cloned()
@@ -136,7 +150,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
         let (result, id_token) = match exchange(None).await? {
             DeveloperExchange::Grant(DeveloperGrantOutcome::IdentityTokenRequired(context)) => {
                 let signed =
-                    issue_identity_token(&request, runtime.clone(), &host, &credential.id, context)
+                    issue_identity_token(request, runtime.clone(), &host, &credential.id, context)
                         .await?;
                 (exchange(Some(signed.receipt)).await?, Some(signed.token))
             }
@@ -149,7 +163,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                 DeveloperGrantOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
                 DeveloperGrantOutcome::CodeReused(_revoked) => {
                     #[cfg(feature = "redis-cache")]
-                    super::evict_replayed_access(&request, &_revoked).await;
+                    super::evict_replayed_access(request, &_revoked).await;
                     Err(grant_error("code_reused").into())
                 }
                 DeveloperGrantOutcome::RedirectMismatch => {
@@ -163,7 +177,7 @@ impl Handle<DeveloperFormMethod> for DeveloperGrant {
                 }
                 DeveloperGrantOutcome::RefreshReuse(_revoked) => {
                     #[cfg(feature = "redis-cache")]
-                    super::evict_replayed_access(&request, &_revoked).await;
+                    super::evict_replayed_access(request, &_revoked).await;
                     tracing::info!("developer refresh reuse revoked a token family");
                     Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
                 }

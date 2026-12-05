@@ -102,3 +102,48 @@ tests:
               runbook: RB-02
             exp_annotations:
               summary: Manifest token rejections exceed their baseline
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="200",code="0"}'
+        values: '0+100x80'
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="400",code="3411"}'
+        values: '0+30x80'
+      - series: 'mp_http_requests_total{surface="oauth",route="/oauth2/token",method="POST",status="401",code="3410"}'
+        values: '0x39 18+18x39'
+      - series: 'mp_oauth_token_failures_total{grant_type="authorization_code",error="invalid_grant"}'
+        values: '0+30x80'
+      - series: 'mp_oauth_token_failures_total{grant_type="authorization_code",error="invalid_client"}'
+        values: '0x39 18+18x39'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: A-OAUTH-FAIL
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-OAUTH-FAIL
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: A-OAUTH-FAIL
+        exp_alerts:
+          - exp_labels:
+              severity: sev2
+              runbook: RB-05
+            exp_annotations:
+              summary: OAuth token error rate exceeds five percent
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_oauth_refresh_reuse_total{instance="api-1"}'
+        values: '0x9 1+1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: A-OAUTH-REUSE
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-OAUTH-REUSE
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-05
+            exp_annotations:
+              summary: OAuth refresh token reuse exceeds one per minute

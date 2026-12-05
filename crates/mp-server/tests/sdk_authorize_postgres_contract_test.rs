@@ -17,6 +17,7 @@ use diesel::{
 };
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::{
+    monitoring::{self, SystemMetrics},
     roles::Surface,
     surfaces::{self, device_session::DeviceSessionVerifier},
     worker::SystemClock,
@@ -160,6 +161,7 @@ macro_rules! oauth_app {
         test::init_service(
             App::new()
                 .app_data(web::Data::new($verifier))
+                .app_data(web::Data::new(SystemMetrics::default()))
                 $(.app_data(web::Data::new($runtime)))*
                 .configure(|cfg| {
                     surfaces::configure(
@@ -168,9 +170,33 @@ macro_rules! oauth_app {
                         &surfaces::SurfaceChains::offline(),
                         surfaces::mount_all,
                     );
+                    monitoring::configure_with_path(cfg, "/metrics");
                 }),
         )
         .await
+    }};
+}
+
+/// Verifies that successful rotations and later revoked-token denials do not inflate reuse.
+macro_rules! assert_refresh_alert_samples {
+    ($app:expr, $invalid_grants:expr) => {{
+        let body = test::call_and_read_body(
+            $app,
+            test::TestRequest::get().uri("/metrics").to_request(),
+        )
+        .await;
+        let body = std::str::from_utf8(&body).unwrap();
+        for expected in [
+            "mp_oauth_refresh_reuse_total 1",
+            r#"mp_oauth_token_failures_total{grant_type="refresh_token",error="reuse"} 1"#,
+            r#"mp_oauth_token_failures_total{grant_type="refresh_token",error="invalid_scope"} 1"#,
+            concat!(
+                r#"mp_oauth_token_failures_total{grant_type="refresh_token",error="invalid_grant"} "#,
+                $invalid_grants
+            ),
+        ] {
+            assert!(body.lines().any(|line| line == expected), "missing {expected}");
+        }
     }};
 }
 
@@ -1835,6 +1861,7 @@ async fn should_rotate_developer_refresh_scope_and_revoke_the_family_on_reuse() 
     let revoked = test::call_service(&app, rotate(newest, None)).await;
     let revoked: Value = test::read_body_json(revoked).await;
     assert_eq!(revoked["code"], 3414, "{revoked}");
+    assert_refresh_alert_samples!(&app, "3");
     let state = diesel::sql_query(format!(
         "SELECT (SELECT count(*) FROM mp_auth.refresh_family WHERE tenant_id = '{tenant}'
                 AND client_id = '{developer}' AND state = 'revoked' AND generation = 2 AND revoked_reason = 'reuse'
@@ -2979,6 +3006,7 @@ async fn should_rotate_the_sdk_refresh_token_and_keep_one_current_generation() {
          ) AS ok"
     )).bind::<diesel::sql_types::Text, _>(third).get_result::<Check>(&mut owner).unwrap();
     assert!(revoked.ok);
+    assert_refresh_alert_samples!(&app, "2");
 }
 
 /// Token grants share the per-client quota even when the request source changes.

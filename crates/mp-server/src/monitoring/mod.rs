@@ -13,6 +13,8 @@ pub mod im_metrics;
 #[cfg(feature = "miniapp-distribution")]
 mod launch_metrics;
 pub mod mq_metrics;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod oauth_metrics;
 pub mod redis_metrics;
 #[cfg(feature = "im")]
 pub mod rpc_metrics;
@@ -111,6 +113,8 @@ pub struct SystemMetrics {
     pub file: FileMetrics,
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(crate) oauth_token: oauth_metrics::OAuthTokenMetrics,
     dimina_version_missing_total: AtomicU64,
     #[cfg(feature = "miniapp-distribution")]
     launch: launch_metrics::LaunchMetrics,
@@ -195,6 +199,8 @@ impl Default for SystemMetrics {
             host_sig_replay_skipped_total: AtomicU64::new(0),
             host_signature_failures_total: AtomicU64::new(0),
             manifest_token_failures_total: Default::default(),
+            #[cfg(feature = "miniapp-sdk-oauth")]
+            oauth_token: Default::default(),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -1022,6 +1028,8 @@ impl SystemMetrics {
     fn append_prometheus_metrics(&self, output: &mut String) {
         #[cfg(feature = "miniapp-distribution")]
         self.launch.append(output);
+        #[cfg(feature = "miniapp-sdk-oauth")]
+        self.oauth_token.append(output);
         write_prometheus_metric(
             output,
             "mp_host_signature_failures_total",

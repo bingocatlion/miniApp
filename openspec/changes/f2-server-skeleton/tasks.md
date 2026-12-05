@@ -113,6 +113,7 @@
 - [ ] 13.5 告警规则：新建 `config/prometheus/alerts.mp.rules.yml`，覆盖 `ops/observability.md` §6 全部告警 ID（P0 最小集先行）；验证：CT-30 `alert_rules_contract_test` 断言规则文件包含 §6 的每个 ID 且表达式引用的指标在 `/metrics` 中存在
   - 2026-12-04 本地监控 Compose 和服务端配置均加载平台规则，修复十个迁移后失效的配置挂载。`promtool` 验证四份规则，本机 Prometheus 规则 API 核对 83 条规则和 22 个平台告警 ID。各业务触发后的 `/metrics` 样本及部署采集继续验收。 [阶段回执](../../../docs/gates/evidence/f2-local-observability-rules-20261204/receipt.json)
   - 2026-12-05 补齐 `A-MANIFEST-TOKEN` 的拒绝计数，`/metrics` 输出文档规定的三种原因。Prometheus 规则用例覆盖基线和持续峰值。其它告警的业务触发与 exporter 采集仍需逐项验收。 [回归记录](../../../docs/bugfix/BugFix-20261205-manifest-token-alert-counter.md)
+  - 2026-12-05 Device 与开发者令牌路由接入 `A-OAUTH-FAIL`、`A-OAUTH-REUSE` 的固定标签计数。合同验证认证拒绝样本和 HTTP 分母，Prometheus 用例覆盖授权失效基线及持续失败与重用。 [回归记录](../../../docs/bugfix/BugFix-20261205-oauth-token-alert-counters.md)
 
 ## 14. 闸口复核与 F 退出（第 10 周、第 14 周，BE1）
 

@@ -11,3 +11,7 @@
 ## 2026-12-05 清单令牌告警
 
 `A-MANIFEST-TOKEN` 已接入 HTTP 凭据拒绝计数。CT-30 从 `/metrics` 读取 `invalid`、`expired`、`revoked` 三类样本，规则测试覆盖从基线到持续拒绝峰值。其余应用指标与外部 exporter 的采集验收继续按 F2 13.5 跟踪。 [回归记录](../bugfix/BugFix-20261205-manifest-token-alert-counter.md)
+
+## 2026-12-05 OAuth 令牌告警
+
+Device 与开发者令牌入口现在共享固定标签的失败计数和刷新重用汇总。实际令牌路由与指标合同 6 项通过，隔离 PostgreSQL 17 的 OAuth 合同 16 项通过。两条刷新路径都从 `/metrics` 读到一次重用。Prometheus 校验普通授权失效、持续失败及持续重用三种场景。 [回归记录](../bugfix/BugFix-20261205-oauth-token-alert-counters.md)
