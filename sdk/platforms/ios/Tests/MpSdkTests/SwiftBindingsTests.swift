@@ -164,11 +164,17 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testApiError501BindingCarriesStableStatusMessage() {
-        let error = SdkError.ApiError501(message: "Backend API error: 501")
-        guard case let .ApiError501(message) = error else {
+        let failure = PlatformRequestFailure(
+            code: 501, errorKey: "error.general", displayMessage: "Backend API error: 501",
+            requestId: "fixture-501", retryable: false, detailsJson: nil, retryClass: "R0"
+        )
+        let error = SdkError.ApiError501(failure: failure)
+        guard case let .ApiError501(record) = error else {
             return XCTFail("ApiError501 binding changed shape")
         }
-        XCTAssertTrue(message.contains("501"))
+        XCTAssertEqual(record.code, 501)
+        XCTAssertEqual(record.displayMessage, "Backend API error: 501")
+        XCTAssertEqual(record.requestId, "fixture-501")
     }
 
     func testAuthTokenModel() {

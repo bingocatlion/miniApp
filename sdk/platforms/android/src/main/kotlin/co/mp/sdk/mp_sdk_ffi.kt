@@ -2181,6 +2181,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2286,6 +2288,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(`ptr`: Pointer,`withScopes`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authclient_login(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(`ptr`: Pointer,`id`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
@@ -3461,6 +3465,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_authclient_login(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_login_failed(
@@ -4428,6 +4434,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authclient_login() != 56318.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization() != 65403.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065.toShort()) {
@@ -7087,6 +7096,8 @@ public interface AuthClientInterface {
 
     suspend fun `login`(): AuthorizeResult
 
+    suspend fun `revokeAuthorization`(`id`: kotlin.String)
+
     companion object
 }
 
@@ -7250,6 +7261,28 @@ open class AuthClient: Disposable, AutoCloseable, AuthClientInterface {
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
         // lift function
         { FfiConverterTypeAuthorizeResult.lift(it) },
+        // Error FFI converter
+        NativeAccountException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(NativeAccountException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `revokeAuthorization`(`id`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(
+                thisPtr,
+                FfiConverterString.lower(`id`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
         // Error FFI converter
         NativeAccountException.ErrorHandler,
     )
@@ -25895,66 +25928,230 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
 
 
 
-sealed class SdkException(message: String): kotlin.Exception(message) {
+sealed class SdkException: kotlin.Exception() {
 
-        class NetworkException(message: String) : SdkException(message)
+    class NetworkException(
 
-        class AuthenticationException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class FileOperationException(message: String) : SdkException(message)
+    class AuthenticationException(
 
-        class InvalidInput(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class OperationCancelled(message: String) : SdkException(message)
+    class FileOperationException(
 
-        class StorageException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class NotInitialized(message: String) : SdkException(message)
+    class InvalidInput(
 
-        class ConfigurationException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class SerializationException(message: String) : SdkException(message)
+    class OperationCancelled(
 
-        class Timeout(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class PermissionDenied(message: String) : SdkException(message)
+    class StorageException(
 
-        class NotFound(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class AlreadyExists(message: String) : SdkException(message)
+    class NotInitialized(
 
-        class Internal(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class Unknown(message: String) : SdkException(message)
+    class ConfigurationException(
 
-        class ApiException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class ApiError501(message: String) : SdkException(message)
+    class SerializationException(
 
-        class RateLimitExceeded(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class QuotaExceeded(message: String) : SdkException(message)
+    class Timeout(
 
-        class ServiceUnavailable(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class MaintenanceMode(message: String) : SdkException(message)
+    class PermissionDenied(
 
-        class VersionMismatch(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class FeatureNotSupported(message: String) : SdkException(message)
+    class NotFound(
 
-        class CryptographicException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class DatabaseException(message: String) : SdkException(message)
+    class AlreadyExists(
 
-        class NetworkConnectivityException(message: String) : SdkException(message)
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
-        class CertificateException(message: String) : SdkException(message)
+    class Internal(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class Unknown(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class ApiException(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class ApiError501(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class RateLimitExceeded(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class QuotaExceeded(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class ServiceUnavailable(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class MaintenanceMode(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class VersionMismatch(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class FeatureNotSupported(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class CryptographicException(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class DatabaseException(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class NetworkConnectivityException(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
+
+    class CertificateException(
+
+        val `failure`: PlatformRequestFailure
+        ) : SdkException() {
+        override val message
+            get() = "failure=${ `failure` }"
+    }
 
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<SdkException> {
         override fun lift(error_buf: RustBuffer.ByValue): SdkException = FfiConverterTypeSdkError.lift(error_buf)
     }
+
+
 }
 
 /**
@@ -25963,151 +26160,368 @@ sealed class SdkException(message: String): kotlin.Exception(message) {
 public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
     override fun read(buf: ByteBuffer): SdkException {
 
-            return when(buf.getInt()) {
-            1 -> SdkException.NetworkException(FfiConverterString.read(buf))
-            2 -> SdkException.AuthenticationException(FfiConverterString.read(buf))
-            3 -> SdkException.FileOperationException(FfiConverterString.read(buf))
-            4 -> SdkException.InvalidInput(FfiConverterString.read(buf))
-            5 -> SdkException.OperationCancelled(FfiConverterString.read(buf))
-            6 -> SdkException.StorageException(FfiConverterString.read(buf))
-            7 -> SdkException.NotInitialized(FfiConverterString.read(buf))
-            8 -> SdkException.ConfigurationException(FfiConverterString.read(buf))
-            9 -> SdkException.SerializationException(FfiConverterString.read(buf))
-            10 -> SdkException.Timeout(FfiConverterString.read(buf))
-            11 -> SdkException.PermissionDenied(FfiConverterString.read(buf))
-            12 -> SdkException.NotFound(FfiConverterString.read(buf))
-            13 -> SdkException.AlreadyExists(FfiConverterString.read(buf))
-            14 -> SdkException.Internal(FfiConverterString.read(buf))
-            15 -> SdkException.Unknown(FfiConverterString.read(buf))
-            16 -> SdkException.ApiException(FfiConverterString.read(buf))
-            17 -> SdkException.ApiError501(FfiConverterString.read(buf))
-            18 -> SdkException.RateLimitExceeded(FfiConverterString.read(buf))
-            19 -> SdkException.QuotaExceeded(FfiConverterString.read(buf))
-            20 -> SdkException.ServiceUnavailable(FfiConverterString.read(buf))
-            21 -> SdkException.MaintenanceMode(FfiConverterString.read(buf))
-            22 -> SdkException.VersionMismatch(FfiConverterString.read(buf))
-            23 -> SdkException.FeatureNotSupported(FfiConverterString.read(buf))
-            24 -> SdkException.CryptographicException(FfiConverterString.read(buf))
-            25 -> SdkException.DatabaseException(FfiConverterString.read(buf))
-            26 -> SdkException.NetworkConnectivityException(FfiConverterString.read(buf))
-            27 -> SdkException.CertificateException(FfiConverterString.read(buf))
+
+        return when(buf.getInt()) {
+            1 -> SdkException.NetworkException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            2 -> SdkException.AuthenticationException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            3 -> SdkException.FileOperationException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            4 -> SdkException.InvalidInput(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            5 -> SdkException.OperationCancelled(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            6 -> SdkException.StorageException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            7 -> SdkException.NotInitialized(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            8 -> SdkException.ConfigurationException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            9 -> SdkException.SerializationException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            10 -> SdkException.Timeout(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            11 -> SdkException.PermissionDenied(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            12 -> SdkException.NotFound(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            13 -> SdkException.AlreadyExists(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            14 -> SdkException.Internal(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            15 -> SdkException.Unknown(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            16 -> SdkException.ApiException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            17 -> SdkException.ApiError501(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            18 -> SdkException.RateLimitExceeded(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            19 -> SdkException.QuotaExceeded(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            20 -> SdkException.ServiceUnavailable(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            21 -> SdkException.MaintenanceMode(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            22 -> SdkException.VersionMismatch(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            23 -> SdkException.FeatureNotSupported(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            24 -> SdkException.CryptographicException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            25 -> SdkException.DatabaseException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            26 -> SdkException.NetworkConnectivityException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
+            27 -> SdkException.CertificateException(
+                FfiConverterTypePlatformRequestFailure.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-
     }
 
     override fun allocationSize(value: SdkException): ULong {
-        return 4UL
+        return when(value) {
+            is SdkException.NetworkException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.AuthenticationException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.FileOperationException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.InvalidInput -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.OperationCancelled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.StorageException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.NotInitialized -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.ConfigurationException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.SerializationException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.Timeout -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.PermissionDenied -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.NotFound -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.AlreadyExists -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.Internal -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.Unknown -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.ApiException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.ApiError501 -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.RateLimitExceeded -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.QuotaExceeded -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.ServiceUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.MaintenanceMode -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.VersionMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.FeatureNotSupported -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.CryptographicException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.DatabaseException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.NetworkConnectivityException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+            is SdkException.CertificateException -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypePlatformRequestFailure.allocationSize(value.`failure`)
+            )
+        }
     }
 
     override fun write(value: SdkException, buf: ByteBuffer) {
         when(value) {
             is SdkException.NetworkException -> {
                 buf.putInt(1)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.AuthenticationException -> {
                 buf.putInt(2)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.FileOperationException -> {
                 buf.putInt(3)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.InvalidInput -> {
                 buf.putInt(4)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.OperationCancelled -> {
                 buf.putInt(5)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.StorageException -> {
                 buf.putInt(6)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.NotInitialized -> {
                 buf.putInt(7)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.ConfigurationException -> {
                 buf.putInt(8)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.SerializationException -> {
                 buf.putInt(9)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.Timeout -> {
                 buf.putInt(10)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.PermissionDenied -> {
                 buf.putInt(11)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.NotFound -> {
                 buf.putInt(12)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.AlreadyExists -> {
                 buf.putInt(13)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.Internal -> {
                 buf.putInt(14)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.Unknown -> {
                 buf.putInt(15)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.ApiException -> {
                 buf.putInt(16)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.ApiError501 -> {
                 buf.putInt(17)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.RateLimitExceeded -> {
                 buf.putInt(18)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.QuotaExceeded -> {
                 buf.putInt(19)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.ServiceUnavailable -> {
                 buf.putInt(20)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.MaintenanceMode -> {
                 buf.putInt(21)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.VersionMismatch -> {
                 buf.putInt(22)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.FeatureNotSupported -> {
                 buf.putInt(23)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.CryptographicException -> {
                 buf.putInt(24)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.DatabaseException -> {
                 buf.putInt(25)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.NetworkConnectivityException -> {
                 buf.putInt(26)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
             is SdkException.CertificateException -> {
                 buf.putInt(27)
+                FfiConverterTypePlatformRequestFailure.write(value.`failure`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

@@ -44,10 +44,10 @@ pub struct PeerId {
 impl PeerId {
     pub fn require_channel(&self) -> FfiResult<(i64, i64)> {
         if self.peer_type != PeerType::Channel {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if self.id <= 0 || self.access_hash == 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         Ok((self.id, self.access_hash))
     }
@@ -75,7 +75,7 @@ impl DialogId {
     pub fn from_key(key: &str) -> FfiResult<Self> {
         let parsed: core::DialogId = key
             .parse()
-            .map_err(|_| crate::error::SdkError::InvalidInput)?;
+            .map_err(|_| crate::error::SdkError::invalid_input())?;
         let peer_type = match parsed.peer_type {
             core::DialogPeerType::User => DialogPeerType::User,
             core::DialogPeerType::Chat => DialogPeerType::Chat,

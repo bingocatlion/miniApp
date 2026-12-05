@@ -9,15 +9,16 @@ import java.nio.ByteOrder
 class ErrorHandlingTest {
     @Test
     fun `sdk exception hierarchy is usable`() {
+        val localFailure = PlatformRequestFailure(1000, "error.general", "fixture", null, false, null, "R0")
         val errors: List<SdkException> =
             listOf(
-                SdkException.NetworkException("net"),
-                SdkException.AuthenticationException("auth"),
-                SdkException.FileOperationException("file"),
-                SdkException.InvalidInput("input"),
-                SdkException.OperationCancelled("cancel"),
-                SdkException.StorageException("storage"),
-                SdkException.Timeout("timeout"),
+                SdkException.NetworkException(localFailure.copy(displayMessage = "net")),
+                SdkException.AuthenticationException(localFailure.copy(displayMessage = "auth")),
+                SdkException.FileOperationException(localFailure.copy(displayMessage = "file")),
+                SdkException.InvalidInput(localFailure.copy(displayMessage = "input")),
+                SdkException.OperationCancelled(localFailure.copy(displayMessage = "cancel")),
+                SdkException.StorageException(localFailure.copy(displayMessage = "storage")),
+                SdkException.Timeout(localFailure.copy(displayMessage = "timeout")),
             )
 
         assertEquals(7, errors.size)
@@ -35,16 +36,21 @@ class ErrorHandlingTest {
 
     @Test
     fun `sdk error ABI tag 17 decodes backend 501 explicitly`() {
-        val payload = "Backend API error: 501".toByteArray(Charsets.UTF_8)
-        val buffer = ByteBuffer.allocate(4 + 4 + payload.size).order(ByteOrder.BIG_ENDIAN)
+        val failure = PlatformRequestFailure(
+            501, "error.general", "Backend API error: 501", "fixture-501", false, null, "R0",
+        )
+        val buffer = ByteBuffer.allocate(
+            4 + FfiConverterTypePlatformRequestFailure.allocationSize(failure).toInt(),
+        ).order(ByteOrder.BIG_ENDIAN)
         buffer.putInt(17)
-        buffer.putInt(payload.size)
-        buffer.put(payload)
+        FfiConverterTypePlatformRequestFailure.write(failure, buffer)
         buffer.flip()
 
-        val decoded = FfiConverterTypeSdkError.read(buffer)
+        val decoded = FfiConverterTypeSdkError.read(buffer) as SdkException.ApiError501
 
         assertEquals("ApiError501", decoded::class.simpleName)
-        assertEquals("Backend API error: 501", decoded.message)
+        assertEquals(501, decoded.failure.code)
+        assertEquals("Backend API error: 501", decoded.failure.displayMessage)
+        assertEquals("fixture-501", decoded.failure.requestId)
     }
 }

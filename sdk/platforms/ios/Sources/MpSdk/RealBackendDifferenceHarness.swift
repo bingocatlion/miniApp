@@ -324,17 +324,17 @@ public enum RealBackendDifferenceHarness {
     ) async throws {
         do {
             try await call()
-        } catch SdkError.ApiError501(let message) {
-            guard message.contains("501") else {
+        } catch SdkError.ApiError501(let failure) {
+            guard failure.code == 501 else {
                 throw HarnessError.assertionFailed(
-                    "\(operation) returned malformed API 501 error: \(message)"
+                    "\(operation) returned malformed API 501 error: \(failure.code)"
                 )
             }
             return
-        } catch SdkError.ApiError(let message) {
-            guard message.contains("501") else {
+        } catch SdkError.ApiError(let failure) {
+            guard failure.code == 501 else {
                 throw HarnessError.assertionFailed(
-                    "\(operation) returned non-501 API error: \(message)"
+                    "\(operation) returned non-501 API error: \(failure.code)"
                 )
             }
             return

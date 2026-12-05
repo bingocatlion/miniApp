@@ -114,10 +114,10 @@ impl InstanceRuntime {
     /// Maps worker termination to the binding error returned to the caller.
     fn worker_error(error: tokio::task::JoinError) -> SdkError {
         if error.is_cancelled() {
-            return SdkError::OperationCancelled;
+            return SdkError::operation_cancelled();
         }
         tracing::error!(%error, "SDK binding task failed");
-        SdkError::Internal
+        SdkError::internal()
     }
 }
 

@@ -34,7 +34,7 @@ impl AnimationManager {
             .map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&metadata).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -44,9 +44,8 @@ impl AnimationManager {
         options_json: Option<String>,
     ) -> FfiResult<String> {
         let options = match options_json {
-            Some(value) if !value.trim().is_empty() => {
-                serde_json::from_str(&value).map_err(|_err| crate::error::SdkError::InvalidInput)?
-            }
+            Some(value) if !value.trim().is_empty() => serde_json::from_str(&value)
+                .map_err(|_err| crate::error::SdkError::invalid_input())?,
             _ => AnimationPlayerOptions::default(),
         };
         let snapshot = self
@@ -55,7 +54,7 @@ impl AnimationManager {
             .map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&snapshot).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -66,7 +65,7 @@ impl AnimationManager {
             .map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&snapshot).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -119,7 +118,7 @@ impl AnimationManager {
             .map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&frames).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -130,7 +129,7 @@ impl AnimationManager {
             .map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&frame).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -138,14 +137,14 @@ impl AnimationManager {
         let stats = self.lock()?.cache_stats();
         serde_json::to_string(&stats).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
     pub fn runtime_info_json(&self) -> FfiResult<String> {
         serde_json::to_string(&runtime_info()).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
@@ -166,14 +165,14 @@ impl AnimationManager {
         let snapshot = f(&mut manager, &player_id).map_err(crate::error::SdkError::from)?;
         serde_json::to_string(&snapshot).map_err(|err| {
             let _ = err;
-            crate::error::SdkError::SerializationError
+            crate::error::SdkError::serialization_error()
         })
     }
 
     fn lock(&self) -> FfiResult<std::sync::MutexGuard<'_, CoreAnimationManager>> {
         self.inner
             .lock()
-            .map_err(|_| crate::error::SdkError::Internal)
+            .map_err(|_| crate::error::SdkError::internal())
     }
 }
 

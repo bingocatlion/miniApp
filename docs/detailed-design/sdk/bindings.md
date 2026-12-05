@@ -37,7 +37,7 @@ sdk/
 | `AnimationManager`（417） | 保留，`@feature(animation)`，挂到 `MediaClient.animation()` |
 | `PlatformMediaProcessor`（641）/ `PlatformMediaCompositionProcessor`（656） | **原样保留**（`[Trait, WithForeign]`） |
 | `ProgressListener` / `ConnectionStateListener` / `MessageListener` | 保留。新增 `EventListener`、`ConsentUi`、`PlatformHostUserTokenProvider`、`SecureStorage`、`VirtualPathResolver` |
-| `[Error] enum SdkError`（220） | 改为 `[Error] interface SdkError`，带 `code/error_key/request_id/retryable/details_json` |
+| `[Error] enum SdkError`（220） | `[Error] interface SdkError`，每个分类携带 `PlatformRequestFailure` |
 
 ### 2.1 新增 UDL（节选）
 
@@ -249,6 +249,28 @@ let im = try await appSession.im()
 监听器运行在 SDK 回调工作线程。更新界面时，Swift 宿主切到 `MainActor`，Kotlin 宿主切到 `Dispatchers.Main`。订阅缓冲最近 64 条通知。接收速度落后时，`onHistoryRequired` 提供跳过的事件数，宿主通过历史页重新同步。取消、释放订阅或关闭应用票据会停止后续调度。已经开始的回调可以执行完毕。
 
 需要根据平台错误作出处理时，可用 Swift 或 Kotlin 的 `AppSession.imWithDetails()`。它使用同一应用票据、会话与发件箱。Swift 捕获 `PlatformImOpenError.PlatformRejected`，Kotlin 捕获 `PlatformImOpenException.PlatformRejected`。两端的 `failure` 均提供 `code`、`errorKey`、`displayMessage`、`requestId`、`retryable`、`detailsJson` 和 `retryClass`。`ImClient.fromPlatformWithEncryption` 也返回同一错误记录。
+
+通用 UniFFI `SdkError` 使用同一错误记录。Swift 在错误分支绑定 `failure`，Kotlin 读取 `SdkException` 对应子类的 `failure`。判断失败原因时使用 `code` 或 `errorKey`，展示时读取 `displayMessage`。本地失败由 SDK 字典提供文案与恢复类别。
+
+```swift
+do {
+    _ = try await sdk.prepareLaunch(appId: appId)
+} catch SdkError.ApiError(let failure) where failure.code == 1206 {
+    showDeviceLimit(message: failure.displayMessage, requestId: failure.requestId)
+}
+```
+
+```kotlin
+try {
+    sdk.prepareLaunch(appId)
+} catch (error: SdkException.ApiException) {
+    val failure = error.failure
+    if (failure.code != 1206) throw error
+    showDeviceLimit(failure.displayMessage, failure.requestId)
+}
+```
+
+通用错误的序号保留，序号后改用错误记录编码。原生库、Swift 或 Kotlin 生成件及配套头文件须从同一次 SDK 构建分发。
 
 ```swift
 do {

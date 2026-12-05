@@ -221,7 +221,7 @@ fn parse_optional_json(value: Option<String>) -> FfiResult<Option<serde_json::Va
     }
     serde_json::from_str(trimmed)
         .map(Some)
-        .map_err(|_| crate::error::SdkError::InvalidInput)
+        .map_err(|_| crate::error::SdkError::invalid_input())
 }
 
 fn parse_file_variant_spec_json(value: Option<String>) -> FfiResult<Option<CoreFileVariantSpec>> {
@@ -233,7 +233,7 @@ fn parse_file_variant_spec_json(value: Option<String>) -> FfiResult<Option<CoreF
     }
     let object = json
         .as_object()
-        .ok_or(crate::error::SdkError::InvalidInput)?;
+        .ok_or_else(crate::error::SdkError::invalid_input)?;
     let kind = object
         .get("kind")
         .and_then(|value| value.as_str())
@@ -253,19 +253,19 @@ fn parse_file_variant_spec_json(value: Option<String>) -> FfiResult<Option<CoreF
         .and_then(|value| value.as_u64())
         .map(u32::try_from)
         .transpose()
-        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+        .map_err(|_| crate::error::SdkError::invalid_input())?;
     let height = object
         .get("height")
         .and_then(|value| value.as_u64())
         .map(u32::try_from)
         .transpose()
-        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+        .map_err(|_| crate::error::SdkError::invalid_input())?;
     let quality = object
         .get("quality")
         .and_then(|value| value.as_u64())
         .map(u8::try_from)
         .transpose()
-        .map_err(|_| crate::error::SdkError::InvalidInput)?;
+        .map_err(|_| crate::error::SdkError::invalid_input())?;
     let format = object
         .get("format")
         .and_then(|value| value.as_str())
@@ -276,7 +276,7 @@ fn parse_file_variant_spec_json(value: Option<String>) -> FfiResult<Option<CoreF
     if matches!(variant_kind, CoreFileVariantKind::CenterCrop)
         && (width.is_none() || height.is_none())
     {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
 
     Ok(Some(CoreFileVariantSpec {
@@ -297,7 +297,7 @@ fn parse_cache_lookup_options_json(value: Option<String>) -> FfiResult<CoreFileC
     }
     let object = json
         .as_object()
-        .ok_or(crate::error::SdkError::InvalidInput)?;
+        .ok_or_else(crate::error::SdkError::invalid_input)?;
     let mut options = CoreFileCacheLookupOptions::default();
     options.bucket = object
         .get("bucket")
@@ -332,7 +332,7 @@ where
     }
     serde_json::from_str(trimmed)
         .map(Some)
-        .map_err(|_| crate::error::SdkError::InvalidInput)
+        .map_err(|_| crate::error::SdkError::invalid_input())
 }
 
 fn parse_typed_json_or_default<T>(value: Option<String>) -> FfiResult<T>
@@ -343,7 +343,7 @@ where
 }
 
 fn to_json_string<T: serde::Serialize>(value: &T) -> FfiResult<String> {
-    serde_json::to_string(value).map_err(|_| crate::error::SdkError::SerializationError)
+    serde_json::to_string(value).map_err(|_| crate::error::SdkError::serialization_error())
 }
 
 fn transfer_kind_from_core(kind: CoreFileTransferKind) -> FileTransferKind {
@@ -519,7 +519,7 @@ impl FileClient {
     /// Set the app_id propagated through file upload/download requests.
     pub fn set_app_id(&self, app_id: i64) -> FfiResult<()> {
         if app_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         self.inner.set_app_id(app_id);
         Ok(())
@@ -562,10 +562,10 @@ impl FileClient {
         bucket: String,
     ) -> FfiResult<String> {
         if app_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if user_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let enc = EncryptType::from_u8(encrypt_type.clamp(0, 255) as u8);
         let ct = ContentType::from_u8(content_type.clamp(0, 255) as u8);
@@ -637,10 +637,11 @@ impl FileClient {
         end_byte: u64,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<u8>> {
-        let start = i64::try_from(start_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
-        let end = i64::try_from(end_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
+        let start =
+            i64::try_from(start_byte).map_err(|_| crate::error::SdkError::invalid_input())?;
+        let end = i64::try_from(end_byte).map_err(|_| crate::error::SdkError::invalid_input())?;
         if end < start {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let inner = Arc::clone(&self.inner);
         let result = self
@@ -664,10 +665,10 @@ impl FileClient {
         metadata: Option<HashMap<String, String>>,
     ) -> FfiResult<String> {
         if filename.trim().is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         if total_size == 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let upload_id = format!(
@@ -700,14 +701,14 @@ impl FileClient {
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<()> {
         if chunk_data.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut uploads = self.chunk_uploads.write().await;
         let session = uploads
             .get_mut(&upload_id)
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         if session.paused {
-            return Err(crate::error::SdkError::OperationCancelled);
+            return Err(crate::error::SdkError::operation_cancelled());
         }
         session.chunks.insert(chunk_index, chunk_data);
 
@@ -729,7 +730,7 @@ impl FileClient {
             .write()
             .await
             .remove(&upload_id)
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         let ChunkUploadSession {
             filename,
             total_size,
@@ -743,7 +744,7 @@ impl FileClient {
             .run_blocking(move || {
                 let size: usize = chunks.values().map(Vec::len).sum();
                 if size == 0 || size as u64 > total_size {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 let mut ordered: Vec<_> = chunks.into_iter().collect();
                 ordered.sort_by_key(|(index, _)| *index);
@@ -781,7 +782,7 @@ impl FileClient {
             .await
             .remove(&upload_id)
             .map(|_| ())
-            .ok_or(crate::error::SdkError::NotFound)
+            .ok_or_else(crate::error::SdkError::not_found)
     }
 
     /// Get file information
@@ -791,7 +792,7 @@ impl FileClient {
             .await
             .get(&file_id)
             .cloned()
-            .ok_or(crate::error::SdkError::NotFound)
+            .ok_or_else(crate::error::SdkError::not_found)
     }
 
     /// List files
@@ -807,7 +808,7 @@ impl FileClient {
             .filter(|value| !value.is_empty())
             .map(|value| value.parse::<usize>())
             .transpose()
-            .map_err(|_| crate::error::SdkError::InvalidInput)?
+            .map_err(|_| crate::error::SdkError::invalid_input())?
             .unwrap_or(0);
 
         let mut files: Vec<FileInfo> = self.local_files.read().await.values().cloned().collect();
@@ -821,20 +822,20 @@ impl FileClient {
         if removed.is_some() {
             Ok(())
         } else {
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::not_found())
         }
     }
 
     /// Copy file
     pub async fn copy_file(&self, file_id: String, new_filename: String) -> FfiResult<String> {
         if new_filename.trim().is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut files = self.local_files.write().await;
         let mut cloned = files
             .get(&file_id)
             .cloned()
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         cloned.id = format!("copy_{}", uuid::Uuid::new_v4());
         cloned.filename = new_filename;
         cloned.created_at = now_ms();
@@ -854,7 +855,7 @@ impl FileClient {
         let mut files = self.local_files.write().await;
         let file_info = files
             .get_mut(&file_id)
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         file_info.metadata = Some(metadata);
         file_info.modified_at = Some(now_ms());
         Ok(())
@@ -870,7 +871,7 @@ impl FileClient {
         let mut uploads = self.chunk_uploads.write().await;
         let session = uploads
             .get_mut(&operation_id)
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         session.paused = true;
         Ok(())
     }
@@ -881,7 +882,7 @@ impl FileClient {
         let session = uploads
             .get_mut(&operation_id)
             .filter(|session| session.paused)
-            .ok_or(crate::error::SdkError::NotFound)?;
+            .ok_or_else(crate::error::SdkError::not_found)?;
         session.paused = false;
         Ok(())
     }
@@ -919,7 +920,7 @@ impl FileClient {
             });
         }
 
-        Err(crate::error::SdkError::NotFound)
+        Err(crate::error::SdkError::not_found())
     }
 
     /// Set file operation listener
@@ -961,7 +962,7 @@ impl FileClient {
         if actual_checksum.eq_ignore_ascii_case(expected_checksum.trim()) {
             Ok(())
         } else {
-            Err(crate::error::SdkError::FileOperationError)
+            Err(crate::error::SdkError::file_operation_error())
         }
     }
 }
@@ -2027,7 +2028,7 @@ impl FileManager {
         self.runtime
             .run_blocking(move || {
                 std::fs::write(&local_path, &bytes)
-                    .map_err(|_| crate::error::SdkError::FileOperationError)?;
+                    .map_err(|_| crate::error::SdkError::file_operation_error())?;
                 Ok(bytes)
             })
             .await?
@@ -2074,7 +2075,7 @@ impl FileManager {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (file_id, local_path, chunk_size, progress_listener);
-            return Err(crate::error::SdkError::NotSupported);
+            return Err(crate::error::SdkError::feature_not_supported());
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -2112,7 +2113,7 @@ impl FileManager {
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<String>> {
         if files_data.len() != filenames.len() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let inner = Arc::clone(&self.inner);
@@ -2383,7 +2384,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(Some(variant_json))?
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let options = parse_cache_lookup_options_json(options_json)?;
         let result = self
             .runtime
@@ -2406,7 +2407,7 @@ impl FileManager {
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(Some(variant_json))?
-            .ok_or(crate::error::SdkError::InvalidInput)?;
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let result = self
             .runtime
             .run_to_completion(async move { inner.remove_cached_variant(&file_id, variant).await })
@@ -2630,7 +2631,7 @@ impl FileManager {
             self.synced_files.write().await.insert(file_id);
             Ok(())
         } else {
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::not_found())
         }
     }
 
@@ -2748,7 +2749,7 @@ mod tests {
             files
                 .upload_chunk(upload.clone(), 1, vec![3, 4], None)
                 .await,
-            Err(crate::error::SdkError::OperationCancelled)
+            Err(crate::error::SdkError::OperationCancelled { .. })
         ));
         files.resume_operation(upload.clone()).await.unwrap();
         files
@@ -2759,7 +2760,7 @@ mod tests {
         files.abort_chunked_upload(upload.clone()).await.unwrap();
         assert!(matches!(
             files.get_operation_status(upload).await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
     }
 
@@ -2791,7 +2792,7 @@ mod tests {
         files.delete_file(original.clone()).await.unwrap();
         assert!(matches!(
             files.get_file_info(original).await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
     }
     #[cfg(feature = "im")]
@@ -2821,12 +2822,12 @@ mod tests {
 
         fn compose_media_json(&self, request_json: String) -> FfiResult<String> {
             let request: serde_json::Value = serde_json::from_str(&request_json)
-                .map_err(|_| crate::error::SdkError::InvalidInput)?;
+                .map_err(|_| crate::error::SdkError::invalid_input())?;
             let output_path = request["output_local_path"]
                 .as_str()
-                .ok_or(crate::error::SdkError::InvalidInput)?;
+                .ok_or_else(crate::error::SdkError::invalid_input)?;
             std::fs::write(output_path, b"ffi-platform-composition")
-                .map_err(|_| crate::error::SdkError::FileOperationError)?;
+                .map_err(|_| crate::error::SdkError::file_operation_error())?;
             Ok(serde_json::json!({
                 "engine": "ffi-mock-platform-composition",
                 "output_local_path": output_path,
@@ -2862,7 +2863,7 @@ mod tests {
     fn rejects_center_crop_variant_without_dimensions() {
         let err = parse_file_variant_spec_json(Some(r#"{"kind":"center_crop"}"#.to_string()))
             .expect_err("center crop requires dimensions");
-        assert!(matches!(err, crate::error::SdkError::InvalidInput));
+        assert!(matches!(err, crate::error::SdkError::InvalidInput { .. }));
     }
 
     #[test]
@@ -2934,7 +2935,7 @@ mod tests {
             .any(|task| task.task_id == task_id));
         assert!(matches!(
             files.get_transfer_task(task_id).await,
-            Err(crate::error::SdkError::FileOperationError)
+            Err(crate::error::SdkError::FileOperationError { .. })
         ));
     }
 
@@ -3025,7 +3026,7 @@ mod tests {
         );
         assert!(matches!(
             files.get_file_send_record(record_id).await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
     }
 
@@ -3310,7 +3311,7 @@ mod tests {
         let missing_id = format!("ffi-missing-{file_id}");
         assert!(matches!(
             files.download_file(missing_id, None).await,
-            Err(crate::error::SdkError::FileOperationError)
+            Err(crate::error::SdkError::FileOperationError { .. })
         ));
         assert!(crate::error::last_error_detail()
             .unwrap()
@@ -3364,11 +3365,11 @@ mod tests {
             files
                 .upload_multiple_files(vec![b"abc".to_vec()], Vec::new(), None)
                 .await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
         assert!(matches!(
             files.resume_upload("missing-upload".into(), None).await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
         assert!(crate::error::last_error_detail()
             .unwrap()
@@ -3515,19 +3516,19 @@ mod tests {
             files
                 .decode_cached_webm_first_frame_png(missing.clone())
                 .await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
         assert!(matches!(
             files
                 .decode_cached_webm_frame_sequence_json(missing.clone(), 2, 33)
                 .await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
         assert!(matches!(
             files
                 .decode_cached_webm_rgba_frame_sequence_json(missing, 2, 33)
                 .await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
         files.remove_cached_file_family(file_id).await.unwrap();
     }
@@ -3631,7 +3632,7 @@ mod tests {
             files
                 .download_range(transport.file_id.clone(), 2, 1, None)
                 .await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
     }
 
@@ -3745,13 +3746,13 @@ mod tests {
             files
                 .prepare_and_upload_video_with_cover_json(String::new(), "cover".into(), None, None)
                 .await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
         assert!(matches!(
             files
                 .prepare_and_upload_video_extracting_cover_json(String::new(), None, None)
                 .await,
-            Err(crate::error::SdkError::InvalidInput)
+            Err(crate::error::SdkError::InvalidInput { .. })
         ));
     }
 
@@ -3792,7 +3793,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             files.verify_file_integrity(file_id, "invalid".into()).await,
-            Err(crate::error::SdkError::FileOperationError)
+            Err(crate::error::SdkError::FileOperationError { .. })
         ));
     }
 
@@ -3896,7 +3897,7 @@ mod tests {
         assert_eq!(result["status"], "failed");
         assert!(matches!(
             manager.cancel_media_task("missing-media-task".into()).await,
-            Err(crate::error::SdkError::NotFound)
+            Err(crate::error::SdkError::NotFound { .. })
         ));
     }
 

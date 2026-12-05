@@ -3,6 +3,7 @@
 use crate::error::{FfiResult, SdkError};
 use crate::messaging::{map_channel_session_error, resolve_protocol_ws_url};
 use crate::runtime::InstanceRuntime;
+use crate::PlatformRequestFailure;
 use im_protocol::client::ClientConfig;
 use im_protocol::wire2::{channel::now_us, control::MESSAGE_ENVELOPE_V2};
 use mp_sdk_core::errors::{Result as ProtocolResult, SdkError as ProtocolError};
@@ -43,49 +44,12 @@ pub enum PlatformImOpenError {
     PlatformRejected { failure: PlatformRequestFailure },
 }
 
-/// The platform request's error record at the native boundary.
-pub struct PlatformRequestFailure {
-    /// Numeric catalog code.
-    pub code: i32,
-    /// Localization key supplied by the platform or the catalog.
-    pub error_key: String,
-    /// Server message for display.
-    pub display_message: String,
-    /// Identifier used to correlate the failed request with server logs.
-    pub request_id: Option<String>,
-    /// Catalog retryable flag, separate from replay safety.
-    pub retryable: bool,
-    /// Structured platform details serialized as JSON.
-    pub details_json: Option<String>,
-    /// Catalog recovery behavior, R0 through R4.
-    pub retry_class: String,
-}
-
-impl std::fmt::Debug for PlatformRequestFailure {
-    /// Reports error classification without printing response contents.
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PlatformRequestFailure")
-            .field("code", &self.code)
-            .field("retry_class", &self.retry_class)
-            .finish_non_exhaustive()
-    }
-}
-
 impl From<mp_sdk_core::SdkError> for PlatformImOpenError {
     /// Preserves the platform response while retaining the legacy class for local errors.
     fn from(error: mp_sdk_core::SdkError) -> Self {
         match error {
             mp_sdk_core::SdkError::Platform(error) => Self::PlatformRejected {
-                failure: PlatformRequestFailure {
-                    code: error.code,
-                    error_key: error.error_key,
-                    display_message: error.message,
-                    request_id: error.request_id,
-                    retryable: error.retryable,
-                    details_json: error.details.as_ref().map(serde_json::Value::to_string),
-                    retry_class: error.retry_class.as_str().into(),
-                },
+                failure: (*error).into(),
             },
             error => Self::OpenFailed {
                 reason: error.into(),
@@ -225,7 +189,7 @@ impl ImClient {
         match &self.backend {
             ImBackend::Standalone(state) => Ok(state),
             #[cfg(feature = "host")]
-            ImBackend::Bound(_) => Err(SdkError::FeatureNotSupported),
+            ImBackend::Bound(_) => Err(SdkError::feature_not_supported()),
         }
     }
 
@@ -247,10 +211,13 @@ impl ImClient {
             return if root == &storage_root {
                 Ok(())
             } else {
-                Err(SdkError::AlreadyExists)
+                Err(SdkError::already_exists())
             };
         }
-        let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
+        let session = state
+            .session
+            .as_ref()
+            .ok_or_else(SdkError::not_initialized)?;
         let authority: Vec<_> = session.authority.iter().map(String::as_str).collect();
         let outbox = NativeImOutbox::attach(
             &session.runtime,
@@ -270,11 +237,14 @@ impl ImClient {
         client_message_id: String,
         text: String,
     ) -> FfiResult<()> {
-        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::invalid_input())?;
         let result = match &self.backend {
             ImBackend::Standalone(state) => {
                 let state = state.lock().await;
-                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                let (_, outbox) = state
+                    .outbox
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 outbox.queue_text(&conversation, id, text).await
             }
             #[cfg(feature = "host")]
@@ -283,7 +253,7 @@ impl ImClient {
         result.map_err(|error| {
             if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
                 crate::error::set_last_error_detail(error.to_string());
-                SdkError::AlreadyExists
+                SdkError::already_exists()
             } else {
                 error.into()
             }
@@ -292,11 +262,14 @@ impl ImClient {
 
     /// Reads the current status of a queued host submission.
     pub async fn send_status(&self, client_message_id: String) -> FfiResult<Option<ImSendStatus>> {
-        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::invalid_input())?;
         let status = match &self.backend {
             ImBackend::Standalone(state) => {
                 let state = state.lock().await;
-                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                let (_, outbox) = state
+                    .outbox
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 outbox.status(id).await?
             }
             #[cfg(feature = "host")]
@@ -309,7 +282,7 @@ impl ImClient {
     #[cfg(feature = "host")]
     pub fn user_id(&self) -> FfiResult<i64> {
         let ImBackend::Bound(session) = &self.backend else {
-            return Err(SdkError::FeatureNotSupported);
+            return Err(SdkError::feature_not_supported());
         };
         Ok(session.user_id()?)
     }
@@ -322,7 +295,7 @@ impl ImClient {
         query: ImHistoryQuery,
     ) -> FfiResult<ImHistoryPage> {
         let ImBackend::Bound(session) = &self.backend else {
-            return Err(SdkError::FeatureNotSupported);
+            return Err(SdkError::feature_not_supported());
         };
         let request = query.into_request(session.private_conversation(&conversation)?)?;
         let session = session.clone();
@@ -419,7 +392,7 @@ impl ImClient {
     fn platform_noise_key(key: &[u8]) -> FfiResult<Zeroizing<[u8; 32]>> {
         <[u8; 32]>::try_from(key)
             .map(Zeroizing::new)
-            .map_err(|_| SdkError::InvalidInput)
+            .map_err(|_| SdkError::invalid_input())
     }
 
     /// Runs platform credential exchange without flattening the runtime's error return.
@@ -548,15 +521,15 @@ impl ImClient {
         credentials_json: Zeroizing<String>,
     ) -> FfiResult<Self> {
         if app_id <= 0 {
-            return Err(SdkError::InvalidInput);
+            return Err(SdkError::invalid_input());
         }
         let url = resolve_protocol_ws_url(&server_url)?;
         let credentials =
-            serde_json::from_str(&credentials_json).map_err(|_| SdkError::InvalidInput)?;
+            serde_json::from_str(&credentials_json).map_err(|_| SdkError::invalid_input())?;
         let settings =
             Wire2Settings::from_auth_json(&credentials).map_err(map_channel_session_error)?;
         if settings.access_token.is_none() {
-            return Err(SdkError::AuthenticationError);
+            return Err(SdkError::authentication_error());
         }
         let mut wire = settings
             .wire_client_config(now_us())
@@ -656,7 +629,10 @@ impl ImClient {
             .runtime
             .run_local_to_completion(move || async move {
                 let state = state.lock().await;
-                let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
+                let session = state
+                    .session
+                    .as_ref()
+                    .ok_or_else(SdkError::not_initialized)?;
                 Ok::<_, SdkError>(
                     session
                         .api
@@ -740,7 +716,7 @@ impl ImSendStatus {
                 result.rejection_code = Some(code);
             }
             AppOutboxStatus::Sent(receipt) => {
-                let key = receipt.key.ok_or(SdkError::StorageError)?;
+                let key = receipt.key.ok_or_else(SdkError::storage_error)?;
                 result.state = ImSendState::Sent;
                 result.conv_seq = Some(key.conv_seq);
                 result.random_id = Some(key.random_id);
@@ -884,7 +860,7 @@ mod tests {
     async fn should_reject_invalid_native_im_app_before_connecting() {
         assert!(matches!(
             ImClient::create(0, "ws://127.0.0.1:1/ws".into(), "{}".into()).await,
-            Err(crate::error::SdkError::InvalidInput),
+            Err(crate::error::SdkError::InvalidInput { .. }),
         ));
     }
 
@@ -913,7 +889,7 @@ mod tests {
             client
                 .register_push_token(ImPushTokenProvider::Fcm, "fixture-token".into())
                 .await,
-            Err(SdkError::NotInitialized)
+            Err(SdkError::NotInitialized { .. })
         ));
         client.on_host_logout().await.unwrap();
     }
@@ -930,7 +906,7 @@ mod tests {
             Arc::new(UnexpectedSigner),
         )
         .await;
-        assert!(matches!(result, Err(SdkError::InvalidInput)));
+        assert!(matches!(result, Err(SdkError::InvalidInput { .. })));
         assert!(crate::error::last_error_detail()
             .unwrap()
             .contains("require an HTTPS Auth origin"));
@@ -958,6 +934,6 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(matches!(callback, Err(SdkError::InvalidInput)));
+        assert!(matches!(callback, Err(SdkError::InvalidInput { .. })));
     }
 }

@@ -31,7 +31,17 @@ class AndroidSecureCredentialStore(context: Context) : PlatformSecureCredentialS
         try {
             operation()
         } catch (_: Exception) {
-            throw SdkException.StorageException("Android secure credential storage failed")
+            throw SdkException.StorageException(
+                PlatformRequestFailure(
+                    code = 9020,
+                    errorKey = "sdk.storage_error",
+                    displayMessage = "Android secure credential storage failed",
+                    requestId = null,
+                    retryable = false,
+                    detailsJson = null,
+                    retryClass = "R0",
+                ),
+            )
         }
 
     private companion object {

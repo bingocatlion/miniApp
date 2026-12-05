@@ -522,36 +522,45 @@ dictionary FileTransferConnectionConfig {
 };
 
 
-// Comprehensive error type with detailed error information
+dictionary PlatformRequestFailure {
+    i32 code;
+    string error_key;
+    string display_message;
+    string? request_id;
+    boolean retryable;
+    string? details_json;
+    string retry_class;
+};
+
 [Error]
-enum SdkError {
-    "NetworkError",
-    "AuthenticationError", 
-    "FileOperationError",
-    "InvalidInput",
-    "OperationCancelled",
-    "StorageError",
-    "NotInitialized",
-    "ConfigurationError",
-    "SerializationError",
-    "Timeout",
-    "PermissionDenied",
-    "NotFound",
-    "AlreadyExists",
-    "Internal",
-    "Unknown",
-    "ApiError",
-    "ApiError501",
-    "RateLimitExceeded",
-    "QuotaExceeded",
-    "ServiceUnavailable",
-    "MaintenanceMode",
-    "VersionMismatch",
-    "FeatureNotSupported",
-    "CryptographicError",
-    "DatabaseError",
-    "NetworkConnectivityError",
-    "CertificateError",
+interface SdkError {
+    NetworkError(PlatformRequestFailure failure);
+    AuthenticationError(PlatformRequestFailure failure);
+    FileOperationError(PlatformRequestFailure failure);
+    InvalidInput(PlatformRequestFailure failure);
+    OperationCancelled(PlatformRequestFailure failure);
+    StorageError(PlatformRequestFailure failure);
+    NotInitialized(PlatformRequestFailure failure);
+    ConfigurationError(PlatformRequestFailure failure);
+    SerializationError(PlatformRequestFailure failure);
+    Timeout(PlatformRequestFailure failure);
+    PermissionDenied(PlatformRequestFailure failure);
+    NotFound(PlatformRequestFailure failure);
+    AlreadyExists(PlatformRequestFailure failure);
+    Internal(PlatformRequestFailure failure);
+    Unknown(PlatformRequestFailure failure);
+    ApiError(PlatformRequestFailure failure);
+    ApiError501(PlatformRequestFailure failure);
+    RateLimitExceeded(PlatformRequestFailure failure);
+    QuotaExceeded(PlatformRequestFailure failure);
+    ServiceUnavailable(PlatformRequestFailure failure);
+    MaintenanceMode(PlatformRequestFailure failure);
+    VersionMismatch(PlatformRequestFailure failure);
+    FeatureNotSupported(PlatformRequestFailure failure);
+    CryptographicError(PlatformRequestFailure failure);
+    DatabaseError(PlatformRequestFailure failure);
+    NetworkConnectivityError(PlatformRequestFailure failure);
+    CertificateError(PlatformRequestFailure failure);
 };
 
 // File information structure

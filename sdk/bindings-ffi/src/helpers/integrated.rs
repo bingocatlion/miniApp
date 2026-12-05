@@ -113,16 +113,17 @@ fn default_invoke_layer() -> i32 {
 
 fn map_core_runtime_error(error: core::errors::SdkError) -> crate::error::SdkError {
     crate::error::set_last_error_detail(error.to_string());
-    match error.error_type() {
-        "NetworkError" => crate::error::SdkError::NetworkError,
-        "AuthenticationError" => crate::error::SdkError::AuthenticationError,
-        "FileOperationError" => crate::error::SdkError::FileOperationError,
-        "InvalidInput" => crate::error::SdkError::InvalidInput,
-        "OperationCancelled" => crate::error::SdkError::OperationCancelled,
-        "StorageError" => crate::error::SdkError::StorageError,
-        "DatabaseError" => crate::error::SdkError::DatabaseError,
-        _ => crate::error::SdkError::Internal,
-    }
+    let kind = match error.error_type() {
+        "NetworkError" => crate::error::SdkErrorKind::NetworkError,
+        "AuthenticationError" => crate::error::SdkErrorKind::AuthenticationError,
+        "FileOperationError" => crate::error::SdkErrorKind::FileOperationError,
+        "InvalidInput" => crate::error::SdkErrorKind::InvalidInput,
+        "OperationCancelled" => crate::error::SdkErrorKind::OperationCancelled,
+        "StorageError" => crate::error::SdkErrorKind::StorageError,
+        "DatabaseError" => crate::error::SdkErrorKind::DatabaseError,
+        _ => crate::error::SdkErrorKind::Internal,
+    };
+    kind.with_core_error(error)
 }
 
 impl Default for SdkConfig {
@@ -334,9 +335,9 @@ fn remove_storage_path(path: &Path) -> FfiResult<()> {
         return Ok(());
     }
     if path.is_file() {
-        fs::remove_file(path).map_err(|_| crate::error::SdkError::FileOperationError)
+        fs::remove_file(path).map_err(|_| crate::error::SdkError::file_operation_error())
     } else {
-        fs::remove_dir_all(path).map_err(|_| crate::error::SdkError::FileOperationError)
+        fs::remove_dir_all(path).map_err(|_| crate::error::SdkError::file_operation_error())
     }
 }
 
@@ -348,9 +349,9 @@ fn apply_config_updates(
     for (key, value) in updates {
         match key.as_str() {
             "app_id" => {
-                let parsed = parse_i64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_i64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed < 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.app_id != parsed {
                     config.app_id = parsed;
@@ -360,7 +361,7 @@ fn apply_config_updates(
             "api_endpoint" => {
                 let normalized = value.trim().to_string();
                 if normalized.is_empty() {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.api_endpoint != normalized {
                     config.api_endpoint = normalized;
@@ -380,9 +381,9 @@ fn apply_config_updates(
                 }
             }
             "cache_size_limit" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.cache_size_limit != parsed {
                     config.cache_size_limit = parsed;
@@ -390,9 +391,9 @@ fn apply_config_updates(
                 }
             }
             "chunk_size" => {
-                let parsed = parse_u32(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u32(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.chunk_size != parsed {
                     config.chunk_size = parsed;
@@ -400,30 +401,30 @@ fn apply_config_updates(
                 }
             }
             "enable_auto_retry" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.enable_auto_retry != parsed {
                     config.enable_auto_retry = parsed;
                     changed = true;
                 }
             }
             "max_retry_attempts" => {
-                let parsed = parse_u32(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u32(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.max_retry_attempts != parsed {
                     config.max_retry_attempts = parsed;
                     changed = true;
                 }
             }
             "retry_delay_ms" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.retry_delay_ms != parsed {
                     config.retry_delay_ms = parsed;
                     changed = true;
                 }
             }
             "connect_timeout_secs" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.connect_timeout_secs != parsed {
                     config.connect_timeout_secs = parsed;
@@ -431,9 +432,9 @@ fn apply_config_updates(
                 }
             }
             "request_timeout_secs" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.request_timeout_secs != parsed {
                     config.request_timeout_secs = parsed;
@@ -441,9 +442,9 @@ fn apply_config_updates(
                 }
             }
             "file_operation_timeout_secs" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.file_operation_timeout_secs != parsed {
                     config.file_operation_timeout_secs = parsed;
@@ -451,9 +452,9 @@ fn apply_config_updates(
                 }
             }
             "auth_timeout_secs" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.auth_timeout_secs != parsed {
                     config.auth_timeout_secs = parsed;
@@ -461,9 +462,9 @@ fn apply_config_updates(
                 }
             }
             "messaging_timeout_secs" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed == 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.messaging_timeout_secs != parsed {
                     config.messaging_timeout_secs = parsed;
@@ -471,9 +472,9 @@ fn apply_config_updates(
                 }
             }
             "refresh_before_expiry_secs" => {
-                let parsed = parse_i64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_i64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if parsed < 0 {
-                    return Err(crate::error::SdkError::InvalidInput);
+                    return Err(crate::error::SdkError::invalid_input());
                 }
                 if config.refresh_before_expiry_secs != parsed {
                     config.refresh_before_expiry_secs = parsed;
@@ -481,35 +482,35 @@ fn apply_config_updates(
                 }
             }
             "debug_logging" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.debug_logging != parsed {
                     config.debug_logging = parsed;
                     changed = true;
                 }
             }
             "enable_network_caching" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.enable_network_caching != parsed {
                     config.enable_network_caching = parsed;
                     changed = true;
                 }
             }
             "network_cache_size_limit" => {
-                let parsed = parse_u64(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_u64(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.network_cache_size_limit != parsed {
                     config.network_cache_size_limit = parsed;
                     changed = true;
                 }
             }
             "verify_ssl_certificates" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.verify_ssl_certificates != parsed {
                     config.verify_ssl_certificates = parsed;
                     changed = true;
                 }
             }
             "enable_certificate_pinning" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.enable_certificate_pinning != parsed {
                     config.enable_certificate_pinning = parsed;
                     changed = true;
@@ -520,7 +521,7 @@ fn apply_config_updates(
                     "auto" => FileTransportMode::Auto,
                     "http" => FileTransportMode::Http,
                     "rpc" => FileTransportMode::Rpc,
-                    _ => return Err(crate::error::SdkError::InvalidInput),
+                    _ => return Err(crate::error::SdkError::invalid_input()),
                 };
                 if config
                     .file_transport_mode
@@ -533,14 +534,14 @@ fn apply_config_updates(
                 }
             }
             "allow_placeholder_rpc_transport" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.allow_placeholder_rpc_transport != parsed {
                     config.allow_placeholder_rpc_transport = parsed;
                     changed = true;
                 }
             }
             "legacy_secret_chat_enabled" => {
-                let parsed = parse_bool(value).ok_or(crate::error::SdkError::InvalidInput)?;
+                let parsed = parse_bool(value).ok_or_else(crate::error::SdkError::invalid_input)?;
                 if config.legacy_secret_chat_enabled != parsed {
                     config.legacy_secret_chat_enabled = parsed;
                     changed = true;
@@ -815,7 +816,7 @@ impl SdkClient {
             SdkLifecycleState::SoftPaused
             | SdkLifecycleState::HardPaused
             | SdkLifecycleState::Resuming
-            | SdkLifecycleState::ShuttingDown => Err(crate::error::SdkError::OperationCancelled),
+            | SdkLifecycleState::ShuttingDown => Err(crate::error::SdkError::operation_cancelled()),
         }
     }
 
@@ -938,7 +939,7 @@ impl SdkClient {
                 *current = None;
                 return Ok(());
             }
-            return Err(crate::error::SdkError::NotInitialized);
+            return Err(crate::error::SdkError::not_initialized());
         };
 
         if let Some(existing) = current.as_ref() {
@@ -971,7 +972,7 @@ impl SdkClient {
             })
             .await?;
         serde_json::to_string(&convert_result(result)?)
-            .map_err(|_| crate::error::SdkError::SerializationError)
+            .map_err(|_| crate::error::SdkError::serialization_error())
     }
 
     /// Pull P2P mailbox envelopes, persist them locally, then ack-delete server mailbox rows.
@@ -1125,17 +1126,17 @@ impl SdkClient {
     ) -> FfiResult<()> {
         self.check_operation_allowed().await?;
         let protocol_user_id =
-            parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
+            parse_user_id(&user_id).ok_or_else(crate::error::SdkError::invalid_input)?;
         let app_id = app_id.unwrap_or(protocol_user_id);
         if app_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let access_token = access_token.trim().to_string();
         if access_token.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
-        let (auth_json, pts_total_limit_override) =
-            parse_auth_json_token(&access_token)?.ok_or(crate::error::SdkError::InvalidInput)?;
+        let (auth_json, pts_total_limit_override) = parse_auth_json_token(&access_token)?
+            .ok_or_else(crate::error::SdkError::invalid_input)?;
         let endpoint = match server_url {
             Some(value) => value,
             None => self.config.read().await.api_endpoint.clone(),
@@ -1157,12 +1158,12 @@ impl SdkClient {
                 let mut inner_guard = inner.write().await;
                 let client = inner_guard
                     .as_mut()
-                    .ok_or(crate::error::SdkError::NotInitialized)?;
+                    .ok_or_else(crate::error::SdkError::not_initialized)?;
                 let updates_storage = tokio::task::spawn_blocking(move || {
                     core::updates::UpdatesStorageFactory::create(&updates_storage_backend, app_id)
                 })
                 .await
-                .map_err(|_| crate::error::SdkError::Internal)?
+                .map_err(|_| crate::error::SdkError::internal())?
                 .map_err(map_core_runtime_error)?;
                 let rpc = Arc::new(TextAuthWsRpcTransport {
                     url: resolved_server_url,
@@ -1200,14 +1201,14 @@ impl SdkClient {
                 store_path,
                 storage_key_hex,
             );
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
     /// Attach initialized private E2EE runtime to updates sync pipeline.
     pub fn e2ee_attach_private_runtime_to_updates(&self) -> FfiResult<()> {
         {
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -1215,7 +1216,7 @@ impl SdkClient {
     pub fn e2ee_set_chat_peer_mapping(&self, chat_id: i64, peer_user_id: i64) -> FfiResult<()> {
         {
             let _ = (chat_id, peer_user_id);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -1227,7 +1228,7 @@ impl SdkClient {
     ) -> FfiResult<()> {
         {
             let _ = (chat_id, peer_user_ids);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -1241,7 +1242,7 @@ impl SdkClient {
     ) -> FfiResult<Vec<u8>> {
         {
             let _ = (local_device_id, peer_user_id, peer_device_id, plaintext);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -1253,7 +1254,7 @@ impl SdkClient {
     ) -> FfiResult<Vec<u8>> {
         {
             let _ = (peer_user_id, ciphertext);
-            Err(crate::error::SdkError::FeatureNotSupported)
+            Err(crate::error::SdkError::feature_not_supported())
         }
     }
 
@@ -1454,11 +1455,11 @@ impl SdkClient {
     /// Run health check
     pub async fn run_health_check(&self) -> FfiResult<()> {
         if !self.is_initialized().await {
-            return Err(crate::error::SdkError::NotInitialized);
+            return Err(crate::error::SdkError::not_initialized());
         }
 
         if !self.is_ready().await {
-            return Err(crate::error::SdkError::Internal);
+            return Err(crate::error::SdkError::internal());
         }
 
         Ok(())
@@ -1730,7 +1731,7 @@ impl SdkClient {
     pub async fn enable_feature(&self, feature_name: String) -> FfiResult<()> {
         let normalized = feature_name.trim().to_string();
         if normalized.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         self.enabled_features.write().await.insert(normalized);
         Ok(())
@@ -1740,7 +1741,7 @@ impl SdkClient {
     pub async fn disable_feature(&self, feature_name: String) -> FfiResult<()> {
         let normalized = feature_name.trim().to_string();
         if normalized.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         self.enabled_features.write().await.remove(&normalized);
         Ok(())
@@ -1794,16 +1795,16 @@ impl SdkClient {
     pub async fn export_data(&self, file_path: String) -> FfiResult<()> {
         let normalized = file_path.trim().to_string();
         if normalized.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
 
         let payload = self.backup_payload().await;
         self.runtime
             .run_blocking(move || {
                 let encoded = serde_json::to_vec_pretty(&payload)
-                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                    .map_err(|_| crate::error::SdkError::serialization_error())?;
                 fs::write(normalized, encoded)
-                    .map_err(|_| crate::error::SdkError::FileOperationError)
+                    .map_err(|_| crate::error::SdkError::file_operation_error())
             })
             .await?
     }
@@ -1812,15 +1813,15 @@ impl SdkClient {
     pub async fn import_data(&self, file_path: String) -> FfiResult<()> {
         let normalized = file_path.trim().to_string();
         if normalized.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let raw = self
             .runtime
             .run_blocking(move || fs::read(normalized))
             .await?
-            .map_err(|_| crate::error::SdkError::FileOperationError)?;
-        let payload: SdkBackupPayload =
-            serde_json::from_slice(&raw).map_err(|_| crate::error::SdkError::SerializationError)?;
+            .map_err(|_| crate::error::SdkError::file_operation_error())?;
+        let payload: SdkBackupPayload = serde_json::from_slice(&raw)
+            .map_err(|_| crate::error::SdkError::serialization_error())?;
         self.apply_backup_payload(payload).await
     }
 
@@ -1830,7 +1831,7 @@ impl SdkClient {
         self.runtime
             .run_blocking(move || {
                 serde_json::to_string(&payload)
-                    .map_err(|_| crate::error::SdkError::SerializationError)
+                    .map_err(|_| crate::error::SdkError::serialization_error())
             })
             .await?
     }
@@ -1863,7 +1864,7 @@ impl SdkClient {
     /// Restore from backup
     pub async fn restore_from_backup(&self, backup_data: String) -> FfiResult<()> {
         let payload: SdkBackupPayload = serde_json::from_str(backup_data.trim())
-            .map_err(|_| crate::error::SdkError::SerializationError)?;
+            .map_err(|_| crate::error::SdkError::serialization_error())?;
         self.apply_backup_payload(payload).await
     }
 
@@ -1898,7 +1899,7 @@ impl SdkClient {
     pub fn is_api_compatible(&self, required_version: String) -> FfiResult<bool> {
         let required = required_version.trim();
         if required.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let current = self.get_api_version();
         let required_major = required.split('.').next().unwrap_or(required);
@@ -1915,7 +1916,7 @@ impl SdkClient {
         let normalized_event = event_type.trim().to_string();
         let normalized_callback = callback_id.trim().to_string();
         if normalized_event.is_empty() || normalized_callback.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         self.event_subscriptions
             .write()
@@ -1935,7 +1936,7 @@ impl SdkClient {
         let normalized_event = event_type.trim().to_string();
         let normalized_callback = callback_id.trim().to_string();
         if normalized_event.is_empty() || normalized_callback.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let mut subscriptions = self.event_subscriptions.write().await;
         if let Some(callbacks) = subscriptions.get_mut(&normalized_event) {
@@ -1952,17 +1953,17 @@ impl SdkClient {
         let config = self.config.read().await;
 
         if config.api_endpoint.trim().is_empty() {
-            return Err(crate::error::SdkError::ConfigurationError);
+            return Err(crate::error::SdkError::configuration_error());
         }
 
         if !(config.api_endpoint.starts_with("http://")
             || config.api_endpoint.starts_with("https://"))
         {
-            return Err(crate::error::SdkError::ConfigurationError);
+            return Err(crate::error::SdkError::configuration_error());
         }
 
         if config.chunk_size == 0 {
-            return Err(crate::error::SdkError::ConfigurationError);
+            return Err(crate::error::SdkError::configuration_error());
         }
 
         Ok(())
@@ -1986,7 +1987,7 @@ impl SdkClient {
         if success {
             Ok(())
         } else {
-            Err(crate::error::SdkError::NetworkError)
+            Err(crate::error::SdkError::network_error())
         }
     }
 
@@ -2300,7 +2301,7 @@ mod tests {
             .trigger_updates_sync_once()
             .await
             .expect_err("uninitialized client should not trigger updates sync");
-        assert!(matches!(err, crate::error::SdkError::NotInitialized));
+        assert!(matches!(err, crate::error::SdkError::NotInitialized { .. }));
     }
 
     /// Runs the public lifecycle operations from a foreign async host.
@@ -2417,7 +2418,10 @@ mod tests {
             .kv_set("lifecycle-key".to_string(), vec![1, 2, 3])
             .await
             .expect_err("kv_set should be blocked in paused state");
-        assert!(matches!(err, crate::error::SdkError::OperationCancelled));
+        assert!(matches!(
+            err,
+            crate::error::SdkError::OperationCancelled { .. }
+        ));
 
         client
             .on_app_foreground()
@@ -2543,7 +2547,7 @@ mod tests {
             .kv_set_ttl("missing-key".to_string(), 10)
             .await
             .expect_err("missing key should return error");
-        assert!(matches!(err, crate::error::SdkError::NotFound));
+        assert!(matches!(err, crate::error::SdkError::NotFound { .. }));
         client.shutdown().await.expect("shutdown sdk client");
     }
 
@@ -2735,7 +2739,7 @@ mod tests {
             .await
             .expect_err("a file storage_path must be rejected");
         assert!(
-            matches!(err, crate::error::SdkError::ConfigurationError),
+            matches!(err, crate::error::SdkError::ConfigurationError { .. }),
             "got {err:?}"
         );
         let detail = crate::error::last_error_detail().unwrap_or_default();
@@ -2765,7 +2769,10 @@ mod tests {
             .initialize()
             .await
             .expect_err("a database file name must be rejected");
-        assert!(matches!(err, crate::error::SdkError::ConfigurationError));
+        assert!(matches!(
+            err,
+            crate::error::SdkError::ConfigurationError { .. }
+        ));
         let detail = crate::error::last_error_detail().unwrap_or_default();
         assert!(
             detail.contains("storage_path must be a directory"),

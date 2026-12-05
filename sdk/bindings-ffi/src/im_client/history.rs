@@ -35,7 +35,7 @@ impl ImHistoryQuery {
             || anchors.into_iter().flatten().any(|seq| seq <= 0)
             || self.limit < 0
         {
-            return Err(SdkError::InvalidInput);
+            return Err(SdkError::invalid_input());
         }
         Ok(MessagesGetHistoryRequest {
             conversation: Some(conversation),
@@ -89,13 +89,16 @@ impl TryFrom<MessagesGetHistoryResponse> for ImHistoryPage {
 
 /// Keeps all PLAIN content and extracts text for chat clients that render it directly.
 fn project(message: StoredMessage) -> FfiResult<ImHistoryMessage> {
-    let key = message.key.as_ref().ok_or(SdkError::SerializationError)?;
+    let key = message
+        .key
+        .as_ref()
+        .ok_or_else(SdkError::serialization_error)?;
     let Some(message_envelope::Payload::Plain(content)) = message
         .envelope
         .as_ref()
         .and_then(|envelope| envelope.payload.as_ref())
     else {
-        return Err(SdkError::SerializationError);
+        return Err(SdkError::serialization_error());
     };
     let effective = message
         .annotations
@@ -122,15 +125,15 @@ fn stored_message_json(message: &StoredMessage) -> FfiResult<String> {
     static DESCRIPTOR: OnceCell<MessageDescriptor> = OnceCell::new();
     let descriptor = DESCRIPTOR.get_or_try_init(|| {
         DescriptorPool::decode(im_protocol::PROTOCOL_DESCRIPTOR_SET)
-            .map_err(|_| SdkError::SerializationError)?
+            .map_err(|_| SdkError::serialization_error())?
             .get_message_by_name("im.protocol.StoredMessage")
-            .ok_or(SdkError::SerializationError)
+            .ok_or_else(SdkError::serialization_error)
     })?;
     let mut dynamic = DynamicMessage::new(descriptor.clone());
     dynamic
         .transcode_from(message)
-        .map_err(|_| SdkError::SerializationError)?;
-    serde_json::to_string(&dynamic).map_err(|_| SdkError::SerializationError)
+        .map_err(|_| SdkError::serialization_error())?;
+    serde_json::to_string(&dynamic).map_err(|_| SdkError::serialization_error())
 }
 
 #[cfg(test)]

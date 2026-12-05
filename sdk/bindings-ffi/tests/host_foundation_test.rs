@@ -83,11 +83,11 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     assert!(Arc::ptr_eq(&first, &second));
     assert!(matches!(
         builder.set_consent_ui(Arc::new(NoConsentPrompt)),
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
     assert!(matches!(
         builder.set_secure_credential_store(credentials.clone()),
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
     let readiness: serde_json::Value =
         serde_json::from_str(&first.readiness_json().unwrap()).unwrap();
@@ -103,7 +103,7 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     let conflict = MpSdkBuilder::new(different, Arc::new(NoNetworkSigner)).unwrap();
     assert!(matches!(
         conflict.build().await,
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
     assert!(credentials.deleted_namespaces.lock().unwrap().is_empty());
     first.on_host_logout().await.unwrap();
@@ -118,7 +118,7 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     assert_eq!(after["foundation"], "stopped");
     assert!(matches!(
         builder.build().await,
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
 }
 
@@ -142,12 +142,12 @@ async fn should_preserve_no_cache_launch_code_in_native_host() {
     assert!(matches!(
         sdk.prepare_launch_with_details(String::new()).await,
         Err(LaunchCheckError::Sdk {
-            reason: SdkError::InvalidInput
+            reason: SdkError::InvalidInput { .. }
         })
     ));
     assert!(matches!(
         sdk.prepare_launch(app_id.into()).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     sdk.shutdown().await.unwrap();
 }
@@ -281,7 +281,7 @@ async fn should_preserve_structured_native_bridge_rejections() {
             Some(app_id)
         )
         .await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     sdk.shutdown().await.unwrap();
 }

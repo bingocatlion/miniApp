@@ -227,14 +227,14 @@ impl MpSdkBuilder {
                 let key = bytes
                     .as_slice()
                     .try_into()
-                    .map_err(|_| SdkError::ConfigurationError)?;
+                    .map_err(|_| SdkError::configuration_error())?;
                 Ok::<_, SdkError>((im.app_ref, Zeroizing::new(key)))
             })
             .transpose()?;
         let key = config
             .device_public_key
             .try_into()
-            .map_err(|_| SdkError::ConfigurationError)?;
+            .map_err(|_| SdkError::configuration_error())?;
         Ok(Self {
             foundation: tokio::sync::Mutex::new(HostFoundation::Configured {
                 config: CoreConfig {
@@ -288,9 +288,9 @@ impl MpSdkBuilder {
         let mut foundation = self
             .foundation
             .try_lock()
-            .map_err(|_| SdkError::AlreadyExists)?;
+            .map_err(|_| SdkError::already_exists())?;
         let HostFoundation::Configured { consent_ui, .. } = &mut *foundation else {
-            return Err(SdkError::AlreadyExists);
+            return Err(SdkError::already_exists());
         };
         *consent_ui = Some(Arc::new(NativeConsentUi(ui)));
         Ok(())
@@ -304,12 +304,12 @@ impl MpSdkBuilder {
         let mut foundation = self
             .foundation
             .try_lock()
-            .map_err(|_| SdkError::AlreadyExists)?;
+            .map_err(|_| SdkError::already_exists())?;
         let HostFoundation::Configured {
             credential_store, ..
         } = &mut *foundation
         else {
-            return Err(SdkError::AlreadyExists);
+            return Err(SdkError::already_exists());
         };
         *credential_store = Some(Arc::new(NativeCredentialStore::new(store)));
         Ok(())
@@ -327,7 +327,7 @@ impl MpSdkBuilder {
             HostFoundation::Ready(sdk) => {
                 if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
                 {
-                    return Err(SdkError::AlreadyExists);
+                    return Err(SdkError::already_exists());
                 }
                 return Ok(sdk.clone());
             }
@@ -578,7 +578,7 @@ impl MpSdk {
             vector: self.core.readiness(),
             modules: compiled_bridge_modules(),
         })
-        .map_err(|_| SdkError::SerializationError)
+        .map_err(|_| SdkError::serialization_error())
     }
 
     /// Dispatches one JSON event for the exact approved container.

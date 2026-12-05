@@ -325,7 +325,7 @@ impl P2pChatService {
         let local = self.local_peer();
         let mut registry = DISCOVERY_REGISTRY
             .lock()
-            .map_err(|_| crate::error::SdkError::Internal)?;
+            .map_err(|_| crate::error::SdkError::internal())?;
         let peers = registry.entry(scope).or_default();
         peers.retain(|peer| {
             !(peer.app_id == local.app_id
@@ -346,7 +346,7 @@ impl P2pChatService {
         endpoint_ticket: String,
     ) -> FfiResult<()> {
         if app_id != self.app_id || account_id == self.account_id || device_id <= 0 {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let peer = P2pDevicePeer {
             app_id,
@@ -368,14 +368,14 @@ impl P2pChatService {
 
     /// Register one peer snapshot emitted by P2pDiscoveryService.discovered_peers_json().
     pub async fn register_discovery_peer_json(&self, peer_json: String) -> FfiResult<()> {
-        let peer: DiscoveryPeerInput =
-            serde_json::from_str(&peer_json).map_err(|_| crate::error::SdkError::InvalidInput)?;
+        let peer: DiscoveryPeerInput = serde_json::from_str(&peer_json)
+            .map_err(|_| crate::error::SdkError::invalid_input())?;
         if peer.app_id != self.app_id
             || peer.account_id == self.account_id
             || peer.device_id <= 0
             || peer.endpoint_ticket.trim().is_empty()
         {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let device_peer = P2pDevicePeer {
             app_id: peer.app_id,
@@ -422,7 +422,7 @@ impl P2pChatService {
         let scope = normalize_scope(&discovery_scope)?;
         let registry = DISCOVERY_REGISTRY
             .lock()
-            .map_err(|_| crate::error::SdkError::Internal)?;
+            .map_err(|_| crate::error::SdkError::internal())?;
         let peers = registry
             .get(&scope)
             .cloned()
@@ -435,7 +435,7 @@ impl P2pChatService {
             })
             .collect::<Vec<_>>();
         let snapshots = peers.iter().map(PeerSnapshot::from).collect::<Vec<_>>();
-        serde_json::to_string(&snapshots).map_err(|_| crate::error::SdkError::SerializationError)
+        serde_json::to_string(&snapshots).map_err(|_| crate::error::SdkError::serialization_error())
     }
 
     /// Send one text message to a registered or explicitly described peer.
@@ -447,7 +447,7 @@ impl P2pChatService {
         endpoint_ticket: Option<String>,
     ) -> FfiResult<P2pDeliveryAck> {
         if account_id <= 0 || device_id <= 0 || content.trim().is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
+            return Err(crate::error::SdkError::invalid_input());
         }
         let peer = P2pDevicePeer {
             app_id: self.app_id,
@@ -510,7 +510,7 @@ impl P2pChatService {
                 continue;
             }
             let content = String::from_utf8(envelope.encrypted_payload)
-                .map_err(|_| crate::error::SdkError::SerializationError)?;
+                .map_err(|_| crate::error::SdkError::serialization_error())?;
             messages.push(InboundTextMessage {
                 trace_id: envelope.trace_id,
                 sender_account_id: envelope.sender_account_id,
@@ -521,7 +521,7 @@ impl P2pChatService {
                 created_at: envelope.created_at,
             });
         }
-        serde_json::to_string(&messages).map_err(|_| crate::error::SdkError::SerializationError)
+        serde_json::to_string(&messages).map_err(|_| crate::error::SdkError::serialization_error())
     }
 
     fn local_peer(&self) -> P2pDevicePeer {
@@ -551,7 +551,7 @@ impl P2pChatService {
 fn normalize_scope(value: &str) -> FfiResult<String> {
     let scope = value.trim();
     if scope.is_empty() {
-        return Err(crate::error::SdkError::InvalidInput);
+        return Err(crate::error::SdkError::invalid_input());
     }
     Ok(scope.to_string())
 }
@@ -565,5 +565,5 @@ fn now_ms_i64() -> i64 {
 }
 
 fn map_core_error(_error: mp_sdk_core::errors::SdkError) -> crate::error::SdkError {
-    crate::error::SdkError::Internal
+    crate::error::SdkError::internal()
 }

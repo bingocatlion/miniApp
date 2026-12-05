@@ -897,6 +897,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_get_user_info(void*_Nonnull ptr,
 uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_login(void*_Nonnull ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+uint64_t uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(void*_Nonnull ptr, RustBuffer id
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHEVENTLISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_AUTHEVENTLISTENER
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_autheventlistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3864,6 +3869,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_get_user_info(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_LOGIN
 uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_login(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHCLIENT_REVOKE_AUTHORIZATION
+uint16_t uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_AUTHEVENTLISTENER_ON_AUTH_STATUS_CHANGED

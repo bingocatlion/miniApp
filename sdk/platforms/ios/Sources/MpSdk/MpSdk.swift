@@ -1116,6 +1116,8 @@ public protocol AuthClientProtocol : AnyObject {
     
     func login() async throws  -> AuthorizeResult
     
+    func revokeAuthorization(id: String) async throws
+
 }
 
 open class AuthClient:
@@ -1232,6 +1234,23 @@ open func login()async throws  -> AuthorizeResult {
             completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
             freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
             liftFunc: FfiConverterTypeAuthorizeResult.lift,
+            errorHandler: FfiConverterTypeNativeAccountError.lift
+        )
+}
+
+open func revokeAuthorization(id: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authclient_revoke_authorization(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
             errorHandler: FfiConverterTypeNativeAccountError.lift
         )
 }
@@ -18121,60 +18140,60 @@ public enum SdkError {
 
     
     
-    case NetworkError(message: String)
-    
-    case AuthenticationError(message: String)
-    
-    case FileOperationError(message: String)
-    
-    case InvalidInput(message: String)
-    
-    case OperationCancelled(message: String)
-    
-    case StorageError(message: String)
-    
-    case NotInitialized(message: String)
-    
-    case ConfigurationError(message: String)
-    
-    case SerializationError(message: String)
-    
-    case Timeout(message: String)
-    
-    case PermissionDenied(message: String)
-    
-    case NotFound(message: String)
-    
-    case AlreadyExists(message: String)
-    
-    case Internal(message: String)
-    
-    case Unknown(message: String)
-    
-    case ApiError(message: String)
-    
-    case ApiError501(message: String)
-    
-    case RateLimitExceeded(message: String)
-    
-    case QuotaExceeded(message: String)
-    
-    case ServiceUnavailable(message: String)
-    
-    case MaintenanceMode(message: String)
-    
-    case VersionMismatch(message: String)
-    
-    case FeatureNotSupported(message: String)
-    
-    case CryptographicError(message: String)
-    
-    case DatabaseError(message: String)
-    
-    case NetworkConnectivityError(message: String)
-    
-    case CertificateError(message: String)
-    
+    case NetworkError(failure: PlatformRequestFailure
+    )
+    case AuthenticationError(failure: PlatformRequestFailure
+    )
+    case FileOperationError(failure: PlatformRequestFailure
+    )
+    case InvalidInput(failure: PlatformRequestFailure
+    )
+    case OperationCancelled(failure: PlatformRequestFailure
+    )
+    case StorageError(failure: PlatformRequestFailure
+    )
+    case NotInitialized(failure: PlatformRequestFailure
+    )
+    case ConfigurationError(failure: PlatformRequestFailure
+    )
+    case SerializationError(failure: PlatformRequestFailure
+    )
+    case Timeout(failure: PlatformRequestFailure
+    )
+    case PermissionDenied(failure: PlatformRequestFailure
+    )
+    case NotFound(failure: PlatformRequestFailure
+    )
+    case AlreadyExists(failure: PlatformRequestFailure
+    )
+    case Internal(failure: PlatformRequestFailure
+    )
+    case Unknown(failure: PlatformRequestFailure
+    )
+    case ApiError(failure: PlatformRequestFailure
+    )
+    case ApiError501(failure: PlatformRequestFailure
+    )
+    case RateLimitExceeded(failure: PlatformRequestFailure
+    )
+    case QuotaExceeded(failure: PlatformRequestFailure
+    )
+    case ServiceUnavailable(failure: PlatformRequestFailure
+    )
+    case MaintenanceMode(failure: PlatformRequestFailure
+    )
+    case VersionMismatch(failure: PlatformRequestFailure
+    )
+    case FeatureNotSupported(failure: PlatformRequestFailure
+    )
+    case CryptographicError(failure: PlatformRequestFailure
+    )
+    case DatabaseError(failure: PlatformRequestFailure
+    )
+    case NetworkConnectivityError(failure: PlatformRequestFailure
+    )
+    case CertificateError(failure: PlatformRequestFailure
+    )
 }
 
 
@@ -18192,115 +18211,88 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
 
         
         case 1: return .NetworkError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 2: return .AuthenticationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 3: return .FileOperationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 4: return .InvalidInput(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 5: return .OperationCancelled(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 6: return .StorageError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 7: return .NotInitialized(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 8: return .ConfigurationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 9: return .SerializationError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 10: return .Timeout(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 11: return .PermissionDenied(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 12: return .NotFound(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 13: return .AlreadyExists(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 14: return .Internal(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 15: return .Unknown(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 16: return .ApiError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 17: return .ApiError501(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 18: return .RateLimitExceeded(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 19: return .QuotaExceeded(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 20: return .ServiceUnavailable(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 21: return .MaintenanceMode(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 22: return .VersionMismatch(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 23: return .FeatureNotSupported(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 24: return .CryptographicError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 25: return .DatabaseError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 26: return .NetworkConnectivityError(
-            message: try FfiConverterString.read(from: &buf)
-        )
-        
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         case 27: return .CertificateError(
-            message: try FfiConverterString.read(from: &buf)
-        )
+            failure: try FfiConverterTypePlatformRequestFailure.read(from: &buf)
+            )
         
-
-        default: throw UniffiInternalError.unexpectedEnumCase
+         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
 
@@ -18310,61 +18302,140 @@ public struct FfiConverterTypeSdkError: FfiConverterRustBuffer {
         
 
         
-        case .NetworkError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(1))
-        case .AuthenticationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(2))
-        case .FileOperationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(3))
-        case .InvalidInput(_ /* message is ignored*/):
-            writeInt(&buf, Int32(4))
-        case .OperationCancelled(_ /* message is ignored*/):
-            writeInt(&buf, Int32(5))
-        case .StorageError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(6))
-        case .NotInitialized(_ /* message is ignored*/):
-            writeInt(&buf, Int32(7))
-        case .ConfigurationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(8))
-        case .SerializationError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(9))
-        case .Timeout(_ /* message is ignored*/):
-            writeInt(&buf, Int32(10))
-        case .PermissionDenied(_ /* message is ignored*/):
-            writeInt(&buf, Int32(11))
-        case .NotFound(_ /* message is ignored*/):
-            writeInt(&buf, Int32(12))
-        case .AlreadyExists(_ /* message is ignored*/):
-            writeInt(&buf, Int32(13))
-        case .Internal(_ /* message is ignored*/):
-            writeInt(&buf, Int32(14))
-        case .Unknown(_ /* message is ignored*/):
-            writeInt(&buf, Int32(15))
-        case .ApiError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(16))
-        case .ApiError501(_ /* message is ignored*/):
-            writeInt(&buf, Int32(17))
-        case .RateLimitExceeded(_ /* message is ignored*/):
-            writeInt(&buf, Int32(18))
-        case .QuotaExceeded(_ /* message is ignored*/):
-            writeInt(&buf, Int32(19))
-        case .ServiceUnavailable(_ /* message is ignored*/):
-            writeInt(&buf, Int32(20))
-        case .MaintenanceMode(_ /* message is ignored*/):
-            writeInt(&buf, Int32(21))
-        case .VersionMismatch(_ /* message is ignored*/):
-            writeInt(&buf, Int32(22))
-        case .FeatureNotSupported(_ /* message is ignored*/):
-            writeInt(&buf, Int32(23))
-        case .CryptographicError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(24))
-        case .DatabaseError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(25))
-        case .NetworkConnectivityError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(26))
-        case .CertificateError(_ /* message is ignored*/):
-            writeInt(&buf, Int32(27))
 
+        case let .NetworkError(failure):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .AuthenticationError(failure):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .FileOperationError(failure):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .InvalidInput(failure):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .OperationCancelled(failure):
+            writeInt(&buf, Int32(5))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .StorageError(failure):
+            writeInt(&buf, Int32(6))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NotInitialized(failure):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ConfigurationError(failure):
+            writeInt(&buf, Int32(8))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .SerializationError(failure):
+            writeInt(&buf, Int32(9))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Timeout(failure):
+            writeInt(&buf, Int32(10))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .PermissionDenied(failure):
+            writeInt(&buf, Int32(11))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NotFound(failure):
+            writeInt(&buf, Int32(12))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .AlreadyExists(failure):
+            writeInt(&buf, Int32(13))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Internal(failure):
+            writeInt(&buf, Int32(14))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .Unknown(failure):
+            writeInt(&buf, Int32(15))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ApiError(failure):
+            writeInt(&buf, Int32(16))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ApiError501(failure):
+            writeInt(&buf, Int32(17))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .RateLimitExceeded(failure):
+            writeInt(&buf, Int32(18))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .QuotaExceeded(failure):
+            writeInt(&buf, Int32(19))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .ServiceUnavailable(failure):
+            writeInt(&buf, Int32(20))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .MaintenanceMode(failure):
+            writeInt(&buf, Int32(21))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .VersionMismatch(failure):
+            writeInt(&buf, Int32(22))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .FeatureNotSupported(failure):
+            writeInt(&buf, Int32(23))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .CryptographicError(failure):
+            writeInt(&buf, Int32(24))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .DatabaseError(failure):
+            writeInt(&buf, Int32(25))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .NetworkConnectivityError(failure):
+            writeInt(&buf, Int32(26))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
+
+
+        case let .CertificateError(failure):
+            writeInt(&buf, Int32(27))
+            FfiConverterTypePlatformRequestFailure.write(failure, into: &buf)
         
         }
     }
@@ -19722,6 +19793,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authclient_login() != 56318) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_authclient_revoke_authorization() != 65403) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065) {

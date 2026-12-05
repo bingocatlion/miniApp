@@ -333,8 +333,8 @@ object RealBackendDifferenceHarness {
         try {
             call()
         } catch (error: SdkException.ApiError501) {
-            check(error.message?.contains("501") == true) {
-                "$operation returned malformed API 501 error: ${error.message}"
+            check(error.failure.code == 501) {
+                "$operation returned malformed API 501 error: ${error.failure.code}"
             }
             return
         }

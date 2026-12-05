@@ -4551,7 +4551,7 @@ async fn verify_bound_native_im(
     };
     assert!(matches!(
         attached.configure_outbox("/unused".into()).await,
-        Err(SdkError::FeatureNotSupported)
+        Err(SdkError::FeatureNotSupported { .. })
     ));
 
     // Releasing one foreign wrapper must leave the admitted app's link intact.
@@ -4617,7 +4617,7 @@ async fn verify_bound_native_im(
     assert_eq!(sent.text.as_deref(), Some("first online"));
     assert!(matches!(
         attached.history("dm:1:2".into(), latest(10)).await,
-        Err(SdkError::InvalidInput)
+        Err(SdkError::InvalidInput { .. })
     ));
     assert!(matches!(
         attached
@@ -4629,7 +4629,7 @@ async fn verify_bound_native_im(
                 }
             )
             .await,
-        Err(SdkError::InvalidInput)
+        Err(SdkError::InvalidInput { .. })
     ));
 
     attached.disconnect().await.unwrap();
@@ -4719,7 +4719,7 @@ async fn verify_bound_native_im(
         replacement
             .send(conversation.clone(), offline.clone(), "changed".into())
             .await,
-        Err(SdkError::AlreadyExists)
+        Err(SdkError::AlreadyExists { .. })
     ));
     replacement.disconnect().await.unwrap();
     let cached = replacement
@@ -4751,15 +4751,15 @@ async fn verify_bound_native_im(
     .expect("logout ended the native message subscription");
     assert!(matches!(
         active.send_status(offline).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert!(matches!(
         active.history(conversation.clone(), latest(10)).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert!(matches!(
         replacement.history(conversation, latest(10)).await,
-        Err(SdkError::ApiError)
+        Err(SdkError::ApiError { .. })
     ));
     assert_eq!(
         wait_for_native_im_send(&peer, &last_reply).await,
@@ -5370,7 +5370,7 @@ async fn verify_native_host_outbox(
             connected
                 .send(conversation.clone(), id, text + "-conflict")
                 .await,
-            Err(mp_sdk_ffi::SdkError::AlreadyExists)
+            Err(mp_sdk_ffi::SdkError::AlreadyExists { .. })
         ));
         let stored = diesel::sql_query(format!(
             "SELECT count(*) AS total FROM ab_im.im_messages
@@ -5410,7 +5410,7 @@ async fn verify_native_host_outbox(
                 "after-logout".to_owned()
             )
             .await,
-        Err(mp_sdk_ffi::SdkError::NotInitialized)
+        Err(mp_sdk_ffi::SdkError::NotInitialized { .. })
     ));
     assert_eq!(registered(db), 0);
 }

@@ -119,7 +119,7 @@ impl P2pClient {
             Ok(id.into())
         }
         #[cfg(not(feature = "p2p-iroh"))]
-        Err(SdkError::FeatureNotSupported)
+        Err(SdkError::feature_not_supported())
     }
 
     /// Resolves and authenticates the registered peer's native link.
@@ -145,7 +145,7 @@ impl P2pClient {
         #[cfg(not(feature = "p2p-iroh"))]
         {
             let _ = peer;
-            Err(SdkError::FeatureNotSupported)
+            Err(SdkError::feature_not_supported())
         }
     }
 
@@ -170,7 +170,7 @@ impl P2pClient {
                 .collect())
         }
         #[cfg(not(feature = "p2p-iroh"))]
-        Err(SdkError::FeatureNotSupported)
+        Err(SdkError::feature_not_supported())
     }
 
     /// Creates a cancellable cursor over newly found and lost peers.
@@ -265,7 +265,7 @@ impl P2pConnection {
         #[cfg(not(feature = "p2p-iroh"))]
         {
             let _ = encrypted_payload;
-            Err(SdkError::FeatureNotSupported)
+            Err(SdkError::feature_not_supported())
         }
     }
 }

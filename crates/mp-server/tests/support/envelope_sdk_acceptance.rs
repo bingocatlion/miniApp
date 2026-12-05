@@ -3066,7 +3066,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         assert!(matches!(
             host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, "after-logout".into())
                 .await,
-            Err(mp_sdk_ffi::SdkError::NotInitialized)
+            Err(mp_sdk_ffi::SdkError::NotInitialized { .. })
         ));
     })
     .await

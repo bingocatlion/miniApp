@@ -63,7 +63,7 @@ pub use app_p2p::{
     P2pReceivedMessage, P2pSendReceipt,
 };
 pub use auth::{AuthEventListener, AuthManager};
-pub use error::SdkError;
+pub use error::{PlatformRequestFailure, SdkError};
 pub use file::{
     FileClient, FileManager, FileOperationListener, PlatformMediaCompositionProcessor,
     PlatformMediaProcessor, ProgressListener,
@@ -97,7 +97,7 @@ pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};
 #[cfg(feature = "im")]
 pub use im_client::{
     ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
-    PlatformImOpenError, PlatformRequestFailure,
+    PlatformImOpenError,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use im_client::{ImHistoryMessage, ImHistoryPage, ImHistoryQuery};
@@ -246,7 +246,8 @@ mod tests {
 
         assert!(udl.contains("void report_channel_spam("));
         assert!(udl.contains("void report_channel_antispam_false_positive("));
-        assert!(udl.contains("\"ApiError\""));
+        assert!(udl.contains("[Error]\ninterface SdkError"));
+        assert!(udl.contains("ApiError(PlatformRequestFailure failure);"));
     }
 
     #[test]

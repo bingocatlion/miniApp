@@ -28,8 +28,13 @@ final class MpSdkTests: XCTestCase {
     }
 
     func testSdkErrorLocalizedDescription() {
-        let err = SdkError.ConfigurationError(message: "invalid config")
-        XCTAssertEqual(err.errorDescription, "MpSdk.SdkError.ConfigurationError(message: \"invalid config\")")
+        let failure = PlatformRequestFailure(
+            code: 1001, errorKey: "error.invalid_params", displayMessage: "invalid config",
+            requestId: nil, retryable: false, detailsJson: nil, retryClass: "R0"
+        )
+        let err = SdkError.ConfigurationError(failure: failure)
+        XCTAssertTrue(err.errorDescription?.contains("ConfigurationError") == true)
+        XCTAssertTrue(err.errorDescription?.contains("invalid config") == true)
     }
 
     func testMessageEquatable() {

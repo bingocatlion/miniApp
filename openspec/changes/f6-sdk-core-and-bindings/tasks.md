@@ -203,6 +203,7 @@
   - 原生 IM 添加结构化错误入口，Auth 拒绝的 `code`、`error_key`、`request_id`、详情和重试类别可在 Swift、Kotlin 读取。Rust 两个错误类型和通用 UniFFI 错误仍待统一。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-im-error.md)
   - 两条 Rust 错误路径可转换为同一个 `SdkErrorRecord`。C ABI 与 WASM Host 由该结构输出完整服务端记录，旧的 WASM `Error` 对象补齐结构化字段。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-error-record.md)
   - 平台与 IM 现共用一个 Rust `SdkError`。`errors::SdkError` 保留导入路径，旧 IM 响应沿用既有数字诊断，C ABI 与 WASM Host 复用统一记录。后续仍需把内部变体折叠为结构体，并将通用 UniFFI 抛错改成带字段的接口。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-shared-rust-error.md)
+  - 通用 UniFFI 错误已改为 `[Error] interface SdkError`，现有分类的载荷统一为 `PlatformRequestFailure`。Swift 和 Kotlin 经同次原生库分别读回本机登记拒绝的七个字段。Rust 内部变体折叠仍待完成。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-generic-native-error.md)
 - [x] 5.2 由错误码表生成 `codes.rs`，实现信封与 OAuth 错误体映射（`invalid_grant`→3411 等）及 R0–R4；验证 SC-07 契约测试遍历全部服务端码通过
   - SC-07 通过宿主 HTTP 解码覆盖 75 个显式错误码和 7 个区间码。应用令牌验收 6 个 OAuth 错误名，IM 凭据回环合同核对 `slow_down`、R2 和请求 ID。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-error-mapping.md)
 - [x] 5.3 9000–9099 表逐码触发测试与 `sdk.*` 三语 i18n 词条；验证表驱动测试每码一例、三语 key 校验通过
