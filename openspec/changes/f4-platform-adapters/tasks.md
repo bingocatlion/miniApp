@@ -173,3 +173,4 @@
 - [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例
   - 1.3 已验证 Redis、双搜索引擎和 ClickHouse 的真实进程就绪响应。Quickwit 0.8.1 真实传输故障下 PostgreSQL 审计提交成功，失败计数增加 1，持久化任务按退避重试。恢复后 Quickwit 查到同一条审计记录且队列清空。分析查询的历史快照降级与 PR 中的截图和响应样例仍待验收。
   - 2026-12-05 使用 Compose ClickHouse 24 复验同一 API 进程的离线启动、恢复、已建立连接断线及重连，就绪 HTTP 状态均为 200。独立 flusher 合同验证分析积压指标从 3,601 秒恢复至 0 秒。 [分析积压回执](../../../docs/gates/evidence/f2-analytics-flush-lag-20261205/receipt.json)
+  - 2026-12-06 同一正式 API 进程对 Docker Redis 的连接切断后，清单和已验签的 `launch.check` 分别首次读取故障后新增的 PostgreSQL 发布，继续返回 200 并签发启动票据。就绪状态 `ready → degraded → ready`，三阶段 HTTP 均为 200。验签请求的 Redis 重放检查跳过计数为 `0 → 1 → 1`。分发合同 8 项通过。 [分发断连回执](../../../docs/gates/evidence/f4-local-distribution-redis-outage-20261206/receipt.json)

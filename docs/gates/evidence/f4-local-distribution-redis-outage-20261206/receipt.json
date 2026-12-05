@@ -1,0 +1,198 @@
+{
+  "date": "2026-12-06",
+  "task": "F4 14.3 Redis outage and recovery on the public distribution APIs",
+  "base_revision": "ad3b9c75e30163323abc5dd5ad50eff3180e1bc0",
+  "runtime": {
+    "postgres_image": "pgvector/pgvector:pg17",
+    "redis_image": "redis:7",
+    "redis_interruption": "Stop the isolated loopback relay, closing established connections, then restore the same address",
+    "api_process": "The same restricted mp-server API process serves all three phases",
+    "fixture": "Distinct PostgreSQL releases inserted in each phase before their first request",
+    "response_samples": "Public readiness body and selected distribution fields, with token values and CDN signatures omitted"
+  },
+  "artifact_digests": {
+    "server_executable_sha256": "2675250eb1377203f73766d035529ea0d218d61252e43155e8ff6c6503d46be5",
+    "contract_executable_sha256": "c2b0ae52d058cdd784a4081f36f6082cab87a54317ddd09a012945df9f253b0d"
+  },
+  "phases": [
+    {
+      "launch": {
+        "allowed": true,
+        "code": 0,
+        "httpStatus": 200,
+        "path": "pages/index",
+        "ticketIssued": true,
+        "versionCode": 7302
+      },
+      "manifest": {
+        "cdnHost": "cdn.fixture.invalid",
+        "code": 0,
+        "httpStatus": 200,
+        "versionCode": 7301
+      },
+      "metrics": {
+        "mp_host_sig_replay_check_skipped_total": 0
+      },
+      "phase": "healthy",
+      "readiness": {
+        "body": {
+          "checks": {
+            "analytics": {
+              "status": "disabled"
+            },
+            "audit": {
+              "status": "disabled"
+            },
+            "db": {
+              "status": "ok"
+            },
+            "im": {
+              "status": "disabled"
+            },
+            "migrations": {
+              "status": "ok"
+            },
+            "mq": {
+              "status": "ok"
+            },
+            "redis": {
+              "status": "ok"
+            },
+            "search": {
+              "status": "disabled"
+            },
+            "storage": {
+              "status": "ok"
+            }
+          },
+          "status": "ready"
+        },
+        "httpStatus": 200
+      }
+    },
+    {
+      "launch": {
+        "allowed": true,
+        "code": 0,
+        "httpStatus": 200,
+        "path": "pages/index",
+        "ticketIssued": true,
+        "versionCode": 7304
+      },
+      "manifest": {
+        "cdnHost": "cdn.fixture.invalid",
+        "code": 0,
+        "httpStatus": 200,
+        "versionCode": 7303
+      },
+      "metrics": {
+        "mp_host_sig_replay_check_skipped_total": 1
+      },
+      "phase": "disconnected",
+      "readiness": {
+        "body": {
+          "checks": {
+            "analytics": {
+              "status": "disabled"
+            },
+            "audit": {
+              "status": "disabled"
+            },
+            "db": {
+              "status": "ok"
+            },
+            "im": {
+              "status": "disabled"
+            },
+            "migrations": {
+              "status": "ok"
+            },
+            "mq": {
+              "status": "ok"
+            },
+            "redis": {
+              "error": "Redis unavailable",
+              "status": "degraded"
+            },
+            "search": {
+              "status": "disabled"
+            },
+            "storage": {
+              "status": "ok"
+            }
+          },
+          "status": "degraded"
+        },
+        "httpStatus": 200
+      }
+    },
+    {
+      "launch": {
+        "allowed": true,
+        "code": 0,
+        "httpStatus": 200,
+        "path": "pages/index",
+        "ticketIssued": true,
+        "versionCode": 7306
+      },
+      "manifest": {
+        "cdnHost": "cdn.fixture.invalid",
+        "code": 0,
+        "httpStatus": 200,
+        "versionCode": 7305
+      },
+      "metrics": {
+        "mp_host_sig_replay_check_skipped_total": 1
+      },
+      "phase": "reconnected",
+      "readiness": {
+        "body": {
+          "checks": {
+            "analytics": {
+              "status": "disabled"
+            },
+            "audit": {
+              "status": "disabled"
+            },
+            "db": {
+              "status": "ok"
+            },
+            "im": {
+              "status": "disabled"
+            },
+            "migrations": {
+              "status": "ok"
+            },
+            "mq": {
+              "status": "ok"
+            },
+            "redis": {
+              "status": "ok"
+            },
+            "search": {
+              "status": "disabled"
+            },
+            "storage": {
+              "status": "ok"
+            }
+          },
+          "status": "ready"
+        },
+        "httpStatus": 200
+      }
+    }
+  ],
+  "passed_cases": [
+    "distribution_hybrid_search::should_return_keyword_and_semantic_matches_for_signed_vector_tier::case_1_typesense",
+    "distribution_hybrid_search::should_return_keyword_and_semantic_matches_for_signed_vector_tier::case_2_meilisearch",
+    "distribution_redis_outage::should_serve_cold_manifest_and_launch_when_redis_disconnects",
+    "events_batch_test",
+    "should_be_idempotent_when_same_public_key",
+    "should_expose_signed_manifest_rotation_only_with_distribution",
+    "should_return_current_release_when_signed_host_searches_stale_projection::case_1_typesense",
+    "should_return_current_release_when_signed_host_searches_stale_projection::case_2_meilisearch"
+  ],
+  "passed": 8,
+  "failed": 0,
+  "ignored": 0
+}
