@@ -10,13 +10,28 @@ use mp_sdk_core::{
 /// JSON-first FFI wrapper around the SDK animation manager.
 pub struct AnimationManager {
     inner: Arc<Mutex<CoreAnimationManager>>,
+    #[cfg(feature = "host")]
+    app_media: Option<mp_sdk_core::app_session::MediaClient>,
 }
 
 impl AnimationManager {
+    /// Creates a standalone manager for a trusted native host.
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(default_animation_manager())),
+            #[cfg(feature = "host")]
+            app_media: None,
         }
+    }
+
+    /// Creates a manager that retains the exact application launch grant.
+    #[cfg(feature = "host")]
+    pub(crate) fn for_app_media(media: mp_sdk_core::app_session::MediaClient) -> FfiResult<Self> {
+        media.check_animation_access()?;
+        Ok(Self {
+            app_media: Some(media),
+            ..Self::new()
+        })
     }
 
     pub fn load_animation_json(
@@ -142,6 +157,7 @@ impl AnimationManager {
     }
 
     pub fn runtime_info_json(&self) -> FfiResult<String> {
+        self.check_access()?;
         serde_json::to_string(&runtime_info()).map_err(|err| {
             let _ = err;
             crate::error::SdkError::serialization_error()
@@ -169,10 +185,23 @@ impl AnimationManager {
         })
     }
 
+    /// Revalidates a launch-scoped manager while leaving native-only managers independent.
+    fn check_access(&self) -> FfiResult<()> {
+        #[cfg(feature = "host")]
+        if let Some(media) = &self.app_media {
+            media.check_animation_access()?;
+        }
+        Ok(())
+    }
+
+    /// Serializes operations and checks the launch after waiting for other calls.
     fn lock(&self) -> FfiResult<std::sync::MutexGuard<'_, CoreAnimationManager>> {
-        self.inner
+        let manager = self
+            .inner
             .lock()
-            .map_err(|_| crate::error::SdkError::internal())
+            .map_err(|_| crate::error::SdkError::internal())?;
+        self.check_access()?;
+        Ok(manager)
     }
 }
 

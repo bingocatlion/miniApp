@@ -2557,6 +2557,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_mediaclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compose_video_json(`ptr`: Pointer,`compositionJson`: RustBuffer.ByValue,
@@ -3643,6 +3645,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compose_video_json(
@@ -4704,6 +4708,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation() != 49048.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752.toShort()) {
@@ -12230,6 +12237,8 @@ public object FfiConverterTypeImMessageListener: FfiConverter<ImMessageListener,
 
 public interface MediaClientInterface {
 
+    fun `animation`(): AnimationManager
+
     fun `cancelVideoTask`(`taskId`: kotlin.String): AppVideoTask
 
     suspend fun `composeVideoJson`(`compositionJson`: kotlin.String): AppVideoTask
@@ -12325,6 +12334,19 @@ open class MediaClient: Disposable, AutoCloseable, MediaClientInterface {
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_mediaclient(pointer!!, status)
         }
     }
+
+
+    @Throws(SdkException::class)override fun `animation`(): AnimationManager {
+            return FfiConverterTypeAnimationManager.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(
+        it, _status)
+}
+    }
+    )
+    }
+
 
 
     @Throws(SdkException::class)override fun `cancelVideoTask`(`taskId`: kotlin.String): AppVideoTask {

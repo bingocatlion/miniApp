@@ -656,6 +656,9 @@ interface TrackClient {
   [Async, Throws=SdkError] TrackFlushResult flush();
 };
 interface MediaClient {
+// @feature(animation) begin
+  [Throws=SdkError] AnimationManager animation();
+// @feature(animation) end
   [Async, Throws=SdkError] CompressedImage compress_image(CompressImageOptions options);
   [Async, Throws=SdkError] AppVideoTask compress_video(CompressVideoOptions options);
   [Async, Throws=SdkError] AppVideoTask transcode_video(TranscodeVideoOptions options);
@@ -680,6 +683,20 @@ interface Subscription { void cancel(); };                  // 幂等，任意�
 ```
 
 **设计选择**：ext 模块不在 Kotlin/Swift 里逐个事件映射到强类型方法，而是 `bridge_invoke(module, event, data_json)` 一个入口，由 Rust 侧 `bridge/` 路由（四端同一份逻辑，满足 `E-FX`）；强类型 `AppSession` 接口给宿主原生代码自用。
+
+应用的动画入口需要编译 `animation`，并由同一个启动票据授予 `media` 和 `animation`。管理器每次访问时核对当前绑定与票据。关闭票据返回 `1302`，解绑返回 `9010`。
+
+```swift
+let animation = try appSession.media().animation()
+let metadataJSON = try animation.loadAnimationJson(data: lottieBytes, cacheKeyHint: nil)
+```
+
+```kotlin
+val animation = appSession.media().animation()
+val metadataJson = animation.loadAnimationJson(lottieBytes, null)
+```
+
+当前应用入口复用 Lottie/TGS 管理器。`runtimeInfoJson()` 可查询后端状态。APNG 解码与时钟仍由 OpenSpec 8.3 跟踪。 [动画任务](../../../openspec/changes/f6-sdk-core-and-bindings/tasks.md)
 
 ### 2.2 udl_filter 推广
 

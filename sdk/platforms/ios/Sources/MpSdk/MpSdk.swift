@@ -4980,6 +4980,8 @@ public func FfiConverterTypeImMessageListener_lower(_ value: ImMessageListener) 
 
 public protocol MediaClientProtocol : AnyObject {
 
+    func animation() throws  -> AnimationManager
+
     func cancelVideoTask(taskId: String) throws  -> AppVideoTask
 
     func composeVideoJson(compositionJson: String) async throws  -> AppVideoTask
@@ -5043,6 +5045,13 @@ open class MediaClient:
 
 
 
+
+open func animation()throws  -> AnimationManager {
+    return try  FfiConverterTypeAnimationManager.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(self.uniffiClonePointer(),$0
+    )
+})
+}
 
 open func cancelVideoTask(taskId: String)throws  -> AppVideoTask {
     return try  FfiConverterTypeAppVideoTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -21634,6 +21643,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation() != 49048) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752) {

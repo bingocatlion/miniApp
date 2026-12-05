@@ -95,6 +95,14 @@ impl AppSession {
 }
 
 impl MediaClient {
+    /// Opens an animation manager tied to this launch's media and animation grants.
+    #[cfg(feature = "animation")]
+    pub fn animation(&self) -> FfiResult<Arc<crate::AnimationManager>> {
+        Ok(Arc::new(crate::AnimationManager::for_app_media(
+            self.0.clone(),
+        )?))
+    }
+
     /// Queues a composition from the application timeline protocol serialized as JSON.
     pub async fn compose_video_json(&self, composition_json: String) -> FfiResult<AppVideoTask> {
         let options = serde_json::from_str(&composition_json)

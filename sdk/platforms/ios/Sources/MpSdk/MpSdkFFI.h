@@ -1693,6 +1693,11 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_mediaclient(void*_Nonnull ptr, RustCall
 void uniffi_mp_sdk_ffi_fn_free_mediaclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_ANIMATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_ANIMATION
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_mediaclient_animation(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK
 RustBuffer uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(void*_Nonnull ptr, RustBuffer task_id, RustCallStatus *_Nonnull out_status
@@ -4578,6 +4583,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMMESSAGELISTENER_ON_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_ANIMATION
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_ANIMATION
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mediaclient_animation(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MEDIACLIENT_CANCEL_VIDEO_TASK

@@ -197,7 +197,7 @@ yaml-rust = "0.4"
 mp-server = { path = ".", default-features = false, features = ["tenant-audit"] }
 # Live SDK acceptance tests exercise the serving adapter for messaging and Store.
 mp-sdk-core = { path = "../../sdk/core", default-features = false, features = ["im", "p2p", "store", "updates"] }
-mp-sdk-ffi = { path = "../../sdk/bindings-ffi", default-features = false, features = ["im", "p2p", "rustls-tls"] }
+mp-sdk-ffi = { path = "../../sdk/bindings-ffi", default-features = false, features = ["im", "p2p", "animation", "rustls-tls"] }
 # Local HTTPS acceptance loads its ephemeral certificate in the test subprocess only.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 # AB-H-26: lib unit tests hide database env vars at start (src/test_support); test-only, never in release builds

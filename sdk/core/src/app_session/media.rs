@@ -71,6 +71,7 @@ pub struct CompressedImage {
 }
 
 /// Media operations authorized by the current application launch.
+#[derive(Clone)]
 pub struct MediaClient {
     pub(super) app: AppSession,
 }
@@ -85,6 +86,14 @@ impl AppSession {
 }
 
 impl MediaClient {
+    /// Verifies that the current media launch still grants animation access.
+    #[cfg(feature = "animation")]
+    pub fn check_animation_access(&self) -> SdkResult<()> {
+        let sdk = self.app.require_capability("media")?;
+        self.app.require_capability("animation")?;
+        self.app.lifetime(&sdk)?.check()
+    }
+
     /// Encodes a bounded image on the SDK worker and exposes only its virtual output path.
     pub async fn compress_image(
         &self,

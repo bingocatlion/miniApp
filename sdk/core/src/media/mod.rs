@@ -5,7 +5,7 @@
 //! while reporting an explicit unsupported engine.
 
 pub mod composition;
-#[cfg(all(feature = "file", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod image_processing;
 mod types;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]

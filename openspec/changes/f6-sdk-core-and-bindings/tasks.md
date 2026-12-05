@@ -340,6 +340,7 @@
   - 五个模块的动画单测通过，共 14 项。SDK 完整套件通过 391 项，51 项沿用原有忽略配置。回归覆盖长间隔时钟、循环边界和有播放引用时的缓存清理。 [验收记录](../../../docs/bugfix/BugFix-20261129-animation-clock-and-cache.md)
 - [ ] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
   - Kotlin 生成结果已验证随 feature 开关出现和移除 `AnimationManager`。APNG 与媒体入口继续跟踪。
+  - 2026-12-06 Swift 与 Kotlin 通过 `MediaClient.animation()` 获取绑定于当前票据的管理器。关闭特性后不生成应用动画入口。本地 PostgreSQL 和 Redis 合同验证双权限、Lottie 元数据和关闭票据后旧句柄拒绝。APNG 解码与时钟继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-animation-entry.md)
 
 ## 9. IM 客户端运行态（第 9–13 周，C1）
 

@@ -742,3 +742,4 @@
 | 2026-12-06 | BF-20261206-WEBM-COMPOSITION-ALPHA-01 | WebM RGBA 图层丢失透明度 | F6 / FFmpeg | 默认 VP8／VP9 解码器只读取颜色数据，解码后的颜色还会被重复去预乘 | 回读 VP8／VP9 两帧的透明区、半透明 Alpha 和 RGB | [详情](docs/bugfix/BugFix-20261206-webm-composition-alpha.md) |
 | 2026-12-06 | BF-20261206-IOS-WEBM-COMPOSITION-01 | iOS 默认应用合成拒绝 WebM 图层 | F6 / Rust 与 AVFoundation | 宿主缺少能读取 VP8／VP9 的颜色及 Alpha 的通用素材入口 | 授权文件记录、PNG 帧与时间戳、导出 MP4 像素回读 | [详情](docs/bugfix/BugFix-20261206-ios-webm-composition.md) |
 | 2026-12-06 | BF-20261206-ANDROID-WEBM-COMPOSITION-01 | Android 默认应用合成拒绝 WebM 图层 | F6 / Rust 与 Media3 | 宿主未声明并消费 SDK 准备的 WebM 帧和时钟 | API 34 回读非等间隔帧、半透明度、循环与裁切，并验证路径边界 | [详情](docs/bugfix/BugFix-20261206-android-webm-composition.md) |
+| 2026-12-06 | BF-20261206-NATIVE-ANIMATION-ENTRY-01 | 原生应用缺少绑定动画入口 | F6 / UniFFI | 动画管理器只有宿主构造入口，独立动画构建遗漏共享原生编码模块 | Swift 和 Kotlin 特性开关、本地签名应用的权限与关闭票据回归 | [详情](docs/bugfix/BugFix-20261206-native-animation-entry.md) |

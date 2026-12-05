@@ -460,6 +460,11 @@ dictionary CompressedImage {
 };
 
 interface MediaClient {
+    // @feature(animation) begin
+    [Throws=SdkError]
+    AnimationManager animation();
+    // @feature(animation) end
+
     [Async, Throws=SdkError]
     CompressedImage compress_image(CompressImageOptions options);
 

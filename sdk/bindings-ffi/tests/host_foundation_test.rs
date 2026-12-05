@@ -342,6 +342,16 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         .unwrap()
         .replace('`', "");
     assert_eq!(
+        swift.contains("func animation() throws  -> AnimationManager"),
+        cfg!(feature = "animation"),
+        "Swift MediaClient animation entry"
+    );
+    assert_eq!(
+        kotlin.contains("fun animation(): AnimationManager"),
+        cfg!(feature = "animation"),
+        "Kotlin MediaClient animation entry"
+    );
+    assert_eq!(
         swift.contains("func imWithDetails() async throws"),
         cfg!(feature = "im")
     );

@@ -263,6 +263,74 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
     stack.stop().await;
 }
 
+/// Checks animation access against the signed launch and rejects a retained manager after closure.
+#[actix_web::test]
+async fn should_scope_native_animation_to_the_approved_launch() {
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"media\",\"animation\"]'::jsonb WHERE app_id=$1",
+    )
+    .bind::<Text, _>(&stack.app_ref)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let resolver = Resolver::new(&stack);
+    let (sdk, _) = open_host(&mut stack, resolver, None).await;
+    let restricted_id = Uuid::now_v7();
+    let restricted_ref = PublicIdKind::MiniApp.encode(restricted_id.as_u128());
+    seed_manifest_release(
+        &mut stack.admin,
+        &stack.device,
+        restricted_id,
+        "stable",
+        4802,
+        "1.0.0",
+    );
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"media\"]'::jsonb, app_id=$1 WHERE id=$2",
+    )
+    .bind::<Text, _>(&restricted_ref)
+    .bind::<diesel::sql_types::Uuid, _>(restricted_id)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let restricted_launch = sdk.prepare_launch(restricted_ref.clone()).await.unwrap();
+    let restricted = sdk
+        .bind_native_app(restricted_ref, restricted_launch.ticket.unwrap())
+        .await
+        .unwrap();
+    assert!(matches!(
+        restricted.media().unwrap().animation(),
+        Err(error) if error.failure().code == 3004
+    ));
+
+    let launch = sdk.prepare_launch(stack.app_ref.clone()).await.unwrap();
+    let ticket = launch.ticket.unwrap();
+    let app = sdk
+        .bind_native_app(stack.app_ref.clone(), ticket.clone())
+        .await
+        .unwrap();
+    let media = app.media().unwrap();
+    let animation = media.animation().unwrap();
+    let lottie = br#"{"v":"5.7.0","w":4,"h":2,"fr":30,"ip":0,"op":3,"layers":[]}"#;
+    let metadata: Value = serde_json::from_str(
+        &animation
+            .load_animation_json(lottie.to_vec(), None)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(metadata["format"], "lottie_json");
+    assert_eq!(metadata["frame_count"], 3);
+    sdk.close_launch_ticket(ticket, stack.app_ref.clone())
+        .unwrap();
+    assert_eq!(
+        animation.cache_stats_json().unwrap_err().failure().code,
+        1302
+    );
+    assert!(matches!(media.animation(), Err(error) if error.failure().code == 1302));
+
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
 /// Verifies actual image codecs, bounds, rollback and revocation under the signed media capability.
 #[actix_web::test]
 async fn should_compress_images_in_the_bound_application_sandbox() {
