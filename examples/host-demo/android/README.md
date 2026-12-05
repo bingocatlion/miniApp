@@ -95,6 +95,19 @@ scripts/test/android-im-probe.py --with-ios-ui \
 
 回执 `BOUND_ANDROID_IOS_IM_PASS` 需要 Android 和 iOS 两个界面在线互发消息。合同切断 Android 的 Wire2 连接，由 iOS 发送五条消息，Android 重连后核对消息回补、历史位置和退出时清理。服务端按同一会话核对持久位置。
 
+### Android SDK 冷启动与主线程基线
+
+复用前面的 Android 演示和测试 APK。使用一次性本机 PostgreSQL 和启用 `im` 的 `im_platform_device_id_postgres_test` 二进制。
+
+```sh
+TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py --sdk-perf \
+  --serial "$ANDROID_SERIAL" --test-binary "$IM_PLATFORM_TEST_BINARY" \
+  --demo-app-apk examples/host-demo/android/app/build/outputs/apk/debug/app-debug.apk \
+  --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+每次仪器运行从新进程及空 SDK 目录开始。测试计量首次构建 SDK 的总时间，再从主 Looper 连续进行 20 次签名启动、应用绑定和 SDK Store 写后读。Android `Trace` 标记 SDK 在主 Looper 上每段连续执行的窗口，16 ms 门禁排除协程挂起后等待。`FrameMetrics.TOTAL_DURATION` 单独记录窗口帧总耗时。 [实测基线](../../../sdk/perf-baseline.json)
+
 ## 宿主 P2P
 
 使用 `MP_P2P_IROH=true` 构建与当前源码匹配的 Android SDK AAR，再显式启用演示的 P2P 入口。 [SDK 构建](../../../sdk/platforms/android/README.md)

@@ -1129,6 +1129,17 @@ async fn should_reconnect_bound_android_im_over_wss() {
     .await;
 }
 
+/// Measures Android SDK cold start and main-thread Store calls using the signed launch fixture.
+#[actix_web::test]
+#[ignore = "requires the Android host SDK performance instrumentation APK"]
+async fn should_measure_android_host_sdk_cold_start_and_store() {
+    run_platform_wss_case(
+        "should_measure_android_host_sdk_cold_start_and_store",
+        Some(BoundAppCase::AndroidSdkPerf),
+    )
+    .await;
+}
+
 /// Validates the real Android and iOS demo screens against the same Wire2 message journal.
 #[actix_web::test]
 #[ignore = "requires the Android demo instrumentation and iOS Network UI test bundle"]
@@ -1194,6 +1205,7 @@ enum BoundAppCase {
     NativeBinding,
     PushTokens(GatewayRepository),
     GeneratedIm(GeneratedImProbe),
+    AndroidSdkPerf,
     PeerRegistration(GatewayRepository),
     BrowserHost,
     Resume,
@@ -1403,6 +1415,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
+                || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
@@ -2112,8 +2125,9 @@ async fn exercise_bound_platform_credentials(
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let host_config =
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
-    let (developer_auth, swift_store) = match bound_app {
+    let (developer_auth, store_enabled) = match bound_app {
         Some(BoundAppCase::GeneratedIm(probe)) => (probe.developer_auth(), probe.store()),
+        Some(BoundAppCase::AndroidSdkPerf) => (false, true),
         _ => (false, false),
     };
     if developer_auth {
@@ -2134,7 +2148,7 @@ async fn exercise_bound_platform_credentials(
         let mut fixture =
             AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer);
         fixture.p2p_enabled = peer_registration;
-        fixture.store_enabled = swift_store;
+        fixture.store_enabled = store_enabled;
         fixture.request_port = browser_request_port;
         devices.insert(config.host_key.clone(), fixture);
         let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
@@ -2169,7 +2183,7 @@ async fn exercise_bound_platform_credentials(
             &miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer,
         );
         peer_fixture.p2p_enabled = peer_registration;
-        peer_fixture.store_enabled = swift_store;
+        peer_fixture.store_enabled = store_enabled;
         devices.insert(peer_config.host_key.clone(), peer_fixture);
         (peer_config, peer_signer, peer_host_token.token)
     });
@@ -2488,6 +2502,49 @@ async fn exercise_bound_platform_credentials(
                     "bridge_request_id": Uuid::now_v7(),
                 })
             };
+            if matches!(bound_app, Some(BoundAppCase::AndroidSdkPerf)) {
+                let program = std::env::var_os("MP_TEST_F6_ANDROID_SDK_PERF")
+                    .expect("set MP_TEST_F6_ANDROID_SDK_PERF to the Android device adapter");
+                let mut probe = NativeHostProbe::start(
+                    &program,
+                    &[],
+                    native_fixture(
+                        config_secret,
+                        device_signer,
+                        &host_token.token,
+                        noise_private,
+                    ),
+                )
+                .await;
+                let transcript = probe.read("ANDROID_SDK_PERF_RECEIPT ").await;
+                let receipt: serde_json::Value = serde_json::from_str(&transcript).unwrap();
+                println!("ANDROID_SDK_PERF_RECEIPT {receipt}");
+                assert_eq!(receipt["bindStoreRounds"], 20);
+                for metric in ["coldBuildNs", "coldMainSlices", "workMainSlices", "frames"] {
+                    assert!(receipt[metric].as_u64().unwrap() > 0, "missing {metric}");
+                }
+                for metric in ["coldMainMaxNs", "workMainMaxNs"] {
+                    assert!(
+                        receipt[metric].as_u64().unwrap() <= 16_000_000,
+                        "{metric} exceeds 16 ms"
+                    );
+                }
+                assert_eq!(receipt["frameMetricDrops"], 0);
+                assert!(tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    probe.child.wait()
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .success());
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if let Some(BoundAppCase::GeneratedIm(probe)) = bound_app {
                 let program_env = probe.program_env();
                 let program = std::env::var_os(program_env)

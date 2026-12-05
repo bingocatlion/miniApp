@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-06",
+  "sdkMainThreadLimitNs": 16000000,
+  "platforms": {
+    "android": {
+      "baseRevision": "9b64efb4591ecf48b2987486d298aa5fdee90f97",
+      "environment": {
+        "host": "macOS 27.2.1 / Apple M4 Pro",
+        "device": "Pixel 6 emulator",
+        "api": 34,
+        "abi": "arm64-v8a",
+        "buildType": "debug",
+        "backend": "isolated Docker PostgreSQL 17 / signed loopback launch"
+      },
+      "test": "should_measure_android_host_sdk_cold_start_and_store",
+      "appApkSha256": "59380b794e5c5031e342af70ea2b5b12d75a47184a09fc0df53d04e870059f3d",
+      "testApkSha256": "0c07f108d54d9b0cf4fa27d93f26e86fa7ab0430c3fdcd8a134cde2138ee8b12",
+      "sdkAarSha256": "5e0c869d79eb1d7de2580a84e38ff55bf85e4f35e6448eb572f67a1b2781fadb",
+      "controlBeforeFix": {
+        "bindStoreRounds": 20,
+        "coldBuildNs": 96078958,
+        "coldMainMaxNs": 87266833,
+        "coldMainSlices": 2,
+        "frameMaxNs": 17495310,
+        "frameMetricDrops": 0,
+        "frames": 27,
+        "workMainMaxNs": 8195291,
+        "workMainSlices": 81
+      },
+      "runs": [
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 69731875,
+          "coldMainMaxNs": 417709,
+          "coldMainSlices": 2,
+          "frameMaxNs": 17282687,
+          "frameMetricDrops": 0,
+          "frames": 30,
+          "workMainMaxNs": 5040625,
+          "workMainSlices": 81
+        },
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 90864208,
+          "coldMainMaxNs": 482875,
+          "coldMainSlices": 2,
+          "frameMaxNs": 34543466,
+          "frameMetricDrops": 0,
+          "frames": 42,
+          "workMainMaxNs": 5419334,
+          "workMainSlices": 80
+        },
+        {
+          "bindStoreRounds": 20,
+          "coldBuildNs": 90900666,
+          "coldMainMaxNs": 378792,
+          "coldMainSlices": 2,
+          "frameMaxNs": 26673231,
+          "frameMetricDrops": 0,
+          "frames": 32,
+          "workMainMaxNs": 6957625,
+          "workMainSlices": 80
+        }
+      ],
+      "imRegressionReceipt": "BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5",
+      "reproduction": "examples/host-demo/android/README.md#android-sdk-冷启动与主线程基线"
+    }
+  }
+}

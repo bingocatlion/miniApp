@@ -8,18 +8,44 @@ import co.mp.sdk.MpSdkBuilder
 import co.mp.sdk.MpWire2Config
 import co.mp.sdk.PlatformConsentUi
 import co.mp.sdk.PlatformDeviceSigner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.json.JSONObject
 import java.io.File
 
-/** Loads one app-private profile for either typed native demo. */
+/** Loads the profile and initializes native bindings away from the UI thread. */
 internal suspend fun buildLocalHostSdk(
     context: Context,
     profile: JSONObject,
     storage: File,
     nativeAccount: Boolean = false,
     consent: PlatformConsentUi? = null,
+): MpSdk {
+    var built: MpSdk? = null
+    try {
+        return withContext(Dispatchers.IO) {
+            buildHostSdk(context, profile, storage, nativeAccount, consent).also { built = it }
+        }
+    } catch (cancelled: CancellationException) {
+        // The dispatch back to the caller can be cancelled after the SDK has been built.
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { built?.close() }.exceptionOrNull()?.let(cancelled::addSuppressed)
+        }
+        throw cancelled
+    }
+}
+
+/** Builds the SDK for the prepared profile on the caller's background dispatcher. */
+private suspend fun buildHostSdk(
+    context: Context,
+    profile: JSONObject,
+    storage: File,
+    nativeAccount: Boolean,
+    consent: PlatformConsentUi?,
 ): MpSdk {
     val seed = profile.keyBytes("signer_seed")
     val signer = try {

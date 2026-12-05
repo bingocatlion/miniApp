@@ -108,6 +108,11 @@ def run_device(args):
         port_key = "MP_ANDROID_P2P_PROBE_PORT"
         rust_program = "MP_TEST_F6_P2P_LISTENER"
         rust_case = P2P_RUST_CASE
+    if args.sdk_perf:
+        test_class = "co.mp.demo.android.HostSdkPerformanceTest"
+        port_key = "MP_ANDROID_SDK_PERF_PORT"
+        rust_program = "MP_TEST_F6_ANDROID_SDK_PERF"
+        rust_case = "should_measure_android_host_sdk_cold_start_and_store"
     test_runner = f"{test_app}/androidx.test.runner.AndroidJUnitRunner"
     if args.demo_app_apk:
         adb("install", "-r", str(args.demo_app_apk))
@@ -174,11 +179,14 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
     mode.add_argument("--with-ios-ui", action="store_true", help="Pair the Android demo screen with an iOS XCUITest host")
+    mode.add_argument("--sdk-perf", action="store_true", help="Measure Android SDK cold build and main-thread Store calls")
     args = parser.parse_args()
     if args.p2p and args.demo_app_apk is None:
         parser.error("--p2p requires --demo-app-apk")
     if args.with_ios_ui and args.demo_app_apk is None:
         parser.error("--with-ios-ui requires --demo-app-apk")
+    if args.sdk_perf and args.demo_app_apk is None:
+        parser.error("--sdk-perf requires --demo-app-apk")
     run_device(args)
 
 
