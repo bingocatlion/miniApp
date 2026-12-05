@@ -360,6 +360,22 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "func getAuthorizations() async throws",
             "suspend fun getAuthorizations(): List<Authorization>",
         ),
+        (
+            "func uploadFile(filename: String, contentType: String, data: Data) async throws",
+            "suspend fun uploadFile(filename: kotlin.String, contentType: kotlin.String, data: kotlin.ByteArray): kotlin.String",
+        ),
+        (
+            "func openFileQueue() async throws",
+            "suspend fun openFileQueue(): OpenFileQueue",
+        ),
+        (
+            "func enqueueUpload(filename: String, contentType: String, data: Data) async throws",
+            "suspend fun enqueueUpload(filename: kotlin.String, contentType: kotlin.String, data: kotlin.ByteArray): FileTransferTask",
+        ),
+        (
+            "func resumeTask(taskId: String) async throws",
+            "suspend fun resumeTask(taskId: kotlin.String)",
+        ),
         ("func store() throws", "fun store(): StoreClient"),
         (
             "func get(key: String) async throws",

@@ -885,11 +885,15 @@ public protocol AppSessionProtocol : AnyObject {
     
     func imWithDetails() async throws  -> ImClient
 
+    func openFileQueue() async throws  -> OpenFileQueue
+
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws 
     
     func store() throws  -> StoreClient
     
     func subscribeImMessages(listener: ImMessageListener) throws  -> Subscription
+
+    func uploadFile(filename: String, contentType: String, data: Data) async throws  -> String
     
     func userRef() throws  -> String
     
@@ -1010,6 +1014,23 @@ open func imWithDetails()async throws  -> ImClient {
         )
 }
     
+open func openFileQueue()async throws  -> OpenFileQueue {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeOpenFileQueue.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
 open func registerPushToken(provider: ImPushTokenProvider, token: String)async throws  {
     return
         try  await uniffiRustCallAsync(
@@ -1040,6 +1061,23 @@ open func subscribeImMessages(listener: ImMessageListener)throws  -> Subscriptio
         FfiConverterTypeImMessageListener.lower(listener),$0
     )
 })
+}
+
+open func uploadFile(filename: String, contentType: String, data: Data)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_upload_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func userRef()throws  -> String {
@@ -10507,6 +10545,269 @@ public func FfiConverterTypeMpSdkBuilder_lower(_ value: MpSdkBuilder) -> UnsafeM
 
 
 
+public protocol OpenFileQueueProtocol : AnyObject {
+
+    func cancelTask(taskId: String) async throws
+
+    func enqueueUpload(filename: String, contentType: String, data: Data) async throws  -> FileTransferTask
+
+    func getTask(taskId: String) async throws  -> FileTransferTask
+
+    func listTasks() async throws  -> [FileTransferTask]
+
+    func pauseTask(taskId: String) async throws
+
+    func removeTask(taskId: String) async throws
+
+    func resumeTask(taskId: String) async throws
+
+    func retryTask(taskId: String) async throws
+
+}
+
+open class OpenFileQueue:
+    OpenFileQueueProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_openfilequeue(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_openfilequeue(pointer, $0) }
+    }
+
+
+
+
+open func cancelTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_cancel_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func enqueueUpload(filename: String, contentType: String, data: Data)async throws  -> FileTransferTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_enqueue_upload(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterString.lower(contentType),FfiConverterData.lower(data)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func getTask(taskId: String)async throws  -> FileTransferTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_get_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func listTasks()async throws  -> [FileTransferTask] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_list_tasks(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileTransferTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func pauseTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_pause_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func removeTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_remove_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func resumeTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_resume_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func retryTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_openfilequeue_retry_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenFileQueue: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = OpenFileQueue
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> OpenFileQueue {
+        return OpenFileQueue(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: OpenFileQueue) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenFileQueue {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: OpenFileQueue, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileQueue_lift(_ pointer: UnsafeMutableRawPointer) throws -> OpenFileQueue {
+    return try FfiConverterTypeOpenFileQueue.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileQueue_lower(_ value: OpenFileQueue) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeOpenFileQueue.lower(value)
+}
+
+
+
+
 public protocol PlatformConsentUi : AnyObject {
     
     func showConsent(prompt: ConsentPrompt, completion: ConsentCallback) 
@@ -19864,6 +20165,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_details() != 34164) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue() != 52368) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19871,6 +20175,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_upload_file() != 62428) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref() != 55654) {
@@ -21032,6 +21339,30 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_cancel_task() != 24359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_enqueue_upload() != 28380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_get_task() != 23893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_list_tasks() != 36882) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_pause_task() != 34595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_remove_task() != 20112) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_resume_task() != 27509) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_openfilequeue_retry_task() != 59012) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_platformconsentui_show_consent() != 12963) {

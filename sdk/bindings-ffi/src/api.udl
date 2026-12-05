@@ -231,6 +231,12 @@ interface AppSession {
     [Throws=SdkError]
     StoreClient store();
 
+    [Async, Throws=SdkError]
+    string upload_file(string filename, string content_type, bytes data);
+
+    [Async, Throws=SdkError]
+    OpenFileQueue open_file_queue();
+
     // @feature(im) begin
     [Async, Throws=SdkError]
     ImClient im();
@@ -335,6 +341,32 @@ interface StoreClient {
 
     [Async, Throws=SdkError]
     SyncReport sync();
+};
+
+interface OpenFileQueue {
+    [Async, Throws=SdkError]
+    FileTransferTask enqueue_upload(string filename, string content_type, bytes data);
+
+    [Async, Throws=SdkError]
+    FileTransferTask get_task(string task_id);
+
+    [Async, Throws=SdkError]
+    sequence<FileTransferTask> list_tasks();
+
+    [Async, Throws=SdkError]
+    void pause_task(string task_id);
+
+    [Async, Throws=SdkError]
+    void resume_task(string task_id);
+
+    [Async, Throws=SdkError]
+    void retry_task(string task_id);
+
+    [Async, Throws=SdkError]
+    void cancel_task(string task_id);
+
+    [Async, Throws=SdkError]
+    void remove_task(string task_id);
 };
 
 [Trait, WithForeign]

@@ -129,6 +129,24 @@ val store = appSession.store()
 val report = store.sync()
 ```
 
+### Swift 和 Kotlin 的应用文件上传
+
+小程序启动票据需要批准 `file` 能力和 `file.write`。已同意的应用可直接通过 `AppSession` 上传，SDK 用当前设备会话换取应用权限。上传返回服务端完成后的文件引用。
+
+```swift
+let file = try await appSession.uploadFile(filename: "notes.txt", contentType: "text/plain", data: bytes)
+let queue = try await appSession.openFileQueue()
+let task = try await queue.enqueueUpload(filename: "backup.txt", contentType: "text/plain", data: backup)
+```
+
+```kotlin
+val file = appSession.uploadFile("notes.txt", "text/plain", bytes)
+val queue = appSession.openFileQueue()
+val task = queue.enqueueUpload("backup.txt", "text/plain", backup)
+```
+
+队列保存源字节及已提交的分片检查点，`getTask` 和 `listTasks` 返回任务状态，完成后可读取 `fileId`。重新打开 SDK 后，用同一账号、应用和设备绑定启动票据，再通过原来的 `taskId` 调用 `resumeTask`。启动票据撤销或解绑后，原句柄停止提供任务访问。 [内核队列契约](mp-sdk-core.md#open-api-文件上传)
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -409,6 +427,8 @@ interface MpSdk {
 interface AppSession {
   AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
   RequestClient request(); TrackClient track();
+  [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
+  [Async, Throws=SdkError] OpenFileQueue open_file_queue();
 // @feature(im) begin
   ImClient im();
   [Async, Throws=NativeAccountError] ImClient im_with_consent();

@@ -30,6 +30,9 @@ use zeroize::Zeroizing;
 #[path = "native_account_store.rs"]
 mod store;
 
+#[path = "native_account_files.rs"]
+mod files;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;
@@ -187,6 +190,7 @@ impl NativeAccountStack {
             .unwrap()
             .port();
         let origin = format!("http://127.0.0.1:{port}");
+        let transfer_key = Uuid::new_v4().simple().to_string();
         let settings = vec![
             ("MP_ROLE", "api,auth,worker"),
             ("CACHE_BACKEND", "redis"),
@@ -199,6 +203,8 @@ impl NativeAccountStack {
             ("MANIFEST_CDN_BASE", "https://cdn.fixture.invalid/dist"),
             ("CDN_SIGN_KEY_REF", CDN_KEY_REF),
             ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
+            ("APP__STORAGE_TRANSFER__BASE_URL", origin.as_str()),
+            ("APP__STORAGE_TRANSFER__SIGNING_KEY", transfer_key.as_str()),
             ("NATIVE_OTP_EMAIL_URL", &notification_url),
             ("NATIVE_OTP_SMS_URL", &notification_url),
             ("NATIVE_OTP_DELIVERY_BEARER", DELIVERY_KEY),
@@ -305,7 +311,9 @@ impl NativeAccountStack {
             App::new()
                 .service(web::scope("/oauth2").default_service(web::post().to(relay.clone())))
                 .route("/v1/open/store:push", web::post().to(relay.clone()))
-                .route("/v1/open/store", web::get().to(relay))
+                .route("/v1/open/store", web::get().to(relay.clone()))
+                .route("/v1/open/files:presign", web::post().to(relay.clone()))
+                .route("/v1/open/files/{file}:complete", web::post().to(relay))
         })
         .workers(1)
         .listen(listener)

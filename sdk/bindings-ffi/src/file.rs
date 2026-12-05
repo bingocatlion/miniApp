@@ -386,7 +386,8 @@ fn transfer_status_to_core(status: FileTransferStatus) -> CoreFileTransferStatus
     }
 }
 
-fn transfer_task_from_core(task: CoreFileTransferTask) -> FileTransferTask {
+/// Projects a transfer snapshot into the shared native bindings record.
+pub(crate) fn transfer_task_from_core(task: CoreFileTransferTask) -> FileTransferTask {
     FileTransferTask {
         task_id: task.task_id,
         kind: transfer_kind_from_core(task.kind),
