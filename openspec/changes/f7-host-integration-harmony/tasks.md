@@ -192,6 +192,7 @@
   - 2026-12-02 Harmony Dimina 1.8.0 冷启动要求 `path` 非空。真实分发路由由清单令牌绑定的设备平台识别 Harmony，并返回命中发布包的入口。隔离 PostgreSQL 清单合同 15 项通过。 [Harmony 清单回归](../../../docs/bugfix/BugFix-20261202-f7-harmony-manifest-path.md)
   - 2026-12-02 本机 Node 加载真实 Harmony NAPI/Rust 并连接已发布种子的真实分发。由宿主核对签名启动、清单入口和包摘要，`__hello`、`getLaunchInfo`、`track`、`flush` 通过，PG 收件箱及分析 outbox 各增加一条。Harmony NEXT 的 Dimina worker 和设备端启动待验。 [Harmony 本机分发回执](../../../docs/gates/evidence/f7-local-harmony-published-smoke/receipt.json)
 - [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿
+  - 2026-12-06 Harmony 本机 N-API、真实 Rust SDK 和宿主启动包装接入 Docker PostgreSQL 的分发服务。在线收到 `delisted/keep` 后，当前 SDK 及重新打开后的别名和规范 App ID 共三次在断网时返回 9018。拒绝期间未创建容器、读取清单或请求卸载。Harmony NEXT 容器实机验收由 11.5 跟踪。 [Harmony 本机 E-HOST-02 回执](../../../docs/gates/evidence/f7-local-harmony-delisted/receipt.json)
   - 2026-12-02 Chrome 用本机正式分发和隔离 PG17 验证先启动、再下架。真实启动检查返回 `delisted/keep`，在线及断开分发请求后均显示 9018。两次拒绝都未挂载 Dimina 页面，也未读取清单。[Chrome E-HOST-02 回执](../../../docs/gates/evidence/f7-local-web-delisted-offline/receipt.json)
   - 2026-12-02 iOS 27.2 Release XCUITest 使用真实 Swift SDK、DiminaKit 与本机分发和隔离 PG17。发布包成功打开。下架后的真实检查返回 `delisted/keep`，宿主在线及分发连接被断开后均显示 9018。两次拒绝期间均无小程序视图和清单请求，原上架状态已恢复。 [iOS E-HOST-02 回执](../../../docs/gates/evidence/f7-local-ios-delisted-offline/receipt.json)
   - 2026-12-02 Android API 34 ARM64 经本机正式分发及隔离 PG17 打开种子发布。实测在线及断网缓存均为 `9018 delisted/keep`。两次拒绝期间无新容器、清单或包请求，原包保留。Harmony 继续跟踪。 [Android E-HOST-02 回执](../../../docs/gates/evidence/f7-local-android-delisted-offline-a5883176/receipt.json)

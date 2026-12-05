@@ -46,6 +46,17 @@ python3 examples/host-demo/harmony/scripts/stage-demo.py \
 3. 一端断开，另一端继续发。恢复连接后比较历史及收发顺序，再点击「刷新历史」检查去重。
 4. 点击「退出」，检查宿主回到配置导入状态。
 
+## 本机下架与断网验收
+
+在 `scripts/migrate/test-env.sh run --` 创建的一次性 Docker 环境中启动分发服务，发布示例 ZIP 并保留种子回执。提供 `MP_TEST_BR11_DIST_ORIGIN`、`MP_TEST_BR11_CDN_ORIGIN`、`MP_TEST_BR11_SEED` 与 `MP_TEST_BR11_PSQL`。分发和包服务使用带显式端口的 HTTP 回环地址。 [发布夹具](../web/README.md#清单令牌轮换与下架验收)
+
+```sh
+MP_TEST_HARMONY_DELISTED=1 TSC="$tsc" DIMINA_HARMONY_ROOT="$dimina_source/harmony/dimina" \
+  sdk/bindings-harmony/scripts/test-napi-async-port.sh "$real_harmony_host_archive"
+```
+
+合同用真实 Harmony N-API、Rust SDK 和宿主包装启动发布包。服务端返回下架后，测试切断启动检查连接并重新打开 SDK。别名和规范 App ID 都应继续返回 `9018 delisted/keep`，且拒绝期间不创建容器、不读取清单、不请求卸载。宿主呈现和包操作由本机 Dimina 边界夹具观察，设备与容器运行验收在 Harmony NEXT 执行。
+
 ## 本机合同
 
 ```sh

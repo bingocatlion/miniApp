@@ -7,6 +7,10 @@ if [[ -n "${MP_TEST_HARMONY_NATIVE_ACCOUNT_TEST:-}" && -z "${TSC:-}" ]]; then
   echo "set TSC to compile the Harmony host wrapper for the native account contract" >&2
   exit 2
 fi
+if [[ "${MP_TEST_HARMONY_DELISTED:-}" == 1 && ( -z "${TSC:-}" || -z "${DIMINA_HARMONY_ROOT:-}" ) ]]; then
+  echo "set TSC and DIMINA_HARMONY_ROOT for the signed Harmony delisting contract" >&2
+  exit 2
+fi
 node_include="${NODE_INCLUDE_DIR:-$(node -p 'require("node:path").resolve(process.execPath, "../../include/node")')}"
 [[ -f "$rust_lib" && -f "$node_include/node_api.h" ]] || {
   echo "need the real host static library and Node headers (NODE_INCLUDE_DIR)" >&2
@@ -97,6 +101,9 @@ PROBE
   fi
   if [[ "${MP_TEST_HARMONY_PUBLISHED:-}" == 1 ]]; then
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/published-launch.mjs"
+  fi
+  if [[ "${MP_TEST_HARMONY_DELISTED:-}" == 1 ]]; then
+    MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" node --test "$here/napi/tests/mini-program-launch.mjs"
   fi
   if [[ -n "${DIMINA_HARMONY_ROOT:-}" ]]; then
     MP_TEST_HARMONY_STAGE="$stage/ts" node --test "$here/napi/tests/ext-modules.mjs"

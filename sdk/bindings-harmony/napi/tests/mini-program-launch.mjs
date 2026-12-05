@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
+import { checkPublishedDelisting } from './fixtures/published-delisting.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const secondApp = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY'
@@ -90,6 +91,12 @@ function runner(plans) {
 const allowed = (ticket) => ({ allowed: true, app_id: appId, ticket, manifest_url: manifest, entry_path: 'pages/index' })
 const denied = (action, id = appId) => ({ allowed: false, app_id: id, reason: 'delisted', action })
 const refusal = (error) => error.code === 9018 && error.errorKey === 'sdk.launch_refused' && error.details.reason === 'delisted'
+
+if (process.env.MP_TEST_HARMONY_DELISTED === '1') {
+  test('Harmony host rejects a signed delisting online and after reopening offline', { timeout: 60_000 },
+    async t => checkPublishedDelisting(t, { MpMiniProgramHost, DMPAppManager },
+      require(process.env.MP_TEST_HARMONY_SDK_MODULE).MpSdk))
+}
 
 /** Confirm complete cold startup, stable authority and stale-handle safety. */
 test('registers before cold start and closes only the ticket owned by that presentation', async () => {

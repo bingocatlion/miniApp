@@ -1204,6 +1204,8 @@ DIMINA_HARMONY_ROOT="$dimina_1_8_0/harmony/dimina" TSC="$tsc" \
 
 本机合同用 Dimina 1.8.0 的实际配置类和 `DMPMap`，用设备边界夹具核对启动完成、关闭与包操作并发。真实 Harmony NEXT 启动与包装仍需验收。 [启动包装回执](../../gates/evidence/f7-local-harmony-launch-wrapper/receipt.json)
 
+签名下架合同在真实分发和 Docker PostgreSQL 上验证 `delisted/keep`。已登记实例断线时，SDK 从本地缓存读取拒绝。重新打开 SDK 后，设备登记连接中断也会使用持久化拒绝。别名和规范 App ID 返回同一错误，并且不触发容器创建和卸载。 [本机 E-HOST-02 回执](../../gates/evidence/f7-local-harmony-delisted/receipt.json)
+
 ### 真实平台内核的原生构建
 
 使用 `MP_HARMONY_KERNEL=real bash sdk/bindings-harmony/scripts/build-ohos.sh` 构建 arm64-v8a 与 x86_64 的 NAPI 库。真实模式使用同一份 C ABI，创建实例后通过 `mp-sdk-core` 执行设备登记、启动检查、桥调用及订阅。需要保留 F7 G2 骨架构建时，使用默认的 mock 模式。
