@@ -91,6 +91,8 @@ fn write_prometheus_metric(
 pub type SharedSystemMetrics =
     std::sync::Arc<parking_lot::RwLock<Option<std::sync::Arc<SystemMetrics>>>>;
 
+const MANIFEST_TOKEN_FAILURE_LABELS: [&str; 3] = ["invalid", "expired", "revoked"];
+
 pub struct SystemMetrics {
     started_at: Instant,
     pub active_connections: AtomicUsize,
@@ -114,6 +116,7 @@ pub struct SystemMetrics {
     launch: launch_metrics::LaunchMetrics,
     host_sig_replay_skipped_total: AtomicU64,
     host_signature_failures_total: AtomicU64,
+    manifest_token_failures_total: [AtomicU64; MANIFEST_TOKEN_FAILURE_LABELS.len()],
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
     #[cfg(feature = "im")]
@@ -191,6 +194,7 @@ impl Default for SystemMetrics {
             launch: launch_metrics::LaunchMetrics::default(),
             host_sig_replay_skipped_total: AtomicU64::new(0),
             host_signature_failures_total: AtomicU64::new(0),
+            manifest_token_failures_total: Default::default(),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
             #[cfg(feature = "im")]
@@ -305,6 +309,16 @@ impl SystemMetrics {
     pub(crate) fn record_host_signature_failure(&self) {
         self.host_signature_failures_total
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Group manifest credential rejections into the three documented metric labels.
+    pub(crate) fn record_manifest_token_failure(&self, reason: Option<&str>) {
+        let index = match reason {
+            Some("expired") => 1,
+            Some("revoked" | "device_revoked") => 2,
+            _ => 0,
+        };
+        self.manifest_token_failures_total[index].fetch_add(1, Ordering::Relaxed);
     }
 
     /// Counts verified host requests whose Redis replay reservation could not be confirmed.
@@ -1015,6 +1029,18 @@ impl SystemMetrics {
             "counter",
             self.host_signature_failures_total.load(Ordering::Relaxed),
         );
+        output.push_str("# HELP mp_manifest_token_failures_total Manifest credential rejections\n");
+        output.push_str("# TYPE mp_manifest_token_failures_total counter\n");
+        for (reason, counter) in MANIFEST_TOKEN_FAILURE_LABELS
+            .iter()
+            .zip(&self.manifest_token_failures_total)
+        {
+            let _ = writeln!(
+                output,
+                "mp_manifest_token_failures_total{{reason=\"{reason}\"}} {}",
+                counter.load(Ordering::Relaxed)
+            );
+        }
         write_prometheus_metric(
             output,
             "mp_host_sig_replay_check_skipped_total",

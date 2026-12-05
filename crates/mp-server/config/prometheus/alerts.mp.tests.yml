@@ -85,3 +85,20 @@ tests:
       - eval_time: 16m
         alertname: A-AUDIT-ARCHIVE
         exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_manifest_token_failures_total{reason="invalid"}'
+        values: '0+30x139 4770+600x39'
+    alert_rule_test:
+      - eval_time: 68m
+        alertname: A-MANIFEST-TOKEN
+        exp_alerts: []
+      - eval_time: 85m
+        alertname: A-MANIFEST-TOKEN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-02
+            exp_annotations:
+              summary: Manifest token rejections exceed their baseline

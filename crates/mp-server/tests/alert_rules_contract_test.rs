@@ -51,6 +51,122 @@ fn alert_rules_cover_every_documented_id_and_runbook() {
     assert_eq!(actual, expected);
 }
 
+/// The manifest alert consumes the bounded reasons emitted by the credential boundary.
+#[actix_web::test]
+async fn manifest_token_alert_observes_rejected_credentials() {
+    use actix_web::{test, web, App, HttpRequest};
+    use futures_util::future::LocalBoxFuture;
+    use mp_contract::{
+        server::{mount, Handle},
+        DistManifestGet, DistManifestGetRequest,
+    };
+    use mp_server::{
+        errors::{ErrorCode, JsonApiError},
+        monitoring::{self, SystemMetrics},
+        surfaces::{
+            credentials::{Credential, CredentialKind, CredentialVerifier, WithCredential},
+            Envelope,
+        },
+    };
+    use std::sync::Arc;
+
+    struct RejectManifest;
+
+    impl CredentialVerifier for RejectManifest {
+        /// Identify the credential boundary that owns the metric.
+        fn kind(&self) -> CredentialKind {
+            CredentialKind::ManifestToken
+        }
+
+        /// This fixture only supplies the detailed credential outcome.
+        fn verify(
+            &self,
+            _: &HttpRequest,
+        ) -> LocalBoxFuture<'static, Result<Credential, ErrorCode>> {
+            Box::pin(async { panic!("the catalog decorator must use the detailed verifier") })
+        }
+
+        /// Represent the distinct repository outcomes without depending on a database.
+        fn verify_detailed(
+            &self,
+            request: &HttpRequest,
+        ) -> LocalBoxFuture<'static, Result<Credential, JsonApiError>> {
+            let error = match request.query_string() {
+                "mt=fixture-expired" => JsonApiError::manifest_token_invalid("expired"),
+                "mt=fixture-revoked" => JsonApiError::manifest_token_invalid("revoked"),
+                "mt=fixture-device-revoked" => {
+                    JsonApiError::manifest_token_invalid("device_revoked")
+                }
+                "mt=fixture-mismatch" => JsonApiError::manifest_token_invalid("host_mismatch"),
+                "mt=fixture-suspended" => JsonApiError::new(ErrorCode::HostAppSuspended),
+                _ => JsonApiError::new(ErrorCode::ServiceUnavailable),
+            };
+            Box::pin(async move { Err(error) })
+        }
+    }
+
+    #[derive(Clone)]
+    struct UnreachableManifest;
+
+    impl Handle<DistManifestGet> for UnreachableManifest {
+        type Error = JsonApiError;
+
+        /// Never handle a manifest whose credential was rejected.
+        async fn handle(
+            &self,
+            _: HttpRequest,
+            _: Vec<String>,
+            _: DistManifestGetRequest,
+        ) -> Result<serde_json::Value, Self::Error> {
+            panic!("rejected manifest reached the manifest handler")
+        }
+    }
+
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(SystemMetrics::default()))
+            .configure(|cfg| {
+                mount::<DistManifestGet, _, _>(
+                    cfg,
+                    WithCredential::new(UnreachableManifest, Arc::new(RejectManifest)),
+                    Envelope,
+                );
+                monitoring::configure_with_path(cfg, "/metrics");
+            }),
+    )
+    .await;
+    for (query, status) in [
+        ("", 401),
+        ("?mt=fixture-expired", 401),
+        ("?mt=fixture-revoked", 401),
+        ("?mt=fixture-device-revoked", 401),
+        ("?mt=fixture-mismatch", 401),
+        ("?mt=fixture-suspended", 403),
+        ("?mt=fixture-outage", 503),
+    ] {
+        let request = test::TestRequest::get()
+            .uri(&format!("/v1/dist/apps/fixture/manifest{query}"))
+            .to_request();
+        assert_eq!(test::call_service(&app, request).await.status(), status);
+    }
+
+    let body =
+        test::call_and_read_body(&app, test::TestRequest::get().uri("/metrics").to_request()).await;
+    let samples = std::str::from_utf8(&body)
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with("mp_manifest_token_failures_total{"))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        samples,
+        BTreeSet::from([
+            r#"mp_manifest_token_failures_total{reason="expired"} 1"#,
+            r#"mp_manifest_token_failures_total{reason="invalid"} 2"#,
+            r#"mp_manifest_token_failures_total{reason="revoked"} 2"#,
+        ])
+    );
+}
+
 #[actix_web::test]
 async fn redaction_alert_reads_the_actual_scrubber_counter() {
     let app = actix_web::test::init_service(

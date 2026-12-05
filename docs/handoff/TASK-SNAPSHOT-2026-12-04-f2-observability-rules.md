@@ -7,3 +7,7 @@
 - CT-30 继续跟踪真实业务触发后的 `/metrics` 样本及 exporter 配置。规则加载验收在关闭指标抓取的本机进程执行。
 
 [规则加载回执](../gates/evidence/f2-local-observability-rules-20261204/receipt.json)
+
+## 2026-12-05 清单令牌告警
+
+`A-MANIFEST-TOKEN` 已接入 HTTP 凭据拒绝计数。CT-30 从 `/metrics` 读取 `invalid`、`expired`、`revoked` 三类样本，规则测试覆盖从基线到持续拒绝峰值。其余应用指标与外部 exporter 的采集验收继续按 F2 13.5 跟踪。 [回归记录](../bugfix/BugFix-20261205-manifest-token-alert-counter.md)

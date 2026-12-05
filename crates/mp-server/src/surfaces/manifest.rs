@@ -32,7 +32,7 @@ use crate::{
 };
 
 use super::{
-    credentials::{CredentialKind, WithCredential},
+    credentials::{observe_manifest_token_rejection, CredentialKind, WithCredential},
     manifest_token::{ManifestDeviceContext, ManifestTokenVerifier},
     Envelope,
 };
@@ -153,6 +153,7 @@ impl Handle<DistManifestGet> for ManifestEndpoint {
             } else {
                 JsonApiError::manifest_token_invalid("invalid")
             };
+            observe_manifest_token_rejection(&req, &error);
             return Err(ManifestError(error));
         };
         let verifier = runtime.verifier.clone();
