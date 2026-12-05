@@ -9563,6 +9563,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
     
     func setConsentUi(ui: PlatformConsentUi) throws 
     
+    func setLocale(locale: String) throws
+
     func setMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor) throws
 
     func setMediaProcessor(processor: PlatformMediaProcessor) throws
@@ -9673,6 +9675,13 @@ open func build()async throws  -> MpSdk {
 open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(self.uniffiClonePointer(),
         FfiConverterTypePlatformConsentUi.lower(ui),$0
+    )
+}
+}
+
+open func setLocale(locale: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(self.uniffiClonePointer(),
+        FfiConverterString.lower(locale),$0
     )
 }
 }
@@ -23215,6 +23224,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale() != 54880) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364) {

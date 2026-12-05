@@ -466,8 +466,11 @@ impl TicketBook {
 impl MpSdk {
     /// Prepare a launch using the default host options.
     pub async fn prepare_launch(&self, app_id: &str) -> SdkResult<LaunchPlan> {
-        self.prepare_launch_with(app_id, LaunchOptions::default())
-            .await
+        let mut options = LaunchOptions::default();
+        if let Some(locale) = self.configured_locale() {
+            options.locale = locale;
+        }
+        self.prepare_launch_with(app_id, options).await
     }
 
     /// Check the platform policy and return the data needed by the host container.

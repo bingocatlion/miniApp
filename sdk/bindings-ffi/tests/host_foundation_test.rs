@@ -95,6 +95,36 @@ async fn should_advertise_only_the_selected_native_bridge_modules() {
     sdk.shutdown().await.unwrap();
 }
 
+/// Invalid locales leave the builder available for a corrected configuration.
+#[tokio::test]
+async fn should_reject_invalid_native_locale_without_reserving_the_foundation() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = temporary.path().join("sdk");
+    let config = || offline_host_config(&storage);
+    let builder = MpSdkBuilder::new(config(), Arc::new(NoNetworkSigner)).unwrap();
+    for invalid in ["", "en_US", "en-US,de", "en\r\nX-Language: de", "en--US"] {
+        builder.set_locale(invalid.into()).unwrap();
+        assert!(matches!(
+            builder.build().await,
+            Err(SdkError::ConfigurationError { .. })
+        ));
+        assert!(!storage.exists());
+    }
+    builder.set_locale("zh-Hant-TW".into()).unwrap();
+    let sdk = builder.build().await.unwrap();
+    assert!(matches!(
+        builder.set_locale("ja-JP".into()),
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    let conflict = MpSdkBuilder::new(config(), Arc::new(NoNetworkSigner)).unwrap();
+    conflict.set_locale("ja-JP".into()).unwrap();
+    assert!(matches!(
+        conflict.build().await,
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    sdk.shutdown().await.unwrap();
+}
+
 /// Rejects unsupported module configuration before creating the SDK and permits a corrected retry.
 #[tokio::test]
 async fn should_validate_native_module_selection_before_building_foundation() {
@@ -425,6 +455,14 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(
+        swift.contains("func setLocale(locale: String) throws"),
+        "Swift needs a native host locale configuration"
+    );
+    assert!(
+        kotlin.contains("fun setLocale(locale: kotlin.String)"),
+        "Kotlin needs a native host locale configuration"
+    );
     assert!(
         swift.contains("func setModules(modules: [SdkModule]) throws"),
         "Swift needs a typed host module selection"

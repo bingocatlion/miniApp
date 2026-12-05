@@ -294,7 +294,7 @@ async fn refresh_console(
     if let Some(language) = language.as_deref() {
         headers.push(("Accept-Language", language));
     }
-    let origin = PlatformOrigin::new(refresh.url.clone()).ok()?;
+    let origin = PlatformOrigin::new(refresh.url.clone(), None).ok()?;
     let reply = origin
         .post(refresh.url.clone(), &headers, body)
         .await

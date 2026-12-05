@@ -2821,6 +2821,7 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         base_url: origin.clone(),
         storage_root: temp.path().join("instance"),
     })
+    .locale("ja-JP")
     .device(
         "launch-host-device",
         "ios",
@@ -2847,11 +2848,12 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         .as_str()
         .unwrap();
     let launch = async {
-        exchange(&server, "/v1/dist/device:register", &host.host_key, &sign_key, json!({
+        let enrollment = exchange(&server, "/v1/dist/device:register", &host.host_key, &sign_key, json!({
             "device_key_ref": sample["launch_request"]["device_key_ref"],
             "manifest_token": manifest.expose(),
             "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
         })).await;
+        assert_eq!(enrollment.headers["accept-language"], "ja-JP");
         let mut result = sample["allowed_response"]["data"].clone();
         result["launch_ticket"] = json!(ticket.expose());
         result["ticket_expires_at"] =
@@ -2867,6 +2869,7 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
         for (key, value) in sample["launch_request"].as_object().unwrap() {
             assert_eq!(&receipt.body[key], value);
         }
+        assert_eq!(receipt.headers["accept-language"], locale);
         assert_eq!(receipt.headers["x-dimina-version"], "1.8.1");
     };
     let plan = sdk.prepare_launch_with(

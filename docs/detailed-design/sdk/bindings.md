@@ -97,6 +97,10 @@ builder.setModules(listOf(SdkModule.FILE, SdkModule.STORE, SdkModule.UPDATES))
 val sdk = builder.build()
 ```
 
+### Swift 和 Kotlin 的宿主请求语言
+
+在 `build()` 前调用 `builder.setLocale(locale: "ja-JP")`（Swift）或 `builder.setLocale("ja-JP")`（Kotlin）配置一个语言标签。平台分发与 Auth 请求使用该值作为 `Accept-Language`，`prepareLaunch` 生成的清单链接使用相同的 `lang`，在线启动和缓存恢复共用这条规则。默认启动语言为 `en-US`。格式错误在构建前校验，宿主可修正后重试。首次构建成功后语言固定。
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -620,7 +624,7 @@ if let peer = try await p2p.discover().first {
 
 ```webidl
 dictionary MpConfig {
-  string host_key; string host_secret; string base_url; string? auth_issuer; string locale; u64 store_limit_bytes;
+  string host_key; string host_secret; string base_url; string? auth_issuer; u64 store_limit_bytes;
   DeviceMetadata device; string storage_root; StorageBackendType storage_backend;
   IdentityMode identity; LoggingConfig logging;
 };
@@ -630,6 +634,7 @@ enum SdkModule { "File", "Media", "Store", "Request", "Updates", "Im", "P2p" };
 interface MpSdkBuilder {
   constructor(MpConfig config);
   [Throws=SdkError] void set_modules(sequence<SdkModule> modules);
+  [Throws=SdkError] void set_locale(string locale);
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);

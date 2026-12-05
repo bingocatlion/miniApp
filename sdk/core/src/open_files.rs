@@ -108,7 +108,7 @@ impl crate::app_session::AppSession {
 impl OpenFileClient {
     /// Configures the Open API issuer and the redirect-free object transport.
     pub fn new(issuer: &str) -> SdkResult<Self> {
-        let issuer = PlatformOrigin::new(parse_origin(issuer)?)?;
+        let issuer = PlatformOrigin::new(parse_origin(issuer)?, None)?;
         #[cfg(not(target_arch = "wasm32"))]
         let storage = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)

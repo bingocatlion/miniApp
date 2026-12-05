@@ -61,6 +61,7 @@ pub enum HostIdentity {
 pub struct MpSdk {
     host_key: String,
     modules: ModuleSet,
+    locale: Option<String>,
     dist: PlatformOrigin,
     auth: Option<PlatformOrigin>,
     #[cfg(all(feature = "request", feature = "updates"))]
@@ -110,6 +111,12 @@ impl MpSdk {
     /// Return the capability modules enabled by the host for this foundation.
     pub fn modules(&self) -> ModuleSet {
         self.modules
+    }
+
+    /// Returns the language preference explicitly configured by the host.
+    #[cfg(feature = "updates")]
+    pub(crate) fn configured_locale(&self) -> Option<&str> {
+        self.locale.as_deref()
     }
 
     /// Closes this foundation. An injected host runtime stays available to its owner.
@@ -480,6 +487,7 @@ impl crate::platform_http::PlatformReply {
 pub struct MpSdkBuilder {
     config: MpConfig,
     modules: ModuleSet,
+    locale: Option<String>,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
     #[cfg(feature = "updates")]
@@ -522,6 +530,7 @@ impl MpSdkBuilder {
         Self {
             config,
             modules: ModuleSet::compiled(),
+            locale: None,
             auth_issuer: None,
             device: None,
             #[cfg(feature = "updates")]
@@ -560,6 +569,12 @@ impl MpSdkBuilder {
     /// Configure the trusted origin of the platform Auth service.
     pub fn auth_issuer(mut self, issuer: impl Into<String>) -> Self {
         self.auth_issuer = Some(issuer.into());
+        self
+    }
+
+    /// Selects the language tag for platform HTTP requests and default launch plans.
+    pub fn locale(mut self, locale: impl Into<String>) -> Self {
+        self.locale = Some(locale.into());
         self
     }
 
@@ -667,6 +682,9 @@ impl MpSdkBuilder {
     /// Synchronous bindings use this before dispatching SDK operations on the runtime.
     pub fn build_foundation(self) -> SdkResult<Arc<MpSdk>> {
         self.modules.validate()?;
+        if let Some(locale) = self.locale.as_deref() {
+            validate_locale(locale)?;
+        }
         #[cfg(all(feature = "im", feature = "updates"))]
         let app_im = self
             .app_im
@@ -803,6 +821,7 @@ impl MpSdkBuilder {
                 && same_identity
                 && same_storage
                 && self.modules == instance.modules
+                && self.locale == instance.locale
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -832,9 +851,9 @@ impl MpSdkBuilder {
         });
         let auth = issuer
             .filter(|issuer| issuer != &base_url)
-            .map(PlatformOrigin::new)
+            .map(|url| PlatformOrigin::new(url, self.locale.as_deref()))
             .transpose()?;
-        let dist = PlatformOrigin::new(base_url)?;
+        let dist = PlatformOrigin::new(base_url, self.locale.as_deref())?;
         #[cfg(all(feature = "request", feature = "updates"))]
         let developer_http = crate::trusted_request::DeveloperClient::new()?;
         #[cfg(not(target_arch = "wasm32"))]
@@ -842,6 +861,7 @@ impl MpSdkBuilder {
         let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
             modules: self.modules,
+            locale: self.locale,
             dist,
             auth,
             #[cfg(all(feature = "request", feature = "updates"))]
@@ -958,6 +978,22 @@ fn validate_host_credentials(host_key: &str, host_secret: &str) -> SdkResult<()>
         return Err(SdkError::ConfigurationError(
             "invalid host credentials".into(),
         ));
+    }
+    Ok(())
+}
+
+/// Checks the shape of a single language tag before using it in request metadata.
+fn validate_locale(locale: &str) -> SdkResult<()> {
+    let mut subtags = locale.split('-');
+    let language = subtags.next().unwrap_or_default();
+    let valid = locale.len() <= 128
+        && (1..=8).contains(&language.len())
+        && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+        && subtags.all(|tag| {
+            (1..=8).contains(&tag.len()) && tag.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        });
+    if !valid {
+        return Err(SdkError::config("invalid host locale"));
     }
     Ok(())
 }

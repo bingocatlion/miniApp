@@ -144,6 +144,9 @@ interface MpSdkBuilder {
     void set_modules(sequence<SdkModule> modules);
 
     [Throws=SdkError]
+    void set_locale(string locale);
+
+    [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);
 
     [Throws=SdkError]

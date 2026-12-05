@@ -272,6 +272,29 @@ async fn should_compose_from_files_owned_by_the_application_launch() {
     stack.stop().await;
 }
 
+/// Uses the configured native host locale in the returned distribution manifest URL.
+#[actix_web::test]
+async fn should_use_the_native_host_locale_for_the_distributed_manifest() {
+    let mut stack = NativeAccountStack::start().await;
+    let sdk = open_host(&mut stack, |builder| {
+        builder.set_locale("ja-JP".into()).unwrap();
+    })
+    .await;
+    let launch = sdk.prepare_launch(stack.app_ref.clone()).await.unwrap();
+    assert!(launch.allowed);
+    let manifest = url::Url::parse(launch.manifest_url.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        manifest
+            .query_pairs()
+            .find(|(name, _)| name == "lang")
+            .unwrap()
+            .1,
+        "ja-JP"
+    );
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
 /// Exercises uploads and signed reads through the native entry points and the real Open API.
 #[actix_web::test]
 async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host() {

@@ -27,11 +27,13 @@ pub(crate) struct PlatformOrigin {
     url: Url,
     #[cfg(not(target_arch = "wasm32"))]
     client: reqwest::Client,
+    #[cfg(target_arch = "wasm32")]
+    locale: Option<String>,
 }
 
 impl PlatformOrigin {
     /// Configure HTTP without issuing a request or following redirects.
-    pub(crate) fn new(url: Url) -> SdkResult<Self> {
+    pub(crate) fn new(url: Url, locale: Option<&str>) -> SdkResult<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let client = {
             let mut headers = reqwest::header::HeaderMap::new();
@@ -39,6 +41,11 @@ impl PlatformOrigin {
                 SDK_VERSION_HEADER,
                 reqwest::header::HeaderValue::from_static(SDK_VERSION),
             );
+            if let Some(locale) = locale {
+                let value = reqwest::header::HeaderValue::from_str(locale)
+                    .map_err(|_| SdkError::config("invalid host locale"))?;
+                headers.insert(reqwest::header::ACCEPT_LANGUAGE, value);
+            }
             let builder = reqwest::Client::builder()
                 .default_headers(headers)
                 .timeout(REQUEST_TIMEOUT)
@@ -56,6 +63,8 @@ impl PlatformOrigin {
             url,
             #[cfg(not(target_arch = "wasm32"))]
             client,
+            #[cfg(target_arch = "wasm32")]
+            locale: locale.map(str::to_owned),
         })
     }
 
@@ -327,6 +336,12 @@ impl PlatformOrigin {
         options.set_credentials(RequestCredentials::Omit);
         let request = Request::new_with_str_and_init(url.as_str(), &options)
             .map_err(|_| transport_error())?;
+        if let Some(locale) = &self.locale {
+            request
+                .headers()
+                .set("accept-language", locale)
+                .map_err(|_| transport_error())?;
+        }
         for &(name, value) in headers {
             request
                 .headers()

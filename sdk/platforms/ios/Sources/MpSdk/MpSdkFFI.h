@@ -2828,6 +2828,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(void*_Nonnull ptr
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(void*_Nonnull ptr, void*_Nonnull ui, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_LOCALE
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(void*_Nonnull ptr, RustBuffer locale, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(void*_Nonnull ptr, void*_Nonnull processor, RustCallStatus *_Nonnull out_status
@@ -5905,6 +5910,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_CONSENT_UI
 uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOCALE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_LOCALE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_MEDIA_COMPOSITION_PROCESSOR

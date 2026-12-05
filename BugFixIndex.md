@@ -747,3 +747,4 @@
 | 2026-12-06 | BF-20261206-TYPED-NATIVE-READINESS-01 | Swift 和 Kotlin 缺少强类型就绪快照 | F6 / UniFFI | 原生仅导出宿主 JSON，应用就绪向量未生成接口 | 无 IM 与标准绑定生成、宿主生命周期及实库双应用票据隔离 | [详情](docs/bugfix/BugFix-20261206-typed-native-readiness.md) |
 | 2026-12-06 | BF-20261206-APP-FILE-CLIENT-01 | Swift 和 Kotlin 缺少 `AppSession.file()` | F6 / UniFFI | 应用传输方法已实现，尚未汇集到按启动票据创建的文件接口 | 实库直传、队列、签名下载与票据关闭，标准和兼容接口生成 | [详情](docs/bugfix/BugFix-20261206-app-file-client.md) |
 | 2026-12-06 | BF-20261206-NATIVE-MODULE-SELECTION-01 | 原生宿主无法选择启用的模块 | F6 / UniFFI 与桥接 | 构造器未接入内核 `ModuleSet`，桥注册读取编译时模块清单 | 无 IM、标准与 P2P 绑定及真实文件票据合同 | [详情](docs/bugfix/BugFix-20261206-native-module-selection.md) |
+| 2026-12-06 | BF-20261206-NATIVE-HOST-LOCALE-01 | 原生宿主无法配置启动语言 | F6 / UniFFI 与平台 HTTP | 原生启动入口总是使用默认启动选项，实例没有语言配置 | 平台签名请求头、单次覆盖、真实清单语言及构建重试 | [详情](docs/bugfix/BugFix-20261206-native-host-locale.md) |

@@ -3011,6 +3011,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(`ptr`: Pointer,`ui`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(`ptr`: Pointer,`locale`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_composition_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -4088,6 +4090,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(
     ): Short
@@ -5380,6 +5384,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_locale() != 54880.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor() != 56364.toShort()) {
@@ -18216,6 +18223,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setConsentUi`(`ui`: PlatformConsentUi)
 
+    fun `setLocale`(`locale`: kotlin.String)
+
     fun `setMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor)
 
     fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
@@ -18345,6 +18354,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(
         it, FfiConverterTypePlatformConsentUi.lower(`ui`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setLocale`(`locale`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_locale(
+        it, FfiConverterString.lower(`locale`),_status)
 }
     }
 

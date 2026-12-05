@@ -239,6 +239,7 @@ enum HostFoundation {
     Configured {
         config: CoreConfig,
         modules: ModuleSet,
+        locale: Option<String>,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
@@ -277,6 +278,7 @@ impl MpSdkBuilder {
                     storage_root: config.storage_root.into(),
                 },
                 modules: ModuleSet::compiled(),
+                locale: None,
                 consent_ui: None,
                 credential_store: None,
                 path_resolver: None,
@@ -338,6 +340,19 @@ impl MpSdkBuilder {
         Ok(())
     }
 
+    /// Selects the locale used by this instance before its first successful build.
+    pub fn set_locale(&self, locale: String) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured { locale: slot, .. } = &mut *foundation else {
+            return Err(SdkError::already_exists());
+        };
+        *slot = Some(locale);
+        Ok(())
+    }
+
     /// Installs the trusted host's UI before initialization starts.
     pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
         let mut foundation = self
@@ -376,6 +391,7 @@ impl MpSdkBuilder {
         let (
             config,
             modules,
+            locale,
             consent_ui,
             credentials,
             path_resolver,
@@ -385,6 +401,7 @@ impl MpSdkBuilder {
             HostFoundation::Configured {
                 config,
                 modules,
+                locale,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -393,6 +410,7 @@ impl MpSdkBuilder {
             } => (
                 config,
                 modules,
+                locale,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -416,6 +434,9 @@ impl MpSdkBuilder {
         .device(&self.device_id, &self.platform, self.signer.clone())
         .identity(self.identity)
         .modules(*modules);
+        if let Some(locale) = locale {
+            builder = builder.locale(locale);
+        }
         if let Some(issuer) = &self.auth_issuer {
             builder = builder.auth_issuer(issuer);
         }

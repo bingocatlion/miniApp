@@ -168,7 +168,6 @@ pub struct MpConfig {
                                           // 宿主半可信（security/threat-model.md），AppSecret / client_secret 仍绝不进客户端
     pub base_url: String,                 // https://dist.example.com；派生 /v1/dist、/oauth2、/v1/open
     pub auth_issuer: Option<String>,      // 缺省从 public.tenant_branding.get 发现
-    pub locale: String,                   // Accept-Language
     pub device: DeviceMetadata,           // [搬: SdkDeviceMetadata] + dimina_version
     pub storage_root: PathBuf,            // native；wasm 用 database_name
     pub storage_backend: StorageBackend,  // [搬: storage/backend.rs]
@@ -183,6 +182,7 @@ pub enum HostIdentity { Mapped { provider: Arc<dyn HostUserTokenProvider> }, Nat
 pub struct MpSdkBuilder { /* MpConfig + ports */ }
 impl MpSdkBuilder {
     pub fn new(config: MpConfig) -> Self;
+    pub fn locale(self, locale: impl Into<String>) -> Self; // 平台请求的 Accept-Language 与默认清单语言
     pub fn secure_storage(self, s: Arc<dyn SecureStorage>) -> Self;
     pub fn consent_ui(self, ui: Arc<dyn ConsentUi>) -> Self;
     pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;
