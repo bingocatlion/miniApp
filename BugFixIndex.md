@@ -687,3 +687,4 @@
 | 2026-12-05 | BF-20261205-F7-HAR-VERSION-01 | Harmony HAR 工程清单固定为旧版本 | F7 / Harmony 工程装配 | 两个 HAR 模块和 NAPI 类型清单各自固定版本 | 非 0.1.0 夹具、版本不一致拒绝及双 ABI 实物装配 | [详情](docs/bugfix/BugFix-20261205-harmony-har-version.md) |
 | 2026-12-05 | BF-20261205-F3-WAL-METHOD-01 | 分发压测无法显式对照 WAL 同步方式 | F3 / 压测诊断 | 隔离 PostgreSQL 沿用镜像默认同步方式，回执没有配置 | 外部实例拒绝回归、Docker PostgreSQL SQL 回读 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md) |
 | 2026-12-05 | BF-20261205-F6-HOST-WASM-SIZE-01 | 默认 Web 宿主未纳入发布 WASM 体积门禁 | F6 / SDK CI | 旧脚本只扫描固定目录，找不到产物时仍报告成功 | 超限、缺文件及预算内回归，实际浏览器包计量 | [详情](docs/bugfix/BugFix-20261205-host-wasm-size.md) |
+| 2026-12-05 | BF-20261205-F3-DIST-TIMING-01 | 受休眠影响的压测时段仍可进入阶段汇总 | F3 / 压测诊断 | 运行器只判断 k6 返回码，忽略实际耗时 | k6 退出 0 的异常耗时重放、正常收尾和原始文件保留 | [详情](docs/bugfix/BugFix-20261205-dist-wal-method.md#宿主休眠造成的计时偏差) |

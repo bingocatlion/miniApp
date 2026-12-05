@@ -254,3 +254,4 @@
   - 2026-12-05 每 HTTP worker 限 8 个阻塞线程的对照预热达标。正式 600 秒计划运行因 OOM 中断，最后采样为第 574.05 秒，三个 API 的线程峰值为 115、114、114。正式吞吐汇总缺失，持续负载验收仍开放。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-http-blocking-cap8-oom/receipt.json)
   - 2026-12-05 增加一次性 PostgreSQL 的 WAL 同步方式对照及实际配置回执。以原服务镜像启动独立 30 分钟混合负载，SQL 确认 `wal_sync_method=fsync`、持久化开关开启。 [复验记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-04-launch-ticket-transaction.md#wal-同步方式对照)
   - 2026-12-05 `fsync` 首轮受宿主反复休眠干扰，正式计时负载未开始，归档为无效窗口。复跑期间启用 macOS 防空闲休眠。 [中断回执](../../../docs/gates/evidence/f3-dist-20261205-fsync-host-sleep/receipt.json)
+  - 2026-12-05 运行器拒绝超出计划窗口和 k6 收尾余量的计时结果，并保留原始阶段文件。回归覆盖异常时长及正常收尾。 [计时回归](../../../docs/bugfix/BugFix-20261205-dist-wal-method.md#宿主休眠造成的计时偏差)

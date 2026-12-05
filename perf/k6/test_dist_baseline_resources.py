@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +54,38 @@ class BenchmarkPhases(unittest.TestCase):
 
 class ResourceSamples(unittest.TestCase):
     """Verify memory observations distinguish anonymous memory from tmpfs."""
+
+    def test_run_phase_rejects_a_suspended_k6_window_and_retains_its_raw_summary(self):
+        """A successful k6 exit cannot certify a window stretched by host sleep."""
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            summary = output / "cold-k6.json"
+            payload = {
+                "durationMs": 1_664_771.001877,
+                "manifest": {"requests": 18_001, "failed": 0},
+                "launch": None,
+            }
+            summary.write_text(json.dumps(payload), encoding="utf-8")
+            args = SimpleNamespace(output=output, k6="fixture-k6", diagnostics=False, scale=1,
+                                   manifest_vu_buffer_ms=500)
+            services = SimpleNamespace(redis_cli=(), sample_postgres_cpu=lambda: 0)
+            with patch.object(baseline, "snapshot_loads", return_value=0), \
+                 patch.object(baseline, "redis_info", return_value="0"), \
+                 patch.object(baseline.subprocess, "Popen") as process:
+                process.return_value.wait.return_value = 0
+                process.return_value.poll.return_value = 0
+                with self.assertRaisesRegex(RuntimeError, "cold k6 elapsed .* exceeds"):
+                    baseline.run_phase(args, output, "fixture-db", services, ((), ()),
+                                       "fixture:", ({}, [], [], []), "cold", 60)
+                self.assertEqual(json.loads(summary.read_text(encoding="utf-8")), payload)
+
+                # The configured grace period may elapse while finishing requests.
+                payload["durationMs"] = 70_000
+                summary.write_text(json.dumps(payload), encoding="utf-8")
+                result = baseline.run_phase(args, output, "fixture-db", services, ((), ()),
+                                            "fixture:", ({}, [], [], []), "cold", 60)
+                self.assertEqual(result["configuredDurationSeconds"], 60)
+                self.assertEqual(result["durationMs"], 70_000)
 
     def test_postgres_sample_includes_active_waits_and_wal_counters(self):
         """Keep cumulative WAL I/O data alongside each bounded wait snapshot."""

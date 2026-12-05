@@ -547,9 +547,18 @@ def run_phase(args, private, database, services, servers, prefix, fixture, phase
             stop(load)
     after = cpu_seconds(processes)
     elapsed = time.monotonic() - started
+    summary = json.loads(target.read_text())
+    # dist.js allows 10 seconds to finish in-flight requests. Allow another
+    # second for driver overhead before treating the elapsed time as invalid.
+    latest_finish_ms = (duration + 11) * 1000
+    duration_ms = summary['durationMs']
+    if duration_ms > latest_finish_ms:
+        raise RuntimeError(
+            f'{phase} k6 elapsed {duration_ms:.0f} ms exceeds {latest_finish_ms} ms; '
+            f'raw summary retained at {target}'
+        )
     loads = snapshot_loads(database) - queries_before
     redis_connections = int(redis_info(redis_cli, 'stats', 'total_connections_received')) - redis_connections_before
-    summary = json.loads(target.read_text())
     manifest = summary['manifest']
     successful_manifests = manifest['requests'] - manifest['failed']
     for surface in ('manifest', 'launch'):
