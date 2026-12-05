@@ -37,6 +37,10 @@
 
 两容器共享仅启用回环接口的网络命名空间。三台 API、PostgreSQL 和 Redis 保留 5 GiB 容器限额，k6 使用独立的 2 GiB 限额。保留同一 ARM64 镜像、HTTP 阻塞线程上限和 PostgreSQL 持久化设置。主容器继续记录数据库和 API 资源，其 `processResources.k6` 字段此时采样的是启动进程，实际 k6 容器的内存和 OOM 数据由 `sidecar-resources.jsonl` 保存。
 
-5% 速率试跑完成冷测、预热和混合负载，三阶段零请求失败、零丢弃。k6 容器 27 个采样的内存峰值为 96,817,152 字节，无 OOM。试跑完成后已清理独立容器和数据卷，并启动原定速率的 60 秒冷测、120 秒预热和 1,800 秒混合负载。正式结果仍待验收。 [试跑回执](../gates/evidence/f3-dist-20261205-k6-sidecar-pilot/receipt.json)
+5% 速率试跑完成冷测、预热和混合负载，三阶段零请求失败、零丢弃。k6 容器 27 个采样的内存峰值为 96,817,152 字节，无 OOM。试跑完成后已清理独立容器和数据卷。 [试跑回执](../gates/evidence/f3-dist-20261205-k6-sidecar-pilot/receipt.json)
+
+随后按原定速率复跑。60 秒冷测实发 300.02 请求/秒，快照命中率为 0%。120 秒预热实发清单 1,000、启动检查 500 请求/秒，快照命中下界为 90%。两段均零请求失败、零丢弃。
+
+正式混合阶段第 760.52 秒的采样开始触及服务容器 5 GiB 上限，三个 API 匿名常驻内存合计约 4.31 GiB，线程数仍各为 114。第 771.66 秒采样记录两次 OOM kill，两台 API 已退出。k6 容器内存峰值约 1.68 GiB，无 OOM。发现后主动停止本次窗口，正式吞吐汇总缺失，F3 15.4 继续验收。 [中断回执](../gates/evidence/f3-dist-20261205-k6-sidecar-service-oom/receipt.json)
 
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
