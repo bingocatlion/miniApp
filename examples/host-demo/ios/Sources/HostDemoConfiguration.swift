@@ -32,7 +32,7 @@ struct HostDemoConfiguration: Decodable {
             ? MpSdkBuilder.forNativeAccount(config: config, signer: signer)
             : MpSdkBuilder(config: config, signer: signer)
         if nativeAccount == true, let consent { try builder.setConsentUi(ui: consent) }
-        try builder.setSecureCredentialStore(store: KeychainSecureCredentialStore())
+        try builder.setSecureStorage(storage: KeychainSecureStorage())
         return try await builder.build()
     }
 

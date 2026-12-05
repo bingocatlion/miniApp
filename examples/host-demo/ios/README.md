@@ -60,7 +60,7 @@ work=$(mktemp -d)
 mkdir -p "$work/App" "$work/UITests"
 cp "$repo/examples/host-demo/ios/Sources/NativeAppBinding.swift" \
   "$repo/examples/host-demo/ios/Sources/NativeAccountPrompt.swift" \
-  "$repo/examples/host-demo/ios/Sources/KeychainSecureCredentialStore.swift" \
+  "$repo/sdk/platforms/ios/Sources/MpSdk/KeychainSecureStorage.swift" \
   "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountFixtureApp.swift" "$work/App/"
 cp "$repo/examples/host-demo/ios/Tests/Fixtures/NativeAccountUITests.swift" "$work/UITests/"
 cp "$repo/examples/host-demo/ios/Tests/Fixtures/native-account-ui.yml" "$work/project.yml"
@@ -151,7 +151,8 @@ swiftc examples/host-demo/ios/Sources/HostP2pPayload.swift \
 swiftc -D MP_HOST_P2P -I "$generated_swift" -L "$generated_native" \
   -lmp_sdk_ffi -Xlinker -rpath -Xlinker "$generated_native" \
   "$generated_swift/MpSdk.swift" \
-  examples/host-demo/ios/Sources/{HostDemoConfiguration,KeychainSecureCredentialStore,HostP2pPayload,HostP2pSession}.swift \
+  sdk/platforms/ios/Sources/MpSdk/KeychainSecureStorage.swift \
+  examples/host-demo/ios/Sources/{HostDemoConfiguration,HostP2pPayload,HostP2pSession}.swift \
   examples/host-demo/ios/Tests/HostP2pDemoProbe.swift -o "$demo_build/p2p-demo-probe"
 ```
 

@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 use mp_sdk_ffi::{
     BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, LogLevel,
     LoggingConfig, MpConfig, MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner,
-    PlatformSecureCredentialStore, SdkError, SdkLogSink, SdkModule, StorageBackendType,
+    PlatformSecureCredentialStore, SdkError, SdkLogSink, SdkModule, SecureStorage,
+    StorageBackendType,
 };
 
 struct NoNetworkSigner;
@@ -26,6 +27,27 @@ struct NoConsentPrompt;
 #[derive(Default)]
 struct LogoutCredentialStore {
     deleted_namespaces: Mutex<Vec<String>>,
+}
+
+#[derive(Default)]
+struct KeyedLogoutStore(Mutex<Vec<(String, String)>>);
+
+impl SecureStorage for KeyedLogoutStore {
+    /// Foundation setup and logout must not load stored credential data.
+    fn get(&self, _: String, _: String) -> Result<Option<Vec<u8>>, SdkError> {
+        panic!("no credential read during setup or logout");
+    }
+
+    /// Foundation setup and logout must never persist new records.
+    fn put(&self, _: String, _: String, _: Vec<u8>) -> Result<(), SdkError> {
+        panic!("no credential write during setup or logout");
+    }
+
+    /// Records the exact pair used for SDK logout.
+    fn delete(&self, namespace: String, key: String) -> Result<(), SdkError> {
+        self.0.lock().unwrap().push((namespace, key));
+        Ok(())
+    }
 }
 
 impl PlatformSecureCredentialStore for LogoutCredentialStore {
@@ -323,6 +345,40 @@ async fn should_initialize_and_close_the_native_host_without_network() {
         builder.build().await,
         Err(SdkError::AlreadyExists { .. })
     ));
+}
+
+/// A keyed host can reopen the same credential slot that the original setter used.
+#[tokio::test]
+async fn should_reopen_the_same_refresh_namespace_with_keyed_secure_storage() {
+    let storage = tempfile::tempdir().unwrap();
+    let config = offline_host_config(storage.path());
+    let old_store = Arc::new(LogoutCredentialStore::default());
+    let legacy_builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
+    legacy_builder
+        .set_secure_credential_store(old_store.clone())
+        .unwrap();
+    let legacy = legacy_builder.build().await.unwrap();
+    legacy.on_host_logout().await.unwrap();
+    legacy.shutdown().await.unwrap();
+    let old_namespace = old_store.deleted_namespaces.lock().unwrap()[0].clone();
+
+    let keyed = Arc::new(KeyedLogoutStore::default());
+    let builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
+    builder.set_secure_storage(keyed.clone()).unwrap();
+    let sdk = builder.build().await.unwrap();
+    assert!(matches!(
+        builder.set_secure_storage(keyed.clone()),
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    sdk.shutdown().await.unwrap();
+    assert!(keyed.0.lock().unwrap().is_empty());
+
+    let reopened = MpSdkBuilder::new(config, Arc::new(NoNetworkSigner)).unwrap();
+    reopened.set_secure_storage(keyed.clone()).unwrap();
+    let sdk = reopened.build().await.unwrap();
+    sdk.on_host_logout().await.unwrap();
+    sdk.shutdown().await.unwrap();
+    assert_eq!(*keyed.0.lock().unwrap(), [(old_namespace, "grants".into())]);
 }
 
 /// Distinguishes a missing offline decision from input failure and keeps the legacy API stable.
@@ -780,6 +836,8 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "protocol PlatformSecureCredentialStore",
             "interface PlatformSecureCredentialStore",
         ),
+        ("func setSecureStorage(", "fun setSecureStorage("),
+        ("protocol SecureStorage : AnyObject", "interface SecureStorage {"),
         ("func setConsentUi(", "fun setConsentUi("),
         ("protocol PlatformConsentUi", "interface PlatformConsentUi"),
         ("func showConsent(", "fun showConsent("),

@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use mp_sdk_core::{credential_store::SecureCredentialStore, SdkError, SdkResult};
+use mp_sdk_core::{
+    credential_store::{SecureCredentialStore, APP_REFRESH_RECORD_KEY},
+    SdkError, SdkResult,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use zeroize::{Zeroize, Zeroizing};
@@ -14,8 +17,6 @@ use crate::{
     },
     threading::mark_current_thread_as_blocking_pool,
 };
-
-const GRANTS_KEY: &str = "grants";
 
 pub(super) struct PortCredentialStore {
     ports: Arc<dyn HostPorts>,
@@ -50,7 +51,7 @@ impl PortCredentialStore {
         let body = Zeroizing::new(
             serde_json::to_string(&Request {
                 ns: namespace,
-                key: GRANTS_KEY,
+                key: APP_REFRESH_RECORD_KEY,
                 value_b64: value.as_ref().map(|value| value.as_str()),
             })
             .map_err(|_| storage_error())?,
@@ -127,7 +128,7 @@ mod tests {
         fn call(&self, port: &str, body: &str) -> Result<Option<String>, FfiError> {
             let body: Value = serde_json::from_str(body).unwrap();
             assert_eq!(body["ns"], "sdk-profile");
-            assert_eq!(body["key"], GRANTS_KEY);
+            assert_eq!(body["key"], APP_REFRESH_RECORD_KEY);
             let mut record = self.0.lock().unwrap();
             match port {
                 PORT_SECURE_STORAGE_GET => Ok(record

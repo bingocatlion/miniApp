@@ -299,6 +299,7 @@
   - 2026-12-06 原生宿主可配置应用 Store 配额，`StoreClient.info()` 提供用量和上限。SQLite 和 IndexedDB 在写事务内校验本地写入、云拉取与冲突副本。并发竞争、过期值、超限后游标重试及本机分发票据通过回归。存储后端选择、日志和其余端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-store-quota.md)
   - 2026-12-06 Swift 和 Kotlin 可选择持久 SQLite 或实例内存 Store。验证内存重绑、按应用清理、云同步回执重放和重启切回 SQLite 读取原记录。日志和其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-store-backend.md)
   - 2026-12-06 Swift 和 Kotlin 可配置实例日志级别、脱敏回调和根目录内的日志文件。并行签名请求验证实例隔离及应用、请求关联。其余宿主端口契约继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-log-sink.md)
+  - 2026-12-06 Swift 和 Kotlin 可通过 `setSecureStorage` 接入按键安全存储。iOS Keychain 和 Android Keystore 实测读取原 `grants` 记录、普通关闭保留、退出只删除刷新记录。继续核对启用 IM 的 Web 构建兼容导出。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-secure-storage.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

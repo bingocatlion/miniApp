@@ -16,11 +16,82 @@ import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 23)
 class KeystoreSecureStorageTest {
-    /** Exercises the UniFFI host adapter through the system Keystore. */
+    /** The native SDK switches between the two ports without changing the Keystore slot. */
+    @Test
+    fun keyedHostLogoutRemovesTheGrantsSlotAndPreservesSiblingRecords() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val profile = "keyed-host-${UUID.randomUUID()}"
+        val root = File(context.cacheDir, profile)
+        val store = AndroidSecureCredentialStore(context)
+        val removed = AtomicReference<Pair<String, String>>()
+        val port = object : SecureStorage by store {
+            /** Records the key only after the actual system-backed delete committed. */
+            override fun delete(namespace: String, key: String) {
+                store.delete(namespace, key)
+                removed.set(namespace to key)
+            }
+        }
+        val config = MpConfig(
+            hostKey = "hk_${"A".repeat(24)}",
+            hostSecret = "A".repeat(43),
+            baseUrl = "http://127.0.0.1:1",
+            authIssuer = null,
+            storageRoot = root.absolutePath,
+            deviceId = profile,
+            platform = "android",
+            devicePublicKey = ByteArray(32) { 2 },
+            virtualFilePrefix = null,
+            im = null,
+        )
+        val signer = object : PlatformDeviceSigner {
+            /** Foundation creation and unbound logout do not sign requests. */
+            override fun signDevice(input: ByteArray): ByteArray = error("unexpected device proof")
+        }
+
+        // Reopening the same profile must derive the same vault namespace.
+        suspend fun openSdk(): MpSdk = MpSdkBuilder(config, signer).use { builder ->
+            builder.setSecureStorage(port)
+            builder.build()
+        }
+
+        var cleanupNamespace: String? = null
+        try {
+            openSdk().use { sdk ->
+                sdk.onHostLogout()
+                sdk.shutdown()
+            }
+            val (namespace, key) = checkNotNull(removed.getAndSet(null))
+            cleanupNamespace = namespace
+            assertEquals("grants", key)
+            val original = byteArrayOf(0, -1, 42)
+            store.writeCredential(namespace, original.copyOf())
+            store.put(namespace, "host-state", original.copyOf())
+            openSdk().use { it.shutdown() }
+            assertNull(removed.get())
+            assertArrayEquals(original, store.get(namespace, key))
+
+            openSdk().use { sdk ->
+                sdk.onHostLogout()
+                sdk.shutdown()
+            }
+            assertEquals(namespace to key, removed.get())
+            assertNull(store.readCredential(namespace))
+            assertArrayEquals(original, store.get(namespace, "host-state"))
+        } finally {
+            cleanupNamespace?.let { namespace ->
+                store.deleteCredential(namespace)
+                store.delete(namespace, "host-state")
+            }
+            root.deleteRecursively()
+        }
+    }
+
+    /** Both credential ports address the released grants slot in the system Keystore. */
     @Test
     fun hostCredentialRecordReopensAndIsDeletedByNamespace() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -33,19 +104,24 @@ class KeystoreSecureStorageTest {
             val input = secret.copyOf()
             store.writeCredential(namespace, input)
             assertArrayEquals(ByteArray(secret.size), input)
-            val reopened = AndroidSecureCredentialStore(context)
-            assertArrayEquals(secret, reopened.readCredential(namespace))
-            assertNull(reopened.readCredential(otherNamespace))
+            val reopened: SecureStorage = AndroidSecureCredentialStore(context)
+            assertArrayEquals(secret, reopened.get(namespace, "grants"))
+            assertNull(reopened.get(otherNamespace, "grants"))
 
-            reopened.writeCredential(namespace, replacement.copyOf())
+            val keyedInput = replacement.copyOf()
+            reopened.put(namespace, "grants", keyedInput)
+            assertArrayEquals(ByteArray(replacement.size), keyedInput)
+            reopened.put(namespace, "host-state", secret.copyOf())
             store.writeCredential(otherNamespace, secret.copyOf())
             assertArrayEquals(replacement, store.readCredential(namespace))
-            reopened.deleteCredential(namespace)
-            reopened.deleteCredential(namespace)
+            reopened.delete(namespace, "grants")
+            reopened.delete(namespace, "grants")
             assertNull(store.readCredential(namespace))
+            assertArrayEquals(secret, reopened.get(namespace, "host-state"))
             assertArrayEquals(secret, store.readCredential(otherNamespace))
         } finally {
             store.deleteCredential(namespace)
+            store.delete(namespace, "host-state")
             store.deleteCredential(otherNamespace)
         }
     }

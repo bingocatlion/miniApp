@@ -33,8 +33,9 @@ use consent::NativeConsentUi;
 pub use consent::{
     ConsentCallback, ConsentDecision, ConsentPrompt, ConsentScope, PlatformConsentUi,
 };
+use credential_store::KeyedRefreshStore;
 use credential_store::NativeCredentialStore;
-pub use credential_store::PlatformSecureCredentialStore;
+pub use credential_store::{PlatformSecureCredentialStore, SecureStorage};
 pub use files::{AppFileClient, OpenFileQueue};
 pub use media::{
     AppVideoTask, CompressImageOptions, CompressVideoOptions, CompressedImage, MediaClient,
@@ -510,6 +511,11 @@ impl MpSdkBuilder {
         };
         *credential_store = Some(Arc::new(NativeCredentialStore::new(store)));
         Ok(())
+    }
+
+    /// Installs a keyed protected store using the same vault as the compatibility setter.
+    pub fn set_secure_storage(&self, storage: Arc<dyn SecureStorage>) -> FfiResult<()> {
+        self.set_secure_credential_store(Arc::new(KeyedRefreshStore(storage)))
     }
 
     /// Initializes without contacting the platform and preserves core instance reuse.

@@ -91,6 +91,16 @@ interface PlatformSecureCredentialStore {
 };
 
 [Trait, WithForeign]
+interface SecureStorage {
+    [Throws=SdkError]
+    bytes? get(string namespace, string key);
+    [Throws=SdkError]
+    void put(string namespace, string key, bytes value);
+    [Throws=SdkError]
+    void delete(string namespace, string key);
+};
+
+[Trait, WithForeign]
 interface VirtualPathResolver {
     [Throws=SdkError]
     string sandbox_root(string app_id);
@@ -175,6 +185,9 @@ interface MpSdkBuilder {
 
     [Throws=SdkError]
     void set_secure_credential_store(PlatformSecureCredentialStore store);
+
+    [Throws=SdkError]
+    void set_secure_storage(SecureStorage storage);
 
     [Throws=SdkError]
     void set_path_resolver(VirtualPathResolver resolver);

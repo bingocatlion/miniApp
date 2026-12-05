@@ -94,9 +94,10 @@ pub use host::{
     PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider,
     PlatformSecureCredentialStore, ReadinessAccount, ReadinessConnection, ReadinessFoundation,
     ReadinessIm, ReadinessP2p, ReadinessStore, ReadinessVector, RequestClient, SdkLogSink,
-    SdkModule, StoreClient, Subscription, TrackClient, TrackFlushResult, TranscodeVideoOptions,
-    TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions, TrustedRequestResponse,
-    UserInfo, VideoAudioCodec, VideoCodec, VideoContainer, VideoQuality, VirtualPathResolver,
+    SdkModule, SecureStorage, StoreClient, Subscription, TrackClient, TrackFlushResult,
+    TranscodeVideoOptions, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
+    TrustedRequestResponse, UserInfo, VideoAudioCodec, VideoCodec, VideoContainer, VideoQuality,
+    VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

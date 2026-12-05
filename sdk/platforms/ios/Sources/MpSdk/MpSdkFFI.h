@@ -531,6 +531,27 @@ typedef void (*UniffiCallbackInterfaceSdkUpdateListenerMethod0)(uint64_t, RustBu
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD0
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod0)(uint64_t, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD1
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod1)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_SECURE_STORAGE_METHOD2
+typedef void (*UniffiCallbackInterfaceSecureStorageMethod2)(uint64_t, RustBuffer, RustBuffer, RustBuffer, void* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER_METHOD0
 typedef void (*UniffiCallbackInterfaceVirtualPathResolverMethod0)(uint64_t, RustBuffer, RustBuffer, RustBuffer* _Nonnull,
@@ -695,6 +716,16 @@ typedef struct UniffiVTableCallbackInterfaceSdkUpdateListener {
     UniffiCallbackInterfaceSdkUpdateListenerMethod0 _Nonnull onUpdate;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceSdkUpdateListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECURE_STORAGE
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECURE_STORAGE
+typedef struct UniffiVTableCallbackInterfaceSecureStorage {
+    UniffiCallbackInterfaceSecureStorageMethod0 _Nonnull delete;
+    UniffiCallbackInterfaceSecureStorageMethod1 _Nonnull get;
+    UniffiCallbackInterfaceSecureStorageMethod2 _Nonnull put;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfaceSecureStorage;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_VIRTUAL_PATH_RESOLVER
@@ -2883,6 +2914,11 @@ void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(void*_Nonnull pt
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(void*_Nonnull ptr, void*_Nonnull store, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_storage(void*_Nonnull ptr, void*_Nonnull storage, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
 void uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(void*_Nonnull ptr, RustBuffer backend, RustCallStatus *_Nonnull out_status
@@ -3216,6 +3252,36 @@ void uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdkupdatelistener(UniffiVTableCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKUPDATELISTENER_ON_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKUPDATELISTENER_ON_UPDATE
 void uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(void*_Nonnull ptr, RustBuffer event, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SECURESTORAGE
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_securestorage(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_SECURESTORAGE
+void uniffi_mp_sdk_ffi_fn_free_securestorage(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SECURESTORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_SECURESTORAGE
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_securestorage(UniffiVTableCallbackInterfaceSecureStorage* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_DELETE
+void uniffi_mp_sdk_ffi_fn_method_securestorage_delete(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_GET
+RustBuffer uniffi_mp_sdk_ffi_fn_method_securestorage_get(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_PUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SECURESTORAGE_PUT
+void uniffi_mp_sdk_ffi_fn_method_securestorage_put(void*_Nonnull ptr, RustBuffer namespace, RustBuffer key, RustBuffer value, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_STORECLIENT
@@ -6020,6 +6086,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_st
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_SECURE_STORAGE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_storage(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDKBUILDER_SET_STORAGE_BACKEND
 uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend(void
@@ -6216,6 +6288,24 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_sdklogsink_log(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_DELETE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_DELETE
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_delete(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_GET
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_GET
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_get(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_PUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SECURESTORAGE_PUT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_securestorage_put(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_STORECLIENT_CLEAR

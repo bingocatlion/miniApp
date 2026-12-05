@@ -457,13 +457,13 @@ MpSdkBuilder.forMappedAccount(config, deviceSigner, hostTokens).use { builder ->
 
 ### Swift 和 Kotlin 的应用凭据存储
 
-映射和原生账号宿主在 `build()` 前调用 `setSecureCredentialStore`。SDK 在阻塞工作线程依序调用 `readCredential`、`writeCredential` 和 `deleteCredential`。宿主按 SDK 传入的不透明命名空间保存原始字节。存储接口在替换或删除提交后返回，缺失记录读出为空，重复删除成功。宿主为每个命名空间只启动一个 SDK 进程。
+映射和原生账号宿主在 `build()` 前调用 `setSecureStorage`。SDK 在阻塞工作线程依序调用 `get(namespace, key)`、`put(namespace, key, value)` 和 `delete(namespace, key)`。宿主按 SDK 传入的不透明命名空间和记录键保存原始字节。存储接口在替换或删除提交后返回，缺失记录读出为空，重复删除成功。宿主为每个命名空间只启动一个 SDK 进程。
 
-Android SDK 提供 API 23+ 的 `AndroidSecureCredentialStore(context)`。它使用 AndroidKeyStore 的 AES-GCM 密钥，将密文放在应用的 `noBackupFilesDir` 下，并擦除传入的写入缓冲区。iOS 宿主演示提供 `KeychainSecureCredentialStore()`，使用当前应用默认访问组和 `AfterFirstUnlockThisDeviceOnly` 的 Keychain 条目，以现有条目的原子更新替换字节。
+Android SDK 提供 API 23+ 的 `AndroidSecureCredentialStore(context)`。它使用 AndroidKeyStore 的 AES-GCM 密钥，将密文放在应用的 `noBackupFilesDir` 下，并擦除传入的写入缓冲区。Swift SDK 提供 `KeychainSecureStorage()`，在 iOS 使用当前应用默认访问组及 `AfterFirstUnlockThisDeviceOnly` 的 Keychain 条目。两个实现均兼容 `setSecureCredentialStore`，其 `readCredential`、`writeCredential`、`deleteCredential` 与统一端口使用同一命名空间的 `grants` 键。切换构建器入口可继续使用原有记录。
 
 ```kotlin
 MpSdkBuilder.forNativeAccount(config, signer).use { builder ->
-    builder.setSecureCredentialStore(AndroidSecureCredentialStore(context))
+    builder.setSecureStorage(AndroidSecureCredentialStore(context))
     val sdk = builder.build()
     // 由宿主持有 sdk，在退出账号和关闭时等待相应的异步入口。
 }
@@ -471,7 +471,7 @@ MpSdkBuilder.forNativeAccount(config, signer).use { builder ->
 
 ```swift
 let builder = try MpSdkBuilder.forNativeAccount(config: config, signer: signer)
-try builder.setSecureCredentialStore(store: KeychainSecureCredentialStore())
+try builder.setSecureStorage(storage: KeychainSecureStorage())
 let sdk = try await builder.build()
 ```
 
@@ -688,7 +688,8 @@ interface MpSdkBuilder {
   [Throws=SdkError] void set_storage_backend(StorageBackendType backend);
   [Throws=SdkError] void set_logging(LoggingConfig config);
   [Throws=SdkError] void set_log_sink(SdkLogSink sink);
-  void set_secure_storage(SecureStorage storage);
+  [Throws=SdkError] void set_secure_storage(SecureStorage storage);
+  [Throws=SdkError] void set_secure_credential_store(PlatformSecureCredentialStore store);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);
   [Throws=SdkError] void set_media_processor(PlatformMediaProcessor processor);
@@ -777,9 +778,9 @@ interface MediaClient {
 interface Subscription { void cancel(); };                  // 幂等，任意线程
 [Trait, WithForeign] interface EventListener { void on_event(string event_json); };
 [Trait, WithForeign] interface SecureStorage {
-  [Throws=SdkError] bytes? get(string ns, string key);
-  [Throws=SdkError] void put(string ns, string key, bytes value);
-  [Throws=SdkError] void delete(string ns, string key);
+  [Throws=SdkError] bytes? get(string namespace, string key);
+  [Throws=SdkError] void put(string namespace, string key, bytes value);
+  [Throws=SdkError] void delete(string namespace, string key);
 };
 [Trait, WithForeign] interface VirtualPathResolver {
   [Throws=SdkError] string sandbox_root(string app_id);
@@ -846,7 +847,7 @@ val sdk = try {
 }
 ```
 
-凭据配发用 `put(namespace, key, bytes)` 持久化，撤销用 `delete(namespace, key)` 清理。F6 7.2 继续跟踪由 SDK 调用的统一 `SecureStorage` 端口。
+凭据配发用 `put(namespace, key, bytes)` 持久化，撤销用 `delete(namespace, key)` 清理。SDK 的 `SecureStorage` 回调通过 `AndroidSecureCredentialStore` 复用这个后端，保留现有 `grants` 记录。
 
 ```
 platforms/android/
@@ -864,7 +865,7 @@ object MpPlatform {
 
     suspend fun init(ctx: Context, cfg: MpConfig) {
         sdk = MpSdkBuilder(cfg).apply {
-            setSecureStorage(KeystoreSecureStorage(ctx))
+            setSecureStorage(AndroidSecureCredentialStore(ctx))
             setConsentUi(ActivityConsentUi(ctx))
             setMediaProcessor(MediaCodecProcessor(ctx))
             setPathResolver(DiminaPathResolver(ctx))

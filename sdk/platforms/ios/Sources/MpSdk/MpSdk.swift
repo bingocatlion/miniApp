@@ -9579,6 +9579,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
 
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
     
+    func setSecureStorage(storage: SecureStorage) throws
+
     func setStorageBackend(backend: StorageBackendType) throws
 
     func setStoreLimitBytes(limitBytes: UInt64) throws
@@ -9739,6 +9741,13 @@ open func setPathResolver(resolver: VirtualPathResolver)throws  {try rustCallWit
 open func setSecureCredentialStore(store: PlatformSecureCredentialStore)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(self.uniffiClonePointer(),
         FfiConverterTypePlatformSecureCredentialStore.lower(store),$0
+    )
+}
+}
+
+open func setSecureStorage(storage: SecureStorage)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_storage(self.uniffiClonePointer(),
+        FfiConverterTypeSecureStorage.lower(storage),$0
     )
 }
 }
@@ -12307,6 +12316,256 @@ public func FfiConverterTypeSdkUpdateListener_lift(_ pointer: UnsafeMutableRawPo
 #endif
 public func FfiConverterTypeSdkUpdateListener_lower(_ value: SdkUpdateListener) -> UnsafeMutableRawPointer {
     return FfiConverterTypeSdkUpdateListener.lower(value)
+}
+
+
+
+
+public protocol SecureStorage : AnyObject {
+
+    func delete(namespace: String, key: String) throws
+
+    func get(namespace: String, key: String) throws  -> Data?
+
+    func put(namespace: String, key: String, value: Data) throws
+
+}
+
+open class SecureStorageImpl:
+    SecureStorage {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_securestorage(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_securestorage(pointer, $0) }
+    }
+
+
+
+
+open func delete(namespace: String, key: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_delete(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),$0
+    )
+}
+}
+
+open func get(namespace: String, key: String)throws  -> Data? {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_get(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),$0
+    )
+})
+}
+
+open func put(namespace: String, key: String, value: Data)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_securestorage_put(self.uniffiClonePointer(),
+        FfiConverterString.lower(namespace),
+        FfiConverterString.lower(key),
+        FfiConverterData.lower(value),$0
+    )
+}
+}
+
+
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceSecureStorage {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceSecureStorage = UniffiVTableCallbackInterfaceSecureStorage(
+        delete: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.delete(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        get: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Data? in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.get(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key)
+                )
+            }
+
+
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        put: { (
+            uniffiHandle: UInt64,
+            namespace: RustBuffer,
+            key: RustBuffer,
+            value: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeSecureStorage.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.put(
+                     namespace: try FfiConverterString.lift(namespace),
+                     key: try FfiConverterString.lift(key),
+                     value: try FfiConverterData.lift(value)
+                )
+            }
+
+
+            let writeReturn = { () }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeSdkError.lower
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterTypeSecureStorage.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface SecureStorage: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitSecureStorage() {
+    uniffi_mp_sdk_ffi_fn_init_callback_vtable_securestorage(&UniffiCallbackInterfaceSecureStorage.vtable)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSecureStorage: FfiConverter {
+    fileprivate static var handleMap = UniffiHandleMap<SecureStorage>()
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = SecureStorage
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> SecureStorage {
+        return SecureStorageImpl(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: SecureStorage) -> UnsafeMutableRawPointer {
+        guard let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: handleMap.insert(obj: value))) else {
+            fatalError("Cast to UnsafeMutableRawPointer failed")
+        }
+        return ptr
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SecureStorage {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: SecureStorage, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecureStorage_lift(_ pointer: UnsafeMutableRawPointer) throws -> SecureStorage {
+    return try FfiConverterTypeSecureStorage.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecureStorage_lower(_ value: SecureStorage) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeSecureStorage.lower(value)
 }
 
 
@@ -23635,6 +23894,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_storage() != 60355) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend() != 17498) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -23732,6 +23994,15 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_delete() != 30507) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_get() != 65514) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_securestorage_put() != 50888) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_storeclient_clear() != 31346) {
@@ -23843,6 +24114,7 @@ private var initializationResult: InitializationResult = {
     uniffiCallbackInitProgressListener()
     uniffiCallbackInitSdkLogSink()
     uniffiCallbackInitSdkUpdateListener()
+    uniffiCallbackInitSecureStorage()
     uniffiCallbackInitVirtualPathResolver()
     return InitializationResult.ok
 }()

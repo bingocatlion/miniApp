@@ -50,7 +50,7 @@
 - 阶段一 `build()`：配置校验 → HKDF 派生 `sign_key` 并 `zeroize` `host_secret` → HTTP 客户端 → 存储工厂 → 能力表；用 `(host_key, base_url, storage_root)` 为键的进程内注册表实现幂等，返回 `Arc<MpSdk>`。
 - 阶段二 `bind_app()`：`DashMap<AppId, Shared<Future>>` 单飞；`AppSession{ns, sdk: Weak<MpSdk>, epoch}`，`epoch` 在 `unbind_app` / `on_host_logout` 时递增，旧会话调用返回 9010。
 - `CredentialProvider` 统一接口 `current() / refresh(reason)`，刷新用 `tokio::sync::OnceCell` 风格的单飞槽；各提供者实现见 `mp-sdk-core.md` §8。设备会话与宿主会话依赖 f3 接口。
-- 应用刷新记录由宿主注入的受保护存储管理。Swift 和 Kotlin 使用相同 UniFFI 端口，分别支持 Keychain 和 Android Keystore。SDK 在阻塞工作线程序列化回调，宿主提交替换或删除后再返回。刷新前移除旧令牌，退出和解绑清理对应凭据，普通关闭保留记录。
+- 应用刷新记录由宿主注入的受保护存储管理。Swift 和 Kotlin 使用相同的 UniFFI `SecureStorage` 端口，分别支持 Keychain 和 Android Keystore。端口和共享 C ABI 通过同一命名空间及 `grants` 键访问记录，旧凭据接口可继续访问原地址。SDK 在阻塞工作线程序列化回调，宿主提交替换或删除后再返回。刷新前移除旧令牌，退出和解绑清理对应凭据，普通关闭保留记录。
 - 备选：单阶段 `init(config, user)`——拒绝，宿主冷启动时用户未知，且多 appId 需要独立会话。
 
 ### D6. 错误类型

@@ -11,6 +11,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{app_session::AppSession, MpSdk, SdkError, SdkResult};
 
+/// Key used by native host ports for the device's protected refresh record.
+pub const APP_REFRESH_RECORD_KEY: &str = "grants";
+
 /// Storage backed by the host's protected credential store. For each namespace the
 /// host must grant one live SDK process exclusive access to the record. Dropping a
 /// storage future must not allow its mutation to overtake later operations.

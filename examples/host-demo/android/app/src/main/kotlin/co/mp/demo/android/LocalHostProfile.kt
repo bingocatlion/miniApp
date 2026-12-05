@@ -46,7 +46,7 @@ internal suspend fun buildLocalHostSdk(
         else MpSdkBuilder(config, deviceSigner)
         builder.use {
             consent?.let(it::setConsentUi)
-            it.setSecureCredentialStore(AndroidSecureCredentialStore(context))
+            it.setSecureStorage(AndroidSecureCredentialStore(context))
             it.build()
         }
     } finally {
