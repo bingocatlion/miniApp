@@ -48,7 +48,8 @@ impl AccountSession {
 
     pub async fn get_tmp_password(&self, period: i32) -> Result<TmpPasswordToken> {
         if period <= 0 {
-            return Err(SdkError::InternalError("period must be positive".into()));
+            const CONTEXT: &str = "period must be positive";
+            return Err(SdkError::InternalError(CONTEXT.into()).with_debug_context(CONTEXT));
         }
         let response: AccountGetTmpPasswordResponse = self
             .send_uk_request_with_response(
@@ -684,9 +685,8 @@ impl AccountSession {
         mut request: protocol::E2eeGetKeyBundleRequest,
     ) -> Result<protocol::E2eeGetKeyBundleResponse> {
         if request.user_id <= 0 {
-            return Err(SdkError::InternalError(
-                "e2ee.getKeyBundle user_id must be positive".into(),
-            ));
+            const CONTEXT: &str = "e2ee.getKeyBundle user_id must be positive";
+            return Err(SdkError::InternalError(CONTEXT.into()).with_debug_context(CONTEXT));
         }
         request.device_id = request.device_id.trim().to_string();
         self.send_uk_request_with_response(API_METHOD_E2EE_GET_KEY_BUNDLE, request)
@@ -9752,11 +9752,9 @@ fn decode_assistant_response_data_json(data: Option<DataJson>) -> Result<Assista
         })
         .ok_or_else(|| SdkError::Serialization("missing bots.sendCustomRequest result".into()))?;
 
-    serde_json::from_str::<AssistantCommandResponse>(&raw).map_err(|err| {
-        SdkError::Serialization(format!(
-            "failed to parse assistant response payload: {}",
-            err
-        ))
+    serde_json::from_str::<AssistantCommandResponse>(&raw).map_err(|_| {
+        const CONTEXT: &str = "failed to parse assistant response payload";
+        SdkError::Serialization(CONTEXT.into()).with_debug_context(CONTEXT)
     })
 }
 

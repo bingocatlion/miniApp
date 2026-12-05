@@ -904,12 +904,24 @@ fn normalize_e2ee_device_id(method: &str, device_id: &str) -> Result<String> {
 
 fn ensure_e2ee_key_len(method: &str, field: &str, data: &[u8], expected: usize) -> Result<()> {
     if data.len() != expected {
+        let context = match expected {
+            32 => "public key must be 32 bytes",
+            64 => "signature must be 64 bytes",
+            _ => "invalid E2EE key material length",
+        };
         return Err(SdkError::InternalError(format!(
             "{} {} must be {} bytes",
             method, field, expected
-        )));
+        ))
+        .with_debug_context(context));
     }
     Ok(())
+}
+
+/// Preserves the stable diagnostic for a group or channel recall rejected by the local window.
+fn recall_window_expired() -> SdkError {
+    const CONTEXT: &str = "cannot recall message: 2 minute window has expired";
+    SdkError::InternalError(CONTEXT.into()).with_debug_context(CONTEXT)
 }
 
 fn text_with_entities_plain(text: &str) -> protocol::TextWithEntities {

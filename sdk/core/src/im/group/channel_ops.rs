@@ -694,9 +694,7 @@ impl ChannelSession {
         if !is_admin {
             let elapsed = crate::time::utc_now().signed_duration_since(sent_at);
             if elapsed.num_seconds() > 120 {
-                return Err(SdkError::InternalError(
-                    "cannot recall message: 2 minute window has expired".into(),
-                ));
+                return Err(recall_window_expired());
             }
         }
         debug!(

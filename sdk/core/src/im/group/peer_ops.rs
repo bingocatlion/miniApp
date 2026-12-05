@@ -5744,6 +5744,39 @@ mod tests {
         );
     }
 
+    /// Malformed replies retain safe diagnostic context without logging the reply value.
+    #[tokio::test]
+    async fn should_report_assistant_reply_context_without_disclosing_the_value() {
+        let private_value = "private_assistant_value";
+        let transport = Arc::new(RecordingTransport::new(
+            BotsSendCustomRequestResponse {
+                result: Some(DataJson {
+                    kind: Some(data_json::Kind::DataJson(DataJsonCtor {
+                        data: serde_json::to_string(private_value).unwrap(),
+                    })),
+                }),
+            }
+            .encode_to_vec(),
+        ));
+        let session = AccountSession::with_transport(42, transport);
+
+        let error = session
+            .send_assistant_command("/help", AssistantCommandOptions::default())
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.legacy_im_error_code(), 3000);
+        assert_eq!(error.code, 1000);
+        let logged = format!("{error:?}");
+        assert!(logged.contains("assistant response payload"));
+        assert!(!logged.contains(private_value));
+        assert!(!error.to_string().contains(private_value));
+        assert!(!error.record().to_json().contains(private_value));
+        let host = error.into_host_error();
+        assert!(format!("{host:?}").contains("assistant response payload"));
+        assert!(!format!("{host:?}").contains(private_value));
+    }
+
     #[tokio::test]
     async fn account_get_bot_commands_decodes_command_catalog() {
         let transport = Arc::new(RecordingTransport::new(

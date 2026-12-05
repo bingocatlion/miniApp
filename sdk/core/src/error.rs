@@ -19,6 +19,7 @@ pub struct SdkError {
     /// Canonical error fields shared by Rust, C ABI, WASM and UniFFI.
     #[doc(hidden)]
     pub record: Box<SdkErrorRecord>,
+    debug_context: Option<&'static str>,
 }
 
 /// Legacy diagnostic carried by an SDK error where compatibility code needs it.
@@ -331,7 +332,8 @@ impl SdkError {
     /// Preserves the host-facing classification of errors originating in the IM protocol.
     #[cfg(feature = "im")]
     pub(crate) fn into_host_error(self) -> Self {
-        match self.diagnostic {
+        let debug_context = self.debug_context;
+        let mut error = match self.diagnostic {
             SdkErrorKind::Network(message)
             | SdkErrorKind::ConnectionError(message)
             | SdkErrorKind::NotConnected(message) => Self::NetworkError(message),
@@ -357,8 +359,11 @@ impl SdkError {
             diagnostic => Self {
                 diagnostic,
                 record: self.record,
+                debug_context: None,
             },
-        }
+        };
+        error.debug_context = debug_context;
+        error
     }
 
     /// Returns codes carried by API rejections, excluding local transport errors.
@@ -576,7 +581,15 @@ impl SdkError {
         Self {
             diagnostic: SdkErrorKind::Platform,
             record,
+            debug_context: None,
         }
+    }
+
+    /// Adds a source-defined diagnostic label without exposing the original error payload.
+    #[cfg(feature = "im")]
+    pub(crate) fn with_debug_context(mut self, context: &'static str) -> Self {
+        self.debug_context = Some(context);
+        self
     }
 
     /// Creates the Timeout diagnostic with its catalog data.
@@ -683,6 +696,7 @@ impl From<SdkErrorKind> for SdkError {
         Self {
             diagnostic,
             record: Box::new(SdkErrorRecord::from_code(code)),
+            debug_context: None,
         }
     }
 }
@@ -717,7 +731,14 @@ impl fmt::Display for SdkError {
 impl fmt::Debug for SdkError {
     /// Identifies the error without including private server response text.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.record, formatter)
+        match self.debug_context {
+            Some(context) => formatter
+                .debug_struct("SdkError")
+                .field("record", &self.record)
+                .field("context", &context)
+                .finish(),
+            None => fmt::Debug::fmt(&self.record, formatter),
+        }
     }
 }
 
@@ -879,6 +900,7 @@ mod tests {
             let error = SdkError::from(diagnostic);
             assert_eq!(error.record(), &SdkErrorRecord::from_code(code));
             assert!(!error.record().to_json().contains(DIAGNOSTIC));
+            assert!(!format!("{error:?}").contains(DIAGNOSTIC));
         }
     }
 

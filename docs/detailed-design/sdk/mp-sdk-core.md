@@ -859,6 +859,8 @@ fn platform_retry_class(error: &mp_sdk_core::SdkError) -> Option<mp_sdk_core::Re
 
 Rust 可以调用 `SdkErrorRecord::from(error)` 取得结构体中的记录。C ABI、WASM Host 和通用 UniFFI 错误共同采用该记录。旧 IM JSON 和 WASM 接口使用 `legacy_im_error_code()` 保留约定的诊断编号。Rust 新调用方使用 `error.code` 读取目录编号。
 
+IM 本地参数校验、撤回超时和助理应答解析可在 Rust `Debug` 中附带源码定义的固定原因。宿主适配保留该原因，公共错误记录沿用目录字段。助理应答解析错误的 `Display` 同样使用固定描述，原始回复字段留在协议层。
+
 Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-sdk.mjs` 生成。OAuth 错误名对应多个码时，无数字字段的响应使用词典同一行的首个码，例如 `invalid_client` 对应 `3410`，`invalid_grant` 对应 `3411`。有数字字段时保留具体的服务端码。未知数字码保留原值，恢复类别为 R0。
 
 **SDK 本地错误码（`error-codes.md` 保留段 9000–9099 的唯一定义处）**；均不经服务端，i18n key 前缀 `sdk.`，三语言词条随 SDK 发布：
