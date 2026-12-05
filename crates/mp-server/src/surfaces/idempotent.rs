@@ -138,7 +138,9 @@ pub fn settle<T>(req: &HttpRequest, outcome: TxOutcome<T>) -> Result<T, JsonApiE
 /// Replayed response: first status and body plus `X-Idempotent-Replay: true`.
 pub fn replay_response(stored: &StoredResponse) -> HttpResponse {
     let status = StatusCode::from_u16(stored.status_code).unwrap_or(StatusCode::OK);
-    let mut resp = HttpResponse::build(status).json(&stored.response);
+    let mut resp = HttpResponse::build(status)
+        .insert_header((actix_web::http::header::CACHE_CONTROL, "no-store"))
+        .json(&stored.response);
     resp.headers_mut().insert(
         actix_web::http::header::HeaderName::from_static(REPLAY_HEADER),
         HeaderValue::from_static("true"),

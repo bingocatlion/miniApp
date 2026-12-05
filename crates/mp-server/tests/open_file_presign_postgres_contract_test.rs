@@ -4,8 +4,9 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
+use actix_web::{test, web, App};
 use diesel::{connection::SimpleConnection, prelude::*, r2d2::ConnectionManager};
 use mp_contract::{OpenFilesCompleteRequest, OpenFilesPresignRequest};
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
@@ -14,6 +15,8 @@ use mp_server::{
         BucketConfig, BucketPolicy, FileSystemConfig, StorageModeConfig, StorageTransferConfig,
     },
     db::DbPool,
+    idempotency::{store::PgIdempotencyStore, IdempotencyDeps},
+    middleware::RequestIdMiddleware,
     repository::{
         diesel_impl::{
             upload_session::{UploadSessionRepository, UploadSessionState},
@@ -21,9 +24,11 @@ use mp_server::{
         },
         FileRepository,
     },
+    roles::Surface,
     security::kms::LocalKmsEnvelope,
     services::{open_file_upload::OpenFileUploadService, tenant_key::TenantKeyService},
     storage::FileStorage,
+    surfaces::{self, SurfaceChains},
     worker::SystemClock,
 };
 use uuid::Uuid;
@@ -33,7 +38,7 @@ const BUCKET: &str = "private";
 const GIB: i64 = 1 << 30;
 
 /// Exercises authorization, presigning, object verification and atomic publication.
-#[tokio::test]
+#[actix_web::test]
 async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     let database = pg_test_db::fresh_database_url("open_file_presign");
     let mut database_owner = PgConnection::establish(&database).unwrap();
@@ -318,6 +323,134 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     ));
     assert!(read_check(&mut database_owner, &format!(
         "SELECT count(*)=2 AS ok FROM public.files WHERE tenant_id='{tenant}' AND scope='miniapp_user'"
+    )));
+
+    database_owner
+        .batch_execute(&format!(
+            "UPDATE mp_saas.tenant_plan SET storage_quota_gb=10 WHERE id='{plan}'"
+        ))
+        .unwrap();
+    let chains = SurfaceChains {
+        idempotency: Some(Arc::new(IdempotencyDeps::new(
+            Arc::new(PgIdempotencyStore::new(pool.clone())),
+            b"fixture",
+        ))),
+        ..SurfaceChains::offline()
+    };
+    let http = test::init_service(
+        App::new()
+            .app_data(web::Data::new(service))
+            .configure(|cfg| {
+                storage.configure_transfer(cfg);
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([Surface::Open]),
+                    &chains,
+                    surfaces::mount_all,
+                );
+            })
+            .wrap(RequestIdMiddleware),
+    )
+    .await;
+    let presign_id = Uuid::now_v7();
+    let http_request = |path: &str, id: Uuid, body: serde_json::Value| {
+        test::TestRequest::post()
+            .uri(path)
+            .insert_header(("Host", HOST))
+            .insert_header(("Authorization", format!("Bearer {}", user_token.expose())))
+            .insert_header(("X-Request-Id", id.to_string()))
+            .set_json(body)
+            .to_request()
+    };
+    let presign_path = "/v1/open/files:presign";
+    let body = serde_json::to_value(file("text/plain", 4)).unwrap();
+    let (first, second) = tokio::join!(
+        test::call_service(&http, http_request(presign_path, presign_id, body.clone())),
+        test::call_service(&http, http_request(presign_path, presign_id, body.clone())),
+    );
+    assert_eq!(first.status().as_u16(), 200);
+    assert_eq!(second.status().as_u16(), 200);
+    assert_eq!(first.headers().get("cache-control").unwrap(), "no-store");
+    assert_eq!(second.headers().get("cache-control").unwrap(), "no-store");
+    assert_ne!(
+        first.headers().contains_key("x-idempotent-replay"),
+        second.headers().contains_key("x-idempotent-replay")
+    );
+    let plan: serde_json::Value = test::read_body_json(first).await;
+    assert_eq!(
+        plan,
+        test::read_body_json::<serde_json::Value, _>(second).await
+    );
+    let conflicting: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(
+            presign_path,
+            presign_id,
+            serde_json::to_value(file("text/plain", 5)).unwrap(),
+        ),
+    )
+    .await;
+    assert_eq!(conflicting["code"], 3900);
+
+    let signed = url::Url::parse(plan["data"]["parts"][0]["url"].as_str().unwrap()).unwrap();
+    let signed_path = format!("{}?{}", signed.path(), signed.query().unwrap());
+    let part = test::call_service(
+        &http,
+        test::TestRequest::put()
+            .uri(&signed_path)
+            .set_payload("http")
+            .to_request(),
+    )
+    .await;
+    assert_eq!(part.status().as_u16(), 200);
+    let receipt = part.headers().get("etag").unwrap().to_str().unwrap();
+    let complete_id = Uuid::now_v7();
+    let complete_path = plan["data"]["complete_url"].as_str().unwrap();
+    let complete_body = serde_json::json!({"etags": [receipt]});
+    let (first, second) = tokio::join!(
+        test::call_service(
+            &http,
+            http_request(complete_path, complete_id, complete_body.clone())
+        ),
+        test::call_service(
+            &http,
+            http_request(complete_path, complete_id, complete_body.clone())
+        ),
+    );
+    assert_eq!(first.status().as_u16(), 200);
+    assert_eq!(second.status().as_u16(), 200);
+    assert_ne!(
+        first.headers().contains_key("x-idempotent-replay"),
+        second.headers().contains_key("x-idempotent-replay")
+    );
+    let completed: serde_json::Value = test::read_body_json(first).await;
+    assert_eq!(
+        completed,
+        test::read_body_json::<serde_json::Value, _>(second).await
+    );
+    let bad: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(
+            complete_path,
+            complete_id,
+            serde_json::json!({"etags": ["other"]}),
+        ),
+    )
+    .await;
+    assert_eq!(bad["code"], 3900);
+    database_owner.batch_execute(&format!("UPDATE mp_auth.consent SET revoked_at=now() WHERE tenant_id='{tenant}' AND miniapp_id='{app}'")).unwrap();
+    let revoked: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(complete_path, complete_id, complete_body),
+    )
+    .await;
+    assert_eq!(revoked["code"], 3414);
+    assert!(read_check(
+        &mut database_owner,
+        &format!("SELECT count(*)=4 AS ok FROM mp_file.upload_session WHERE tenant_id='{tenant}'")
+    ));
+    assert!(read_check(&mut database_owner, &format!(
+        "SELECT used_bytes=12 AND file_count=3 AS ok FROM mp_file.file_quota_usage WHERE tenant_id='{tenant}' AND miniapp_id='{app}'"
     )));
 }
 

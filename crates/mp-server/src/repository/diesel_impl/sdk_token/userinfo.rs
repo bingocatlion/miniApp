@@ -252,6 +252,8 @@ struct AccessRow {
     app: Uuid,
     #[diesel(sql_type = Text)]
     app_ref: String,
+    #[diesel(sql_type = Text)]
+    client_id: String,
     #[diesel(sql_type = Nullable<SqlUuid>)]
     user_id: Option<Uuid>,
     #[diesel(sql_type = Text)]
@@ -317,10 +319,10 @@ fn access(
 }
 
 /// An active OAuth file-write principal and the exact app granted to it.
-#[derive(Clone, Copy)]
 pub(crate) struct FileAccess {
     pub(crate) app: Uuid,
     pub(crate) user: Option<Uuid>,
+    pub(crate) client_id: String,
 }
 
 /// File access rejects a missing scope independently of an expired bearer.
@@ -357,6 +359,7 @@ pub(crate) fn load_file_access(
     Ok(Ok(FileAccess {
         app: row.app,
         user: row.user_id,
+        client_id: row.client_id,
     }))
 }
 
@@ -369,7 +372,7 @@ fn access_row(
     lock: &'static str,
 ) -> Result<Option<AccessRow>, RepositoryError> {
     let mut rows = diesel::sql_query(format!(
-        "SELECT m.id AS app, m.app_id AS app_ref, a.user_id, a.kind, a.expires_at,
+        "SELECT m.id AS app, m.app_id AS app_ref, a.client_id, a.user_id, a.kind, a.expires_at,
                 (client.id IS NULL AND a.client_id = m.app_id || '.sdk') AS sdk,
                 ({ACTIVE_ACCESS}) AS active,
                 ARRAY(SELECT req.scope FROM unnest(a.scopes) req(scope)

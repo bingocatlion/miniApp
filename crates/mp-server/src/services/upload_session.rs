@@ -5,6 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, TimeDelta, Utc};
 use diesel::{Connection, PgConnection};
 use mp_kernel::ids::PublicIdKind;
+use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -14,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     db::DbPool,
     errors::{AppError, ErrorCode, JsonApiError},
+    idempotency::{store, IdempotencyCtx, TxOutcome},
     repository::{
         diesel_impl::upload_session::{
             NewUploadSession, UploadPurpose, UploadSession, UploadSessionRepository,
@@ -55,12 +57,14 @@ pub struct CreateUploadSession {
 }
 
 /// A signed PUT capability for one numbered part.
+#[derive(Serialize)]
 pub struct UploadPartUrl {
     pub part_number: i32,
     pub transfer: PresignedUrl,
 }
 
 /// The persisted session and its short-lived part URLs.
+#[derive(Serialize)]
 pub struct CreatedUploadSession {
     pub id: Uuid,
     pub expires_at: DateTime<Utc>,
@@ -146,8 +150,9 @@ impl UploadSessionService {
         scope: UploadSessionScope,
         file_ref: &str,
         etags: Vec<String>,
+        context: Option<IdempotencyCtx>,
         publish: F,
-    ) -> Result<Value, JsonApiError>
+    ) -> Result<TxOutcome<Value>, JsonApiError>
     where
         F: FnOnce(
                 &mut PgConnection,
@@ -158,7 +163,8 @@ impl UploadSessionService {
             + 'static,
     {
         let locator = SessionLocator::from_file_ref(file_ref)?;
-        self.complete_scoped(scope, locator, etags, publish).await
+        self.complete_with_reply(scope, locator, etags, context, publish)
+            .await
     }
 
     /// Completes a user file and meters the verified size against the caller's plan limit.
@@ -261,17 +267,53 @@ impl UploadSessionService {
             + Send
             + 'static,
     {
+        match self
+            .complete_with_reply(scope, locator, etags, None, publish)
+            .await?
+        {
+            TxOutcome::Done(data) => Ok(data),
+            _ => Err(operation_unavailable("unexpected_completion_replay")),
+        }
+    }
+
+    /// Finalizes the provider merge under both the upload lock and the optional HTTP request lock.
+    async fn complete_with_reply<F>(
+        &self,
+        scope: UploadSessionScope,
+        locator: SessionLocator,
+        etags: Vec<String>,
+        context: Option<IdempotencyCtx>,
+        publish: F,
+    ) -> Result<TxOutcome<Value>, JsonApiError>
+    where
+        F: FnOnce(
+                &mut PgConnection,
+                &UploadSession,
+                &CompletedUpload,
+            ) -> Result<Value, JsonApiError>
+            + Send
+            + 'static,
+    {
         let preparation_tags = etags.clone();
-        if let Some(reply) = self
+        let prepared = self
             .with_locked_session(scope, locator, move |service, rt, conn, session| {
                 service.prepare_completion(rt, conn, session, &preparation_tags)
             })
-            .await?
-        {
-            return Ok(reply);
+            .await?;
+        if let Some(reply) = prepared.filter(|_| context.is_none()) {
+            return Ok(TxOutcome::Done(reply));
         }
         self.with_locked_session(scope, locator, move |service, rt, conn, session| {
-            service.finish_completion(rt, conn, session, &etags, publish)
+            if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                return Ok(Ok(outcome));
+            }
+            match service.finish_completion(rt, conn, session, &etags, publish)? {
+                Ok(reply) => {
+                    save_reply(conn, context.as_ref(), &reply)?;
+                    Ok(Ok(TxOutcome::Done(reply)))
+                }
+                Err(error) => Ok(Err(error)),
+            }
         })
         .await?
     }
@@ -533,8 +575,29 @@ impl UploadSessionService {
     pub async fn create(
         &self,
         tenant_id: Uuid,
-        mut request: CreateUploadSession,
+        request: CreateUploadSession,
     ) -> Result<CreatedUploadSession, AppError> {
+        match self
+            .create_with_reply(tenant_id, request, None, |session| session)
+            .await?
+        {
+            TxOutcome::Done(session) => Ok(session),
+            _ => Err(unavailable("unexpected_create_replay")),
+        }
+    }
+
+    /// Commits a presign receipt with its session, and cancels any losing multipart allocation.
+    pub(super) async fn create_with_reply<T, F>(
+        &self,
+        tenant_id: Uuid,
+        mut request: CreateUploadSession,
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, AppError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(CreatedUploadSession) -> T + Send + 'static,
+    {
         let part_size = request.part_size.unwrap_or(DEFAULT_PART_SIZE);
         if !(MIN_PART_SIZE..=MAX_PART_SIZE).contains(&part_size) {
             return Err(AppError::with_message(
@@ -581,12 +644,13 @@ impl UploadSessionService {
                 .sign_and_persist(
                     tenant_id,
                     &mut request,
-                    part_size as i32,
                     part_count as i32,
                     &upload_id,
+                    context,
+                    reply,
                 )
                 .await;
-            if created.is_err()
+            if !matches!(&created, Ok(TxOutcome::Done(_)))
                 && service.storage.abort_multipart(&request.bucket, request.key.as_str(), &upload_id)
                     .await.is_err()
             {
@@ -599,14 +663,19 @@ impl UploadSessionService {
     }
 
     /// Signs every numbered part before publishing its database record.
-    async fn sign_and_persist(
+    async fn sign_and_persist<T, F>(
         &self,
         tenant_id: Uuid,
         request: &mut CreateUploadSession,
-        part_size: i32,
         part_count: i32,
         upload_id: &str,
-    ) -> Result<CreatedUploadSession, AppError> {
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, AppError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(CreatedUploadSession) -> T + Send + 'static,
+    {
         let mut parts = Vec::with_capacity(part_count as usize);
         for part_number in 1..=part_count {
             let transfer = self
@@ -637,27 +706,56 @@ impl UploadSessionService {
             purpose: request.purpose,
             meta: Value::Object(meta),
             storage_upload_id: Some(upload_id.to_owned()),
-            part_size,
+            part_size: request.part_size.unwrap_or(DEFAULT_PART_SIZE) as i32,
             total_size: request.total_size as i64,
             sha256: request.sha256,
             expires_at: Utc::now() + SESSION_TTL,
         };
         let pool = self.pool.clone();
-        let session = tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get()?;
-            UploadSessionRepository::create(&mut conn, tenant_id, &draft)
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepositoryError::from)?;
+            TenantTx::run_with(&mut conn, tenant_id, |conn| {
+                if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                    return Ok(outcome);
+                }
+                let session = UploadSessionRepository::create(conn, tenant_id, &draft)?;
+                tracing::debug!(target: "storage.upload_session", session_id = %session.id, part_count,
+                    "created multipart session");
+                let data = reply(CreatedUploadSession { id: session.id, expires_at: session.data.expires_at, parts });
+                save_reply(conn, context.as_ref(), &data)?;
+                Ok(TxOutcome::Done(data))
+            })
         })
         .await
         .map_err(|_| unavailable("persist_task"))?
-        .map_err(|_: RepositoryError| unavailable("persist"))?;
-        tracing::debug!(target: "storage.upload_session", session_id = %session.id, part_count,
-            "created multipart session");
-        Ok(CreatedUploadSession {
-            id: session.id,
-            expires_at: session.data.expires_at,
-            parts,
-        })
+        .map_err(|error: UploadOperationError| AppError::new(error.into_api().code))
     }
+}
+
+/// Locks the HTTP key only for upload callers that carry a request fingerprint.
+fn lock_replay<T>(
+    conn: &mut PgConnection,
+    context: Option<&IdempotencyCtx>,
+) -> Result<Option<TxOutcome<T>>, UploadOperationError> {
+    let Some(context) = context else {
+        return Ok(None);
+    };
+    Ok(store::lock_request(conn, context)?)
+}
+
+/// Saves the receipt before the tenant transaction commits its upload side effects.
+fn save_reply<T: Serialize>(
+    conn: &mut PgConnection,
+    context: Option<&IdempotencyCtx>,
+    value: &T,
+) -> Result<(), UploadOperationError> {
+    let Some(context) = context else {
+        return Ok(());
+    };
+    if store::save_success(conn, context, value)? == store::InsertOutcome::Conflict {
+        return Err(JsonApiError::new(ErrorCode::RequestConflict).into());
+    }
+    Ok(())
 }
 
 /// Separates API errors from database failures while the tenant transaction rolls back.

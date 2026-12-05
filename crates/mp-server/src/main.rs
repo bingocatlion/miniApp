@@ -1094,6 +1094,8 @@ async fn main() -> std::io::Result<()> {
     let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
     #[cfg(feature = "diesel-backend")]
     let serves_oauth = served_surfaces.contains(&roles::Surface::OAuth);
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    let serves_open = served_surfaces.contains(&roles::Surface::Open);
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let surface_cache = if (business_routes_enabled
         || serves_dist
@@ -1329,7 +1331,7 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "miniapp-sdk-oauth")]
     let oauth_tenant_keys = db_pool
         .clone()
-        .filter(|_| serves_oauth)
+        .filter(|_| serves_oauth || serves_open)
         .zip(_kms_envelope.clone())
         .zip(app_config.kms.tenant_key_wrap_ref.as_deref())
         .map(|((pool, kms), key_ref)| {
@@ -1337,6 +1339,39 @@ async fn main() -> std::io::Result<()> {
                 pool, kms, key_ref,
             ))
         });
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    let open_file_runtime = if serves_open {
+        let filesystem = &app_config.filesystem;
+        let buckets = match filesystem.storage_mode {
+            config::StorageModeConfig::Local => &filesystem.local.buckets,
+            _ => &filesystem.s3.buckets,
+        };
+        let bucket = buckets.iter().find(|bucket| {
+            bucket.policy == config::BucketPolicy::Private
+                && bucket.name != storage::PLATFORM_EXPORTS_BUCKET
+        });
+        db_pool
+            .clone()
+            .zip(oauth_tenant_keys.clone())
+            .zip(bucket)
+            .map(|((pool, keys), bucket)| {
+                web::Data::new(services::open_file_upload::OpenFileUploadService::new(
+                    pool,
+                    file_storage.backend(),
+                    bucket.name.clone(),
+                    filesystem.storage_mode.clone(),
+                    keys.into_inner(),
+                    Arc::new(worker::SystemClock),
+                    app_config.oauth.platform_auth_base_domain.clone(),
+                ))
+            })
+    } else {
+        None
+    };
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    let serves_storage_transfer = business_routes_enabled || open_file_runtime.is_some();
+    #[cfg(not(feature = "miniapp-sdk-oauth"))]
+    let serves_storage_transfer = business_routes_enabled;
     #[cfg(feature = "miniapp-sdk-oauth")]
     let id_token_runtime = if serves_oauth {
         app_config
@@ -1572,6 +1607,10 @@ async fn main() -> std::io::Result<()> {
             app = app.app_data(keys.clone());
         }
         #[cfg(feature = "miniapp-sdk-oauth")]
+        if let Some(runtime) = &open_file_runtime {
+            app = app.app_data(runtime.clone());
+        }
+        #[cfg(feature = "miniapp-sdk-oauth")]
         if let Some(signer) = &id_token_runtime {
             app = app.app_data(signer.clone());
         }
@@ -1671,9 +1710,11 @@ async fn main() -> std::io::Result<()> {
             })
             // API 路由（console 面，api / all 角色）
             .configure(|cfg| {
-                if business_routes_enabled {
+                if serves_storage_transfer {
                     // Register this exact route before the legacy /api/v1 scope.
                     file_storage.configure_transfer(cfg);
+                }
+                if business_routes_enabled {
                     api::configure(cfg);
                 }
             })

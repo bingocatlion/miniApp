@@ -157,7 +157,7 @@ impl Handle<OauthUserinfo> for ReadUserInfo {
 }
 
 /// Hashes exactly one Authorization bearer without retaining the presented value.
-pub(super) fn bearer_digest(request: &HttpRequest) -> Option<[u8; 32]> {
+pub(in crate::surfaces) fn bearer_digest(request: &HttpRequest) -> Option<[u8; 32]> {
     let mut headers = request.headers().get_all(AUTHORIZATION);
     let token = headers.next()?.to_str().ok()?.strip_prefix("Bearer ")?;
     if headers.next().is_some() {

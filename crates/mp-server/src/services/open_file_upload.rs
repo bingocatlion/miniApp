@@ -20,6 +20,9 @@ use crate::{
     config::StorageModeConfig,
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
+    idempotency::{
+        lookup::decide, store, Decision, Fingerprint, IdempotencyCtx, IdempotencyKey, TxOutcome,
+    },
     repository::{
         diesel_impl::{
             sdk_token::userinfo::{active_issuer, load_file_access, FileAccessDenial},
@@ -56,8 +59,31 @@ struct UploadGrant {
     tenant: Uuid,
     app: Uuid,
     user: Option<Uuid>,
+    principal: String,
     openid: Option<String>,
     max_size: u64,
+}
+
+/// The HTTP scope's normalized request identity and selected response locale.
+pub(crate) struct OpenFileRequest {
+    pub(crate) fingerprint: Fingerprint,
+    pub(crate) message: String,
+}
+
+impl OpenFileRequest {
+    /// Binds the HTTP key to the live OAuth application and principal.
+    fn bind(self, grant: &UploadGrant) -> IdempotencyCtx {
+        IdempotencyCtx {
+            key: IdempotencyKey {
+                tenant_id: grant.tenant,
+                surface: "open".into(),
+                principal: grant.principal.clone(),
+                request_id: self.fingerprint.request_id,
+            },
+            request_hash: self.fingerprint.request_hash.to_vec(),
+            message: self.message,
+        }
+    }
 }
 
 impl OpenFileUploadService {
@@ -90,7 +116,26 @@ impl OpenFileUploadService {
         file_ref: &str,
         request: OpenFilesCompleteRequest,
     ) -> Result<OpenFilesCompleteResponse, JsonApiError> {
+        untracked(
+            self.complete_with_request(host, digest, file_ref, request, None)
+                .await?,
+        )
+    }
+
+    /// Completes the upload with an optional HTTP idempotency record.
+    pub(crate) async fn complete_with_request(
+        &self,
+        host: &str,
+        digest: [u8; 32],
+        file_ref: &str,
+        request: OpenFilesCompleteRequest,
+        identity: Option<OpenFileRequest>,
+    ) -> Result<TxOutcome<OpenFilesCompleteResponse>, JsonApiError> {
         let grant = self.authorize(host, digest, None, None).await?;
+        let context = identity.map(|identity| identity.bind(&grant));
+        if let Some(outcome) = self.replay(context.as_ref()).await? {
+            return Ok(outcome);
+        }
         let scope = UploadSessionScope {
             tenant_id: grant.tenant,
             miniapp_id: grant.app,
@@ -104,6 +149,7 @@ impl OpenFileUploadService {
                 scope,
                 file_ref,
                 request.etags,
+                context,
                 move |conn, session, object| {
                     let verified = load_file_access(conn, grant.tenant, &digest, clock.now())
                         .map_err(|_| unavailable())?
@@ -124,6 +170,27 @@ impl OpenFileUploadService {
         digest: [u8; 32],
         input: OpenFilesPresignRequest,
     ) -> Result<OpenFilesPresignResponse, JsonApiError> {
+        untracked(self.presign_with_request(host, digest, input, None).await?)
+    }
+
+    /// Presigns a file and binds the response to the verified HTTP request identity.
+    pub(crate) async fn presign_with_request(
+        &self,
+        host: &str,
+        digest: [u8; 32],
+        input: OpenFilesPresignRequest,
+        identity: Option<OpenFileRequest>,
+    ) -> Result<TxOutcome<OpenFilesPresignResponse>, JsonApiError> {
+        let context = if let Some(identity) = identity {
+            let grant = self.authorize(host, digest, None, None).await?;
+            let context = identity.bind(&grant);
+            if let Some(outcome) = self.replay(Some(&context)).await? {
+                return Ok(outcome);
+            }
+            Some(context)
+        } else {
+            None
+        };
         let (size, sha256) = validate_input(&input)?;
         let requested = Some((input.content_type.as_str(), size));
         let mut grant = self.authorize(host, digest, requested, None).await?;
@@ -137,6 +204,11 @@ impl OpenFileUploadService {
                 .authorize(host, digest, requested, Some((grant.tenant, key)))
                 .await?;
         }
+        if context.as_ref().is_some_and(|context| {
+            context.key.tenant_id != grant.tenant || context.key.principal != grant.principal
+        }) {
+            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+        }
         let owner = match (grant.user, grant.openid.as_deref()) {
             (None, _) => "_app",
             (Some(_), Some(openid)) => openid,
@@ -146,9 +218,8 @@ impl OpenFileUploadService {
         let reference = PublicIdKind::File.encode(id.as_u128());
         let object_key = ObjectKey::user_file(grant.tenant, grant.app, owner, &reference)
             .map_err(|_| unavailable())?;
-        let upload = self
-            .uploads
-            .create(
+        self.uploads
+            .create_with_reply(
                 grant.tenant,
                 CreateUploadSession {
                     miniapp_id: grant.app,
@@ -169,22 +240,47 @@ impl OpenFileUploadService {
                     .into_iter()
                     .collect(),
                 },
+                context,
+                move |upload| OpenFilesPresignResponse {
+                    upload_session_ref: upload.id.to_string(),
+                    parts: upload
+                        .parts
+                        .into_iter()
+                        .map(|part| OpenFilesPresignResponseParts {
+                            n: i64::from(part.part_number),
+                            url: part.transfer.url,
+                        })
+                        .collect(),
+                    complete_url: format!("/v1/open/files/{reference}:complete"),
+                },
             )
             .await
-            .map_err(|error| JsonApiError::new(error.code))?;
+            .map_err(|error| JsonApiError::new(error.code))
+    }
 
-        Ok(OpenFilesPresignResponse {
-            upload_session_ref: upload.id.to_string(),
-            parts: upload
-                .parts
-                .into_iter()
-                .map(|part| OpenFilesPresignResponseParts {
-                    n: i64::from(part.part_number),
-                    url: part.transfer.url,
+    /// Replays a committed response before allocating storage, after live authorization.
+    async fn replay<T: Send + 'static>(
+        &self,
+        context: Option<&IdempotencyCtx>,
+    ) -> Result<Option<TxOutcome<T>>, JsonApiError> {
+        let Some(context) = context.cloned() else {
+            return Ok(None);
+        };
+        let pool = self.pool.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(RepositoryError::from)?;
+            TenantTx::run(&mut conn, context.key.tenant_id, |conn| {
+                let stored = store::find(conn, &context.key, chrono::Utc::now())?;
+                Ok(match decide(stored, &context.request_hash) {
+                    Decision::Execute => None,
+                    Decision::Conflict => Some(TxOutcome::Conflict),
+                    Decision::Replay(stored) => Some(TxOutcome::Replay(stored)),
                 })
-                .collect(),
-            complete_url: format!("/v1/open/files/{reference}:complete"),
+            })
         })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())
     }
 
     /// Rechecks the grant in the same tenant transaction as any pairwise subject allocation.
@@ -228,7 +324,11 @@ impl OpenFileUploadService {
                 } else {
                     None
                 };
-                Ok(Ok(UploadGrant { tenant, app: access.app, user: access.user, openid, max_size: limits }))
+                let principal = match access.user {
+                    Some(user) => format!("u:{}:{user}", access.app),
+                    None => format!("c:{}:{}", access.app, access.client_id),
+                };
+                Ok(Ok(UploadGrant { tenant, app: access.app, user: access.user, principal, openid, max_size: limits }))
             })
         })
         .await
@@ -237,6 +337,14 @@ impl OpenFileUploadService {
             tracing::warn!(kind = ?std::mem::discriminant(&error), "Open file upload authority unavailable");
             unavailable()
         })?
+    }
+}
+
+/// An in-process caller has no HTTP replay record.
+fn untracked<T>(outcome: TxOutcome<T>) -> Result<T, JsonApiError> {
+    match outcome {
+        TxOutcome::Done(value) => Ok(value),
+        _ => Err(unavailable()),
     }
 }
 

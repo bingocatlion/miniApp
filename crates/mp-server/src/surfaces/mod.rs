@@ -50,6 +50,8 @@ mod native_account;
 pub mod oauth;
 #[cfg(feature = "diesel-backend")]
 pub mod oauth_jwks;
+#[cfg(feature = "miniapp-sdk-oauth")]
+mod open_files;
 #[cfg(feature = "diesel-backend")]
 mod ops_approvals;
 #[cfg(feature = "diesel-backend")]
@@ -278,6 +280,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "miniapp-sdk-oauth")]
     if surface == Surface::Open {
         sdk_token::authorizations::mount(_cfg, scope_prefix);
+        open_files::mount(_cfg, scope_prefix);
         return;
     }
     #[cfg(feature = "diesel-backend")]
