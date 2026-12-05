@@ -223,6 +223,7 @@
   - 2026-12-02 Harmony 的原生 P2P SDK 和演示适配器分别使用两份真实宿主授权在本机回环验证。各轮均通过 1 KiB 直连、设备发现变化、离线邮箱入库、收件重放和显式确认。 [Harmony 本机回执](../../../docs/gates/evidence/f7-local-harmony-p2p-edf497f4/receipt.json)
   - 2026-12-02 iOS 27.2 发布配置 XCUITest 验证 P2P 页的导入入口。专用同一模拟器的两个独立 Swift 宿主通过回环 Iroh、真实 Auth、Wire2 WSS 和 PG17 验证 1 KiB 直连、离线入库和重启后确认。双账号界面收发和双物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-p2p-demo/receipt.json)
   - 2026-12-02 Harmony 的 `p2p-iroh` 完成 `arm64-v8a` 与 `x86_64` 的 OHOS Rust Release 和 NAPI 交叉链接。两份 ELF 均完成符号核对，并用于 Dimina 四模块工程源码装配。DevEco 打包、Harmony 界面与真实设备对待验。 [双架构回执](../../../docs/gates/evidence/f7-local-harmony-p2p-ohos-ead5442e/receipt.json)
+  - 2026-12-06 Android API 34 本机接收界面用真实授权开启 Iroh 监听，读取 1 KiB 直连消息，重进页面后两次同步同一条 1 KiB 离线消息。界面确认后再次同步为空，Docker PostgreSQL 核实该条记录已删除。发送方通过原生 SDK 接入，原有双 SDK 合同仍通过。三端完整界面与双物理设备验收待完成。 [界面回执](../../../docs/gates/evidence/f7-local-android-p2p-receiver-ui/receipt.json)
 - [ ] 12.3 推送演示：demo 进入后台后收到离线消息推送（APNs / FCM / Harmony Push）；依赖：f5 任务 5.5、8.2；验证：三端各一次送达记录
 
 ## 13. F 退出联调（第 13–14 周，C2）

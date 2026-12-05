@@ -1,0 +1,37 @@
+{
+  "baseRevision": "a47ac3e608f981d69d648996da2ba8a9aeb0d3fe",
+  "checkedDate": "2026-12-06",
+  "scope": "F7 12.2 Android demo receiver UI on one disposable emulator with two authorized accounts",
+  "androidApi": 34,
+  "androidAbi": "arm64-v8a",
+  "postgresVersion": "17.12",
+  "network": "Host loopback Auth and Wire2 WSS via ADB, guest loopback Iroh with relay and port mapping disabled",
+  "fixturePatchSha256": "f84a62f8e5454bd13501ec22ac56f0c2f9555ef404cc603df84c9c0715b6ff93",
+  "loopbackSdkAarSha256": "ec41f507197a4fd821afb1a3ff3306759651fc53c3a004bd555f050a7408b3f2",
+  "appApkSha256": "d6d4b06c83d9e3ca98234c37bd87878c04658dcc8e6f0e0a16f948b5c6c06354",
+  "baselineInstrumentationApkSha256": "13ee498524a745b9f4631d556a2aebdf269b9527c6d5e5a17715fc20f31a3def",
+  "receiverInstrumentationApkSha256": "7844d8d3e6c48a474815f604b795a8ee99500a39671c8b2ba216d619e46c48de",
+  "installedApkHashesMatch": true,
+  "baselineFailure": "endpoint displayed by the Android screen: Error(\"invalid type: map, expected a string\", line: 1, column: 0)",
+  "receiverReceipt": "BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1",
+  "adapterReceipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+  "receiver": {
+    "bindingScreensOpened": 2,
+    "directPayloadBytes": 1024,
+    "directSenderEndpointAndTraceMatched": true,
+    "offlinePayloadBytes": 1024,
+    "sameMailboxItemReadsBeforeAcknowledgement": 2,
+    "mailboxEmptyAfterAcknowledgement": true,
+    "postgresRowsRemainingForAcknowledgedTrace": 0
+  },
+  "androidInstrumentationRunsPassed": 2,
+  "postgresWire2ContractRunsPassed": 2,
+  "payloadUnitTestsPassed": 4,
+  "emulatorStopped": true,
+  "testContainersRemoved": true,
+  "remaining": [
+    "Exercise Android sender discovery, connection, and send through the screen",
+    "Exercise complete iOS and Harmony P2P screens",
+    "Verify direct send and receive across two physical devices"
+  ]
+}

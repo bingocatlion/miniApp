@@ -1434,6 +1434,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("IM_LOAD_RECEIPT ")
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
+                || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
                 || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
@@ -6046,7 +6047,7 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
 async fn verify_bound_p2p_link(
     probe: &std::ffi::OsStr,
     first: serde_json::Value,
-    second: serde_json::Value,
+    mut second: serde_json::Value,
     seed: &mut PgConnection,
 ) {
     use mp_sdk_core::p2p::P2pPeerId;
@@ -6058,6 +6059,11 @@ async fn verify_bound_p2p_link(
         "--nocapture",
         "--ignored",
     ];
+    let receiver_screen = std::env::var_os("MP_TEST_F7_P2P_RECEIVER_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    if receiver_screen {
+        second["p2p_receiver_screen"] = json!(true);
+    }
     let mut left = NativeHostProbe::start(probe, &args, first).await;
     let mut right = NativeHostProbe::start(probe, &args, second.clone()).await;
     let (left_peer, right_peer) = tokio::join!(
@@ -6065,7 +6071,7 @@ async fn verify_bound_p2p_link(
         right.read("BOUND_P2P_LISTENER "),
     );
     let left_peer: P2pPeerId = serde_json::from_str(&left_peer).unwrap();
-    let right_peer: P2pPeerId = serde_json::from_str(&right_peer).unwrap();
+    let right_peer = p2p_receiver_peer(seed, &right_peer, left_peer.app_id, receiver_screen);
     assert_ne!(left_peer.account_id, right_peer.account_id);
     assert_ne!(left_peer.endpoint_id, right_peer.endpoint_id);
     left.write(json!({"action": "peer_event", "peer": right_peer, "found": true}))
@@ -6128,8 +6134,9 @@ async fn verify_bound_p2p_link(
     left.read("BOUND_P2P_MAILBOX_EMPTY").await;
     left.finish().await;
     let mut restarted = NativeHostProbe::start(probe, &args, second).await;
-    let restarted_peer: P2pPeerId =
-        serde_json::from_str(&restarted.read("BOUND_P2P_LISTENER ").await).unwrap();
+    let restarted_listener = restarted.read("BOUND_P2P_LISTENER ").await;
+    let restarted_peer =
+        p2p_receiver_peer(seed, &restarted_listener, left_peer.app_id, receiver_screen);
     assert_eq!(restarted_peer.device_id, right_peer.device_id);
     assert_ne!(restarted_peer.endpoint_id, right_peer.endpoint_id);
     restarted
@@ -6137,9 +6144,60 @@ async fn verify_bound_p2p_link(
         .await;
     assert_eq!(restarted.read("BOUND_P2P_MAILBOX_SYNC ").await, queued);
     restarted.finish().await;
+    if receiver_screen {
+        #[derive(QueryableByName)]
+        struct RemainingMailboxItems {
+            #[diesel(sql_type = BigInt)]
+            count: i64,
+        }
+        let remaining = diesel::sql_query(
+            "SELECT count(*) AS count FROM ab_im.p2p_mailbox_items
+             WHERE app_id = $1 AND trace_id::text = $2",
+        )
+        .bind::<BigInt, _>(right_peer.app_id)
+        .bind::<Text, _>(&queued)
+        .get_result::<RemainingMailboxItems>(seed)
+        .expect("check mailbox storage after Android screen acknowledgement");
+        assert_eq!(remaining.count, 0);
+        println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
+    }
     println!(
         "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
     );
+}
+
+/// Resolves the endpoint rendered by the Android screen using its actual application-scoped directory entry.
+fn p2p_receiver_peer(
+    database: &mut PgConnection,
+    report: &str,
+    app_id: i64,
+    receiver_screen: bool,
+) -> mp_sdk_core::p2p::P2pPeerId {
+    if !receiver_screen {
+        return serde_json::from_str(report).unwrap();
+    }
+    #[derive(QueryableByName)]
+    struct Coordinates {
+        #[diesel(sql_type = BigInt)]
+        account_id: i64,
+        #[diesel(sql_type = BigInt)]
+        device_id: i64,
+    }
+    let endpoint_id: String =
+        serde_json::from_str(report).expect("endpoint displayed by the Android screen");
+    let device = diesel::sql_query(
+        "SELECT account_id, device_id FROM ab_im.p2p_peers WHERE app_id = $1 AND endpoint_id = $2",
+    )
+    .bind::<BigInt, _>(app_id)
+    .bind::<Text, _>(&endpoint_id)
+    .get_result::<Coordinates>(database)
+    .expect("the endpoint rendered by the screen must be registered for this app");
+    mp_sdk_core::p2p::P2pPeerId {
+        app_id,
+        account_id: device.account_id,
+        device_id: device.device_id,
+        endpoint_id,
+    }
 }
 
 struct NativeHostProbe {

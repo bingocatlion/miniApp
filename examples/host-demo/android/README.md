@@ -150,7 +150,11 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py --p2p \
   --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 ```
 
-合同检查已登记监听端点、发现和失效事件、1 KiB 直连收发、离线邮箱入库、重启后取回与重复确认。双物理设备验收继续由 F7 12.2 跟踪。
+合同检查已登记监听端点、发现和失效事件、1 KiB 直连收发、离线邮箱入库、重启后取回与重复确认。
+
+将命令中的 `--p2p` 改为 `--p2p-ui`，即可检查接收方的实际界面。发送方继续使用生成的 Kotlin 绑定。探针通过接收方界面开启监听、读取直连消息，关闭再进入页面后连续两次同步同一邮箱项，确认后再同步并核对空列表。该模式需要专用模拟器上的空白演示配置。若两个会话运行于同一模拟器，可在临时 SDK 源码上应用 [Iroh 回环补丁](../ios/Tests/Fixtures/iroh-loopback-simulator.patch)，用回环直连且禁用公网中继和端口映射。
+
+双物理设备验收继续由 F7 12.2 跟踪。
 
 ## Android 桥身份回归（BD-03）
 

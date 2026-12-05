@@ -103,7 +103,7 @@ def run_device(args):
     port_key = "MP_ANDROID_IM_PROBE_PORT"
     rust_program = "MP_TEST_F6_IM_ANDROID"
     rust_case = IM_RUST_CASE
-    if args.p2p:
+    if args.p2p or args.p2p_ui:
         test_class = "co.mp.demo.android.HostP2pRuntimeTest"
         port_key = "MP_ANDROID_P2P_PROBE_PORT"
         rust_program = "MP_TEST_F6_P2P_LISTENER"
@@ -118,10 +118,12 @@ def run_device(args):
         adb("install", "-r", str(args.demo_app_apk))
     adb("install", "-r", str(args.apk))
     actions = [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"]
-    host_count = []
+    instrumentation_args = []
     if args.with_ios_ui:
         actions = [sys.executable, str(IOS_FIXTURE), "--run-with-android"]
-        host_count = ["-e", "mp.im.host_count", "1"]
+        instrumentation_args = ["-e", "mp.im.host_count", "1"]
+    if args.p2p_ui:
+        instrumentation_args = ["-e", "mp.p2p.receiver_screen", "1"]
 
     with tempfile.TemporaryDirectory(prefix="mp-android-host-probe-") as directory:
         root = Path(directory)
@@ -132,7 +134,7 @@ def run_device(args):
         with log.open("wb") as instrument_log:
             instrument = subprocess.Popen(
                 [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
-                 "-e", "class", test_class, *host_count, test_runner],
+                 "-e", "class", test_class, *instrumentation_args, test_runner],
                 stdout=instrument_log, stderr=subprocess.STDOUT,
             )
         try:
@@ -145,6 +147,8 @@ def run_device(args):
             }
             if args.with_ios_ui:
                 env["MP_F7_IOS_BACKEND"] = str(args.test_binary.resolve())
+            if args.p2p or args.p2p_ui:
+                env["MP_TEST_F7_P2P_RECEIVER_SCREEN"] = "1" if args.p2p_ui else "0"
             subprocess.run(
                 actions, check=True, env=env, timeout=260 if args.with_ios_ui else 150,
             )
@@ -178,11 +182,12 @@ def main():
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
+    mode.add_argument("--p2p-ui", action="store_true", help="Receive and confirm messages in the Android P2P demo screen")
     mode.add_argument("--with-ios-ui", action="store_true", help="Pair the Android demo screen with an iOS XCUITest host")
     mode.add_argument("--sdk-perf", action="store_true", help="Measure Android SDK cold build and main-thread Store calls")
     args = parser.parse_args()
-    if args.p2p and args.demo_app_apk is None:
-        parser.error("--p2p requires --demo-app-apk")
+    if (args.p2p or args.p2p_ui) and args.demo_app_apk is None:
+        parser.error("--p2p and --p2p-ui require --demo-app-apk")
     if args.with_ios_ui and args.demo_app_apk is None:
         parser.error("--with-ios-ui requires --demo-app-apk")
     if args.sdk_perf and args.demo_app_apk is None:
