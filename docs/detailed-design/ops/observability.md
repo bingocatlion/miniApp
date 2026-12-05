@@ -108,7 +108,7 @@
 | `mp_webhook_deliveries_total` | counter | `event, outcome(delivered\|retry\|failed\|disabled)` | |
 | `mp_webhook_delivery_duration_seconds` | histogram | `event` | |
 | `mp_search_index_lag_seconds` | gauge | `index_kind` | outbox → 引擎 |
-| `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | |
+| `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | 搜索路径完成时计一次；配置关闭归为 `engine=none` |
 | `mp_analytics_flush_lag_seconds` | gauge | `backend(duckdb\|clickhouse)` | 未确认 outbox 行的最大年龄，含退避中的行，清空后为 0 |
 | `mp_analytics_events_ingested_total` | counter | `type` | SDK 事件 |
 | `mp_sdk_event_batches_total` | counter | `outcome` | `dist.events.batch` |
@@ -167,7 +167,7 @@
 | A-REVIEW-SLA | `mp_review_sla_breaches_total` 增长 | 0 | SEV4 工单 | RB-08 |
 | A-SCRUBBER-HIT | `mp_obs_scrubber_pattern_hits_total` 增长 | 0 | SEV2 安全 | RB-09 |
 | A-RLS-UNSET | `mp_db_rls_unset_rejections_total` 增长 | 0 | SEV2 | RB-09 |
-| A-SEARCH-DOWN | `mp_search_queries_total{fallback="true"}` 占比 > 50% | 10m | SEV3 | RB-10 |
+| A-SEARCH-DOWN | 已配置外部引擎的查询中，`fallback="true"` 占比 > 50% | 10m | SEV3 | RB-10 |
 | A-ANALYTICS-LAG | `mp_analytics_flush_lag_seconds` > 3600 | 15m | SEV3 | RB-10 |
 | A-ACME-FAIL | 证书剩余 < 14 天 | 1h | SEV3 | RB-11 |
 | A-CLOCK-SKEW | 节点时钟偏差 > 2s | 5m | SEV3 | RB-12 |

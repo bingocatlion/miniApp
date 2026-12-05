@@ -120,6 +120,32 @@ async fn should_fall_back_only_for_console_search() {
 
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     assert_unavailable_engines(&pool).await;
+
+    let response = mp_server::monitoring::SystemMetrics::default()
+        .metrics_endpoint()
+        .await;
+    let body = actix_web::body::to_bytes(response.into_body())
+        .await
+        .unwrap();
+    let samples: std::collections::BTreeSet<_> = std::str::from_utf8(&body)
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with("mp_search_queries_total{"))
+        .collect();
+    let expected = [
+        r#"mp_search_queries_total{surface="console",engine="none",fallback="true"} 12"#,
+        #[cfg(feature = "search-typesense")]
+        r#"mp_search_queries_total{surface="console",engine="typesense",fallback="true"} 1"#,
+        #[cfg(feature = "search-typesense")]
+        r#"mp_search_queries_total{surface="dist",engine="typesense",fallback="false"} 1"#,
+        #[cfg(feature = "search-meilisearch")]
+        r#"mp_search_queries_total{surface="console",engine="meilisearch",fallback="true"} 1"#,
+        #[cfg(feature = "search-meilisearch")]
+        r#"mp_search_queries_total{surface="dist",engine="meilisearch",fallback="false"} 1"#,
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(samples, expected);
 }
 
 /// An unavailable network endpoint leads to 3501 only on the distribution surface.

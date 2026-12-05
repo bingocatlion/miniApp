@@ -6,6 +6,7 @@ use super::{
     config::SearchBackend,
     fallback,
     filter_builder::FilterBuilder,
+    metrics,
     models::{SearchRequest, SearchResponse},
 };
 #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
@@ -48,11 +49,7 @@ impl MiniAppSearch {
         pool: &DbPool,
         request: &SearchRequest,
     ) -> Result<ConsoleSearchPage, ErrorCode> {
-        match self.engine_page(request).await {
-            Ok(result) => Ok(ConsoleSearchPage {
-                result,
-                fallback: false,
-            }),
+        let (result, fallback) = match self.engine_page(request).await {
             Err(ErrorCode::SearchDisabled | ErrorCode::SearchUnavailable) => {
                 let scope = validate(request)?;
                 let result = fallback::keyword(
@@ -63,19 +60,43 @@ impl MiniAppSearch {
                     request.page as i32,
                     request.per_page as i32,
                 )
-                .await?;
-                Ok(ConsoleSearchPage {
-                    result,
-                    fallback: true,
-                })
+                .await;
+                (result, true)
             }
-            Err(error) => Err(error),
-        }
+            result => (result, false),
+        };
+        self.observe_query("console", fallback, &result);
+        result.map(|result| ConsoleSearchPage { result, fallback })
     }
 
     /// Executes a distribution search using only the external engine.
     pub async fn distribution(&self, request: &SearchRequest) -> Result<SearchResponse, ErrorCode> {
-        self.engine_page(request).await
+        let result = self.engine_page(request).await;
+        self.observe_query("dist", false, &result);
+        result
+    }
+
+    /// Counts each backend query or fallback once, excluding requests rejected before search.
+    fn observe_query(
+        &self,
+        surface: &'static str,
+        fallback: bool,
+        result: &Result<SearchResponse, ErrorCode>,
+    ) {
+        if matches!(
+            result,
+            Err(ErrorCode::InvalidParams | ErrorCode::SearchDisabled)
+        ) {
+            return;
+        }
+        #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+        let engine = self
+            .engine
+            .as_ref()
+            .map_or("none", |(_, client)| client.backend_name());
+        #[cfg(not(any(feature = "search-typesense", feature = "search-meilisearch")))]
+        let engine = "none";
+        metrics::record_query(surface, engine, fallback);
     }
 
     /// Derives the engine alias from the bound tenant before issuing a keyword query.

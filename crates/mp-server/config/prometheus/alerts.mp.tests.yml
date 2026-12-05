@@ -173,3 +173,27 @@ tests:
       - eval_time: 31m
         alertname: A-ANALYTICS-LAG
         exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_search_queries_total{surface="console",engine="none",fallback="true"}'
+        values: '0+100x90'
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="true"}'
+        values: '0x39 10+10x49'
+      - series: 'mp_search_queries_total{surface="dist",engine="typesense",fallback="false"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: A-SEARCH-DOWN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: More than half of search queries use fallback

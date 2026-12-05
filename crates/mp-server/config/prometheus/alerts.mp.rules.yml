@@ -349,8 +349,8 @@ groups:
           summary: Database rejected a tenant-scoped operation without a tenant setting
       - alert: A-SEARCH-DOWN
         expr: |
-          sum(rate(mp_search_queries_total{fallback="true"}[5m]))
-          / sum(rate(mp_search_queries_total[5m])) > 0.5
+          sum(rate(mp_search_queries_total{engine!="",engine!="none",fallback="true"}[5m]))
+          / sum(rate(mp_search_queries_total{engine!="",engine!="none"}[5m])) > 0.5
         for: 10m
         labels:
           severity: sev3

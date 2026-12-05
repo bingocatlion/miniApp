@@ -161,6 +161,23 @@ async fn should_page_distribution_search_on_the_verified_tenant_alias() {
         assert_eq!(second.hits.len(), 1, "{backend:?}");
         assert_eq!(second.page, 2, "{backend:?}");
         assert_ne!(first.hits[0]["id"], second.hits[0]["id"], "{backend:?}");
+        let response = mp_server::monitoring::SystemMetrics::default()
+            .metrics_endpoint()
+            .await;
+        let body = actix_web::body::to_bytes(response.into_body())
+            .await
+            .unwrap();
+        let expected = format!(
+            "mp_search_queries_total{{surface=\"dist\",engine=\"{}\",fallback=\"false\"}} 2",
+            client.backend_name()
+        );
+        assert!(
+            std::str::from_utf8(&body)
+                .unwrap()
+                .lines()
+                .any(|line| line == expected),
+            "missing {expected}"
+        );
         client.delete_index(&schema.name).await.unwrap();
     }
 }

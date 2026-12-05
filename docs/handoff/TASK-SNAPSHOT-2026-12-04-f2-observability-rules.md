@@ -19,3 +19,7 @@ Device 与开发者令牌入口现在共享固定标签的失败计数和刷新�
 ## 2026-12-05 分析积压告警
 
 配置了分析后端的工作进程导出最早未确认出箱行的年龄。隔离 PostgreSQL 17 和 ClickHouse 24 的 flusher 契约 8 项通过。指标端点显示断线后积压 3,601 秒、恢复后 0 秒、租约释放后样本移除。`A-ANALYTICS-LAG` 的规则用例覆盖 3,600 秒、持续窗口内外及恢复。 [回归记录](../bugfix/BugFix-20261205-analytics-flush-lag-alert.md)
+
+## 2026-12-05 搜索回退告警
+
+查询库按搜索面、配置引擎及实际兜底导出计数，告警仅计算配置了外部引擎的查询。PostgreSQL 17 与双引擎的查询合同 13 项通过，规则覆盖关闭、短时回退和持续超限。三条 HTTP 路由的接线已纳入 MVP2 搜索后端。 [本机回执](../gates/evidence/f2-search-fallback-alert-20261205/receipt.json) · [后端任务](../../openspec/changes/mvp2-search-backend/tasks.md)

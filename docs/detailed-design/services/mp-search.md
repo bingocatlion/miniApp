@@ -324,7 +324,9 @@ worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RU
 
 ## 11. 指标
 
-`mp_search_outbox_pending`、`mp_search_index_lag_seconds{index_kind}`（now − 最老未处理 created_at）、`mp_search_queries_total{surface,result}`、`mp_search_latency_seconds{surface}`、`mp_search_postcheck_dropped_total`（二次校验剔除数）、`mp_search_dead_total`。
+`mp_search_outbox_pending`、`mp_search_index_lag_seconds{index_kind}`（now − 最老未处理 created_at）、`mp_search_queries_total{surface,engine,fallback}`、`mp_search_latency_seconds{surface}`、`mp_search_postcheck_dropped_total`（二次校验剔除数）、`mp_search_dead_total`。
+
+关键词搜索按 `console` 或 `dist` 统计。在外部引擎失败后调用 PostgreSQL 的查询只计作一次兜底，并保留原配置的引擎标签。主动关闭外部搜索时使用 `engine=none`，从引擎停机告警的分子与分母中排除。
 
 ## 12. 测试点
 

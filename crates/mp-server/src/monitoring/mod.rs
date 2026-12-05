@@ -1030,6 +1030,8 @@ impl SystemMetrics {
         self.launch.append(output);
         #[cfg(feature = "miniapp-sdk-oauth")]
         self.oauth_token.append(output);
+        #[cfg(feature = "diesel-backend")]
+        crate::search::metrics::append_prometheus_metrics(output);
         write_prometheus_metric(
             output,
             "mp_host_signature_failures_total",

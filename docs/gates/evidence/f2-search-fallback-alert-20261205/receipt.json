@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "task": "F2 13.5 search query library and fallback alert",
+  "host": "aarch64-apple-darwin",
+  "fixtures": [
+    "PostgreSQL 17",
+    "Typesense 27.1",
+    "Meilisearch 1.12.8"
+  ],
+  "initial_contract": {
+    "exit_code": 101,
+    "expected_series": 5,
+    "observed_series": 0
+  },
+  "initial_rule": {
+    "exit_code": 1,
+    "false_alert_under_disabled_engine_traffic": true
+  },
+  "current": {
+    "postgres_fallback_contracts": 1,
+    "dual_engine_contracts": 12,
+    "failed": 0,
+    "ignored": 0,
+    "disabled_engine_build": "passed",
+    "prometheus_rule_cases": "passed"
+  },
+  "raw_artifacts": [
+    {
+      "file": "red.log",
+      "sha256": "b8ac15b1401ef9faea9d00435feb7bd6e30e40f7b4d9890c77bc74685bd3ac11"
+    },
+    {
+      "file": "green.log",
+      "sha256": "78d6ed6b0bb41209bdd554c7e2aba1bdad75d2a056dab16299e329199d2e01ea"
+    },
+    {
+      "file": "promtool-red.log",
+      "sha256": "585df0472611a77cb3782f4bcd1f19435c75b865bd1c56d796fbb6ec597468ba"
+    },
+    {
+      "file": "promtool-green.log",
+      "sha256": "996c94d93aa058e0eee610c760fc25fb495d0d69380edc8cb3101d9c45e7e1cb"
+    },
+    {
+      "file": "no-engine-check.log",
+      "sha256": "8fc0937c26a9a0519bdd4fe89d316742ccc404caad24af939318aeb5d2988c3f"
+    }
+  ]
+}

@@ -115,6 +115,7 @@
   - 2026-12-05 补齐 `A-MANIFEST-TOKEN` 的拒绝计数，`/metrics` 输出文档规定的三种原因。Prometheus 规则用例覆盖基线和持续峰值。其它告警的业务触发与 exporter 采集仍需逐项验收。 [回归记录](../../../docs/bugfix/BugFix-20261205-manifest-token-alert-counter.md)
   - 2026-12-05 Device 与开发者令牌路由接入 `A-OAUTH-FAIL`、`A-OAUTH-REUSE` 的固定标签计数。合同验证认证拒绝样本和 HTTP 分母，Prometheus 用例覆盖授权失效基线及持续失败与重用。 [回归记录](../../../docs/bugfix/BugFix-20261205-oauth-token-alert-counters.md)
   - 2026-12-05 `A-ANALYTICS-LAG` 接入按后端导出的分析积压年龄，重试期间继续计入未确认行。Prometheus 用例覆盖阈值边界、持续超限与恢复。 [回归记录](../../../docs/bugfix/BugFix-20261205-analytics-flush-lag-alert.md)
+  - 2026-12-05 搜索查询库按面、引擎和兜底情况导出 `A-SEARCH-DOWN` 所需计数。实库 13 项、无引擎编译及规则用例通过，HTTP 路由接线由 MVP2 搜索后端跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261205-search-fallback-alert.md)
 
 ## 14. 闸口复核与 F 退出（第 10 周、第 14 周，BE1）
 
