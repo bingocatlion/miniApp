@@ -58,6 +58,8 @@ pub mod menu;
 pub mod message;
 #[cfg(feature = "im")]
 pub mod moderation_report_outbox_dispatcher;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub mod open_file_upload;
 #[cfg(all(feature = "scylla-backend", feature = "im"))]
 pub mod scylla_authorization_policy_repair_dispatcher;
 #[cfg(feature = "miniapp-distribution")]

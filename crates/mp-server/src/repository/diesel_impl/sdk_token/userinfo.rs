@@ -19,7 +19,9 @@ use crate::{
 
 const ACTIVE_ACCESS: &str = "a.revoked_at IS NULL AND t.state = 'active' AND m.state = 'active'
     AND m.listing NOT IN ('tenant_offline','platform_offline','delisted')
-    AND u.state IS NOT DISTINCT FROM 'active' AND c.revoked_at IS NULL
+    AND (u.state IS NOT DISTINCT FROM 'active'
+         OR (a.kind = 'client' AND a.user_id IS NULL AND a.refresh_family_id IS NULL AND client.id IS NOT NULL))
+    AND c.revoked_at IS NULL
     AND (a.refresh_family_id IS NULL OR
          coalesce(f.state = 'active' AND f.absolute_expires_at > $3, false))";
 
@@ -292,24 +294,7 @@ fn access(
     now: DateTime<Utc>,
     lock: &'static str,
 ) -> Result<Result<UserGrant, UserInfoDenial>, RepositoryError> {
-    let mut rows = diesel::sql_query(format!(
-        "SELECT m.id AS app, m.app_id AS app_ref, a.user_id, a.kind, a.expires_at,
-                (client.id IS NULL AND a.client_id = m.app_id || '.sdk') AS sdk,
-                ({ACTIVE_ACCESS}) AS active,
-                ARRAY(SELECT req.scope FROM unnest(a.scopes) req(scope)
-                      JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope
-                      WHERE (req.scope = 'openid' OR req.scope = ANY(m.approved_scopes))
-                        AND NOT coalesce((settings.auth_policy -> 'disabled_scopes') ? req.scope, false)
-                        AND (NOT sc.consent_required OR sc.reconfirm_each_time
-                             OR req.scope = ANY(c.scopes))) AS scopes
-         {ACCESS_SOURCE}
-         LIMIT 2{lock}",
-    ))
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<Binary, _>(RedactedBind(digest.as_slice()))
-    .bind::<Timestamptz, _>(now)
-    .load::<AccessRow>(conn)?;
-    let Some(row) = rows.pop().filter(|_| rows.is_empty()) else {
+    let Some(row) = access_row(conn, tenant, digest, now, lock)? else {
         return Ok(Err(UserInfoDenial::Revoked));
     };
     if row.kind != "user" {
@@ -329,4 +314,77 @@ fn access(
         sdk: row.sdk,
         expires_at: row.expires_at,
     }))
+}
+
+/// An active OAuth file-write principal and the exact app granted to it.
+#[derive(Clone, Copy)]
+pub(crate) struct FileAccess {
+    pub(crate) app: Uuid,
+    pub(crate) user: Option<Uuid>,
+}
+
+/// File access rejects a missing scope independently of an expired bearer.
+pub(crate) enum FileAccessDenial {
+    Revoked,
+    Expired,
+    Scope,
+}
+
+/// Checks a user or persisted confidential client bearer within the issuer transaction.
+pub(crate) fn load_file_access(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    digest: &[u8; 32],
+    now: DateTime<Utc>,
+) -> Result<Result<FileAccess, FileAccessDenial>, RepositoryError> {
+    let Some(row) = access_row(conn, tenant, digest, now, " FOR SHARE OF a")? else {
+        return Ok(Err(FileAccessDenial::Revoked));
+    };
+    let valid_subject = match row.kind.as_str() {
+        "user" => row.user_id.is_some(),
+        "client" => row.user_id.is_none() && !row.sdk,
+        _ => false,
+    };
+    if !row.active || !valid_subject {
+        return Ok(Err(FileAccessDenial::Revoked));
+    }
+    if row.expires_at <= now {
+        return Ok(Err(FileAccessDenial::Expired));
+    }
+    if !row.scopes.iter().any(|scope| scope == "file.write") {
+        return Ok(Err(FileAccessDenial::Scope));
+    }
+    Ok(Ok(FileAccess {
+        app: row.app,
+        user: row.user_id,
+    }))
+}
+
+/// Resolves the unique live issuer row before endpoint-specific subject checks.
+fn access_row(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    digest: &[u8; 32],
+    now: DateTime<Utc>,
+    lock: &'static str,
+) -> Result<Option<AccessRow>, RepositoryError> {
+    let mut rows = diesel::sql_query(format!(
+        "SELECT m.id AS app, m.app_id AS app_ref, a.user_id, a.kind, a.expires_at,
+                (client.id IS NULL AND a.client_id = m.app_id || '.sdk') AS sdk,
+                ({ACTIVE_ACCESS}) AS active,
+                ARRAY(SELECT req.scope FROM unnest(a.scopes) req(scope)
+                      JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope
+                      WHERE (req.scope = 'openid' OR req.scope = ANY(m.approved_scopes))
+                        AND NOT coalesce((settings.auth_policy -> 'disabled_scopes') ? req.scope, false)
+                        AND (NOT sc.consent_required OR sc.reconfirm_each_time
+                             OR req.scope = ANY(c.scopes)
+                             OR (a.kind = 'client' AND client.id IS NOT NULL))) AS scopes
+         {ACCESS_SOURCE}
+         LIMIT 2{lock}",
+    ))
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+    .bind::<Timestamptz, _>(now)
+    .load::<AccessRow>(conn)?;
+    Ok(rows.pop().filter(|_| rows.is_empty()))
 }
