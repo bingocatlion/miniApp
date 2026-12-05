@@ -31,4 +31,6 @@
 
 运行器已补计时校验。超过配置时长、10 秒收尾窗口和 1 秒驱动余量的阶段会退出，并保留原始 k6 JSON。防休眠复跑在改动前已启动，结束后须核对实际耗时。 [计时回归](../bugfix/BugFix-20261205-dist-wal-method.md#宿主休眠造成的计时偏差)
 
+防休眠复跑从 10:41:31 到 11:08:33，电源日志未记录进入睡眠。预热实际耗时 120.00 秒，清单实发 989.61 请求/秒，启动检查实发 495.62 请求/秒，丢弃 1,776 次，零请求失败。正式阶段记录了 142 个资源样本，最后采样于第 1,428.73 秒，之后容器因 OOM 退出。三个 API 的线程峰值均为 114。第 1,396–1,407 秒的 96 次 WAL 同步平均用时 111.13 ms。正式 k6 汇总缺失，现有基线继续保留。 [防休眠复跑回执](../gates/evidence/f3-dist-20261205-fsync-awake-oom/receipt.json)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
