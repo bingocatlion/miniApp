@@ -2020,6 +2020,82 @@ async fn open_file_upload_uses_the_app_write_grant_and_preserves_quota_errors() 
     .await
     .unwrap();
     assert_eq!(complete.unwrap(), file_ref);
+
+    let checkpointed = async {
+        use mp_sdk_core::open_files::OpenFileUploadCheckpoint;
+        let mut checkpoint = OpenFileUploadCheckpoint::default();
+        let bytes = bytes::Bytes::from_static(b"data");
+        let mut committed = Vec::new();
+        {
+            let result = app
+                .upload_file_checkpointed(
+                    "queued.txt",
+                    "text/plain",
+                    bytes.clone(),
+                    &mut checkpoint,
+                    async |state| {
+                        committed = serde_json::to_vec(state).unwrap();
+                        Ok(())
+                    },
+                )
+                .await;
+            assert!(result.is_err());
+        }
+        let mut restored = serde_json::from_slice(&committed).unwrap();
+        app.upload_file_checkpointed(
+            "queued.txt",
+            "text/plain",
+            bytes,
+            &mut restored,
+            async |_| Ok(()),
+        )
+        .await
+    };
+    let recovery = async {
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        let authorization = headers["authorization"].clone();
+        assert!(authorization.starts_with("Bearer mpat_"));
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "upload_session_ref": uuid::Uuid::now_v7().to_string(),
+                "complete_url": complete_path,
+                "parts": [{"n": 1, "url": format!("{object}/queued")}]
+            }}),
+        )
+        .await;
+        let (mut stream, headers, data) =
+            signed_host::read_request_with_method(&storage, "PUT", "/queued").await;
+        assert!(!headers.contains_key("authorization"));
+        assert_eq!(data, b"data");
+        stream.write_all(b"HTTP/1.1 200 OK\r\nETag: \"queued\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+        let (stream, first, body) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(first["authorization"], authorization);
+        drop(stream);
+        let (mut stream, repeated, replay_body) =
+            read_request(&fixture.server, &complete_path).await;
+        assert_eq!(repeated["authorization"], authorization);
+        assert_eq!(repeated["x-request-id"], first["x-request-id"]);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&replay_body).unwrap(),
+            json!({"etags": ["\"queued\""]})
+        );
+        assert_eq!(body, replay_body);
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"file_ref": file_ref}}),
+        )
+        .await;
+    };
+    let ((), outcome) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(recovery, checkpointed)
+    })
+    .await
+    .unwrap();
+    assert_eq!(outcome.unwrap(), file_ref);
 }
 
 /// Uses an SDK Bearer to read the authorization for the bound application only.

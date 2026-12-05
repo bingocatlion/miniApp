@@ -903,7 +903,20 @@ let file_ref = client.upload(
 
 两种入口按 8 MiB 分片，先向平台请求签名，再直接向对象存储逐片发送字节。Bearer 只用于平台的 presign 和 complete 请求。每个请求的 UUID v7 在凭据刷新重试时保持不变。上传齐全后按编号提交 ETag 并返回 `mp_file_…` 引用。浏览器跨域上传时，对象存储须允许宿主 origin 并向浏览器公开 `ETag`。原生 HTTPS 使用 `native-tls` 或 `rustls-tls`。
 
-平台已挂载两个 Open 文件路由。预签名请求可传入原 `upload_session_ref` 和原文件声明，读取存储已确认的 `uploaded_parts` 并续签剩余 `parts`。恢复流程应持久化首次请求 ID、会话引用、完成地址和分片回执。所有分片回执已齐全时可直接用原完成请求 ID 重试。`OpenFileClient::upload` 与 `AppSession::upload_file` 的单次上传已通过本机回环契约，非 IM 持久队列接入由 F6 2.2 继续跟踪。
+`OpenFileClient::upload_checkpointed` 和 `AppSession::upload_file_checkpointed` 接受同一个可序列化的 `OpenFileUploadCheckpoint`。首次上传使用默认检查点，保存回调应在返回前提交快照。恢复时加载最后一次已提交的快照和原始文件。检查点保存签发方、文件声明与 SHA-256、首次和完成请求的 UUID v7、原会话与完成地址、已确认分片。签名 PUT 链接和 Bearer 只驻留在当次传输内存中。`AppSession` 使用应用、设备与账号核对检查点归属，并为每次请求取得当前 `file.write` 授权。直接使用 OAuth Bearer 的宿主按签发方与 OAuth 主体隔离检查点，每个任务同时执行一次尝试。
+
+```rust,ignore
+use mp_sdk_core::open_files::OpenFileUploadCheckpoint;
+
+let mut checkpoint = read_task_checkpoint(&task_id).await?
+    .unwrap_or_else(OpenFileUploadCheckpoint::default);
+let file_ref = app.upload_file_checkpointed(
+    "notes.txt", "text/plain", original_bytes, &mut checkpoint,
+    async |state| save_task_checkpoint(&task_id, state).await,
+).await?;
+```
+
+首次预签名响应丢失时使用已保存的请求 ID 重放，再续签同一个会话。收到过会话引用时直接调用续签，使用存储确认的 `uploaded_parts` 和补传链接。检查点已保存全部 ETag 时直接重放原完成请求。宿主队列仍需接入自动保存源字节、调度及任务回收，见 F6 2.2。
 
 ### Rust 宿主事件入队
 

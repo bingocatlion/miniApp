@@ -1,5 +1,9 @@
 //! OAuth-authorized HTTP file transfers using the platform Open API.
 
+mod checkpoint;
+
+pub use checkpoint::OpenFileUploadCheckpoint;
+
 use bytes::Bytes;
 use mp_contract::{
     MethodSpec, OpenFilesCompleteRequest, OpenFilesPresign, OpenFilesPresignRequest,
@@ -50,20 +54,7 @@ impl crate::app_session::AppSession {
             sdk.runtime(),
             async |path, body| {
                 let request_id = uuid::Uuid::now_v7().to_string();
-                self.with_app_access(&["file.write"], path, None, async |sdk, url, headers| {
-                    let mut headers = headers.to_vec();
-                    headers.push(("content-type", "application/json"));
-                    headers.push(("x-request-id", request_id.as_str()));
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let reply = sdk
-                        .auth()
-                        .post(url, &headers, body.clone(), sdk.runtime())
-                        .await?;
-                    #[cfg(target_arch = "wasm32")]
-                    let reply = sdk.auth().post(url, &headers, body.clone()).await?;
-                    response_data(reply)
-                })
-                .await
+                self.post_open_file(path, &request_id, body).await
             },
         );
         tokio::select! {
@@ -71,6 +62,29 @@ impl crate::app_session::AppSession {
             () = lifetime.ended() => lifetime.check().and(Err(SdkError::not_initialized())),
             result = operation => result,
         }
+    }
+
+    /// Runs a file request under the launch's current grant, including one credential refresh.
+    async fn post_open_file(
+        &self,
+        path: &str,
+        request_id: &str,
+        body: Zeroizing<Vec<u8>>,
+    ) -> SdkResult<Option<Box<RawValue>>> {
+        self.with_app_access(&["file.write"], path, None, async |sdk, url, headers| {
+            let mut headers = headers.to_vec();
+            headers.push(("content-type", "application/json"));
+            headers.push(("x-request-id", request_id));
+            #[cfg(not(target_arch = "wasm32"))]
+            let reply = sdk
+                .auth()
+                .post(url, &headers, body.clone(), sdk.runtime())
+                .await?;
+            #[cfg(target_arch = "wasm32")]
+            let reply = sdk.auth().post(url, &headers, body.clone()).await?;
+            response_data(reply)
+        })
+        .await
     }
 }
 
@@ -99,13 +113,9 @@ impl OpenFileClient {
         content_type: &str,
         data: Bytes,
     ) -> SdkResult<String> {
-        if bearer.is_empty() || bearer.bytes().any(|byte| !byte.is_ascii_graphic()) {
-            return Err(SdkError::auth("invalid file access bearer"));
-        }
-        let authorization = Zeroizing::new(format!("Bearer {bearer}"));
+        let authorization = authorization(bearer)?;
         #[cfg(not(target_arch = "wasm32"))]
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| SdkError::config("open file upload requires a Tokio runtime"))?;
+        let runtime = current_runtime()?;
         self.upload_with(
             filename,
             content_type,
@@ -113,22 +123,42 @@ impl OpenFileClient {
             #[cfg(not(target_arch = "wasm32"))]
             &runtime,
             async |path, body| {
-                let mut url = self.issuer.url().clone();
-                url.set_path(path);
                 let request_id = uuid::Uuid::now_v7().to_string();
-                let headers = [
-                    ("authorization", authorization.as_str()),
-                    ("content-type", "application/json"),
-                    ("x-request-id", request_id.as_str()),
-                ];
-                #[cfg(not(target_arch = "wasm32"))]
-                let reply = self.issuer.post(url, &headers, body, &runtime).await?;
-                #[cfg(target_arch = "wasm32")]
-                let reply = self.issuer.post(url, &headers, body).await?;
-                response_data(reply)
+                self.authorized_post(
+                    &authorization,
+                    path,
+                    &request_id,
+                    body,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    &runtime,
+                )
+                .await
             },
         )
         .await
+    }
+
+    /// Sends a platform request with an explicit, retry-stable request ID.
+    async fn authorized_post(
+        &self,
+        authorization: &str,
+        path: &str,
+        request_id: &str,
+        body: Zeroizing<Vec<u8>>,
+        #[cfg(not(target_arch = "wasm32"))] runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<Option<Box<RawValue>>> {
+        let mut url = self.issuer.url().clone();
+        url.set_path(path);
+        let headers = [
+            ("authorization", authorization),
+            ("content-type", "application/json"),
+            ("x-request-id", request_id),
+        ];
+        #[cfg(not(target_arch = "wasm32"))]
+        let reply = self.issuer.post(url, &headers, body, runtime).await?;
+        #[cfg(target_arch = "wasm32")]
+        let reply = self.issuer.post(url, &headers, body).await?;
+        response_data(reply)
     }
 
     /// Presigns once, sends parts in receipt order, and completes only with a full receipt set.
@@ -140,22 +170,7 @@ impl OpenFileClient {
         #[cfg(not(target_arch = "wasm32"))] runtime: &tokio::runtime::Handle,
         mut post: impl AsyncFnMut(&str, Zeroizing<Vec<u8>>) -> SdkResult<Option<Box<RawValue>>>,
     ) -> SdkResult<String> {
-        let part_count = data.len().div_ceil(PART_SIZE);
-        if filename.trim().is_empty()
-            || filename.chars().any(char::is_control)
-            || content_type.trim().is_empty()
-            || content_type.chars().any(char::is_control)
-            || !(1..=MAX_PARTS).contains(&part_count)
-        {
-            return Err(SdkError::invalid_input("invalid Open API file upload"));
-        }
-        let request = OpenFilesPresignRequest {
-            content_type: content_type.into(),
-            filename: filename.into(),
-            sha256: None,
-            size: data.len() as i64,
-            upload_session_ref: None,
-        };
+        let (request, part_count) = file_request(filename, content_type, data.len())?;
         let presign = post(
             &format!("{OPEN_PREFIX}{}", OpenFilesPresign::PATH),
             encode(&request)?,
@@ -168,12 +183,10 @@ impl OpenFileClient {
         let part_urls = ordered_part_urls(plan.parts, part_count)?;
         let mut etags = Vec::with_capacity(part_count);
         for (index, url) in part_urls.into_iter().enumerate() {
-            let start = index * PART_SIZE;
-            let end = start + (data.len() - start).min(PART_SIZE);
             etags.push(
                 self.put_part(
                     url,
-                    data.slice(start..end),
+                    part_bytes(&data, index),
                     #[cfg(not(target_arch = "wasm32"))]
                     runtime,
                 )
@@ -256,6 +269,55 @@ impl OpenFileClient {
     }
 }
 
+/// Validates upload source metadata and builds the original allocation request.
+fn file_request(
+    filename: &str,
+    content_type: &str,
+    size: usize,
+) -> SdkResult<(OpenFilesPresignRequest, usize)> {
+    let part_count = size.div_ceil(PART_SIZE);
+    if filename.trim().is_empty()
+        || filename.chars().any(char::is_control)
+        || content_type.trim().is_empty()
+        || content_type.chars().any(char::is_control)
+        || !(1..=MAX_PARTS).contains(&part_count)
+    {
+        return Err(SdkError::invalid_input("invalid Open API file upload"));
+    }
+    Ok((
+        OpenFilesPresignRequest {
+            content_type: content_type.into(),
+            filename: filename.into(),
+            sha256: None,
+            size: size as i64,
+            upload_session_ref: None,
+        },
+        part_count,
+    ))
+}
+
+/// Returns the declared bytes for a zero-based part of the plan.
+fn part_bytes(data: &Bytes, index: usize) -> Bytes {
+    let start = index * PART_SIZE;
+    let end = start + (data.len() - start).min(PART_SIZE);
+    data.slice(start..end)
+}
+
+/// Validates a bearer and keeps its transport representation in zeroizing memory.
+fn authorization(bearer: &str) -> SdkResult<Zeroizing<String>> {
+    if bearer.is_empty() || bearer.bytes().any(|byte| !byte.is_ascii_graphic()) {
+        return Err(SdkError::auth("invalid file access bearer"));
+    }
+    Ok(Zeroizing::new(format!("Bearer {bearer}")))
+}
+
+/// Finds the runtime used by a standalone native file client.
+#[cfg(not(target_arch = "wasm32"))]
+fn current_runtime() -> SdkResult<tokio::runtime::Handle> {
+    tokio::runtime::Handle::try_current()
+        .map_err(|_| SdkError::config("open file upload requires a Tokio runtime"))
+}
+
 #[cfg(target_arch = "wasm32")]
 struct ObjectUploadAbort(web_sys::AbortController);
 
@@ -311,24 +373,29 @@ fn ordered_part_urls(
             if part.n != (index + 1) as i64 {
                 return Err(invalid_plan());
             }
-            let url = Url::parse(&part.url).map_err(|_| invalid_plan())?;
-            let loopback = match url.host() {
-                Some(Host::Domain("localhost")) => true,
-                Some(Host::Ipv4(ip)) => ip.is_loopback(),
-                Some(Host::Ipv6(ip)) => ip.is_loopback(),
-                _ => false,
-            };
-            if url.host().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.fragment().is_some()
-                || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
-            {
-                return Err(invalid_plan());
-            }
-            Ok(url)
+            signed_part_url(&part.url)
         })
         .collect()
+}
+
+/// Allows HTTPS or loopback HTTP without embedded authentication or fragments.
+fn signed_part_url(value: &str) -> SdkResult<Url> {
+    let url = Url::parse(value).map_err(|_| invalid_plan())?;
+    let loopback = match url.host() {
+        Some(Host::Domain("localhost")) => true,
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    if url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+    {
+        return Err(invalid_plan());
+    }
+    Ok(url)
 }
 
 /// An unusable upload plan. Its signed URLs are kept out of error text.
