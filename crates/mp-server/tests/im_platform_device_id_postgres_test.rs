@@ -1435,6 +1435,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
+                || line.starts_with("BOUND_ANDROID_P2P_DUAL_UI_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
                 || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
@@ -2720,6 +2721,7 @@ async fn exercise_bound_platform_credentials(
                     ),
                     native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
                     &mut seed,
+                    app_id,
                 )
                 .await;
                 gateway.stop(false).await;
@@ -6046,11 +6048,11 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
 /// Sends an encrypted 1 KiB payload between two independently bound native SDK processes.
 async fn verify_bound_p2p_link(
     probe: &std::ffi::OsStr,
-    first: serde_json::Value,
+    mut first: serde_json::Value,
     mut second: serde_json::Value,
     seed: &mut PgConnection,
+    app_id: i64,
 ) {
-    use mp_sdk_core::p2p::P2pPeerId;
     use serde_json::json;
 
     let args = [
@@ -6061,35 +6063,54 @@ async fn verify_bound_p2p_link(
     ];
     let receiver_screen = std::env::var_os("MP_TEST_F7_P2P_RECEIVER_SCREEN").as_deref()
         == Some(std::ffi::OsStr::new("1"));
+    let dual_screen = std::env::var_os("MP_TEST_F7_P2P_DUAL_SCREEN").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    if dual_screen {
+        assert!(
+            receiver_screen,
+            "dual P2P screens require the receiver screen"
+        );
+        first["android_p2p_sender"] = json!(true);
+        first["p2p_receiver_screen"] = json!(true);
+    }
     if receiver_screen {
         second["p2p_receiver_screen"] = json!(true);
     }
     let mut left = NativeHostProbe::start(probe, &args, first).await;
+    // Android resumes one foreground activity at a time when both APKs are on one emulator.
+    let left_screen_listener = if dual_screen {
+        Some(left.read("BOUND_P2P_LISTENER ").await)
+    } else {
+        None
+    };
     let mut right = NativeHostProbe::start(probe, &args, second.clone()).await;
-    let (left_peer, right_peer) = tokio::join!(
-        left.read("BOUND_P2P_LISTENER "),
-        right.read("BOUND_P2P_LISTENER "),
-    );
-    let left_peer: P2pPeerId = serde_json::from_str(&left_peer).unwrap();
-    let right_peer = p2p_receiver_peer(seed, &right_peer, left_peer.app_id, receiver_screen);
+    let (left_peer, right_peer) = match left_screen_listener {
+        Some(left_peer) => (left_peer, right.read("BOUND_P2P_LISTENER ").await),
+        None => tokio::join!(
+            left.read("BOUND_P2P_LISTENER "),
+            right.read("BOUND_P2P_LISTENER ")
+        ),
+    };
+    let left_peer = read_bound_p2p_peer(seed, &left_peer, app_id, dual_screen);
+    let right_peer = read_bound_p2p_peer(seed, &right_peer, app_id, receiver_screen);
+    assert_eq!(left_peer.app_id, app_id);
+    assert_eq!(right_peer.app_id, app_id);
     assert_ne!(left_peer.account_id, right_peer.account_id);
     assert_ne!(left_peer.endpoint_id, right_peer.endpoint_id);
     left.write(json!({"action": "peer_event", "peer": right_peer, "found": true}))
         .await;
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "true");
-    left.write(json!({"action": "send", "peer": right_peer}))
-        .await;
-    right
-        .write(json!({"action": "receive", "peer": left_peer}))
-        .await;
-    let (sent, received) = tokio::join!(
-        left.read("BOUND_P2P_SENT "),
-        right.read("BOUND_P2P_RECEIVED "),
-    );
-    assert_eq!(
-        Uuid::parse_str(&sent).unwrap(),
-        Uuid::parse_str(&received).unwrap()
-    );
+    let sent =
+        verify_direct_p2p_payload(&mut left, &left_peer, &mut right, &right_peer, 0x6e).await;
+    if dual_screen {
+        right
+            .write(json!({"action": "peer_event", "peer": left_peer, "found": true}))
+            .await;
+        assert_eq!(right.read("BOUND_P2P_PEER_EVENT ").await, "true");
+        let returned =
+            verify_direct_p2p_payload(&mut right, &right_peer, &mut left, &left_peer, 0x6f).await;
+        assert_ne!(sent, returned);
+    }
     right.finish().await;
     // The fixture advances the online directory lifetime without waiting 120 seconds.
     let expired = diesel::sql_query(
@@ -6105,10 +6126,7 @@ async fn verify_bound_p2p_link(
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "false");
     left.write(json!({"action": "send_offline"})).await;
     let queued = left.read("BOUND_P2P_QUEUED ").await;
-    assert_ne!(
-        Uuid::parse_str(&queued).unwrap(),
-        Uuid::parse_str(&sent).unwrap()
-    );
+    assert_ne!(Uuid::parse_str(&queued).unwrap(), sent);
     #[derive(QueryableByName)]
     struct MailboxReceipt {
         #[diesel(sql_type = diesel::sql_types::Binary)]
@@ -6135,8 +6153,7 @@ async fn verify_bound_p2p_link(
     left.finish().await;
     let mut restarted = NativeHostProbe::start(probe, &args, second).await;
     let restarted_listener = restarted.read("BOUND_P2P_LISTENER ").await;
-    let restarted_peer =
-        p2p_receiver_peer(seed, &restarted_listener, left_peer.app_id, receiver_screen);
+    let restarted_peer = read_bound_p2p_peer(seed, &restarted_listener, app_id, receiver_screen);
     assert_eq!(restarted_peer.device_id, right_peer.device_id);
     assert_ne!(restarted_peer.endpoint_id, right_peer.endpoint_id);
     restarted
@@ -6161,19 +6178,48 @@ async fn verify_bound_p2p_link(
         assert_eq!(remaining.count, 0);
         println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
     }
-    println!(
-        "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
-    );
+    if dual_screen {
+        println!("BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else {
+        println!(
+            "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+        );
+    }
 }
 
-/// Resolves the endpoint rendered by the Android screen using its actual application-scoped directory entry.
-fn p2p_receiver_peer(
+/// Checks that both sides report the same trace for a direct send of the given sample.
+async fn verify_direct_p2p_payload(
+    sender: &mut NativeHostProbe,
+    sender_id: &mp_sdk_core::p2p::P2pPeerId,
+    receiver: &mut NativeHostProbe,
+    receiver_id: &mp_sdk_core::p2p::P2pPeerId,
+    payload_byte: u8,
+) -> Uuid {
+    use serde_json::json;
+
+    sender
+        .write(json!({"action": "send", "peer": receiver_id, "payload_byte": payload_byte}))
+        .await;
+    receiver
+        .write(json!({"action": "receive", "peer": sender_id, "payload_byte": payload_byte}))
+        .await;
+    let (sent, received) = tokio::join!(
+        sender.read("BOUND_P2P_SENT "),
+        receiver.read("BOUND_P2P_RECEIVED ")
+    );
+    let trace = Uuid::parse_str(&sent).unwrap();
+    assert_eq!(trace, Uuid::parse_str(&received).unwrap());
+    trace
+}
+
+/// Reads typed SDK identity or resolves a rendered endpoint through the app-scoped directory.
+fn read_bound_p2p_peer(
     database: &mut PgConnection,
     report: &str,
     app_id: i64,
-    receiver_screen: bool,
+    screen: bool,
 ) -> mp_sdk_core::p2p::P2pPeerId {
-    if !receiver_screen {
+    if !screen {
         return serde_json::from_str(report).unwrap();
     }
     #[derive(QueryableByName)]

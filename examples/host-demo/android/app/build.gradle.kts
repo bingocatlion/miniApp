@@ -23,6 +23,8 @@ val bridgeAdapter = providers.gradleProperty("mp.demo.bridgeAdapterAar").map { r
 val bridgePerf = providers.gradleProperty("mp.demo.bridgePerf").orNull == "true"
 if (bridgePerf) apply(plugin = "co.mp.sdk.dimina-bridge-timing")
 val p2pDemo = providers.gradleProperty("mp.demo.p2p").orNull == "true"
+val p2pSender = providers.gradleProperty("mp.demo.p2pSender").orNull == "true"
+require(!p2pSender || p2pDemo) { "Enable mp.demo.p2p for the isolated P2P sender APK" }
 val sampleAssets = layout.buildDirectory.dir("generated/sample-assets")
 val prepareSample = tasks.register<Sync>("prepareSample") {
     from(sampleDir) { include("config.json", "$sampleId.zip") }
@@ -47,6 +49,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += "arm64-v8a" }
     }
+
+    if (p2pSender) buildTypes.getByName("debug").applicationIdSuffix = ".p2psender"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

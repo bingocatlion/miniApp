@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.system.Os
 import android.util.Log
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,18 +35,21 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class HostP2pRuntimeTest {
-    /** Runs the three bound-device lifetimes driven by the disposable PostgreSQL fixture. */
+    /** Accepts the bound-device lifetimes assigned to this APK by the PostgreSQL fixture. */
     @Test
     fun shouldMoveOpaqueBytesThroughBoundNativeP2p() = runBlocking(Dispatchers.IO) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val receiverScreen = InstrumentationRegistry.getArguments().getString("mp.p2p.receiver_screen") == "1"
-        checkDemoEntry(instrumentation)
+        val arguments = InstrumentationRegistry.getArguments()
+        val screenEnabled = arguments.getString("mp.p2p.receiver_screen") == "1"
+        val hostCount = arguments.getString("mp.p2p.host_count")?.toInt() ?: 3
+        require(hostCount == 3 || (screenEnabled && hostCount in 1..2))
         val screenProfile = File(context.filesDir, "p2p-host.json")
         val screenStorage = File(context.filesDir, "p2p-storage")
-        if (receiverScreen) {
-            check(!screenProfile.exists() && !screenStorage.exists()) { "Receiver screen requires an isolated demo install" }
+        if (screenEnabled) {
+            check(!screenProfile.exists() && !screenStorage.exists()) { "P2P screen requires an isolated demo install" }
         }
+        checkDemoEntry(instrumentation)
         val directory = File(context.cacheDir, "p2p-probe-${UUID.randomUUID()}")
         check(directory.mkdir())
         val certificate = File(directory, "fixture-ca.pem")
@@ -57,10 +61,10 @@ class HostP2pRuntimeTest {
                     putString("MP_ANDROID_P2P_PROBE_PORT", server.localPort.toString())
                 })
                 coroutineScope {
-                    repeat(3) { index ->
+                    repeat(hostCount) { index ->
                         val socket = server.accept().apply { soTimeout = 45_000 }
                         launch {
-                            socket.use { serveHost(instrumentation, it, File(directory, "peer-$index"), certificate, receiverScreen) }
+                            socket.use { serveHost(instrumentation, it, File(directory, "peer-$index"), certificate, screenEnabled) }
                         }
                     }
                 }
@@ -68,7 +72,7 @@ class HostP2pRuntimeTest {
         } finally {
             if (originalTrust == null) Os.unsetenv("SSL_CERT_FILE") else Os.setenv("SSL_CERT_FILE", originalTrust, true)
             directory.deleteRecursively()
-            if (receiverScreen) {
+            if (screenEnabled) {
                 screenProfile.delete()
                 screenStorage.deleteRecursively()
             }
@@ -113,7 +117,7 @@ class HostP2pRuntimeTest {
         socket: Socket,
         storage: File,
         certificate: File,
-        receiverScreen: Boolean,
+        screenEnabled: Boolean,
     ) {
         val context = instrumentation.targetContext
         val input = socket.getInputStream().bufferedReader()
@@ -128,9 +132,9 @@ class HostP2pRuntimeTest {
             val profile = JSONObject(checkNotNull(input.readLine()))
             installTrust(certificate, profile.remove("tls_certificate") as String)
             if (profile.optBoolean("p2p_receiver_screen")) {
-                check(receiverScreen) { "Receiver screen was not enabled by the instrumentation runner" }
-                action = "receiver_screen"
-                serveReceiverScreen(instrumentation, profile, input, ::report)
+                check(screenEnabled) { "P2P screen was not enabled by the instrumentation runner" }
+                action = "screen"
+                serveScreen(instrumentation, profile, input, ::report)
                 return
             }
             action = "bind"
@@ -200,8 +204,8 @@ class HostP2pRuntimeTest {
         }
     }
 
-    /** Drives the actual receiver screen through bind, listen, direct read, and reopened mailbox confirmation. */
-    private suspend fun serveReceiverScreen(
+    /** Drives this APK's actual P2P screen using the local fixture's command stream. */
+    private suspend fun serveScreen(
         instrumentation: Instrumentation,
         profile: JSONObject,
         commands: BufferedReader,
@@ -221,9 +225,35 @@ class HostP2pRuntimeTest {
             while (true) {
                 val command = JSONObject(checkNotNull(commands.readLine()))
                 when (command.getString("action")) {
+                    "peer_event" -> {
+                        val expected = command.getBoolean("found")
+                        press(instrumentation, screen, R.id.p2p_discover)
+                        awaitStatus(instrumentation, screen) { it.startsWith("发现 ") && it.endsWith(" 个设备") }
+                        val visible = onMain(instrumentation) { peerButton(screen, command.peer().endpointId) != null }
+                        check(visible == expected) { "The peer list did not match the expected reachability" }
+                        report("PEER_EVENT $visible")
+                    }
+                    "send" -> {
+                        val endpoint = command.peer().endpointId
+                        onMain(instrumentation) {
+                            val button = checkNotNull(peerButton(screen, endpoint)) { "Peer is missing from the device list" }
+                            check(button.performClick())
+                        }
+                        awaitStatus(instrumentation, screen) { it == "已连接 $endpoint" }
+                        val trace = sendOnScreen(instrumentation, screen, command.getInt("payload_byte").toByte(), "已直连送达 ")
+                        report("SENT $trace")
+                    }
                     "receive" -> {
-                        val trace = receiveOnScreen(instrumentation, screen, command.peer())
+                        val trace = receiveOnScreen(instrumentation, screen, command.peer(), command.optInt("payload_byte", 0x6e).toByte())
                         report("RECEIVED $trace")
+                    }
+                    "send_offline" -> {
+                        val trace = sendOnScreen(instrumentation, screen, 0x71, "已进入设备邮箱 ")
+                        report("QUEUED $trace")
+                    }
+                    "check_mailbox_empty" -> {
+                        checkEmptyMailboxOnScreen(instrumentation, screen)
+                        report("MAILBOX_EMPTY")
                     }
                     "sync_mailbox" -> {
                         val trace = command.getString("trace_id")
@@ -231,7 +261,7 @@ class HostP2pRuntimeTest {
                         report("MAILBOX_SYNC $trace")
                     }
                     "unbind" -> break
-                    else -> error("Unsupported P2P receiver screen action")
+                    else -> error("Unsupported P2P screen action")
                 }
             }
         } finally {
@@ -246,11 +276,37 @@ class HostP2pRuntimeTest {
         }
     }
 
+    /** Finds the peer control by the endpoint that the discovery list displays. Call on the main thread. */
+    private fun peerButton(screen: P2pActivity, endpoint: String): Button? {
+        val peers = screen.findViewById<LinearLayout>(R.id.p2p_peers)
+        return (0 until peers.childCount)
+            .map { peers.getChildAt(it) as Button }
+            .singleOrNull { it.text.toString().substringAfterLast('\n') == endpoint }
+    }
+
+    /** Submits the payload through the editor and verifies that the UI displays the expected route and clears it. */
+    private suspend fun sendOnScreen(
+        instrumentation: Instrumentation,
+        screen: P2pActivity,
+        payloadByte: Byte,
+        deliveryLabel: String,
+    ): String {
+        onMain(instrumentation) { screen.findViewById<EditText>(R.id.p2p_draft).setText(sample(payloadByte)) }
+        press(instrumentation, screen, R.id.p2p_send)
+        val receipt = awaitStatus(instrumentation, screen) {
+            it.startsWith("已直连送达 ") || it.startsWith("已进入设备邮箱 ")
+        }
+        check(receipt.startsWith(deliveryLabel)) { "Unexpected P2P route in the send receipt" }
+        check(onMain(instrumentation) { screen.findViewById<EditText>(R.id.p2p_draft).text.isEmpty() })
+        return receipt.removePrefix(deliveryLabel)
+    }
+
     /** Matches the authenticated sender, trace, and opaque payload rendered by the direct-receive action. */
     private suspend fun receiveOnScreen(
         instrumentation: Instrumentation,
         screen: P2pActivity,
         from: P2pPeerId,
+        payloadByte: Byte,
     ): String = withTimeout(15_000) {
         var status: String
         do {
@@ -260,7 +316,7 @@ class HostP2pRuntimeTest {
         } while (status == "收到 0 条直连消息")
         check(status == "收到 1 条直连消息")
         val contents = rows(instrumentation, screen, R.id.p2p_direct_results).single().split('\n')
-        check(contents.size == 3 && contents[1] == from.endpointId && contents[2] == sample(0x6e))
+        check(contents.size == 3 && contents[1] == from.endpointId && contents[2] == sample(payloadByte))
         contents[0]
     }
 
@@ -274,6 +330,11 @@ class HostP2pRuntimeTest {
         press(instrumentation, screen, R.id.p2p_ack)
         awaitStatus(instrumentation, screen) { it == "已确认 1 条，已处理 0 条" }
         check(rows(instrumentation, screen, R.id.p2p_mailbox_results).isEmpty())
+        checkEmptyMailboxOnScreen(instrumentation, screen)
+    }
+
+    /** Confirms that an actual sync on this screen returns an empty mailbox. */
+    private suspend fun checkEmptyMailboxOnScreen(instrumentation: Instrumentation, screen: P2pActivity) {
         press(instrumentation, screen, R.id.p2p_mailbox)
         awaitStatus(instrumentation, screen) { it == "邮箱 0 条待确认" }
         check(rows(instrumentation, screen, R.id.p2p_mailbox_results).isEmpty())
@@ -289,7 +350,7 @@ class HostP2pRuntimeTest {
         do {
             delay(20)
             status = onMain(instrumentation) { screen.findViewById<TextView>(R.id.p2p_status).text.toString() }
-            check(status != "操作失败，请重试") { "P2P receiver screen action failed" }
+            check(status != "操作失败，请重试") { "P2P screen action failed" }
         } while (!ready(status))
         status
     }

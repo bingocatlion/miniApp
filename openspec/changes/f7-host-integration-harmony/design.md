@@ -70,6 +70,8 @@ Web demo 可以接入指定的分发来源和演示 Host Key。分发面按设�
 
 配置 Wire2 应用引用后，Web demo 启用私聊屏。回环服务将用于设备会话、应用授权和 IM 凭据的指定 POST 请求转发到配置的 Auth 来源。界面使用本次 Dimina 启动票据绑定用户并调用 `AppSession.im()`。重新连接沿用启动票据、消息订阅和当前会话。 [Web IM 用法](../../../examples/host-demo/web/README.md#web-宿主私聊)
 
+Android P2P 本机双界面验收在同一模拟器安装两个调试应用 ID，各自使用应用私有配置和 SDK 存储。测试按账号角色把真实 Auth 与 Wire2 夹具分发到对应进程，经原生界面执行发现、连接、收发和确认。回环 Iroh 制品只用于本机验收，两台物理设备的直连验收按 12.2 单独记录。
+
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
 

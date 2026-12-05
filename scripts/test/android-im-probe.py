@@ -2,6 +2,7 @@
 """Connect the PostgreSQL/Wire2 test driver to the SDK inside an Android test APK."""
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import fcntl
 import json
 import os
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 
 
 TEST_APP = "co.mp.sdk.test"
+P2P_SENDER_TEST_APP = "co.mp.demo.android.p2psender.test"
 TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
 IM_RUST_CASE = "should_reconnect_bound_android_im_over_wss"
 P2P_RUST_CASE = "should_register_a_certified_p2p_endpoint_from_the_bound_sdk"
@@ -56,9 +58,11 @@ def reverse_ports(fixture):
 def forward_host():
     """Transparently exchange the command stream for one Android SDK instance."""
     fixture = json.loads(sys.stdin.buffer.readline())
+    sender_screen = fixture.pop("android_p2p_sender", False)
     fixture["tls_certificate"] = Path(os.environ["SSL_CERT_FILE"]).read_text()
     reverse_ports(fixture)
-    port = int(os.environ["MP_ANDROID_PROBE_FORWARD"])
+    port_key = "MP_ANDROID_PROBE_SENDER_FORWARD" if sender_screen else "MP_ANDROID_PROBE_FORWARD"
+    port = int(os.environ[port_key])
     with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
         connection.sendall(json.dumps(fixture).encode() + b"\n")
         with selectors.DefaultSelector() as streams:
@@ -94,6 +98,37 @@ def await_device_port(process, log, port_key):
     raise RuntimeError("Android test did not publish its control port")
 
 
+@contextmanager
+def instrument_app(args, root, test_app, test_class, port_key, instrumentation_args):
+    """Lease a single APK's instrumentation process and its APK-specific control port."""
+    runner = f"{test_app}/androidx.test.runner.AndroidJUnitRunner"
+    log = root / f"{test_app}.log"
+    with log.open("wb") as instrument_log:
+        instrument = subprocess.Popen(
+            [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
+             "-e", "class", test_class, *instrumentation_args, runner],
+            stdout=instrument_log, stderr=subprocess.STDOUT,
+        )
+    forwarded = None
+    try:
+        forwarded = f"tcp:{adb('forward', 'tcp:0', await_device_port(instrument, log, port_key))}"
+        yield forwarded.removeprefix("tcp:")
+        if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
+            raise RuntimeError(f"Android instrumentation did not finish successfully in {test_app}")
+        name = f"{test_class} [{test_app}]" if test_app == P2P_SENDER_TEST_APP else test_class
+        print(f"{name}: OK (1 test)")
+    except Exception:
+        print(log.read_text(), file=sys.stderr)
+        raise
+    finally:
+        if instrument.poll() is None:
+            adb("shell", "am", "force-stop", test_app, check=False)
+            instrument.terminate()
+            instrument.wait(timeout=10)
+        if forwarded:
+            adb("forward", "--remove", forwarded, check=False)
+
+
 def run_device(args):
     """Install the APK, run the complete Rust contract, and remove its port mappings."""
     os.environ["MP_ANDROID_PROBE_ADB"] = args.adb
@@ -113,10 +148,13 @@ def run_device(args):
         port_key = "MP_ANDROID_SDK_PERF_PORT"
         rust_program = "MP_TEST_F6_ANDROID_SDK_PERF"
         rust_case = "should_measure_android_host_sdk_cold_start_and_store"
-    test_runner = f"{test_app}/androidx.test.runner.AndroidJUnitRunner"
+    paired_p2p = args.p2p_sender_apk is not None
     if args.demo_app_apk:
         adb("install", "-r", str(args.demo_app_apk))
     adb("install", "-r", str(args.apk))
+    if paired_p2p:
+        adb("install", "-r", str(args.p2p_sender_app_apk))
+        adb("install", "-r", str(args.p2p_sender_apk))
     actions = [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"]
     instrumentation_args = []
     if args.with_ios_ui:
@@ -124,49 +162,42 @@ def run_device(args):
         instrumentation_args = ["-e", "mp.im.host_count", "1"]
     if args.p2p_ui:
         instrumentation_args = ["-e", "mp.p2p.receiver_screen", "1"]
+    if paired_p2p:
+        instrumentation_args += ["-e", "mp.p2p.host_count", "2"]
 
     with tempfile.TemporaryDirectory(prefix="mp-android-host-probe-") as directory:
         root = Path(directory)
-        log = root / "instrumentation.log"
         reverses = root / "reverses"
         reverses.touch()
-        forwarded = None
-        with log.open("wb") as instrument_log:
-            instrument = subprocess.Popen(
-                [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
-                 "-e", "class", test_class, *instrumentation_args, test_runner],
-                stdout=instrument_log, stderr=subprocess.STDOUT,
-            )
         try:
-            forwarded = f"tcp:{adb('forward', 'tcp:0', await_device_port(instrument, log, port_key))}"
-            env = {
-                **os.environ,
-                rust_program: str(Path(__file__).resolve()),
-                "MP_ANDROID_PROBE_FORWARD": forwarded.removeprefix("tcp:"),
-                "MP_ANDROID_PROBE_REVERSES": str(reverses),
-            }
-            if args.with_ios_ui:
-                env["MP_F7_IOS_BACKEND"] = str(args.test_binary.resolve())
-            if args.p2p or args.p2p_ui:
-                env["MP_TEST_F7_P2P_RECEIVER_SCREEN"] = "1" if args.p2p_ui else "0"
-            subprocess.run(
-                actions, check=True, env=env, timeout=260 if args.with_ios_ui else 150,
-            )
-            if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
-                raise RuntimeError("Android instrumentation did not finish successfully")
-            print(f"{test_class}: OK (1 test)")
-        except Exception:
-            print(log.read_text(), file=sys.stderr)
-            raise
+            with ExitStack() as instruments:
+                forwarded = instruments.enter_context(
+                    instrument_app(args, root, test_app, test_class, port_key, instrumentation_args),
+                )
+                env = {
+                    **os.environ,
+                    rust_program: str(Path(__file__).resolve()),
+                    "MP_ANDROID_PROBE_FORWARD": forwarded,
+                    "MP_ANDROID_PROBE_REVERSES": str(reverses),
+                }
+                if args.with_ios_ui:
+                    env["MP_F7_IOS_BACKEND"] = str(args.test_binary.resolve())
+                if args.p2p or args.p2p_ui:
+                    env["MP_TEST_F7_P2P_RECEIVER_SCREEN"] = "1" if args.p2p_ui else "0"
+                    env["MP_TEST_F7_P2P_DUAL_SCREEN"] = "1" if paired_p2p else "0"
+                if paired_p2p:
+                    env["MP_ANDROID_PROBE_SENDER_FORWARD"] = instruments.enter_context(
+                        instrument_app(
+                            args, root, P2P_SENDER_TEST_APP, test_class, port_key,
+                            ["-e", "mp.p2p.receiver_screen", "1", "-e", "mp.p2p.host_count", "1"],
+                        ),
+                    )
+                subprocess.run(
+                    actions, check=True, env=env, timeout=260 if args.with_ios_ui else 150,
+                )
         finally:
-            if instrument.poll() is None:
-                adb("shell", "am", "force-stop", test_app, check=False)
-                instrument.terminate()
-                instrument.wait(timeout=10)
             for target in reverses.read_text().splitlines():
                 adb("reverse", "--remove", target, check=False)
-            if forwarded:
-                adb("forward", "--remove", forwarded, check=False)
 
 
 def main():
@@ -180,6 +211,8 @@ def main():
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--test-binary", type=Path, required=True)
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
+    parser.add_argument("--p2p-sender-app-apk", type=Path, help="Second P2P demo APK built with mp.demo.p2pSender")
+    parser.add_argument("--p2p-sender-apk", type=Path, help="Instrumentation APK for the second P2P demo")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
     mode.add_argument("--p2p-ui", action="store_true", help="Receive and confirm messages in the Android P2P demo screen")
@@ -188,6 +221,9 @@ def main():
     args = parser.parse_args()
     if (args.p2p or args.p2p_ui) and args.demo_app_apk is None:
         parser.error("--p2p and --p2p-ui require --demo-app-apk")
+    if args.p2p_sender_app_apk or args.p2p_sender_apk:
+        if not (args.p2p_ui and args.p2p_sender_app_apk and args.p2p_sender_apk):
+            parser.error("Dual Android screens require --p2p-ui, --p2p-sender-app-apk and --p2p-sender-apk")
     if args.with_ios_ui and args.demo_app_apk is None:
         parser.error("--with-ios-ui requires --demo-app-apk")
     if args.sdk_perf and args.demo_app_apk is None:

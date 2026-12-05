@@ -1,0 +1,47 @@
+{
+  "baseRevision": "fcbb872bf6441c7d8e872cdd438ea746868b97c2",
+  "checkedDate": "2026-12-06",
+  "scope": "F7 12.2 bidirectional Android P2P demo screens on one disposable emulator",
+  "androidApi": 34,
+  "androidAbi": "arm64-v8a",
+  "postgresVersion": "17.12",
+  "network": "Loopback Auth and Wire2 WSS through ADB, guest loopback Iroh with relay and port mapping disabled",
+  "isolatedAndroidApps": {
+    "receiver": {
+      "appId": "co.mp.demo.android",
+      "appSha256": "d6d4b06c83d9e3ca98234c37bd87878c04658dcc8e6f0e0a16f948b5c6c06354",
+      "instrumentationSha256": "cbd4bf40a28af7ff6785e2491e3f8a222bb0c3bd2094067cbf6a3ab05978dc85"
+    },
+    "sender": {
+      "appId": "co.mp.demo.android.p2psender",
+      "appSha256": "39e0b0d098115887438b939a50d53bbfe4ac8d136fa84689992e42148066695c",
+      "instrumentationSha256": "e9b82ff610d31b1c2d66b9d9446f705bd0c322a1813b71fab79b71c98878de7e"
+    }
+  },
+  "installedApkHashesMatch": true,
+  "matchingSdkElfSha256": "6b585f8e73d4654f3b140a7ad003ce7a5068cc51643078d827f47c2335d795b6",
+  "loopbackSdkAarSha256": "ec41f507197a4fd821afb1a3ff3306759651fc53c3a004bd555f050a7408b3f2",
+  "loopbackPatchSha256": "f84a62f8e5454bd13501ec22ac56f0c2f9555ef404cc603df84c9c0715b6ff93",
+  "negativeChecks": {
+    "concurrentActivityStartup": "native SDK probe timed out waiting for BOUND_P2P_LISTENER",
+    "receiverOnlyInstrumentation": "native SDK probe failed: action=receiver_screen failure=IllegalStateException"
+  },
+  "contractReceipts": {
+    "dual": "BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1",
+    "receiver": "BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1",
+    "adapter": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
+  },
+  "androidInstrumentationRunsPassed": 4,
+  "postgresWire2ContractRunsPassed": 3,
+  "payloadUnitTestsPassed": 4,
+  "differentPayloadsVerifiedEachDirection": true,
+  "mailboxEmptyAfterAcknowledgement": true,
+  "postgresRowsRemainingForAcknowledgedTrace": 0,
+  "adbMappingsRemoved": true,
+  "emulatorStopped": true,
+  "testContainersRemoved": true,
+  "remaining": [
+    "Exercise complete iOS and Harmony P2P screens",
+    "Verify direct send and receive across two physical devices"
+  ]
+}

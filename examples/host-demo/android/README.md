@@ -154,6 +154,19 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py --p2p \
 
 将命令中的 `--p2p` 改为 `--p2p-ui`，即可检查接收方的实际界面。发送方继续使用生成的 Kotlin 绑定。探针通过接收方界面开启监听、读取直连消息，关闭再进入页面后连续两次同步同一邮箱项，确认后再同步并核对空列表。该模式需要专用模拟器上的空白演示配置。若两个会话运行于同一模拟器，可在临时 SDK 源码上应用 [Iroh 回环补丁](../ios/Tests/Fixtures/iroh-loopback-simulator.patch)，用回环直连且禁用公网中继和端口映射。
 
+### Android 双界面回归
+
+保存常规 Debug 应用和仪器 APK，再用相同 SDK AAR 和示例目录构建第二套，在构建命令增加 `-Pmp.demo.p2pSender=true`。两套 APK 会写入相同的 Gradle 输出路径。第二套应用的包名为 `co.mp.demo.android.p2psender`，用独立的应用存储绑定另一账号。使用专用模拟器和 Iroh 回环 AAR 运行。
+
+```sh
+scripts/migrate/test-env.sh run -- scripts/test/android-im-probe.py --p2p-ui \
+  --serial "$ANDROID_SERIAL" --test-binary "$P2P_PLATFORM_TEST_BINARY" \
+  --demo-app-apk "$P2P_PRIMARY_APP_APK" --apk "$P2P_PRIMARY_TEST_APK" \
+  --p2p-sender-app-apk "$P2P_SENDER_APP_APK" --p2p-sender-apk "$P2P_SENDER_TEST_APK"
+```
+
+两个界面分别发现并选中对端，各自通过直连发送一条不同的 1 KiB 密文。探针核对接收界面显示的对端、trace ID 和完整载荷。接收方退出后，另一界面刷新设备列表，再通过原连接提交离线密文。重新绑定的接收界面取回并确认后，探针在 Docker PostgreSQL 核对离线记录已删除。
+
 双物理设备验收继续由 F7 12.2 跟踪。
 
 ## Android 桥身份回归（BD-03）

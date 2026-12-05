@@ -762,3 +762,4 @@
 | 2026-12-06 | BF-20261206-OPEN-MIGRATION-LOCK-01 | Open Store 与 Open File 新迁移阻断启动 | core 0100、0101 / 迁移器 | 四份正向和回退 SQL 未写入迁移锁 | 锁清单、嵌入文件合同、基于迁移器的独立网关建库 | [详情](docs/bugfix/BugFix-20261206-open-store-file-migration-lock.md) |
 | 2026-12-06 | BF-20261206-SDK-ARTIFACT-SIZE-01 | SDK PR 缺少原生体积检查与六项汇总 | F6 / SDK CI | 原生测量只提供本机脚本，CI 单独保留各项 WASM 报告 | 阻断上限边界、制品配置与源码版本、失败报告留存 | [详情](docs/bugfix/BugFix-20261206-sdk-artifact-size-gate.md) |
 | 2026-12-06 | BF-20261206-SDK-LOG-REDACTION-01 | SDK 日志未命中脱敏规则仍重复分配 | F6 / SDK 日志 | 正则借用结果被反复复制，号码归一另外生成中间字符串 | 分配红绿对照、Unicode 与混合脱敏、ARM64 包及实际签名 Store 合同 | [详情](docs/bugfix/BugFix-20261206-sdk-log-redaction-allocations.md) |
+| 2026-12-06 | BF-20261206-F7-ANDROID-P2P-ACTIVITY-01 | 同一模拟器上的 P2P 双界面验收等待监听超时 | F7 / Android 验收夹具 | 两个应用同时调度前台 Activity，其中一个等待系统恢复窗口 | 监听回执控制启动顺序，双账号发现与界面收件合同 | [详情](docs/bugfix/BugFix-20261206-f7-android-p2p-activity-order.md) |
