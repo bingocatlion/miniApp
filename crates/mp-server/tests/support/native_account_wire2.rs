@@ -685,39 +685,5 @@ async fn should_exchange_wire2_messages_after_dart_native_account_login() {
 
 /// Installs the temporary loopback certificate only in this test's SDK subprocess.
 async fn run_with_tls(test: &str) {
-    let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("tls.conf");
-    fs::write(&config,
-        "[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\nCN = localhost\n[ext]\nsubjectAltName = IP:127.0.0.1\nbasicConstraints = critical,CA:FALSE\n"
-    ).unwrap();
-    let cert = directory.path().join("cert.pem");
-    let generated = Command::new("openssl")
-        .args([
-            "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config",
-        ])
-        .arg(config)
-        .arg("-out")
-        .arg(&cert)
-        .arg("-keyout")
-        .arg(directory.path().join("tls.key"))
-        .output()
-        .await
-        .unwrap();
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
-    );
-    let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture", "--include-ignored"])
-        .env(TLS_DIR, directory.path())
-        .env("SSL_CERT_FILE", cert)
-        .kill_on_drop(true)
-        .status()
-        .await
-        .unwrap();
-    assert!(
-        status.success(),
-        "native account Wire2 subprocess exited with {status}"
-    );
+    super::run_with_test_tls(test, TLS_DIR).await;
 }

@@ -22,6 +22,7 @@ mod auth;
 mod consent;
 mod credential_store;
 mod files;
+mod request;
 mod store;
 pub use auth::{AuthClient, AuthPrompt, Authorization, AuthorizeResult, UserInfo};
 use consent::NativeConsentUi;
@@ -31,6 +32,10 @@ pub use consent::{
 use credential_store::NativeCredentialStore;
 pub use credential_store::PlatformSecureCredentialStore;
 pub use files::OpenFileQueue;
+pub use request::{
+    RequestClient, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
+    TrustedRequestResponse,
+};
 pub use store::StoreClient;
 
 /// Failure to invoke or attach a host bridge operation.

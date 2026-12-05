@@ -23,9 +23,11 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_method_appsession_im",
     "uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2",
     "uniffi_mp_sdk_ffi_fn_constructor_filemanager_open_local",
+    "uniffi_mp_sdk_ffi_fn_method_appsession_request",
+    "uniffi_mp_sdk_ffi_fn_method_requestclient_send",
 }
-HOST_CLASSES = ("MpSdkBuilder", "MpSdk", "AppSession", "ImClient", "FileManager", "KeystoreSecureStorage")
-HOST_SUSPEND_METHODS = (("MpSdkBuilder", "build"), ("MpSdk", "bindApp"))
+HOST_CLASSES = ("MpSdkBuilder", "MpSdk", "AppSession", "ImClient", "FileManager", "RequestClient", "KeystoreSecureStorage")
+HOST_SUSPEND_METHODS = (("MpSdkBuilder", "build"), ("MpSdk", "bindApp"), ("RequestClient", "send"))
 LEGACY_CLASSES = ("SdkClient", "SdkConfig", "AuthManager", "AuthEventListener", "FileClient")
 LEGACY_SYMBOLS = {
     "mp_sdk_ffi_create_client",

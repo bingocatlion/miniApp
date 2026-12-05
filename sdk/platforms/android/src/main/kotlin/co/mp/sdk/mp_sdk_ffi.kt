@@ -2039,6 +2039,12 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2132,6 +2138,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_request(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_appsession_store(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(`ptr`: Pointer,`listener`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -2990,6 +2998,12 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(`ptr`: Pointer,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_clone_requestclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_requestclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_requestclient_send(`ptr`: Pointer,`options`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -3211,6 +3225,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_request(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_store(
     ): Short
@@ -3940,6 +3956,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_requestclient_send(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_storeclient_clear(
@@ -4087,6 +4105,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_request() != 12322.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_store() != 39697.toShort()) {
@@ -5181,6 +5202,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_requestclient_send() != 32063.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5360,6 +5384,29 @@ public object FfiConverterUByte: FfiConverter<UByte, Byte> {
 
     override fun write(value: UByte, buf: ByteBuffer) {
         buf.put(value.toByte())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterUShort: FfiConverter<UShort, Short> {
+    override fun lift(value: Short): UShort {
+        return value.toUShort()
+    }
+
+    override fun read(buf: ByteBuffer): UShort {
+        return lift(buf.getShort())
+    }
+
+    override fun lower(value: UShort): Short {
+        return value.toShort()
+    }
+
+    override fun allocationSize(value: UShort) = 2UL
+
+    override fun write(value: UShort, buf: ByteBuffer) {
+        buf.putShort(value.toShort())
     }
 }
 
@@ -6248,6 +6295,8 @@ public interface AppSessionInterface {
 
     suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
 
+    fun `request`(): RequestClient
+
     fun `store`(): StoreClient
 
     fun `subscribeImMessages`(`listener`: ImMessageListener): Subscription
@@ -6512,6 +6561,19 @@ open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
         SdkException.ErrorHandler,
     )
     }
+
+
+    @Throws(SdkException::class)override fun `request`(): RequestClient {
+            return FfiConverterTypeRequestClient.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_request(
+        it, _status)
+}
+    }
+    )
+    }
+
 
 
     @Throws(SdkException::class)override fun `store`(): StoreClient {
@@ -20309,6 +20371,250 @@ public object FfiConverterTypeProgressListener: FfiConverter<ProgressListener, P
 //
 
 
+public interface RequestClientInterface {
+
+    suspend fun `send`(`options`: TrustedRequestOptions): TrustedRequestResponse
+
+    companion object
+}
+
+open class RequestClient: Disposable, AutoCloseable, RequestClientInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_requestclient(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_requestclient(pointer!!, status)
+        }
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `send`(`options`: TrustedRequestOptions) : TrustedRequestResponse {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_requestclient_send(
+                thisPtr,
+                FfiConverterTypeTrustedRequestOptions.lower(`options`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeTrustedRequestResponse.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRequestClient: FfiConverter<RequestClient, Pointer> {
+
+    override fun lower(value: RequestClient): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): RequestClient {
+        return RequestClient(value)
+    }
+
+    override fun read(buf: ByteBuffer): RequestClient {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: RequestClient) = 8UL
+
+    override fun write(value: RequestClient, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface SdkUpdateListener {
 
     fun `onUpdate`(`event`: SdkUpdateEvent)
@@ -23195,6 +23501,122 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
 
 
 
+data class TrustedRequestHeader (
+    val `name`: kotlin.String,
+    val `value`: kotlin.ByteArray
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrustedRequestHeader: FfiConverterRustBuffer<TrustedRequestHeader> {
+    override fun read(buf: ByteBuffer): TrustedRequestHeader {
+        return TrustedRequestHeader(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrustedRequestHeader) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterByteArray.allocationSize(value.`value`)
+    )
+
+    override fun write(value: TrustedRequestHeader, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterByteArray.write(value.`value`, buf)
+    }
+}
+
+
+
+data class TrustedRequestOptions (
+    val `url`: kotlin.String,
+    val `method`: TrustedRequestMethod,
+    val `headers`: List<TrustedRequestHeader>,
+    val `body`: kotlin.ByteArray?,
+    val `timeoutMs`: kotlin.ULong,
+    val `tokenScopes`: List<kotlin.String>?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrustedRequestOptions: FfiConverterRustBuffer<TrustedRequestOptions> {
+    override fun read(buf: ByteBuffer): TrustedRequestOptions {
+        return TrustedRequestOptions(
+            FfiConverterString.read(buf),
+            FfiConverterTypeTrustedRequestMethod.read(buf),
+            FfiConverterSequenceTypeTrustedRequestHeader.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrustedRequestOptions) = (
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterTypeTrustedRequestMethod.allocationSize(value.`method`) +
+            FfiConverterSequenceTypeTrustedRequestHeader.allocationSize(value.`headers`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`body`) +
+            FfiConverterULong.allocationSize(value.`timeoutMs`) +
+            FfiConverterOptionalSequenceString.allocationSize(value.`tokenScopes`)
+    )
+
+    override fun write(value: TrustedRequestOptions, buf: ByteBuffer) {
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterTypeTrustedRequestMethod.write(value.`method`, buf)
+            FfiConverterSequenceTypeTrustedRequestHeader.write(value.`headers`, buf)
+            FfiConverterOptionalByteArray.write(value.`body`, buf)
+            FfiConverterULong.write(value.`timeoutMs`, buf)
+            FfiConverterOptionalSequenceString.write(value.`tokenScopes`, buf)
+    }
+}
+
+
+
+data class TrustedRequestResponse (
+    val `statusCode`: kotlin.UShort,
+    val `headers`: List<TrustedRequestHeader>,
+    val `body`: kotlin.ByteArray
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrustedRequestResponse: FfiConverterRustBuffer<TrustedRequestResponse> {
+    override fun read(buf: ByteBuffer): TrustedRequestResponse {
+        return TrustedRequestResponse(
+            FfiConverterUShort.read(buf),
+            FfiConverterSequenceTypeTrustedRequestHeader.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TrustedRequestResponse) = (
+            FfiConverterUShort.allocationSize(value.`statusCode`) +
+            FfiConverterSequenceTypeTrustedRequestHeader.allocationSize(value.`headers`) +
+            FfiConverterByteArray.allocationSize(value.`body`)
+    )
+
+    override fun write(value: TrustedRequestResponse, buf: ByteBuffer) {
+            FfiConverterUShort.write(value.`statusCode`, buf)
+            FfiConverterSequenceTypeTrustedRequestHeader.write(value.`headers`, buf)
+            FfiConverterByteArray.write(value.`body`, buf)
+    }
+}
+
+
+
 
 enum class AuthPrompt {
 
@@ -24845,6 +25267,39 @@ public object FfiConverterTypeStorageBackendType: FfiConverterRustBuffer<Storage
 
 
 
+enum class TrustedRequestMethod {
+
+    GET,
+    POST,
+    PUT,
+    PATCH,
+    DELETE;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTrustedRequestMethod: FfiConverterRustBuffer<TrustedRequestMethod> {
+    override fun read(buf: ByteBuffer) = try {
+        TrustedRequestMethod.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TrustedRequestMethod) = 4UL
+
+    override fun write(value: TrustedRequestMethod, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 /**
  * @suppress
  */
@@ -26082,6 +26537,34 @@ public object FfiConverterSequenceTypeSdkDialogSummary: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSdkDialogSummary.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTrustedRequestHeader: FfiConverterRustBuffer<List<TrustedRequestHeader>> {
+    override fun read(buf: ByteBuffer): List<TrustedRequestHeader> {
+        val len = buf.getInt()
+        return List<TrustedRequestHeader>(len) {
+            FfiConverterTypeTrustedRequestHeader.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TrustedRequestHeader>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTrustedRequestHeader.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TrustedRequestHeader>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTrustedRequestHeader.write(it, buf)
         }
     }
 }

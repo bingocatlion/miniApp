@@ -415,6 +415,22 @@ fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
+    typealias FfiType = UInt16
+    typealias SwiftType = UInt16
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt16 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
     typealias FfiType = UInt32
     typealias SwiftType = UInt32
@@ -893,6 +909,8 @@ public protocol AppSessionProtocol : AnyObject {
 
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws 
     
+    func request() throws  -> RequestClient
+
     func store() throws  -> StoreClient
     
     func subscribeImMessages(listener: ImMessageListener) throws  -> Subscription
@@ -1084,6 +1102,13 @@ open func registerPushToken(provider: ImPushTokenProvider, token: String)async t
             liftFunc: { $0 },
             errorHandler: FfiConverterTypeSdkError.lift
         )
+}
+
+open func request()throws  -> RequestClient {
+    return try  FfiConverterTypeRequestClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_request(self.uniffiClonePointer(),$0
+    )
+})
 }
     
 open func store()throws  -> StoreClient {
@@ -11248,6 +11273,136 @@ public func FfiConverterTypeProgressListener_lower(_ value: ProgressListener) ->
 
 
 
+public protocol RequestClientProtocol : AnyObject {
+
+    func send(options: TrustedRequestOptions) async throws  -> TrustedRequestResponse
+
+}
+
+open class RequestClient:
+    RequestClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_requestclient(self.pointer, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_requestclient(pointer, $0) }
+    }
+
+
+
+
+open func send(options: TrustedRequestOptions)async throws  -> TrustedRequestResponse {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_requestclient_send(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeTrustedRequestOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeTrustedRequestResponse.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRequestClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = RequestClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> RequestClient {
+        return RequestClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: RequestClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RequestClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: RequestClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRequestClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> RequestClient {
+    return try FfiConverterTypeRequestClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRequestClient_lower(_ value: RequestClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeRequestClient.lower(value)
+}
+
+
+
+
 public protocol SdkUpdateListener : AnyObject {
     
     func onUpdate(event: SdkUpdateEvent) 
@@ -15605,6 +15760,244 @@ public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer 
     return FfiConverterTypeSyncReport.lower(value)
 }
 
+
+public struct TrustedRequestHeader {
+    public var name: String
+    public var value: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, value: Data) {
+        self.name = name
+        self.value = value
+    }
+}
+
+
+
+extension TrustedRequestHeader: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestHeader, rhs: TrustedRequestHeader) -> Bool {
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.value != rhs.value {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(value)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestHeader: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestHeader {
+        return
+            try TrustedRequestHeader(
+                name: FfiConverterString.read(from: &buf),
+                value: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestHeader, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterData.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestHeader_lift(_ buf: RustBuffer) throws -> TrustedRequestHeader {
+    return try FfiConverterTypeTrustedRequestHeader.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestHeader_lower(_ value: TrustedRequestHeader) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestHeader.lower(value)
+}
+
+
+public struct TrustedRequestOptions {
+    public var url: String
+    public var method: TrustedRequestMethod
+    public var headers: [TrustedRequestHeader]
+    public var body: Data?
+    public var timeoutMs: UInt64
+    public var tokenScopes: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, method: TrustedRequestMethod, headers: [TrustedRequestHeader], body: Data?, timeoutMs: UInt64, tokenScopes: [String]?) {
+        self.url = url
+        self.method = method
+        self.headers = headers
+        self.body = body
+        self.timeoutMs = timeoutMs
+        self.tokenScopes = tokenScopes
+    }
+}
+
+
+
+extension TrustedRequestOptions: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestOptions, rhs: TrustedRequestOptions) -> Bool {
+        if lhs.url != rhs.url {
+            return false
+        }
+        if lhs.method != rhs.method {
+            return false
+        }
+        if lhs.headers != rhs.headers {
+            return false
+        }
+        if lhs.body != rhs.body {
+            return false
+        }
+        if lhs.timeoutMs != rhs.timeoutMs {
+            return false
+        }
+        if lhs.tokenScopes != rhs.tokenScopes {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(url)
+        hasher.combine(method)
+        hasher.combine(headers)
+        hasher.combine(body)
+        hasher.combine(timeoutMs)
+        hasher.combine(tokenScopes)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestOptions {
+        return
+            try TrustedRequestOptions(
+                url: FfiConverterString.read(from: &buf),
+                method: FfiConverterTypeTrustedRequestMethod.read(from: &buf),
+                headers: FfiConverterSequenceTypeTrustedRequestHeader.read(from: &buf),
+                body: FfiConverterOptionData.read(from: &buf),
+                timeoutMs: FfiConverterUInt64.read(from: &buf),
+                tokenScopes: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeTrustedRequestMethod.write(value.method, into: &buf)
+        FfiConverterSequenceTypeTrustedRequestHeader.write(value.headers, into: &buf)
+        FfiConverterOptionData.write(value.body, into: &buf)
+        FfiConverterUInt64.write(value.timeoutMs, into: &buf)
+        FfiConverterOptionSequenceString.write(value.tokenScopes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestOptions_lift(_ buf: RustBuffer) throws -> TrustedRequestOptions {
+    return try FfiConverterTypeTrustedRequestOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestOptions_lower(_ value: TrustedRequestOptions) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestOptions.lower(value)
+}
+
+
+public struct TrustedRequestResponse {
+    public var statusCode: UInt16
+    public var headers: [TrustedRequestHeader]
+    public var body: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(statusCode: UInt16, headers: [TrustedRequestHeader], body: Data) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.body = body
+    }
+}
+
+
+
+extension TrustedRequestResponse: Equatable, Hashable {
+    public static func ==(lhs: TrustedRequestResponse, rhs: TrustedRequestResponse) -> Bool {
+        if lhs.statusCode != rhs.statusCode {
+            return false
+        }
+        if lhs.headers != rhs.headers {
+            return false
+        }
+        if lhs.body != rhs.body {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(statusCode)
+        hasher.combine(headers)
+        hasher.combine(body)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestResponse: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestResponse {
+        return
+            try TrustedRequestResponse(
+                statusCode: FfiConverterUInt16.read(from: &buf),
+                headers: FfiConverterSequenceTypeTrustedRequestHeader.read(from: &buf),
+                body: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TrustedRequestResponse, into buf: inout [UInt8]) {
+        FfiConverterUInt16.write(value.statusCode, into: &buf)
+        FfiConverterSequenceTypeTrustedRequestHeader.write(value.headers, into: &buf)
+        FfiConverterData.write(value.body, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestResponse_lift(_ buf: RustBuffer) throws -> TrustedRequestResponse {
+    return try FfiConverterTypeTrustedRequestResponse.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestResponse_lower(_ value: TrustedRequestResponse) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestResponse.lower(value)
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
@@ -17682,6 +18075,91 @@ extension StorageBackendType: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum TrustedRequestMethod {
+
+    case get
+    case post
+    case put
+    case patch
+    case delete
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTrustedRequestMethod: FfiConverterRustBuffer {
+    typealias SwiftType = TrustedRequestMethod
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TrustedRequestMethod {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .get
+
+        case 2: return .post
+
+        case 3: return .put
+
+        case 4: return .patch
+
+        case 5: return .delete
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TrustedRequestMethod, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .get:
+            writeInt(&buf, Int32(1))
+
+
+        case .post:
+            writeInt(&buf, Int32(2))
+
+
+        case .put:
+            writeInt(&buf, Int32(3))
+
+
+        case .patch:
+            writeInt(&buf, Int32(4))
+
+
+        case .delete:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestMethod_lift(_ buf: RustBuffer) throws -> TrustedRequestMethod {
+    return try FfiConverterTypeTrustedRequestMethod.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTrustedRequestMethod_lower(_ value: TrustedRequestMethod) -> RustBuffer {
+    return FfiConverterTypeTrustedRequestMethod.lower(value)
+}
+
+
+
+extension TrustedRequestMethod: Equatable, Hashable {}
+
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -18686,6 +19164,31 @@ fileprivate struct FfiConverterSequenceTypeSdkDialogSummary: FfiConverterRustBuf
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeTrustedRequestHeader: FfiConverterRustBuffer {
+    typealias SwiftType = [TrustedRequestHeader]
+
+    public static func write(_ value: [TrustedRequestHeader], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTrustedRequestHeader.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TrustedRequestHeader] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TrustedRequestHeader]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTrustedRequestHeader.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
     public static func write(_ value: [String: String], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -18870,6 +19373,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_request() != 12322) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_store() != 39697) {
@@ -19962,6 +20468,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_requestclient_send() != 32063) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576) {

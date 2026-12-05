@@ -271,6 +271,7 @@
   - 2026-12-05 文件迁移的 Open API 元数据和签名下载已接通。实库合同验证用户和机密客户端授权、跨租户／应用／账号拒绝、删除和撤销后的读保护与实际对象取回。SDK 下载接入和旧文件调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-read.md)
   - 2026-12-05 原生 `AppSession` 提供文件元数据和签名下载。回环合同覆盖凭据隔离、长度不符、二次跳转和解绑。Swift 类型检查与 Kotlin Release 编译通过，原生宿主经本地 Auth、PostgreSQL 与签名对象存储读取已发布文件并核对字节。旧 `FileClient` 初始化仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
   - 2026-12-05 标准 Swift 和 Kotlin 将授权传输交给 `AppSession`，本地媒体通过 `FileManager.openLocal` 打开缓存。旧 HTTP 认证和文件客户端构造迁入显式兼容构建。继续核对 §2.1 其余应用门面和端口，以及启用 IM 的 Web 构建兼容导出。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-local-media.md)
+  - 2026-12-05 Swift 和 Kotlin 提供 `AppSession.request().send()`。真实签发方和回环 HTTPS 服务验收匿名请求、应用 Bearer、字节响应、重复头和重定向状态。白名单、保留头、作用域、离线和解绑拒绝契约通过。应用媒体、上报及其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-trusted-request.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

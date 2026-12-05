@@ -177,6 +177,28 @@ val media = FileManager.openLocal(mediaCacheDirectory.absolutePath)
 val file = media.importLocalMediaFile(sourceFile.absolutePath, null)
 ```
 
+### Swift 和 Kotlin 的受信请求
+
+`AppSession.request().send()` 按当前启动票据校验 `request` 能力和 HTTPS 域名。宿主传入方法、字节请求体和毫秒截止时间，收到开发者服务器的实际 HTTP 状态、响应字节和各头字段。相同头名可出现多次。
+
+`tokenScopes` 为 Swift 的 `nil` 或 Kotlin 的 `null` 时使用匿名请求。传入非空作用域列表时，SDK 从当前应用授权取得 Bearer。宿主提供的 `Authorization`、`Cookie`、`Host` 和 `Proxy-Authorization` 会被拒绝。传输失败返回 9001，超时返回 9002。重定向状态直接返回给宿主。 [内核请求契约](mp-sdk-core.md#rust-宿主受信请求)
+
+```swift
+let client = try appSession.request()
+let reply = try await client.send(options: TrustedRequestOptions(
+    url: developerURL.absoluteString, method: .post, headers: [],
+    body: payload, timeoutMs: 5000, tokenScopes: nil
+))
+```
+
+```kotlin
+val client = appSession.request()
+val reply = client.send(TrustedRequestOptions(
+    url = developerUrl, method = TrustedRequestMethod.POST, headers = emptyList(),
+    body = payload, timeoutMs = 5000uL, tokenScopes = null,
+))
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -456,7 +478,8 @@ interface MpSdk {
 };
 interface AppSession {
   AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
-  RequestClient request(); TrackClient track();
+  [Throws=SdkError] RequestClient request();
+  TrackClient track();
   [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
   [Async, Throws=SdkError] OpenFileMetadata file_metadata(string file_ref);
   [Async, Throws=SdkError] OpenFileMetadata download_file_to_path(string file_ref, string destination);
@@ -484,6 +507,9 @@ interface StoreClient {
   [Async, Throws=SdkError] KvPage query(string prefix, u32 limit, string? cursor);
   [Async, Throws=SdkError] u64 clear();
   [Async, Throws=SdkError] SyncReport sync();
+};
+interface RequestClient {
+  [Async, Throws=SdkError] TrustedRequestResponse send(TrustedRequestOptions options);
 };
 interface Subscription { void cancel(); };                  // 幂等，任意线程
 [Trait, WithForeign] interface EventListener { void on_event(string event_json); };

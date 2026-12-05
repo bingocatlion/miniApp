@@ -231,6 +231,9 @@ interface AppSession {
     [Throws=SdkError]
     StoreClient store();
 
+    [Throws=SdkError]
+    RequestClient request();
+
     [Async, Throws=SdkError]
     string upload_file(string filename, string content_type, bytes data);
 
@@ -347,6 +350,33 @@ interface StoreClient {
 
     [Async, Throws=SdkError]
     SyncReport sync();
+};
+
+enum TrustedRequestMethod { "Get", "Post", "Put", "Patch", "Delete" };
+
+dictionary TrustedRequestHeader {
+    string name;
+    bytes value;
+};
+
+dictionary TrustedRequestOptions {
+    string url;
+    TrustedRequestMethod method;
+    sequence<TrustedRequestHeader> headers;
+    bytes? body;
+    u64 timeout_ms;
+    sequence<string>? token_scopes;
+};
+
+dictionary TrustedRequestResponse {
+    u16 status_code;
+    sequence<TrustedRequestHeader> headers;
+    bytes body;
+};
+
+interface RequestClient {
+    [Async, Throws=SdkError]
+    TrustedRequestResponse send(TrustedRequestOptions options);
 };
 
 interface OpenFileQueue {

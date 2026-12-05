@@ -33,6 +33,9 @@ mod store;
 #[path = "native_account_files.rs"]
 mod files;
 
+#[path = "native_account_request.rs"]
+mod request;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;
@@ -43,6 +46,43 @@ const DELIVERY_KEY: &str = "local-native-sdk-notify";
 const HOST_KEY_REF: &str = "local:native-sdk-host";
 const TENANT_KEY_REF: &str = "local:native-sdk-tenant";
 const CDN_KEY_REF: &str = "local:native-sdk-cdn";
+
+/// Runs one SDK contract with temporary loopback trust confined to its subprocess.
+async fn run_with_test_tls(test: &str, tls_env: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("tls.conf");
+    std::fs::write(&config,
+        "[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\nCN = localhost\n[ext]\nsubjectAltName = DNS:localhost,IP:127.0.0.1\nbasicConstraints = critical,CA:FALSE\n"
+    ).unwrap();
+    let cert = directory.path().join("cert.pem");
+    let generated = tokio::process::Command::new("openssl")
+        .args([
+            "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config",
+        ])
+        .arg(config)
+        .arg("-out")
+        .arg(&cert)
+        .arg("-keyout")
+        .arg(directory.path().join("tls.key"))
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let status = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture", "--include-ignored"])
+        .env(tls_env, directory.path())
+        .env("SSL_CERT_FILE", cert)
+        .env("NO_PROXY", "localhost,127.0.0.1")
+        .kill_on_drop(true)
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "loopback SDK test exited with {status}");
+}
 
 struct FixtureSigner(SigningKey);
 

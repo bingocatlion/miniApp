@@ -812,6 +812,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(void*_Nonnull pt
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REQUEST
+void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_request(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_STORE
 void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_store(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -2957,6 +2962,21 @@ void uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(void*_N
 void uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(void*_Nonnull ptr, RustBuffer stage_name, RustBuffer stage_description, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_REQUESTCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_REQUESTCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_requestclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_REQUESTCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_REQUESTCLIENT
+void uniffi_mp_sdk_ffi_fn_free_requestclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_REQUESTCLIENT_SEND
+uint64_t uniffi_mp_sdk_ffi_fn_method_requestclient_send(void*_Nonnull ptr, RustBuffer options
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKUPDATELISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_SDKUPDATELISTENER
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3539,6 +3559,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_REQUEST
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_request(void
     
 );
 #endif
@@ -5724,6 +5750,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_progress_with_spe
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PROGRESSLISTENER_ON_STAGE_CHANGED
 uint16_t uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_REQUESTCLIENT_SEND
+uint16_t uniffi_mp_sdk_ffi_checksum_method_requestclient_send(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_SDKUPDATELISTENER_ON_UPDATE
