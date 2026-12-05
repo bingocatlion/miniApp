@@ -374,6 +374,14 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "suspend fun openFileQueue(): OpenFileQueue",
         ),
         (
+            "func fileMetadata(fileRef: String) async throws",
+            "suspend fun fileMetadata(fileRef: kotlin.String): OpenFileMetadata",
+        ),
+        (
+            "func downloadFileToPath(fileRef: String, destination: String) async throws",
+            "suspend fun downloadFileToPath(fileRef: kotlin.String, destination: kotlin.String): OpenFileMetadata",
+        ),
+        (
             "func enqueueUpload(filename: String, contentType: String, data: Data) async throws",
             "suspend fun enqueueUpload(filename: kotlin.String, contentType: kotlin.String, data: kotlin.ByteArray): FileTransferTask",
         ),

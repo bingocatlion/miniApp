@@ -108,6 +108,8 @@ pub use messaging::{
 };
 #[cfg(feature = "host")]
 pub use mp_sdk_core::app_store::{KvEntry, KvPage, SyncReport};
+#[cfg(feature = "host")]
+pub use mp_sdk_core::open_files::OpenFileMetadata;
 #[cfg(feature = "p2p")]
 pub use p2p::{P2pChatService, P2pDeliveryAck, P2pServerState, P2pTransportCapability};
 #[cfg(feature = "p2p")]

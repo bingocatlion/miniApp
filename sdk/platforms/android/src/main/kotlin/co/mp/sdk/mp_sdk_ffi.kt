@@ -2205,6 +2205,10 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2285,6 +2289,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_appsession_auth(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_download_file_to_path(`ptr`: Pointer,`fileRef`: RustBuffer.ByValue,`destination`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_file_metadata(`ptr`: Pointer,`fileRef`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_im(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_im_with_consent(`ptr`: Pointer,
@@ -3489,6 +3497,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_auth(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_im(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_im_with_consent(
@@ -4467,6 +4479,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_auth() != 62904.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path() != 1602.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata() != 59972.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_im() != 14740.toShort()) {
@@ -6800,6 +6818,10 @@ public interface AppSessionInterface {
 
     fun `auth`(): AuthClient
 
+    suspend fun `downloadFileToPath`(`fileRef`: kotlin.String, `destination`: kotlin.String): OpenFileMetadata
+
+    suspend fun `fileMetadata`(`fileRef`: kotlin.String): OpenFileMetadata
+
     suspend fun `im`(): ImClient
 
     suspend fun `imWithConsent`(): ImClient
@@ -6926,6 +6948,48 @@ open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
     )
     }
 
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `downloadFileToPath`(`fileRef`: kotlin.String, `destination`: kotlin.String) : OpenFileMetadata {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_download_file_to_path(
+                thisPtr,
+                FfiConverterString.lower(`fileRef`),FfiConverterString.lower(`destination`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeOpenFileMetadata.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `fileMetadata`(`fileRef`: kotlin.String) : OpenFileMetadata {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_file_metadata(
+                thisPtr,
+                FfiConverterString.lower(`fileRef`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeOpenFileMetadata.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
 
 
     @Throws(SdkException::class)
@@ -25043,6 +25107,50 @@ public object FfiConverterTypeNetworkStats: FfiConverterRustBuffer<NetworkStats>
             FfiConverterUInt.write(value.`failedRequests`, buf)
             FfiConverterDouble.write(value.`averageResponseTimeMs`, buf)
             FfiConverterULong.write(value.`lastActivityAt`, buf)
+    }
+}
+
+
+
+data class OpenFileMetadata (
+    val `fileRef`: kotlin.String,
+    val `filename`: kotlin.String,
+    val `size`: kotlin.ULong,
+    val `contentType`: kotlin.String,
+    val `createdAt`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOpenFileMetadata: FfiConverterRustBuffer<OpenFileMetadata> {
+    override fun read(buf: ByteBuffer): OpenFileMetadata {
+        return OpenFileMetadata(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OpenFileMetadata) = (
+            FfiConverterString.allocationSize(value.`fileRef`) +
+            FfiConverterString.allocationSize(value.`filename`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterString.allocationSize(value.`contentType`) +
+            FfiConverterString.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: OpenFileMetadata, buf: ByteBuffer) {
+            FfiConverterString.write(value.`fileRef`, buf)
+            FfiConverterString.write(value.`filename`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterString.write(value.`contentType`, buf)
+            FfiConverterString.write(value.`createdAt`, buf)
     }
 }
 

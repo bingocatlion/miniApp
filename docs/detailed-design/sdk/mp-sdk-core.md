@@ -937,6 +937,18 @@ let file_ref = app.upload_file_checkpointed(
 
 首次预签名响应丢失时使用已保存的请求 ID 重放，再续签同一个会话。收到过会话引用时直接调用续签，使用存储确认的 `uploaded_parts` 和补传链接。检查点已保存全部 ETag 时直接重放原完成请求。`AppSession` 持久上传队列通过同一套检查点流程处理每次尝试。
 
+### Open API 文件读取
+
+绑定应用使用 `AppSession::file_metadata` 读取已发布文件的引用、原始名称、字节数、MIME 类型和创建时间。当前启动票据需要 `file` 能力及 `file.read` 权限，读取以应用及当前账号为范围。
+
+原生宿主可以调用 `AppSession::download_file_to_path`。SDK 先读取元数据，再向签发方获取单次 302 跳转提供的短期对象地址。签发方使用当前应用 Bearer，对象请求只携带签名链接。对象地址支持 HTTPS 与本机回环 HTTP。SDK 要求对象返回 200，并在流式写入时验证实际字节数。宿主选择的目标路径必须有现存父目录。SDK 先写入同目录的私有临时文件，校验通过后原子替换目标。网络失败、长度不符或绑定失效时保留原文件。
+
+```rust,ignore
+let metadata = app.file_metadata(&file_ref).await?;
+let downloaded = app.download_file_to_path(&file_ref, destination).await?;
+assert_eq!(downloaded.file_ref, metadata.file_ref);
+```
+
 ### Rust 宿主事件入队
 
 `MpSdk::event_queue` 使用已配置设备和规范应用 ID 打开 `evq::v1::{app_id}`。存储按平台 origin、宿主、设备和应用隔离。原生使用 SQLite，浏览器使用 IndexedDB。队列以序列化后的事件数组计量，超过 5,000 条或 2 MiB 时淘汰最早的记录。每批入队使用一个事务。未提供的 `event_id` 在入队时生成，重开后保留供服务端去重。

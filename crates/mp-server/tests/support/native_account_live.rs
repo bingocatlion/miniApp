@@ -303,7 +303,11 @@ impl NativeAccountStack {
                     let reply = forward.body(body).send().await.unwrap();
                     let status =
                         actix_web::http::StatusCode::from_u16(reply.status().as_u16()).unwrap();
-                    HttpResponse::build(status)
+                    let mut response = HttpResponse::build(status);
+                    if let Some(location) = reply.headers().get(reqwest::header::LOCATION) {
+                        response.insert_header(("location", location.to_str().unwrap()));
+                    }
+                    response
                         .content_type("application/json")
                         .body(reply.bytes().await.unwrap())
                 }
@@ -313,7 +317,15 @@ impl NativeAccountStack {
                 .route("/v1/open/store:push", web::post().to(relay.clone()))
                 .route("/v1/open/store", web::get().to(relay.clone()))
                 .route("/v1/open/files:presign", web::post().to(relay.clone()))
-                .route("/v1/open/files/{file}:complete", web::post().to(relay))
+                .route(
+                    "/v1/open/files/{file}:complete",
+                    web::post().to(relay.clone()),
+                )
+                .route(
+                    "/v1/open/files/{file}:download",
+                    web::get().to(relay.clone()),
+                )
+                .route("/v1/open/files/{file}", web::get().to(relay))
         })
         .workers(1)
         .listen(listener)

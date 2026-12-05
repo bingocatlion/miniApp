@@ -235,6 +235,12 @@ interface AppSession {
     string upload_file(string filename, string content_type, bytes data);
 
     [Async, Throws=SdkError]
+    OpenFileMetadata file_metadata(string file_ref);
+
+    [Async, Throws=SdkError]
+    OpenFileMetadata download_file_to_path(string file_ref, string destination);
+
+    [Async, Throws=SdkError]
     OpenFileQueue open_file_queue();
 
     // @feature(im) begin
@@ -634,6 +640,16 @@ dictionary FileOperation {
     boolean is_resumable;
     u64? resume_offset;
 };
+
+// @feature(host) begin
+dictionary OpenFileMetadata {
+    string file_ref;
+    string filename;
+    u64 size;
+    string content_type;
+    string created_at;
+};
+// @feature(host) end
 
 dictionary FileTransferTask {
     string task_id;

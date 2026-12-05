@@ -1,4 +1,4 @@
-//! Native application-scoped upload against the serving API and signed object storage.
+//! Native application-scoped transfer against the serving API and signed object storage.
 
 use super::{Durable, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
 use diesel::{connection::SimpleConnection, sql_types::Uuid as SqlUuid, RunQueryDsl};
@@ -13,7 +13,8 @@ use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 const MIME: &str = "text/plain";
-const SCOPE: &str = "file.write";
+const WRITE_SCOPE: &str = "file.write";
+const READ_SCOPE: &str = "file.read";
 
 impl PlatformDeviceSigner for FixtureSigner {
     /// Signs the server's device challenge through the native SDK port.
@@ -22,13 +23,13 @@ impl PlatformDeviceSigner for FixtureSigner {
     }
 }
 
-struct AllowUploads;
+struct AllowFiles;
 
-impl PlatformConsentUi for AllowUploads {
-    /// Approves the file-write permission presented by the local issuer.
+impl PlatformConsentUi for AllowFiles {
+    /// Approves the requested file permission presented by the local issuer.
     fn show_consent(&self, prompt: ConsentPrompt, callback: Arc<ConsentCallback>) {
         let granted_scopes: Vec<_> = prompt.scopes.into_iter().map(|scope| scope.scope).collect();
-        assert_eq!(granted_scopes, [SCOPE]);
+        assert!(granted_scopes == [WRITE_SCOPE] || granted_scopes == [READ_SCOPE]);
         callback.complete(ConsentDecision::Approve { granted_scopes });
     }
 }
@@ -42,7 +43,7 @@ async fn open_host(stack: &mut NativeAccountStack) -> Arc<MpSdk> {
         "INSERT INTO mp_saas.tenant_plan (id, name, max_file_mb, file_quota_gb)
              VALUES ('{plan}', 'Open upload SDK plan', 1, 1);
          UPDATE public.tenants SET plan_id='{plan}' WHERE id='{tenant}';
-         UPDATE mp_miniapp.miniapp SET approved_scopes=ARRAY['openid','file.write']
+         UPDATE mp_miniapp.miniapp SET approved_scopes=ARRAY['openid','file.write','file.read']
              WHERE tenant_id='{tenant}' AND app_id='{app}';
          INSERT INTO mp_auth.scope_catalog
              (scope, title_i18n, description_i18n, consent_required, tenant_disableable)
@@ -76,7 +77,7 @@ async fn open_host(stack: &mut NativeAccountStack) -> Arc<MpSdk> {
         Arc::new(FixtureSigner(signer)),
     )
     .unwrap();
-    builder.set_consent_ui(Arc::new(AllowUploads)).unwrap();
+    builder.set_consent_ui(Arc::new(AllowFiles)).unwrap();
     let sdk = builder.build().await.unwrap();
     sdk.request_native_otp(CONTACT.into(), NativeOtpPurpose::Register)
         .await
@@ -101,7 +102,7 @@ async fn bind(sdk: &MpSdk, app: &str) -> Arc<AppSession> {
         .unwrap()
 }
 
-/// Exercises direct and queued uploads through the native entry points and the real Open API.
+/// Exercises uploads and signed reads through the native entry points and the real Open API.
 #[actix_web::test]
 async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host() {
     let mut stack = NativeAccountStack::start().await;
@@ -110,7 +111,7 @@ async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host(
     session
         .auth()
         .unwrap()
-        .authorize(vec![SCOPE.to_owned()], AuthPrompt::Consent)
+        .authorize(vec![WRITE_SCOPE.to_owned()], AuthPrompt::Consent)
         .await
         .unwrap();
 
@@ -147,8 +148,29 @@ async fn should_publish_direct_and_queued_uploads_through_the_bound_native_host(
     assert!(PublicIdKind::File.decode(&queued).is_some());
     assert_eq!(finished.transferred_bytes, 3);
 
+    session
+        .auth()
+        .unwrap()
+        .authorize(vec![READ_SCOPE.to_owned()], AuthPrompt::Consent)
+        .await
+        .unwrap();
+    let metadata = session.file_metadata(direct.clone()).await.unwrap();
+    assert_eq!(metadata.file_ref, direct);
+    assert_eq!(metadata.filename, "direct.txt");
+    assert_eq!(metadata.content_type, MIME);
+    assert_eq!(metadata.size, 3);
+    assert!(chrono::DateTime::parse_from_rfc3339(&metadata.created_at).is_ok());
+    let destination = stack.directory.path().join("download.txt");
+    let downloaded = session
+        .download_file_to_path(direct.clone(), destination.to_string_lossy().into_owned())
+        .await
+        .unwrap();
+    assert_eq!(metadata, downloaded);
+    assert_eq!(std::fs::read(destination).unwrap(), b"one");
+
     sdk.unbind_app(stack.app_ref.clone(), true).await.unwrap();
     assert!(queue.get_task(task.task_id.clone()).await.is_err());
+    assert!(session.file_metadata(direct).await.is_err());
     let reopened = bind(&sdk, &stack.app_ref)
         .await
         .open_file_queue()

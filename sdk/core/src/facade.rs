@@ -876,6 +876,8 @@ mod tests {
         crate::platform_http::PlatformReply {
             status,
             body: Zeroizing::new(body.to_vec()),
+            #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+            location: None,
             #[cfg(feature = "updates")]
             retry_after: None,
         }

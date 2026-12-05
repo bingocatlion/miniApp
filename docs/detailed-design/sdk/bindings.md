@@ -149,6 +149,20 @@ val task = queue.enqueueUpload("backup.txt", "text/plain", backup)
 
 队列保存源字节及已提交的分片检查点，`getTask` 和 `listTasks` 返回任务状态，完成后可读取 `fileId`。重新打开 SDK 后，用同一账号、应用和设备绑定启动票据，再通过原来的 `taskId` 调用 `resumeTask`。启动票据撤销或解绑后，原句柄停止提供任务访问。 [内核队列契约](mp-sdk-core.md#open-api-文件上传)
 
+### Swift 和 Kotlin 的应用文件读取
+
+绑定会话获准使用 `file.read` 后，`fileMetadata` 返回文件引用、名称、字节数、MIME 类型与创建时间。`downloadFileToPath` 把文件保存到宿主选择的路径并返回同一份元数据。宿主应先创建父目录。完整下载成功后才替换目标文件。 [Rust 与 Open API 契约](mp-sdk-core.md#open-api-文件读取)
+
+```swift
+let metadata = try await appSession.fileMetadata(fileRef: file)
+let downloaded = try await appSession.downloadFileToPath(fileRef: file, destination: localURL.path)
+```
+
+```kotlin
+val metadata = appSession.fileMetadata(file)
+val downloaded = appSession.downloadFileToPath(file, cacheFile.absolutePath)
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -430,6 +444,8 @@ interface AppSession {
   AuthClient auth(); FileClient file(); MediaClient media(); StoreClient store();
   RequestClient request(); TrackClient track();
   [Async, Throws=SdkError] string upload_file(string filename, string content_type, bytes data);
+  [Async, Throws=SdkError] OpenFileMetadata file_metadata(string file_ref);
+  [Async, Throws=SdkError] OpenFileMetadata download_file_to_path(string file_ref, string destination);
   [Async, Throws=SdkError] OpenFileQueue open_file_queue();
 // @feature(im) begin
   ImClient im();

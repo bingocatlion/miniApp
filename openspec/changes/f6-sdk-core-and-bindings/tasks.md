@@ -53,9 +53,10 @@
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 
-- [x] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
+- [ ] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
   - Foundation 与原生 Wire2 `ImClient` 已共用生命周期模型。原生 IM 连接、队列及 Dart 完成回调使用各自实例的执行器。 [原生 IM 回归](../../../docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md)
   - 旧版 `SdkClient` 持有实例运行时，认证、文件和消息对象继承相应执行器。P2P 聊天及发现各自持有执行器。兼容本地消息路径使用调用线程，绑定源码已无全局 `RUNTIME`。 [旧版实例回归](../../../docs/bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md) [消息和 P2P 回归](../../../docs/bugfix/BugFix-20261129-message-p2p-runtime-ownership.md)
+  - 2026-12-05 开启 `file,updates` 后，从 SDK 自有执行器调用 shutdown 会取消等待结果的任务。未修改基准 `ab434453` 复现，重新打开本项。 [回归证据](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
 - [x] 3.2 消除内核 29 处 `block_on`（`file_transfer.rs`、`file/manager_transfers.rs`、`im_protocol_adapter.rs`、`im/sync/{factory,qts_confirmer,redb_storage}.rs`、`group_channel_session_impl/account_session.rs`）；验证 `grep -R block_on sdk/core/src` 零命中且相关测试绿
   - 文件传输和资源任务共享队列执行器。IM 接收循环及 QTS 确认采用跟随各自生命周期的异步执行器。Redb 存储和 CDN 校验测试直接异步等待。原生默认、IM/P2P 与 SQLite、Chrome WASM 均通过，UniFFI 的 IM 构建通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-async-local-workers.md)
 - [x] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 的异步操作改为 UniFFI `[Async]` 导出；验证四个模块 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿
@@ -267,6 +268,7 @@
   - 2026-12-05 Swift 和 Kotlin 的 `AppSession` 接入应用授权上传及持久队列。实际原生宿主在本地 Auth、分发、Open API、签名对象存储及 PostgreSQL 验证直传、队列发布和重开后回执读取。现有文件及 IM 旧调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-bindings.md)
   - 2026-12-05 标准 Swift 和 Kotlin 的独立 IM 使用 `MessagingClient.forWire2`，恢复诊断与示例已迁移。接收旧 `AuthManager` 的 IM 构造器移入 `legacy-client`，兼容生成与标准 Android 发布门禁均已核对。标准文件客户端的旧 `AuthManager` 迁移仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-im-wire2-factory.md)
   - 2026-12-05 文件迁移的 Open API 元数据和签名下载已接通。实库合同验证用户和机密客户端授权、跨租户／应用／账号拒绝、删除和撤销后的读保护与实际对象取回。SDK 下载接入和旧文件调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-file-read.md)
+  - 2026-12-05 原生 `AppSession` 提供文件元数据和签名下载。回环合同覆盖凭据隔离、长度不符、二次跳转和解绑。Swift 类型检查与 Kotlin Release 编译通过，原生宿主经本地 Auth、PostgreSQL 与签名对象存储读取已发布文件并核对字节。旧 `FileClient` 初始化仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

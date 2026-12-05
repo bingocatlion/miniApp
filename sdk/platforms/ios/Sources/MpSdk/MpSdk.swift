@@ -879,6 +879,10 @@ public protocol AppSessionProtocol : AnyObject {
     
     func auth() throws  -> AuthClient
     
+    func downloadFileToPath(fileRef: String, destination: String) async throws  -> OpenFileMetadata
+
+    func fileMetadata(fileRef: String) async throws  -> OpenFileMetadata
+
     func im() async throws  -> ImClient
     
     func imWithConsent() async throws  -> ImClient
@@ -961,6 +965,40 @@ open func auth()throws  -> AuthClient {
     uniffi_mp_sdk_ffi_fn_method_appsession_auth(self.uniffiClonePointer(),$0
     )
 })
+}
+
+open func downloadFileToPath(fileRef: String, destination: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_download_file_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef),FfiConverterString.lower(destination)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func fileMetadata(fileRef: String)async throws  -> OpenFileMetadata {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_appsession_file_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileRef)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeOpenFileMetadata.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func im()async throws  -> ImClient {
@@ -15886,6 +15924,96 @@ public func FfiConverterTypeNetworkStats_lower(_ value: NetworkStats) -> RustBuf
 }
 
 
+public struct OpenFileMetadata {
+    public var fileRef: String
+    public var filename: String
+    public var size: UInt64
+    public var contentType: String
+    public var createdAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(fileRef: String, filename: String, size: UInt64, contentType: String, createdAt: String) {
+        self.fileRef = fileRef
+        self.filename = filename
+        self.size = size
+        self.contentType = contentType
+        self.createdAt = createdAt
+    }
+}
+
+
+
+extension OpenFileMetadata: Equatable, Hashable {
+    public static func ==(lhs: OpenFileMetadata, rhs: OpenFileMetadata) -> Bool {
+        if lhs.fileRef != rhs.fileRef {
+            return false
+        }
+        if lhs.filename != rhs.filename {
+            return false
+        }
+        if lhs.size != rhs.size {
+            return false
+        }
+        if lhs.contentType != rhs.contentType {
+            return false
+        }
+        if lhs.createdAt != rhs.createdAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(fileRef)
+        hasher.combine(filename)
+        hasher.combine(size)
+        hasher.combine(contentType)
+        hasher.combine(createdAt)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOpenFileMetadata: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OpenFileMetadata {
+        return
+            try OpenFileMetadata(
+                fileRef: FfiConverterString.read(from: &buf),
+                filename: FfiConverterString.read(from: &buf),
+                size: FfiConverterUInt64.read(from: &buf),
+                contentType: FfiConverterString.read(from: &buf),
+                createdAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OpenFileMetadata, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.fileRef, into: &buf)
+        FfiConverterString.write(value.filename, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileMetadata_lift(_ buf: RustBuffer) throws -> OpenFileMetadata {
+    return try FfiConverterTypeOpenFileMetadata.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOpenFileMetadata_lower(_ value: OpenFileMetadata) -> RustBuffer {
+    return FfiConverterTypeOpenFileMetadata.lower(value)
+}
+
+
 public struct PeerId {
     public var peerType: PeerType
     public var id: Int64
@@ -20139,6 +20267,12 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_auth() != 62904) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_download_file_to_path() != 1602) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_file_metadata() != 59972) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_im() != 14740) {

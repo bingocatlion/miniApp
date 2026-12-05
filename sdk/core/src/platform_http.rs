@@ -16,6 +16,8 @@ pub(crate) const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) struct PlatformReply {
     pub(crate) status: u16,
     pub(crate) body: Zeroizing<Vec<u8>>,
+    #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) location: Option<Zeroizing<String>>,
     #[cfg(feature = "updates")]
     pub(crate) retry_after: Option<String>,
 }
@@ -196,6 +198,18 @@ impl PlatformOrigin {
         AbortOnDropHandle::new(runtime.spawn(async move {
             let mut response = request.send().await.map_err(|_| transport_error())?;
             let status = response.status().as_u16();
+            #[cfg(all(feature = "file", feature = "updates"))]
+            let location = {
+                let values = response.headers().get_all(reqwest::header::LOCATION);
+                let mut values = values.iter();
+                match (values.next(), values.next()) {
+                    (Some(value), None) => value
+                        .to_str()
+                        .ok()
+                        .map(|value| Zeroizing::new(value.to_owned())),
+                    _ => None,
+                }
+            };
             #[cfg(feature = "updates")]
             let retry_after = response
                 .headers()
@@ -218,6 +232,8 @@ impl PlatformOrigin {
             Ok(PlatformReply {
                 status,
                 body,
+                #[cfg(all(feature = "file", feature = "updates"))]
+                location,
                 #[cfg(feature = "updates")]
                 retry_after,
             })

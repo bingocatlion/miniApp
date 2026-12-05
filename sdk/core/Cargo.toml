@@ -10,7 +10,7 @@ description = "Owl SDK core (forked from mp-sdk-core, f6)"
 [features]
 # sdk-fork-plan.md §1 / f6 design D4. Default: the non-IM host SDK; IM, P2P and animation are opt-in.
 default = ["file", "media", "store", "updates", "request", "native-tls"]
-file = ["dep:send_wrapper"] # file upload / download / multipart / resume
+file = ["dep:send_wrapper", "dep:tempfile"] # file upload / download / multipart / resume
 media = ["file"]     # media tasks through platform codecs (D14)
 store = []           # offline KV (app_kv + storage backends)
 updates = ["dep:percent-encoding"] # mini-program manifest / package updates and host bridge
@@ -160,6 +160,7 @@ send_wrapper = { version = "0.6", optional = true }
 ed25519-dalek = "2.1"
 x25519-dalek = { version = "2.0", features = ["static_secrets"] }
 iroh = { version = "0.98.2", optional = true }
+tempfile = { version = "3.8", optional = true }
 
 [[example]]
 name = "sync_example"

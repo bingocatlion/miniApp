@@ -3,12 +3,16 @@
 mod checkpoint;
 #[cfg(feature = "updates")]
 mod queue;
+#[cfg(feature = "updates")]
+mod read;
 
 pub use checkpoint::OpenFileUploadCheckpoint;
 #[cfg(feature = "updates")]
 pub use queue::OpenFileQueue;
 #[cfg(feature = "updates")]
 pub(crate) use queue::OpenUploadRegistry;
+#[cfg(feature = "updates")]
+pub use read::OpenFileMetadata;
 
 use bytes::Bytes;
 use mp_contract::{
@@ -33,7 +37,7 @@ const OPEN_PREFIX: &str = "/v1/open";
 const COMPLETE_PREFIX: &str = "/v1/open/files/";
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Uploads a file through the platform Open API and a separate object storage transport.
+/// Transfers files through the platform Open API and a separate object storage transport.
 pub struct OpenFileClient {
     issuer: PlatformOrigin,
     #[cfg(not(target_arch = "wasm32"))]
@@ -102,8 +106,12 @@ impl OpenFileClient {
         let storage = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .build()
-            .map_err(|_| SdkError::config("could not configure object upload transport"))?;
+            .map_err(|_| SdkError::config("could not configure object transfer transport"))?;
         Ok(Self {
             issuer,
             #[cfg(not(target_arch = "wasm32"))]
@@ -384,9 +392,14 @@ fn ordered_part_urls(
         .collect()
 }
 
-/// Allows HTTPS or loopback HTTP without embedded authentication or fragments.
+/// Validates an upload capability according to the shared object transport policy.
 fn signed_part_url(value: &str) -> SdkResult<Url> {
-    let url = Url::parse(value).map_err(|_| invalid_plan())?;
+    signed_object_url(value).ok_or_else(invalid_plan)
+}
+
+/// Allows HTTPS or loopback HTTP without embedded authentication or fragments.
+fn signed_object_url(value: &str) -> Option<Url> {
+    let url = Url::parse(value).ok()?;
     let loopback = match url.host() {
         Some(Host::Domain("localhost")) => true,
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -399,9 +412,9 @@ fn signed_part_url(value: &str) -> SdkResult<Url> {
         || url.fragment().is_some()
         || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
     {
-        return Err(invalid_plan());
+        return None;
     }
-    Ok(url)
+    Some(url)
 }
 
 /// An unusable upload plan. Its signed URLs are kept out of error text.

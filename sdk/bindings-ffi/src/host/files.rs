@@ -1,11 +1,12 @@
-//! Application-authorized file upload and resumable queue bindings.
+//! Application-authorized file transfers and resumable upload queue bindings.
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use mp_sdk_core::open_files::OpenFileQueue as CoreQueue;
 
 use crate::{
     error::FfiResult, file::transfer_task_from_core, runtime::InstanceRuntime, FileTransferTask,
+    OpenFileMetadata,
 };
 
 use super::AppSession;
@@ -23,6 +24,31 @@ impl AppSession {
             .runtime
             .run_local(move || async move {
                 app.upload_file(&filename, &content_type, data.into()).await
+            })
+            .await??)
+    }
+
+    /// Reads metadata for a published file visible to the current launch.
+    pub async fn file_metadata(&self, file_ref: String) -> FfiResult<OpenFileMetadata> {
+        let app = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { app.file_metadata(&file_ref).await })
+            .await??)
+    }
+
+    /// Saves an authorized file to the host's chosen path and returns its metadata.
+    pub async fn download_file_to_path(
+        &self,
+        file_ref: String,
+        destination: String,
+    ) -> FfiResult<OpenFileMetadata> {
+        let app = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move {
+                app.download_file_to_path(&file_ref, Path::new(&destination))
+                    .await
             })
             .await??)
     }
