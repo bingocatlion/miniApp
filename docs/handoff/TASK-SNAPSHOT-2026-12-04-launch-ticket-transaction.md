@@ -47,4 +47,12 @@
 
 资源采样加入 PostgreSQL 检查点的累计次数、写盘耗时与缓冲块数，回执保留实际检查点设置。隔离 PG17 通过手动检查点验证采样变化。后续满载要核对检查点、WAL 等待与 API 内存变化的时间关系。 [诊断记录](../bugfix/BugFix-20261205-dist-checkpoint-samples.md)
 
+## 检查点采样的满载复验
+
+本轮冷测实发 299.38 请求/秒，丢弃 38 次迭代。混合预热实发清单 976.59、启动检查 489.23 请求/秒，丢弃 4,104 次。两个阶段均零请求失败。
+
+正式阶段第 596.06 秒采到服务容器占用 4.90 GiB，三个 API 的匿名常驻内存合计 4.20 GiB，线程峰值均为 114。第 606.73 秒采到一次 OOM kill，运行器检测到 API 退出码 `-9` 后自动中止，服务容器退出码为 1。k6 容器的采样峰值为 1.74 GiB，OOM 计数为零。
+
+第二次定时检查点已于第 391.14 秒采到。至 OOM 样本，定时和请求检查点计数仍为 2 和 0，已写缓冲块由 8,988 增至 13,634。OOM 前后的采样间隔记录了 360 次 WAL 同步，平均 24.33 ms。宿主在正式窗口内还清理了 Rust 中间文件，并在末段以后台优先级执行 Cargo 合同构建。继续用隔离试跑核对 WAL 等待与 API 内存增长的关系。本轮缺少正式汇总，F3 15.4 按原负载条件继续验收。 [中断回执](../gates/evidence/f3-dist-20261205-checkpoint-formal-oom/receipt.json)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
