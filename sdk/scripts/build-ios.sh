@@ -555,6 +555,9 @@ let package = Package(
             targets: ["MpSdk"]
         ),
     ],
+    dependencies: [
+        .package(url: "https://github.com/airbnb/lottie-spm.git", exact: "4.3.4"),
+    ],
     targets: [
         .binaryTarget(
             name: "MpSdkFFI",
@@ -562,7 +565,10 @@ let package = Package(
         ),
         .target(
             name: "MpSdk",
-            dependencies: ["MpSdkFFI"],
+            dependencies: [
+                "MpSdkFFI",
+                .product(name: "Lottie", package: "lottie-spm", condition: .when(platforms: [.iOS, .macOS, .tvOS])),
+            ],
             path: "Sources/MpSdk",
             exclude: [
                 "MpSdkFFI.h",
@@ -620,11 +626,15 @@ Pod::Spec.new do |spec|
   spec.author        = { "Mp" => "sdk@owl.example.com" }
 
   spec.ios.deployment_target = "12.0"
+  spec.osx.deployment_target = "10.15"
   spec.watchos.deployment_target = "5.0"
   spec.tvos.deployment_target = "12.0"
+  spec.ios.dependency "lottie-ios", "4.3.4"
+  spec.osx.dependency "lottie-ios", "4.3.4"
+  spec.tvos.dependency "lottie-ios", "4.3.4"
 
   spec.source        = { :git => "https://github.co/mp/sdk.git", :tag => "#{spec.version}" }
-  spec.source_files  = "Sources/MpSdk/*.swift"
+  spec.source_files  = "Sources/MpSdk/**/*.swift"
   spec.vendored_frameworks = "MpSdk.xcframework"
   spec.frameworks = "Foundation", "Security", "Network", "AudioToolbox", "VideoToolbox", "CoreMedia", "CoreVideo", "CoreFoundation"
   spec.ios.frameworks = "UIKit", "SystemConfiguration"
@@ -756,7 +766,8 @@ print_build_summary() {
     fi
     
     echo -e "Swift Module: ${GREEN}MpSdk${NC}"
-    echo -e "Native TGS Renderer: ${GREEN}$([ "$ANIMATION_RLOTTIE" = true ] && echo rlottie || echo disabled)${NC}"
+    echo -e "Native TGS Renderer: ${GREEN}$([ \"$ANIMATION_RLOTTIE\" = true ] && echo rlottie || echo disabled)${NC}"
+    echo -e "Swift TGS composition renderer: ${GREEN}Lottie 4.3.4${NC}"
     echo -e "Min iOS Version: ${GREEN}$MIN_IOS_VERSION${NC}"
     echo -e "Output Files:"
     echo -e "  • Swift Sources: ${GREEN}$IOS_DIR/Sources/MpSdk${NC}"

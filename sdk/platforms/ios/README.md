@@ -40,6 +40,8 @@ Add to your `Podfile`:
 pod 'MpSdk', '~> 0.1.0'
 ```
 
+SwiftPM and CocoaPods declare Lottie 4.3.4 for TGS composition on iOS, macOS, and tvOS. [Application composition guide](../../../docs/detailed-design/sdk/bindings.md#swift-和-kotlin-的应用视频合成)
+
 ## Quick Start
 
 ### Initialize the SDK

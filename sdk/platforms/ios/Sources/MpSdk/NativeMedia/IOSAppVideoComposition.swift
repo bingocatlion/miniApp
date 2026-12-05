@@ -22,8 +22,8 @@ struct IOSAppVideoComposition {
         }
         let baseTracks = tracks.filter { $0["kind"] as? String == "video" }
         let audioTracks = tracks.filter { $0["kind"] as? String == "audio" }
-        let imageTracks = tracks.filter { $0["kind"] as? String == "image" }
-        guard baseTracks.count == 1, tracks.count == 1 + audioTracks.count + imageTracks.count,
+        let overlays = tracks.filter { ["image", "tgs"].contains($0["kind"] as? String ?? "") }
+        guard baseTracks.count == 1, tracks.count == 1 + audioTracks.count + overlays.count,
               let track = baseTracks.first,
               Self.usesDefaultTransform(track["transform"]), let input = Self.sourceURL(track) else {
             throw Self.unsupported()
@@ -76,9 +76,10 @@ struct IOSAppVideoComposition {
             let sourceFrame = sourceVideo.minFrameDuration
             frame = sourceFrame.isNumeric && sourceFrame > .zero ? sourceFrame : CMTime(value: 1, timescale: 30)
         }
-        let layers = imageTracks.isEmpty ? nil : try IOSImageCompositionLayers(imageTracks, durationMs: durationMs)
+        let canvas = CGSize(width: Int(width), height: Int(height))
+        let layers = overlays.isEmpty ? nil : try IOSImageCompositionLayers(overlays, durationMs: durationMs, canvas: canvas)
         video = try Self.fitVideo(sourceVideo, track: videoTrack, duration: clip.duration, frame: frame,
-                                  canvas: CGSize(width: Int(width), height: Int(height)), layers: layers)
+                                  canvas: canvas, layers: layers)
         asset = assembly
     }
 

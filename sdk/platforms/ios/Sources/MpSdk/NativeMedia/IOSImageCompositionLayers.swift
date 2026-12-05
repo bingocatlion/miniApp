@@ -4,30 +4,30 @@ import Foundation
 import ImageIO
 import os.log
 
-/// Decodes and orders the still image tracks for an application video export.
+/// Decodes and orders the visual tracks for an application video export.
 struct IOSImageCompositionLayers {
     private static let log = OSLog(subsystem: "co.mp.sdk", category: "composition")
     private let tracks: [ImageTrack]
 
     /// Prepares images once and breaks z-order ties by their original position in the request.
-    init(_ entries: [[String: Any]], durationMs: Int64) throws {
-        os_log("Preparing %ld image tracks for a %lld ms export", log: Self.log, type: .debug, entries.count, durationMs)
+    init(_ entries: [[String: Any]], durationMs: Int64, canvas: CGSize) throws {
+        os_log("Preparing %ld overlay tracks for a %lld ms export", log: Self.log, type: .debug, entries.count, durationMs)
         tracks = try entries.enumerated().map { index, entry in
-            (index: index, track: try ImageTrack(entry, durationMs: durationMs))
+            (index: index, track: try ImageTrack(entry, durationMs: durationMs, canvas: canvas))
         }.sorted { ($0.track.zIndex, $0.index) < ($1.track.zIndex, $1.index) }.map(\.track)
-        os_log("Prepared %ld image tracks", log: Self.log, type: .debug, tracks.count)
+        os_log("Prepared %ld overlay tracks", log: Self.log, type: .debug, tracks.count)
     }
 
     /// Composites the active images over the base frame, from back to front.
-    func render(at timeMs: Double, over frame: CIImage, canvas: CGSize) -> CIImage {
-        tracks.reduce(frame) { result, track in
-            track.render(at: timeMs, canvas: canvas)?.composited(over: result) ?? result
+    func render(at timeMs: Double, over frame: CIImage, canvas: CGSize) throws -> CIImage {
+        try tracks.reduce(frame) { result, track in
+            try track.render(at: timeMs, canvas: canvas)?.composited(over: result) ?? result
         }
     }
 
-    /// Holds one decoded image, its display range, and all time-varying transforms.
+    /// Holds one visual source, its display range, and all time-varying transforms.
     private struct ImageTrack {
-        let image: CIImage
+        let imageAt: (Double) throws -> CIImage?
         let zIndex: Int64
         let range: Range<Int64>
         let size: CGSize
@@ -35,27 +35,41 @@ struct IOSImageCompositionLayers {
         let base: Pose
         let keyframes: [Keyframe]
 
-        /// Validates the time and geometry and decodes a single-frame image from SDK staging.
-        init(_ track: [String: Any], durationMs: Int64) throws {
+        /// Validates geometry and prepares a still or timed visual from SDK staging.
+        init(_ track: [String: Any], durationMs: Int64, canvas: CGSize) throws {
             let time = track["time"] as? [String: Any] ?? [:]
             let start = time["start_ms"] as? Int64 ?? 0
-            guard start >= 0, start < durationMs, (time["source_start_ms"] as? Int64 ?? 0) >= 0,
+            let sourceStartMs = time["source_start_ms"] as? Int64 ?? 0
+            guard start >= 0, start < durationMs, sourceStartMs >= 0,
                   let transform = track["transform"] as? [String: Any],
                   (transform["coordinate_space"] as? String ?? "normalized") == "normalized",
                   let dimensions = transform["size"] as? [String: Any],
                   let width = dimensions["width"] as? Double, width > 0, width <= 1,
                   let height = dimensions["height"] as? Double, height > 0, height <= 1,
                   let anchor = point(transform["anchor"] ?? ["x": 0.5, "y": 0.5]),
-                  let url = IOSAppVideoComposition.sourceURL(track),
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  CGImageSourceGetCount(source) == 1,
-                  let bitmap = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                  let url = IOSAppVideoComposition.sourceURL(track) else {
                 throw IOSAppVideoComposition.unsupported()
             }
             let remaining = durationMs - start
             let duration = min(time["duration_ms"] as? Int64 ?? remaining, remaining)
             guard duration > 0 else { throw IOSAppVideoComposition.unsupported() }
-            image = CIImage(cgImage: bitmap)
+            if track["kind"] as? String == "tgs" {
+                let render = track["render"] as? [String: Any] ?? [:]
+                let background = (render["background"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard background.isEmpty || background == "transparent" else { throw IOSAppVideoComposition.unsupported() }
+                let frames = try IOSTgsCompositionFrames(url: url,
+                    pixelSize: CGSize(width: width * canvas.width, height: height * canvas.height),
+                    sourceStartMs: sourceStartMs, loops: render["loop"] as? Bool ?? true)
+                imageAt = frames.image(at:)
+            } else {
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) == 1,
+                      let bitmap = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                    throw IOSAppVideoComposition.unsupported()
+                }
+                let image = CIImage(cgImage: bitmap)
+                imageAt = { _ in image }
+            }
             zIndex = transform["z_index"] as? Int64 ?? 0
             range = start..<(start + duration)
             size = CGSize(width: width, height: height)
@@ -65,10 +79,11 @@ struct IOSImageCompositionLayers {
         }
 
         /// Samples the track clock and places the decoded image in Core Image's bottom-left coordinates.
-        func render(at timeMs: Double, canvas: CGSize) -> CIImage? {
+        func render(at timeMs: Double, canvas: CGSize) throws -> CIImage? {
             guard timeMs >= Double(range.lowerBound), timeMs < Double(range.upperBound) else { return nil }
-            let pose = sample(timeMs - Double(range.lowerBound))
-            guard pose.opacity > 0 else { return nil }
+            let localMs = timeMs - Double(range.lowerBound)
+            let pose = sample(localMs)
+            guard pose.opacity > 0, let image = try imageAt(localMs) else { return nil }
             let width = size.width * canvas.width * pose.scale
             let height = size.height * canvas.height * pose.scale
             let transform = CGAffineTransform(scaleX: width / image.extent.width, y: height / image.extent.height)

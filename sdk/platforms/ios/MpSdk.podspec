@@ -25,6 +25,9 @@ Pod::Spec.new do |spec|
   spec.osx.deployment_target = "10.15"
   spec.watchos.deployment_target = "6.0"
   spec.tvos.deployment_target = "12.0"
+  spec.ios.dependency "lottie-ios", "4.3.4"
+  spec.osx.dependency "lottie-ios", "4.3.4"
+  spec.tvos.dependency "lottie-ios", "4.3.4"
 
   spec.swift_version = "5.9"
   spec.requires_arc = true

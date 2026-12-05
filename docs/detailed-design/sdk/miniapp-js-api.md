@@ -259,9 +259,11 @@ const imageTrack = {
 }
 ```
 
-### Android TGS 动态素材
+<a id="android-tgs-动态素材"></a>
 
-Android 宿主可将已上传的 TGS 素材作为图层。以下示例从素材第 120 毫秒开始播放一次，并沿用图片示例的图层变换。
+### TGS 动态素材
+
+iOS 和 Android 宿主可将已上传的 TGS 素材作为图层。以下示例从素材第 120 毫秒开始播放一次，并沿用图片示例的图层变换。
 
 ```ts
 const stickerTrack = {

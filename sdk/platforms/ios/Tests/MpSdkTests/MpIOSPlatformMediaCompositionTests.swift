@@ -2,6 +2,7 @@ import AVFoundation
 import CoreVideo
 import ImageIO
 import XCTest
+import zlib
 @testable import MpSdk
 
 final class MpIOSPlatformMediaCompositionTests: XCTestCase {
@@ -46,12 +47,12 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
         XCTAssertLessThan(try brightness(frame, x: 160, y: 8), 30)
     }
 
-    /// Reports image and audio support only for the application timeline renderer.
+    /// Reports visual and audio tracks for the application timeline renderer.
     func testProbeReportsApplicationImageTracks() throws {
         let probe = try MpIOSPlatformMediaCompositionProcessor().probeCompositionCapabilitiesJson()
         let capabilities = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(probe.utf8)) as? [String: Any])
         let app = try XCTUnwrap(capabilities["app_session"] as? [String: Any])
-        XCTAssertEqual(app["tracks"] as? [String], ["video", "audio", "image"])
+        XCTAssertEqual(app["tracks"] as? [String], ["video", "audio", "image", "tgs"])
         XCTAssertEqual(app["image_keyframe_interpolation"] as? [String], ["linear", "hold"])
         XCTAssertEqual(capabilities["tracks"] as? [String], ["video"])
     }
@@ -140,6 +141,108 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
         XCTAssertLessThan(try redChannel(700, x: 280), 35)
         XCTAssertLessThan(try redChannel(700, x: 160), 35)
         XCTAssertLessThan(try redChannel(900, x: 256), 35)
+    }
+
+    /// Checks real TGS colors at exact output times, including source trim, looping and transparency.
+    func testComposesTgsFramesWithTrimAndLoop() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let sticker = folder.appendingPathComponent("overlay.tgs")
+        let destination = folder.appendingPathComponent("tgs.mp4")
+        try makeSource(at: source)
+        try makeTgs(at: sticker)
+        var loopTrack = tgsTrack(id: "repeat", source: sticker, centerX: 0.68, loop: true)
+        loopTrack["keyframes"] = [
+            ["at_ms": 150, "center": ["x": 0.68, "y": 0.3]],
+            ["at_ms": 250, "center": ["x": 0.84, "y": 0.3]],
+        ]
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            tgsTrack(id: "once", source: sticker, centerX: 0.3, loop: false),
+            loopTrack,
+        ]
+        let request = try encode([
+            "options": ["app_session": true],
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "fps": 30],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-tgs", "output_local_path": destination.path, "request_json": request,
+        ]))
+
+        let generator = exactFrames(in: destination)
+        func sample(_ ms: Int64, x: Int = 96, y: Int = 55) throws -> [UInt8] {
+            try sampleColor(ms, x: x, y: y, from: generator)
+        }
+        XCTAssertLessThan(try XCTUnwrap(sample(100).max()), 35)
+        XCTAssertGreaterThan(try sample(300)[1], 185)
+        XCTAssertGreaterThan(try sample(300, x: 218)[1], 185)
+        XCTAssertLessThan(try XCTUnwrap(sample(300, y: 89).max()), 35)
+        XCTAssertLessThan(try XCTUnwrap(sample(300, x: 58).max()), 35)
+        XCTAssertLessThan(try XCTUnwrap(sample(400).max()), 35)
+        XCTAssertGreaterThan(try sample(400, x: 218)[0], 195)
+        XCTAssertGreaterThan(try sample(500, x: 269)[1], 185)
+        XCTAssertLessThan(try XCTUnwrap(sample(500, x: 218).max()), 35)
+        XCTAssertLessThan(try XCTUnwrap(sample(600, x: 269).max()), 35)
+    }
+
+    /// Uses the stable media error and leaves no draft when a staged TGS is malformed.
+    func testRejectsMalformedTgsWithoutPublishing() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let sticker = folder.appendingPathComponent("invalid.tgs")
+        let destination = folder.appendingPathComponent("invalid.mp4")
+        try makeSource(at: source)
+        try Data("not a gzip sticker".utf8).write(to: sticker)
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            tgsTrack(id: "invalid", source: sticker, centerX: 0.3, loop: false),
+        ]
+        let request = try encode([
+            "options": ["app_session": true],
+            "timeline": ["duration_ms": 1000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240]],
+        ])
+        let envelope = try encode(["task_id": "invalid-tgs", "output_local_path": destination.path, "request_json": request])
+        XCTAssertThrowsError(try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: envelope)) { error in
+            guard case let SdkError.FileOperationError(failure) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertEqual(failure.code, 9016)
+        }
+        XCTAssertEqual(Set(try Foundation.FileManager.default.contentsOfDirectory(atPath: folder.path)),
+                       Set([source.lastPathComponent, sticker.lastPathComponent]))
+    }
+
+    /// Makes a TGS layer with a nonzero asset offset and an independent track clock.
+    private func tgsTrack(id: String, source: URL, centerX: Double, loop: Bool) -> [String: Any] {
+        ["id": id, "kind": "tgs", "source": ["local_path": source.path],
+         "time": ["start_ms": 250, "duration_ms": 310, "source_start_ms": 110],
+         "transform": ["center": ["x": centerX, "y": 0.3], "size": ["width": 0.28, "height": 0.28]],
+         "render": ["loop": loop, "background": "transparent"]]
+    }
+
+    /// Writes a gzip-packed original Lottie with colored shapes in separate source intervals.
+    private func makeTgs(at url: URL) throws {
+        func layer(index: Int, start: Int, end: Int, rgb: String) -> String {
+            """
+            {"ddd":0,"ind":\(index),"ty":4,"nm":"marker","sr":1,"ip":\(start),"op":\(end),"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},
+                   "a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},
+             "shapes":[{"ty":"el","d":1,"p":{"a":0,"k":[256,128]},"s":{"a":0,"k":[320,160]}},
+                       {"ty":"fl","c":{"a":0,"k":[\(rgb),1]},"o":{"a":0,"k":100},"r":1}]}
+            """
+        }
+        let json = """
+        {"v":"5.7.0","tgs":1,"fr":60,"ip":0,"op":12,"w":512,"h":512,"assets":[],
+         "layers":[\(layer(index: 1, start: 0, end: 6, rgb: "1,0,0")),\(layer(index: 2, start: 6, end: 12, rgb: "0,1,0"))]}
+        """
+        let data = Data(json.utf8)
+        let gzip = try XCTUnwrap(gzopen(url.path, "wb"))
+        let count = data.withUnsafeBytes { gzwrite(gzip, $0.baseAddress, UInt32($0.count)) }
+        let result = gzclose(gzip)
+        XCTAssertEqual(Int(count), data.count)
+        XCTAssertEqual(result, Z_OK)
     }
 
     /// Configures the reader to decode the specified output frame without a tolerance window.

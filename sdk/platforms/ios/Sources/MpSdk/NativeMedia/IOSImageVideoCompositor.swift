@@ -55,9 +55,13 @@ final class IOSImageVideoCompositor: NSObject, AVVideoCompositing, @unchecked Se
         let base = source.transformed(by: sourceFlip.concatenating(instruction.fit).concatenating(canvasFlip))
             .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: bounds))
         let milliseconds = CMTimeGetSeconds(request.compositionTime) * 1_000
-        let result = instruction.layers.render(at: milliseconds, over: base, canvas: canvas)
-        context.render(result, to: destination, bounds: bounds, colorSpace: Self.colorSpace)
-        request.finish(withComposedVideoFrame: destination)
+        do {
+            let result = try instruction.layers.render(at: milliseconds, over: base, canvas: canvas)
+            context.render(result, to: destination, bounds: bounds, colorSpace: Self.colorSpace)
+            request.finish(withComposedVideoFrame: destination)
+        } catch {
+            request.finish(with: error)
+        }
     }
 }
 #endif

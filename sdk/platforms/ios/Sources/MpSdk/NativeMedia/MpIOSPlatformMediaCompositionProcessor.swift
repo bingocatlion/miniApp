@@ -31,7 +31,7 @@ public final class MpIOSPlatformMediaCompositionProcessor: PlatformMediaComposit
         #if os(iOS) || os(macOS) || os(tvOS)
         capabilities["app_session"] = [
             "engine": "ios-avfoundation-composition",
-            "tracks": ["video", "audio", "image"],
+            "tracks": ["video", "audio", "image", "tgs"],
             "image_keyframe_interpolation": ["linear", "hold"],
         ]
         #endif
