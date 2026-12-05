@@ -97,8 +97,9 @@
   - 迁移 0023 已实现按租户和文档键读取三类投影。PG17 以 `mp_search_worker` 验证 500 键上限、租户隔离及源表读取权限。后续接入持租约的批处理和投递。
   - 两种原生引擎已支持幂等文档批写与删除。Typesense 检查逐项导入回执，Meilisearch 等待任务落地。读取失败区分连接断开和文档缺失。
   - worker 已注册到服务的后台角色。PG17、Redis 7.4、Typesense 27.1、Meilisearch 1.12.8 端到端验证同批只删一次、旧代不覆盖、24 小时墓碑防回灌、100 条断线积压 attempts 保持 0 并恢复、死信指标及成功水位。
-- [ ] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
+- [x] 8.6 本地 compose 增加 `search` profile（Typesense），并在 `docs/` 开发手册写明启动命令；验证：`docker compose --profile search up -d` 后 `search_engine_contract_test` 连接成功
   - profile、默认和自定义端口、持久卷及开发命令已落地，Typesense 27.1 原生单引擎 6 项契约通过。Docker Desktop 返回 `unable to start`，容器启动验收待补。
+  - 2026-12-05 已用 `search` profile 启动 ARM64 Typesense 27.1。实际 Rust 适配器通过回环端口运行配置与就绪契约，1 项通过。 [容器回执](../../../docs/gates/evidence/f4-search-compose-20261205/receipt.json)
 
 ## 9. 搜索：重建、过滤安全、多语言与兜底（第 11–12 周，BE1）
 - [x] 9.1 实现 `search_rebuild` worker 与 CLI `mp-server index rebuild --tenant --index`（递增 `rebuild_generation`、水位 W、全量扫描、墓碑跳过、追平、原子切别名、二次追平、旧索引 24h、失败回滚、Redis 不可用拒绝重建）；验证：SA-04 与 L2 重建中持续写入（新增 50、删除 10）用例通过
@@ -112,8 +113,9 @@
   - 两个原生引擎验证省略语言时“天気”只命中 `name_ja` 的文档，显式中文使用 `name_zh`，纯数字使用租户默认字段。与投影 schema 共享 locale 后缀。
 - [x] 9.4 实现 `pg_trgm` 兜底查询（租户内 ILIKE + similarity、转义 `%` `_` `\`、`limit ≤ 20`、`fallback=true`），分发面调用返回 3500 / 3501 不回落；依赖：f2 任务 6.4；验证：SA-03 与通配符转义用例通过
   - 默认构建与双引擎构建的 SA-03 在 PG17 受限角色下通过。控制台保留已绑定的租户和过滤条件，分发查询在关闭、断线时分别返回 3500、3501；两个原生引擎验证健康分发查询通过租户别名翻页。
-- [ ] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
+- [x] 9.5 两引擎共用契约测试 `tests/contract/search_engine.rs`（建索引、别名、upsert、delete、过滤、语言字段、generation、健康）；验证：`--features search-typesense,search-meilisearch` 两引擎容器全绿
   - `tests/contract/search_engine.rs` 由两种真实适配器工厂共用。原生 Typesense 27.1 和 Meilisearch 1.12.8 通过 12 项合同，含建索引、别名、写删、租户过滤、多语言、健康，以及经过 PG17 outbox、Redis 和 worker 的旧代保护。两引擎容器夹具和 Rust CI 已接线，Docker Desktop 无法启动且远端 Rust 工作流手动禁用，容器验收待执行。
+  - 2026-12-05 在同一轮本地 Docker 运行中连接 Typesense 27.1、Meilisearch 1.12.8、PostgreSQL 17 和 Redis 7。共享与引擎专属契约共 12 项通过，无失败、无忽略。 [双引擎回执](../../../docs/gates/evidence/f4-search-compose-20261205/receipt.json)
 
 ## 10. 分析：outbox 与 flusher（第 11 周，BE1）
 - [ ] 10.1 第 11 周前 2 天尝试取回 UakWeb `duckdb_impl.rs` / `clickhouse_impl.rs`，在 PR 中记录取回结果与取舍（取回 / 重写）；验证：PR 描述含来源说明，`docs/adr/` 新增或更新 D4 落地记录
