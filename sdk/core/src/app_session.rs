@@ -1183,6 +1183,10 @@ impl MpSdk {
         }
         self.tickets.revoke_selector(app_id, None)?;
         self.clear_app_credentials(Some(namespace.app_id())).await?;
+        #[cfg(feature = "file")]
+        self.open_uploads
+            .close_app(self, &namespace, keep_data)
+            .await?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if !keep_data {

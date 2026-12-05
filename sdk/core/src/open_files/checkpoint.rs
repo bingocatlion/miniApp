@@ -73,27 +73,15 @@ impl crate::app_session::AppSession {
         checkpoint: &mut OpenFileUploadCheckpoint,
         save: impl AsyncFnMut(&OpenFileUploadCheckpoint) -> SdkResult<()>,
     ) -> SdkResult<String> {
-        let sdk = self.require_capability("file")?;
-        let (_, user) = self.oauth_context(&["file.write".into()])?;
+        let (sdk, scope) = self.open_upload_scope()?;
         let lifetime = self.lifetime(&sdk)?;
-        let device = sdk.device_sessions()?.metadata();
-        let mut scope = Sha256::new();
-        for value in [
-            sdk.base_url().as_str(),
-            self.namespace().app_id(),
-            &device.public_key,
-            &user,
-        ] {
-            scope.update((value.len() as u64).to_be_bytes());
-            scope.update(value.as_bytes());
-        }
         let client = OpenFileClient::new(sdk.auth_issuer().as_str())?;
         let operation = client.resume_with(
             UploadSource {
                 filename,
                 content_type,
                 bytes: data,
-                application: Some(hex::encode(scope.finalize())),
+                application: Some(scope),
             },
             checkpoint,
             save,
@@ -106,6 +94,24 @@ impl crate::app_session::AppSession {
             () = lifetime.ended() => lifetime.check().and(Err(SdkError::not_initialized())),
             result = operation => result,
         }
+    }
+
+    /// Derives the durable queue and checkpoint scope from current application authority.
+    pub(super) fn open_upload_scope(&self) -> SdkResult<(std::sync::Arc<crate::MpSdk>, String)> {
+        let sdk = self.require_capability("file")?;
+        let (_, user) = self.oauth_context(&["file.write".into()])?;
+        let device = sdk.device_sessions()?.metadata();
+        let mut scope = Sha256::new();
+        for value in [
+            sdk.base_url().as_str(),
+            self.namespace().app_id(),
+            &device.public_key,
+            &user,
+        ] {
+            scope.update((value.len() as u64).to_be_bytes());
+            scope.update(value.as_bytes());
+        }
+        Ok((sdk, hex::encode(scope.finalize())))
     }
 }
 
@@ -261,6 +267,27 @@ impl OpenFileClient {
 }
 
 impl OpenFileUploadCheckpoint {
+    /// Reports bytes covered by saved receipts for the upload task snapshot.
+    #[cfg(feature = "updates")]
+    pub(super) fn transferred_bytes(&self) -> u64 {
+        let (Some(intent), Some(session)) = (&self.intent, &self.session) else {
+            return 0;
+        };
+        let total = intent.request.size.max(0) as u64;
+        let part_size = super::PART_SIZE as u64;
+        session
+            .etags
+            .iter()
+            .enumerate()
+            .filter(|(_, etag)| etag.is_some())
+            .map(|(index, _)| {
+                total
+                    .saturating_sub(index as u64 * part_size)
+                    .min(part_size)
+            })
+            .sum()
+    }
+
     /// Checks checkpoint ownership and source, or assigns the IDs for a new task.
     fn prepare(
         &mut self,

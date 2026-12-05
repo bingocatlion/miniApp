@@ -1,8 +1,14 @@
 //! OAuth-authorized HTTP file transfers using the platform Open API.
 
 mod checkpoint;
+#[cfg(feature = "updates")]
+mod queue;
 
 pub use checkpoint::OpenFileUploadCheckpoint;
+#[cfg(feature = "updates")]
+pub use queue::OpenFileQueue;
+#[cfg(feature = "updates")]
+pub(crate) use queue::OpenUploadRegistry;
 
 use bytes::Bytes;
 use mp_contract::{

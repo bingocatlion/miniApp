@@ -46,7 +46,7 @@ impl AppNamespace {
     #[cfg(all(
         not(target_arch = "wasm32"),
         feature = "updates",
-        any(feature = "im", feature = "store")
+        any(feature = "file", feature = "im", feature = "store")
     ))]
     pub(crate) fn prepare_database_path(
         &self,
@@ -116,7 +116,7 @@ mod tests {
         unix,
         not(target_arch = "wasm32"),
         feature = "updates",
-        any(feature = "im", feature = "store")
+        any(feature = "file", feature = "im", feature = "store")
     ))]
     #[test]
     fn should_reject_an_application_database_outside_its_directory() {

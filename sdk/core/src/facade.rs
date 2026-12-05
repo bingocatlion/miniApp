@@ -88,6 +88,10 @@ pub struct MpSdk {
     pub(crate) launch_gate: tokio::sync::Mutex<()>,
     #[cfg(feature = "updates")]
     pub(crate) bindings: crate::app_session::ApplicationBindings,
+    #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) open_uploads: crate::open_files::OpenUploadRegistry,
+    #[cfg(all(feature = "file", feature = "updates", target_arch = "wasm32"))]
+    pub(crate) open_uploads: send_wrapper::SendWrapper<crate::open_files::OpenUploadRegistry>,
     pub(crate) readiness: tokio::sync::watch::Sender<crate::readiness::ReadinessVector>,
     closing: tokio_util::sync::CancellationToken,
     shutdown_result: OnceLock<tokio::sync::watch::Receiver<Option<SdkResult<()>>>>,
@@ -104,6 +108,12 @@ impl MpSdk {
     /// Closes this foundation. An injected host runtime stays available to its owner.
     pub async fn shutdown(self: &Arc<Self>) -> SdkResult<()> {
         crate::time::timeout(FOUNDATION_SHUTDOWN_TIMEOUT, async {
+            #[cfg(all(feature = "file", feature = "updates"))]
+            let mut shutdown = self
+                .shutdown_result
+                .get_or_init(|| self.start_upload_shutdown())
+                .clone();
+            #[cfg(not(all(feature = "file", feature = "updates")))]
             let mut shutdown = {
                 #[cfg(feature = "updates")]
                 let _credential_turn = match &self.credential_vault {
@@ -123,16 +133,58 @@ impl MpSdk {
         .map_err(|_| crate::SdkError::timeout())?
     }
 
+    /// Drains the file queues before closing the runtime, even if a caller stops waiting.
+    #[cfg(all(feature = "file", feature = "updates"))]
+    fn start_upload_shutdown(
+        self: &Arc<Self>,
+    ) -> tokio::sync::watch::Receiver<Option<SdkResult<()>>> {
+        let (finished, receiver) = tokio::sync::watch::channel(None);
+        self.mark_stopping();
+        let sdk = Arc::clone(self);
+        let task = async move {
+            let uploads = sdk.open_uploads.close().await;
+            let mut shutdown = {
+                let _credential_turn = match &sdk.credential_vault {
+                    Some(vault) => Some(vault.lock_for_shutdown().await),
+                    None => None,
+                };
+                sdk.start_shutdown()
+            };
+            let runtime = shutdown
+                .wait_for(Option::is_some)
+                .await
+                .map_err(|_| {
+                    SdkError::Internal("platform foundation shutdown worker stopped".into())
+                })
+                .and_then(|result| result.clone().expect("shutdown returned a result"));
+            finished.send_replace(Some(uploads.and(runtime)));
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        self.runtime().spawn(task);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(task);
+        receiver
+    }
+
+    /// Closes request admission and wakes the SDK readiness observers.
+    fn mark_stopping(&self) {
+        use crate::readiness::FoundationState;
+        self.closing.cancel();
+        self.readiness.send_if_modified(|state| {
+            if state.foundation == FoundationState::Stopping {
+                return false;
+            }
+            state.foundation = FoundationState::Stopping;
+            true
+        });
+    }
+
     /// Cancels this instance's work and starts teardown independently of the caller.
     fn start_shutdown(self: &Arc<Self>) -> tokio::sync::watch::Receiver<Option<SdkResult<()>>> {
-        use crate::readiness::FoundationState;
-
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
         let (finished, receiver) = tokio::sync::watch::channel(None);
-        self.closing.cancel();
-        self.readiness
-            .send_modify(|state| state.foundation = FoundationState::Stopping);
+        self.mark_stopping();
 
         #[cfg(feature = "updates")]
         let scopes = self.bindings.close().and(self.tickets.close_book());
@@ -230,6 +282,12 @@ impl MpSdk {
     /// Borrow the configured Auth origin, falling back to the platform origin.
     pub fn auth_issuer(&self) -> &Url {
         self.auth().url()
+    }
+
+    /// Returns the host identity used to namespace durable Open file tasks.
+    #[cfg(all(feature = "file", feature = "updates"))]
+    pub(crate) fn open_file_host_key(&self) -> &str {
+        &self.host_key
     }
 
     /// Choose the configured Auth client without accepting a URL from an application.
@@ -714,6 +772,10 @@ impl MpSdkBuilder {
             launch_gate: Default::default(),
             #[cfg(feature = "updates")]
             bindings: Default::default(),
+            #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
+            open_uploads: Default::default(),
+            #[cfg(all(feature = "file", feature = "updates", target_arch = "wasm32"))]
+            open_uploads: send_wrapper::SendWrapper::new(Default::default()),
             readiness: tokio::sync::watch::channel(crate::readiness::ReadinessVector::default()).0,
             closing: Default::default(),
             shutdown_result: OnceLock::new(),

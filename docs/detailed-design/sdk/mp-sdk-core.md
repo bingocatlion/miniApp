@@ -888,6 +888,19 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 
 已有 OAuth `file.write` 凭据的 Rust 调用方可使用 `OpenFileClient`。已绑定应用可通过 `AppSession::upload_file` 取得 SDK 自用授权。该入口检查当前启动的 `file` 能力与 `file.write` 权限，关闭启动票据或解绑会取消在途上传。
 
+需要在 SDK 重开后续传时使用 `AppSession::open_file_queue`。队列在任务可见前按 1 MiB 保存源字节，并保存 MIME 类型、分片检查点和任务状态。原生使用 SQLite，浏览器使用 IndexedDB。同一 SDK 中，同应用、同账号和设备的授权句柄共用并发调度及 50 个未完成任务额度。其他应用和账号的任务各自隔离。SDK 关闭时暂停上传并提交状态，重开后用任务 ID 恢复。完成或移除任务会回收源字节和检查点。`unbind_app(app_id, false)` 清理该应用的上传队列数据。
+
+```rust,ignore
+let queue = app.open_file_queue().await?;
+let task = queue.enqueue_upload("notes.txt", "text/plain", original_bytes).await?;
+let task_id = task.task_id;
+
+// SDK 重开并为同一应用、设备和账号取得新的 AppSession 后
+let queue = reopened_app.open_file_queue().await?;
+queue.resume_task(&task_id).await?;
+let status = queue.get_task(&task_id).await?;
+```
+
 ```rust,ignore
 use bytes::Bytes;
 use mp_sdk_core::open_files::OpenFileClient;
@@ -916,7 +929,7 @@ let file_ref = app.upload_file_checkpointed(
 ).await?;
 ```
 
-首次预签名响应丢失时使用已保存的请求 ID 重放，再续签同一个会话。收到过会话引用时直接调用续签，使用存储确认的 `uploaded_parts` 和补传链接。检查点已保存全部 ETag 时直接重放原完成请求。宿主队列仍需接入自动保存源字节、调度及任务回收，见 F6 2.2。
+首次预签名响应丢失时使用已保存的请求 ID 重放，再续签同一个会话。收到过会话引用时直接调用续签，使用存储确认的 `uploaded_parts` 和补传链接。检查点已保存全部 ETag 时直接重放原完成请求。`AppSession` 持久上传队列通过同一套检查点流程处理每次尝试。
 
 ### Rust 宿主事件入队
 
