@@ -12,6 +12,7 @@ use mp_sdk_ffi::{
     AppSession, AuthPrompt, ConsentCallback, ConsentDecision, ConsentPrompt, FileTransferStatus,
     MpConfig, MpSdk, MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, PlatformConsentUi,
     PlatformDeviceSigner, PlatformMediaCompositionProcessor, SdkError, SdkModule,
+    StorageBackendType,
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -295,16 +296,21 @@ async fn should_use_the_native_host_locale_for_the_distributed_manifest() {
     stack.stop().await;
 }
 
-/// Enforces the configured native Store quota using an actual distribution ticket.
-#[actix_web::test]
-async fn should_enforce_the_configured_native_store_quota_after_real_launch() {
-    let mut stack = NativeAccountStack::start().await;
+/// Adds the Store capability that the local distribution service puts in each launch ticket.
+fn enable_store(stack: &mut NativeAccountStack) {
     diesel::sql_query(
         "UPDATE mp_miniapp.miniapp SET capabilities='[\"file\",\"store\"]' WHERE app_id=$1",
     )
     .bind::<diesel::sql_types::Text, _>(&stack.app_ref)
     .execute(&mut stack.admin)
     .unwrap();
+}
+
+/// Enforces the configured native Store quota using an actual distribution ticket.
+#[actix_web::test]
+async fn should_enforce_the_configured_native_store_quota_after_real_launch() {
+    let mut stack = NativeAccountStack::start().await;
+    enable_store(&mut stack);
     let sdk = open_host(&mut stack, |builder| {
         builder.set_store_limit_bytes(4).unwrap()
     })
@@ -328,6 +334,39 @@ async fn should_enforce_the_configured_native_store_quota_after_real_launch() {
         json!({"name": "store_bytes", "limit": 4, "used": 4})
     );
     assert_eq!(store.get("b".into()).await.unwrap(), None);
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// Opens and reopens an in-memory Store through UniFFI using real distribution tickets.
+#[actix_web::test]
+async fn should_reuse_native_memory_store_with_a_new_distribution_ticket() {
+    let mut stack = NativeAccountStack::start().await;
+    enable_store(&mut stack);
+    let sdk = open_host(&mut stack, |builder| {
+        builder
+            .set_storage_backend(StorageBackendType::Memory)
+            .unwrap();
+    })
+    .await;
+    let store = bind(&sdk, &stack.app_ref).await.store().unwrap();
+    store
+        .set("cache".into(), vec![1, 2, 3], None)
+        .await
+        .unwrap();
+    sdk.unbind_app(stack.app_ref.clone(), true).await.unwrap();
+    let reopened = bind(&sdk, &stack.app_ref).await.store().unwrap();
+    assert_eq!(
+        reopened.get("cache".into()).await.unwrap(),
+        Some(vec![1, 2, 3])
+    );
+    assert!(!stack
+        .directory
+        .path()
+        .join("open-file-sdk")
+        .join(&stack.app_ref)
+        .join("app-kv.sqlite3")
+        .exists());
     sdk.shutdown().await.unwrap();
     stack.stop().await;
 }

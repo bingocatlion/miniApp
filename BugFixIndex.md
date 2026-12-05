@@ -750,3 +750,4 @@
 | 2026-12-06 | BF-20261206-NATIVE-HOST-LOCALE-01 | 原生宿主无法配置启动语言 | F6 / UniFFI 与平台 HTTP | 原生启动入口总是使用默认启动选项，实例没有语言配置 | 平台签名请求头、单次覆盖、真实清单语言及构建重试 | [详情](docs/bugfix/BugFix-20261206-native-host-locale.md) |
 | 2026-12-06 | BF-20261206-STORE-QUOTA-01 | 应用 Store 写入与云同步未校验本地配额 | F6 / Store、SQLite、IndexedDB | 写入事务没有统计当前应用的逻辑用量 | 默认上限、并发竞争、过期回收、拉取页原子重试及原生实库 | [详情](docs/bugfix/BugFix-20261206-store-quota.md) |
 | 2026-12-06 | BF-20261206-IM-ERROR-CONTEXT-01 | IM 参数校验、撤回与应答解析丢失 Rust 调试原因 | F6 / IM 与 SDK 错误 | 合并错误记录后 `Debug` 仅显示公共目录字段 | 六项原有断言与助理应答脱敏回归 | [详情](docs/bugfix/BugFix-20261206-im-error-context.md) |
+| 2026-12-06 | BF-20261206-NATIVE-STORE-BACKEND-01 | 原生宿主无法选择应用 Store 后端 | F6 / 原生绑定与 Store | Store 构造固定打开应用目录中的 SQLite 文件 | 后端冻结、内存重绑及清理、恢复磁盘数据、真实分发票据 | [详情](docs/bugfix/BugFix-20261206-native-store-backend.md) |

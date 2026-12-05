@@ -492,6 +492,8 @@ pub struct MpSdkBuilder {
     locale: Option<String>,
     #[cfg(all(feature = "store", feature = "updates"))]
     store_limit_bytes: u64,
+    #[cfg(all(feature = "store", feature = "updates", not(target_arch = "wasm32")))]
+    store_backend: crate::app_store::AppStoreBackend,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
     #[cfg(feature = "updates")]
@@ -537,6 +539,8 @@ impl MpSdkBuilder {
             locale: None,
             #[cfg(all(feature = "store", feature = "updates"))]
             store_limit_bytes: crate::app_store::quota::DEFAULT_STORE_LIMIT_BYTES,
+            #[cfg(all(feature = "store", feature = "updates", not(target_arch = "wasm32")))]
+            store_backend: Default::default(),
             auth_issuer: None,
             device: None,
             #[cfg(feature = "updates")]
@@ -588,6 +592,13 @@ impl MpSdkBuilder {
     #[cfg(all(feature = "store", feature = "updates"))]
     pub fn store_limit_bytes(mut self, limit_bytes: u64) -> Self {
         self.store_limit_bytes = limit_bytes;
+        self
+    }
+
+    /// Chooses the native local application Store backend before opening any database.
+    #[cfg(all(feature = "store", feature = "updates", not(target_arch = "wasm32")))]
+    pub fn store_backend(mut self, backend: crate::app_store::AppStoreBackend) -> Self {
+        self.store_backend = backend;
         self
     }
 
@@ -828,6 +839,10 @@ impl MpSdkBuilder {
             let same_store_limit = self.store_limit_bytes == instance.store_limit_bytes;
             #[cfg(not(all(feature = "store", feature = "updates")))]
             let same_store_limit = true;
+            #[cfg(all(feature = "store", feature = "updates", not(target_arch = "wasm32")))]
+            let same_store_backend = self.store_backend == instance.bindings.store_backend();
+            #[cfg(not(all(feature = "store", feature = "updates", not(target_arch = "wasm32"))))]
+            let same_store_backend = true;
             if same_runtime
                 && same_im
                 && same_prefix
@@ -838,6 +853,7 @@ impl MpSdkBuilder {
                 && same_identity
                 && same_storage
                 && same_store_limit
+                && same_store_backend
                 && self.modules == instance.modules
                 && self.locale == instance.locale
                 && host_key == instance.host_key
@@ -915,7 +931,14 @@ impl MpSdkBuilder {
             launch_cache,
             #[cfg(feature = "updates")]
             launch_gate: Default::default(),
-            #[cfg(feature = "updates")]
+            #[cfg(all(feature = "store", feature = "updates", not(target_arch = "wasm32")))]
+            bindings: crate::app_session::ApplicationBindings::with_store_backend(
+                self.store_backend,
+            ),
+            #[cfg(all(
+                feature = "updates",
+                any(not(feature = "store"), target_arch = "wasm32")
+            ))]
             bindings: Default::default(),
             #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
             open_uploads: Default::default(),

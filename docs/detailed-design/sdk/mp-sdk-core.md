@@ -170,7 +170,6 @@ pub struct MpConfig {
     pub auth_issuer: Option<String>,      // 缺省从 public.tenant_branding.get 发现
     pub device: DeviceMetadata,           // [搬: SdkDeviceMetadata] + dimina_version
     pub storage_root: PathBuf,            // native；wasm 用 database_name
-    pub storage_backend: StorageBackend,  // [搬: storage/backend.rs]
     pub identity: HostIdentity,           // Mapped{provider} | Native
     pub modules: ModuleSet,               // 位集；未编译的 feature 置位 → ConfigurationError
     pub timeouts: TimeoutConfig,          // [搬]
@@ -184,6 +183,7 @@ impl MpSdkBuilder {
     pub fn new(config: MpConfig) -> Self;
     pub fn locale(self, locale: impl Into<String>) -> Self; // 平台请求的 Accept-Language 与默认清单语言
     pub fn store_limit_bytes(self, limit_bytes: u64) -> Self; // 本地 Store 每应用的逻辑字节上限
+    pub fn store_backend(self, backend: AppStoreBackend) -> Self; // 原生应用 Store 使用 SQLite 磁盘或实例内存
     pub fn secure_storage(self, s: Arc<dyn SecureStorage>) -> Self;
     pub fn consent_ui(self, ui: Arc<dyn ConsentUi>) -> Self;
     pub fn media_processor(self, p: Arc<dyn PlatformMediaProcessor>) -> Self;

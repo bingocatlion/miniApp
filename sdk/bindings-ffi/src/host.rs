@@ -6,6 +6,7 @@ use mp_sdk_core::{
     app_session::{
         AppSession as CoreAppSession, BindOptions as CoreBindOptions, HostUserTokenProvider,
     },
+    app_store::AppStoreBackend,
     bridge::{qualified_bridge_event, qualified_bridge_subscription, BridgeError},
     device_session::DeviceSigner,
     native_account::NativeLoginProof as CoreLoginProof,
@@ -14,7 +15,7 @@ use mp_sdk_core::{
 };
 use zeroize::Zeroizing;
 
-use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
+use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError, StorageBackendType};
 
 mod auth;
 mod consent;
@@ -241,6 +242,7 @@ enum HostFoundation {
         modules: ModuleSet,
         locale: Option<String>,
         store_limit_bytes: Option<u64>,
+        store_backend: AppStoreBackend,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
@@ -281,6 +283,7 @@ impl MpSdkBuilder {
                 modules: ModuleSet::compiled(),
                 locale: None,
                 store_limit_bytes: None,
+                store_backend: AppStoreBackend::default(),
                 consent_ui: None,
                 credential_store: None,
                 path_resolver: None,
@@ -371,6 +374,29 @@ impl MpSdkBuilder {
         Ok(())
     }
 
+    /// Chooses persistent SQLite or instance-local memory for the native app Store.
+    pub fn set_storage_backend(&self, backend: StorageBackendType) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured { store_backend, .. } = &mut *foundation else {
+            return Err(SdkError::already_exists());
+        };
+        *store_backend = match backend {
+            StorageBackendType::Memory => AppStoreBackend::Memory,
+            StorageBackendType::Sqlite => AppStoreBackend::Sqlite,
+            StorageBackendType::IndexedDb => {
+                return Err(CoreError::api_failure(
+                    9012,
+                    "IndexedDB requires a browser Store".into(),
+                )
+                .into());
+            }
+        };
+        Ok(())
+    }
+
     /// Installs the trusted host's UI before initialization starts.
     pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
         let mut foundation = self
@@ -411,6 +437,7 @@ impl MpSdkBuilder {
             modules,
             locale,
             store_limit_bytes,
+            store_backend,
             consent_ui,
             credentials,
             path_resolver,
@@ -422,6 +449,7 @@ impl MpSdkBuilder {
                 modules,
                 locale,
                 store_limit_bytes,
+                store_backend,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -432,6 +460,7 @@ impl MpSdkBuilder {
                 modules,
                 locale,
                 store_limit_bytes,
+                store_backend,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -454,7 +483,8 @@ impl MpSdkBuilder {
         })
         .device(&self.device_id, &self.platform, self.signer.clone())
         .identity(self.identity)
-        .modules(*modules);
+        .modules(*modules)
+        .store_backend(*store_backend);
         if let Some(locale) = locale {
             builder = builder.locale(locale);
         }

@@ -9575,6 +9575,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
 
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
     
+    func setStorageBackend(backend: StorageBackendType) throws
+
     func setStoreLimitBytes(limitBytes: UInt64) throws
 
 }
@@ -9719,6 +9721,13 @@ open func setPathResolver(resolver: VirtualPathResolver)throws  {try rustCallWit
 open func setSecureCredentialStore(store: PlatformSecureCredentialStore)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(self.uniffiClonePointer(),
         FfiConverterTypePlatformSecureCredentialStore.lower(store),$0
+    )
+}
+}
+
+open func setStorageBackend(backend: StorageBackendType)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(self.uniffiClonePointer(),
+        FfiConverterTypeStorageBackendType.lower(backend),$0
     )
 }
 }
@@ -23344,6 +23353,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend() != 17498) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes() != 58019) {

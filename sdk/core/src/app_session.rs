@@ -462,6 +462,8 @@ impl AppLifetime {
 pub(crate) struct ApplicationBindings {
     state: Mutex<BindingState>,
     auth_changes: watch::Sender<()>,
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    store_backend: crate::app_store::AppStoreBackend,
     // A device cannot publish two platform account changes simultaneously.
     device_gate: Arc<AsyncMutex<()>>,
 }
@@ -473,6 +475,8 @@ struct BindingState {
     next_epoch: u64,
     epochs: HashMap<AppNamespace, BoundApp>,
     flights: HashMap<BindKey, Weak<BindFlight>>,
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    memory_stores: HashMap<AppNamespace, Arc<crate::app_store::StoreSlot>>,
 }
 
 struct BoundApp {
@@ -551,6 +555,21 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
+    /// Configures the native application Store before any binding is established.
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    pub(crate) fn with_store_backend(store_backend: crate::app_store::AppStoreBackend) -> Self {
+        Self {
+            store_backend,
+            ..Self::default()
+        }
+    }
+
+    /// Returns the native Store mode used by this SDK instance.
+    #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+    pub(crate) fn store_backend(&self) -> crate::app_store::AppStoreBackend {
+        self.store_backend
+    }
+
     /// Enqueues account transitions before the latest readiness snapshot wakes consumers.
     pub(crate) fn publish_bridge_account_state(&self, account: AccountState) {
         let Ok(state) = self.state.lock() else {
@@ -614,19 +633,28 @@ impl ApplicationBindings {
         self.device_gate.clone()
     }
 
-    /// Gets the shared Store connection slot for this bound generation.
+    /// Gets the Store slot after checking the live binding generation.
     #[cfg(feature = "store")]
     pub(crate) fn store_slot(
         &self,
         session: &AppSession,
     ) -> SdkResult<Arc<crate::app_store::StoreSlot>> {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
-        state
+        let binding = state
             .epochs
             .get(&session.namespace)
             .filter(|binding| binding.epoch == session.epoch)
-            .map(|binding| binding.store.clone())
-            .ok_or_else(inactive_session)
+            .ok_or_else(inactive_session)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.store_backend == crate::app_store::AppStoreBackend::Memory {
+            let mut state = state;
+            return Ok(state
+                .memory_stores
+                .entry(session.namespace.clone())
+                .or_default()
+                .clone());
+        }
+        Ok(binding.store.clone())
     }
 
     /// Start a new account operation or subscribe to an identical in-flight request.
@@ -889,14 +917,22 @@ impl ApplicationBindings {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.closed = true;
         state.epochs.clear();
+        #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+        state.memory_stores.clear();
         state.account = None;
         Ok(())
     }
 
     /// Remove exactly the requested application; report whether the account still has bindings.
-    fn remove(&self, app: &AppNamespace) -> SdkResult<bool> {
+    fn remove(&self, app: &AppNamespace, keep_data: bool) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         state.epochs.remove(app);
+        #[cfg(all(feature = "store", not(target_arch = "wasm32")))]
+        if !keep_data {
+            state.memory_stores.remove(app);
+        }
+        #[cfg(not(all(feature = "store", not(target_arch = "wasm32"))))]
+        let _ = keep_data;
         if state.epochs.is_empty() {
             state.account = None;
         }
@@ -1234,11 +1270,11 @@ impl MpSdk {
         storage_result.and(push_result)
     }
 
-    /// Close this application's binding and optionally clear its local file directory.
+    /// Closes this application's binding and optionally clears its local data.
     pub async fn unbind_app(&self, app_id: &str, keep_data: bool) -> SdkResult<()> {
         let namespace = AppNamespace::new(app_id)?;
         let turn = self.bindings.device_gate.clone().lock_owned().await;
-        if !self.bindings.remove(&namespace)? {
+        if !self.bindings.remove(&namespace, keep_data)? {
             self.set_account_state(AccountState::Unbound);
         }
         self.tickets.revoke_selector(app_id, None)?;

@@ -115,6 +115,22 @@ builder.setStoreLimitBytes(2uL * 1024uL * 1024uL)
 val usage = appSession.store().info()
 ```
 
+### Swift 和 Kotlin 的应用 Store 后端
+
+`setStorageBackend` 在原生宿主首次成功构建前选择 Store 后端。`Sqlite` 为默认值，保留应用目录中的 `app-kv.sqlite3`。`Memory` 在实例内保存 Store 值和同步检查点，重新绑定或 `unbindApp(keepData: true)` 后可继续访问。关闭 SDK 后内存 Store 释放。使用同一根目录重新构建为 `Sqlite` 时可以继续读取已有的磁盘数据。显式 `keepData=false` 的解绑清理该应用的数据。
+
+`IndexedDb` 由浏览器宿主使用，原生 `setStorageBackend` 收到该值时返回 `9012`。该配置应用于 `AppSession.store()` 及其同步状态。受保护的凭据和 IM、文件、分发队列使用各自的配置。
+
+```swift
+try builder.setStorageBackend(backend: .memory)
+let sdk = try await builder.build()
+```
+
+```kotlin
+builder.setStorageBackend(StorageBackendType.MEMORY)
+val sdk = builder.build()
+```
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -639,7 +655,7 @@ if let peer = try await p2p.discover().first {
 ```webidl
 dictionary MpConfig {
   string host_key; string host_secret; string base_url; string? auth_issuer;
-  DeviceMetadata device; string storage_root; StorageBackendType storage_backend;
+  DeviceMetadata device; string storage_root;
   IdentityMode identity; LoggingConfig logging;
 };
 enum IdentityMode { "Mapped", "Native" };
@@ -650,6 +666,7 @@ interface MpSdkBuilder {
   [Throws=SdkError] void set_modules(sequence<SdkModule> modules);
   [Throws=SdkError] void set_locale(string locale);
   [Throws=SdkError] void set_store_limit_bytes(u64 limit_bytes);
+  [Throws=SdkError] void set_storage_backend(StorageBackendType backend);
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);

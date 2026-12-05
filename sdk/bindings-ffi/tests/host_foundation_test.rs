@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use mp_sdk_ffi::{
     BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, MpConfig,
     MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, PlatformSecureCredentialStore, SdkError,
-    SdkModule,
+    SdkModule, StorageBackendType,
 };
 
 struct NoNetworkSigner;
@@ -92,6 +92,38 @@ async fn should_advertise_only_the_selected_native_bridge_modules() {
         Err(SdkError::AlreadyExists { .. })
     ));
     assert!(Arc::ptr_eq(&sdk, &builder.build().await.unwrap()));
+    sdk.shutdown().await.unwrap();
+}
+
+/// Rejects a browser-only backend and keeps the native mode fixed for a live storage root.
+#[tokio::test]
+async fn should_validate_the_native_store_backend_and_keep_it_fixed_after_build() {
+    let storage = tempfile::tempdir().unwrap();
+    let make_builder = || {
+        MpSdkBuilder::new(
+            offline_host_config(storage.path()),
+            Arc::new(NoNetworkSigner),
+        )
+        .unwrap()
+    };
+    let builder = make_builder();
+    let error = builder
+        .set_storage_backend(StorageBackendType::IndexedDb)
+        .unwrap_err();
+    assert_eq!(error.failure().code, 9012);
+    builder
+        .set_storage_backend(StorageBackendType::Memory)
+        .unwrap();
+    let sdk = builder.build().await.unwrap();
+    assert!(matches!(
+        builder.set_storage_backend(StorageBackendType::Sqlite),
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    assert!(matches!(
+        make_builder().build().await,
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    assert!(!storage.path().join("app-kv.sqlite3").exists());
     sdk.shutdown().await.unwrap();
 }
 
@@ -455,6 +487,11 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(
+        swift.contains("func setStorageBackend(backend: StorageBackendType) throws"),
+        "Swift needs the typed native Store backend selection"
+    );
+    assert!(kotlin.contains("fun setStorageBackend(backend: StorageBackendType)"));
     assert!(swift.contains("func setStoreLimitBytes(limitBytes: UInt64) throws"));
     assert!(swift.contains("func info() async throws  -> StoreInfo"));
     assert!(kotlin.contains("fun setStoreLimitBytes(limitBytes: kotlin.ULong)"));

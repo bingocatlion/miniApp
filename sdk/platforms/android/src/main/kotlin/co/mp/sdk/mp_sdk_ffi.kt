@@ -3023,6 +3023,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(`ptr`: Pointer,`store`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(`ptr`: Pointer,`backend`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_store_limit_bytes(`ptr`: Pointer,`limitBytes`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_clone_openfilequeue(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -4106,6 +4108,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes(
     ): Short
@@ -5410,6 +5414,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_secure_credential_store() != 7025.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_storage_backend() != 17498.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_store_limit_bytes() != 58019.toShort()) {
@@ -18249,6 +18256,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setSecureCredentialStore`(`store`: PlatformSecureCredentialStore)
 
+    fun `setStorageBackend`(`backend`: StorageBackendType)
+
     fun `setStoreLimitBytes`(`limitBytes`: kotlin.ULong)
 
     companion object
@@ -18442,6 +18451,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(
         it, FfiConverterTypePlatformSecureCredentialStore.lower(`store`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setStorageBackend`(`backend`: StorageBackendType)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_storage_backend(
+        it, FfiConverterTypeStorageBackendType.lower(`backend`),_status)
 }
     }
 

@@ -155,10 +155,23 @@ impl RusqliteSdkStorage {
     /// synchronous native `create_storage_manager` factory of non-IM builds.
     pub fn open_with_app_id(path: impl AsRef<std::path::Path>, app_id: i64) -> Result<Self> {
         tracing::debug!(app_id, "RusqliteSdkStorage::open_with_app_id");
-        let normalized_app_id = app_id.max(0);
         let conn = Connection::open(path)
             .map_err(|e| SdkError::StorageError(format!("Failed to open database: {}", e)))?;
+        Self::initialize(conn, app_id)
+    }
 
+    /// Opens a private in-memory database with the same schema and transaction rules.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) fn open_ephemeral_store() -> Result<Self> {
+        tracing::debug!("opening an in-memory application Store");
+        let conn = Connection::open_in_memory().map_err(store_transaction_error)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")
+            .map_err(store_transaction_error)?;
+        Self::initialize(conn, 0)
+    }
+
+    /// Initializes the storage schema for either connection type.
+    fn initialize(conn: Connection, app_id: i64) -> Result<Self> {
         conn.execute(
             "CREATE TABLE IF NOT EXISTS sdk_storage_schema_version (
                 version INTEGER PRIMARY KEY
@@ -172,7 +185,7 @@ impl RusqliteSdkStorage {
         Self::migrate_schema_if_needed(&conn)?;
 
         Ok(Self {
-            app_id: normalized_app_id,
+            app_id: app_id.max(0),
             conn: Arc::new(Mutex::new(conn)),
         })
     }

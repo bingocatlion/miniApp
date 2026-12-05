@@ -1648,6 +1648,108 @@ async fn should_return_9022_for_store_writes_through_a_replaced_binding() {
     fixture.sdk.shutdown().await.unwrap();
 }
 
+/// In-memory Store data follows the app across kept bindings and is cleared only for that app.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_keep_memory_store_through_rebind_and_clear_only_the_unbound_app() {
+    use mp_sdk_core::app_store::AppStoreBackend;
+
+    let mut fixture = AppBindingFixture::with_builder(|builder| {
+        builder
+            .store_backend(AppStoreBackend::Memory)
+            .store_limit_bytes(8)
+    })
+    .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let app_id = fixture.app_id.clone();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let database = session
+        .namespace()
+        .file_dir(fixture.sdk.storage_root())
+        .join("app-kv.sqlite3");
+    let store = session.store().unwrap();
+    store.set("key", vec![1; 5], None).await.unwrap();
+    assert_eq!(store.info().await.unwrap().bytes, 8);
+    assert_eq!(
+        store
+            .set("extra", vec![0], None)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1304
+    );
+    assert!(!database.exists());
+
+    fixture.app_id = PublicIdKind::MiniApp.encode(434);
+    let other = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(other.get("key").await.unwrap(), None);
+    other.set("key", vec![2], None).await.unwrap();
+
+    fixture.app_id = app_id.clone();
+    fixture.sdk.unbind_app(&app_id, true).await.unwrap();
+    assert_eq!(store.get("key").await.unwrap_err().error_code(), 9010);
+    let reopened = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(reopened.get("key").await.unwrap(), Some(vec![1; 5]));
+    fixture.sdk.unbind_app(&app_id, false).await.unwrap();
+    let cleared = fixture.bind_launch(None, &["store"]).await.store().unwrap();
+    assert_eq!(cleared.get("key").await.unwrap(), None);
+    assert_eq!(other.get("key").await.unwrap(), Some(vec![2]));
+    assert!(!database.exists());
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// A memory-only instance sees no persistent keys and leaves SQLite data available after restart.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_reopen_persistent_store_unchanged_after_using_memory_on_the_same_root() {
+    use mp_sdk_core::app_store::AppStoreBackend;
+
+    async fn restart(fixture: &mut AppBindingFixture, backend: AppStoreBackend) {
+        fixture.sdk.shutdown().await.unwrap();
+        fixture.sdk = MpSdkBuilder::new(fixture.restart_config())
+            .device("application-fixture", "ios", fixture.signer.clone())
+            .store_backend(backend)
+            .build()
+            .await
+            .unwrap();
+    }
+
+    let mut fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let persistent = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    persistent.set("key", vec![1], None).await.unwrap();
+
+    restart(&mut fixture, AppStoreBackend::Memory).await;
+    let memory = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(memory.get("key").await.unwrap(), None);
+    memory.set("key", vec![2], None).await.unwrap();
+
+    restart(&mut fixture, AppStoreBackend::Sqlite).await;
+    let persistent = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(persistent.get("key").await.unwrap(), Some(vec![1]));
+
+    restart(&mut fixture, AppStoreBackend::Memory).await;
+    let memory = fixture
+        .bind_launch(Some(&device), &["store"])
+        .await
+        .store()
+        .unwrap();
+    assert_eq!(memory.get("key").await.unwrap(), None);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
 /// A corrupt database produces local storage metadata and leaves the bytes available for recovery.
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
@@ -1874,7 +1976,20 @@ async fn should_isolate_equal_scope_tokens_across_applications_and_foundations()
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
 async fn should_replay_store_batch_after_reopening_the_binding() {
-    let fixture = AppBindingFixture::new().await;
+    verify_store_batch_replay(mp_sdk_core::app_store::AppStoreBackend::Sqlite).await;
+}
+
+/// A kept in-memory Store replays the exact same batch after a lost response and rebinding.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_replay_memory_store_batch_after_reopening_the_binding() {
+    verify_store_batch_replay(mp_sdk_core::app_store::AppStoreBackend::Memory).await;
+}
+
+/// Runs the same authenticated batch replay contract for both native backends.
+#[cfg(all(feature = "updates", feature = "store"))]
+async fn verify_store_batch_replay(backend: mp_sdk_core::app_store::AppStoreBackend) {
+    let fixture = AppBindingFixture::with_builder(|builder| builder.store_backend(backend)).await;
     let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
     let bind = |enroll| {
         let fixture = &fixture;

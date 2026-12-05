@@ -1,4 +1,4 @@
-//! Persistent Store operations owned by the application binding.
+//! Store operations authorized by the application binding.
 
 pub(crate) mod quota;
 mod sync;
@@ -35,6 +35,17 @@ type StoreTask<'a, T> = futures::future::LocalBoxFuture<'a, SdkResult<T>>;
 
 const DEFAULT_PAGE_SIZE: u32 = 50;
 const MAX_PAGE_SIZE: u32 = 100;
+
+/// Storage mode for native application Store values and synchronization checkpoints.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AppStoreBackend {
+    /// Stores data in the private, persistent SQLite database for the application.
+    #[default]
+    Sqlite,
+    /// Keeps app Store data in an in-memory SQLite database for the SDK instance's lifetime.
+    Memory,
+}
 
 #[derive(Clone, Copy)]
 enum StoreAccess {
@@ -323,17 +334,23 @@ fn decode_cursor(cursor: &str, app_prefix: &str, physical_prefix: &str) -> SdkRe
     Ok(key)
 }
 
-/// Opens a SQLite database inside the canonical instance and application directory.
+/// Opens the selected SQLite backend on a worker without touching disk in memory mode.
 #[cfg(not(target_arch = "wasm32"))]
 async fn open_backend(sdk: &MpSdk, namespace: &AppNamespace) -> SdkResult<StoreBackend> {
+    let backend = sdk.bindings.store_backend();
     let root = sdk.storage_root().to_owned();
     let namespace = namespace.clone();
     sdk.runtime()
-        .spawn_blocking(move || {
-            let path = namespace
-                .prepare_database_path(&root, "app-kv.sqlite3")
-                .map_err(|_| open_error())?;
-            StoreBackend::open_with_app_id(path, 0).map_err(|_| open_error())
+        .spawn_blocking(move || match backend {
+            AppStoreBackend::Sqlite => {
+                let path = namespace
+                    .prepare_database_path(&root, "app-kv.sqlite3")
+                    .map_err(|_| open_error())?;
+                StoreBackend::open_with_app_id(path, 0).map_err(|_| open_error())
+            }
+            AppStoreBackend::Memory => {
+                StoreBackend::open_ephemeral_store().map_err(|_| open_error())
+            }
         })
         .await
         .map_err(|_| open_error())?

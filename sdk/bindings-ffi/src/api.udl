@@ -150,6 +150,9 @@ interface MpSdkBuilder {
     void set_store_limit_bytes(u64 limit_bytes);
 
     [Throws=SdkError]
+    void set_storage_backend(StorageBackendType backend);
+
+    [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);
 
     [Throws=SdkError]
