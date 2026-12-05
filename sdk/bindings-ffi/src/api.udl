@@ -147,6 +147,9 @@ interface MpSdkBuilder {
     [Throws=SdkError]
     void set_path_resolver(VirtualPathResolver resolver);
 
+    [Throws=SdkError]
+    void set_media_processor(PlatformMediaProcessor processor);
+
     [Async, Throws=SdkError]
     MpSdk build();
 };
@@ -456,6 +459,32 @@ dictionary CompressedImage {
 interface MediaClient {
     [Async, Throws=SdkError]
     CompressedImage compress_image(CompressImageOptions options);
+
+    [Async, Throws=SdkError]
+    AppVideoTask compress_video(CompressVideoOptions options);
+
+    [Throws=SdkError]
+    AppVideoTask video_task(string task_id);
+
+    [Throws=SdkError]
+    AppVideoTask cancel_video_task(string task_id);
+};
+
+enum VideoQuality { "Low", "Medium", "High" };
+
+dictionary CompressVideoOptions {
+    string path;
+    VideoQuality? quality;
+    u32? bitrate_kbps;
+    u32? max_resolution;
+};
+
+dictionary AppVideoTask {
+    string task_id;
+    MediaTaskStatus status;
+    u32 progress;
+    string? output_path;
+    i32? error_code;
 };
 
 interface OpenFileQueue {

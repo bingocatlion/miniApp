@@ -263,6 +263,32 @@ val thumbnail = media.compressImage(CompressImageOptions(
 ))
 ```
 
+### Swift 和 Kotlin 的应用视频任务
+
+在构建 SDK 前调用 `setMediaProcessor` 注册平台编码器。iOS 和 Android 分别提供 `MpIOSPlatformMediaProcessor` 与 `MpAndroidPlatformMediaProcessor`。通过 `AppSession.media().compressVideo` 提交已获 `media` 授权的虚拟文件，SDK 返回一个 `Pending` 任务。任务 ID 只能在提交它的启动票据下查询或取消。
+
+输出为应用临时目录中的新 MP4，完成后通过 `outputPath` 访问虚拟路径。SDK 拒绝直接复制原文件的结果。`bitrateKbps` 在目前的平台编码器中向上取整到整数 Mbps。`maxResolution` 接受 240、360、480、720 或 1080。任务进度目前只报告待处理及终止值，通过 `status` 区分运行、完成、失败和取消。
+
+`videoTask` 查询当前状态，`cancelVideoTask` 取消待处理或运行中的任务。取消或关闭票据后，SDK 请求编码器停止，等待其回执并清除未发布文件。缺少编码器时返回 9016。SDK 每个启动票据最多保留 128 条视频任务记录。
+
+```swift
+try builder.setMediaProcessor(processor: MpIOSPlatformMediaProcessor())
+let media = try appSession.media()
+let pending = try await media.compressVideo(options: CompressVideoOptions(
+    path: selectedVirtualPath, quality: .medium, bitrateKbps: 2400, maxResolution: 720
+))
+let snapshot = try media.videoTask(taskId: pending.taskId)
+```
+
+```kotlin
+builder.setMediaProcessor(MpAndroidPlatformMediaProcessor(context))
+val media = appSession.media()
+val pending = media.compressVideo(CompressVideoOptions(
+    path = selectedVirtualPath, quality = VideoQuality.MEDIUM, bitrateKbps = 2400u, maxResolution = 720u,
+))
+val snapshot = media.videoTask(pending.taskId)
+```
+
 ### Swift 和 Kotlin 映射账号
 
 已有账号体系的原生宿主可通过 `MpSdkBuilder.forMappedAccount` 配置 `PlatformHostUserTokenProvider`。
@@ -521,7 +547,7 @@ interface MpSdkBuilder {
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);
-  void set_media_processor(PlatformMediaProcessor processor);
+  [Throws=SdkError] void set_media_processor(PlatformMediaProcessor processor);
   void set_composition_processor(PlatformMediaCompositionProcessor processor);
   [Throws=SdkError] void set_path_resolver(VirtualPathResolver resolver);
   [Async, Throws=SdkError] MpSdk build();
@@ -586,6 +612,9 @@ interface TrackClient {
 };
 interface MediaClient {
   [Async, Throws=SdkError] CompressedImage compress_image(CompressImageOptions options);
+  [Async, Throws=SdkError] AppVideoTask compress_video(CompressVideoOptions options);
+  [Throws=SdkError] AppVideoTask video_task(string task_id);
+  [Throws=SdkError] AppVideoTask cancel_video_task(string task_id);
 };
 interface Subscription { void cancel(); };                  // 幂等，任意线程
 [Trait, WithForeign] interface EventListener { void on_event(string event_json); };

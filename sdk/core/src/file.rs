@@ -2178,6 +2178,11 @@ pub trait PlatformMediaProcessor: Send + Sync {
         &self,
         request: PlatformVideoUploadProcessRequest,
     ) -> SdkResult<PlatformVideoUploadProcessResult>;
+
+    /// Requests cancellation of a running encoder without waiting for its result callback.
+    async fn cancel_media_task(&self, _task_id: &str) -> SdkResult<()> {
+        Ok(())
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

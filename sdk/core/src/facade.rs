@@ -82,6 +82,8 @@ pub struct MpSdk {
     pub(crate) virtual_file_prefix: crate::bridge::virtual_path::VirtualFilePrefix,
     #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
     pub(crate) path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) media_processor: Option<Arc<dyn crate::file::PlatformMediaProcessor>>,
     #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
@@ -489,6 +491,8 @@ pub struct MpSdkBuilder {
     virtual_file_prefix: String,
     #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
     path_resolver: Option<Arc<dyn crate::app_session::VirtualPathResolver>>,
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    media_processor: Option<Arc<dyn crate::file::PlatformMediaProcessor>>,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -527,6 +531,8 @@ impl MpSdkBuilder {
             virtual_file_prefix: "difile://".into(),
             #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
             path_resolver: None,
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            media_processor: None,
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -592,6 +598,16 @@ impl MpSdkBuilder {
         resolver: Arc<dyn crate::app_session::VirtualPathResolver>,
     ) -> Self {
         self.path_resolver = Some(resolver);
+        self
+    }
+
+    /// Installs the existing native processor for application video tasks.
+    #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+    pub fn media_processor(
+        mut self,
+        processor: Arc<dyn crate::file::PlatformMediaProcessor>,
+    ) -> Self {
+        self.media_processor = Some(processor);
         self
     }
 
@@ -709,6 +725,14 @@ impl MpSdkBuilder {
             };
             #[cfg(not(all(feature = "file", feature = "updates", not(target_arch = "wasm32"))))]
             let same_path_resolver = true;
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            let same_media_processor = match (&self.media_processor, &instance.media_processor) {
+                (None, None) => true,
+                (Some(configured), Some(previous)) => Arc::ptr_eq(configured, previous),
+                _ => false,
+            };
+            #[cfg(not(all(feature = "media", feature = "updates", not(target_arch = "wasm32"))))]
+            let same_media_processor = true;
             #[cfg(feature = "updates")]
             let same_provider = match (
                 &self.host_user_token_provider,
@@ -741,6 +765,7 @@ impl MpSdkBuilder {
                 && same_im
                 && same_prefix
                 && same_path_resolver
+                && same_media_processor
                 && same_provider
                 && same_identity
                 && same_storage
@@ -807,6 +832,8 @@ impl MpSdkBuilder {
             virtual_file_prefix,
             #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]
             path_resolver: self.path_resolver,
+            #[cfg(all(feature = "media", feature = "updates", not(target_arch = "wasm32")))]
+            media_processor: self.media_processor,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
             #[cfg(feature = "updates")]

@@ -13,24 +13,25 @@ use ed25519_dalek::SigningKey;
 use mp_kernel::ids::PublicIdKind;
 use mp_sdk_ffi::{
     AppSession, BridgeCallError, CompressImageOptions, MediaImageFormat, MpConfig, MpSdk,
-    MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, SdkError, VirtualPathResolver,
+    MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, PlatformMediaProcessor, SdkError,
+    VirtualPathResolver,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{seed_manifest_release, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
 
-const PREFIX: &str = "fixture+media://";
+pub(super) const PREFIX: &str = "fixture+media://";
 
-struct Resolver {
-    parent: PathBuf,
+pub(super) struct Resolver {
+    pub(super) parent: PathBuf,
     calls: AtomicUsize,
     misroute_output: AtomicBool,
 }
 
 impl Resolver {
     /// Creates a fixture for the Dimina files of one platform host.
-    fn new(stack: &NativeAccountStack) -> Arc<Self> {
+    pub(super) fn new(stack: &NativeAccountStack) -> Arc<Self> {
         Arc::new(Self {
             parent: stack.directory.path().join("dimina"),
             calls: AtomicUsize::new(0),
@@ -76,9 +77,10 @@ impl VirtualPathResolver for Resolver {
 }
 
 /// Starts a signed native host and admits its app through the real platform launch.
-async fn open_host(
+pub(super) async fn open_host(
     stack: &mut NativeAccountStack,
     resolver: Arc<Resolver>,
+    processor: Option<Arc<dyn PlatformMediaProcessor>>,
 ) -> (Arc<MpSdk>, Arc<AppSession>) {
     let signer = SigningKey::from_bytes(&[0x69; 32]);
     let builder = MpSdkBuilder::for_native_account(
@@ -103,6 +105,9 @@ async fn open_host(
     )
     .unwrap();
     builder.set_path_resolver(resolver.clone()).unwrap();
+    if let Some(processor) = processor {
+        builder.set_media_processor(processor).unwrap();
+    }
     let sdk = builder.build().await.unwrap();
     assert!(matches!(
         builder.set_path_resolver(resolver.clone()),
@@ -144,7 +149,7 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, local.join("link.png")).unwrap();
 
-    let (sdk, app) = open_host(&mut stack, resolver.clone()).await;
+    let (sdk, app) = open_host(&mut stack, resolver.clone(), None).await;
     assert!(matches!(app.media(), Err(error) if error.failure().code == 3004));
 
     let other = PublicIdKind::MiniApp.encode(1234);
@@ -280,7 +285,7 @@ async fn should_compress_images_in_the_bound_application_sandbox() {
     std::fs::write(local.join("invalid.png"), &original[..20]).unwrap();
     let oversized = std::fs::File::create(local.join("huge.png")).unwrap();
     oversized.set_len(32 * 1024 * 1024 + 1).unwrap();
-    let (sdk, app) = open_host(&mut stack, resolver.clone()).await;
+    let (sdk, app) = open_host(&mut stack, resolver.clone(), None).await;
     let media = app.media().unwrap();
     let request = |format| CompressImageOptions {
         path: format!("{PREFIX}usr/input.png"),
@@ -420,7 +425,7 @@ async fn should_compress_images_through_the_native_bridge() {
         .unwrap()
         .set_len(32 * 1024 * 1024 + 1)
         .unwrap();
-    let (sdk, _) = open_host(&mut stack, resolver).await;
+    let (sdk, _) = open_host(&mut stack, resolver, None).await;
     let ticket = sdk
         .prepare_launch(stack.app_ref.clone())
         .await

@@ -72,7 +72,7 @@ pub struct CompressedImage {
 
 /// Media operations authorized by the current application launch.
 pub struct MediaClient {
-    app: AppSession,
+    pub(super) app: AppSession,
 }
 
 impl AppSession {

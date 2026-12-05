@@ -28,6 +28,10 @@ pub use track::TrackClient;
 mod media;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFormat};
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod video;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+pub use video::{AppVideoTask, CompressVideoOptions, VideoQuality};
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]
 mod virtual_files;
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]
@@ -482,6 +486,8 @@ struct BoundContainer {
     watches: Arc<crate::bridge::BridgeWatches>,
     file_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
     media_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    video_tasks: Arc<video::VideoTasks>,
     p2p_watches: OnceLock<Arc<crate::bridge::BridgeWatches>>,
     #[cfg(feature = "request")]
     requests: Arc<crate::bridge::request::RequestTasks>,
@@ -690,6 +696,8 @@ impl ApplicationBindings {
                 )),
                 file_watches: OnceLock::new(),
                 media_watches: OnceLock::new(),
+                #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+                video_tasks: Default::default(),
                 p2p_watches: OnceLock::new(),
                 #[cfg(feature = "request")]
                 requests: Default::default(),
@@ -925,6 +933,21 @@ impl MpSdk {
         ticket: [u8; 32],
     ) -> SdkResult<AppSession> {
         self.with_bound_bridge_container(namespace, ticket, |session, _| Ok(session))
+    }
+
+    /// Returns the task table for this precise bound launch, without adopting another generation.
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    fn video_tasks(self: &Arc<Self>, session: &AppSession) -> SdkResult<Arc<video::VideoTasks>> {
+        self.with_bound_bridge_container(
+            &session.namespace,
+            session.ticket,
+            |current, container| {
+                if current.epoch != session.epoch {
+                    return Err(inactive_session());
+                }
+                Ok(container.video_tasks.clone())
+            },
+        )
     }
 
     /// Resolves a bridge call to the exact container that completed account binding.

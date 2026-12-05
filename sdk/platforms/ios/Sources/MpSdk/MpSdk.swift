@@ -4980,7 +4980,13 @@ public func FfiConverterTypeImMessageListener_lower(_ value: ImMessageListener) 
 
 public protocol MediaClientProtocol : AnyObject {
 
+    func cancelVideoTask(taskId: String) throws  -> AppVideoTask
+
     func compressImage(options: CompressImageOptions) async throws  -> CompressedImage
+
+    func compressVideo(options: CompressVideoOptions) async throws  -> AppVideoTask
+
+    func videoTask(taskId: String) throws  -> AppVideoTask
 
 }
 
@@ -5034,6 +5040,14 @@ open class MediaClient:
 
 
 
+open func cancelVideoTask(taskId: String)throws  -> AppVideoTask {
+    return try  FfiConverterTypeAppVideoTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(self.uniffiClonePointer(),
+        FfiConverterString.lower(taskId),$0
+    )
+})
+}
+
 open func compressImage(options: CompressImageOptions)async throws  -> CompressedImage {
     return
         try  await uniffiRustCallAsync(
@@ -5049,6 +5063,31 @@ open func compressImage(options: CompressImageOptions)async throws  -> Compresse
             liftFunc: FfiConverterTypeCompressedImage.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
+}
+
+open func compressVideo(options: CompressVideoOptions)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeCompressVideoOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func videoTask(taskId: String)throws  -> AppVideoTask {
+    return try  FfiConverterTypeAppVideoTask.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(self.uniffiClonePointer(),
+        FfiConverterString.lower(taskId),$0
+    )
+})
 }
 
 
@@ -9263,6 +9302,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
     
     func setConsentUi(ui: PlatformConsentUi) throws 
     
+    func setMediaProcessor(processor: PlatformMediaProcessor) throws
+
     func setPathResolver(resolver: VirtualPathResolver) throws
 
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
@@ -9367,6 +9408,13 @@ open func build()async throws  -> MpSdk {
 open func setConsentUi(ui: PlatformConsentUi)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(self.uniffiClonePointer(),
         FfiConverterTypePlatformConsentUi.lower(ui),$0
+    )
+}
+}
+
+open func setMediaProcessor(processor: PlatformMediaProcessor)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(self.uniffiClonePointer(),
+        FfiConverterTypePlatformMediaProcessor.lower(processor),$0
     )
 }
 }
@@ -12715,6 +12763,96 @@ public func FfiConverterTypeVirtualPathResolver_lower(_ value: VirtualPathResolv
 }
 
 
+public struct AppVideoTask {
+    public var taskId: String
+    public var status: MediaTaskStatus
+    public var progress: UInt32
+    public var outputPath: String?
+    public var errorCode: Int32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(taskId: String, status: MediaTaskStatus, progress: UInt32, outputPath: String?, errorCode: Int32?) {
+        self.taskId = taskId
+        self.status = status
+        self.progress = progress
+        self.outputPath = outputPath
+        self.errorCode = errorCode
+    }
+}
+
+
+
+extension AppVideoTask: Equatable, Hashable {
+    public static func ==(lhs: AppVideoTask, rhs: AppVideoTask) -> Bool {
+        if lhs.taskId != rhs.taskId {
+            return false
+        }
+        if lhs.status != rhs.status {
+            return false
+        }
+        if lhs.progress != rhs.progress {
+            return false
+        }
+        if lhs.outputPath != rhs.outputPath {
+            return false
+        }
+        if lhs.errorCode != rhs.errorCode {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(taskId)
+        hasher.combine(status)
+        hasher.combine(progress)
+        hasher.combine(outputPath)
+        hasher.combine(errorCode)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppVideoTask: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppVideoTask {
+        return
+            try AppVideoTask(
+                taskId: FfiConverterString.read(from: &buf),
+                status: FfiConverterTypeMediaTaskStatus.read(from: &buf),
+                progress: FfiConverterUInt32.read(from: &buf),
+                outputPath: FfiConverterOptionString.read(from: &buf),
+                errorCode: FfiConverterOptionInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AppVideoTask, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.taskId, into: &buf)
+        FfiConverterTypeMediaTaskStatus.write(value.status, into: &buf)
+        FfiConverterUInt32.write(value.progress, into: &buf)
+        FfiConverterOptionString.write(value.outputPath, into: &buf)
+        FfiConverterOptionInt32.write(value.errorCode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVideoTask_lift(_ buf: RustBuffer) throws -> AppVideoTask {
+    return try FfiConverterTypeAppVideoTask.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVideoTask_lower(_ value: AppVideoTask) -> RustBuffer {
+    return FfiConverterTypeAppVideoTask.lower(value)
+}
+
+
 public struct AuthToken {
     public var accessToken: String
     public var refreshToken: String?
@@ -13056,6 +13194,88 @@ public func FfiConverterTypeCompressImageOptions_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeCompressImageOptions_lower(_ value: CompressImageOptions) -> RustBuffer {
     return FfiConverterTypeCompressImageOptions.lower(value)
+}
+
+
+public struct CompressVideoOptions {
+    public var path: String
+    public var quality: VideoQuality?
+    public var bitrateKbps: UInt32?
+    public var maxResolution: UInt32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, quality: VideoQuality?, bitrateKbps: UInt32?, maxResolution: UInt32?) {
+        self.path = path
+        self.quality = quality
+        self.bitrateKbps = bitrateKbps
+        self.maxResolution = maxResolution
+    }
+}
+
+
+
+extension CompressVideoOptions: Equatable, Hashable {
+    public static func ==(lhs: CompressVideoOptions, rhs: CompressVideoOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.quality != rhs.quality {
+            return false
+        }
+        if lhs.bitrateKbps != rhs.bitrateKbps {
+            return false
+        }
+        if lhs.maxResolution != rhs.maxResolution {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(quality)
+        hasher.combine(bitrateKbps)
+        hasher.combine(maxResolution)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCompressVideoOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CompressVideoOptions {
+        return
+            try CompressVideoOptions(
+                path: FfiConverterString.read(from: &buf),
+                quality: FfiConverterOptionTypeVideoQuality.read(from: &buf),
+                bitrateKbps: FfiConverterOptionUInt32.read(from: &buf),
+                maxResolution: FfiConverterOptionUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CompressVideoOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionTypeVideoQuality.write(value.quality, into: &buf)
+        FfiConverterOptionUInt32.write(value.bitrateKbps, into: &buf)
+        FfiConverterOptionUInt32.write(value.maxResolution, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressVideoOptions_lift(_ buf: RustBuffer) throws -> CompressVideoOptions {
+    return try FfiConverterTypeCompressVideoOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCompressVideoOptions_lower(_ value: CompressVideoOptions) -> RustBuffer {
+    return FfiConverterTypeCompressVideoOptions.lower(value)
 }
 
 
@@ -19276,6 +19496,77 @@ extension TrustedRequestMethod: Equatable, Hashable {}
 
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoQuality {
+
+    case low
+    case medium
+    case high
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoQuality: FfiConverterRustBuffer {
+    typealias SwiftType = VideoQuality
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoQuality {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .low
+
+        case 2: return .medium
+
+        case 3: return .high
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoQuality, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .low:
+            writeInt(&buf, Int32(1))
+
+
+        case .medium:
+            writeInt(&buf, Int32(2))
+
+
+        case .high:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoQuality_lift(_ buf: RustBuffer) throws -> VideoQuality {
+    return try FfiConverterTypeVideoQuality.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoQuality_lower(_ value: VideoQuality) -> RustBuffer {
+    return FfiConverterTypeVideoQuality.lower(value)
+}
+
+
+
+extension VideoQuality: Equatable, Hashable {}
+
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -19799,6 +20090,30 @@ fileprivate struct FfiConverterOptionTypeStorageBackendType: FfiConverterRustBuf
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeStorageBackendType.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoQuality: FfiConverterRustBuffer {
+    typealias SwiftType = VideoQuality?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoQuality.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoQuality.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -20966,7 +21281,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video() != 31094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task() != 60199) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022) {
@@ -21561,6 +21885,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955) {

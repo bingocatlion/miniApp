@@ -42,6 +42,9 @@ mod track;
 #[path = "native_account_virtual_files.rs"]
 mod virtual_files;
 
+#[path = "native_account_video.rs"]
+mod video;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;

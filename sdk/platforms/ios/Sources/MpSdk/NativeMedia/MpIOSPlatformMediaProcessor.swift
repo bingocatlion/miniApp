@@ -57,6 +57,7 @@ public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
             lock.unlock()
         }
         guard semaphore.wait(timeout: .now() + timeoutSeconds) == .success else {
+            handle.cancel()
             throw MpIOSPlatformMediaProcessorError.nativeCompressionFailed(
                 "timeout after \(timeoutSeconds)s"
             )
@@ -100,7 +101,7 @@ public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
         var value: [String: Any] = [
             "disable_audio": bool(options["disable_audio"]) ?? false,
             "output_container": string(options["container"]) ?? "mp4",
-            "is_min_bitrate_check_enabled": true,
+            "is_min_bitrate_check_enabled": bool(options["keep_original_when_smaller"]) ?? true,
         ]
         if let preset = string(options["resolution_preset"]) {
             value["resolution_preset"] = preset
@@ -108,8 +109,8 @@ public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
         if let quality = string(options["quality"]) {
             value["quality"] = quality
         }
-        if let bitrate = int64(options["target_bitrate"]) {
-            value["video_bitrate"] = bitrate
+        if let bitrate = int64(options["target_bitrate"]), bitrate > 0 {
+            value["video_bitrate"] = bitrate / 1_000_000 + (bitrate % 1_000_000 == 0 ? 0 : 1)
         }
         return value
     }

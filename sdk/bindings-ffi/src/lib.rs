@@ -85,15 +85,15 @@ pub use helpers::{
 pub use helpers::{SdkClient, SdkConfig};
 #[cfg(feature = "host")]
 pub use host::{
-    AppSession, AuthClient, AuthPrompt, Authorization, AuthorizeResult, BindOptions,
-    BridgeCallError, CompressImageOptions, CompressedImage, ConsentCallback, ConsentDecision,
-    ConsentPrompt, ConsentScope, EventListener, HostTokenRefreshReason, LaunchCheckError,
-    LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind, MediaClient, MediaImageFormat, MpConfig,
-    MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose,
-    OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner, PlatformHostUserTokenProvider,
-    PlatformSecureCredentialStore, RequestClient, StoreClient, Subscription, TrackClient,
-    TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
-    TrustedRequestResponse, UserInfo, VirtualPathResolver,
+    AppSession, AppVideoTask, AuthClient, AuthPrompt, Authorization, AuthorizeResult, BindOptions,
+    BridgeCallError, CompressImageOptions, CompressVideoOptions, CompressedImage, ConsentCallback,
+    ConsentDecision, ConsentPrompt, ConsentScope, EventListener, HostTokenRefreshReason,
+    LaunchCheckError, LaunchPlan, LaunchTrackEvent, LaunchTrackEventKind, MediaClient,
+    MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind,
+    NativeLoginProof, NativeOtpPurpose, OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner,
+    PlatformHostUserTokenProvider, PlatformSecureCredentialStore, RequestClient, StoreClient,
+    Subscription, TrackClient, TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod,
+    TrustedRequestOptions, TrustedRequestResponse, UserInfo, VideoQuality, VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

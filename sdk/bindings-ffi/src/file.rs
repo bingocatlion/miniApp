@@ -102,8 +102,8 @@ impl ProgressCallback for ProgressListenerAdapter {
     }
 }
 
-struct PlatformMediaProcessorAdapter {
-    processor: Arc<dyn PlatformMediaProcessor>,
+pub(crate) struct PlatformMediaProcessorAdapter {
+    pub(crate) processor: Arc<dyn PlatformMediaProcessor>,
 }
 
 struct PlatformMediaCompositionProcessorAdapter {
@@ -122,12 +122,28 @@ impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
     ) -> mp_sdk_core::SdkResult<CorePlatformVideoUploadProcessResult> {
         let request_json = serde_json::to_string(&request)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))?;
-        let response_json = self
-            .processor
-            .process_video_upload_json(request_json)
-            .map_err(platform_media_ffi_error)?;
+        let processor = self.processor.clone();
+        let response_json =
+            tokio::task::spawn_blocking(move || processor.process_video_upload_json(request_json))
+                .await
+                .map_err(|_| {
+                    mp_sdk_core::SdkError::Internal("platform video worker stopped".into())
+                })?
+                .map_err(platform_media_ffi_error)?;
         serde_json::from_str(&response_json)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
+    }
+
+    /// Forwards cancellation on a separate worker from the blocking encoder callback.
+    async fn cancel_media_task(&self, task_id: &str) -> mp_sdk_core::SdkResult<()> {
+        let processor = self.processor.clone();
+        let task_id = task_id.to_owned();
+        tokio::task::spawn_blocking(move || processor.cancel_media_task(task_id))
+            .await
+            .map_err(|_| {
+                mp_sdk_core::SdkError::Internal("platform video cancellation worker stopped".into())
+            })?
+            .map_err(platform_media_ffi_error)
     }
 }
 
@@ -421,7 +437,8 @@ fn file_send_record_from_core(record: CoreFileSendRecord) -> FileSendRecord {
     }
 }
 
-fn media_status_from_core(status: CoreMediaTaskStatus) -> MediaTaskStatus {
+/// Maps media task statuses consistently across the cached-file and app-session facades.
+pub(crate) fn media_status_from_core(status: CoreMediaTaskStatus) -> MediaTaskStatus {
     match status {
         CoreMediaTaskStatus::Pending => MediaTaskStatus::Pending,
         CoreMediaTaskStatus::Running => MediaTaskStatus::Running,

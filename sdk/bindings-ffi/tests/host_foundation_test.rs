@@ -380,6 +380,22 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         ("func auth() throws", "fun auth(): AuthClient"),
         ("func media() throws", "fun media(): MediaClient"),
         (
+            "func setMediaProcessor(processor: PlatformMediaProcessor) throws",
+            "fun setMediaProcessor(processor: PlatformMediaProcessor)",
+        ),
+        (
+            "func compressVideo(options: CompressVideoOptions) async throws",
+            "suspend fun compressVideo(options: CompressVideoOptions): AppVideoTask",
+        ),
+        (
+            "func videoTask(taskId: String) throws",
+            "fun videoTask(taskId: kotlin.String): AppVideoTask",
+        ),
+        (
+            "func cancelVideoTask(taskId: String) throws",
+            "fun cancelVideoTask(taskId: kotlin.String): AppVideoTask",
+        ),
+        (
             "func compressImage(options: CompressImageOptions) async throws",
             "suspend fun compressImage(options: CompressImageOptions): CompressedImage",
         ),

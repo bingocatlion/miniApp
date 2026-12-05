@@ -726,3 +726,4 @@
 | 2026-12-05 | BF-20261205-NATIVE-VPATH-01 | 原生应用会话缺少 Dimina 沙箱路径解析端口 | F6 / VirtualPathResolver | 桥只做虚拟路径字面校验，原生宿主未接入真实文件映射 | Swift/Kotlin 生成合同、真实启动票据、文件归属和反向映射 | [详情](docs/bugfix/BugFix-20261205-native-virtual-files.md) |
 | 2026-12-05 | BF-20261205-NATIVE-IMAGE-01 | 原生应用会话缺少沙箱图片处理入口 | F6 / MediaClient | 图片编码只在宿主文件缓存公开，应用票据与 Dimina 路径未接通 | Swift/Kotlin 生成合同、本机票据、三种真实编解码、沙箱输出回滚 | [详情](docs/bugfix/BugFix-20261205-native-image-compression.md) |
 | 2026-12-05 | BF-20261205-NATIVE-MEDIA-BRIDGE-01 | 小程序图片压缩桥接返回未实现 | F6 / F7 / MPMedia | 已有原生编码器未接入桥，事件缺少独立平台门控 | 本机签名票据、真实 WebP、文件错误码和 Chrome WASM 门控 | [详情](docs/bugfix/BugFix-20261205-native-media-bridge.md) |
+| 2026-12-05 | BF-20261205-NATIVE-VIDEO-TASK-01 | 应用视频压缩任务缺少票据归属和编码器注入 | F6 / MediaClient | 旧编码器仅接宿主文件流程，异步应用任务未接上 | 原生绑定、真实签名会话、取消与迟到输出清理、AVFoundation 重编码 | [详情](docs/bugfix/BugFix-20261205-native-video-tasks.md) |

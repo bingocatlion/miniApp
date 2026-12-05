@@ -2109,6 +2109,14 @@ internal open class UniffiVTableCallbackInterfaceVirtualPathResolver(
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2543,8 +2551,14 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_mediaclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(`ptr`: Pointer,`options`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_clone_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -2966,6 +2980,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(`ptr`: Pointer,`ui`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(`ptr`: Pointer,`resolver`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
@@ -3615,7 +3631,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message(
     ): Short
@@ -4012,6 +4034,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver(
     ): Short
@@ -4664,7 +4688,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_cancel_video_task() != 28752.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_image() != 23759.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video() != 31094.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task() != 60199.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022.toShort()) {
@@ -5259,6 +5292,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_consent_ui() != 3524.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955.toShort()) {
@@ -12167,7 +12203,13 @@ public object FfiConverterTypeImMessageListener: FfiConverter<ImMessageListener,
 
 public interface MediaClientInterface {
 
+    fun `cancelVideoTask`(`taskId`: kotlin.String): AppVideoTask
+
     suspend fun `compressImage`(`options`: CompressImageOptions): CompressedImage
+
+    suspend fun `compressVideo`(`options`: CompressVideoOptions): AppVideoTask
+
+    fun `videoTask`(`taskId`: kotlin.String): AppVideoTask
 
     companion object
 }
@@ -12254,6 +12296,19 @@ open class MediaClient: Disposable, AutoCloseable, MediaClientInterface {
     }
 
 
+    @Throws(SdkException::class)override fun `cancelVideoTask`(`taskId`: kotlin.String): AppVideoTask {
+            return FfiConverterTypeAppVideoTask.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task(
+        it, FfiConverterString.lower(`taskId`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `compressImage`(`options`: CompressImageOptions) : CompressedImage {
@@ -12273,6 +12328,40 @@ open class MediaClient: Disposable, AutoCloseable, MediaClientInterface {
         SdkException.ErrorHandler,
     )
     }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `compressVideo`(`options`: CompressVideoOptions) : AppVideoTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(
+                thisPtr,
+                FfiConverterTypeCompressVideoOptions.lower(`options`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAppVideoTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)override fun `videoTask`(`taskId`: kotlin.String): AppVideoTask {
+            return FfiConverterTypeAppVideoTask.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(
+        it, FfiConverterString.lower(`taskId`),_status)
+}
+    }
+    )
+    }
+
 
 
 
@@ -17615,6 +17704,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setConsentUi`(`ui`: PlatformConsentUi)
 
+    fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
+
     fun `setPathResolver`(`resolver`: VirtualPathResolver)
 
     fun `setSecureCredentialStore`(`store`: PlatformSecureCredentialStore)
@@ -17738,6 +17829,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_consent_ui(
         it, FfiConverterTypePlatformConsentUi.lower(`ui`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(
+        it, FfiConverterTypePlatformMediaProcessor.lower(`processor`),_status)
 }
     }
 
@@ -22862,6 +22965,50 @@ public object FfiConverterTypeVirtualPathResolver: FfiConverter<VirtualPathResol
 
 
 
+data class AppVideoTask (
+    val `taskId`: kotlin.String,
+    val `status`: MediaTaskStatus,
+    val `progress`: kotlin.UInt,
+    val `outputPath`: kotlin.String?,
+    val `errorCode`: kotlin.Int?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppVideoTask: FfiConverterRustBuffer<AppVideoTask> {
+    override fun read(buf: ByteBuffer): AppVideoTask {
+        return AppVideoTask(
+            FfiConverterString.read(buf),
+            FfiConverterTypeMediaTaskStatus.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AppVideoTask) = (
+            FfiConverterString.allocationSize(value.`taskId`) +
+            FfiConverterTypeMediaTaskStatus.allocationSize(value.`status`) +
+            FfiConverterUInt.allocationSize(value.`progress`) +
+            FfiConverterOptionalString.allocationSize(value.`outputPath`) +
+            FfiConverterOptionalInt.allocationSize(value.`errorCode`)
+    )
+
+    override fun write(value: AppVideoTask, buf: ByteBuffer) {
+            FfiConverterString.write(value.`taskId`, buf)
+            FfiConverterTypeMediaTaskStatus.write(value.`status`, buf)
+            FfiConverterUInt.write(value.`progress`, buf)
+            FfiConverterOptionalString.write(value.`outputPath`, buf)
+            FfiConverterOptionalInt.write(value.`errorCode`, buf)
+    }
+}
+
+
+
 data class AuthToken (
     val `accessToken`: kotlin.String,
     val `refreshToken`: kotlin.String?,
@@ -23025,6 +23172,46 @@ public object FfiConverterTypeCompressImageOptions: FfiConverterRustBuffer<Compr
             FfiConverterOptionalUInt.write(value.`maxWidth`, buf)
             FfiConverterOptionalUInt.write(value.`maxHeight`, buf)
             FfiConverterOptionalTypeMediaImageFormat.write(value.`format`, buf)
+    }
+}
+
+
+
+data class CompressVideoOptions (
+    val `path`: kotlin.String,
+    val `quality`: VideoQuality?,
+    val `bitrateKbps`: kotlin.UInt?,
+    val `maxResolution`: kotlin.UInt?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCompressVideoOptions: FfiConverterRustBuffer<CompressVideoOptions> {
+    override fun read(buf: ByteBuffer): CompressVideoOptions {
+        return CompressVideoOptions(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeVideoQuality.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CompressVideoOptions) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterOptionalTypeVideoQuality.allocationSize(value.`quality`) +
+            FfiConverterOptionalUInt.allocationSize(value.`bitrateKbps`) +
+            FfiConverterOptionalUInt.allocationSize(value.`maxResolution`)
+    )
+
+    override fun write(value: CompressVideoOptions, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterOptionalTypeVideoQuality.write(value.`quality`, buf)
+            FfiConverterOptionalUInt.write(value.`bitrateKbps`, buf)
+            FfiConverterOptionalUInt.write(value.`maxResolution`, buf)
     }
 }
 
@@ -26737,6 +26924,37 @@ public object FfiConverterTypeTrustedRequestMethod: FfiConverterRustBuffer<Trust
 
 
 
+enum class VideoQuality {
+
+    LOW,
+    MEDIUM,
+    HIGH;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVideoQuality: FfiConverterRustBuffer<VideoQuality> {
+    override fun read(buf: ByteBuffer) = try {
+        VideoQuality.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VideoQuality) = 4UL
+
+    override fun write(value: VideoQuality, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 /**
  * @suppress
  */
@@ -27434,6 +27652,38 @@ public object FfiConverterOptionalTypeStorageBackendType: FfiConverterRustBuffer
         } else {
             buf.put(1)
             FfiConverterTypeStorageBackendType.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeVideoQuality: FfiConverterRustBuffer<VideoQuality?> {
+    override fun read(buf: ByteBuffer): VideoQuality? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVideoQuality.read(buf)
+    }
+
+    override fun allocationSize(value: VideoQuality?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVideoQuality.allocationSize(value)
+        }
+    }
+
+    override fun write(value: VideoQuality?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVideoQuality.write(value, buf)
         }
     }
 }

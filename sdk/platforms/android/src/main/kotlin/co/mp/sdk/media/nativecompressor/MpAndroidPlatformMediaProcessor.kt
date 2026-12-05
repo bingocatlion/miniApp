@@ -51,7 +51,9 @@ class MpAndroidPlatformMediaProcessor(
         )
         activeTasks[taskId] = handle
         try {
-            require(latch.await(timeoutSeconds, TimeUnit.SECONDS)) {
+            val completed = latch.await(timeoutSeconds, TimeUnit.SECONDS)
+            if (!completed) handle.cancel()
+            require(completed) {
                 "Native video compression timed out after ${timeoutSeconds}s"
             }
         } finally {
@@ -116,12 +118,14 @@ object AndroidPlatformMediaProcessorOptions {
         options.optString("quality")
             .takeIf { it.isNotBlank() }
             ?.let { value.put("quality", it) }
-        if (options.has("target_bitrate")) {
-            value.put("video_bitrate", options.optLong("target_bitrate"))
+        val bitrate = options.optLong("target_bitrate", 0)
+        if (bitrate > 0) {
+            val remainder = if (bitrate % 1_000_000L == 0L) 0L else 1L
+            value.put("video_bitrate", bitrate / 1_000_000L + remainder)
         }
         value.put("disable_audio", options.optBoolean("disable_audio", false))
         value.put("output_container", options.optString("container", "mp4"))
-        value.put("is_min_bitrate_check_enabled", true)
+        value.put("is_min_bitrate_check_enabled", options.optBoolean("keep_original_when_smaller", true))
         return value
     }
 

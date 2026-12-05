@@ -2,13 +2,60 @@
 
 use std::sync::Arc;
 
-use mp_sdk_core::app_session::MediaClient as CoreMediaClient;
+use mp_sdk_core::app_session::{AppVideoTask as CoreVideoTask, MediaClient as CoreMediaClient};
 
-use crate::error::FfiResult;
+use crate::{
+    error::FfiResult,
+    file::{media_status_from_core, PlatformMediaProcessor, PlatformMediaProcessorAdapter},
+    MediaTaskStatus, SdkError,
+};
 
-use super::AppSession;
+use super::{AppSession, HostFoundation, MpSdkBuilder};
 
-pub use mp_sdk_core::app_session::{CompressImageOptions, CompressedImage, MediaImageFormat};
+pub use mp_sdk_core::app_session::{
+    CompressImageOptions, CompressVideoOptions, CompressedImage, MediaImageFormat, VideoQuality,
+};
+
+/// Native status snapshot. The output is a virtual path under the current application's sandbox.
+#[derive(Debug)]
+pub struct AppVideoTask {
+    pub task_id: String,
+    pub status: MediaTaskStatus,
+    pub progress: u32,
+    pub output_path: Option<String>,
+    pub error_code: Option<i32>,
+}
+
+impl From<CoreVideoTask> for AppVideoTask {
+    /// Moves the public task fields into UniFFI's types without including local paths.
+    fn from(task: CoreVideoTask) -> Self {
+        Self {
+            task_id: task.task_id,
+            status: media_status_from_core(task.status),
+            progress: task.progress,
+            output_path: task.output_path,
+            error_code: task.error_code,
+        }
+    }
+}
+
+impl MpSdkBuilder {
+    /// Registers the native video processor before the SDK is initialized.
+    pub fn set_media_processor(&self, processor: Arc<dyn PlatformMediaProcessor>) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured {
+            media_processor, ..
+        } = &mut *foundation
+        else {
+            return Err(SdkError::already_exists());
+        };
+        *media_processor = Some(Arc::new(PlatformMediaProcessorAdapter { processor }));
+        Ok(())
+    }
+}
 
 /// Media operations authorized by the current application launch.
 pub struct MediaClient(CoreMediaClient);
@@ -27,5 +74,20 @@ impl MediaClient {
         options: CompressImageOptions,
     ) -> FfiResult<CompressedImage> {
         Ok(self.0.compress_image(options).await?)
+    }
+
+    /// Queues a new MP4 encode and returns a task ID and pending status.
+    pub async fn compress_video(&self, options: CompressVideoOptions) -> FfiResult<AppVideoTask> {
+        Ok(self.0.compress_video(options).await?.into())
+    }
+
+    /// Queries the video job created by this launch.
+    pub fn video_task(&self, task_id: String) -> FfiResult<AppVideoTask> {
+        Ok(self.0.video_task(&task_id)?.into())
+    }
+
+    /// Requests cancellation and returns the current terminal snapshot.
+    pub fn cancel_video_task(&self, task_id: String) -> FfiResult<AppVideoTask> {
+        Ok(self.0.cancel_video_task(&task_id)?.into())
     }
 }

@@ -33,6 +33,10 @@ HOST_SYMBOLS = {
     "uniffi_mp_sdk_ffi_fn_method_appsession_to_virtual_path",
     "uniffi_mp_sdk_ffi_fn_method_appsession_media",
     "uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image",
+    "uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor",
+    "uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video",
+    "uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task",
+    "uniffi_mp_sdk_ffi_fn_method_mediaclient_cancel_video_task",
 }
 HOST_CLASSES = (
     "MpSdkBuilder",
@@ -55,6 +59,7 @@ HOST_SUSPEND_METHODS = (
     ("AppSession", "resolveVirtualPath"),
     ("AppSession", "toVirtualPath"),
     ("MediaClient", "compressImage"),
+    ("MediaClient", "compressVideo"),
 )
 LEGACY_CLASSES = ("SdkClient", "SdkConfig", "AuthManager", "AuthEventListener", "FileClient")
 LEGACY_SYMBOLS = {
