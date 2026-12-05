@@ -12,6 +12,7 @@ pub type AnimationPlayerId = String;
 pub enum AnimationFormat {
     LottieJson,
     Tgs,
+    Apng,
 }
 
 /// Playback state for one player.

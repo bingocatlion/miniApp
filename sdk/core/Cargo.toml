@@ -33,7 +33,7 @@ im-group = ["im"]
 p2p = ["im"]
 # Optional native iroh P2P transport integration (implies `p2p`).
 p2p-iroh = ["p2p", "dep:iroh"]
-animation = []
+animation = ["dep:png"]
 # Internal: native rlottie renderer slot (empty upstream). Never in a release build or the UDL (D4).
 animation-rlottie = ["animation"]
 # Placeholder: upstream removed E2EE; P7 brings it back or rewrites it with MLS (D15).
@@ -101,6 +101,7 @@ prost = "0.12"
 md5 = "0.7"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = { version = "0.18", optional = true }
 flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
 libc = "0.2"
 

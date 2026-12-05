@@ -81,7 +81,7 @@ pub use console::ManagementClient;
 #[cfg(all(any(feature = "im", feature = "host"), target_arch = "wasm32"))]
 mod device_signer;
 
-#[cfg(all(feature = "animation", feature = "im"))]
+#[cfg(feature = "animation")]
 mod animation;
 #[cfg(feature = "im")]
 mod auth;
@@ -91,7 +91,7 @@ mod callbacks;
 mod compat;
 #[cfg(feature = "im")]
 mod config;
-#[cfg(feature = "im")]
+#[cfg(any(feature = "im", feature = "animation"))]
 mod error;
 #[cfg(feature = "im")]
 mod file;
@@ -104,7 +104,7 @@ mod storage;
 #[cfg(feature = "im")]
 mod utils;
 
-#[cfg(all(feature = "animation", feature = "im"))]
+#[cfg(feature = "animation")]
 pub use animation::*;
 #[cfg(feature = "im")]
 pub use auth::*;
@@ -114,7 +114,7 @@ pub use callbacks::*;
 pub use compat::*;
 #[cfg(feature = "im")]
 pub use config::*;
-#[cfg(feature = "im")]
+#[cfg(any(feature = "im", feature = "animation"))]
 pub use error::*;
 #[cfg(feature = "im")]
 pub use file::*;

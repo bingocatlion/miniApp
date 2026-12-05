@@ -1,7 +1,6 @@
 //! WASM animation manager bindings.
 //!
-//! Web rendering is delegated to a JavaScript adapter so browser builds do not
-//! pull native rlottie into the SDK core.
+//! Lottie can use a JavaScript adapter. The SDK decodes APNG to RGBA directly.
 
 use js_sys::{Function, Promise, Uint8Array};
 use std::cell::RefCell;
@@ -131,13 +130,15 @@ impl WasmAnimationManager {
         wasm_bindgen_futures::future_to_promise(async move {
             let (metadata, prepared) = result.map_err(js_core_error)?;
             let payload = to_js(&metadata)?;
+            let format = match metadata.format {
+                AnimationFormat::Apng => return Ok(payload),
+                AnimationFormat::LottieJson => "lottie_json",
+                AnimationFormat::Tgs => "tgs",
+            };
             let json_bytes = Uint8Array::from(prepared.json.as_slice());
             let adapter_payload = serde_wasm_bindgen::to_value(&serde_json::json!({
                 "asset_id": metadata.asset_id,
-                "format": match metadata.format {
-                    AnimationFormat::LottieJson => "lottie_json",
-                    AnimationFormat::Tgs => "tgs",
-                },
+                "format": format,
                 "metadata": metadata,
                 "source_size_bytes": prepared.source_size_bytes,
             }))
@@ -261,14 +262,42 @@ impl WasmAnimationManager {
 
     #[wasm_bindgen(js_name = tickVisiblePlayers)]
     pub fn tick_visible_players(&self, delta_ms: u64) -> Promise {
-        let result = self.inner.borrow_mut().tick_visible_players(delta_ms);
+        let result = (|| {
+            let mut manager = self.inner.borrow_mut();
+            let frames = manager
+                .tick_visible_players(delta_ms)
+                .map_err(js_core_error)?;
+            let adapter_frames: Vec<_> = frames
+                .iter()
+                .filter(|frame| {
+                    manager.asset_format(&frame.asset_id) != Some(AnimationFormat::Apng)
+                })
+                .collect();
+            let adapter_payload = if adapter_frames.is_empty() {
+                None
+            } else {
+                Some(to_js(&adapter_frames)?)
+            };
+            Ok::<_, JsValue>((to_js(&frames)?, adapter_payload))
+        })();
         wasm_bindgen_futures::future_to_promise(async move {
-            let frames = result.map_err(js_core_error)?;
-            let value = to_js(&frames)?;
-            let adapter_payload = to_js(&frames)?;
-            let _ = JsFuture::from(call_adapter("render_frame", adapter_payload)).await;
+            let (value, adapter_payload) = result?;
+            if let Some(payload) = adapter_payload {
+                let _ = JsFuture::from(call_adapter("render_frame", payload)).await;
+            }
             Ok(value)
         })
+    }
+
+    /// Reads the current pixel canvas before the first tick or after seeking.
+    #[wasm_bindgen(js_name = renderCurrentFrame)]
+    pub fn render_current_frame(&self, player_id: String) -> Result<JsValue, JsValue> {
+        let frame = self
+            .inner
+            .borrow_mut()
+            .render_current_frame(&player_id)
+            .map_err(js_core_error)?;
+        to_js(&frame)
     }
 
     #[wasm_bindgen(js_name = cacheStats)]

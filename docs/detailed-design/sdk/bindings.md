@@ -696,7 +696,9 @@ val animation = appSession.media().animation()
 val metadataJson = animation.loadAnimationJson(lottieBytes, null)
 ```
 
-当前应用入口复用 Lottie/TGS 管理器。`runtimeInfoJson()` 可查询后端状态。APNG 解码与时钟仍由 OpenSpec 8.3 跟踪。 [动画任务](../../../openspec/changes/f6-sdk-core-and-bindings/tasks.md)
+`loadAnimationJson` 接收 Lottie JSON、TGS 或 APNG 的原始字节并返回 JSON 元数据。APNG 的 `format` 为 `apng`，`frame_rate` 为平均值，播放器按文件中每一帧的时长推进。`createPlayerJson` 的 `loop_enabled` 决定是否循环，单次播放在尾帧停止。`renderCurrentFrameJson` 读取当前 RGBA8 画布，`tickVisiblePlayersJson` 返回有变化的画布。`runtimeInfoJson` 可查询 Lottie 和 APNG 后端。
+
+APNG 输入上限为 8 MiB，画布与播放器输出分别不超过 2048 × 2048，最多 1024 帧。每个管理器保留的原始解码画布共用 32 MiB 配额，并优先淘汰未被播放器引用的旧资源。解码支持局部帧、混合和处置，PNG 的独立默认图像不会进入播放序列。 [回归夹具](../../../sdk/core/tests/fixtures/media/apng-variable-delay.png)
 
 ### 2.2 udl_filter 推广
 
@@ -850,6 +852,19 @@ DiminaKit v1.8.0 的公开 `DMPMap` 支持按键读取。启动参数 `__mpTrans
 在 macOS 可将 [Swift 桥错误探针](../../../sdk/bindings-ffi/tests/bridge_failure_probe.swift) 与同一 `--no-default-features --features host` 构建生成的 `MpSdk.swift` 和原生静态库链接。运行时传入 `sdk/tests/bridge-fixtures/catalog.json`，比较实际 FFI 返回的桥错误和共享样本。 [原生错误回执](../../gates/evidence/f7-local-native-bridge-errors-396382fa/receipt.json)
 
 ## 5. Web（wasm-bindgen）
+
+启用 `animation` 的 Web SDK 导出 `WasmAnimationManager`。APNG 的画布由 Rust 解码，可直接读取首帧或按内置时序推进。Lottie 可继续使用宿主注册的 JavaScript 渲染适配器。 [WASM 回归](../../../sdk/bindings-wasm/tests/animation_apng_test.rs)
+
+```ts
+const animation = new WasmAnimationManager()
+const asset = await animation.loadAnimation(apngBytes, undefined)
+const player = await animation.createPlayer(asset.asset_id, {
+  width: 0, height: 0, loop_enabled: true, speed: 1,
+  initially_visible: true, autoplay: true
+})
+const firstFrame = animation.renderCurrentFrame(player.player_id)
+const updates = await animation.tickVisiblePlayers(50n)
+```
 
 平台 Web 宿主使用 `mp-sdk-wasm` 的 `host` feature，包含启动和 `MPUpdate`，使用浏览器 IndexedDB。构建时显式传入 `--no-default-features --features host`。需要应用会话 IM 时使用 `--no-default-features --features host,client-storage-indexeddb`，该组合启用 `im` 并持久化发件箱。控制台构建规划见 `console-sdk.md` §9。
 

@@ -338,9 +338,10 @@
   - 默认动画、无默认 feature 和内部 `animation-rlottie` 均通过编译。公开动画测试产物的播放器符号可见，无 rlottie 命中。 [验收记录](../../../docs/bugfix/BugFix-20261129-animation-clock-and-cache.md)
 - [x] 8.2 迁移上游动画单测（`animation/{backend,cache,source,manager,player}.rs` 内 `#[cfg(test)]`）；验证 `cargo test -p mp-sdk-core --features animation` 全绿
   - 五个模块的动画单测通过，共 14 项。SDK 完整套件通过 391 项，51 项沿用原有忽略配置。回归覆盖长间隔时钟、循环边界和有播放引用时的缓存清理。 [验收记录](../../../docs/bugfix/BugFix-20261129-animation-clock-and-cache.md)
-- [ ] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
+- [x] 8.3 UDL `@feature(animation)` 只导出 Lottie / APNG 接口，挂到 `MediaClient.animation()`；验证关闭 animation 时生成代码无 `AnimationManager`
   - Kotlin 生成结果已验证随 feature 开关出现和移除 `AnimationManager`。APNG 与媒体入口继续跟踪。
   - 2026-12-06 Swift 与 Kotlin 通过 `MediaClient.animation()` 获取绑定于当前票据的管理器。关闭特性后不生成应用动画入口。本地 PostgreSQL 和 Redis 合同验证双权限、Lottie 元数据和关闭票据后旧句柄拒绝。APNG 解码与时钟继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-animation-entry.md)
+  - 2026-12-06 APNG 以实际子帧、Alpha 混合、处置和源时长在共用管理器中播放。Swift 与 Kotlin/JVM 回读本机原生库的确切帧位置和 RGBA 像素，无 IM 的 WASM 在 Node 验证相同输出。核心 452 项通过，51 项沿用既有忽略设置。两套 UniFFI 构建验证关闭动画时无 `AnimationManager`。 [APNG 验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-apng.md)
 
 ## 9. IM 客户端运行态（第 9–13 周，C1）
 

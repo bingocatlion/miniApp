@@ -1,9 +1,10 @@
-//! Cross-platform TGS/Lottie playback control and caching.
+//! Cross-platform Lottie and APNG playback control and caching.
 //!
 //! This module intentionally does not depend on UI frameworks, window systems
 //! or render loops. Apps report visibility explicitly, and renderer backends
 //! provide pixels for the current platform.
 
+mod apng;
 mod backend;
 mod cache;
 mod manager;

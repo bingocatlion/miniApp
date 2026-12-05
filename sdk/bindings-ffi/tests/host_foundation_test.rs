@@ -341,6 +341,12 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    for has_manager in [
+        swift.contains("open class AnimationManager"),
+        kotlin.contains("open class AnimationManager"),
+    ] {
+        assert_eq!(has_manager, cfg!(feature = "animation"));
+    }
     assert_eq!(
         swift.contains("func animation() throws  -> AnimationManager"),
         cfg!(feature = "animation"),
@@ -644,4 +650,28 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "Kotlin missing {entry}"
         );
     }
+}
+
+/// Reads the exact mixed colour and source time through the exported animation manager.
+#[cfg(feature = "animation")]
+#[test]
+fn should_render_apng_through_the_native_animation_manager() {
+    let fixture = include_bytes!("../../core/tests/fixtures/media/apng-variable-delay.png");
+    let manager = mp_sdk_ffi::AnimationManager::new();
+    let metadata = manager.load_animation_json(fixture.to_vec(), None).unwrap();
+    let metadata: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+    assert_eq!(metadata["format"], "apng");
+    assert_eq!(metadata["duration_ms"], 225);
+    let player = manager
+        .create_player_json(metadata["asset_id"].as_str().unwrap().into(), None)
+        .unwrap();
+    let player: serde_json::Value = serde_json::from_str(&player).unwrap();
+    let id = player["player_id"].as_str().unwrap();
+    manager.seek(id.into(), 2).unwrap();
+    let frame = manager.render_current_frame_json(id.into()).unwrap();
+    let frame: serde_json::Value = serde_json::from_str(&frame).unwrap();
+    assert_eq!(
+        frame["bytes"],
+        serde_json::json!([127, 0, 128, 255, 0, 0, 0, 0])
+    );
 }

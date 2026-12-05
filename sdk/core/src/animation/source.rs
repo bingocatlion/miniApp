@@ -14,6 +14,7 @@ const MAX_DECOMPRESSED_TGS_BYTES: u64 = 8 * 1024 * 1024;
 pub struct PreparedAnimationSource {
     pub source_hash: String,
     pub format: AnimationFormat,
+    /// Normalized JSON for Lottie/TGS. The manager leaves it empty for APNG.
     pub json: Vec<u8>,
     pub source_size_bytes: u64,
     pub cache_key_hint: Option<String>,

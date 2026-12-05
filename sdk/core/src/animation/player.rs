@@ -121,6 +121,31 @@ impl AnimationPlayer {
         true
     }
 
+    /// Advances on a variable-delay timeline and locates the new frame by its source end time.
+    pub(super) fn advance_timed(&mut self, delta_ms: u64, frame_ends_us: &[u64]) -> bool {
+        let previous = self.current_frame as usize;
+        let start_us = previous
+            .checked_sub(1)
+            .map_or(0, |index| frame_ends_us[index]);
+        let duration = frame_ends_us[frame_ends_us.len() - 1] as f64;
+        let elapsed = start_us as f64
+            + self.frame_remainder
+            + delta_ms as f64 * 1000.0 * f64::from(self.speed);
+        if !self.loop_enabled && elapsed >= duration {
+            self.current_frame = (frame_ends_us.len() - 1) as u32;
+            self.state = AnimationPlaybackState::Stopped;
+            self.frame_remainder = 0.0;
+            return true;
+        }
+
+        let position = elapsed % duration;
+        let frame = frame_ends_us.partition_point(|&end| end as f64 <= position);
+        let frame_start = frame.checked_sub(1).map_or(0, |index| frame_ends_us[index]);
+        self.frame_remainder = position - frame_start as f64;
+        self.current_frame = frame as u32;
+        frame != previous
+    }
+
     pub fn snapshot(&self) -> AnimationPlayerSnapshot {
         AnimationPlayerSnapshot {
             player_id: self.player_id.clone(),

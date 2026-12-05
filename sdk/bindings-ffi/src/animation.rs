@@ -1,4 +1,4 @@
-//! FFI wrapper for cross-platform TGS/Lottie animation playback control.
+//! FFI wrapper for cross-platform Lottie and APNG playback control.
 
 use std::sync::{Arc, Mutex};
 
@@ -34,6 +34,7 @@ impl AnimationManager {
         })
     }
 
+    /// Loads encoded Lottie, TGS or APNG bytes and returns JSON metadata.
     pub fn load_animation_json(
         &self,
         bytes: Vec<u8>,
@@ -212,6 +213,7 @@ fn default_animation_manager() -> CoreAnimationManager {
 fn runtime_info() -> serde_json::Value {
     serde_json::json!({
         "renderer_backend": "mock",
+        "apng_renderer_backend": "png",
         "animation_rlottie_enabled": false,
         "native_renderer": false,
         "degraded_reason": "animation-rlottie feature is not linked for this SDK build",

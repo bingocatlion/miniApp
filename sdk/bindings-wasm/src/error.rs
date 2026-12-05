@@ -43,6 +43,7 @@ impl SdkError {
 /// The returned value is a `js_sys::Error` with additional structured fields:
 /// `type`, `name`, `message`, `code`, and optional `apiCode`. Platform responses also retain the
 /// full SDK error record.
+#[cfg(feature = "im")]
 pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
     use js_sys::{Error as JsError, Object, Reflect};
 
@@ -109,6 +110,7 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
 }
 
 /// Convert a result to a JS Promise result
+#[cfg(feature = "im")]
 pub fn to_js_result<T, E>(result: Result<T, E>) -> Result<T, JsValue>
 where
     T: Into<JsValue>,
