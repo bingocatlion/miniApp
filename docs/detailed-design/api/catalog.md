@@ -195,7 +195,7 @@
 | `open.users.me` | `GET /users/me` | user | `openid` | `{openid, unionid?, profile?}` |
 | `open.users.get` | `GET /users/{openid}` | client | `openid` | 该小程序的用户（仅已授权） |
 | `open.users.phone` | `POST /users/{openid}/phone:reveal` | client | `phone` | 二次确认记录 |
-| `open.files.presign` | `POST /files:presign` | user/client | `file.write` | `{filename, size, content_type, sha256?}` → `{upload_session_ref, parts[{n,url}], complete_url}` |
+| `open.files.presign` | `POST /files:presign` | user/client | `file.write` | `{filename, size, content_type, sha256?, upload_session_ref?}` → `{upload_session_ref, parts[{n,url}], complete_url, uploaded_parts?[{n,etag}]}` |
 | `open.files.complete` | `POST /files/{file}:complete` | user/client | `file.write` | `{etags[]}` |
 | `open.files.get`、`open.files.download`、`open.files.delete`、`open.files.list` | `GET /files/{file}`、`GET /files/{file}:download`、`DELETE /files/{file}`、`GET /files?owner=` （download 返回 302） | user/client | `file.read` / `file.write` | |
 | `open.store.sync.push`、`open.store.sync.pull` | `POST /store:push`、`GET /store?since=` | user | `store.sync` | KV 增量同步（可选能力） |

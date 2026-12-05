@@ -154,6 +154,7 @@ impl OpenFileClient {
             filename: filename.into(),
             sha256: None,
             size: data.len() as i64,
+            upload_session_ref: None,
         };
         let presign = post(
             &format!("{OPEN_PREFIX}{}", OpenFilesPresign::PATH),

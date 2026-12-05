@@ -327,7 +327,7 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
 
     database_owner
         .batch_execute(&format!(
-            "UPDATE mp_saas.tenant_plan SET storage_quota_gb=10 WHERE id='{plan}'"
+            "UPDATE mp_saas.tenant_plan SET storage_quota_gb=10, max_file_mb=16 WHERE id='{plan}'"
         ))
         .unwrap();
     let chains = SurfaceChains {
@@ -392,8 +392,21 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     .await;
     assert_eq!(conflicting["code"], 3900);
 
-    let signed = url::Url::parse(plan["data"]["parts"][0]["url"].as_str().unwrap()).unwrap();
-    let signed_path = format!("{}?{}", signed.path(), signed.query().unwrap());
+    let mut renew_body = body.clone();
+    renew_body["upload_session_ref"] = plan["data"]["upload_session_ref"].clone();
+    let pending: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), renew_body.clone()),
+    )
+    .await;
+    assert_eq!(pending["code"], 0);
+    assert_eq!(
+        pending["data"]["upload_session_ref"],
+        plan["data"]["upload_session_ref"]
+    );
+    assert_eq!(pending["data"]["uploaded_parts"], serde_json::json!([]));
+    assert_eq!(pending["data"]["parts"][0]["n"], 1);
+    let signed_path = signed_part_path(&pending["data"]["parts"][0]);
     let part = test::call_service(
         &http,
         test::TestRequest::put()
@@ -404,6 +417,44 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     .await;
     assert_eq!(part.status().as_u16(), 200);
     let receipt = part.headers().get("etag").unwrap().to_str().unwrap();
+    let renewal_id = Uuid::now_v7();
+    let renewed: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, renewal_id, renew_body.clone()),
+    )
+    .await;
+    assert_eq!(renewed["code"], 0);
+    assert_eq!(
+        renewed["data"]["upload_session_ref"],
+        plan["data"]["upload_session_ref"]
+    );
+    assert_eq!(
+        renewed["data"]["complete_url"],
+        plan["data"]["complete_url"]
+    );
+    assert_eq!(renewed["data"]["parts"], serde_json::json!([]));
+    assert_eq!(renewed["data"]["uploaded_parts"][0]["n"], 1);
+    assert_eq!(
+        renewed["data"]["uploaded_parts"][0]["etag"]
+            .as_str()
+            .unwrap()
+            .trim_matches('"'),
+        receipt.trim_matches('"')
+    );
+    let replay: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, renewal_id, renew_body.clone()),
+    )
+    .await;
+    assert_eq!(renewed, replay);
+    let mut changed_body = renew_body.clone();
+    changed_body["size"] = 5.into();
+    let mismatched: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), changed_body),
+    )
+    .await;
+    assert_eq!(mismatched["code"], 1001);
     let complete_id = Uuid::now_v7();
     let complete_path = plan["data"]["complete_url"].as_str().unwrap();
     let complete_body = serde_json::json!({"etags": [receipt]});
@@ -438,6 +489,62 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     )
     .await;
     assert_eq!(bad["code"], 3900);
+    let closed: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), renew_body.clone()),
+    )
+    .await;
+    assert_eq!(closed["code"], 1001);
+    assert_eq!(closed["details"]["reason"], "session_not_open");
+
+    let mut partial_body = serde_json::to_value(file("text/plain", 8 * (1 << 20) + 4)).unwrap();
+    let partial_plan: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), partial_body.clone()),
+    )
+    .await;
+    assert_eq!(partial_plan["code"], 0);
+    let parts = partial_plan["data"]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        let response = test::call_service(
+            &http,
+            test::TestRequest::put()
+                .uri(&signed_part_path(part))
+                .set_payload("part")
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status().as_u16(), 200);
+    }
+    partial_body["upload_session_ref"] = partial_plan["data"]["upload_session_ref"].clone();
+    let partial_renewal: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), partial_body.clone()),
+    )
+    .await;
+    assert_eq!(partial_renewal["code"], 0);
+    let pending_parts = partial_renewal["data"]["parts"].as_array().unwrap();
+    let confirmed_parts = partial_renewal["data"]["uploaded_parts"]
+        .as_array()
+        .unwrap();
+    assert_eq!(pending_parts.len(), 1);
+    assert_eq!(pending_parts[0]["n"], 1);
+    assert_eq!(confirmed_parts.len(), 1);
+    assert_eq!(confirmed_parts[0]["n"], 2);
+    let elapsed_session =
+        Uuid::parse_str(partial_body["upload_session_ref"].as_str().unwrap()).unwrap();
+    database_owner.batch_execute(&format!(
+        "UPDATE mp_file.upload_session SET expires_at=now()-interval '1 second' WHERE id='{elapsed_session}'"
+    )).unwrap();
+    let elapsed: serde_json::Value = test::call_and_read_body_json(
+        &http,
+        http_request(presign_path, Uuid::now_v7(), partial_body),
+    )
+    .await;
+    assert_eq!(elapsed["code"], 1001);
+    assert_eq!(elapsed["details"]["reason"], "session_not_open");
+
     database_owner.batch_execute(&format!("UPDATE mp_auth.consent SET revoked_at=now() WHERE tenant_id='{tenant}' AND miniapp_id='{app}'")).unwrap();
     let revoked: serde_json::Value = test::call_and_read_body_json(
         &http,
@@ -445,13 +552,23 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
     )
     .await;
     assert_eq!(revoked["code"], 3414);
+    let revoked_renewal: serde_json::Value =
+        test::call_and_read_body_json(&http, http_request(presign_path, renewal_id, renew_body))
+            .await;
+    assert_eq!(revoked_renewal["code"], 3414);
     assert!(read_check(
         &mut database_owner,
-        &format!("SELECT count(*)=4 AS ok FROM mp_file.upload_session WHERE tenant_id='{tenant}'")
+        &format!("SELECT count(*)=5 AS ok FROM mp_file.upload_session WHERE tenant_id='{tenant}'")
     ));
     assert!(read_check(&mut database_owner, &format!(
         "SELECT used_bytes=12 AND file_count=3 AS ok FROM mp_file.file_quota_usage WHERE tenant_id='{tenant}' AND miniapp_id='{app}'"
     )));
+}
+
+/// Converts a fixture-signed part URL into the HTTP path dispatched to the test service.
+fn signed_part_path(part: &serde_json::Value) -> String {
+    let url = url::Url::parse(part["url"].as_str().unwrap()).unwrap();
+    format!("{}?{}", url.path(), url.query().unwrap())
 }
 
 /// Runs one assertion against the actual committed database state.
@@ -474,5 +591,6 @@ fn file(content_type: &str, size: i64) -> OpenFilesPresignRequest {
         size,
         content_type: content_type.into(),
         sha256: None,
+        upload_session_ref: None,
     }
 }

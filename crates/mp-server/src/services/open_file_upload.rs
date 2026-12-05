@@ -10,7 +10,7 @@ use diesel::{
 };
 use mp_contract::{
     OpenFilesCompleteRequest, OpenFilesCompleteResponse, OpenFilesPresignRequest,
-    OpenFilesPresignResponse, OpenFilesPresignResponseParts,
+    OpenFilesPresignResponse, OpenFilesPresignResponseParts, OpenFilesPresignResponseUploadedParts,
 };
 use mp_kernel::ids::PublicIdKind;
 use serde_json::{json, Value};
@@ -38,7 +38,10 @@ use crate::{
 
 use super::{
     tenant_key::{TenantDerivationKey, TenantKeyService},
-    upload_session::{CreateUploadSession, UploadSessionScope, UploadSessionService},
+    upload_session::{
+        CreateUploadSession, RenewUploadSession, UploadPartUrl, UploadSessionScope,
+        UploadSessionService,
+    },
 };
 
 const MIB: u64 = 1 << 20;
@@ -62,6 +65,28 @@ struct UploadGrant {
     principal: String,
     openid: Option<String>,
     max_size: u64,
+}
+
+impl UploadGrant {
+    /// Targets only files the authorized principal can manage.
+    fn session_scope(&self) -> UploadSessionScope {
+        UploadSessionScope {
+            tenant_id: self.tenant,
+            miniapp_id: self.app,
+            purpose: UploadPurpose::UserFile,
+            user_id: self.user,
+        }
+    }
+
+    /// Rejects any change in principal during authorization and HTTP replay lookup.
+    fn require_identity(&self, context: Option<&IdempotencyCtx>) -> Result<(), JsonApiError> {
+        if context.is_some_and(|context| {
+            context.key.tenant_id != self.tenant || context.key.principal != self.principal
+        }) {
+            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+        }
+        Ok(())
+    }
 }
 
 /// The HTTP scope's normalized request identity and selected response locale.
@@ -136,17 +161,11 @@ impl OpenFileUploadService {
         if let Some(outcome) = self.replay(context.as_ref()).await? {
             return Ok(outcome);
         }
-        let scope = UploadSessionScope {
-            tenant_id: grant.tenant,
-            miniapp_id: grant.app,
-            purpose: UploadPurpose::UserFile,
-            user_id: grant.user,
-        };
         let mode = self.mode.clone();
         let clock = self.clock.clone();
         self.uploads
             .publish_file_by_ref(
-                scope,
+                grant.session_scope(),
                 file_ref,
                 request.etags,
                 context,
@@ -192,6 +211,48 @@ impl OpenFileUploadService {
             None
         };
         let (size, sha256) = validate_input(&input)?;
+        if let Some(reference) = input.upload_session_ref {
+            let id = Uuid::parse_str(&reference)
+                .ok()
+                .filter(|id| id.to_string() == reference)
+                .ok_or_else(|| {
+                    JsonApiError::invalid_fields(&[("upload_session_ref", "invalid_value")])
+                })?;
+            let grant = self.authorize(host, digest, None, None).await?;
+            grant.require_identity(context.as_ref())?;
+            return self
+                .uploads
+                .renew_with_reply(
+                    grant.session_scope(),
+                    RenewUploadSession {
+                        id,
+                        filename: input.filename,
+                        content_type: input.content_type,
+                        total_size: size,
+                        sha256,
+                    },
+                    context,
+                    |upload| {
+                        let reference = PublicIdKind::File.encode(upload.file_id.as_u128());
+                        OpenFilesPresignResponse {
+                            upload_session_ref: upload.id.to_string(),
+                            parts: response_parts(upload.parts),
+                            complete_url: complete_url(&reference),
+                            uploaded_parts: Some(
+                                upload
+                                    .uploaded_parts
+                                    .into_iter()
+                                    .map(|part| OpenFilesPresignResponseUploadedParts {
+                                        n: i64::from(part.part_number),
+                                        etag: part.etag,
+                                    })
+                                    .collect(),
+                            ),
+                        }
+                    },
+                )
+                .await;
+        }
         let requested = Some((input.content_type.as_str(), size));
         let mut grant = self.authorize(host, digest, requested, None).await?;
         if grant.user.is_some() {
@@ -204,11 +265,7 @@ impl OpenFileUploadService {
                 .authorize(host, digest, requested, Some((grant.tenant, key)))
                 .await?;
         }
-        if context.as_ref().is_some_and(|context| {
-            context.key.tenant_id != grant.tenant || context.key.principal != grant.principal
-        }) {
-            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
-        }
+        grant.require_identity(context.as_ref())?;
         let owner = match (grant.user, grant.openid.as_deref()) {
             (None, _) => "_app",
             (Some(_), Some(openid)) => openid,
@@ -243,15 +300,9 @@ impl OpenFileUploadService {
                 context,
                 move |upload| OpenFilesPresignResponse {
                     upload_session_ref: upload.id.to_string(),
-                    parts: upload
-                        .parts
-                        .into_iter()
-                        .map(|part| OpenFilesPresignResponseParts {
-                            n: i64::from(part.part_number),
-                            url: part.transfer.url,
-                        })
-                        .collect(),
-                    complete_url: format!("/v1/open/files/{reference}:complete"),
+                    parts: response_parts(upload.parts),
+                    complete_url: complete_url(&reference),
+                    uploaded_parts: None,
                 },
             )
             .await
@@ -338,6 +389,22 @@ impl OpenFileUploadService {
             unavailable()
         })?
     }
+}
+
+/// Maps storage capabilities to the public numbered PUT plan.
+fn response_parts(parts: Vec<UploadPartUrl>) -> Vec<OpenFilesPresignResponseParts> {
+    parts
+        .into_iter()
+        .map(|part| OpenFilesPresignResponseParts {
+            n: i64::from(part.part_number),
+            url: part.transfer.url,
+        })
+        .collect()
+}
+
+/// Builds the completion URL using the original public file reference.
+fn complete_url(reference: &str) -> String {
+    format!("/v1/open/files/{reference}:complete")
 }
 
 /// An in-process caller has no HTTP replay record.

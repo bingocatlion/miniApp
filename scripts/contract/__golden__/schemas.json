@@ -699,6 +699,9 @@
         },
         "sha256": {
           "type": "string"
+        },
+        "upload_session_ref": {
+          "type": "string"
         }
       },
       "required": [
@@ -733,6 +736,24 @@
         },
         "complete_url": {
           "type": "string"
+        },
+        "uploaded_parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "etag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "n",
+              "etag"
+            ]
+          }
         }
       },
       "required": [

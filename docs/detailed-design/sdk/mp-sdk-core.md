@@ -903,7 +903,7 @@ let file_ref = client.upload(
 
 两种入口按 8 MiB 分片，先向平台请求签名，再直接向对象存储逐片发送字节。Bearer 只用于平台的 presign 和 complete 请求。每个请求的 UUID v7 在凭据刷新重试时保持不变。上传齐全后按编号提交 ETag 并返回 `mp_file_…` 引用。浏览器跨域上传时，对象存储须允许宿主 origin 并向浏览器公开 `ETag`。原生 HTTPS 使用 `native-tls` 或 `rustls-tls`。
 
-当前 SDK 路径通过本机回环契约验证。平台路由挂载和持久队列接入由 F6 2.2 继续跟踪。
+平台已挂载两个 Open 文件路由。预签名请求可传入原 `upload_session_ref` 和原文件声明，读取存储已确认的 `uploaded_parts` 并续签剩余 `parts`。恢复流程应持久化首次请求 ID、会话引用、完成地址和分片回执。所有分片回执已齐全时可直接用原完成请求 ID 重试。`OpenFileClient::upload` 与 `AppSession::upload_file` 的单次上传已通过本机回环契约，非 IM 持久队列接入由 F6 2.2 继续跟踪。
 
 ### Rust 宿主事件入队
 

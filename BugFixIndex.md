@@ -709,3 +709,4 @@
 | 2026-12-05 | BF-20261205-SDK-NATIVE-ERROR-01 | 通用 UniFFI 错误丢失平台请求记录 | F6 / Swift、Kotlin 绑定 | 扁平错误只下传分类和字符串 | UniFFI 往返及 Swift、Kotlin 本机设备登记拒绝 | [详情](docs/bugfix/BugFix-20261205-sdk-generic-native-error.md) |
 | 2026-12-05 | BF-20261205-OPEN-FILE-REPLAY-01 | 文件上传完成时凭据过期无法重放 | F6 / SDK Open 文件传输 | 应用令牌回调退出后才解析 1101 拒绝 | 本机 HTTP 验证刷新凭据、原请求 ID 和 ETag 回执重放 | [详情](docs/bugfix/BugFix-20261205-open-file-token-replay.md) |
 | 2026-12-05 | BF-20261205-UPLOAD-REAPER-ROLE-01 | 文件回收进程测试无法启动 | mp-server / 回收进程夹具 | 受限登录缺少 Casbin 启动所需身份应用角色 | PostgreSQL 真实进程启动、HTTP 就绪与过期分片回收 | [详情](docs/bugfix/BugFix-20261205-upload-reaper-fixture-role.md) |
+| 2026-12-05 | BF-20261205-OPEN-FILE-RENEWAL-01 | Open 预签名续签新建上传会话 | F6 / Open 文件传输 | 请求 DTO 缺少会话引用，处理器只支持创建 | PostgreSQL、Open HTTP 和签名 PUT 合同验证原会话续签、分片尺寸和状态限制 | [详情](docs/bugfix/BugFix-20261205-open-file-session-renewal.md) |

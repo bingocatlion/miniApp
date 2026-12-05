@@ -81,6 +81,25 @@ pub struct UploadSessionScope {
     pub user_id: Option<Uuid>,
 }
 
+/// The immutable metadata a caller must repeat when renewing its part URLs.
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(super) struct RenewUploadSession {
+    pub id: Uuid,
+    pub filename: String,
+    pub content_type: String,
+    pub total_size: u64,
+    pub sha256: Option<[u8; 32]>,
+}
+
+/// The existing upload identity, fresh PUT capabilities and verified storage receipts.
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(super) struct RenewedUploadSession {
+    pub id: Uuid,
+    pub file_id: Uuid,
+    pub parts: Vec<UploadPartUrl>,
+    pub uploaded_parts: Vec<PartInfo>,
+}
+
 /// The verified object passed to the caller's transactional completion hook.
 pub struct CompletedUpload {
     pub bucket: String,
@@ -316,6 +335,124 @@ impl UploadSessionService {
             }
         })
         .await?
+    }
+
+    /// Reads the current part receipts and renews the missing PUTs under the session lock.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    pub(super) async fn renew_with_reply<T, F>(
+        &self,
+        scope: UploadSessionScope,
+        request: RenewUploadSession,
+        context: Option<IdempotencyCtx>,
+        reply: F,
+    ) -> Result<TxOutcome<T>, JsonApiError>
+    where
+        T: Serialize + Send + 'static,
+        F: FnOnce(RenewedUploadSession) -> T + Send + 'static,
+    {
+        self.with_locked_session(
+            scope,
+            SessionLocator::Session(request.id),
+            move |service, rt, conn, session| {
+                if let Some(outcome) = lock_replay(conn, context.as_ref())? {
+                    return Ok(outcome);
+                }
+                let response = reply(rt.block_on(service.renew_parts(&session, &request))?);
+                save_reply(conn, context.as_ref(), &response)?;
+                Ok(TxOutcome::Done(response))
+            },
+        )
+        .await
+    }
+
+    /// Reuses the original storage upload and accepts only receipts for full planned parts.
+    #[cfg(feature = "miniapp-sdk-oauth")]
+    async fn renew_parts(
+        &self,
+        session: &UploadSession,
+        request: &RenewUploadSession,
+    ) -> Result<RenewedUploadSession, JsonApiError> {
+        require_open(session)?;
+        let data = &session.data;
+        if u64::try_from(data.total_size).ok() != Some(request.total_size)
+            || data.sha256 != request.sha256
+            || data.meta["filename"].as_str() != Some(request.filename.as_str())
+            || data.meta["content_type"].as_str() != Some(request.content_type.as_str())
+        {
+            return Err(JsonApiError::invalid_fields(&[(
+                "upload_session_ref",
+                "metadata_mismatch",
+            )]));
+        }
+        let file_id = data
+            .file_id
+            .ok_or_else(|| operation_unavailable("file_id"))?;
+        let part_size = u64::try_from(data.part_size)
+            .ok()
+            .filter(|size| *size > 0)
+            .ok_or_else(|| operation_unavailable("part_size"))?;
+        let part_count = request.total_size.div_ceil(part_size);
+        if !(1..=MAX_MULTIPART_PARTS as u64).contains(&part_count) {
+            return Err(operation_unavailable("part_count"));
+        }
+        let target = UploadTarget::from_session(session)?;
+        let mut receipts = std::collections::HashMap::new();
+        for part in self
+            .storage
+            .list_parts(target.bucket, target.key, target.upload_id)
+            .await
+            .map_err(completion_storage_error)?
+        {
+            if !(1..=part_count as i32).contains(&part.part_number)
+                || receipts.insert(part.part_number, part).is_some()
+            {
+                return Err(operation_unavailable("invalid_part_list"));
+            }
+        }
+
+        let mut renewed = RenewedUploadSession {
+            id: session.id,
+            file_id,
+            parts: Vec::new(),
+            uploaded_parts: Vec::new(),
+        };
+        for index in 0..part_count {
+            let number = index as i32 + 1;
+            let expected_size = (request.total_size - index * part_size).min(part_size);
+            if let Some(part) = receipts.remove(&number).filter(|part| {
+                part.size == expected_size && !part.etag.trim_matches('"').is_empty()
+            }) {
+                renewed.uploaded_parts.push(part);
+                continue;
+            }
+            let ttl = (data.expires_at - Utc::now()).num_seconds();
+            if ttl <= 0 {
+                return Err(session_not_open());
+            }
+            let transfer = self
+                .storage
+                .generate_presigned_part_url(
+                    target.bucket,
+                    target.key,
+                    target.upload_id,
+                    number,
+                    (ttl as u64).min(PART_URL_TTL_SECONDS),
+                )
+                .await
+                .map_err(|_| operation_unavailable("refresh_part"))?;
+            if transfer.expires_at > data.expires_at.timestamp() {
+                return Err(operation_unavailable("part_expiry"));
+            }
+            renewed.parts.push(UploadPartUrl {
+                part_number: number,
+                transfer,
+            });
+        }
+        require_open(session)?;
+        tracing::debug!(target: "storage.upload_session", session_id = %session.id,
+            pending_parts = renewed.parts.len(), present_parts = renewed.uploaded_parts.len(),
+            "renewed multipart plan");
+        Ok(renewed)
     }
 
     /// Cancels the backend upload and records the aborted state.

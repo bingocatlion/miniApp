@@ -457,6 +457,8 @@ Rust 缓存入口位于 `mp_infra::cache`。用 `CacheKeyspace::new("staging", N
 
 预签名由 `OpenFileUploadService::presign(issuer_host, bearer_digest, request)` 完成。它按当前签发方解析租户，检查用户或机密客户端令牌的有效 `file.write`，并读取 `mp_file.open_upload_policy` 给出的文件大小上限、MIME 白名单和应用剩余配额。读取使用租户事务，已配置套餐优先于默认套餐。操作者须配置 `platform_settings.file_content_types` 为 MIME 字符串数组。用户对象键使用稳定 OpenID，取得密钥后会复验用户授权。机密客户端对象键使用 `_app`。
 
+用相同的文件名、字节数、MIME 类型和可选 SHA-256 再次调用 `open.files.presign`，并传入首次返回的 `upload_session_ref`，即可续签。服务复验当前 `file.write`，用租户、应用、用途及用户权限锁定原会话，并核对文件声明。`uploaded_parts[{n, etag}]` 列出存储侧已收到且大小匹配的分片，`parts[{n, url}]` 只为缺失或大小不匹配的分片签发 PUT 地址。新地址最长有效 1 小时且受原会话截止时间限制。响应沿用原 `upload_session_ref` 与 `complete_url`。分片未齐或链接过期时用新的 `X-Request-Id` 请求当前计划，同一次 HTTP 续签的网络重试使用原请求 ID。
+
 两个上传方法挂载在 Open HTTP 面，原始回执和重放回执都使用 `Cache-Control: no-store`。`X-Request-Id` 配合 scope 中间件计算请求指纹，记录按签发租户、应用及用户或机密客户端划分。服务在回放前检查当前 OAuth 授权。同键同请求返回首个回执，并发预签名只保留一个会话，取消落败的对象上传。原业务写入和幂等回执同时提交，同键异请求返回 3900。配置本地存储或代理 S3 时，Open 角色会提供签名传输入口，并使用文件配置中的私有存储桶。
 
 小程序文件完成使用 `UploadSessionService::complete_file(scope, session_id, etags, limit_bytes, publish)`。通过已有业务回调写文件行和事件。`FileQuota::reserve` 按核验后的对象大小计量，3700 会回滚回调写入、清理合并对象并将会话设为 `aborted`。删除事务用实际删除行的 `file_size` 调用 `FileQuota::release(conn, tenant_id, miniapp_id, size_bytes)`，并传播错误以同时回滚删除。并发或重复删除只有首次成功改变文件状态的事务释放配额。

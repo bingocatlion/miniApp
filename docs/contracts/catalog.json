@@ -1,5 +1,5 @@
 {
-  "contract_hash": "75672254",
+  "contract_hash": "3b5371d8",
   "methods": [
     {
       "http": {
@@ -7297,6 +7297,9 @@
           },
           "size": {
             "type": "integer"
+          },
+          "upload_session_ref": {
+            "type": "string"
           }
         },
         "required": [
@@ -7331,6 +7334,24 @@
           },
           "upload_session_ref": {
             "type": "string"
+          },
+          "uploaded_parts": {
+            "items": {
+              "properties": {
+                "etag": {
+                  "type": "string"
+                },
+                "n": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "n",
+                "etag"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           }
         },
         "required": [
