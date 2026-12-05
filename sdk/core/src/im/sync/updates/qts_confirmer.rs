@@ -230,7 +230,7 @@ mod tests {
                 .expect("calls lock")
                 .push((method_id, payload));
             if *self.fail.lock().expect("fail lock") {
-                return Err(SdkError::network("mock rpc failure"));
+                return Err(SdkError::Network("mock rpc failure".into()));
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(completed) = &self.async_completed {

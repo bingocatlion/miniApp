@@ -41,16 +41,8 @@ fn map_core_sdk_error(error: CoreSdkError) -> SdkError {
     match error {
         CoreSdkError::NetworkError(message) => SdkError::Network(message),
         CoreSdkError::AuthenticationError(message) => SdkError::Auth(message),
-        CoreSdkError::FileOperationError(message) => SdkError::FileOperationError(message),
-        CoreSdkError::InvalidInput(message) => SdkError::InvalidInput(message),
-        CoreSdkError::Validation(message) => SdkError::Validation(message),
-        CoreSdkError::OperationCancelled => SdkError::OperationCancelled,
-        CoreSdkError::StorageError(message) => SdkError::StorageError(message),
         CoreSdkError::ConfigurationError(message) => SdkError::Config(message),
         CoreSdkError::SerializationError(message) => SdkError::Serialization(message),
-        CoreSdkError::Parse(message) => SdkError::Parse(message),
-        CoreSdkError::Api { code, message } => SdkError::Api { code, message },
-        CoreSdkError::Platform(error) => SdkError::Platform(error),
         CoreSdkError::Timeout => SdkError::RpcTimeout,
         CoreSdkError::PermissionDenied(message) => SdkError::Auth(message),
         CoreSdkError::NotFound(message) => SdkError::InvalidInput(message),
@@ -60,8 +52,8 @@ fn map_core_sdk_error(error: CoreSdkError) -> SdkError {
             message: error.to_string(),
         },
         CoreSdkError::Internal(message) => SdkError::InternalError(message),
-        CoreSdkError::Unknown(message) => SdkError::Unknown(message),
         CoreSdkError::NotInitialized => SdkError::NotConnected("SDK not initialized".to_string()),
+        other => other,
     }
 }
 

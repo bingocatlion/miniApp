@@ -47,7 +47,7 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
     use js_sys::{Error as JsError, Object, Reflect};
 
     let error_type = error.error_type().to_string();
-    let error_code = error.error_code();
+    let error_code = error.legacy_im_error_code();
     let error_message = error.error_message();
 
     let js_error = JsError::new(&error_message);

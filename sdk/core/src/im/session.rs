@@ -77,16 +77,19 @@ impl AppImConfig {
 
     /// Validates the trusted endpoint before SDK initialization.
     pub(crate) fn with_expected_gateway(mut self, endpoint: Url) -> SdkResult<Self> {
-        validate_expected_gateway(&endpoint)?;
+        validate_expected_gateway(&endpoint).map_err(SdkError::into_host_error)?;
         self.expected_gateway = Some(endpoint);
         Ok(self)
     }
 
     /// Applies the same endpoint check to every credential exchange for this SDK.
     fn credential_provider(&self, auth_origin: &Url) -> SdkResult<ImCredentialProvider> {
-        let provider = ImCredentialProvider::new(auth_origin.as_str())?;
+        let provider =
+            ImCredentialProvider::new(auth_origin.as_str()).map_err(SdkError::into_host_error)?;
         match &self.expected_gateway {
-            Some(endpoint) => Ok(provider.with_expected_gateway(endpoint.clone())?),
+            Some(endpoint) => provider
+                .with_expected_gateway(endpoint.clone())
+                .map_err(SdkError::into_host_error),
             None => Ok(provider),
         }
     }
@@ -206,7 +209,10 @@ impl AppImSession {
     ) -> SdkResult<()> {
         let _turn = self.device_gate.lock().await;
         self.runtime()?;
-        self.updates.register_push_token(provider, token).await?;
+        self.updates
+            .register_push_token(provider, token)
+            .await
+            .map_err(SdkError::into_host_error)?;
         self.lease.check()
     }
 
@@ -218,9 +224,13 @@ impl AppImSession {
             .iter()
             .any(|envelope| matches!(envelope.payload, Some(message_envelope::Payload::Sealed(_))))
         {
-            return Err(encryption_disabled().into());
+            return Err(encryption_disabled());
         }
-        let response = self.messages.messages_send(request).await?;
+        let response = self
+            .messages
+            .messages_send(request)
+            .await
+            .map_err(SdkError::into_host_error)?;
         self.lease.check()?;
         Ok(response)
     }
@@ -231,7 +241,11 @@ impl AppImSession {
         request: MessagesGetHistoryRequest,
     ) -> SdkResult<MessagesGetHistoryResponse> {
         self.lease.check()?;
-        let response = self.updates.get_envelope_history(request).await?;
+        let response = self
+            .updates
+            .get_envelope_history(request)
+            .await
+            .map_err(SdkError::into_host_error)?;
         self.lease.check()?;
         Ok(response)
     }
@@ -254,12 +268,16 @@ impl AppImSession {
     /// Subscribes to events emitted by the application account's updates manager.
     pub fn register_update_listener(&self, listener: Arc<dyn UpdateListener>) -> SdkResult<()> {
         self.runtime()?;
-        Ok(self.updates.register_update_listener(listener)?)
+        self.updates
+            .register_update_listener(listener)
+            .map_err(SdkError::into_host_error)
     }
 
     /// Removes a listener from this session, including after its transport closes.
     pub fn unregister_update_listener(&self, listener: &Arc<dyn UpdateListener>) -> SdkResult<()> {
-        Ok(self.updates.unregister_update_listener(listener)?)
+        self.updates
+            .unregister_update_listener(listener)
+            .map_err(SdkError::into_host_error)
     }
 
     /// Obtains a current certificate tied to this authenticated Wire2 device.
@@ -269,7 +287,11 @@ impl AppImSession {
         let identity = transport
             .envelope_sync_scope()
             .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
-        let receipt = self.p2p_exchange.exchange().await?;
+        let receipt = self
+            .p2p_exchange
+            .exchange()
+            .await
+            .map_err(SdkError::into_host_error)?;
         if receipt.app_id != identity.app_id
             || Some(receipt.user_id) != identity.account_user_id()
             || im_protocol::wire2::auth::device_ref(receipt.device_id) != identity.device_ref
@@ -391,7 +413,8 @@ impl AppSession {
                 Some(slot.changed.clone()),
                 previous.as_ref().map(|im| &im.runtime),
             )
-            .await?;
+            .await
+            .map_err(SdkError::into_host_error)?;
         let im = match attach_account(
             &sdk,
             self.namespace(),
@@ -492,7 +515,8 @@ impl AppSession {
                 ApiMethodId::ApiP2pPeerregister as i32,
                 request.encode_to_vec(),
             )
-            .await?;
+            .await
+            .map_err(SdkError::into_host_error)?;
         im.lease.check()?;
         let response = P2pPeerRegisterResponse::decode(response.as_slice())
             .map_err(|_| invalid_peer_reply())?;
@@ -599,7 +623,8 @@ pub(crate) async fn unregister_device_on_host_logout(
             None,
             None,
         )
-        .await?;
+        .await
+        .map_err(SdkError::into_host_error)?;
     let result = async {
         let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
         let user = transport
@@ -611,14 +636,15 @@ pub(crate) async fn unregister_device_on_host_logout(
                 unregister_current_device: true,
                 ..Default::default()
             })
-            .await?;
+            .await
+            .map_err(SdkError::into_host_error)?;
         tracing::debug!("unregistered platform IM device endpoints on host logout");
         Ok(())
     }
     .await;
     if let Err(error) = runtime.disconnect().await {
         tracing::debug!(
-            code = SdkError::from(error).error_code(),
+            code = error.into_host_error().error_code(),
             "closing IM logout transport"
         );
     }
@@ -654,7 +680,9 @@ async fn attach_account(
     let scope = transport
         .envelope_sync_scope()
         .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
-    scope.validate(scope.app_id)?;
+    scope
+        .validate(scope.app_id)
+        .map_err(SdkError::into_host_error)?;
     let user_id = scope
         .account_user_id()
         .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
@@ -686,11 +714,15 @@ async fn attach_account(
         },
     )
     .with_app_id(scope.app_id);
-    updates.register_update_listener(Arc::new(SyncReadiness(slot.changed.clone())))?;
-    updates.register_update_listener(Arc::new(messages::AppMessageDispatch::new(
-        user_id,
-        slot.messages.clone(),
-    )))?;
+    updates
+        .register_update_listener(Arc::new(SyncReadiness(slot.changed.clone())))
+        .map_err(SdkError::into_host_error)?;
+    updates
+        .register_update_listener(Arc::new(messages::AppMessageDispatch::new(
+            user_id,
+            slot.messages.clone(),
+        )))
+        .map_err(SdkError::into_host_error)?;
     tracing::debug!(
         app_id = scope.app_id,
         "application IM updates storage attached"
@@ -759,10 +791,8 @@ async fn open_account_storage(
     let app_id = scope.app_id;
     open_native_app_db(sdk, namespace, lease, path, move |path| {
         let path = path.to_str().ok_or_else(cache_open_error)?.to_owned();
-        Ok(UpdatesStorageFactory::create(
-            &UpdatesStorageBackend::Rusqlite { path },
-            app_id,
-        )?)
+        UpdatesStorageFactory::create(&UpdatesStorageBackend::Rusqlite { path }, app_id)
+            .map_err(SdkError::into_host_error)
     })
     .await
 }
@@ -837,7 +867,8 @@ fn open_account_storage(
     let storage = UpdatesStorageFactory::create(
         &UpdatesStorageBackend::SqliteWasm { database_name },
         scope.app_id,
-    )?;
+    )
+    .map_err(SdkError::into_host_error)?;
     *existing = Some((scope.clone(), storage.clone()));
     Ok(storage)
 }

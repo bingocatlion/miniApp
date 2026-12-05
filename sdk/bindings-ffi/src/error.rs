@@ -117,27 +117,46 @@ impl From<CoreSdkError> for SdkError {
     fn from(error: CoreSdkError) -> Self {
         set_last_error_detail(error.to_string());
         match error {
-            CoreSdkError::NetworkError(_) => SdkError::NetworkError,
-            CoreSdkError::AuthenticationError(_) => SdkError::AuthenticationError,
-            CoreSdkError::FileOperationError(_) => SdkError::FileOperationError,
+            CoreSdkError::NetworkError(_)
+            | CoreSdkError::Network(_)
+            | CoreSdkError::ConnectionError(_)
+            | CoreSdkError::NotConnected(_) => SdkError::NetworkError,
+            CoreSdkError::AuthenticationError(_)
+            | CoreSdkError::Auth(_)
+            | CoreSdkError::TenantIsolationViolation => SdkError::AuthenticationError,
+            CoreSdkError::FileOperationError(_) | CoreSdkError::Io(_) => {
+                SdkError::FileOperationError
+            }
             CoreSdkError::InvalidInput(_) => SdkError::InvalidInput,
             CoreSdkError::Validation(_) => SdkError::InvalidInput,
             CoreSdkError::OperationCancelled => SdkError::OperationCancelled,
             CoreSdkError::StorageError(_) => SdkError::StorageError,
+            CoreSdkError::DatabaseError(_) | CoreSdkError::MigrationError { .. } => {
+                SdkError::DatabaseError
+            }
             CoreSdkError::NotInitialized => SdkError::NotInitialized,
-            CoreSdkError::ConfigurationError(_) => SdkError::ConfigurationError,
-            CoreSdkError::SerializationError(_) => SdkError::SerializationError,
+            CoreSdkError::ConfigurationError(_) | CoreSdkError::Config(_) => {
+                SdkError::ConfigurationError
+            }
+            CoreSdkError::SerializationError(_) | CoreSdkError::Serialization(_) => {
+                SdkError::SerializationError
+            }
             CoreSdkError::Parse(_) => SdkError::SerializationError,
             CoreSdkError::Api { code: 501, .. } => SdkError::ApiError501,
             CoreSdkError::Platform(error) if error.code == 501 => SdkError::ApiError501,
             CoreSdkError::Api { .. } | CoreSdkError::Platform(_) => SdkError::ApiError,
-            CoreSdkError::Timeout => SdkError::Timeout,
+            CoreSdkError::Timeout | CoreSdkError::RpcTimeout => SdkError::Timeout,
             CoreSdkError::PermissionDenied(_) => SdkError::PermissionDenied,
             CoreSdkError::NotFound(_) => SdkError::NotFound,
             CoreSdkError::AlreadyExists(_) | CoreSdkError::AlreadyInitialized => {
                 SdkError::AlreadyExists
             }
-            CoreSdkError::Internal(_) => SdkError::Internal,
+            CoreSdkError::Internal(_)
+            | CoreSdkError::InternalError(_)
+            | CoreSdkError::MessageError(_) => SdkError::Internal,
+            CoreSdkError::Crypto(_) => SdkError::CryptographicError,
+            CoreSdkError::FeatureNotAvailable(_) => SdkError::FeatureNotSupported,
+            CoreSdkError::QuotaExceeded { .. } => SdkError::QuotaExceeded,
             CoreSdkError::Unknown(_) => SdkError::Unknown,
         }
     }

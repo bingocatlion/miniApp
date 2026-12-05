@@ -71,16 +71,11 @@ impl From<SdkError> for SdkErrorRecord {
             SdkError::Api { code, .. } => Self::from_code(code),
             SdkError::InvalidInput(_) | SdkError::Validation(_) => Self::from_code(1001),
             SdkError::NotFound(_) => Self::from_code(1002),
-            SdkError::PermissionDenied(_) => Self::from_code(1103),
+            SdkError::PermissionDenied(_) | SdkError::FeatureNotAvailable(_) => {
+                Self::from_code(1103)
+            }
             other => Self::from_code(other.local_error().map_or(1000, |info| info.code)),
         }
-    }
-}
-
-impl From<crate::errors::SdkError> for SdkErrorRecord {
-    /// Uses the same catalog and record as the platform host after classifying a protocol error.
-    fn from(error: crate::errors::SdkError) -> Self {
-        SdkError::from(error).into()
     }
 }
 

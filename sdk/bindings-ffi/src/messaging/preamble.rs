@@ -1340,6 +1340,7 @@ pub(crate) fn map_channel_session_error(error: CoreSessionError) -> crate::error
         CoreSessionError::Crypto(_)
         | CoreSessionError::MessageError(_)
         | CoreSessionError::Unknown(_) => crate::error::SdkError::Unknown,
+        other => other.into(),
     }
 }
 

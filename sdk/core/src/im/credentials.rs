@@ -587,8 +587,10 @@ fn is_transient(error: &SdkError) -> bool {
     use im_protocol::wire2::control::error_code;
     const AUTH_UNAVAILABLE: i32 = 1003;
     const AUTH_RATE_LIMITED: i32 = 1005;
-    matches!(error, SdkError::Network(_) | SdkError::ConnectionError(_))
-        || matches!(error, SdkError::Platform(failure) if matches!(failure.code, AUTH_UNAVAILABLE | AUTH_RATE_LIMITED))
+    matches!(
+        error,
+        SdkError::NetworkError(_) | SdkError::Network(_) | SdkError::ConnectionError(_)
+    ) || matches!(error, SdkError::Platform(failure) if matches!(failure.code, AUTH_UNAVAILABLE | AUTH_RATE_LIMITED))
         || matches!(
             error,
             SdkError::Api {
