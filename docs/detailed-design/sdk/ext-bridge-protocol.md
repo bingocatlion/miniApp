@@ -204,7 +204,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 
 原生视频压缩和转码复用 `PlatformMediaProcessor`。提交返回 `task_id`，应用随后用同一票据调用 `watch`。任务完成在订阅建立前也能通过首包和 `getTask` 取得。排队和运行进度为 0，终态为 100。失败快照嵌入脱敏的 `error`；取消或失败时 `error_code` 保留稳定代码。其他票据和不存在的任务查询或取消统一返回 1002。WASM 上这四个视频入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用视频任务)
 
-`transcode` 默认输出 H.264 和 AAC，输入没有音轨时输出无音轨。Apple 原生导出支持 H.264／HEVC 和 AAC，Android 当前支持 H.264 输出及输入已有的 AAC 音轨。SDK 校验编码器回读的轨道类型，收到不匹配或缺失的轨道信息时，任务以 9016 结束且不发布文件。终态回执仍使用原票据。 [转码回归合同](../../../crates/mp-server/tests/support/native_account_video.rs)
+`transcode` 默认输出 H.264 和 AAC，输入没有音轨时输出无音轨。Apple 和 Android 可按设备能力输出 H.264／HEVC，将非 AAC 音轨转换为 AAC。Android 当前接受单条视频轨及最多一条音轨。SDK 校验编码器回读的轨道类型，收到不匹配或缺失的轨道信息时，任务以 9016 结束且不发布文件。终态回执仍使用原票据。 [转码回归合同](../../../crates/mp-server/tests/support/native_account_video.rs)
 
 ### MPStore `[C:store]`
 

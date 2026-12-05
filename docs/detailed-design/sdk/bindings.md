@@ -273,7 +273,7 @@ val thumbnail = media.compressImage(CompressImageOptions(
 
 Swift 和 Android 的 Dimina 宿主用 `MpPlatform` 初始化时，传入 `VirtualPathResolver` 会同时装配该平台的视频编码器，小程序可调用 `sdk.media.compressVideo`。自行构建 SDK 的宿主可用 `setMediaProcessor` 注册自己的编码器。 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia)
 
-显式转码调用 `MediaClient.transcodeVideo(TranscodeVideoOptions)`。Apple 宿主可选 `.h264` 或 `.hevc` 并生成 AAC 音轨。Android 当前可输出 H.264 并保留已有 AAC。对现有 `processVideoUploadJson` 回调，转码请求额外携带 `operation: "transcode"`。成功回执的 `video_result_json` 记录回读的 `video_codec` 和 `audio_codec`，无音轨用 `null`，两项共同决定是否发布结果。
+显式转码调用 `MediaClient.transcodeVideo(TranscodeVideoOptions)`。Apple 与 Android 均接受 H.264 或 HEVC 视频目标，并将非 AAC 音轨转换为 AAC。Android 的 `co.mp:mp-sdk` 从 Google Maven 传递解析 Media3 Transformer 1.4.1，支持单视频轨和最多一条音轨。输出 HEVC 需要 API 24 或以上及设备支持的 HEVC 编码器。已有 AAC 音轨可以保留，无音轨的输入仍为静音视频。对现有 `processVideoUploadJson` 回调，转码请求额外携带 `operation: "transcode"`。成功回执的 `video_result_json` 记录回读的 `video_codec` 和 `audio_codec`，无音轨用 `null`，两项共同决定是否发布结果。
 
 ```swift
 try builder.setMediaProcessor(processor: MpIOSPlatformMediaProcessor())
@@ -1196,7 +1196,7 @@ Dart 的存储接口返回 Future，并按顺序完成已排队的操作。宿�
 
 | 端 | 实现 | 要点 |
 |---|---|---|
-| Android | `MediaCodecProcessor`：`MediaExtractor` → `MediaCodec`(decoder) → Surface → `MediaCodec`(encoder, `video/avc`) → `MediaMuxer` | API 24+；先 `MediaCodecList` 探测；硬编失败降级软编 `c2.android.avc.encoder`；HEVC 仅探测通过时；运行在 `HandlerThread` |
+| Android | 默认压缩由 `MediaCodec` 执行。显式转码由 Media3 Transformer 调用系统编解码器。 | 一次导出由专用 `HandlerThread` 持有，取消在该线程释放管线，回读轨道后才返回成功。显式转码禁用编码格式降级。 |
 | iOS | `AVFoundationProcessor`：`AVAssetExportSession`（preset 由 quality 选）；精确码率用 `AVAssetReader` + `AVAssetWriter`（`AVVideoAverageBitRateKey`） | compose 用 `AVMutableComposition` + `AVVideoCompositionCoreAnimationTool` 实现叠加层 |
 | Harmony | `AVCodecProcessor`：`@ohos.multimedia.media` AVTranscoder（API 12+）；不可用时 `AVCodec` Native API（`OH_VideoDecoder` / `OH_VideoEncoder` / `OH_AVMuxer`） | 在 NAPI worker 线程跑 |
 | Web | 无（返回 9016），`compressImage` 走 OffscreenCanvas | 与 dimina Web 不支持 `compressVideo` 一致 |

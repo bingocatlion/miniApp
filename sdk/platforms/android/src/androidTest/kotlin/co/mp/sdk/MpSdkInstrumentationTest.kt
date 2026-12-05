@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import co.mp.sdk.media.nativecompressor.AndroidVideoExport
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -150,13 +152,57 @@ class MpSdkInstrumentationTest {
         assertEquals("aac", streams.getString("audio_codec"))
         assertTrue("Transcode should not allocate a cover image", !cover.exists())
 
-        options.put("video_codec", "hevc")
+        options.put("video_codec", "vp9")
         try {
             processor.processVideoUploadJson(request.toString())
             throw AssertionError("Unsupported encoder produced a success response")
         } catch (failure: SdkException.FileOperationException) {
             assertEquals(9016, failure.failure.code)
         }
+    }
+
+    /** Requires real HEVC video and AAC audio from a source that contains neither codec. */
+    @Test
+    fun testTranscodeAvcAndAmrToHevcAndAac() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-h264-amr.mp4"))
+        val output = File(tempDir, "mp-transcode-hevc-aac.mp4")
+        val cover = File(tempDir, "unused-cover.jpg")
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AMR_NB), trackFormats(input))
+
+        val options = JSONObject().put("container", "mp4").put("video_codec", "hevc")
+            .put("audio_codec", "aac").put("keep_original_when_smaller", false)
+        val request = JSONObject().put("operation", "transcode").put("task_id", "android-hevc-encoder-test")
+            .put("input_local_path", input.absolutePath).put("output_video_path", output.absolutePath)
+            .put("output_cover_path", cover.absolutePath).put("transcode_options", options)
+        val result = JSONObject(MpAndroidPlatformMediaProcessor(context).processVideoUploadJson(request.toString()))
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+        val streams = JSONObject(result.getString("video_result_json"))
+        assertEquals("hevc", streams.getString("video_codec"))
+        assertEquals("aac", streams.getString("audio_codec"))
+        assertTrue(!cover.exists())
+
+        val sameCodecOutput = File(tempDir, "mp-reencoded-avc-aac.mp4")
+        options.put("video_codec", "h264")
+        request.put("output_video_path", sameCodecOutput.absolutePath)
+        MpAndroidPlatformMediaProcessor(context).processVideoUploadJson(request.toString())
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(sameCodecOutput))
+    }
+
+    /** A cancelled queued export never starts its encoder or creates an output file. */
+    @Test
+    fun testCancelledVideoExportDoesNotCreateOutput() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-h264-amr.mp4"))
+        val output = File(tempDir, "mp-cancelled-export.mp4")
+        AndroidVideoExport(context).use { export ->
+            export.cancel()
+            try {
+                export.transcode(input, output, MediaFormat.MIMETYPE_VIDEO_AVC, true, 5)
+                throw AssertionError("Cancelled export returned success")
+            } catch (expected: CancellationException) {
+                assertEquals("Android video transcode cancelled", expected.message)
+            }
+        }
+        assertTrue(!output.exists())
     }
 
     /** Reads stream MIME types directly from an input or output file. */
