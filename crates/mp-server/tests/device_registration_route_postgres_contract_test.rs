@@ -20,6 +20,15 @@ mod distribution_hybrid_search;
 mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
+#[path = "support/signed_search_host.rs"]
+mod signed_search_host;
+
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+use signed_search_host::search_url_for;
 
 use std::time::Duration;
 use std::{num::NonZeroU16, path::Path, sync::Arc};
@@ -388,40 +397,6 @@ async fn should_return_current_release_when_signed_host_searches_stale_projectio
         .unwrap();
     assert_eq!(unavailable["code"], 3501);
     server.kill().await.unwrap();
-}
-
-/// Signs a real distribution query so tests exercise the normal query-signature path.
-#[cfg(all(
-    feature = "miniapp-distribution",
-    feature = "search-typesense",
-    feature = "search-meilisearch"
-))]
-fn search_url_for(
-    origin: &str,
-    key: &str,
-    signing_key: &[u8; 32],
-    params: &[(&str, &str)],
-) -> reqwest::Url {
-    let path = "/v1/dist/search";
-    let mut url = reqwest::Url::parse(&format!("{origin}{path}")).unwrap();
-    let timestamp = Utc::now().timestamp().to_string();
-    url.query_pairs_mut()
-        .append_pair("host", key)
-        .append_pair("ts", &timestamp)
-        .extend_pairs(params);
-    let signature = sign(
-        signing_key,
-        &HostSignatureRequest {
-            method: "GET",
-            path,
-            query: url.query().unwrap(),
-            timestamp: &timestamp,
-            body: b"",
-        },
-    )
-    .unwrap();
-    url.query_pairs_mut().append_pair("sign", &signature);
-    url
 }
 
 #[derive(QueryableByName)]
@@ -803,23 +778,7 @@ async fn seed_host_key(
     kms: &LocalKmsEnvelope,
     host: Uuid,
 ) -> (GeneratedHostKey, zeroize::Zeroizing<[u8; 32]>) {
-    let credential = GeneratedHostKey::generate().unwrap();
-    let signing_key =
-        mp_kernel::host_key::derive_sign_key(&credential.host_key, &credential.secret);
-    let wrapped = kms
-        .wrap(HOST_WRAP_REF, signing_key.as_slice())
-        .await
-        .unwrap();
-    diesel::sql_query(
-        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
-           VALUES ($1,$2,'fixture',$3)",
-    )
-    .bind::<SqlUuid, _>(host)
-    .bind::<Text, _>(&credential.host_key)
-    .bind::<Binary, _>(&wrapped)
-    .execute(owner)
-    .unwrap();
-    (credential, signing_key)
+    signed_search_host::seed_host_key(owner, kms, host, HOST_WRAP_REF).await
 }
 
 /// Starts a restricted server process and waits until its HTTP listener is ready.

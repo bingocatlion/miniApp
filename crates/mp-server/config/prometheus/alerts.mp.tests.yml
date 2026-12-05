@@ -197,3 +197,39 @@ tests:
               runbook: RB-10
             exp_annotations:
               summary: More than half of search queries use fallback
+
+  # Replay the per-phase counter deltas from both real API outage contracts.
+  - interval: 1m
+    input_series:
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="false"}'
+        values: '0+3x10 30x19 33+3x20'
+      - series: 'mp_search_queries_total{surface="console",engine="typesense",fallback="true"}'
+        values: '0x10 9+9x19 180x20'
+      - series: 'mp_search_queries_total{surface="dist",engine="typesense",fallback="false"}'
+        values: '0+1x51'
+      - series: 'mp_search_queries_total{surface="console",engine="meilisearch",fallback="false"}'
+        values: '0+3x10 30x19 33+3x20'
+      - series: 'mp_search_queries_total{surface="console",engine="meilisearch",fallback="true"}'
+        values: '0x10 9+9x19 180x20'
+      - series: 'mp_search_queries_total{surface="dist",engine="meilisearch",fallback="false"}'
+        values: '0+1x51'
+      - series: 'mp_search_queries_total{surface="console",engine="none",fallback="true"}'
+        values: '0+9x51'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: A-SEARCH-DOWN
+        exp_alerts:
+          - exp_labels:
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: More than half of search queries use fallback
+      - eval_time: 36m
+        alertname: A-SEARCH-DOWN
+        exp_alerts: []

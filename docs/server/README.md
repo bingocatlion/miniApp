@@ -4,6 +4,8 @@
 
 首次接入演示宿主时，参见 [示例小程序播种与宿主接入](sample-app-host-guide.md) 准备发布和凭据，并验证设备登记、启动和清单下载。
 
+开发者与租户的全局搜索接入见 [D2.2 / T2.4 控制台搜索指南](console-search-integration.md)。
+
 ## 挂载 catalog 方法
 
 在 `surfaces::mount_all` 对应的面调用 `mount_method`，把 `scope_prefix` 原样传入。生成的 trait 提供 HTTP 方法、路径、方法 ID 和输入输出类型。需要鉴权、权限或幂等的路由按该面契约组合现有装饰器。以下以公开语言列表为例。

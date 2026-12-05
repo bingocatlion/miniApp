@@ -9,6 +9,13 @@ mod adapter_startup;
 mod manifest_fixture;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
+#[path = "contract/search_runtime_outage.rs"]
+mod search_runtime_outage;
 
 use std::{fs, net::TcpListener, path::Path, time::Duration};
 
@@ -467,6 +474,22 @@ async fn running_console_with_cache(
     reqwest::Client,
     String,
 ) {
+    running_console_with_settings(database_url, directory, redis, redis_prefix, &[]).await
+}
+
+/// Boots the same API with isolated fixture adapters for a runtime contract.
+async fn running_console_with_settings(
+    database_url: &str,
+    directory: &Path,
+    redis: &str,
+    redis_prefix: &str,
+    extra_settings: &[(&str, &str)],
+) -> (
+    tokio::process::Child,
+    actix_web::dev::ServerHandle,
+    reqwest::Client,
+    String,
+) {
     let key = directory.join("kms.key");
     fs::write(&key, [91; 32]).unwrap();
     let (captcha_url, captcha_server) = captcha_fixture();
@@ -503,6 +526,7 @@ async fn running_console_with_cache(
             ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
         ]);
     }
+    settings.extend_from_slice(extra_settings);
     let mut server = adapter_startup::spawn_server(directory, database_url, port, &settings);
     let client = reqwest::Client::builder()
         .no_proxy()
