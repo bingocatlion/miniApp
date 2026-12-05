@@ -159,6 +159,7 @@
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿
   - `analytics-parity` 已接入 Rust workflow，使用 `analytics` compose profile 和一次性 PG17 执行 20 项严格契约。本机原生实库测试通过，远端 Rust workflow 当前被禁用，容器与 CI 运行仍待验收。
+  - 2026-12-05 在本机 Docker 复跑同一作业的六个测试目标，修复受限探针登录缺少 Casbin 启动角色的问题后，22 项均通过。双后端六项查询逐项相等，PG17 出箱去重通过。远端 CI 回执仍待验收。 [本机双后端回执](../../../docs/gates/evidence/f4-analytics-parity-compose-20261205/receipt.json)
 - [x] 13.2 哨兵隐私测试：以 `MP_SENTINEL_` 宿主用户 id 与设备 id 走完 outbox → flusher → 两后端，全表扫描无哨兵；验证：L2 `should_not_store_identifiers_in_analytics` 通过
   - 跨事务重复投递只保留两条 outbox 事件。PG17 实测原始哨兵进入 outbox，lease worker 确认两条，DuckDB 2.0.0 和 ClickHouse 26.12.1.363 实库读回两条及预期哈希，逐表全列扫描无哨兵。
 - [ ] 13.3 `--all-features` 编译与 clippy 通过，移除 `testing/strategy.md` 中"analytics-* 允许失败"的 CI 豁免；依赖：f1 任务 2.6（CI 编译矩阵）；验证：CI `cargo check -p mp-server --all-features` 与 `clippy -D warnings` 绿
@@ -171,3 +172,4 @@
   - 2026-11-25 在 Rust 1.96 上按 `test-features` 参数执行 `cargo check --locked -p mp-server --all-targets`。六组本机编译通过，既有搜索与组合适配器测试仍有告警。远端 Rust workflow 处于手动禁用状态，CI 矩阵回执待补。
 - [ ] 14.3 降级演练：依次停 Redis、搜索引擎、ClickHouse、Quickwit，核对 `nfr/slo-capacity-limits.md` §5 对应行为与 `/ready` 输出；验证：演练记录附在 PR，含各依赖停机时的指标截图与响应样例
   - 1.3 已验证 Redis、双搜索引擎和 ClickHouse 的真实进程就绪响应。Quickwit 0.8.1 真实传输故障下 PostgreSQL 审计提交成功，失败计数增加 1，持久化任务按退避重试。恢复后 Quickwit 查到同一条审计记录且队列清空。分析查询的历史快照降级与 PR 中的截图和响应样例仍待验收。
+  - 2026-12-05 使用 Compose ClickHouse 24 复验同一 API 进程的离线启动、恢复、已建立连接断线及重连，就绪 HTTP 状态均为 200。独立 flusher 合同验证分析积压指标从 3,601 秒恢复至 0 秒。 [分析积压回执](../../../docs/gates/evidence/f2-analytics-flush-lag-20261205/receipt.json)

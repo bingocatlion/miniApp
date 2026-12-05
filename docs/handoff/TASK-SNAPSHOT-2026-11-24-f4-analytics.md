@@ -46,6 +46,10 @@ F4 12.1 已通过。编译仓库中的 DDL 渲染函数，单节点、集群模�
 
 F4 12.4 通过。在同一 Compose profile 上执行原生 Rust 客户端的两项实库契约，分别验证重复建表与批次重放。模拟水位写入失败，重开存储后重放并补写缺失 ID，最终记录七次启动、一个活跃设备，水位为 30。两项均零失败、零忽略，独立测试容器及卷已清理。13.1 继续验收双后端门禁。 [Rust 容器回执](../gates/evidence/f4-clickhouse-compose-rust-20261205/receipt.json)
 
+## 2026-12-05 分析双后端本地门禁
+
+按 CI `analytics-parity` 的命令使用本机 Compose ClickHouse 24.10.2.80、同一 Rust 进程集成的 DuckDB 及隔离 PostgreSQL 17。首轮在 API 启动时因测试登录缺少身份角色而退出。按实际 Casbin 启动路径补齐受限夹具后，六个测试目标共 22 项通过，零失败、零忽略。SA-05 的六项指标逐项相等，CT-24 验证同租户已提交事件去重。脱敏、flusher 恢复及 ClickHouse 断线前后的实际 HTTP 就绪合同同时通过。远端 Rust 作业仍待验收。 [门禁回执](../gates/evidence/f4-analytics-parity-compose-20261205/receipt.json)
+
 13.3 的本地全 feature 编译和严格 Clippy 已通过。首轮检查在库阶段报告 69 条诊断，修复后保留排序方向、错误行为和公开默认值。消息总线投递保证枚举沿用公开 Rust 名称和序列化值，仅对此枚举保留命名 lint 例外。双后端与 PG17 的 20 项严格契约再次通过，消息队列指标 4 项与 CI 脚本回归 11 项通过。`test-features (all)` 已加入严格 Clippy，远端 CI 证据仍待补齐。排查记录见 [BF-20261124-12](../bugfix/BugFix-20261124-all-features-clippy.md)。
 
 D-9 的 DuckDB 静态构建已验证。`json` feature 编入引擎与 JSON 扩展。绑定版本锁定为 1.20000.0，化解与 SDK 依赖的 SHA-2 解析冲突。原生包版本字符串为 `v2.0.0-dev88614`，其源码提交与 `v2.0.0` 标签一致。由动态库创建的数据库可被静态构建读写，更新后的查询结果和水位也能被原动态库读回。最终锁文件通过双后端 20 项严格契约。 [BF-20261124-13](../bugfix/BugFix-20261124-duckdb-bundled-resolution.md)
