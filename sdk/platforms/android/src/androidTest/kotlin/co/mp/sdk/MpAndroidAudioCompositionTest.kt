@@ -70,18 +70,20 @@ class MpAndroidAudioCompositionTest {
             .put("mix", JSONObject().put("volume", 0.45))
         val right = audioTrack("second", second, startMs = 210, sourceMs = 240, durationMs = 220)
             .put("mix", JSONObject().put("volume", 0.45))
-        val mixed = decodeAudio(export(File(folder, "mixed.mp4"), "mix", left, right))
         val early = 30_000L..80_000L
         val solo = 135_000L..185_000L
         val overlap = 260_000L..360_000L
         val late = 450_000L..490_000L
-        assertTone(mixed, early, 440, 800.0..3_000.0)
-        assertTone(mixed, solo, 550, 1_650.0..3_500.0)
-        assertTone(mixed, solo, 740, 0.0..350.0)
-        assertTone(mixed, overlap, 440, 800.0..3_000.0)
-        assertTone(mixed, overlap, 550, 1_650.0..3_500.0)
-        assertTone(mixed, overlap, 740, 1_650.0..3_500.0)
-        assertTone(mixed, late, 740, 0.0..350.0)
+        for (fps in listOf(null, 29)) {
+            val mixed = decodeAudio(export(File(folder, "mixed-$fps.mp4"), "mix", left, right, fps = fps))
+            assertTone(mixed, early, 440, 800.0..3_000.0)
+            assertTone(mixed, solo, 550, 1_650.0..3_500.0)
+            assertTone(mixed, solo, 740, 0.0..350.0)
+            assertTone(mixed, overlap, 440, 800.0..3_000.0)
+            assertTone(mixed, overlap, 550, 1_650.0..3_500.0)
+            assertTone(mixed, overlap, 740, 1_650.0..3_500.0)
+            assertTone(mixed, late, 740, 0.0..350.0)
+        }
         assertTrue(checkNotNull(folder.list()).none { it.startsWith(".mp-compose-") })
     }
 
@@ -102,7 +104,9 @@ class MpAndroidAudioCompositionTest {
     }
 
     /** Sends the same trusted native envelope used after the SDK has staged authorized files. */
-    private fun export(output: File, policy: String, vararg audio: JSONObject, timeoutSeconds: Long = 180): File {
+    private fun export(
+        output: File, policy: String, vararg audio: JSONObject, timeoutSeconds: Long = 180, fps: Int? = null,
+    ): File {
         val source = File(folder, "video.mp4")
         if (!source.exists()) {
             InstrumentationRegistry.getInstrumentation().context.assets.open("mp-transcode-hevc-aac.mp4").use { asset ->
@@ -114,9 +118,11 @@ class MpAndroidAudioCompositionTest {
             .put("source", JSONObject().put("local_path", source.absolutePath))
             .put("time", JSONObject().put("source_start_ms", 50))
         val tracks = JSONArray().put(video).apply { audio.forEach { put(it) } }
+        val options = JSONObject().put("resolution", canvas).put("audio_mix_policy", policy)
+        if (fps != null) options.put("fps", fps)
         val request = JSONObject().put("op", "compose").put("options", JSONObject().put("app_session", true))
             .put("timeline", JSONObject().put("duration_ms", 500).put("canvas", canvas).put("tracks", tracks))
-            .put("output", JSONObject().put("resolution", canvas).put("audio_mix_policy", policy))
+            .put("output", options)
         val envelope = JSONObject().put("request_json", request.toString())
             .put("task_id", "timeline-${output.nameWithoutExtension}").put("output_local_path", output.absolutePath)
         val processor = MpAndroidPlatformMediaCompositionProcessor(context, timeoutSeconds)

@@ -192,7 +192,7 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `compressImage` | `{path, quality:0.0–1.0, max_width?, max_height?, format?:"jpeg"\|"png"\|"webp"}` | `{path, width, height, size}` |
 | `compressVideo` | `{path, quality?:"low"\|"medium"\|"high", bitrate_kbps?, max_resolution?}` | `{task_id}`（异步） |
 | `transcode` | `{path, container:"mp4", video_codec?:"h264"\|"hevc", audio_codec?:"aac"}` | `{task_id}` |
-| `compose` `[C:file]` | `{timeline:{duration_ms, canvas:{width,height}, tracks:[{id, kind, source:{file_id}, time:{start_ms?,duration_ms?,source_start_ms?}, mix?:{volume?,fade_in_ms?,fade_out_ms?}}]}, output:{container:"mp4",resolution?:{width,height},audio_codec?:"aac"\|"none",audio_mix_policy?:"none"\|"replace"\|"mix"\|"keep_original"}}` | `{task_id}` |
+| `compose` `[C:file]` | `{timeline:{duration_ms, canvas:{width,height}, tracks:[{id, kind, source:{file_id}, time:{start_ms?,duration_ms?,source_start_ms?}, mix?:{volume?,fade_in_ms?,fade_out_ms?}}]}, output:{container:"mp4",resolution?:{width,height},fps?:1–240,audio_codec?:"aac"\|"none",audio_mix_policy?:"none"\|"replace"\|"mix"\|"keep_original"}}` | `{task_id}` |
 | `getTask` / `cancelTask` | `{task_id}` | `{task_id, status:"queued"\|"running"\|"completed"\|"failed"\|"cancelled", progress, output_path?, error_code?, error?}` |
 | `probe` | `{}` | `{video_encode:["h264",…], max_resolution, ffmpeg:boolean}` |
 | `animationLoad` `[C:animation]` | `{path \| sticker_id, format?:"lottie"\|"apng"}` | `{asset_id, width, height, frame_rate, duration_ms}` |
@@ -207,6 +207,8 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 `transcode` 默认输出 H.264 和 AAC，输入没有音轨时输出无音轨。Apple 和 Android 可按设备能力输出 H.264／HEVC，将非 AAC 音轨转换为 AAC。Android 当前接受单条视频轨及最多一条音轨。SDK 校验编码器回读的轨道类型，收到不匹配或缺失的轨道信息时，任务以 9016 结束且不发布文件。终态回执仍使用原票据。 [转码回归合同](../../../crates/mp-server/tests/support/native_account_video.rs)
 
 在 iOS 和 Android 的默认合成器中，`kind: "image"` 的轨道通过 `source.file_id` 引用单帧图片。`time.start_ms` 是输出时间线上的起点。`keyframes[].at_ms`（也可写作 `time_ms`）从图层起点开始计算，须按时间严格递增。关键帧可设置 `center`、`scale`、`rotation_deg` 或 `opacity`，省略字段时使用 `transform` 的对应值。`interpolation` 控制此帧到下一帧的变化，默认 `linear`，设为 `hold` 则保持当前值。 [小程序调用示例](miniapp-js-api.md#图片图层)
+
+`compose` 的 `output.fps` 为可选整数，iOS 与 Android 均按设备能力支持。Android 在输出时间线上取样并核对封装后的实际帧时间。无法达到指定帧率时，任务以 9016 结束。 [宿主配置](bindings.md#swift-和-kotlin-的应用视频合成)
 
 ### MPStore `[C:store]`
 

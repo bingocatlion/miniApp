@@ -286,6 +286,7 @@
   - 2026-12-05 Android 支持外部音轨替换与混音，验证轨道偏移、素材裁切、增益、淡入淡出和取消清理。小程序 JS 把 `audioCodec` 与 `audioMixPolicy` 转发给宿主。Android 指定帧率、图层和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-android-composition-audio.md)
   - 2026-12-06 iOS 应用合成支持静态图片图层、透明度、叠放顺序和线性／保持关键帧。iOS 27.2 模拟器和 macOS 通过实际 MP4 回读。Android 图层与指定帧率、动态素材和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-image-composition.md)
   - 2026-12-06 Android 默认合成器支持静态图片轨、透明度和线性／保持关键帧，API 34 回读竖屏 MP4，验证带素材偏移的图层时钟以及跨批次层级。Android 指定帧率与裁切尾部样本、动态素材和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-image-composition.md)
+  - 2026-12-06 Android 指定帧率按 MP4 实际时间戳验收，250 毫秒 HEVC 裁切恢复 8 张图片。API 34 回读 1、24、29、60、240 fps，并验证升帧后的图层与 29 fps AAC 混音。小程序同步转发 `output.fps`。TGS／WebM 动态素材与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-composition-clock.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

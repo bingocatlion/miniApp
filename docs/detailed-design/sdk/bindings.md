@@ -312,7 +312,9 @@ iOS 和 Android 把静态图片轨渲染到输出画布，保留图片透明度�
 
 原生 `probeCompositionCapabilitiesJson()` 的 `app_session.tracks` 和 `app_session.image_keyframe_interpolation` 描述应用时间线支持范围。探测结果的顶层字段描述旧资源导出入口。
 
-Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。Media3 在主画布适配后渲染图片轨，按解码帧的输出时间取样。TGS／WebM 轨道、指定帧率和非默认编码设置当前返回 9016。 [Android 合成验收](../../bugfix/BugFix-20261205-android-video-composition.md) [Android 图片验收](../../bugfix/BugFix-20261206-android-image-composition.md)
+Android 默认处理器通过 Media3 1.4.1 裁切一条主视频轨，以 H.264 输出精确的播放画布。主轨从时间线起点开始，可用 `source_start_ms` 选择素材起点。播放竖屏视频时按输出文件方向信息应用画布尺寸。裁切需要重排序参考帧时，解码器可预读，导出仍在请求边界结束。
+
+设置 `output.fps` 可请求 1 至 240 的整数帧率，受设备编解码能力约束。Android 按输出时间生成等间隔样本，按需丢弃或重复源图像，并在该时钟上渲染图片轨。视频发布前以 MP4 实际样本时间戳核对帧率。TGS／WebM 轨道和非默认编码设置当前返回 9016。 [Android 帧率验收](../../bugfix/BugFix-20261206-android-composition-clock.md) [Android 图片验收](../../bugfix/BugFix-20261206-android-image-composition.md)
 
 Android 默认保留源音轨的 AAC 或将其转为 AAC。提供一个外部音轨时可替换原声，也可用 `audio_mix_policy: "mix"` 将原声和外部音轨混合。外部音轨接受单声道或双声道，起点、素材偏移、时长、增益及淡入淡出由时间线指定。设置 `audio_codec: "none"` 可输出静音视频。 [Android 音轨验收](../../bugfix/BugFix-20261205-android-composition-audio.md)
 

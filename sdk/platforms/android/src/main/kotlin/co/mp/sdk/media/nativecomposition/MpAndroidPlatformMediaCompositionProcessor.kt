@@ -124,7 +124,7 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
                     check(activeTasks.putIfAbsent(taskId, cancel) == null) { "Android composition already active" }
                     exporter.export(
                         plan.composition, draft, MediaFormat.MIMETYPE_VIDEO_AVC, plan.encodeAudio, timeoutSeconds,
-                        videoDurationMs = plan.durationMs, alignAudio = plan.alignAudio,
+                        videoDurationMs = plan.durationMs, alignAudio = plan.alignAudio, fps = plan.fps,
                     )
                 }
             } finally {

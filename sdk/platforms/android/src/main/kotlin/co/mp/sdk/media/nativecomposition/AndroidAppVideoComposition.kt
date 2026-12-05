@@ -26,6 +26,7 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
     val encodeAudio: Boolean
     val alignAudio: Boolean
     val durationMs: Long
+    val fps: Int?
     private val width: Int
     private val height: Int
     private val durationUs: Long
@@ -42,6 +43,10 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
             !usesDefaultTransform(track.optJSONObject("transform"))
         ) throw unsupported()
         val output = request.getJSONObject("output")
+        fps = if (output.has("fps")) {
+            val number = output.opt("fps") as? Number ?: throw unsupported()
+            number.toInt().takeIf { it in 1..240 && number.toDouble() == it.toDouble() } ?: throw unsupported()
+        } else null
         val audio = output.optString("audio_codec", "aac").trim().lowercase()
         val audioPolicy = output.optString("audio_mix_policy", "replace").trim().ifEmpty { "replace" }
         if (!output.keys().asSequence().all(supportedOutputFields::contains) ||
@@ -90,17 +95,33 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         encodeAudio = addedAudio.isNotEmpty() ||
             (originalHasAudio && inputAudio?.getString(MediaFormat.KEY_MIME) != MediaFormat.MIMETYPE_AUDIO_AAC)
         val sourceFps = if (video.containsKey(MediaFormat.KEY_FRAME_RATE)) video.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
-        frameToleranceUs = 1_000_000L / sourceFps.coerceAtLeast(1) + 1_000
+        frameToleranceUs = if (fps == null) 1_000_000L / sourceFps.coerceAtLeast(1) + 1_000 else 1_000L
 
+        val readEndMs = AndroidCompositionVideoClock.sourceReadEndMs(
+            source, sourceEndMs, video.getLong(MediaFormat.KEY_DURATION),
+        )
+        val needsLookahead = readEndMs > sourceEndMs
+        if (needsLookahead) Log.d("MpAndroidComposition", "Reading ${readEndMs - sourceEndMs} ms of video codec lookahead")
+        val timelineEffects = if (needsLookahead || fps != null) {
+            listOf(AndroidCompositionVideoClock.effect(durationUs, fps))
+        } else {
+            emptyList()
+        }
         val imageEffects = AndroidImageCompositionLayers.effects(images, width, height, durationUs)
-        val item = EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, sourceEndMs))
-            .setRemoveAudio(!originalHasAudio)
+        val item = EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, readEndMs))
+            .setRemoveAudio(!originalHasAudio || needsLookahead)
             .setEffects(Effects(emptyList(), listOf(
                 Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
                 AndroidVideoExport.forceVideoEncoding,
-            ) + imageEffects))
+            ) + timelineEffects + imageEffects))
             .build()
-        composition = Composition.Builder(listOf(EditedMediaItemSequence(item)) + addedAudio).build()
+        val original = if (originalHasAudio && needsLookahead) {
+            listOf(EditedMediaItemSequence(EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, sourceEndMs))
+                .setRemoveVideo(true).build()))
+        } else {
+            emptyList()
+        }
+        composition = Composition.Builder(listOf(EditedMediaItemSequence(item)) + original + addedAudio).build()
     }
 
     /** Reads the muxed output to confirm the display canvas, duration and actual track codecs. */
@@ -126,11 +147,12 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         if (displayWidth != width || displayHeight != height || actualDuration <= 0 ||
             abs(actualDuration - durationUs) > frameToleranceUs
         ) throw unsupported()
+        fps?.let { AndroidCompositionVideoClock.verifyCadence(output, durationUs, it) }
     }
 
     companion object {
         private val supportedOutputFields = setOf(
-            "container", "video_codec", "audio_codec", "audio_mix_policy", "orientation_policy", "quality", "resolution",
+            "container", "video_codec", "audio_codec", "audio_mix_policy", "orientation_policy", "quality", "resolution", "fps",
         )
 
         /** Reads all tracks while ensuring the extractor closes on validation failure. */

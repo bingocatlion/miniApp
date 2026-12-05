@@ -232,6 +232,58 @@ class MpSdkInstrumentationTest {
         assertTrue("Expected black letterbox", frameBrightness(output, 80_000, 0.03f) < 20)
     }
 
+    /** Keeps the tail pictures of a clipped HEVC GOP even when their reference arrives first. */
+    @Test
+    fun testShortCompositionKeepsReorderedTailPictures() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val output = File(tempDir, "reordered-tail.mp4")
+        MpAndroidPlatformMediaCompositionProcessor(context).composeMediaJson(compositionRequest(input, output))
+
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+        val times = videoSampleTimes(output)
+        assertEquals("Expected every source picture in the 250 ms window", 8, times.size)
+        assertTrue("Expected the picture at 200 ms, found $times", times.any { it in 199_000L..201_000L })
+        assertTrue("Expected the last clipped source picture at 233 ms, found $times", times.last() in 232_000L..234_000L)
+        val expected = frameBrightness(input, 433_000, 0.5f)
+        val actual = frameBrightness(output, 233_000, 0.5f)
+        assertTrue("Expected source tail brightness $expected, found $actual", kotlin.math.abs(expected - actual) <= 12)
+    }
+
+    /** Verifies exact lower and higher output rates, including an overlay on one generated frame. */
+    @Test
+    fun testCompositionResamplesFramesAndRendersOverlaysOnOutputClock() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val overlayFile = File(tempDir, "fps-marker.png")
+        val marker = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            marker.eraseColor(android.graphics.Color.RED)
+            overlayFile.outputStream().use { check(marker.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            marker.recycle()
+        }
+        val overlay = JSONObject().put("id", "marker").put("kind", "image")
+            .put("source", JSONObject().put("local_path", overlayFile.absolutePath))
+            .put("time", JSONObject().put("start_ms", 8).put("duration_ms", 17))
+            .put("transform", JSONObject().put("center", JSONObject().put("x", 0.5).put("y", 0.06))
+                .put("size", JSONObject().put("width", 0.1).put("height", 0.08)))
+        val processor = MpAndroidPlatformMediaCompositionProcessor(context)
+        for (fps in listOf(1, 24, 29, 60, 240)) {
+            val output = File(tempDir, "timeline-$fps.mp4")
+            processor.composeMediaJson(compositionRequest(input, output, fps = fps, overlay = overlay))
+            val samples = videoSampleTimes(output)
+            assertEquals("Actual frame count for a 250 ms clip at $fps fps", (fps + 3) / 4, samples.size)
+            val ideal = samples.indices.map { (it * 1_000_000L + fps / 2) / fps }
+            assertTrue("Expected regular $fps fps timestamps $ideal, got $samples",
+                samples.zip(ideal).all { (actual, expected) -> kotlin.math.abs(actual - expected) <= 2L })
+            assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+            assertTrue(frameBrightness(output, 0, 0.06f) < 30)
+            if (fps == 60) {
+                assertTrue("The synthesized 16.7 ms picture shows the overlay", frameBrightness(output, 16_667, 0.06f) > 195)
+                assertTrue("The overlay ends before the next picture", frameBrightness(output, 33_333, 0.06f) < 30)
+            }
+        }
+    }
+
     /** Verifies the displayed portrait canvas and actual AAC re-encoding from an AMR input. */
     @Test
     fun testComposesPortraitVideoAndConvertsItsAudioToAac() {
@@ -285,14 +337,18 @@ class MpSdkInstrumentationTest {
     /** Builds an app-session timeline envelope using the paths supplied after SDK staging. */
     private fun compositionRequest(
         input: File, output: File, width: Int = 320, height: Int = 240, audioCodec: String = "aac",
+        fps: Int? = null, overlay: JSONObject? = null,
     ): String {
         val canvas = JSONObject().put("width", width).put("height", height)
         val time = JSONObject().put("start_ms", 0).put("duration_ms", 250).put("source_start_ms", 200)
         val tracks = org.json.JSONArray().put(JSONObject().put("id", "base").put("kind", "video")
             .put("source", JSONObject().put("local_path", input.absolutePath)).put("time", time))
+        if (overlay != null) tracks.put(overlay)
         val timeline = JSONObject().put("duration_ms", 250).put("canvas", canvas).put("tracks", tracks)
+        val outputOptions = JSONObject().put("container", "mp4").put("resolution", canvas).put("audio_codec", audioCodec)
+        if (fps != null) outputOptions.put("fps", fps)
         val request = JSONObject().put("op", "compose").put("timeline", timeline)
-            .put("output", JSONObject().put("container", "mp4").put("resolution", canvas).put("audio_codec", audioCodec))
+            .put("output", outputOptions)
             .put("options", JSONObject().put("app_session", true))
         return JSONObject().put("task_id", "android-composition-test").put("request_json", request.toString())
             .put("output_local_path", output.absolutePath).toString()
@@ -324,6 +380,26 @@ class MpSdkInstrumentationTest {
         try {
             extractor.setDataSource(file.absolutePath)
             return (0 until extractor.trackCount).map(extractor::getTrackFormat)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    /** Reads display timestamps from actual video samples rather than estimated track metadata. */
+    private fun videoSampleTimes(file: File): List<Long> {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val videoTrack = (0 until extractor.trackCount).single {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            }
+            extractor.selectTrack(videoTrack)
+            return buildList {
+                while (extractor.sampleTime >= 0) {
+                    add(extractor.sampleTime)
+                    extractor.advance()
+                }
+            }.sorted()
         } finally {
             extractor.release()
         }

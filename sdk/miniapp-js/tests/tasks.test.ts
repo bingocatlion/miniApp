@@ -97,7 +97,7 @@ it('settles a media task from its own watch and releases the subscription', asyn
   await vi.waitFor(() => expect(extBridge.mock.calls.map(([call]) => call.event)).toContain('MPMedia.unwatch'))
 })
 
-it('forwards composition audio options with their nested wire names', async () => {
+it('forwards composition frame rate and audio options with their nested wire names', async () => {
   const hello = catalog.modules[0].events.find(entry => entry.event === '__hello')!.success
   const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>()
   const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
@@ -113,12 +113,12 @@ it('forwards composition audio options with their nested wire names', async () =
   }))
   const timeline = { duration_ms: 500, tracks: [{ kind: 'audio', time: { start_ms: 120 } }] }
   const task = sdk.media.compose({
-    timeline, output: { container: 'mp4', resolution: [320, 240], audioCodec: 'aac', audioMixPolicy: 'mix' },
+    timeline, output: { container: 'mp4', resolution: [320, 240], fps: 29, audioCodec: 'aac', audioMixPolicy: 'mix' },
   })
   await expect(task).resolves.toEqual({ path: 'difile://tmp/mix.mp4' })
   expect(extBridge.mock.calls.find(([call]) => call.event === 'MPMedia.compose')?.[0].data).toMatchObject({
     timeline,
-    output: { container: 'mp4', resolution: { width: 320, height: 240 }, audio_codec: 'aac', audio_mix_policy: 'mix' },
+    output: { container: 'mp4', resolution: { width: 320, height: 240 }, fps: 29, audio_codec: 'aac', audio_mix_policy: 'mix' },
   })
 })
 

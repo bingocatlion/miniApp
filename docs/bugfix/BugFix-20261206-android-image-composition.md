@@ -4,4 +4,4 @@
 
 Android API 34 的导出回读使用带 200 毫秒素材偏移的竖屏请求。测试逐帧核对透明 PNG 的方向、图层显隐、跨批次叠放、线性变换及保持区间。原生能力探测同步声明应用图片轨。 [设备回归](../../sdk/platforms/android/src/androidTest/kotlin/co/mp/sdk/MpAndroidImageCompositionTest.kt)
 
-在 250 毫秒 HEVC 裁切探测中，MP4 容器时长为 250 毫秒，最后一个视频样本的 PTS 为约 167 毫秒。图片效果按实际输出帧运行。指定帧率阶段需同时核对裁切尾部的样本时间，确保覆盖图层切换点。 [OpenSpec 任务](../../openspec/changes/f6-sdk-core-and-bindings/tasks.md)
+在 250 毫秒 HEVC 裁切探测中，MP4 容器时长为 250 毫秒，最后一个视频样本的 PTS 曾停在约 167 毫秒。后续帧时钟改动恢复了约 233 毫秒的尾部样本，并支持在指定帧率后计算图层。 [裁切和帧率回归](BugFix-20261206-android-composition-clock.md)

@@ -180,7 +180,7 @@ interface MpMedia {
   compressImage(o: { path: string; quality?: number /*0–1，默认0.8*/; maxWidth?: number; maxHeight?: number; format?: 'jpeg'|'png'|'webp' }): Promise<{ path: string; width: number; height: number; size: number }>
   compressVideo(o: { path: string; quality?: 'low'|'medium'|'high'; bitrateKbps?: number; maxResolution?: number; onProgress?: (p: number) => void }): MediaTask
   transcode(o: { path: string; container: 'mp4'; videoCodec?: 'h264'|'hevc'; audioCodec?: 'aac'; onProgress?: (p: number) => void }): MediaTask
-  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number]; audioCodec?: 'aac'|'none'; audioMixPolicy?: 'none'|'replace'|'mix'|'keep_original' }; onProgress?: (p: number) => void }): MediaTask
+  compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number]; fps?: number; audioCodec?: 'aac'|'none'; audioMixPolicy?: 'none'|'replace'|'mix'|'keep_original' }; onProgress?: (p: number) => void }): MediaTask
   probe(): Promise<{ videoEncode: string[]; maxResolution: { width: number; height: number }; ffmpeg: boolean }>
   animation: {
     load(o: { path?: string; stickerId?: string; format?: 'lottie'|'apng' }): Promise<{ assetId: string; width: number; height: number; frameRate: number; durationMs: number }>
@@ -217,6 +217,8 @@ const { path: mp4 } = await sdk.media.transcode({ path: selectedVirtualPath, con
 
 `audioMixPolicy` 默认是 `replace`，有外部音轨时用它替换原声。`mix` 保留原声并混合外部音轨。`keep_original` 只保留原声，`none` 移除音轨。`audioCodec: 'none'` 也可直接输出静音视频。
 
+`output.fps` 可指定 1 至 240 的整数帧率，实际可用值取决于设备和输出画布。
+
 ```ts
 const task = sdk.media.compose({
   timeline: {
@@ -231,7 +233,7 @@ const task = sdk.media.compose({
       mix: { volume: 0.7, fade_in_ms: 100, fade_out_ms: 100 },
     }],
   },
-  output: { container: 'mp4', resolution: [640, 360], audioMixPolicy: 'mix' },
+  output: { container: 'mp4', resolution: [640, 360], fps: 29, audioMixPolicy: 'mix' },
 })
 const { path: composition } = await task
 ```

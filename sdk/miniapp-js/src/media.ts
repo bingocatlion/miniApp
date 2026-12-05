@@ -18,6 +18,7 @@ export interface ComposeOptions {
   output: {
     container: 'mp4'
     resolution?: [number, number]
+    fps?: number
     audioCodec?: 'aac' | 'none'
     audioMixPolicy?: 'none' | 'replace' | 'mix' | 'keep_original'
   }
@@ -120,9 +121,10 @@ export function createMedia(runtime: SdkRuntime) {
     transcode: ({ onProgress, ...args }: TranscodeOptions & { onProgress?: Progress }) => start('transcode', args, onProgress),
     /** Starts a composition using the protocol timeline and selected output settings. */
     compose: ({ timeline, output, onProgress }: ComposeOptions & { onProgress?: Progress }) => {
-      const { container, resolution, audioCodec, audioMixPolicy } = output
+      const { container, resolution, fps, audioCodec, audioMixPolicy } = output
       const encodedOutput: Fields = { container }
       if (resolution) encodedOutput.resolution = { width: resolution[0], height: resolution[1] }
+      if (fps !== undefined) encodedOutput.fps = fps
       if (audioCodec !== undefined) encodedOutput.audio_codec = audioCodec
       if (audioMixPolicy !== undefined) encodedOutput.audio_mix_policy = audioMixPolicy
       return start('compose', { timeline, output: encodedOutput }, onProgress)
