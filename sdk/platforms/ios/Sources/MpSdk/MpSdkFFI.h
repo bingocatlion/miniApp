@@ -843,6 +843,11 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_method_appsession_media(void*_Nonnull ptr, Ru
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(void*_Nonnull ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_READINESS
+RustBuffer uniffi_mp_sdk_ffi_fn_method_appsession_readiness(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_APPSESSION_REGISTER_PUSH_TOKEN
 uint64_t uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token
@@ -2713,6 +2718,11 @@ uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(void*_Nonnull ptr, Rus
 uint64_t uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(void*_Nonnull ptr, RustBuffer app_id
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS
+RustBuffer uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MPSDK_READINESS_JSON
 RustBuffer uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -3730,6 +3740,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_media(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_OPEN_FILE_QUEUE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_OPEN_FILE_QUEUE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_APPSESSION_READINESS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_appsession_readiness(void
 
 );
 #endif
@@ -5759,6 +5775,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_PREPARE_LAUNCH_WITH_DETAILS
 uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MPSDK_READINESS_JSON

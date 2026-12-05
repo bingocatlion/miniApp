@@ -11,7 +11,6 @@ use mp_sdk_core::{
     },
     device_session::DeviceSigner,
     native_account::NativeLoginProof as CoreLoginProof,
-    readiness::ReadinessVector,
     MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder, SdkError as CoreError,
 };
 use zeroize::Zeroizing;
@@ -39,6 +38,11 @@ pub use media::{
     AppVideoTask, CompressImageOptions, CompressVideoOptions, CompressedImage, MediaClient,
     MediaImageFormat, TranscodeVideoOptions, VideoAudioCodec, VideoCodec, VideoContainer,
     VideoQuality,
+};
+pub use mp_sdk_core::readiness::{
+    AccountState as ReadinessAccount, ConnectionState as ReadinessConnection,
+    FoundationState as ReadinessFoundation, ImState as ReadinessIm, P2pState as ReadinessP2p,
+    ReadinessVector, StoreState as ReadinessStore,
 };
 pub use request::{
     RequestClient, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,
@@ -629,6 +633,11 @@ impl MpSdk {
             .await??)
     }
 
+    /// Reads a snapshot of the foundation, account and transport axes for this SDK.
+    pub fn readiness(&self) -> ReadinessVector {
+        self.core.readiness()
+    }
+
     /// Serializes readiness together with the modules included in this build.
     pub fn readiness_json(&self) -> FfiResult<String> {
         #[derive(serde::Serialize)]
@@ -639,7 +648,7 @@ impl MpSdk {
         }
 
         serde_json::to_string(&HostReadiness {
-            vector: self.core.readiness(),
+            vector: self.readiness(),
             modules: compiled_bridge_modules(),
         })
         .map_err(|_| SdkError::serialization_error())
@@ -759,6 +768,11 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Reads the current readiness axes and capabilities approved for this launch ticket.
+    pub fn readiness(&self) -> FfiResult<ReadinessVector> {
+        Ok(self.core.readiness()?)
+    }
+
     /// Opens developer OAuth for the current bound application and launch ticket.
     pub fn auth(&self) -> Result<Arc<AuthClient>, NativeAccountError> {
         self.core.user_ref()?;

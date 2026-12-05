@@ -909,6 +909,8 @@ public protocol AppSessionProtocol : AnyObject {
 
     func openFileQueue() async throws  -> OpenFileQueue
 
+    func readiness() throws  -> ReadinessVector
+
     func registerPushToken(provider: ImPushTokenProvider, token: String) async throws 
     
     func request() throws  -> RequestClient
@@ -1100,6 +1102,13 @@ open func openFileQueue()async throws  -> OpenFileQueue {
             liftFunc: FfiConverterTypeOpenFileQueue.lift,
             errorHandler: FfiConverterTypeSdkError.lift
         )
+}
+
+open func readiness()throws  -> ReadinessVector {
+    return try  FfiConverterTypeReadinessVector.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_appsession_readiness(self.uniffiClonePointer(),$0
+    )
+})
 }
 
 open func registerPushToken(provider: ImPushTokenProvider, token: String)async throws  {
@@ -8954,6 +8963,8 @@ public protocol MpSdkProtocol : AnyObject {
     
     func prepareLaunchWithDetails(appId: String) async throws  -> LaunchPlan
     
+    func readiness()  -> ReadinessVector
+
     func readinessJson() throws  -> String
     
     func registerNativeAccount(loginId: String, kind: NativeLoginIdKind, password: String, otp: String) async throws  -> String
@@ -9184,6 +9195,13 @@ open func prepareLaunchWithDetails(appId: String)async throws  -> LaunchPlan {
             liftFunc: FfiConverterTypeLaunchPlan.lift,
             errorHandler: FfiConverterTypeLaunchCheckError.lift
         )
+}
+
+open func readiness() -> ReadinessVector {
+    return try!  FfiConverterTypeReadinessVector.lift(try! rustCall() {
+    uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(self.uniffiClonePointer(),$0
+    )
+})
 }
     
 open func readinessJson()throws  -> String {
@@ -16161,6 +16179,120 @@ public func FfiConverterTypePlatformRequestFailure_lower(_ value: PlatformReques
 }
 
 
+public struct ReadinessVector {
+    public var foundation: ReadinessFoundation
+    public var account: ReadinessAccount
+    public var connection: ReadinessConnection
+    public var im: ReadinessIm
+    public var p2p: ReadinessP2p
+    public var store: ReadinessStore
+    public var capabilities: [String]
+    public var contractReleaseId: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(foundation: ReadinessFoundation, account: ReadinessAccount, connection: ReadinessConnection, im: ReadinessIm, p2p: ReadinessP2p, store: ReadinessStore, capabilities: [String], contractReleaseId: String?) {
+        self.foundation = foundation
+        self.account = account
+        self.connection = connection
+        self.im = im
+        self.p2p = p2p
+        self.store = store
+        self.capabilities = capabilities
+        self.contractReleaseId = contractReleaseId
+    }
+}
+
+
+
+extension ReadinessVector: Equatable, Hashable {
+    public static func ==(lhs: ReadinessVector, rhs: ReadinessVector) -> Bool {
+        if lhs.foundation != rhs.foundation {
+            return false
+        }
+        if lhs.account != rhs.account {
+            return false
+        }
+        if lhs.connection != rhs.connection {
+            return false
+        }
+        if lhs.im != rhs.im {
+            return false
+        }
+        if lhs.p2p != rhs.p2p {
+            return false
+        }
+        if lhs.store != rhs.store {
+            return false
+        }
+        if lhs.capabilities != rhs.capabilities {
+            return false
+        }
+        if lhs.contractReleaseId != rhs.contractReleaseId {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(foundation)
+        hasher.combine(account)
+        hasher.combine(connection)
+        hasher.combine(im)
+        hasher.combine(p2p)
+        hasher.combine(store)
+        hasher.combine(capabilities)
+        hasher.combine(contractReleaseId)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessVector: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessVector {
+        return
+            try ReadinessVector(
+                foundation: FfiConverterTypeReadinessFoundation.read(from: &buf),
+                account: FfiConverterTypeReadinessAccount.read(from: &buf),
+                connection: FfiConverterTypeReadinessConnection.read(from: &buf),
+                im: FfiConverterTypeReadinessIm.read(from: &buf),
+                p2p: FfiConverterTypeReadinessP2p.read(from: &buf),
+                store: FfiConverterTypeReadinessStore.read(from: &buf),
+                capabilities: FfiConverterSequenceString.read(from: &buf),
+                contractReleaseId: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReadinessVector, into buf: inout [UInt8]) {
+        FfiConverterTypeReadinessFoundation.write(value.foundation, into: &buf)
+        FfiConverterTypeReadinessAccount.write(value.account, into: &buf)
+        FfiConverterTypeReadinessConnection.write(value.connection, into: &buf)
+        FfiConverterTypeReadinessIm.write(value.im, into: &buf)
+        FfiConverterTypeReadinessP2p.write(value.p2p, into: &buf)
+        FfiConverterTypeReadinessStore.write(value.store, into: &buf)
+        FfiConverterSequenceString.write(value.capabilities, into: &buf)
+        FfiConverterOptionString.write(value.contractReleaseId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessVector_lift(_ buf: RustBuffer) throws -> ReadinessVector {
+    return try FfiConverterTypeReadinessVector.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessVector_lower(_ value: ReadinessVector) -> RustBuffer {
+    return FfiConverterTypeReadinessVector.lower(value)
+}
+
+
 public struct SdkDialogId {
     public var appId: Int64
     public var peerType: DialogPeerType
@@ -19085,6 +19217,481 @@ extension PlatformImOpenError: Foundation.LocalizedError {
     }
 }
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessAccount {
+
+    case unbound
+    case binding
+    case authenticated
+    case reauthRequired
+    case revoked
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessAccount: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessAccount
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessAccount {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .unbound
+
+        case 2: return .binding
+
+        case 3: return .authenticated
+
+        case 4: return .reauthRequired
+
+        case 5: return .revoked
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessAccount, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .unbound:
+            writeInt(&buf, Int32(1))
+
+
+        case .binding:
+            writeInt(&buf, Int32(2))
+
+
+        case .authenticated:
+            writeInt(&buf, Int32(3))
+
+
+        case .reauthRequired:
+            writeInt(&buf, Int32(4))
+
+
+        case .revoked:
+            writeInt(&buf, Int32(5))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessAccount_lift(_ buf: RustBuffer) throws -> ReadinessAccount {
+    return try FfiConverterTypeReadinessAccount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessAccount_lower(_ value: ReadinessAccount) -> RustBuffer {
+    return FfiConverterTypeReadinessAccount.lower(value)
+}
+
+
+
+extension ReadinessAccount: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessConnection {
+
+    case offline
+    case connecting
+    case online
+    case degraded
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessConnection: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessConnection
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessConnection {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .offline
+
+        case 2: return .connecting
+
+        case 3: return .online
+
+        case 4: return .degraded
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessConnection, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .offline:
+            writeInt(&buf, Int32(1))
+
+
+        case .connecting:
+            writeInt(&buf, Int32(2))
+
+
+        case .online:
+            writeInt(&buf, Int32(3))
+
+
+        case .degraded:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessConnection_lift(_ buf: RustBuffer) throws -> ReadinessConnection {
+    return try FfiConverterTypeReadinessConnection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessConnection_lower(_ value: ReadinessConnection) -> RustBuffer {
+    return FfiConverterTypeReadinessConnection.lower(value)
+}
+
+
+
+extension ReadinessConnection: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessFoundation {
+
+    case cold
+    case ready
+    case stopping
+    case stopped
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessFoundation: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessFoundation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessFoundation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .cold
+
+        case 2: return .ready
+
+        case 3: return .stopping
+
+        case 4: return .stopped
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessFoundation, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .cold:
+            writeInt(&buf, Int32(1))
+
+
+        case .ready:
+            writeInt(&buf, Int32(2))
+
+
+        case .stopping:
+            writeInt(&buf, Int32(3))
+
+
+        case .stopped:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessFoundation_lift(_ buf: RustBuffer) throws -> ReadinessFoundation {
+    return try FfiConverterTypeReadinessFoundation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessFoundation_lower(_ value: ReadinessFoundation) -> RustBuffer {
+    return FfiConverterTypeReadinessFoundation.lower(value)
+}
+
+
+
+extension ReadinessFoundation: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessIm {
+
+    case disabled
+    case syncing
+    case caughtUp
+    case recovering
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessIm: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessIm
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessIm {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .syncing
+
+        case 3: return .caughtUp
+
+        case 4: return .recovering
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessIm, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .syncing:
+            writeInt(&buf, Int32(2))
+
+
+        case .caughtUp:
+            writeInt(&buf, Int32(3))
+
+
+        case .recovering:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessIm_lift(_ buf: RustBuffer) throws -> ReadinessIm {
+    return try FfiConverterTypeReadinessIm.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessIm_lower(_ value: ReadinessIm) -> RustBuffer {
+    return FfiConverterTypeReadinessIm.lower(value)
+}
+
+
+
+extension ReadinessIm: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessP2p {
+
+    case disabled
+    case stopped
+    case discovering
+    case running
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessP2p: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessP2p
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessP2p {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .stopped
+
+        case 3: return .discovering
+
+        case 4: return .running
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessP2p, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .stopped:
+            writeInt(&buf, Int32(2))
+
+
+        case .discovering:
+            writeInt(&buf, Int32(3))
+
+
+        case .running:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessP2p_lift(_ buf: RustBuffer) throws -> ReadinessP2p {
+    return try FfiConverterTypeReadinessP2p.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessP2p_lower(_ value: ReadinessP2p) -> RustBuffer {
+    return FfiConverterTypeReadinessP2p.lower(value)
+}
+
+
+
+extension ReadinessP2p: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ReadinessStore {
+
+    case disabled
+    case ready
+    case migrating
+    case failed
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadinessStore: FfiConverterRustBuffer {
+    typealias SwiftType = ReadinessStore
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadinessStore {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .disabled
+
+        case 2: return .ready
+
+        case 3: return .migrating
+
+        case 4: return .failed
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReadinessStore, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .disabled:
+            writeInt(&buf, Int32(1))
+
+
+        case .ready:
+            writeInt(&buf, Int32(2))
+
+
+        case .migrating:
+            writeInt(&buf, Int32(3))
+
+
+        case .failed:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessStore_lift(_ buf: RustBuffer) throws -> ReadinessStore {
+    return try FfiConverterTypeReadinessStore.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadinessStore_lower(_ value: ReadinessStore) -> RustBuffer {
+    return FfiConverterTypeReadinessStore.lower(value)
+}
+
+
+
+extension ReadinessStore: Equatable, Hashable {}
+
+
+
 
 public enum SdkError {
 
@@ -21219,6 +21826,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue() != 52368) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_appsession_readiness() != 45440) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -22231,6 +22841,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details() != 36954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness() != 17569) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697) {

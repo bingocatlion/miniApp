@@ -184,6 +184,24 @@ interface NativeAccountError {
     Sdk(SdkError reason);
 };
 
+enum ReadinessFoundation { "Cold", "Ready", "Stopping", "Stopped" };
+enum ReadinessAccount { "Unbound", "Binding", "Authenticated", "ReauthRequired", "Revoked" };
+enum ReadinessConnection { "Offline", "Connecting", "Online", "Degraded" };
+enum ReadinessIm { "Disabled", "Syncing", "CaughtUp", "Recovering" };
+enum ReadinessP2p { "Disabled", "Stopped", "Discovering", "Running" };
+enum ReadinessStore { "Disabled", "Ready", "Migrating", "Failed" };
+
+dictionary ReadinessVector {
+    ReadinessFoundation foundation;
+    ReadinessAccount account;
+    ReadinessConnection connection;
+    ReadinessIm im;
+    ReadinessP2p p2p;
+    ReadinessStore store;
+    sequence<string> capabilities;
+    string? contract_release_id;
+};
+
 interface MpSdk {
     [Async, Throws=SdkError]
     LaunchPlan prepare_launch(string app_id);
@@ -221,6 +239,8 @@ interface MpSdk {
     [Async, Throws=SdkError]
     void on_host_logout();
 
+    ReadinessVector readiness();
+
     [Throws=SdkError]
     string readiness_json();
 
@@ -245,6 +265,9 @@ interface AppSession {
 
     [Throws=SdkError]
     string user_ref();
+
+    [Throws=SdkError]
+    ReadinessVector readiness();
 
     [Throws=NativeAccountError]
     AuthClient auth();

@@ -62,6 +62,23 @@ if let ticket = plan.ticket {
 }
 ```
 
+### Swift 和 Kotlin 的就绪快照
+
+`MpSdk.readiness()` 提供宿主的基础、账号、连接、IM、P2P 和 Store 六个状态轴。`AppSession.readiness()` 按应用启动票据返回状态和批准的能力。宿主在基础状态为 `Ready` 时仍应从 `account` 判断是否登录。关闭票据后，应用快照返回 `1302`。`readinessJson()` 同时提供 Dimina 注册使用的 `modules`。
+
+```swift
+let hostState = sdk.readiness()
+let appState = try appSession.readiness()
+let readyToReadStore = appState.account == .authenticated && appState.store == .ready
+```
+
+```kotlin
+val hostState = sdk.readiness()
+val appState = appSession.readiness()
+val readyToReadStore = appState.account == ReadinessAccount.AUTHENTICATED &&
+    appState.store == ReadinessStore.READY
+```
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -612,6 +629,7 @@ interface MpSdk {
   [Throws=SdkError] Subscription bridge_subscribe(string module, string ticket, EventListener listener);
 };
 interface AppSession {
+  [Throws=SdkError] ReadinessVector readiness();
   AuthClient auth(); FileClient file(); StoreClient store();
   [Throws=SdkError] MediaClient media();
   [Throws=SdkError] RequestClient request();

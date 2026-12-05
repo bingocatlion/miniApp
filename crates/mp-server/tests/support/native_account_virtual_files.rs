@@ -263,6 +263,67 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
     stack.stop().await;
 }
 
+/// Reads application-specific readiness and denies a snapshot after the ticket closes.
+#[actix_web::test]
+async fn should_report_typed_native_readiness_for_each_approved_launch() {
+    use mp_sdk_ffi::{
+        ReadinessAccount, ReadinessConnection, ReadinessFoundation, ReadinessIm, ReadinessStore,
+    };
+
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"store\"]'::jsonb WHERE app_id=$1",
+    )
+    .bind::<Text, _>(&stack.app_ref)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let resolver = Resolver::new(&stack);
+    let (sdk, app) = open_host(&mut stack, resolver, None).await;
+    let host = sdk.readiness();
+    assert_eq!(host.foundation, ReadinessFoundation::Ready);
+    assert_eq!(host.account, ReadinessAccount::Authenticated);
+    assert!(host.capabilities.is_empty());
+
+    let first = app.readiness().unwrap();
+    assert_eq!(first.account, ReadinessAccount::Authenticated);
+    assert_eq!(first.connection, ReadinessConnection::Offline);
+    assert_eq!(first.im, ReadinessIm::Disabled);
+    assert_eq!(first.store, ReadinessStore::Ready);
+    assert_eq!(first.capabilities, ["store"]);
+
+    let second_id = Uuid::now_v7();
+    let second_ref = PublicIdKind::MiniApp.encode(second_id.as_u128());
+    seed_manifest_release(
+        &mut stack.admin,
+        &stack.device,
+        second_id,
+        "stable",
+        4803,
+        "1.0.0",
+    );
+    diesel::sql_query("UPDATE mp_miniapp.miniapp SET app_id=$1 WHERE id=$2")
+        .bind::<Text, _>(&second_ref)
+        .bind::<diesel::sql_types::Uuid, _>(second_id)
+        .execute(&mut stack.admin)
+        .unwrap();
+    let launch = sdk.prepare_launch(second_ref.clone()).await.unwrap();
+    let ticket = launch.ticket.unwrap();
+    let second = sdk
+        .bind_native_app(second_ref.clone(), ticket.clone())
+        .await
+        .unwrap();
+    let snapshot = second.readiness().unwrap();
+    assert_eq!(snapshot.capabilities, ["file"]);
+    assert_eq!(snapshot.store, ReadinessStore::Disabled);
+
+    sdk.close_launch_ticket(ticket, second_ref).unwrap();
+    assert_eq!(second.readiness().unwrap_err().failure().code, 1302);
+    assert_eq!(app.readiness().unwrap(), first);
+
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
 /// Checks animation access against the signed launch and rejects a retained manager after closure.
 #[actix_web::test]
 async fn should_scope_native_animation_to_the_approved_launch() {

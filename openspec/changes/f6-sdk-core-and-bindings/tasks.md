@@ -292,6 +292,7 @@
   - 2026-12-06 可选 FFmpeg 后端的 WebM RGBA 序列保留 VP8／VP9 透明区和半透明颜色。双编码真实样本已回归。iOS 和 Android 默认应用时间线的 WebM 接入继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-webm-composition-alpha.md)
   - 2026-12-06 原生 SDK 为 iOS 默认应用时间线准备 VP8／VP9 WebM 透明帧。实际本地服务合同验证授权上传、签名下载、能力协商和暂存清理。iOS 27.2 模拟器及 macOS 通过 MP4 像素回读，验证非等间隔帧、素材偏移及循环。Android WebM 与其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-webm-composition.md)
   - 2026-12-06 Android 默认应用时间线接入同一套 VP8／VP9 WebM 帧协议。API 34 设备测试通过实际 MP4 回读，验证非等间隔帧、偏移、Alpha、循环及路径拒绝。新 ARM64 Release AAR 及 Maven POM 通过核对。双平台真机和单次授权下载到原生导出的全链路继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-webm-composition.md)
+  - 2026-12-06 UniFFI 导出宿主和应用的强类型 `ReadinessVector`。Swift、Kotlin/JVM 实际读取原生 SDK 的生命周期状态。本地 PostgreSQL 和 Redis 校验双应用票据能力隔离与关闭票据后返回 `1302`。应用文件门面继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-typed-native-readiness.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

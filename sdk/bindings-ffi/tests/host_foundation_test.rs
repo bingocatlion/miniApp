@@ -91,6 +91,10 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     ));
     let readiness: serde_json::Value =
         serde_json::from_str(&first.readiness_json().unwrap()).unwrap();
+    let typed = first.readiness();
+    assert_eq!(typed.foundation, mp_sdk_ffi::ReadinessFoundation::Ready);
+    assert_eq!(typed.account, mp_sdk_ffi::ReadinessAccount::Unbound);
+    assert_eq!(typed, serde_json::from_value(readiness.clone()).unwrap());
     assert_eq!(readiness["foundation"], "ready");
     assert_eq!(
         readiness["modules"],
@@ -115,6 +119,10 @@ async fn should_initialize_and_close_the_native_host_without_network() {
     };
     assert_eq!(namespace.strip_prefix("app-refresh-v1-").unwrap().len(), 64);
     let after: serde_json::Value = serde_json::from_str(&second.readiness_json().unwrap()).unwrap();
+    assert_eq!(
+        second.readiness().foundation,
+        mp_sdk_ffi::ReadinessFoundation::Stopped
+    );
     assert_eq!(after["foundation"], "stopped");
     assert!(matches!(
         builder.build().await,
@@ -341,6 +349,16 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(
+        swift.contains("struct ReadinessVector")
+            && swift.contains("func readiness() throws  -> ReadinessVector"),
+        "Swift needs a typed application readiness snapshot"
+    );
+    assert!(
+        kotlin.contains("data class ReadinessVector")
+            && kotlin.contains("fun readiness(): ReadinessVector"),
+        "Kotlin needs a typed readiness snapshot"
+    );
     for has_manager in [
         swift.contains("open class AnimationManager"),
         kotlin.contains("open class AnimationManager"),

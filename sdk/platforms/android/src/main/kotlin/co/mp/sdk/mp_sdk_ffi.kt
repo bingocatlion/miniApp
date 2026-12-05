@@ -2217,6 +2217,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_appsession_open_file_queue(`ptr`: Pointer,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_readiness(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_appsession_request(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -2965,6 +2967,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch_with_details(`ptr`: Pointer,`appId`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_mpsdk_register_native_account(`ptr`: Pointer,`loginId`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`otp`: RustBuffer.ByValue,
@@ -3360,6 +3364,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_media(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_readiness(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(
     ): Short
@@ -4037,6 +4043,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_register_native_account(
@@ -4282,6 +4290,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_open_file_queue() != 52368.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_readiness() != 45440.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993.toShort()) {
@@ -5296,6 +5307,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch_with_details() != 36954.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness() != 17569.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697.toShort()) {
@@ -6535,6 +6549,8 @@ public interface AppSessionInterface {
 
     suspend fun `openFileQueue`(): OpenFileQueue
 
+    fun `readiness`(): ReadinessVector
+
     suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
 
     fun `request`(): RequestClient
@@ -6800,6 +6816,19 @@ open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
         SdkException.ErrorHandler,
     )
     }
+
+
+    @Throws(SdkException::class)override fun `readiness`(): ReadinessVector {
+            return FfiConverterTypeReadinessVector.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_readiness(
+        it, _status)
+}
+    }
+    )
+    }
+
 
 
     @Throws(SdkException::class)
@@ -17220,6 +17249,8 @@ public interface MpSdkInterface {
 
     suspend fun `prepareLaunchWithDetails`(`appId`: kotlin.String): LaunchPlan
 
+    fun `readiness`(): ReadinessVector
+
     fun `readinessJson`(): kotlin.String
 
     suspend fun `registerNativeAccount`(`loginId`: kotlin.String, `kind`: NativeLoginIdKind, `password`: kotlin.String, `otp`: kotlin.String): kotlin.String
@@ -17524,6 +17555,18 @@ open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
         LaunchCheckException.ErrorHandler,
     )
     }
+
+    override fun `readiness`(): ReadinessVector {
+            return FfiConverterTypeReadinessVector.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness(
+        it, _status)
+}
+    }
+    )
+    }
+
 
 
     @Throws(SdkException::class)override fun `readinessJson`(): kotlin.String {
@@ -24710,6 +24753,62 @@ public object FfiConverterTypePlatformRequestFailure: FfiConverterRustBuffer<Pla
 
 
 
+data class ReadinessVector (
+    val `foundation`: ReadinessFoundation,
+    val `account`: ReadinessAccount,
+    val `connection`: ReadinessConnection,
+    val `im`: ReadinessIm,
+    val `p2p`: ReadinessP2p,
+    val `store`: ReadinessStore,
+    val `capabilities`: List<kotlin.String>,
+    val `contractReleaseId`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessVector: FfiConverterRustBuffer<ReadinessVector> {
+    override fun read(buf: ByteBuffer): ReadinessVector {
+        return ReadinessVector(
+            FfiConverterTypeReadinessFoundation.read(buf),
+            FfiConverterTypeReadinessAccount.read(buf),
+            FfiConverterTypeReadinessConnection.read(buf),
+            FfiConverterTypeReadinessIm.read(buf),
+            FfiConverterTypeReadinessP2p.read(buf),
+            FfiConverterTypeReadinessStore.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ReadinessVector) = (
+            FfiConverterTypeReadinessFoundation.allocationSize(value.`foundation`) +
+            FfiConverterTypeReadinessAccount.allocationSize(value.`account`) +
+            FfiConverterTypeReadinessConnection.allocationSize(value.`connection`) +
+            FfiConverterTypeReadinessIm.allocationSize(value.`im`) +
+            FfiConverterTypeReadinessP2p.allocationSize(value.`p2p`) +
+            FfiConverterTypeReadinessStore.allocationSize(value.`store`) +
+            FfiConverterSequenceString.allocationSize(value.`capabilities`) +
+            FfiConverterOptionalString.allocationSize(value.`contractReleaseId`)
+    )
+
+    override fun write(value: ReadinessVector, buf: ByteBuffer) {
+            FfiConverterTypeReadinessFoundation.write(value.`foundation`, buf)
+            FfiConverterTypeReadinessAccount.write(value.`account`, buf)
+            FfiConverterTypeReadinessConnection.write(value.`connection`, buf)
+            FfiConverterTypeReadinessIm.write(value.`im`, buf)
+            FfiConverterTypeReadinessP2p.write(value.`p2p`, buf)
+            FfiConverterTypeReadinessStore.write(value.`store`, buf)
+            FfiConverterSequenceString.write(value.`capabilities`, buf)
+            FfiConverterOptionalString.write(value.`contractReleaseId`, buf)
+    }
+}
+
+
+
 data class SdkDialogId (
     val `appId`: kotlin.Long,
     val `peerType`: DialogPeerType,
@@ -26312,6 +26411,199 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
     }
 
 }
+
+
+
+
+enum class ReadinessAccount {
+
+    UNBOUND,
+    BINDING,
+    AUTHENTICATED,
+    REAUTH_REQUIRED,
+    REVOKED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessAccount: FfiConverterRustBuffer<ReadinessAccount> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessAccount.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessAccount) = 4UL
+
+    override fun write(value: ReadinessAccount, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReadinessConnection {
+
+    OFFLINE,
+    CONNECTING,
+    ONLINE,
+    DEGRADED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessConnection: FfiConverterRustBuffer<ReadinessConnection> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessConnection.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessConnection) = 4UL
+
+    override fun write(value: ReadinessConnection, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReadinessFoundation {
+
+    COLD,
+    READY,
+    STOPPING,
+    STOPPED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessFoundation: FfiConverterRustBuffer<ReadinessFoundation> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessFoundation.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessFoundation) = 4UL
+
+    override fun write(value: ReadinessFoundation, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReadinessIm {
+
+    DISABLED,
+    SYNCING,
+    CAUGHT_UP,
+    RECOVERING;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessIm: FfiConverterRustBuffer<ReadinessIm> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessIm.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessIm) = 4UL
+
+    override fun write(value: ReadinessIm, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReadinessP2p {
+
+    DISABLED,
+    STOPPED,
+    DISCOVERING,
+    RUNNING;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessP2p: FfiConverterRustBuffer<ReadinessP2p> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessP2p.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessP2p) = 4UL
+
+    override fun write(value: ReadinessP2p, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class ReadinessStore {
+
+    DISABLED,
+    READY,
+    MIGRATING,
+    FAILED;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReadinessStore: FfiConverterRustBuffer<ReadinessStore> {
+    override fun read(buf: ByteBuffer) = try {
+        ReadinessStore.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReadinessStore) = 4UL
+
+    override fun write(value: ReadinessStore, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 

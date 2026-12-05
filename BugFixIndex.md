@@ -744,3 +744,4 @@
 | 2026-12-06 | BF-20261206-ANDROID-WEBM-COMPOSITION-01 | Android 默认应用合成拒绝 WebM 图层 | F6 / Rust 与 Media3 | 宿主未声明并消费 SDK 准备的 WebM 帧和时钟 | API 34 回读非等间隔帧、半透明度、循环与裁切，并验证路径边界 | [详情](docs/bugfix/BugFix-20261206-android-webm-composition.md) |
 | 2026-12-06 | BF-20261206-NATIVE-ANIMATION-ENTRY-01 | 原生应用缺少绑定动画入口 | F6 / UniFFI | 动画管理器只有宿主构造入口，独立动画构建遗漏共享原生编码模块 | Swift 和 Kotlin 特性开关、本地签名应用的权限与关闭票据回归 | [详情](docs/bugfix/BugFix-20261206-native-animation-entry.md) |
 | 2026-12-06 | BF-20261206-SDK-APNG-01 | 动画管理器拒绝 APNG | F6 / Rust 与 SDK 绑定 | APNG 被当作 Lottie JSON 解析，原播放器只按恒定帧率推进 | APNG 真实像素、非等间隔帧、缓存边界及独立 WASM 动画运行 | [详情](docs/bugfix/BugFix-20261206-sdk-apng.md) |
+| 2026-12-06 | BF-20261206-TYPED-NATIVE-READINESS-01 | Swift 和 Kotlin 缺少强类型就绪快照 | F6 / UniFFI | 原生仅导出宿主 JSON，应用就绪向量未生成接口 | 无 IM 与标准绑定生成、宿主生命周期及实库双应用票据隔离 | [详情](docs/bugfix/BugFix-20261206-typed-native-readiness.md) |
