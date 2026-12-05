@@ -38,7 +38,7 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         val tracks = timeline.getJSONArray("tracks").let { values -> (0 until values.length()).map(values::getJSONObject) }
         val track = tracks.singleOrNull { it.getString("kind") == "video" } ?: throw unsupported()
         val extraAudio = tracks.filter { it.getString("kind") == "audio" }
-        val overlays = tracks.filter { it.getString("kind") in setOf("image", "tgs") }
+        val overlays = tracks.filter { it.getString("kind") in setOf("image", "tgs", "webm") }
         if (tracks.size != 1 + extraAudio.size + overlays.size ||
             !usesDefaultTransform(track.optJSONObject("transform"))
         ) throw unsupported()

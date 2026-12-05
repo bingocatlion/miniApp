@@ -276,7 +276,7 @@ const stickerTrack = {
 
 ### WebM 动态素材
 
-iOS 宿主可使用已发布的 VP8 或 VP9 WebM 文件作为透明图层。通过平台文件接口上传时，`platform_settings.file_content_types` 需允许 `video/webm`。以下轨道沿用贴纸示例的素材偏移、位置和播放设置。
+iOS 和 Android 宿主可使用已发布的 VP8 或 VP9 WebM 文件作为透明图层。通过平台文件接口上传时，`platform_settings.file_content_types` 需允许 `video/webm`。以下轨道沿用贴纸示例的素材偏移、位置和播放设置。
 
 ```ts
 const webmTrack = {

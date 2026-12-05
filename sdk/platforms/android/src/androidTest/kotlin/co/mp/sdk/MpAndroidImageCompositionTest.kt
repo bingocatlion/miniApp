@@ -83,7 +83,8 @@ class MpAndroidImageCompositionTest {
     fun reportsApplicationImageTracks() {
         val capabilities = JSONObject(MpAndroidPlatformMediaCompositionProcessor(context).probeCompositionCapabilitiesJson())
         val app = capabilities.getJSONObject("app_session")
-        assertEquals("[\"video\",\"audio\",\"image\",\"tgs\"]", app.getJSONArray("tracks").toString())
+        assertEquals("[\"video\",\"audio\",\"image\",\"tgs\",\"webm\"]", app.getJSONArray("tracks").toString())
+        assertEquals("sdk_png_v1", app.optString("webm_frame_source"))
         assertEquals("[\"linear\",\"hold\"]", app.getJSONArray("image_keyframe_interpolation").toString())
         assertEquals("[\"video\"]", capabilities.getJSONArray("tracks").toString())
     }
@@ -145,6 +146,72 @@ class MpAndroidImageCompositionTest {
         } finally {
             reader.release()
         }
+    }
+
+    /** Reads actual exported pixels on the WebM frame clock after a trim and loop. */
+    @Test
+    fun rendersPreparedWebmAtVariablePresentationTimes() {
+        val webm = File(folder, "staged.webm").apply {
+            writeBytes(byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte()))
+        }
+        val prepared = JSONArray()
+            .put(JSONObject().put("at_us", 0).put("local_path", image("frame-red", Color.RED).absolutePath))
+            .put(JSONObject().put("at_us", 70_000).put(
+                "local_path", image("frame-green", Color.GREEN, Color.argb(128, 0, 255, 0)).absolutePath,
+            ))
+            .put(JSONObject().put("at_us", 185_000).put("local_path", image("frame-blue", Color.BLUE).absolutePath))
+        val manifest = JSONObject().put("duration_us", 217_000).put("frames", prepared)
+
+        /** Places one playback mode in the letterbox region of the output. */
+        fun webmTrack(id: String, x: Double, loops: Boolean) =
+            overlay(id, webm, 35, 225, 0.28, 1.0, 0).put("kind", "webm").apply {
+                getJSONObject("source").put("webm_frames", manifest)
+                getJSONObject("time").put("source_start_ms", 40)
+                getJSONObject("transform").put("center", point(x, 0.15))
+                put("render", JSONObject().put("loop", loops).put("background", "transparent"))
+            }
+
+        val output = export(350, webmTrack("once", 0.3, false), webmTrack("loop", 0.68, true))
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(output.absolutePath)
+            assertTrue("The track starts after the first output frame", Color.red(colorAt(reader, 0)) < 30)
+            val advanced = colorAt(reader, 66)
+            assertTrue("A 71 ms source timestamp selects the green frame", Color.green(advanced) > 185)
+            val alpha = Color.green(colorAt(reader, 133, y = 30))
+            assertTrue("The green frame's translucent stripe blends only once ($alpha)", alpha in 65..185)
+            assertTrue("The second frame spans the interval before 185 ms", Color.green(colorAt(reader, 166)) > 185)
+            assertTrue("The next timestamp selects the blue frame", Color.blue(colorAt(reader, 200)) > 185)
+            val ended = colorAt(reader, 233)
+            assertTrue("The single play ends at the asset duration", Color.red(ended) < 35 && Color.blue(ended) < 35)
+            assertTrue("The looping track wraps to its red frame", Color.red(colorAt(reader, 233, x = 163)) > 185)
+            assertTrue("The output timeline also ends the loop", Color.red(colorAt(reader, 266, x = 163)) < 35)
+        } finally {
+            reader.release()
+        }
+    }
+
+    /** Keeps a WebM frame path inside the staged source directory and leaves failures unpublished. */
+    @Test
+    fun rejectsPreparedWebmFrameOutsideTheStagedSourceDirectory() {
+        val inputs = File(folder, "inputs").apply { check(mkdir()) }
+        val webm = File(inputs, "staged.webm").apply {
+            writeBytes(byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte()))
+        }
+        val outside = image("outside-inputs", Color.RED)
+        val frames = JSONArray().put(JSONObject().put("at_us", 0).put("local_path", outside.absolutePath))
+        val track = overlay("escaped-frame", webm, 0, 100, 0.28, 1.0, 0).put("kind", "webm")
+        track.getJSONObject("source")
+            .put("webm_frames", JSONObject().put("duration_us", 100_000).put("frames", frames))
+
+        try {
+            export(350, track)
+            throw AssertionError("WebM frame outside SDK staging returned success")
+        } catch (error: SdkException.FileOperationException) {
+            assertEquals(9016, error.failure.code)
+        }
+        assertTrue(!File(folder, "output.mp4").exists())
+        assertTrue(checkNotNull(folder.list()).none { it.startsWith(".mp-compose-") })
     }
 
     /** Rejects a malformed compressed source without publishing or leaving a draft. */

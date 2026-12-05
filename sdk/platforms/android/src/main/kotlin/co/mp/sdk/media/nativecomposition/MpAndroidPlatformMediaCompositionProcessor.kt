@@ -47,7 +47,8 @@ class MpAndroidPlatformMediaCompositionProcessor @JvmOverloads constructor(
             .put(
                 "app_session",
                 JSONObject().put("engine", "android-media3-composition")
-                    .put("tracks", JSONArray(listOf("video", "audio", "image", "tgs")))
+                    .put("tracks", JSONArray(listOf("video", "audio", "image", "tgs", "webm")))
+                    .put("webm_frame_source", "sdk_png_v1")
                     .put("image_keyframe_interpolation", JSONArray(listOf("linear", "hold"))),
             )
             .toString()

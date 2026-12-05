@@ -75,17 +75,25 @@ internal object AndroidImageCompositionLayers {
             endUs = startUs + duration * 1_000
             textureWidth = (width * widthFraction).roundToInt().coerceAtLeast(1)
             textureHeight = (height * heightFraction).roundToInt().coerceAtLeast(1)
-            val path = track.optJSONObject("source")?.optString("local_path")?.takeIf(String::isNotEmpty)
-                ?: throw unsupported()
-            frameAt = if (track.getString("kind") == "tgs") {
-                val render = track.optJSONObject("render") ?: JSONObject()
+            val source = track.optJSONObject("source") ?: throw unsupported()
+            val path = source.optString("local_path").takeIf(String::isNotEmpty) ?: throw unsupported()
+            val file = File(path)
+            val kind = track.getString("kind")
+            val render = track.optJSONObject("render") ?: JSONObject()
+            if (kind == "tgs" || kind == "webm") {
                 val background = render.optString("background").trim().ifEmpty { "transparent" }
                 if (!background.equals("transparent", ignoreCase = true)) {
                     throw unsupported()
                 }
-                AndroidTgsCompositionFrames(File(path), textureWidth, textureHeight, sourceStartMs,
-                    render.opt("loop") as? Boolean ?: true)::frameAt
-            } else decode(File(path), textureWidth, textureHeight).let { bitmap -> { _: Long -> bitmap } }
+            }
+            val loops = render.opt("loop") as? Boolean ?: true
+            frameAt = when (kind) {
+                "tgs" -> AndroidTgsCompositionFrames(file, textureWidth, textureHeight, sourceStartMs, loops)::frameAt
+                "webm" -> AndroidWebMCompositionFrames(file, source.optJSONObject("webm_frames"), sourceStartMs, loops) {
+                    frame -> decode(frame, textureWidth, textureHeight)
+                }::frameAt
+                else -> decode(file, textureWidth, textureHeight).let { bitmap -> { _: Long -> bitmap } }
+            }
         }
 
         /** Uses the post-fit video size supplied by Media3. */
