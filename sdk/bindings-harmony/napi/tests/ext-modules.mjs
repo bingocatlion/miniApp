@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { threadId } from 'node:worker_threads'
 
 const require = createRequire(import.meta.url)
 const stage = process.env.MP_TEST_HARMONY_STAGE
@@ -169,10 +170,10 @@ function invoke(app, event, input) {
       if (kind === DMPBridgeCallbackType.Complete) {
         resolveResult(callbacks)
       } else {
-        callbacks.push({ kind, value: JSON.parse(toJsonString(body)) })
+        callbacks.push({ kind, body })
       }
     })
-  })
+  }).then(callbacks => callbacks.map(({ kind, body }) => ({ kind, value: JSON.parse(toJsonString(body)) })))
 }
 
 test('validates the current DMPApp configuration when a registered handler receives a request', { timeout: 8_000 }, async t => {
@@ -193,6 +194,82 @@ test('validates the current DMPApp configuration when a registered handler recei
   assert.equal(result.value.details.reason, 'ticket_mismatch')
   await sdk.shutdown()
 })
+
+/** Times the registered handler and return to the Dimina callback independently. */
+function observeExtension(app, sdk, ticket) {
+  const observations = { handler: [], callback: [], callbackThreads: new Set(), synchronousCallbacks: 0 }
+  const register = app.registerExtModule.bind(app)
+  app.registerExtModule = (module, handler) => register(module, (event, input, callback) => {
+    let returned = false
+    const observeCallback = (method, body) => {
+      if (!returned) observations.synchronousCallbacks++
+      observations.callbackThreads.add(threadId)
+      const started = process.hrtime.bigint()
+      callback[method](body)
+      observations.callback.push(Number(process.hrtime.bigint() - started))
+    }
+    const observedCallback = {
+      onSuccess: body => observeCallback('onSuccess', body),
+      onFail: body => observeCallback('onFail', body),
+    }
+    const started = process.hrtime.bigint()
+    const cancel = handler(event, input, observedCallback)
+    observations.handler.push(Number(process.hrtime.bigint() - started))
+    returned = true
+    return cancel
+  })
+  registerMpExtModules(app, sdk, ticket)
+  return observations
+}
+
+/** Reports nearest-rank timings from the measured period after warmup. */
+function summarizeBridge(samplesNs, warmup, count) {
+  assert.equal(samplesNs.length, warmup + count, 'each request must produce exactly one timed window')
+  const ordered = samplesNs.slice(warmup).sort((left, right) => left - right)
+  const at = percentile => ordered[Math.ceil(percentile * count) - 1] / 1_000_000
+  return { samples: count, p50Ms: at(.50), p95Ms: at(.95), p99Ms: at(.99), maxMs: at(1) }
+}
+
+if (process.env.MP_TEST_HARMONY_BR06 === '1') {
+  test('BR-06 keeps the Harmony extension handler below 1 ms p99', { timeout: 30_000 }, async t => {
+    const { sdk, ticket } = await launchFixture(t)
+    const { DMPApp, DMPBridgeCallbackType } = appPackage
+    const count = 1_000
+    const warmup = 32
+    const cases = []
+
+    for (const admitted of [true, false]) {
+      const app = new DMPApp({ appId: admitted ? appId : otherAppId })
+      const observations = observeExtension(app, sdk, ticket)
+      for (let index = 1; index <= warmup + count; index++) {
+        const serial = index + (admitted ? 0 : warmup + count)
+        const requestId = `018f2be1-9a70-7000-8000-${serial.toString(16).padStart(12, '0')}`
+        const input = toDMPMap(JSON.stringify({ __mp: { v: 1, appId, ticket, rid: requestId } }))
+        const replies = await invoke(app, 'MPAuth.__hello', input)
+        assert.equal(replies.length, 1)
+        const [result] = replies
+        if (admitted) {
+          assert.equal(result.kind, DMPBridgeCallbackType.Success)
+          assert.deepEqual([result.value.platform, result.value.bridge_version], ['harmony', 1])
+        } else {
+          assert.equal(result.kind, DMPBridgeCallbackType.Fail)
+          assert.deepEqual([result.value.errCode, result.value.request_id], [1302, requestId])
+        }
+      }
+      assert.equal(observations.synchronousCallbacks, 0)
+      assert.deepEqual([...observations.callbackThreads], [0])
+      app.destroy()
+      cases.push({ outcome: admitted ? 'authorized' : 'ticket_mismatch',
+        handler: summarizeBridge(observations.handler, warmup, count),
+        callback: summarizeBridge(observations.callback, warmup, count) })
+    }
+    await sdk.shutdown()
+    console.log('HARMONY_BR06_MEASUREMENTS ' + JSON.stringify({ warmupPerCase: warmup, cases }))
+    for (const { outcome, handler } of cases) {
+      assert.ok(handler.p99Ms < 1, `${outcome} handler p99 ${handler.p99Ms.toFixed(3)} ms must be below 1 ms`)
+    }
+  })
+}
 
 test('preserves nested JSON values through the pinned DMPMap public APIs', () => {
   // given a document with an object, arrays and null

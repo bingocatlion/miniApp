@@ -11,6 +11,10 @@ if [[ "${MP_TEST_HARMONY_DELISTED:-}" == 1 && ( -z "${TSC:-}" || -z "${DIMINA_HA
   echo "set TSC and DIMINA_HARMONY_ROOT for the signed Harmony delisting contract" >&2
   exit 2
 fi
+if [[ "${MP_TEST_HARMONY_BR06:-}" == 1 && ( -z "${TSC:-}" || -z "${DIMINA_HARMONY_ROOT:-}" ) ]]; then
+  echo "set TSC and DIMINA_HARMONY_ROOT for the Harmony BR-06 benchmark" >&2
+  exit 2
+fi
 node_include="${NODE_INCLUDE_DIR:-$(node -p 'require("node:path").resolve(process.execPath, "../../include/node")')}"
 [[ -f "$rust_lib" && -f "$node_include/node_api.h" ]] || {
   echo "need the real host static library and Node headers (NODE_INCLUDE_DIR)" >&2

@@ -62,3 +62,14 @@ Dimina 的 JavaScriptCore 服务线程调用已注册处理器，时间包含 `D
 两个窗口通过 Debug 夹具在实际适配器方法的入口与返回处记录单调时钟。处理器窗口包含读取参数和派发 SDK 工作，回调窗口包含成功响应和完成通知交给 Dimina。回执分别核对了两个窗口的线程和样本数。对照 APK 完成同批 worker 调用，在缺少处理器样本的断言处失败。 [验收回执](../../docs/gates/evidence/f7-local-android-br06/receipt.json) [复验命令](../../examples/host-demo/android/README.md#android-桥耗时br-06)
 
 2026-12-03 使用通过全量 Android 桥 `connectedCheck` 的同版 SDK 复测。1,000 个处理器样本的 p99 为 0.115792 ms，1,000 个主 Looper 回调的 p99 为 0.435834 ms。实体设备矩阵继续按 F7 13.1 跟踪。 [全量验收回执](../../docs/gates/evidence/f7-local-android-bridge-catalog/receipt.json)
+
+## Harmony 本机 N-API
+
+2026-12-06 在 Apple M4 Pro、macOS 27.2.1 和 Node 26.7.0 运行三轮。每轮经 Dimina 1.8.0 的实际扩展分发器、编译后的 Harmony 扩展包装、真实 N-API 和 Rust SDK 完成握手与跨应用票据拒绝。每条路径预热 32 次、测量 1,000 次。全部结果和完成回调按请求核对，回调均在处理器返回后进入 Node 主线程。
+
+| `MPAuth.__hello` | 每轮样本 | 处理器 p99 范围（ms） | 回调 p99 范围（ms） | 处理器最大单样本（ms） |
+|---|---:|---:|---:|---:|
+| 已授权 | 1,000 | 0.008292–0.181083 | 0.001417–0.007375 | 2.887209 |
+| 跨应用票据拒绝 1302 | 1,000 | 0.005917–0.164709 | 0.000500–0.006417 | 2.802000 |
+
+处理器窗口从进入已注册的扩展处理器到返回，包含 DMPMap 序列化和发起 N-API 任务。回调窗口测量结果交给 Dimina 后的同步调用和完成通知。两处均使用单调时钟。加入 2 ms 同步等待的对照测得授权路径 p99 为 3.136750 ms，门禁按预期失败。绑定源码静态扫描零命中。Harmony NEXT 的 ArkTS 界面线程采样仍待验收。 [三轮回执](../../docs/gates/evidence/f7-local-harmony-br06/receipt.json) [复验命令](../../examples/host-demo/harmony/README.md#harmony-桥耗时-br-06)

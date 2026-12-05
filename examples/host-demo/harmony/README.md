@@ -57,6 +57,15 @@ MP_TEST_HARMONY_DELISTED=1 TSC="$tsc" DIMINA_HARMONY_ROOT="$dimina_source/harmon
 
 合同用真实 Harmony N-API、Rust SDK 和宿主包装启动发布包。服务端返回下架后，测试切断启动检查连接并重新打开 SDK。别名和规范 App ID 都应继续返回 `9018 delisted/keep`，且拒绝期间不创建容器、不读取清单、不请求卸载。宿主呈现和包操作由本机 Dimina 边界夹具观察，设备与容器运行验收在 Harmony NEXT 执行。
 
+## Harmony 桥耗时 BR-06
+
+使用本机真实 Harmony Rust 静态库和 Dimina 1.8.0 源码。`MP_TEST_HARMONY_BR06=1` 为握手成功和跨应用票据拒绝各预热 32 次、取样 1,000 次。两条路径的处理器 p99 均须小于 1 ms。回执同时记录回调窗口和完整样本计数。 [BR-06 基线](../../../perf/baseline/sdk-bridge-br06.md#harmony-本机-n-api)
+
+```sh
+MP_TEST_HARMONY_BR06=1 TSC="$tsc" DIMINA_HARMONY_ROOT="$dimina_source/harmony/dimina" \
+  sdk/bindings-harmony/scripts/test-napi-async-port.sh "$real_harmony_host_archive"
+```
+
 ## 本机合同
 
 ```sh

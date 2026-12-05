@@ -240,4 +240,5 @@
   - 2026-12-02 iOS 27.2 Release XCTest 经真实 Dimina 小程序采集 1,000 次握手，JavaScriptCore 线程处理器 p99 为 0.015792 ms，iOS 主线程回调 p99 为 0.023958 ms。物理 iOS 和其余平台门禁继续跟踪。 [iOS 回执](../../../docs/gates/evidence/f7-local-ios-br06/receipt.json)
   - 2026-12-02 Chrome 和 Playwright WebKit 各用真实 worker 对四个操作采集 1,000 次，四项 p99 均小于 1 ms。两端均通过 81 项目录及 IM 订阅拒绝和溢出恢复。实际 Safari 应用验收仍待开启 WebDriver。 [双引擎回执](../../../docs/gates/evidence/f7-local-web-bridge-1000/receipt.json)
   - 2026-12-02 Android 两个真实同步窗口的 p99 均小于 1 ms。原生处理器与主 Looper 回调的摘要已归档。其余平台与设备继续跟踪。 [BR-06 基线](../../../perf/baseline/sdk-bridge-br06.md#android-api-34)
+  - 2026-12-06 Harmony 本机通过 Dimina 扩展分发器、N-API 和真实 Rust SDK 跑三轮，每轮握手成功与跨应用拒绝各采 1,000 次。处理器 p99 最高为 0.181083 ms，2 ms 同步等待对照被门禁拒绝。绑定源码扫描零命中。Harmony NEXT ArkTS 线程采样继续跟踪。 [回执](../../../docs/gates/evidence/f7-local-harmony-br06/receipt.json)
 - [ ] 13.3 **G4 检查（第 14 周）**：示例小程序在四端经 `launch:check` 启动并完成桥往返；两宿主用户 IM 收发、推送送达、P2P 直连演示通过；验证：G4 评审记录附 E-HOST-01 / E-HOST-02 报告与演示录屏

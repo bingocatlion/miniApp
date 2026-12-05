@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 13.2 Harmony BR-06 host baseline",
+  "checkout_revision": "7a0dfb387e4d0f48941acc657b4df09e706a636c",
+  "native_archive_base_revision": "f2881d00a999191e041ab3b3c508986e603c3198",
+  "native_archive_sha256": "3c2dd9c50c1b5666f992a951198f9bbd0e1dc6617de6ef6a4df0bad732b7148f",
+  "runtime": {
+    "os": "macOS 27.2.1",
+    "processor": "Apple M4 Pro",
+    "arch": "arm64",
+    "javascript": "Node 26.7.0",
+    "dimina_dispatcher": "1.8.0",
+    "napi": "real C ABI and Rust runtime",
+    "distribution": "loopback fixture"
+  },
+  "handler_p99_limit_ms_exclusive": 1,
+  "binding_source_scan_hits": 0,
+  "callback_thread_ids": [
+    0
+  ],
+  "callbacks_before_handler_return": 0,
+  "rounds": [
+    {
+      "round": 1,
+      "warmupPerCase": 32,
+      "cases": [
+        {
+          "outcome": "authorized",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.003667,
+            "p95Ms": 0.006333,
+            "p99Ms": 0.010708,
+            "maxMs": 0.02825
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000167,
+            "p95Ms": 0.000416,
+            "p99Ms": 0.001458,
+            "maxMs": 0.007125
+          }
+        },
+        {
+          "outcome": "ticket_mismatch",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.003458,
+            "p95Ms": 0.004334,
+            "p99Ms": 0.006542,
+            "maxMs": 0.079834
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000208,
+            "p95Ms": 0.000459,
+            "p99Ms": 0.000542,
+            "maxMs": 0.002417
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "warmupPerCase": 32,
+      "cases": [
+        {
+          "outcome": "authorized",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.003666,
+            "p95Ms": 0.005292,
+            "p99Ms": 0.008292,
+            "maxMs": 0.027375
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000208,
+            "p95Ms": 0.000375,
+            "p99Ms": 0.001417,
+            "maxMs": 0.015917
+          }
+        },
+        {
+          "outcome": "ticket_mismatch",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.003667,
+            "p95Ms": 0.004417,
+            "p99Ms": 0.005917,
+            "maxMs": 0.077792
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000208,
+            "p95Ms": 0.000334,
+            "p99Ms": 0.0005,
+            "maxMs": 0.003458
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "warmupPerCase": 32,
+      "cases": [
+        {
+          "outcome": "authorized",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.011042,
+            "p95Ms": 0.053791,
+            "p99Ms": 0.181083,
+            "maxMs": 2.887209
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000541,
+            "p95Ms": 0.002875,
+            "p99Ms": 0.007375,
+            "maxMs": 0.269958
+          }
+        },
+        {
+          "outcome": "ticket_mismatch",
+          "handler": {
+            "samples": 1000,
+            "p50Ms": 0.00925,
+            "p95Ms": 0.050375,
+            "p99Ms": 0.164709,
+            "maxMs": 2.802
+          },
+          "callback": {
+            "samples": 1000,
+            "p50Ms": 0.000417,
+            "p95Ms": 0.003375,
+            "p99Ms": 0.006417,
+            "maxMs": 1.361917
+          }
+        }
+      ]
+    }
+  ],
+  "negative_control": {
+    "added_synchronous_wait_ms": 2,
+    "gate_rejected": true,
+    "warmupPerCase": 32,
+    "cases": [
+      {
+        "outcome": "authorized",
+        "handler": {
+          "samples": 1000,
+          "p50Ms": 3.048334,
+          "p95Ms": 3.092417,
+          "p99Ms": 3.13675,
+          "maxMs": 3.90275
+        },
+        "callback": {
+          "samples": 1000,
+          "p50Ms": 0.001417,
+          "p95Ms": 0.004167,
+          "p99Ms": 0.008667,
+          "maxMs": 0.05725
+        }
+      },
+      {
+        "outcome": "ticket_mismatch",
+        "handler": {
+          "samples": 1000,
+          "p50Ms": 3.049625,
+          "p95Ms": 3.102708,
+          "p99Ms": 3.128708,
+          "maxMs": 3.742292
+        },
+        "callback": {
+          "samples": 1000,
+          "p50Ms": 0.001708,
+          "p95Ms": 0.003,
+          "p99Ms": 0.004333,
+          "maxMs": 0.029042
+        }
+      }
+    ]
+  },
+  "remaining_acceptance": [
+    "Harmony NEXT ArkTS UI thread and on-device Dimina callback"
+  ]
+}
