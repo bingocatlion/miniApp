@@ -27,6 +27,9 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+#[path = "native_account_store.rs"]
+mod store;
+
 #[cfg(feature = "im")]
 #[path = "native_account_wire2.rs"]
 mod wire2;
@@ -102,7 +105,7 @@ impl NativeAccountStack {
         let role = format!("native_sdk_{}", Uuid::new_v4().simple());
         admin.batch_execute(&format!(
             "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
-             GRANT mp_auth_app, mp_dist_app, mp_identity_app, mp_platform_app TO {role};
+             GRANT mp_auth_app, mp_dist_app, mp_file_app, mp_identity_app, mp_platform_app TO {role};
              GRANT mp_auth_worker, mp_dist_worker, mp_notify_worker, mp_analytics_worker,
                    mp_audit_worker, mp_platform_worker, mp_identity_worker TO {role} WITH INHERIT FALSE, SET TRUE;
              GRANT SELECT ON public.__diesel_schema_migrations TO {role};
@@ -267,37 +270,42 @@ impl NativeAccountStack {
         let auth = HttpServer::new(move || {
             let client = client.clone();
             let backend = backend.clone();
-            App::new().service(web::scope("/oauth2").default_service(web::post().to(
-                move |request: HttpRequest, body: web::Bytes| {
-                    let mut forward = client
-                        .post(format!("{backend}{}", request.path()))
-                        .header("Host", "127.0.0.1");
-                    for name in [
-                        "authorization",
-                        "content-type",
-                        "x-host-key",
-                        "x-host-ts",
-                        "x-host-sign",
-                        "x-device-session",
-                        "x-wire2-device-key",
-                        "x-wire2-device-proof",
-                        "x-request-id",
-                        "x-sdk-version",
-                    ] {
-                        if let Some(value) = request.headers().get(name) {
-                            forward = forward.header(name, value.as_bytes());
-                        }
+            let relay = move |request: HttpRequest, body: web::Bytes| {
+                let method =
+                    reqwest::Method::from_bytes(request.method().as_str().as_bytes()).unwrap();
+                let path = request.uri().path_and_query().unwrap();
+                let mut forward = client
+                    .request(method, format!("{backend}{path}"))
+                    .header("Host", "127.0.0.1");
+                for name in [
+                    "authorization",
+                    "content-type",
+                    "x-host-key",
+                    "x-host-ts",
+                    "x-host-sign",
+                    "x-device-session",
+                    "x-wire2-device-key",
+                    "x-wire2-device-proof",
+                    "x-request-id",
+                    "x-sdk-version",
+                ] {
+                    if let Some(value) = request.headers().get(name) {
+                        forward = forward.header(name, value.as_bytes());
                     }
-                    async move {
-                        let reply = forward.body(body).send().await.unwrap();
-                        let status =
-                            actix_web::http::StatusCode::from_u16(reply.status().as_u16()).unwrap();
-                        HttpResponse::build(status)
-                            .content_type("application/json")
-                            .body(reply.bytes().await.unwrap())
-                    }
-                },
-            )))
+                }
+                async move {
+                    let reply = forward.body(body).send().await.unwrap();
+                    let status =
+                        actix_web::http::StatusCode::from_u16(reply.status().as_u16()).unwrap();
+                    HttpResponse::build(status)
+                        .content_type("application/json")
+                        .body(reply.bytes().await.unwrap())
+                }
+            };
+            App::new()
+                .service(web::scope("/oauth2").default_service(web::post().to(relay.clone())))
+                .route("/v1/open/store:push", web::post().to(relay.clone()))
+                .route("/v1/open/store", web::get().to(relay))
         })
         .workers(1)
         .listen(listener)

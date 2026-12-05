@@ -714,3 +714,4 @@
 | 2026-12-05 | BF-20261205-ANDROID-SUSPEND-GATE-01 | Android 发布检查可漏掉同步 Kotlin 接口 | F6 / Kotlin 发布 | JNI 符号和 Kotlin 类名不足以确认接口会挂起 | 同步 `bindApp` 负向回归、两种接口挂起声明和三 ABI 制品校验 | [详情](docs/bugfix/BugFix-20261205-android-suspend-gate.md) |
 | 2026-12-05 | BF-20261205-OPEN-STORE-SYNC-01 | 已登记的 Open Store 同步接口未提供路由 | F6 / Open API | 仅有契约登记和存储表 | PostgreSQL 实库复现 404，验收版本写入、冲突、墓碑、幂等和应用用户隔离 | [详情](docs/bugfix/BugFix-20261205-open-store-sync.md) |
 | 2026-12-05 | BF-20261205-SDK-STORE-SYNC-01 | Store 无法恢复未确认的云同步批次 | F6 / SDK Store | 本地值与待推送版本尚无持久化检查点 | SQLite 回环重放、冲突与账号隔离，Chrome IndexedDB 重开绑定 | [详情](docs/bugfix/BugFix-20261205-sdk-store-sync.md) |
+| 2026-12-05 | BF-20261205-SDK-STORE-LIVE-01 | 双设备验收无法经签发域请求 Open Store | F6 / 原生账号夹具 | 本地签发域代理仅转发 OAuth | 真实发码、分发授权、两个 SDK 实例同步及 PostgreSQL 墓碑回读 | [详情](docs/bugfix/BugFix-20261205-sdk-store-sync.md) |
