@@ -181,6 +181,19 @@ impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
 
 #[async_trait::async_trait]
 impl CorePlatformMediaCompositionProcessor for PlatformMediaCompositionProcessorAdapter {
+    async fn uses_sdk_webm_frames(&self) -> bool {
+        let processor = self.processor.clone();
+        tokio::task::spawn_blocking(move || {
+            processor
+                .probe_composition_capabilities_json()
+                .ok()
+                .and_then(|caps| serde_json::from_str::<serde_json::Value>(&caps).ok())
+                .is_some_and(|caps| caps["app_session"]["webm_frame_source"] == "sdk_png_v1")
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     async fn compose_media(
         &self,
         request: CorePlatformMediaCompositionRequest,

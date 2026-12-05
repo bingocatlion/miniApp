@@ -2196,6 +2196,11 @@ pub trait PlatformMediaProcessor: Send + Sync {
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
 pub trait PlatformMediaCompositionProcessor: Send + Sync {
+    /// Opts into the SDK's prepared PNG sequence for scoped WebM application tracks.
+    async fn uses_sdk_webm_frames(&self) -> bool {
+        false
+    }
+
     async fn compose_media(
         &self,
         request: PlatformMediaCompositionRequest,

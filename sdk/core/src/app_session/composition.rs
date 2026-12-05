@@ -1,7 +1,7 @@
 //! Application composition with signed sources and SDK-owned scratch files.
 
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -10,12 +10,16 @@ use mp_kernel::ids::PublicIdKind;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     file::{PlatformMediaCompositionProcessor, PlatformMediaCompositionRequest},
-    media::{composition::validate_request, unsupported_error, MediaTaskRequest},
+    media::{composition::validate_request, unsupported_error, webm, MediaTaskRequest},
     SdkError, SdkResult,
 };
+
+static WEBM_WORKERS: Semaphore = Semaphore::const_new(2);
 
 use super::{
     video::{path_string, verify_mp4, video_io, VideoTask},
@@ -147,6 +151,26 @@ async fn compose(
         ended = task.ended(&lifetime) => { ended?; return Err(SdkError::operation_cancelled()); }
         result = stage_sources(&app, &mut request.timeline, inputs.path()) => result?,
     };
+    if request.timeline["tracks"]
+        .as_array()
+        .is_some_and(|tracks| tracks.iter().any(|track| track["kind"] == "webm"))
+    {
+        let stop = CancellationToken::new();
+        task.wait_for_encoder(
+            &lifetime,
+            async {
+                if processor.uses_sdk_webm_frames().await {
+                    prepare_webm_tracks(&mut request.timeline, inputs.path(), &stop).await?;
+                }
+                Ok(())
+            },
+            || async {
+                stop.cancel();
+                Ok(())
+            },
+        )
+        .await?;
+    }
     let output = folder.path().join("composition.mp4");
     let request_json = serde_json::to_string(&request)
         .map_err(|_| SdkError::serialization("invalid native composition request"))?;
@@ -228,4 +252,72 @@ async fn stage_sources(
             json!({"kind":"cached_file", "file_id":reference, "local_path":path_string(path)?});
     }
     Ok(staged)
+}
+
+/// Adds prepared frame data to the tracks that consume the same staged WebM source.
+async fn prepare_webm_tracks(
+    timeline: &mut Value,
+    directory: &Path,
+    cancel: &CancellationToken,
+) -> SdkResult<()> {
+    let _worker = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(SdkError::operation_cancelled()),
+        permit = WEBM_WORKERS.acquire() => permit.map_err(|_| video_io())?,
+    };
+    let tracks = timeline["tracks"]
+        .as_array_mut()
+        .ok_or_else(|| SdkError::invalid_input("invalid composition tracks"))?;
+    let mut prepared = HashMap::<PathBuf, Value>::new();
+    for track in tracks.iter_mut().filter(|track| track["kind"] == "webm") {
+        let source = &mut track["source"];
+        let path = source["local_path"]
+            .as_str()
+            .map(PathBuf::from)
+            .ok_or_else(video_io)?;
+        let manifest = match prepared.entry(path.clone()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let stop = cancel.clone();
+                let directory = directory.to_owned();
+                let decoded =
+                    tokio::task::spawn_blocking(move || webm::prepare(&path, &directory, &stop))
+                        .await
+                        .map_err(|_| video_io())??;
+                entry.insert(serde_json::to_value(decoded).map_err(|_| video_io())?)
+            }
+        };
+        source["webm_frames"] = manifest.clone();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn should_share_prepared_frames_when_two_tracks_reference_the_same_webm() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("overlay.webm");
+        std::fs::write(
+            &source,
+            include_bytes!("../../tests/fixtures/media/alpha-vp9.webm"),
+        )
+        .unwrap();
+        let track = json!({"kind":"webm","source":{"file_id":"asset","local_path":source}});
+        let mut timeline = json!({"tracks":[track.clone(),track,{"kind":"video","source":{"local_path":"base.mp4"}}]});
+
+        prepare_webm_tracks(&mut timeline, folder.path(), &CancellationToken::new())
+            .await
+            .unwrap();
+
+        let first = &timeline["tracks"][0]["source"]["webm_frames"];
+        assert_eq!(first, &timeline["tracks"][1]["source"]["webm_frames"]);
+        assert_eq!(first["duration_us"], 200_000);
+        assert_eq!(first["frames"][1]["at_us"], 100_000);
+        assert!(Path::new(first["frames"][1]["local_path"].as_str().unwrap()).is_file());
+        assert_eq!(timeline["tracks"][0]["source"]["local_path"], json!(source));
+        assert!(timeline["tracks"][2]["source"].get("webm_frames").is_none());
+    }
 }

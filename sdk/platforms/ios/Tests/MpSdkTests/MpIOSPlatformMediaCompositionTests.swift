@@ -52,7 +52,8 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
         let probe = try MpIOSPlatformMediaCompositionProcessor().probeCompositionCapabilitiesJson()
         let capabilities = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(probe.utf8)) as? [String: Any])
         let app = try XCTUnwrap(capabilities["app_session"] as? [String: Any])
-        XCTAssertEqual(app["tracks"] as? [String], ["video", "audio", "image", "tgs"])
+        XCTAssertEqual(app["tracks"] as? [String], ["video", "audio", "image", "tgs", "webm"])
+        XCTAssertEqual(app["webm_frame_source"] as? String, "sdk_png_v1")
         XCTAssertEqual(app["image_keyframe_interpolation"] as? [String], ["linear", "hold"])
         XCTAssertEqual(capabilities["tracks"] as? [String], ["video"])
     }
@@ -184,6 +185,60 @@ final class MpIOSPlatformMediaCompositionTests: XCTestCase {
         XCTAssertGreaterThan(try sample(500, x: 269)[1], 185)
         XCTAssertLessThan(try XCTUnwrap(sample(500, x: 218).max()), 35)
         XCTAssertLessThan(try XCTUnwrap(sample(600, x: 269).max()), 35)
+    }
+
+    /// Reads mixed-rate WebM frames at their supplied timestamps after trim and loop.
+    func testComposesPreparedWebmUsingItsVariablePresentationTimes() throws {
+        let folder = try workspace()
+        let source = folder.appendingPathComponent("source.mp4")
+        let overlay = folder.appendingPathComponent("staged.webm")
+        let destination = folder.appendingPathComponent("webm.mp4")
+        try makeSource(at: source)
+        try Data([0x1a, 0x45, 0xdf, 0xa3]).write(to: overlay)
+        var stagedFrames: [[String: Any]] = []
+        for (index, atUs) in [0, 70_000, 185_000].enumerated() {
+            let frame = folder.appendingPathComponent("frame-\(index).png")
+            try makeImage(at: frame, red: index == 0 ? 1 : 0, green: index == 1 ? 1 : 0,
+                          blue: index == 2 ? 1 : 0, withTopStripe: index == 1)
+            stagedFrames.append(["at_us": atUs, "local_path": frame.path])
+        }
+        func webmTrack(_ id: String, x: Double, loops: Bool) -> [String: Any] {
+            [
+                "id": id, "kind": "webm",
+                "source": ["local_path": overlay.path,
+                           "webm_frames": ["duration_us": 217_000, "frames": stagedFrames]],
+                "time": ["start_ms": 200, "duration_ms": 500, "source_start_ms": 40],
+                "render": ["loop": loops, "background": "transparent"],
+                "transform": ["center": ["x": x, "y": 0.5], "size": ["width": 0.32, "height": 0.32]],
+            ]
+        }
+        let tracks: [[String: Any]] = [
+            ["id": "base", "kind": "video", "source": ["local_path": source.path]],
+            webmTrack("once", x: 0.3, loops: false),
+            webmTrack("loop", x: 0.7, loops: true),
+        ]
+        let request = try encode([
+            "options": ["app_session": true],
+            "timeline": ["duration_ms": 1_000, "canvas": ["width": 320, "height": 240], "tracks": tracks],
+            "output": ["resolution": ["width": 320, "height": 240], "fps": 30],
+        ])
+        _ = try MpIOSPlatformMediaCompositionProcessor().composeMediaJson(requestJson: encode([
+            "task_id": "test-webm", "output_local_path": destination.path, "request_json": request,
+        ]))
+
+        let generator = exactFrames(in: destination)
+        func sample(_ time: Int64, x: Int = 96, y: Int = 120) throws -> [UInt8] {
+            try sampleColor(time, x: x, y: y, from: generator)
+        }
+        XCTAssertLessThan(try XCTUnwrap(sample(100).max()), 35)
+        XCTAssertGreaterThan(try sample(200)[0], 185)
+        XCTAssertGreaterThan(try sample(300)[1], 185)
+        XCTAssertTrue((65 ... 165).contains(try sample(300, y: 90)[1]))
+        XCTAssertGreaterThan(try sample(367)[2], 185)
+        XCTAssertLessThan(try XCTUnwrap(sample(400).max()), 35)
+        XCTAssertGreaterThan(try sample(400, x: 224)[0], 185)
+        XCTAssertGreaterThan(try sample(500, x: 224)[1], 185)
+        XCTAssertLessThan(try XCTUnwrap(sample(733, x: 224).max()), 35)
     }
 
     /// Uses the stable media error and leaves no draft when a staged TGS is malformed.

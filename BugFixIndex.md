@@ -740,3 +740,4 @@
 | 2026-12-06 | BF-20261206-ANDROID-COMPOSITION-TGS-01 | Android 应用合成拒绝 TGS 动态图层 | F6 / Android Media3 | 宿主渲染器仅接收静态图像 | API 34 回读 TGS 源偏移、透明像素、循环、单次播放结束和坏文件清理 | [详情](docs/bugfix/BugFix-20261206-android-tgs-composition.md) |
 | 2026-12-06 | BF-20261206-IOS-COMPOSITION-TGS-01 | iOS 应用合成拒绝 TGS 动态图层 | F6 / AVFoundation | 宿主渲染器仅接收静态图像，离屏 Lottie 图层需要显式布局 | 回读 TGS 源偏移、透明像素、循环、关键帧、单次播放结束和坏文件清理 | [详情](docs/bugfix/BugFix-20261206-ios-tgs-composition.md) |
 | 2026-12-06 | BF-20261206-WEBM-COMPOSITION-ALPHA-01 | WebM RGBA 图层丢失透明度 | F6 / FFmpeg | 默认 VP8／VP9 解码器只读取颜色数据，解码后的颜色还会被重复去预乘 | 回读 VP8／VP9 两帧的透明区、半透明 Alpha 和 RGB | [详情](docs/bugfix/BugFix-20261206-webm-composition-alpha.md) |
+| 2026-12-06 | BF-20261206-IOS-WEBM-COMPOSITION-01 | iOS 默认应用合成拒绝 WebM 图层 | F6 / Rust 与 AVFoundation | 宿主缺少能读取 VP8／VP9 的颜色及 Alpha 的通用素材入口 | 授权文件记录、PNG 帧与时间戳、导出 MP4 像素回读 | [详情](docs/bugfix/BugFix-20261206-ios-webm-composition.md) |

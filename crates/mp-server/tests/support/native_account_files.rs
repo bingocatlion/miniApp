@@ -60,7 +60,7 @@ async fn open_host(
          INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id)
              SELECT tenant_id, id, 'production', app_id FROM mp_miniapp.miniapp WHERE app_id='{app}';
          INSERT INTO mp_platform.platform_settings (key, value)
-             VALUES ('file_content_types', '[\"text/plain\",\"video/mp4\"]');",
+             VALUES ('file_content_types', '[\"text/plain\",\"video/mp4\",\"video/webm\"]');",
     )).unwrap();
 
     let signer = SigningKey::from_bytes(&[0x45; 32]);
@@ -112,14 +112,16 @@ async fn bind(sdk: &MpSdk, app: &str) -> Arc<AppSession> {
 }
 
 const COMPOSITION_SOURCE: &[u8] = b"\0\0\0\x18ftypisom\0\0\0\0isommp42";
+const COMPOSITION_WEBM: &[u8] =
+    include_bytes!("../../../../sdk/core/tests/fixtures/media/alpha-vp9.webm");
 const COMPOSITION_RESULT: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom";
 
 struct FixtureComposition;
 
 impl PlatformMediaCompositionProcessor for FixtureComposition {
-    /// Advertises the fixture's MP4 timeline processor.
+    /// Opts into decoded frame staging for the fixture's MP4 timeline processor.
     fn probe_composition_capabilities_json(&self) -> Result<String, SdkError> {
-        Ok("{}".into())
+        Ok(json!({"app_session":{"webm_frame_source":"sdk_png_v1"}}).to_string())
     }
 
     /// Requires the approved input to be staged independently from the output.
@@ -143,6 +145,22 @@ impl PlatformMediaCompositionProcessor for FixtureComposition {
             request["output"]["resolution"],
             json!({"width":320,"height":240})
         );
+        let overlay = &request["timeline"]["tracks"][1]["source"];
+        let sealed_webm = std::path::Path::new(overlay["local_path"].as_str().unwrap());
+        assert!(sealed_webm.starts_with(source.parent().unwrap()));
+        assert_eq!(std::fs::read(sealed_webm).unwrap(), COMPOSITION_WEBM);
+        let manifest = &overlay["webm_frames"];
+        assert_eq!(manifest["duration_us"], 200_000);
+        let frames = manifest["frames"].as_array().unwrap();
+        assert_eq!(frames.len(), 2);
+        for (index, frame) in frames.iter().enumerate() {
+            assert_eq!(frame["at_us"], 100_000 * index);
+            let png = std::path::Path::new(frame["local_path"].as_str().unwrap());
+            assert!(png.starts_with(source.parent().unwrap()));
+            assert!(std::fs::read(png)
+                .unwrap()
+                .starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
         std::fs::write(output, COMPOSITION_RESULT).unwrap();
         Ok(
             json!({"engine":"fixture","output_local_path":output,"mime_type":"video/mp4"})
@@ -201,12 +219,24 @@ async fn should_compose_from_files_owned_by_the_application_launch() {
         )
         .await
         .unwrap();
+    let webm = app
+        .upload_file(
+            "sticker.webm".into(),
+            "video/webm".into(),
+            COMPOSITION_WEBM.to_vec(),
+        )
+        .await
+        .unwrap();
     let payload = json!({
         "timeline": {
             "duration_ms": 250,
             "canvas": {"width":320,"height":240},
-            "tracks":[{"id":"base","kind":"video","source":{"file_id":file},
-                "time":{"start_ms":0,"duration_ms":250,"source_start_ms":150}}]
+            "tracks":[
+                {"id":"base","kind":"video","source":{"file_id":file},
+                 "time":{"start_ms":0,"duration_ms":250,"source_start_ms":150}},
+                {"id":"sticker","kind":"webm","source":{"file_id":webm},
+                 "transform":{"center":{"x":0.5,"y":0.5},"size":{"width":0.4,"height":0.4}}}
+            ]
         },
         "output": {"container":"mp4", "resolution":{"width":320,"height":240}}
     });

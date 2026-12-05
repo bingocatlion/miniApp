@@ -210,6 +210,8 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 
 iOS 和 Android 的 `kind: "tgs"` 轨通过 `source.file_id` 引用 TGS 素材。动画时钟从 `time.source_start_ms` 加上轨道内经过的时间计算，变换关键帧仍使用轨道相对时间。`render.background` 采用 `transparent`。`render.loop` 默认开启，关闭时在素材结束后透明。 [调用示例](miniapp-js-api.md#tgs-动态素材)
 
+iOS 还支持以 `kind: "webm"` 引用已发布的 VP8 或 VP9 WebM 文件，沿用相同的素材偏移、循环和关键帧设置。渲染器按素材自身的帧时间戳选择绘制内容。 [调用示例](miniapp-js-api.md#webm-动态素材)
+
 `compose` 的 `output.fps` 为可选整数，iOS 与 Android 均按设备能力支持。Android 在输出时间线上取样并核对封装后的实际帧时间。无法达到指定帧率时，任务以 9016 结束。 [宿主配置](bindings.md#swift-和-kotlin-的应用视频合成)
 
 ### MPStore `[C:store]`

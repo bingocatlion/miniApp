@@ -22,7 +22,7 @@ struct IOSAppVideoComposition {
         }
         let baseTracks = tracks.filter { $0["kind"] as? String == "video" }
         let audioTracks = tracks.filter { $0["kind"] as? String == "audio" }
-        let overlays = tracks.filter { ["image", "tgs"].contains($0["kind"] as? String ?? "") }
+        let overlays = tracks.filter { ["image", "tgs", "webm"].contains($0["kind"] as? String ?? "") }
         guard baseTracks.count == 1, tracks.count == 1 + audioTracks.count + overlays.count,
               let track = baseTracks.first,
               Self.usesDefaultTransform(track["transform"]), let input = Self.sourceURL(track) else {

@@ -53,14 +53,23 @@ struct IOSImageCompositionLayers {
             let remaining = durationMs - start
             let duration = min(time["duration_ms"] as? Int64 ?? remaining, remaining)
             guard duration > 0 else { throw IOSAppVideoComposition.unsupported() }
-            if track["kind"] as? String == "tgs" {
-                let render = track["render"] as? [String: Any] ?? [:]
+            let kind = track["kind"] as? String
+            let render = track["render"] as? [String: Any] ?? [:]
+            if kind == "tgs" || kind == "webm" {
                 let background = (render["background"] as? String ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 guard background.isEmpty || background == "transparent" else { throw IOSAppVideoComposition.unsupported() }
+            }
+            let loops = render["loop"] as? Bool ?? true
+            if kind == "tgs" {
                 let frames = try IOSTgsCompositionFrames(url: url,
                     pixelSize: CGSize(width: width * canvas.width, height: height * canvas.height),
-                    sourceStartMs: sourceStartMs, loops: render["loop"] as? Bool ?? true)
+                    sourceStartMs: sourceStartMs, loops: loops)
+                imageAt = frames.image(at:)
+            } else if kind == "webm" {
+                let source = track["source"] as? [String: Any]
+                let frames = try IOSWebMCompositionFrames(input: url, manifest: source?["webm_frames"],
+                    sourceStartMs: sourceStartMs, loops: loops)
                 imageAt = frames.image(at:)
             } else {
                 guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) == 1,
