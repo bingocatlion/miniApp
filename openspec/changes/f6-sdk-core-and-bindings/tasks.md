@@ -13,6 +13,7 @@
   - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
   - 2026-12-05 修复 `sdk-core` 在原生 runner 启用 WASM 管理 feature 导致测试步骤退出的问题。原生默认与动画套件分别执行，三种管理 feature 通过矩阵独立验证预期拒绝。实际工作流 shell 的正反回归已在本机通过，远端作业验收仍待执行。 [回归记录](../../../docs/bugfix/BugFix-20261205-sdk-native-ci-management.md)
+  - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）

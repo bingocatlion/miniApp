@@ -9,3 +9,5 @@
 ```sh
 node --test scripts/ci/source-workflows.test.mjs
 ```
+
+本机执行两条实际 Cargo 命令时，一次历史合同制品混用导致编译失败。按包清理 dev 制品后加载当前合同版本。默认套件 396 项和动画套件 410 项通过，零失败，各有 51 项既有 ignored。 [原生测试回执](../gates/evidence/f6-sdk-native-suites-20261205/receipt.json)
