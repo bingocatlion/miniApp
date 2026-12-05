@@ -9,7 +9,7 @@
 - `mvp1-web-pages` 交付：租户审核队列与工作台（共享组件，`stage=tenant`）、租户设置页骨架（general、只读的 review-mode）、租户 Owner 接受邀请与首次 TOTP 登记路由（T-44、T-45 的 MVP1 裁决）、运营 `apps` 的强制下架（返回 3902，但 MVP1 没有审批页）。
 - 依赖方向沿用 f8：`apps/* → packages/console-sdk-adapter → @mp/console-sdk`，`apps/* → packages/shared → packages/locales`。`packages/shared` 不 import SDK 的面包，也不 import 任何 app。
 - §5.2 的缺口在计划中只有问题，没有「建议裁决方向」。下文 G 组给出的方向都是本 change 的建议，全部标为**待确认**，由第 1 阶段任务交契约负责人裁决。
-- MVP2 后端方法所在的 change 待建。后端未就绪前页面对 mock 开发，验收只在真实测试实例上进行（同 f8 D8）。
+- 搜索方法由 [mvp2-search-backend](../mvp2-search-backend/proposal.md) 跟踪，其余待接入的方法按各阶段依赖登记。后端未就绪前页面对 mock 开发，验收只在真实测试实例上进行（同 f8 D8）。
 
 ## Goals / Non-Goals
 
