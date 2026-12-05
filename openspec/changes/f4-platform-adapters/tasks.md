@@ -142,14 +142,16 @@
   - DuckDB 实库验证 7 天界线、逐租户日频、跨重启周频检查点与过期重放。SA-05 对照 ClickHouse 实际 TTL 合并后的查询；定期调用接入 10.5。
 
 ## 12. 分析：ClickHouse 实现（第 12–13 周，BE1）
-- [ ] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
+- [x] 12.1 实现 ClickHouse DDL 双模板（单节点 `MergeTree` / 集群 `ReplicatedMergeTree ON CLUSTER`，按月分区、`tenant_id` 首排序键、`retention_days` 列级 TTL、两个物化视图、`mp_flush_log`）；验证：L1 两模板渲染结果列定义一致、单节点容器建表成功
   - 2026-11-24 两模板渲染通过，本机隔离 ClickHouse 26.12.1.363 两次建表成功，实测 TTL 定义和两张物化视图。单节点容器验收待补。
+  - 2026-12-05 直接复用仓库的 DDL 渲染函数，两项模板用例通过。ARM64 ClickHouse 24.10.2.80 通过本机 Compose 鉴权连接和两轮建表，实查四个对象、分区、排序键、TTL 和初次写入的视图结果。 [容器回执](../../../docs/gates/evidence/f4-clickhouse-compose-schema-20261205/receipt.json)
 - [x] 12.2 实现 `write_batch_idempotent`（`insert_deduplication_token`、`mp_flush_log` 区间跳过）；验证：L2 同一区间写两次结果不变
   - 单节点实库验证同批重放、迟到 ID、水位写失败后重开并重放不同范围；明细和两类物化视图计数均符合预期。
 - [x] 12.3 实现六个查询（读物化视图与明细）与租户过滤；验证：SA-05 中 ClickHouse 部分对 fixture 期望值通过
   - 本机 ClickHouse 26.12.1.363 与 DuckDB 2.0.0 六项逐项相等，验证同设备跨日期和租户、当前视图与历史明细合并，以及历史过期事件不可见。
 - [ ] 12.4 本地 compose 增加 `analytics` profile（ClickHouse 28123 / 29009）并更新部署文档；验证：`docker compose --profile analytics up -d` 后契约测试连接成功
   - profile、端口绑定、挂载和健康检查通过 `docker compose config` 检查。相同账号配置在本机独立 ClickHouse 启用鉴权并通过 5 项契约。Docker Engine 请求超时，待 24 容器连接验证。
+  - 2026-12-05 实际启动 `analytics` profile 的 ClickHouse 24 容器，回环鉴权与建表通过。Rust 客户端的完整 HTTP 契约仍需在此容器上执行。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-11-24-f4-analytics.md#2026-12-05-clickhouse-24-容器)
 
 ## 13. 分析：双后端契约与隐私验收（第 13 周，BE1）
 - [ ] 13.1 运行 SA-05：同一 fixture 在 DuckDB 与 ClickHouse 六指标逐行相等、`dedup_key` 去重一致；验证：CI job `analytics-parity` 绿

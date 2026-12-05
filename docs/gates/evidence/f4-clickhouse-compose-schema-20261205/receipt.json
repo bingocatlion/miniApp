@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "task": "F4 12.1 standalone and replicated ClickHouse schema",
+  "source_revision": "c1e6910d1b47a9c9d5aff96d6c275fb159e4d114",
+  "compose_profile": "analytics",
+  "image_id": "sha256:2113951827761e37c386b37f716dbdf8522b9172488a44b97a96fe6059e172a8",
+  "architecture": "arm64",
+  "clickhouse_version": "24.10.2.80",
+  "standalone": {
+    "compose_health": "healthy",
+    "http_scope": "loopback",
+    "http_authentication_tested": true,
+    "schema_runs": 2,
+    "tables": [
+      {
+        "name": "mp_dau_mv",
+        "engine": "MaterializedView"
+      },
+      {
+        "name": "mp_events",
+        "engine": "MergeTree"
+      },
+      {
+        "name": "mp_flush_log",
+        "engine": "ReplacingMergeTree"
+      },
+      {
+        "name": "mp_launch_mv",
+        "engine": "MaterializedView"
+      }
+    ],
+    "partition_key": "toYYYYMM(ts)",
+    "sorting_key": "tenant_id, app_id, event, ts",
+    "row_ttl_uses_retention_days": true,
+    "insert_deduplication_window": 1024,
+    "initial_insert": {
+      "events": 3,
+      "dau": 1,
+      "launches": 2
+    }
+  },
+  "direct_sql_replay": {
+    "deduplication_options": {
+      "async_insert": "0",
+      "insert_deduplicate": "1",
+      "deduplicate_blocks_in_dependent_materialized_views": "1"
+    },
+    "result": {
+      "events": 3,
+      "dau": 1,
+      "launches": 4
+    }
+  },
+  "ddl_render_tests": {
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0
+  },
+  "raw_artifacts": [
+    {
+      "file": "standalone.sql",
+      "sha256": "e623a2b4356f8223f48dbe2a5c90d32fd99a1fa65efb9e25f8dc54e8e07413c2"
+    },
+    {
+      "file": "replicated.sql",
+      "sha256": "787f4d602ff3183004956995c18e00b93bd0378c82cb5a7c1579978081c0bc25"
+    },
+    {
+      "file": "dedup.sql",
+      "sha256": "50961d1d9610bc9ffb9cca2f8c77ff00168f6a2135d27aa92afbe7e73158d6f0"
+    },
+    {
+      "file": "schema-tests.log",
+      "sha256": "1eb58f6676bc141b336a0be854db5a454f9d09ac3c1eb11e3ba4f02690439d72"
+    },
+    {
+      "file": "schema-result.json",
+      "sha256": "eb05e6588fa617552cb2daac8f6fd2efbf0d73c3be443249c0468b2c7eed9f4f"
+    }
+  ]
+}
