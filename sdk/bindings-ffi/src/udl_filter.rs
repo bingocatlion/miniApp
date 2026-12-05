@@ -477,6 +477,7 @@ mod tests {
             "interface BridgeCallError",
             "bridge_invoke_with_details(",
             "bridge_subscribe_with_details(",
+            "resolve_private_push_peer(",
         ] {
             assert!(
                 !only_im.contains(name),
@@ -499,6 +500,7 @@ mod tests {
             "dictionary SdkConfig",
             "interface SdkUpdateListener",
             "register_push_token(",
+            "resolve_private_push_peer(",
         ] {
             assert!(!filtered.contains(api), "host-only bindings expose {api}");
         }

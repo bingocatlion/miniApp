@@ -675,6 +675,16 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         cfg!(feature = "im")
     );
     assert_eq!(
+        swift.contains("func resolvePrivatePushPeer(sessionRef: String) async throws  -> Int64?"),
+        cfg!(feature = "im")
+    );
+    assert_eq!(
+        kotlin.contains(
+            "suspend fun resolvePrivatePushPeer(sessionRef: kotlin.String): kotlin.Long?"
+        ),
+        cfg!(feature = "im")
+    );
+    assert_eq!(
         swift.contains("case PlatformRejected(failure: PlatformRequestFailure"),
         cfg!(feature = "im")
     );

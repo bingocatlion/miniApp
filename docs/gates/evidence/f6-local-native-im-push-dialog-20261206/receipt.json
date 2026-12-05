@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 12.2 native bound IM notification lookup",
+  "base_revision": "f0064a03cba672a485f27aad623d7ab39572920d",
+  "runtime": {
+    "postgres": "local Docker PostgreSQL 17",
+    "wire2": "loopback WSS and platform Auth"
+  },
+  "red": {
+    "test": "should_reconnect_bound_native_im_over_wss",
+    "failed_at": "resolve_private_push_peer",
+    "result": "not yet implemented"
+  },
+  "postgres_contracts": {
+    "passed": 3,
+    "failed": 0,
+    "ignored": 0,
+    "native_lookup": {
+      "participants_resolved_each_other": 2,
+      "offline_messages_and_history": 5,
+      "reference_origin": "persisted im_conversations.push_ref",
+      "unknown_reference": "empty",
+      "wrong_reference_kind": "rejected",
+      "closed_handle": "rejected"
+    },
+    "g4_resume": {
+      "checkedAt": "2026-12-05T23:20:38.510397+00:00",
+      "gate": "g4-im",
+      "offlineMessages": 5,
+      "offlinePositions": [
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "onlineMessages": 2,
+      "onlinePositions": [
+        1,
+        2
+      ],
+      "ptsDelta": 5,
+      "runRef": "01a24882-72a9-7111-980e-f9d35b075176",
+      "verifiedEndpoint": "wss://127.0.0.1:50975/ws",
+      "wireAppId": 2
+    },
+    "push_token_lifecycle": {
+      "hosts": 2,
+      "rotations": 1,
+      "logouts": 2
+    }
+  },
+  "ffi": {
+    "unit_passed": 168,
+    "host_passed": 14,
+    "failed": 0,
+    "ignored": 0
+  },
+  "generated_callers": {
+    "swift_typecheck": "passed",
+    "kotlin_jvm_compile": "passed"
+  },
+  "pending": [
+    "operating-system notification tap in native demos",
+    "APNs, FCM and Harmony delivery on real devices"
+  ]
+}

@@ -612,6 +612,21 @@ MP_TEST_F6_IM_SWIFT="$probe_dir/ImPlatformProbe" \
 
 合同启动两个独立的 Swift 进程。网关先验证在线双向私聊，再切断一端的 TCP 连接。SDK 报告离线后，对端提交五条消息。恢复连接后，原订阅按序收到消息，历史页返回相同位置。成功回执为 `BOUND_SWIFT_IM_PASS`。
 
+#### 普通私聊通知跳转
+
+宿主收到 `type=im` 且 `session_ref` 为 `conv_…` 的通知后，使用当前账号的 `AppSession.im()` 重连。等待应用报告 `im=CaughtUp` 后，在该绑定的 `ImClient` 上解析通知引用。返回的对端账号 ID 可交给现有私聊页面，页面按当前账号和对端读取历史。返回空值时停留在会话列表。
+
+```swift
+func privateNotificationPeer(_ im: ImClient, sessionRef: String) async throws -> Int64? {
+    try await im.resolvePrivatePushPeer(sessionRef: sessionRef)
+}
+```
+
+```kotlin
+suspend fun privateNotificationPeer(im: ImClient, sessionRef: String): Long? =
+    im.resolvePrivatePushPeer(sessionRef = sessionRef)
+```
+
 #### Kotlin JVM 私聊实库合同
 
 Kotlin JVM 使用同一 Auth、PostgreSQL 17 和 WSS 合同。运行依赖 JDK 21、Kotlin 标准库、协程、JNA 和 `org.json`。将编译器类路径设为 `KOTLIN_COMPILER_CP`，将运行依赖类路径设为 `KOTLIN_RUNTIME_CP`。将 `SDK_DYLIB_DIR` 指向与 `SDK_BUILD_OUT` 同次编译的原生动态库目录。本地 macOS 可用 Mach-O LLD 从同次静态库重链接动态库。

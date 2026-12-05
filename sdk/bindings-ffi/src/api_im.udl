@@ -347,6 +347,9 @@ interface ImClient {
 
     [Async, Throws=SdkError]
     ImHistoryPage history(string conversation, ImHistoryQuery query);
+
+    [Async, Throws=SdkError]
+    i64? resolve_private_push_peer(string session_ref);
     // @feature(host) end
 
     [Async, Throws=SdkError]

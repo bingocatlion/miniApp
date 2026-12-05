@@ -216,6 +216,18 @@ impl AppImSession {
         self.lease.check()
     }
 
+    /// Resolves a private notification on the current synchronized Wire2 channel.
+    pub async fn resolve_private_push_peer(&self, session_ref: &str) -> SdkResult<Option<i64>> {
+        self.runtime()?;
+        let dialog = self
+            .messages
+            .resolve_push_dialog(session_ref)
+            .await
+            .map_err(SdkError::into_host_error)?;
+        self.lease.check()?;
+        Ok(dialog.map(|dialog| dialog.peer_id))
+    }
+
     /// Sends canonical PLAIN envelopes on the current authenticated link.
     pub async fn send(&self, request: MessagesSendRequest) -> SdkResult<MessagesSendResponse> {
         self.runtime()?;

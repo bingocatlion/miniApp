@@ -316,6 +316,19 @@ impl ImClient {
         self.runtime.run_blocking(move || page.try_into()).await?
     }
 
+    /// Resolves the opaque reference delivered with a private message notification.
+    #[cfg(feature = "host")]
+    pub async fn resolve_private_push_peer(&self, session_ref: String) -> FfiResult<Option<i64>> {
+        let ImBackend::Bound(session) = &self.backend else {
+            return Err(SdkError::feature_not_supported());
+        };
+        let session = session.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { session.resolve_private_push_peer(&session_ref).await })
+            .await??)
+    }
+
     /// Disconnects the native socket and retains local access.
     pub async fn disconnect(&self) -> FfiResult<()> {
         #[cfg(feature = "host")]

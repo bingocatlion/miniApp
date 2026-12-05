@@ -1185,6 +1185,8 @@ await sdk.onHostLogout()
 
 SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑定、OAuth 缓存、设备会话缓存和启动票据失效，并终止绑定的 IM 连接。设备登记、清单令牌和持久化应用数据保留。如果配置了平台 IM，SDK 使用退出账号的设备会话和已登记的签名端口建立临时 Wire2 通道，按当前设备解绑其推送端点。这个流程适用于原应用通道已经断开的场景。远端解绑失败时，SDK 返回错误，本地账号仍然退出。
 
+普通私聊通知的 `session_ref` 使用不透明的 `conv_…` 引用。宿主恢复同一个 `AppSession.im()` 并等待 `im=CaughtUp` 后，可调用绑定会话的 `resolve_private_push_peer`。SDK 通过当前已认证的 Wire2 通道查询会话。确认当前账号可访问时返回对端账号 ID，找不到会话时返回 `None`。无效引用返回网关参数错误，已经退出的应用句柄返回 9010。 [Swift 和 Kotlin 示例](bindings.md#普通私聊通知跳转)
+
 使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可等待 `registerPushToken` 和 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。宿主结束等待后，已接收的登记或退出继续执行。平台账号凭据由提供它们的宿主执行服务端退出。
 
 Dart 和 Flutter 宿主可异步调用 `ImClient.fromPlatform`，把设备证明交给宿主密钥库。签名回调接收待签名的完整字节，在首次交换和续期时返回 64 字节 Ed25519 签名。

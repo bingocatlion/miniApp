@@ -4684,6 +4684,7 @@ async fn verify_bound_native_im(
     tenant: Uuid,
     wire_app_id: i64,
 ) {
+    use mp_kernel::ids::PublicIdKind;
     use mp_sdk_ffi::{ImHistoryQuery, ImPushTokenProvider, ImSendState, SdkError};
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use std::{sync::Arc, time::Duration};
@@ -4873,6 +4874,49 @@ async fn verify_bound_native_im(
         let json: serde_json::Value = serde_json::from_str(&message.message_json).unwrap();
         assert_eq!(json["key"]["convSeq"], message.conv_seq.to_string());
     }
+    #[derive(QueryableByName)]
+    struct NotificationReference {
+        #[diesel(sql_type = SqlUuid)]
+        push_ref: Uuid,
+    }
+    let notification = diesel::sql_query(
+        "SELECT push_ref FROM ab_im.im_conversations
+         WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(wire_app_id)
+    .bind::<BigInt, _>(lo.im_user_id)
+    .bind::<BigInt, _>(hi.im_user_id)
+    .get_result::<NotificationReference>(seed)
+    .unwrap();
+    let session_ref = PublicIdKind::ImConversation.encode(notification.push_ref.as_u128());
+    assert_eq!(
+        replacement
+            .resolve_private_push_peer(session_ref.clone())
+            .await
+            .unwrap(),
+        Some(peer.user_id().unwrap()),
+        "the recipient can open the notified private chat after reconnecting"
+    );
+    assert_eq!(
+        peer.resolve_private_push_peer(session_ref.clone())
+            .await
+            .unwrap(),
+        Some(replacement.user_id().unwrap()),
+        "each participant resolves the other account"
+    );
+    let unknown = PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
+    assert_eq!(
+        replacement
+            .resolve_private_push_peer(unknown)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(replacement
+        .resolve_private_push_peer("mp_ses_wrong_kind".into())
+        .await
+        .is_err());
     replacement
         .send(conversation.clone(), offline.clone(), "first queued".into())
         .await
@@ -4908,6 +4952,10 @@ async fn verify_bound_native_im(
 
     left.on_host_logout().await.unwrap();
     assert_eq!(push_owners(seed), 0);
+    assert!(matches!(
+        active.resolve_private_push_peer(session_ref).await,
+        Err(SdkError::ApiError { .. })
+    ));
     tokio::time::timeout(Duration::from_secs(5), async {
         while let Some(after) = first_events.recv().await {
             assert!(after.outgoing, "duplicate incoming notification {after:?}");
