@@ -315,12 +315,20 @@
   "dev.releases.create": {
     "request_schema": {
       "type": "object",
+      "required": [
+        "version_ref",
+        "ratio",
+        "expected_revision"
+      ],
       "properties": {
         "version_ref": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
         },
         "ratio": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
         },
         "note": {
           "type": "string"
@@ -328,15 +336,73 @@
         "expected_revision": {
           "type": "integer"
         }
-      },
-      "required": [
-        "version_ref",
-        "ratio",
-        "expected_revision"
-      ]
+      }
     },
     "response_schema": {
-      "x-loose": true
+      "type": "object",
+      "required": [
+        "release",
+        "revision"
+      ],
+      "properties": {
+        "release": {
+          "type": "object",
+          "required": [
+            "release_ref",
+            "version_ref",
+            "version_name",
+            "version_code",
+            "slot",
+            "ratio",
+            "state",
+            "created_at"
+          ],
+          "properties": {
+            "release_ref": {
+              "type": "string",
+              "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            },
+            "version_ref": {
+              "type": "string",
+              "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            },
+            "version_name": {
+              "type": "string"
+            },
+            "version_code": {
+              "type": "integer"
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "stable",
+                "candidate"
+              ]
+            },
+            "ratio": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "active"
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "created_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "revision": {
+          "type": "integer"
+        }
+      }
     }
   },
   "dev.releases.rollout": {

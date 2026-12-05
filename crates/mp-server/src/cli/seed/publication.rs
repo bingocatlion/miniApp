@@ -16,7 +16,6 @@ use mp_kernel::ids::PublicIdKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 use zip::ZipArchive;
 
@@ -27,7 +26,7 @@ use crate::{
     middleware::TenantContext,
     repository::{diesel_impl::TenantTx, RepositoryError},
     services::snapshot_reader::SnapshotReader,
-    storage::{create_storage_backend, ObjectKey},
+    storage::{create_storage_backend, package_integrity::matches_package_digest, ObjectKey},
 };
 
 const PACKAGE_LIMIT: u64 = 20 * 1024 * 1024;
@@ -239,14 +238,16 @@ pub(super) async fn publish(
     .await??;
     let storage = create_storage_backend(&config.filesystem);
     if existing.is_some() && storage.exists(bucket, publication.key.as_str()).await? {
-        let mut stored = Vec::new();
-        storage
+        let stored = storage
             .download_stream(bucket, publication.key.as_str())
-            .await?
-            .take(PACKAGE_LIMIT + 1)
-            .read_to_end(&mut stored)
             .await?;
-        if stored != publication.archive.bytes {
+        if !matches_package_digest(
+            stored,
+            publication.archive.bytes.len() as u64,
+            &publication.archive.hash,
+        )
+        .await?
+        {
             return Err(
                 SeedError::Setup("stored sample ZIP differs from the published digest").into(),
             );

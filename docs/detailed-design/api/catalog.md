@@ -68,7 +68,7 @@
 | `dev.versions.submit_review` | `POST /versions/{ver}:submit-review` | Editor+ | ✓ | `{expected_revision}` |
 | `dev.versions.withdraw` | `POST /versions/{ver}:withdraw` | Editor+ | ✓ | 条件：提交人本人，或 Admin+ |
 | `dev.reviews.get` | `GET /versions/{ver}/reviews` | Viewer+ | | 两级结果与原因 |
-| `dev.releases.create` | `POST /apps/{app}/releases` | Admin+ | ✓ | `{version_ref, ratio, note?, expected_revision}` → release |
+| `dev.releases.create` | `POST /apps/{app}/releases` | Admin+ | ✓ | `{version_ref, ratio, note?, expected_revision}` → 发布记录与应用修订，见 §11 |
 | `dev.releases.rollout` | `POST /releases/{rel}:rollout` | Admin+ | ✓ | `{ratio}` |
 | `dev.releases.rollback` | `POST /apps/{app}/releases:rollback` | Admin+ | ✓ | `{to_version_ref?}`（默认上一个 stable） |
 | `dev.releases.list` | `GET /apps/{app}/releases` | Viewer+ | | 含 `release_event` |
@@ -328,6 +328,47 @@ Webhook 载荷：`{event_id, event, occurred_at, tenant_ref, app_id, data{…}}`
           }
         },
         "next_cursor": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
+```
+
+## 11. 发布创建 DTO
+
+`revision` 是小程序写入后的修订号。返回的 `release_ref` 可作为后续放量操作的路径参数。
+
+```json catalog-dtos
+{
+  "dev.releases.create": {
+    "request": {
+      "type": "object", "required": ["version_ref", "ratio", "expected_revision"],
+      "properties": {
+        "version_ref": { "type": "string", "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+        "ratio": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "note": { "type": "string" },
+        "expected_revision": { "type": "integer" }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["release", "revision"],
+      "properties": {
+        "release": {
+          "type": "object",
+          "required": ["release_ref", "version_ref", "version_name", "version_code", "slot", "ratio", "state", "created_at"],
+          "properties": {
+            "release_ref": { "type": "string", "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+            "version_ref": { "type": "string", "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+            "version_name": { "type": "string" },
+            "version_code": { "type": "integer" },
+            "slot": { "type": "string", "enum": ["stable", "candidate"] },
+            "ratio": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "state": { "type": "string", "enum": ["active"] },
+            "note": { "type": "string" },
+            "created_at": { "type": "string", "format": "date-time" }
+          }
+        },
+        "revision": { "type": "integer" }
       }
     }
   }

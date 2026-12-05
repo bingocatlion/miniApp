@@ -72,8 +72,17 @@ test('should_reject_bare_verb_shorthand_per_adr_0005', () => {
 
 // 3.3 roles and flags
 test('should_mark_release_create_idempotent_and_revisioned', () => {
-  assert.equal(byId['dev.releases.create'].idempotent, true);
-  assert.equal(byId['dev.releases.create'].revisioned, true);
+  const create = byId['dev.releases.create'];
+  assert.deepEqual(routes(create.id), ['POST /api/v1/dev/apps/{app}/releases']);
+  assert.deepEqual(create.roles, ['Admin+']);
+  assert.equal(create.idempotent, true);
+  assert.equal(create.revisioned, true);
+  assert.deepEqual(create.response_schema.required, ['release', 'revision']);
+  const release = create.response_schema.properties.release;
+  assert.match('mp_rel_01K99YKXYVF3ER0CQ2VP4SH0ZZ', new RegExp(release.properties.release_ref.pattern));
+  assert.doesNotMatch('mp_ver_01K99YKXYVF3ER0CQ2VP4SH0ZZ', new RegExp(release.properties.release_ref.pattern));
+  assert.deepEqual(release.properties.slot.enum, ['stable', 'candidate']);
+  assert.equal(release.properties.version_code.type, 'integer');
 });
 
 test('should_describe_the_revisioned_developer_metadata_patch_without_changing_its_route', () => {

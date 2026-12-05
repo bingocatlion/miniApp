@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "c2269d10",
+    "version": "62021f94",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17544,9 +17544,12 @@
             "type": "string"
           },
           "ratio": {
+            "maximum": 100,
+            "minimum": 1,
             "type": "integer"
           },
           "version_ref": {
+            "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
             "type": "string"
           }
         },
@@ -17558,7 +17561,70 @@
         "type": "object"
       },
       "DevReleasesCreateResponse": {
-        "x-loose": true
+        "properties": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "enum": [
+                  "stable",
+                  "candidate"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "active"
+                ],
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
+        ],
+        "type": "object"
       },
       "DevReleasesListResponse": {
         "x-loose": true

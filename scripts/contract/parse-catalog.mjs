@@ -179,9 +179,16 @@ function applyDtoSchemas(text, records) {
       if (!method || declared.has(id)) throw new CatalogError(`unknown or duplicate catalog DTO method ${id}`);
       declared.add(id);
       const { request, response, pagination } = expand(definition);
-      if (method.http?.method !== 'GET' || request?.type !== 'object' || response?.type !== 'object'
-          || Object.keys(request.properties).sort().join() !== [...method.http.query].sort().join()) {
-        throw new CatalogError(`catalog DTOs for ${id} must describe every GET query parameter and the response data`);
+      const verb = method.http?.method;
+      if (request?.type !== 'object' || response?.type !== 'object') {
+        throw new CatalogError(`catalog DTOs for ${id} require request and response objects`);
+      }
+      if (verb === 'GET') {
+        if (Object.keys(request.properties).sort().join() !== [...method.http.query].sort().join()) {
+          throw new CatalogError(`catalog DTOs for ${id} must describe every GET query parameter`);
+        }
+      } else if (!['POST', 'PUT', 'PATCH'].includes(verb) || pagination) {
+        throw new CatalogError(`catalog DTOs for ${id} require a JSON body method or GET; pagination is only supported for GET`);
       }
       method.request_schema = request;
       method.response_schema = response;
