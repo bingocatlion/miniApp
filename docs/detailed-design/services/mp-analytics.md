@@ -282,6 +282,8 @@ DuckDB 文件位于 `ANALYTICS_DUCKDB_DIR/events.duckdb`。ClickHouse 读取 `CL
 
 `mp_analytics_outbox_pending`、`mp_analytics_flush_lag_seconds`、`mp_analytics_flush_batch_size`、`mp_analytics_flush_errors_total{backend}`、`mp_analytics_query_latency_seconds{metric,backend}`、`mp_analytics_degraded_total`。
 
+持租约的 flusher 从事务提交后的 PostgreSQL outbox 快照导出 `mp_analytics_flush_lag_seconds{backend}`。年龄从最早未确认行的创建时间计算，包含处于退避的行。成功清空积压后输出 0，交出租约时移除本进程的样本。关闭分析后端时只保留通用出箱指标。
+
 ## 14. 测试点
 
 | 层 | 用例 |

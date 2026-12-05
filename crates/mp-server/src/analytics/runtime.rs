@@ -79,6 +79,18 @@ impl AnalyticsRuntime {
         !matches!(self.storage, AnalyticsStorage::Disabled)
     }
 
+    /// Provides a bounded telemetry label for the configured delivery backend.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn flush_metric_backend(&self) -> Option<&'static str> {
+        match self.storage {
+            AnalyticsStorage::Disabled => None,
+            #[cfg(feature = "analytics-duckdb")]
+            AnalyticsStorage::DuckDb { .. } => Some("duckdb"),
+            #[cfg(feature = "analytics-clickhouse")]
+            AnalyticsStorage::ClickHouse(_) => Some("clickhouse"),
+        }
+    }
+
     /// Reports disabled, ready, or degraded for the selected analytics backend.
     pub fn readiness_probe(self: &Arc<Self>) -> Arc<dyn ReadinessProbe> {
         if !self.enabled() {

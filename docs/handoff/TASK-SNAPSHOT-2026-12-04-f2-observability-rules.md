@@ -15,3 +15,7 @@
 ## 2026-12-05 OAuth 令牌告警
 
 Device 与开发者令牌入口现在共享固定标签的失败计数和刷新重用汇总。实际令牌路由与指标合同 6 项通过，隔离 PostgreSQL 17 的 OAuth 合同 16 项通过。两条刷新路径都从 `/metrics` 读到一次重用。Prometheus 校验普通授权失效、持续失败及持续重用三种场景。 [回归记录](../bugfix/BugFix-20261205-oauth-token-alert-counters.md)
+
+## 2026-12-05 分析积压告警
+
+配置了分析后端的工作进程导出最早未确认出箱行的年龄。隔离 PostgreSQL 17 和 ClickHouse 24 的 flusher 契约 8 项通过。指标端点显示断线后积压 3,601 秒、恢复后 0 秒、租约释放后样本移除。`A-ANALYTICS-LAG` 的规则用例覆盖 3,600 秒、持续窗口内外及恢复。 [回归记录](../bugfix/BugFix-20261205-analytics-flush-lag-alert.md)

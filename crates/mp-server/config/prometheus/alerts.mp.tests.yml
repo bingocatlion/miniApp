@@ -147,3 +147,29 @@ tests:
               runbook: RB-05
             exp_annotations:
               summary: OAuth refresh token reuse exceeds one per minute
+
+  - interval: 30s
+    input_series:
+      - series: 'mp_analytics_flush_lag_seconds{backend="clickhouse"}'
+        values: '3600x19 3601x39 0x19'
+      - series: 'mp_analytics_flush_lag_seconds{backend="duckdb"}'
+        values: '0x79'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts:
+          - exp_labels:
+              backend: clickhouse
+              severity: sev3
+              runbook: RB-10
+            exp_annotations:
+              summary: Analytics has more than one hour of pending data
+      - eval_time: 31m
+        alertname: A-ANALYTICS-LAG
+        exp_alerts: []

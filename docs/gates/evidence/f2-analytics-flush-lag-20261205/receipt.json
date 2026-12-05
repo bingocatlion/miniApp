@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "task": "F2 13.5 analytics flush lag alert input",
+  "fixture": {
+    "postgres": "pgvector/pgvector:pg17",
+    "clickhouse_image": "sha256:2113951827761e37c386b37f716dbdf8522b9172488a44b97a96fe6059e172a8",
+    "scope": "loopback Docker"
+  },
+  "red": {
+    "exit_code": 101,
+    "failed": 1,
+    "missing_clickhouse_lag_seconds": 3601
+  },
+  "green": {
+    "exit_code": 0,
+    "passed": 8,
+    "failed": 0,
+    "ignored": 0,
+    "outage_pending_rows": 1,
+    "outage_clickhouse_lag_seconds": 3601,
+    "recovered_pending_rows": 0,
+    "recovered_clickhouse_lag_seconds": 0,
+    "sample_after_lease_release": false
+  },
+  "prometheus_rule": "A-ANALYTICS-LAG",
+  "rule_result": "SUCCESS",
+  "raw_artifacts": [
+    {
+      "file": "red.log",
+      "sha256": "b9c3844a2329cdfbf235709690a4e36a56f9610969966d64b618b519ecddfb76"
+    },
+    {
+      "file": "green.log",
+      "sha256": "34b734627ebf5e5ed64ec24a8571893598a2096513775de756c8357b527d5871"
+    },
+    {
+      "file": "green-container.txt",
+      "sha256": "4053d212a34c300dc53bf70cf1d50a002d61de0061e5df09be75ca95cb775459"
+    },
+    {
+      "file": "green-cleanup.log",
+      "sha256": "b30c83fc629fefc80028d720ba6876ad82ff912860b990f85460d914c1a11ec1"
+    },
+    {
+      "file": "promtool.log",
+      "sha256": "996c94d93aa058e0eee610c760fc25fb495d0d69380edc8cb3101d9c45e7e1cb"
+    }
+  ]
+}

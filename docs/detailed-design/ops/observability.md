@@ -109,7 +109,7 @@
 | `mp_webhook_delivery_duration_seconds` | histogram | `event` | |
 | `mp_search_index_lag_seconds` | gauge | `index_kind` | outbox → 引擎 |
 | `mp_search_queries_total` | counter | `surface, engine, fallback(true\|false)` | |
-| `mp_analytics_flush_lag_seconds` | gauge | `backend` | |
+| `mp_analytics_flush_lag_seconds` | gauge | `backend(duckdb\|clickhouse)` | 未确认 outbox 行的最大年龄，含退避中的行，清空后为 0 |
 | `mp_analytics_events_ingested_total` | counter | `type` | SDK 事件 |
 | `mp_sdk_event_batches_total` | counter | `outcome` | `dist.events.batch` |
 | `mp_sdk_version_requests_total` | counter | `sdk_minor, platform` | 兼容窗口 |

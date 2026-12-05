@@ -22,6 +22,7 @@ type Clock = dyn Fn() -> DateTime<Utc> + Send + Sync;
 /// Flushes one bounded analytics outbox batch under the global lease.
 pub struct AnalyticsFlusher {
     writer: Option<Arc<dyn AnalyticsWriter>>,
+    metric_backend: Option<&'static str>,
     clock: Arc<Clock>,
     policy: AnalyticsOutboxConfig,
     #[cfg(feature = "analytics-duckdb")]
@@ -39,6 +40,7 @@ impl AnalyticsFlusher {
     pub fn new(writer: Option<Arc<dyn AnalyticsWriter>>) -> Self {
         Self {
             writer,
+            metric_backend: None,
             clock: Arc::new(Utc::now),
             policy: AnalyticsOutboxConfig::default(),
             #[cfg(feature = "analytics-duckdb")]
@@ -52,6 +54,7 @@ impl AnalyticsFlusher {
             writer: runtime
                 .enabled()
                 .then(|| runtime.clone() as Arc<dyn AnalyticsWriter>),
+            metric_backend: runtime.flush_metric_backend(),
             clock: Arc::new(Utc::now),
             policy: AnalyticsOutboxConfig::default(),
             #[cfg(feature = "analytics-duckdb")]
@@ -113,7 +116,7 @@ impl AnalyticsFlusher {
 impl Worker for AnalyticsFlusher {
     /// Global lease shared by all analytics flusher instances.
     fn name(&self) -> &'static str {
-        "analytics_flusher"
+        crate::worker::metrics::ANALYTICS_FLUSHER_LEASE_NAME
     }
 
     /// Worker role for the analytics outbox and checkpoint.
@@ -143,6 +146,9 @@ impl Worker for AnalyticsFlusher {
             })
             .await?;
         crate::worker::metrics::record_outbox_backlog("analytics", outcome.pending, outcome.lag);
+        if let Some(backend) = self.metric_backend {
+            crate::worker::metrics::record_analytics_flush_lag(backend, outcome.lag);
+        }
         if outcome.retried > 0 {
             tracing::warn!(
                 retried = outcome.retried,
