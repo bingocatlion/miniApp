@@ -91,5 +91,50 @@
    "dynamic_export_names_match_default": true,
    "dynamic_export_names_sha256": "94309b46fb4387f01a431d34ee85aa54279616c2f722c11fae022692c3192fcf"
   }
- ]
+ ],
+ "android_host_optimization": {
+  "measured_at": "2026-12-06",
+  "base_revision": "9bc150f19a5b42d10e0f14ed0be0060e5c0c09c7",
+  "target": "aarch64-linux-android",
+  "android_ndk": "27.2.12479018",
+  "android_api_level": 24,
+  "features": "android,host",
+  "default_features": false,
+  "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
+  "budget_bytes": 6291456,
+  "within_budget": false,
+  "baseline": {
+   "bytes": 11446080,
+   "sha256": "bde066b6711e12ba6df6cbe52ecbedf910c7ee952b8a5267bec05f4abf6b97f2",
+   "sections": {"text": 6514808, "rodata": 1084500, "rela_dyn": 629640, "exception_tables": 2648892}
+  },
+  "linker_only_control": {
+   "linker_flags": ["--icf=safe", "-O2"],
+   "bytes": 11446080,
+   "sha256": "e742c881e2a295c4513eece8405a5a357e1ebb07b6d17ea2737d228a60dfa561"
+  },
+  "optimized": {
+   "linker_flags": ["--icf=safe", "-O2"],
+   "regex_features": ["std", "perf", "unicode-case", "unicode-perl"],
+   "bytes": 11186960,
+   "saved_bytes": 259120,
+   "sha256": "a3c6df1f706dde9357a5cd234c11d830ed17eb8f0c2a178cb21545fb404bc515",
+   "sections": {"text": 6513904, "rodata": 867412, "rela_dyn": 604944, "exception_tables": 2649164}
+  },
+  "abi_check": {
+   "dynamic_export_names": 602,
+   "dynamic_export_names_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "filtered_udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "all_variants_match": true,
+   "needed": ["libc.so", "libdl.so", "libm.so"]
+  },
+  "runtime": {
+   "android_api_level": 34,
+   "abi": "arm64-v8a",
+   "apk_library_matches": true,
+   "contract": "should_measure_android_host_sdk_cold_start_and_store",
+   "signed_bind_sqlite_round_trips": 20
+  },
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md"
+ }
 }

@@ -148,6 +148,22 @@ node sdk/bindings-wasm/scripts/check-bundle-size.js --host /path/to/wasm-bindgen
 
 SDK CI 用 `host,js,single-threaded` 构建默认 Web 宿主。对 `wasm-bindgen --target web` 产物运行 `wasm-opt -Oz`，再以 gzip level 9 计量 WASM 二进制及 JS 加载器。两文件须存在且非空，合计不得超过 2 MiB。作业保留 `host-wasm-size` JSON 报告。
 
+Android ARM64 体积对比可在同一工具链及同一 feature 集下使用下列命令。`ndk_bin` 指向 NDK LLVM 工具目录。查看剥离前后的 `.so` 体积和运行时依赖，并用 `llvm-nm -D --defined-only` 核对导出名称。
+
+```bash
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk_bin/aarch64-linux-android24-clang" \
+CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android24-clang" \
+AR_aarch64_linux_android="$ndk_bin/llvm-ar" \
+CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+cargo rustc --locked -p mp-sdk-ffi --lib --crate-type cdylib --release \
+  --target aarch64-linux-android --no-default-features --features android,host -- \
+  -Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,--icf=safe -Clink-arg=-Wl,-O2
+"$ndk_bin/llvm-strip" --strip-all -o "$stripped_library" target/aarch64-linux-android/release/libmp_sdk_ffi.so
+wc -c "$stripped_library"
+```
+
+2026-12-06 的对照记录包含原构建、仅修改链接参数的构建，以及调整正则依赖后的构建。三份均保留相同的非 IM 宿主 UDL。 [实测数据](../../../sdk/size-report.json)
+
 ## 7. 验收清单
 
 - [ ] §5 矩阵全部通过；`cargo tree -i mp-im-protocol` 在非 im 目标上为空

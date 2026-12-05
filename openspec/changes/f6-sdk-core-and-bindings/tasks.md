@@ -449,6 +449,7 @@
 - [ ] 11.1 按 `sdk-fork-plan.md` §6 测量并生成 `sdk/size-report.json`，CI 对预算超出 10% 失败、feature 增量偏离估值 20% 阻断（SC-06）；验证报告生成且全部产物在预算内
   - 2026-12-05 重新构建的默认 Web 宿主使用 Binaryen 优化，WASM 与 JS 加载器 gzip 合计 615,768 字节，通过 2 MiB 上限。非 IM Android ARM64 Release 库剥离符号后为 17,354,192 字节，超过 6 MiB 预算。两者均已写入体积报告。Android 减重、iOS 安装包增量、管理端 WASM 和 feature 增量测量继续跟踪。 [验证记录](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-host-wasm-size.md)
   - 单独应用体积优化参数后，Android 库为 8,381,152 字节，较默认 Release 减少 51.7%，仍超过 6 MiB。594 个动态导出名称与默认制品一致，运行时兼容性需在 Android 上复验。
+  - 2026-12-06 当前源码的 Android 非 IM ARM64 库按同一体积配置建立对照。缩减日志正则的 Unicode 依赖后，从 11,446,080 降至 11,186,960 字节。602 个导出、UDL 和动态依赖一致。实际 APK 的库经 API 34 模拟器通过 20 轮签名绑定及 SQLite 写后读。6 MiB 预算仍待达成。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-host-size.md)
 - [x] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
   - 2026-12-06 Android API 34 复现首次 SDK 构建在主 Looper 占用 87.267 ms。把演示初始化移到后台后，三个新进程各 20 轮签名启动、绑定及 SQLite 写后读通过 16 ms SDK 同步片段门禁。冷启动耗时和 `FrameMetrics` 单独入库。iOS 冷启动与 signpost 采集继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sdk-perf.md)
   - 完成（2026-12-06）：iOS 27.2 的三个新进程各 20 轮绑定与 SQLite 写后读，冷启动总耗时 49.935–149.647 ms，最长主 RunLoop 活跃片段 13.757 ms。统一日志核对六个 signpost 区间，35 ms 阻塞负对照被门禁拒绝。Android 与 iOS 的本机基线均已入库，原 iOS 私聊界面回归通过。 [双端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-mobile-sdk-perf.md)

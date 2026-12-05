@@ -50,3 +50,18 @@ pub(super) fn sanitize(text: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize;
+
+    /// Keeps Unicode whitespace, word boundaries and UTF-8 secret values in the redaction contract.
+    #[test]
+    fn should_preserve_unicode_redaction_boundaries() {
+        assert_eq!(sanitize("Bearer\u{2003}secret-value"), "<redacted>");
+        assert_eq!(sanitize("HOST_SECRET\u{2002}=\u{2003}'秘密'"), "<redacted>");
+        assert_eq!(sanitize("πbearer token"), "πbearer token");
+        assert_eq!(sanitize("附件 \"/tmp/工作目录\""), "附件 difile://…");
+        assert_eq!(sanitize("name@example.test"), "<redacted-email>");
+    }
+}
