@@ -1863,6 +1863,165 @@ async fn should_read_userinfo_with_a_fresh_bearer_and_drop_unrequested_claims() 
     assert!(profile.email.is_none());
 }
 
+/// Retains the quota rejection and retries completion with a new app-scoped write grant.
+#[cfg(all(feature = "file", feature = "updates"))]
+#[tokio::test]
+async fn open_file_upload_uses_the_app_write_grant_and_preserves_quota_errors() {
+    let fixture = AppBindingFixture::new().await;
+    let storage = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let object = format!("http://{}", storage.local_addr().unwrap());
+    let file_ref = PublicIdKind::File.encode(834);
+    let complete_path = format!("/v1/open/files/{file_ref}:complete");
+    let ticket = fixture
+        .authorize_for_scopes(
+            &fixture.app_id,
+            true,
+            &["file"],
+            None,
+            None,
+            &["file.write"],
+        )
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), app) = tokio::join!(
+        fixture.reply_to_binding(
+            "200 OK",
+            json!({"code": 0, "data": {
+                "device_session": device.expose(), "expires_in": 86400,
+                "user_ref": fixture.user_ref,
+            }}),
+        ),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        ),
+    );
+    let app = app.unwrap();
+    let issue_bearer = async |access: &OpaqueToken| {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let (mut stream, headers, body) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Device {}", device.expose())
+        );
+        let request: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(request["scope"], "file.write");
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "status": "code", "code": code.expose(), "expires_in": 60,
+            }}),
+        )
+        .await;
+        let (mut stream, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({
+                "access_token": access.expose(), "token_type": "Bearer",
+                "scope": "file.write", "expires_in": 900,
+            }),
+        )
+        .await;
+    };
+    let exchange = async {
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        issue_bearer(&access).await;
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        reply(
+            &mut stream,
+            "403 Forbidden",
+            json!({
+                "code": 3700, "request_id": "file-quota-fixture", "details": {"left_bytes": 0},
+            }),
+        )
+        .await;
+
+        let (mut stream, headers, _) =
+            read_request(&fixture.server, "/v1/open/files:presign").await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {
+                "upload_session_ref": "fixture-upload-session",
+                "complete_url": complete_path,
+                "parts": [{"n": 1, "url": format!("{object}/upload")}],
+            }}),
+        )
+        .await;
+        let (mut stream, headers, data) =
+            signed_host::read_request_with_method(&storage, "PUT", "/upload").await;
+        assert!(!headers.contains_key("authorization"));
+        assert_eq!(data, b"data");
+        stream.write_all(
+            b"HTTP/1.1 200 OK\r\nETag: \"part-one\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ).await.unwrap();
+
+        let (mut stream, headers, body) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", access.expose())
+        );
+        let request_id = &headers["x-request-id"];
+        let receipts: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(receipts["etags"], json!(["\"part-one\""]));
+        reply(&mut stream, "401 Unauthorized", json!({"code": 1101})).await;
+
+        let refreshed = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        issue_bearer(&refreshed).await;
+        let (mut stream, headers, replay) = read_request(&fixture.server, &complete_path).await;
+        assert_eq!(
+            headers["authorization"],
+            format!("Bearer {}", refreshed.expose())
+        );
+        assert_eq!(&headers["x-request-id"], request_id);
+        assert_eq!(replay, body);
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"file_id": file_ref}}),
+        )
+        .await;
+    };
+    let ((), complete) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(exchange, async {
+            let error = app
+                .upload_file(
+                    "quota.txt",
+                    "text/plain",
+                    bytes::Bytes::from_static(b"data"),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, 3700);
+            assert_eq!(error.request_id.as_deref(), Some("file-quota-fixture"));
+            assert_eq!(error.details.as_ref(), Some(&json!({"left_bytes": 0})));
+            app.upload_file(
+                "example.txt",
+                "text/plain",
+                bytes::Bytes::from_static(b"data"),
+            )
+            .await
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(complete.unwrap(), file_ref);
+}
+
 /// Uses an SDK Bearer to read the authorization for the bound application only.
 #[cfg(feature = "updates")]
 #[tokio::test]

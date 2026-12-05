@@ -23,6 +23,8 @@ pub enum PublicIdKind {
     Version,
     /// The public identifier of a mini-app release.
     Release,
+    /// The public identifier of a platform file.
+    File,
     ImConversation,
 }
 
@@ -38,6 +40,7 @@ impl PublicIdKind {
             Self::MiniApp => "mp_app_",
             Self::Version => "mp_ver_",
             Self::Release => "mp_rel_",
+            Self::File => "mp_file_",
             Self::ImConversation => "conv_",
         }
     }
@@ -199,6 +202,7 @@ mod tests {
                 (PublicIdKind::Host, "mp_host_"),
                 (PublicIdKind::DeviceKey, "mp_dk_"),
                 (PublicIdKind::Release, "mp_rel_"),
+                (PublicIdKind::File, "mp_file_"),
             ] {
                 let reference = kind.encode(uuid);
                 assert_eq!(reference, format!("{prefix}{encoded}"));

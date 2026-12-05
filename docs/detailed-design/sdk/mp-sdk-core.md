@@ -884,6 +884,27 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 
 `SdkClient::shutdown` 停止本实例的文件调度，将待执行任务写为暂停，并向活动任务发出暂停信号。SDK 在 5 秒内返回。达到截止时间时返回 `Timeout`，重开后从已提交的任务和分片记录恢复。磁盘缓存保留给重开的 SDK，宿主可用 `clear_cache` 单独清理。
 
+### Open API 文件上传
+
+已有 OAuth `file.write` 凭据的 Rust 调用方可使用 `OpenFileClient`。已绑定应用可通过 `AppSession::upload_file` 取得 SDK 自用授权。该入口检查当前启动的 `file` 能力与 `file.write` 权限，关闭启动票据或解绑会取消在途上传。
+
+```rust,ignore
+use bytes::Bytes;
+use mp_sdk_core::open_files::OpenFileClient;
+
+let client = OpenFileClient::new(platform_origin)?;
+let file_ref = client.upload(
+    file_write_bearer,
+    "notes.txt",
+    "text/plain",
+    Bytes::from_static(b"file contents"),
+).await?;
+```
+
+两种入口按 8 MiB 分片，先向平台请求签名，再直接向对象存储逐片发送字节。Bearer 只用于平台的 presign 和 complete 请求。每个请求的 UUID v7 在凭据刷新重试时保持不变。上传齐全后按编号提交 ETag 并返回 `mp_file_…` 引用。浏览器跨域上传时，对象存储须允许宿主 origin 并向浏览器公开 `ETag`。原生 HTTPS 使用 `native-tls` 或 `rustls-tls`。
+
+当前 SDK 路径通过本机回环契约验证。平台路由挂载和持久队列接入由 F6 2.2 继续跟踪。
+
 ### Rust 宿主事件入队
 
 `MpSdk::event_queue` 使用已配置设备和规范应用 ID 打开 `evq::v1::{app_id}`。存储按平台 origin、宿主、设备和应用隔离。原生使用 SQLite，浏览器使用 IndexedDB。队列以序列化后的事件数组计量，超过 5,000 条或 2 MiB 时淘汰最早的记录。每批入队使用一个事务。未提供的 `event_id` 在入队时生成，重开后保留供服务端去重。

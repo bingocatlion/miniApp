@@ -97,7 +97,12 @@ impl ModuleSet {
     /// Prevents a launch from invoking a module disabled by its host.
     #[cfg(all(
         feature = "updates",
-        any(feature = "store", feature = "im", feature = "request")
+        any(
+            feature = "file",
+            feature = "store",
+            feature = "im",
+            feature = "request"
+        )
     ))]
     pub(crate) fn require(self, module: SdkModule) -> SdkResult<()> {
         self.contains(module).then_some(()).ok_or_else(|| {

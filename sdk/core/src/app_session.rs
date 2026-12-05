@@ -9,7 +9,12 @@ use std::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
-#[cfg(any(feature = "store", feature = "im", feature = "request"))]
+#[cfg(any(
+    feature = "file",
+    feature = "store",
+    feature = "im",
+    feature = "request"
+))]
 use crate::SdkModule;
 use crate::{
     mini_updates::launch::ticket_mismatch,
@@ -132,7 +137,7 @@ impl AppSession {
     }
 
     /// Rechecks a module's capability against the exact approved launch.
-    #[cfg(feature = "store")]
+    #[cfg(any(feature = "file", feature = "store"))]
     pub(crate) fn require_capability(&self, capability: &'static str) -> SdkResult<Arc<MpSdk>> {
         self.require_capability_for_generation(capability, false)
     }
@@ -144,7 +149,7 @@ impl AppSession {
     }
 
     /// Authorizes a capability for the current generation of the bound application.
-    #[cfg(feature = "store")]
+    #[cfg(any(feature = "file", feature = "store"))]
     fn require_capability_for_generation(
         &self,
         capability: &'static str,

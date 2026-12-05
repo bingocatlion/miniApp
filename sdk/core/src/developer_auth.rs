@@ -211,7 +211,7 @@ impl AppSession {
     }
 
     /// Runs a request against the configured issuer within the bound launch lifetime.
-    async fn with_app_access<T>(
+    pub(crate) async fn with_app_access<T>(
         &self,
         scopes: &[&str],
         path: &str,
