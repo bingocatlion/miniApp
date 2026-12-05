@@ -133,6 +133,30 @@
     "/api/v1/admin",
     "/api/v1/public"
    ]
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 21, ELF RELA, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 11195144,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "8b4eb8d395d6f28f13ef4c24f76152ec31b0b572313601f71b99b2b5778990b8"
+  },
+  {
+   "name": "Android ARM64 non-IM host (API 24, APS2, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 24,
+   "bytes": 10662656,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "5ecc4f7cccd625be1a20483add3e090cbcb911f59931d095d60ede9d2da82cce"
   }
  ],
  "experiments": [
@@ -340,5 +364,155 @@
    "CODEGEN_UNITS": "1"
   },
   "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-ios-console-size.md"
+ },
+ "android_host_relocation_measurement": {
+  "measured_at": "2026-12-06",
+  "verification": "docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-relocations.md",
+  "release_api_floor": 21,
+  "api24_standard_relocations": {
+   "bytes": 11186960,
+   "sha256": "a3c6df1f706dde9357a5cd234c11d830ed17eb8f0c2a178cb21545fb404bc515",
+   "relocation_bytes": 604944
+  },
+  "api24_saved_bytes": 524304,
+  "api21_standard_relocations": {
+   "source_revision": "b317ac6ee22cca56a805110d8f76a9986ae0c8fb",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "android_api_level": 21,
+   "android_ndk": "27.2.12479018",
+   "target": "aarch64-linux-android",
+   "features": [
+    "android",
+    "host"
+   ],
+   "default_features": false,
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
+   "linker_flags": [
+    "-z,max-page-size=16384",
+    "--icf=safe",
+    "-O2",
+    "--pack-dyn-relocs=none"
+   ],
+   "bytes": 11195144,
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "sha256": "8b4eb8d395d6f28f13ef4c24f76152ec31b0b572313601f71b99b2b5778990b8",
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "dynamic_export_count": 602,
+   "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ],
+   "packed_relocations": false,
+   "minimum_load_alignment": 16384,
+   "sections": {
+    ".note.android.ident": 152,
+    ".dynsym": 17712,
+    ".gnu.version": 1476,
+    ".gnu.version_r": 96,
+    ".gnu.hash": 4048,
+    ".hash": 5912,
+    ".dynstr": 36557,
+    ".rela.dyn": 604944,
+    ".rela.plt": 3048,
+    ".gcc_except_table": 813504,
+    ".rodata": 867412,
+    ".eh_frame_hdr": 425260,
+    ".eh_frame": 1410368,
+    ".text": 6513904,
+    ".plt": 2064,
+    ".data.rel.ro": 457720,
+    ".fini_array": 16,
+    ".dynamic": 400,
+    ".got": 88,
+    ".got.plt": 1040,
+    ".relro_padding": 576,
+    ".data": 24088,
+    ".bss": 3672
+   },
+   "runtime": {
+    "android_api_level": 34,
+    "abi": "arm64-v8a",
+    "apk_library_matches": true,
+    "contract": "should_measure_android_host_sdk_cold_start_and_store",
+    "signed_bind_sqlite_round_trips": 20,
+    "main_thread_max_ns": 7456875
+   }
+  },
+  "api24_packed_relocations": {
+   "source_revision": "b317ac6ee22cca56a805110d8f76a9986ae0c8fb",
+   "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+   "android_api_level": 24,
+   "android_ndk": "27.2.12479018",
+   "target": "aarch64-linux-android",
+   "features": [
+    "android",
+    "host"
+   ],
+   "default_features": false,
+   "profile_overrides": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1
+   },
+   "linker_flags": [
+    "-z,max-page-size=16384",
+    "--icf=safe",
+    "-O2",
+    "--pack-dyn-relocs=android"
+   ],
+   "bytes": 10662656,
+   "budget_bytes": 6291456,
+   "within_budget": false,
+   "sha256": "5ecc4f7cccd625be1a20483add3e090cbcb911f59931d095d60ede9d2da82cce",
+   "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+   "dynamic_export_count": 602,
+   "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+   "needed": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+   ],
+   "packed_relocations": true,
+   "minimum_load_alignment": 16384,
+   "sections": {
+    ".note.android.ident": 152,
+    ".dynsym": 17736,
+    ".gnu.version": 1478,
+    ".gnu.version_r": 96,
+    ".gnu.hash": 4048,
+    ".dynstr": 36575,
+    ".rela.dyn": 78101,
+    ".rela.plt": 3072,
+    ".gcc_except_table": 813504,
+    ".rodata": 867412,
+    ".eh_frame_hdr": 425268,
+    ".eh_frame": 1410392,
+    ".text": 6513904,
+    ".plt": 2080,
+    ".data.rel.ro": 457720,
+    ".fini_array": 16,
+    ".dynamic": 368,
+    ".got": 88,
+    ".got.plt": 1048,
+    ".relro_padding": 520,
+    ".data": 24088,
+    ".bss": 3672
+   },
+   "runtime": {
+    "android_api_level": 34,
+    "abi": "arm64-v8a",
+    "apk_library_matches": true,
+    "contract": "should_measure_android_host_sdk_cold_start_and_store",
+    "signed_bind_sqlite_round_trips": 20,
+    "main_thread_max_ns": 9211333
+   }
+  }
  }
 }

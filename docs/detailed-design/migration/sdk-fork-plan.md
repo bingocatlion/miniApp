@@ -125,9 +125,8 @@ bash sdk/scripts/verify-feature-matrix.sh
 ## 6. 体积测量
 
 ```bash
-# Android .so（release, strip）
-cargo build -p mp-sdk-ffi --release --target aarch64-linux-android --features android
-llvm-strip target/aarch64-linux-android/release/libmp_sdk_ffi.so && ls -l $_
+# Android ARM64 非 IM Release 库，使用 AAR 的 API 21 下限
+bash sdk/scripts/measure-android-host-size.sh "$ANDROID_NDK_HOME" /path/to/new-android-size-directory
 # iOS 设备版控制组与 SDK 组，输出本机 IPA 增量
 CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
   bash sdk/scripts/measure-ios-host-ipa.sh /path/to/new-ios-size-directory
@@ -168,6 +167,8 @@ wc -c "$stripped_library"
 ```
 
 2026-12-06 的对照记录包含原构建、仅修改链接参数的构建，以及调整正则依赖后的构建。三份均保留相同的非 IM 宿主 UDL。 [实测数据](../../../sdk/size-report.json)
+
+Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。第三个参数可指定较高的 API 下限。API 23 起可使用 Android 压缩重定位，脚本按下限选择编码并核对 ELF 标记。报告按实际的 API 下限记录。 [Android NDK 构建系统指南](https://android.googlesource.com/platform/ndk/+/ndk-r28-release/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)
 
 ## 7. 验收清单
 
