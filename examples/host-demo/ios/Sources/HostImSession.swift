@@ -72,6 +72,28 @@ final class HostImSession {
         try await requireClient().disconnect()
     }
 
+    /// Registers this device for the APNs environment used by the signed host build.
+    func registerPushToken(_ token: String) async throws {
+        #if MP_HOST_APNS_PRODUCTION
+        let provider = ImPushTokenProvider.apns
+        #else
+        let provider = ImPushTokenProvider.apnsSandbox
+        #endif
+        try await requireClient().registerPushToken(provider: provider, token: token)
+    }
+
+    /// Reopens the bound channel and resolves a notification after account synchronization.
+    func resolveNotification(_ reference: String) async throws -> String? {
+        try await connect()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(10))
+        while try app.readiness().im != .caughtUp {
+            guard clock.now < deadline else { throw SessionError.synchronizationTimeout }
+            try await clock.sleep(for: .milliseconds(100))
+        }
+        return try await requireClient().resolvePrivatePushPeer(sessionRef: reference).map { String($0) }
+    }
+
     /// Reads the most recent messages from the authenticated conversation.
     func history(conversation: String, limit: Int32 = 50) async throws -> ImHistoryPage {
         let query = ImHistoryQuery(beforeConvSeq: nil, afterConvSeq: nil, aroundConvSeq: nil, limit: limit)
@@ -106,5 +128,6 @@ final class HostImSession {
 
     private enum SessionError: Error {
         case notConnected
+        case synchronizationTimeout
     }
 }

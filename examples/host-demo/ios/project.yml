@@ -25,9 +25,10 @@ targetTemplates:
     settings:
       base:
         'CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]': SimulatedKeychain.entitlements
+        'CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]': "$(MP_HOST_APNS_ENTITLEMENTS)"
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_IM_TEST_CONDITION) $(MP_HOST_BRIDGE_TEST_CONDITION) $(MP_HOST_P2P_CONDITION)"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(MP_HOST_IM_TEST_CONDITION) $(MP_HOST_BRIDGE_TEST_CONDITION) $(MP_HOST_P2P_CONDITION) $(MP_HOST_APNS_CONDITION)"
 targets:
   MiniAppHostImDemo:
     templates: [HostDemoApp]

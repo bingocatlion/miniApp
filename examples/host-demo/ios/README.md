@@ -231,6 +231,14 @@ python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 
 要让这一 iOS 界面与 Android 演示收发，可使用 Android 运行器的 `--with-ios-ui` 选项。保留上面的 iOS 测试包、模拟器和 Swift 探针配置。 [Android 与 iOS 跨端运行命令](../android/README.md#android-与-ios-跨端界面)
 
+### 系统通知打开私聊
+
+在已绑定的 IM 页选择「启用系统通知」，并在系统弹窗中允许通知。演示进入后台时暂停 Wire2。点击普通私聊通知会切换到 IM 页，通过已绑定的账号重连。待 SDK 完成差量同步后，演示解析 `conv_…` 引用并读取对应会话的历史。冷启动后需要先导入匹配的宿主配置，演示随后处理待打开的通知。 [Apple 通知点击回调](https://developer.apple.com/documentation/usernotifications/unusernotificationcenterdelegate)
+
+运行上述本机界面合同的通知阶段时，将最后一行切换为 `python3 examples/host-demo/ios/NetworkUITests/fixture.py --run-with-push`。脚本从本机 PostgreSQL 取得真实私聊引用，用 `simctl push` 注入系统通知。这个模式可以检查 SpringBoard 通知点击及后续业务链路。
+
+真机需要为 `co.mp.demo.host-im` 开启 Push Notifications capability，并使用包含对应 `aps-environment` 的签名配置。构建时设置 `MP_HOST_APNS_ENTITLEMENTS=PushNotifications.entitlements`。使用开发配置时设置 `MP_HOST_APNS_ENVIRONMENT=development`，SDK 登记 `apns_sandbox`。生产签名配置使用 `MP_HOST_APNS_ENVIRONMENT=production` 与 `MP_HOST_APNS_CONDITION=MP_HOST_APNS_PRODUCTION`，SDK 登记 `apns`。宿主的服务端 APNs 凭据须与环境和 Bundle ID 匹配。 [Apple APNs 注册](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns)
+
 ## iOS SDK 冷启动与主线程基线
 
 复用网络界面测试构建、隔离模拟器及本机 PostgreSQL。每次运行创建新应用进程和独立 SDK 目录，测量首次 SDK 构建及 20 轮签名启动、应用绑定和 SQLite 写后读。

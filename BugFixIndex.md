@@ -767,4 +767,5 @@
 | 2026-12-06 | BF-20261206-F7-HARMONY-P2P-PEER-01 | Harmony 旧连接释放失败时，P2P 显示目标与实际发送目标不一致 | F7 / Harmony P2P 演示 | 已在释放旧句柄之前替换实际连接 | 注入释放失败后，核对界面目标与实际发送目标一致 | [详情](docs/bugfix/BugFix-20261206-f7-harmony-p2p-peer-switch.md) |
 | 2026-12-06 | BF-20261206-MOBILE-IM-GATEWAY-01 | Android 与 iOS 双端界面合同缺少独立网关路径 | F6 / 原生 IM 验收 | 跨端测试固定使用内嵌 Wire2，测试进程手动消费消息 | 独立 Auth、独立网关、两个模拟器、断线回补、数据库位置与网关入队日志 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-standalone-mobile-im.md) |
 | 2026-12-06 | BF-20261206-NATIVE-IM-PUSH-DIALOG-01 | 原生宿主缺少普通私聊通知解析接口 | F6 / UniFFI | Wire2 普通私聊通知查询尚未接入应用绑定的 IM 句柄 | 本机双账号重连、未知与错误种类引用、退出后句柄拒绝以及 Swift/Kotlin 生成接口 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-native-im-push-dialog.md) |
+| 2026-12-06 | BF-20261206-IOS-IM-PUSH-TAP-01 | iOS 演示无法从系统通知打开普通私聊 | F7 / iOS 通知 | 原演示缺少系统通知桥接，异步代理回调在后台线程触发 UIKit 场景恢复断言 | 在主线程完成系统回调，模拟器点击通知后核对五条离线历史和网关连接状态 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-ios-im-notification.md) |
 | 2026-12-06 | BF-20261206-HARMONY-DELIST-FIXTURE-01 | Harmony 冷启动断网夹具误返回 HTTP 502 | F7 / 分发验收 | 重开 SDK 会先登记设备，夹具只对启动检查断开连接 | 分别切断已登记实例的启动检查和重开实例的设备登记，三次返回持久化的 9018 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-harmony-delisted.md) |

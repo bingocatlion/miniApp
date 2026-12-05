@@ -8,28 +8,53 @@ import MpSdk
 
 @main
 struct HostImDemoApp: App {
+    private enum Tab: Hashable { case miniapp, im, p2p }
+    @UIApplicationDelegateAdaptor(HostImNotifications.self) private var notifications
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var model = HostImModel()
+    @State private var selection: Tab = .miniapp
+
     /// Creates one demo model for this app window.
     var body: some Scene {
         WindowGroup {
-            TabView {
+            TabView(selection: $selection) {
                 DiminaLaunchScreen()
+                    .tag(Tab.miniapp)
                     .tabItem { Label("本地小程序", systemImage: "square.grid.2x2") }
-                HostImScreen()
+                HostImScreen(model: model, notifications: notifications)
+                    .tag(Tab.im)
                     .tabItem { Label("IM", systemImage: "bubble.left.and.bubble.right") }
                 #if MP_HOST_P2P
                 HostP2pScreen()
+                    .tag(Tab.p2p)
                     .tabItem { Label("P2P", systemImage: "point.3.connected.trianglepath.dotted") }
                 #endif
+            }
+            .onReceive(notifications.$openedReference.compactMap { $0 }) { _ in
+                Task { @MainActor in
+                    guard let reference = notifications.takeOpenedReference() else { return }
+                    selection = .im
+                    model.openNotification(reference)
+                }
+            }
+            .onReceive(notifications.$deviceToken.compactMap { $0 }) { token in
+                model.updateNotificationToken(token)
+            }
+            .onReceive(notifications.$registrationFailed.filter { $0 }) { _ in
+                model.notice = "APNs 注册失败，请检查应用签名配置"
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .background { model.suspendForBackground() }
             }
         }
     }
 }
 
 private struct HostImScreen: View {
-    @StateObject private var model = HostImModel()
+    @ObservedObject var model: HostImModel
+    let notifications: HostImNotifications
     @StateObject private var consent = NativeConsentPresenter()
     @State private var importConfiguration = false
-    @State private var peer = ""
     @State private var draft = ""
 
     /// Shows account binding, connection controls, and a small committed-message timeline.
@@ -45,6 +70,8 @@ private struct HostImScreen: View {
                         #endif
                         Button("重新连接") { Task { await model.reconnect() } }
                         Button("断开连接") { Task { await model.disconnect() } }
+                        Button("启用系统通知") { Task { await model.enableNotifications(notifications) } }
+                            .accessibilityIdentifier("host-im-enable-notifications")
                         Button("关闭宿主会话", role: .destructive) { Task { await model.close() } }
                         if model.nativeAccount {
                             Button("退出账号", role: .destructive) { Task { await model.signOut() } }
@@ -73,11 +100,11 @@ private struct HostImScreen: View {
 
                 if model.accountID != nil {
                     Section("私聊") {
-                        TextField("对方 IM 账号", text: $peer)
+                        TextField("对方 IM 账号", text: $model.peer)
                             .keyboardType(.numberPad)
                             .accessibilityIdentifier("host-im-peer")
-                        Button("打开会话并读取历史") { Task { await model.open(peer: peer) } }
-                        if let conversation = model.conversation, model.matches(peer: peer) {
+                        Button("打开会话并读取历史") { Task { await model.open(peer: model.peer) } }
+                        if let conversation = model.conversation, model.matches(peer: model.peer) {
                             Text(conversation.reference).font(.caption)
                             TextField("输入消息", text: $draft)
                                 .accessibilityIdentifier("host-im-draft")
@@ -110,10 +137,7 @@ private struct HostImScreen: View {
                 }
             }
             .navigationTitle("宿主 IM 演示")
-            .onChange(of: model.accountID) { _ in
-                peer = ""
-                draft = ""
-            }
+            .onChange(of: model.accountID) { _ in draft = "" }
             .sheet(item: $model.nativePrompt) { NativeAccountSheet(prompt: $0) }
             .overlay { NativeConsentOverlay(presenter: consent) }
             .fileImporter(isPresented: $importConfiguration, allowedContentTypes: [.json]) { result in
@@ -196,6 +220,7 @@ private final class HostImModel: ObservableObject {
     @Published private(set) var messages: [TimelineMessage] = []
     @Published private(set) var busy = false
     @Published private(set) var nativeAccount = false
+    @Published var peer = ""
     @Published var notice: String?
     @Published var nativePrompt: NativeAccountPrompt?
     #if MP_HOST_IM_UI_TEST
@@ -207,6 +232,10 @@ private final class HostImModel: ObservableObject {
     private var sdk: MpSdk?
     private var session: HostImSession?
     private var generation = UUID()
+    private var pendingNotification: String?
+    private var pendingSuspension = false
+    private var notificationToken: String?
+    private var pendingRegistration = false
 
     #if MP_HOST_IM_UI_TEST
     /// Runs the signed performance probe on the normal demo screen in test builds.
@@ -228,7 +257,7 @@ private final class HostImModel: ObservableObject {
     func start(consent: PlatformConsentUi, loadConfiguration: () async throws -> HostDemoConfiguration) async {
         guard !busy, sdk == nil else { return }
         busy = true
-        defer { busy = false }
+        defer { finishOperation() }
         do {
             let config = try await loadConfiguration()
             let storage = try storageURL()
@@ -252,6 +281,7 @@ private final class HostImModel: ObservableObject {
             try await session.subscribe(messageListener: listener, readinessListener: listener)
             try await session.connect()
             accountID = try session.userID()
+            pendingRegistration = notificationToken != nil
             notice = nil
             logger.debug("Bound IM session connected")
         } catch NativeAccountError.Platform(9003) {
@@ -278,23 +308,102 @@ private final class HostImModel: ObservableObject {
         }
     }
 
+    /// Opts in to system alerts independently of the provider token callback.
+    func enableNotifications(_ notifications: HostImNotifications) async {
+        await run(failure: "无法获取系统通知权限") { _ in
+            let enabled = try await notifications.enable()
+            self.notice = enabled ? "系统通知已启用" : "系统通知权限未开启"
+            self.pendingRegistration = enabled && self.notificationToken != nil
+        }
+    }
+
+    /// Remembers the device token for the current or next bound account.
+    func updateNotificationToken(_ token: String) {
+        guard token != notificationToken else { return }
+        notificationToken = token
+        pendingRegistration = true
+        continuePendingWork()
+    }
+
+    /// Allows the app's offline delivery path to run after the window is backgrounded.
+    func suspendForBackground() {
+        guard session != nil else { return }
+        pendingSuspension = true
+        continuePendingWork()
+    }
+
+    /// Keeps the most recent tap until the bound IM session can open it.
+    func openNotification(_ reference: String) {
+        pendingNotification = reference
+        continuePendingWork()
+    }
+
+    /// Runs one queued lifecycle or notification operation on the active bound session.
+    private func continuePendingWork() {
+        guard !busy, let session, let accountID else { return }
+        if pendingSuspension {
+            pendingSuspension = false
+            busy = true
+            Task {
+                defer { finishOperation() }
+                do { try await session.disconnect() }
+                catch { logger.debug("Unable to suspend the background IM transport") }
+            }
+        } else if let reference = pendingNotification {
+            pendingNotification = nil
+            busy = true
+            Task {
+                defer { finishOperation() }
+                do {
+                    guard let counterpart = try await session.resolveNotification(reference) else {
+                        notice = "该通知对应的会话不可用"
+                        return
+                    }
+                    try await loadHistory(peer: counterpart, account: accountID, session: session)
+                    peer = counterpart
+                    notice = "已打开通知中的私聊"
+                } catch {
+                    notice = "无法打开通知中的私聊"
+                    logger.debug("Bound IM notification could not be opened")
+                }
+            }
+        } else if pendingRegistration, let notificationToken {
+            pendingRegistration = false
+            busy = true
+            Task {
+                defer { finishOperation() }
+                do { try await session.registerPushToken(notificationToken) }
+                catch { notice = "IM 通知设备登记失败，请重新启用系统通知" }
+            }
+        }
+    }
+
+    /// Clears the activity guard before another queued operation starts.
+    private func finishOperation() {
+        busy = false
+        continuePendingWork()
+    }
+
     /// Loads the selected account's canonical private conversation from the SDK.
     func open(peer: String) async {
         guard let accountID else { return }
         await run(failure: "读取会话失败，请检查对方账号或当前连接") { session in
-            let selected = try PrivateConversation(local: accountID, peer: peer.trimmingCharacters(in: .whitespaces))
-            if self.conversation != selected {
-                self.conversation = selected
-                self.messages = []
-            }
-            let page = try await session.history(conversation: selected.reference)
-            self.merge(page.messages.map { message in
-                TimelineMessage(
-                    conversation: selected.reference, id: message.convSeq, outgoing: message.outgoing,
-                    text: message.text ?? "此消息没有可显示的文本"
-                )
-            })
+            try await self.loadHistory(peer: peer.trimmingCharacters(in: .whitespaces), account: accountID, session: session)
         }
+    }
+
+    /// Loads the verified history and uses the same timeline for taps and manual peer selection.
+    private func loadHistory(peer: String, account: String, session: HostImSession) async throws {
+        let selected = try PrivateConversation(local: account, peer: peer)
+        if conversation != selected {
+            conversation = selected
+            messages = []
+        }
+        let page = try await session.history(conversation: selected.reference)
+        merge(page.messages.map { message in
+            TimelineMessage(conversation: selected.reference, id: message.convSeq, outgoing: message.outgoing,
+                            text: message.text ?? "此消息没有可显示的文本")
+        })
     }
 
     /// Reports whether the current input still targets the open conversation.
@@ -358,7 +467,7 @@ private final class HostImModel: ObservableObject {
         guard !busy, let session else { return }
         busy = true
         notice = nil
-        defer { busy = false }
+        defer { finishOperation() }
         do {
             try await work(session)
         } catch {
@@ -437,6 +546,10 @@ private final class HostImModel: ObservableObject {
         testSequence = nil
         #endif
         accountID = nil
+        peer = ""
+        pendingNotification = nil
+        pendingSuspension = false
+        pendingRegistration = false
         nativeAccount = false
         conversation = nil
         connection = "离线"

@@ -4684,7 +4684,6 @@ async fn verify_bound_native_im(
     tenant: Uuid,
     wire_app_id: i64,
 ) {
-    use mp_kernel::ids::PublicIdKind;
     use mp_sdk_ffi::{ImHistoryQuery, ImPushTokenProvider, ImSendState, SdkError};
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use std::{sync::Arc, time::Duration};
@@ -4874,22 +4873,8 @@ async fn verify_bound_native_im(
         let json: serde_json::Value = serde_json::from_str(&message.message_json).unwrap();
         assert_eq!(json["key"]["convSeq"], message.conv_seq.to_string());
     }
-    #[derive(QueryableByName)]
-    struct NotificationReference {
-        #[diesel(sql_type = SqlUuid)]
-        push_ref: Uuid,
-    }
-    let notification = diesel::sql_query(
-        "SELECT push_ref FROM ab_im.im_conversations
-         WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
-    )
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<BigInt, _>(wire_app_id)
-    .bind::<BigInt, _>(lo.im_user_id)
-    .bind::<BigInt, _>(hi.im_user_id)
-    .get_result::<NotificationReference>(seed)
-    .unwrap();
-    let session_ref = PublicIdKind::ImConversation.encode(notification.push_ref.as_u128());
+    let session_ref =
+        native_push_reference(seed, tenant, wire_app_id, lo.im_user_id, hi.im_user_id);
     assert_eq!(
         replacement
             .resolve_private_push_peer(session_ref.clone())
@@ -4905,7 +4890,7 @@ async fn verify_bound_native_im(
         Some(replacement.user_id().unwrap()),
         "each participant resolves the other account"
     );
-    let unknown = PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
+    let unknown = mp_kernel::ids::PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
     assert_eq!(
         replacement
             .resolve_private_push_peer(unknown)
@@ -6561,6 +6546,62 @@ async fn verify_bound_generated_im(
         &conversation,
         first_seq..=second_seq + 5,
     );
+    if matches!(probe, GeneratedImProbe::SwiftHostDemo)
+        && std::env::var_os("MP_TEST_F7_IOS_PUSH_HARNESS").is_some()
+    {
+        let gateway = protocol.expect("the iOS push contract observes the local Wire2 gateway");
+        let online_peer_count = || async {
+            let server = gateway.message_server().read().await;
+            let registry = server.online_registry();
+            [lo.im_user_id, hi.im_user_id]
+                .iter()
+                .filter(|user| {
+                    !registry
+                        .normal_connections_for_user_for_app(**user, app_id)
+                        .is_empty()
+                })
+                .count()
+        };
+        assert_eq!(online_peer_count().await, 2);
+        right.write(json!({"action":"background-for-push"})).await;
+        right.read(&right_marker("PUSH_BACKGROUNDED")).await;
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while online_peer_count().await != 1 {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the app entering the background must release its Wire2 connection");
+        let previous = second_seq + 5;
+        for index in 1..=5 {
+            left.write(command(&format!("ios-offline-{index}"))).await;
+            let position: i64 = left.read(&sent).await.parse().unwrap();
+            assert_eq!(position, previous + index);
+        }
+        if let Some(consumer) = &consumer {
+            assert!(consumer.consume_once_async(32).await > 0);
+        }
+        let reference = native_push_reference(seed, tenant, app_id, lo.im_user_id, hi.im_user_id);
+        right
+            .write(json!({"action":"open-push", "session_ref": reference}))
+            .await;
+        let positions: Vec<i64> =
+            serde_json::from_str(&right.read(&right_marker("PUSH_OPENED")).await).unwrap();
+        assert_eq!(positions, (previous + 1..=previous + 5).collect::<Vec<_>>());
+        assert_eq!(online_peer_count().await, 2);
+        verify_message_journal(
+            seed,
+            tenant,
+            app_id,
+            &conversation,
+            first_seq..=previous + 5,
+        );
+        println!(
+            "BOUND_IOS_PUSH_OPEN_PASS backgrounded=1 notification_tap=1 history=5 first={} last={}",
+            previous + 1,
+            previous + 5
+        );
+    }
     if developer_auth {
         left.write(json!({"action": "revoke"})).await;
         left.read(&marker("AUTHORIZATION_REVOKED")).await;
@@ -6603,6 +6644,32 @@ async fn verify_bound_generated_im(
         _ => runtime,
     };
     println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");
+}
+
+/// Reads the opaque notification reference from the actual committed private conversation.
+fn native_push_reference(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    low_user: i64,
+    high_user: i64,
+) -> String {
+    #[derive(QueryableByName)]
+    struct NotificationReference {
+        #[diesel(sql_type = SqlUuid)]
+        push_ref: Uuid,
+    }
+    let row = diesel::sql_query(
+        "SELECT push_ref FROM ab_im.im_conversations
+         WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(low_user)
+    .bind::<BigInt, _>(high_user)
+    .get_result::<NotificationReference>(seed)
+    .unwrap();
+    mp_kernel::ids::PublicIdKind::ImConversation.encode(row.push_ref.as_u128())
 }
 
 /// Correlates the SDK receipts and replay with the gateway's durable message positions.

@@ -38,10 +38,21 @@ final class BoundImUITests: XCTestCase {
         while true {
             let command = try JSONDecoder().decode(Command.self, from: try await get("next", from: base))
             if command.action == "unbind" {
-                app.buttons["关闭宿主会话"].tap()
+                let close = app.buttons["关闭宿主会话"]
+                for _ in 0..<3 where !close.isHittable { app.swipeDown() }
+                XCTAssertTrue(close.isHittable)
+                close.tap()
                 XCTAssertTrue(app.buttons["host-im-import"].waitForExistence(timeout: 5))
                 try await post("finished", to: base)
                 return
+            }
+            if command.action == "background-for-push" {
+                try await backgroundForPush(app, endpoint: base)
+                continue
+            }
+            if command.action == "open-push" {
+                try await openPush(app, endpoint: base)
+                continue
             }
             XCTAssertEqual(command.action, "send")
             let draft = app.textFields["host-im-draft"]
@@ -55,6 +66,49 @@ final class BoundImUITests: XCTestCase {
             lastSequence = try XCTUnwrap(Int64(receipt.label))
             try await post("sent", to: base, json: ["seq": lastSequence])
         }
+    }
+
+    /// Opts in through the demo and moves the connected recipient to SpringBoard.
+    @MainActor
+    private func backgroundForPush(_ app: XCUIApplication, endpoint: URL) async throws {
+        if !app.buttons["host-im-enable-notifications"].isHittable { app.swipeDown() }
+        let enable = app.buttons["host-im-enable-notifications"]
+        try XCTUnwrap(enable.waitForExistence(timeout: 5) ? enable : nil,
+                      "the demo did not expose notification opt-in").tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        XCTAssertTrue(app.staticTexts["系统通知已启用"].waitForExistence(timeout: 6))
+        app.tabBars.buttons["本地小程序"].tap()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        try await post("push-backgrounded", to: endpoint)
+    }
+
+    /// Taps the simulator's notification and verifies the newly committed messages on screen.
+    @MainActor
+    private func openPush(_ app: XCUIApplication, endpoint: URL) async throws {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.staticTexts["New message"].firstMatch
+        if !alert.waitForExistence(timeout: 4) {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.01)).press(
+                forDuration: 0.05,
+                thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.7))
+            )
+        }
+        XCTAssertTrue(alert.waitForExistence(timeout: 8), springboard.debugDescription)
+        alert.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        XCTAssertTrue(app.staticTexts["已打开通知中的私聊"].waitForExistence(timeout: 12))
+        app.swipeUp()
+        var positions: [Int64] = []
+        for index in 1...5 {
+            let row = app.staticTexts["ios-offline-\(index)"]
+            if !row.exists { app.swipeUp() }
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            positions.append(try XCTUnwrap(Int64(row.identifier.replacingOccurrences(of: "host-im-message-", with: ""))))
+        }
+        try await post("push-opened", to: endpoint, json: ["positions": positions])
     }
 
     private struct Command: Decodable {

@@ -93,6 +93,20 @@ def exchange(endpoint, route, value=None):
         return response.read()
 
 
+def inject_simulator_push(session_ref):
+    """Deliver the host alert through the simulator's notification service."""
+    payload = {"aps": {"alert": {"title": "New message"}}, "type": "im",
+               "session_ref": session_ref, "unread": "5"}
+    with tempfile.NamedTemporaryFile(suffix=".apns") as notification:
+        notification.write(json.dumps(payload).encode())
+        notification.flush()
+        subprocess.run(
+            ["xcrun", "simctl", "push", os.environ["MP_F7_IOS_SIMULATOR"],
+             "co.mp.demo.host-im", notification.name],
+            check=True, stdout=subprocess.DEVNULL,
+        )
+
+
 def right_peer(first, probe):
     """Pair the existing backend test's right actor with an already running XCTest."""
     fixture = json.loads(first)
@@ -112,6 +126,8 @@ def right_peer(first, probe):
         """Forward existing backend fixture commands to the XCTest actor."""
         for frame in io.FileIO(0, "r", closefd=False):
             data = json.loads(frame)
+            if data["action"] == "open-push":
+                inject_simulator_push(data["session_ref"])
             exchange(endpoint, "action", data)
             if data["action"] == "unbind":
                 return
@@ -127,6 +143,10 @@ def right_peer(first, probe):
             }))
         elif event == "sent":
             marker("SENT", str(body["seq"]))
+        elif event == "push-backgrounded":
+            marker("PUSH_BACKGROUNDED")
+        elif event == "push-opened":
+            marker("PUSH_OPENED", json.dumps(body["positions"]))
         elif event == "finished":
             return
 
@@ -143,7 +163,7 @@ def perf_host(first, endpoint):
     print(f"IOS_SDK_PERF_RECEIPT {json.dumps(receipt)}", flush=True)
 
 
-def run_ui_contract(with_android=False, sdk_perf=False, standalone_gateway=False):
+def run_ui_contract(with_android=False, sdk_perf=False, standalone_gateway=False, push=False):
     """Start the requested XCUITest before providing signed backend credentials."""
     database = urlsplit(os.environ["TEST_DATABASE_URL"])
     if database.hostname not in ("127.0.0.1", "localhost", "::1"):
@@ -201,7 +221,8 @@ def run_ui_contract(with_android=False, sdk_perf=False, standalone_gateway=False
                 registered.set()
             elif route == "action":
                 actions.put(body)
-            elif route in ("ready", "received", "sent", "finished", "performance"):
+            elif route in ("ready", "received", "sent", "finished", "performance",
+                           "push-backgrounded", "push-opened"):
                 events.put((route, body))
             else:
                 self.send_error(404)
@@ -247,12 +268,12 @@ def run_ui_contract(with_android=False, sdk_perf=False, standalone_gateway=False
                         else:
                             case = "should_reconnect_bound_swift_host_demo_im_over_wss"
                         adapter = "MP_TEST_F7_IM_SWIFT_DEMO"
+                    backend_env = {**os.environ, fixture_env: base, adapter: str(Path(__file__).resolve())}
+                    if push:
+                        backend_env["MP_TEST_F7_IOS_PUSH_HARNESS"] = "1"
                     backend = subprocess.run(
                         [os.environ["MP_F7_IOS_BACKEND"], "--exact", case, "--ignored", "--nocapture"],
-                        env={
-                            **os.environ, fixture_env: base,
-                            adapter: str(Path(__file__).resolve()),
-                        },
+                        env=backend_env,
                         timeout=180, check=False,
                     )
                     assert backend.returncode == 0, "native fixture did not reach its receipt"
@@ -268,6 +289,8 @@ def main():
     """Dispatch the two seeded peers using their separate fixture keys."""
     if sys.argv[1:] == ["--run"]:
         return run_ui_contract()
+    if sys.argv[1:] == ["--run-with-push"]:
+        return run_ui_contract(push=True)
     if sys.argv[1:] == ["--run-with-android"]:
         return run_ui_contract(with_android=True)
     if sys.argv[1:] == ["--run-with-android-standalone"]:
