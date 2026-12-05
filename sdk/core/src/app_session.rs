@@ -9,6 +9,8 @@ use std::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
+#[cfg(any(feature = "store", feature = "im", feature = "request"))]
+use crate::SdkModule;
 use crate::{
     mini_updates::launch::ticket_mismatch,
     readiness::{AccountState, ReadinessVector},
@@ -146,6 +148,9 @@ impl AppSession {
                     .any(|approved| approved == capability)
             },
         )?;
+        if let Some(module) = SdkModule::named(capability) {
+            sdk.modules().require(module)?;
+        }
         if !approved {
             return Err(SdkError::Api {
                 code: 3004,
@@ -175,7 +180,9 @@ impl AppSession {
         )?;
         let readiness = ReadinessVector {
             #[cfg(feature = "store")]
-            store: if capabilities.iter().any(|capability| capability == "store") {
+            store: if sdk.modules().contains(SdkModule::Store)
+                && capabilities.iter().any(|capability| capability == "store")
+            {
                 crate::readiness::StoreState::Ready
             } else {
                 crate::readiness::StoreState::Disabled
@@ -262,6 +269,7 @@ impl AppSession {
         token_scopes: Option<&[&str]>,
     ) -> SdkResult<crate::trusted_request::TrustedResponse> {
         let (sdk, _) = self.oauth_context(&[])?;
+        sdk.modules().require(SdkModule::Request)?;
         let request = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -321,6 +329,7 @@ impl AppSession {
         &self,
     ) -> SdkResult<(Arc<MpSdk>, Arc<crate::im::app_runtime::ImSlot>)> {
         let (sdk, _) = self.oauth_context(&[])?;
+        sdk.modules().require(SdkModule::Im)?;
         if sdk.app_im.is_none() {
             return Err(SdkError::Api {
                 code: 9012,

@@ -88,6 +88,7 @@ pub mod file_models;
 pub mod file_protocol_client;
 pub mod file_resource_task;
 pub mod file_transfer;
+mod foundation_modules;
 /// IM client, application sessions, Wire2 transport and incremental synchronization.
 #[cfg(feature = "im")]
 pub mod im;
@@ -200,6 +201,7 @@ pub use file_transfer::{
     SdkStorageFileMultipartTransferStateStore, SdkStorageFileTransferTaskStore,
     TransferExecutionContext,
 };
+pub use foundation_modules::{ModuleSet, SdkModule};
 #[cfg(feature = "im")]
 pub use group_channel_session::{
     AccountSession, AllStickerSummary, ArchivedStickerSummary, AssistantCommandOptions,

@@ -138,8 +138,9 @@
 
 ## 4. 两阶段初始化、命名空间与凭据提供者（第 5–9 周，C1）
 
-- [ ] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
+- [x] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
   - 进展（2026-11-28）：Rust Foundation 通过五路并发复用、同存储根冲突、跨环境根目录隔离、零 HTTP 请求和零存储写入合同。支持原生独立或宿主注入执行器，构建时配置签名 HTTP 客户端及 Dist/Auth origin，WASM 核心编译通过。存储工厂、模块配置和其余宿主端口还需接入。
+  - 2026-12-05 Rust builder 按宿主模块集装配，拒绝未编译模块，并把选择纳入实例复用判断。SC-01 验证 Foundation 就绪、账号未绑定、零网络和零磁盘写入。签名回环测试验证宿主禁用 Store 或 IM 后返回 9012。默认全量、原生 IM／P2P 合同及 WASM Host 编译通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-foundation-modules.md)
 - [x] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
   - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
 - [x] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过

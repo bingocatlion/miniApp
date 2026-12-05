@@ -8,6 +8,36 @@ use mp_kernel::host_key::GeneratedHostKey;
 use mp_sdk_core::{MpConfig, MpSdkBuilder, SdkError};
 use zeroize::Zeroizing;
 
+/// Requesting a module the artifact lacks fails before reserving the instance.
+#[cfg(not(feature = "im"))]
+#[tokio::test]
+async fn should_reject_uncompiled_im_before_starting_foundation() {
+    use mp_sdk_core::{ModuleSet, SdkModule};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let storage_root = root.path().join("sdk");
+    let host = GeneratedHostKey::generate().unwrap();
+    let builder = || {
+        MpSdkBuilder::new(MpConfig {
+            host_key: host.host_key.clone(),
+            host_secret: host.secret.clone(),
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            storage_root: storage_root.clone(),
+        })
+    };
+
+    let failure = builder()
+        .modules(ModuleSet::empty().with(SdkModule::Im))
+        .build()
+        .await;
+    assert!(matches!(failure, Err(SdkError::Api { code: 9012, .. })));
+    assert!(builder().build().await.is_ok());
+    assert!(!storage_root.exists());
+    assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
+}
+
 /// Concurrent builds reuse one SDK without opening a connection or creating storage.
 #[tokio::test(flavor = "multi_thread")]
 async fn should_reuse_the_foundation_without_network_or_disk_io() {
@@ -36,11 +66,48 @@ async fn should_reuse_the_foundation_without_network_or_disk_io() {
         .map(|instance| instance.unwrap().unwrap());
     let first = instances.next().unwrap();
     assert!(instances.all(|instance| Arc::ptr_eq(&first, &instance)));
+    assert_eq!(
+        first.readiness().foundation,
+        mp_sdk_core::readiness::FoundationState::Ready
+    );
+    assert_eq!(
+        first.readiness().account,
+        mp_sdk_core::readiness::AccountState::Unbound
+    );
     let other_credentials = GeneratedHostKey::generate().unwrap();
     let conflict = build(&other_credentials.secret).await.unwrap();
     assert!(matches!(conflict, Err(SdkError::AlreadyInitialized)));
     assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
     assert!(!root.exists());
+}
+
+/// Live SDKs can share a storage root only when their selected modules also match.
+#[cfg(feature = "store")]
+#[tokio::test]
+async fn should_reject_module_changes_for_an_owned_storage_root() {
+    use mp_sdk_core::{ModuleSet, SdkModule};
+
+    let temp = tempfile::tempdir().unwrap();
+    let host = GeneratedHostKey::generate().unwrap();
+    let builder = |modules| {
+        MpSdkBuilder::new(MpConfig {
+            host_key: host.host_key.clone(),
+            host_secret: host.secret.clone(),
+            base_url: "https://platform.example.test".into(),
+            storage_root: temp.path().join("sdk"),
+        })
+        .modules(modules)
+    };
+    let store = ModuleSet::empty().with(SdkModule::Store);
+    let first = builder(store).build().await.unwrap();
+    let repeated = builder(store).build().await.unwrap();
+    let conflict = builder(ModuleSet::empty()).build().await;
+
+    assert!(Arc::ptr_eq(&first, &repeated));
+    assert!(matches!(conflict, Err(SdkError::AlreadyInitialized)));
+    first.shutdown().await.unwrap();
+    let restarted = builder(ModuleSet::empty()).build().await.unwrap();
+    assert_eq!(restarted.modules(), ModuleSet::empty());
 }
 
 /// Different deployments coexist under separate roots and cannot reserve the same root.

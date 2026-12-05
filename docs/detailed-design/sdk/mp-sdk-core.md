@@ -217,9 +217,11 @@ impl MpSdk {
 
 当前 Rust 入口接收 Host Key、配对密钥、平台 origin 和专用存储根。原生宿主可通过 `MpSdkBuilder::runtime` 注入已有 Tokio 执行器。构建期间只解析目录标识，按实例装配执行器和签名密钥。存储根由存活实例持有，同一根目录上的凭据、origin 或执行器配置冲突返回 `AlreadyInitialized`（本地码 9021）。采用不同存储根的实例可以同时运行。
 
+Rust 宿主可以通过 `MpSdkBuilder::modules` 传入 `ModuleSet`。默认选择当前制品支持的模块。配置中请求未编译的模块时，构建在注册实例前返回 9012。原生 P2P 同时要求启用 IM。同一存储根只能复用模块集相同的实例。模块选择只限制该宿主对小程序开放的能力。平台启动、设备登记和授权仍使用已有接口，SQLite 或 IndexedDB 在首次 Store 操作时打开。
+
 ```rust,no_run
 use std::{path::PathBuf, sync::Arc};
-use mp_sdk_core::{MpConfig, MpSdk, MpSdkBuilder, SdkResult};
+use mp_sdk_core::{ModuleSet, MpConfig, MpSdk, MpSdkBuilder, SdkModule, SdkResult};
 use zeroize::Zeroizing;
 
 async fn foundation(
@@ -233,6 +235,7 @@ async fn foundation(
         base_url: "https://dist.example.com".into(),
         storage_root,
     })
+    .modules(ModuleSet::empty().with(SdkModule::Store).with(SdkModule::Updates))
     .build()
     .await
 }

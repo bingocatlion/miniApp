@@ -24,7 +24,7 @@ use crate::credential_store::{CredentialVault, SecureCredentialStore};
 use crate::{
     device_session::{DeviceSessionProvider, DeviceSigner},
     platform_http::{parse_origin, PlatformOrigin},
-    SdkError, SdkResult,
+    ModuleSet, SdkError, SdkResult,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,6 +60,7 @@ pub enum HostIdentity {
 /// Platform SDK instance.
 pub struct MpSdk {
     host_key: String,
+    modules: ModuleSet,
     dist: PlatformOrigin,
     auth: Option<PlatformOrigin>,
     #[cfg(all(feature = "request", feature = "updates"))]
@@ -95,6 +96,11 @@ pub struct MpSdk {
 }
 
 impl MpSdk {
+    /// Return the capability modules enabled by the host for this foundation.
+    pub fn modules(&self) -> ModuleSet {
+        self.modules
+    }
+
     /// Closes this foundation. An injected host runtime stays available to its owner.
     pub async fn shutdown(self: &Arc<Self>) -> SdkResult<()> {
         crate::time::timeout(FOUNDATION_SHUTDOWN_TIMEOUT, async {
@@ -400,6 +406,7 @@ impl crate::platform_http::PlatformReply {
 /// Assembles the platform SDK without opening an application session.
 pub struct MpSdkBuilder {
     config: MpConfig,
+    modules: ModuleSet,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
     #[cfg(feature = "updates")]
@@ -425,10 +432,17 @@ struct DeviceConfig {
 }
 
 impl MpSdkBuilder {
+    /// Selects the modules enabled in this instance.
+    pub fn modules(mut self, modules: ModuleSet) -> Self {
+        self.modules = modules;
+        self
+    }
+
     /// Create a builder from the host configuration.
     pub fn new(config: MpConfig) -> Self {
         Self {
             config,
+            modules: ModuleSet::compiled(),
             auth_issuer: None,
             device: None,
             #[cfg(feature = "updates")]
@@ -537,6 +551,7 @@ impl MpSdkBuilder {
     /// Initializes local configuration and the runtime without making network or host-port calls.
     /// Synchronous bindings use this before dispatching SDK operations on the runtime.
     pub fn build_foundation(self) -> SdkResult<Arc<MpSdk>> {
+        self.modules.validate()?;
         let MpConfig {
             host_key,
             mut host_secret,
@@ -638,6 +653,7 @@ impl MpSdkBuilder {
                 && same_provider
                 && same_identity
                 && same_storage
+                && self.modules == instance.modules
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -676,6 +692,7 @@ impl MpSdkBuilder {
         let runtime = RuntimeHolder::new(self.runtime)?;
         let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
+            modules: self.modules,
             dist,
             auth,
             #[cfg(all(feature = "request", feature = "updates"))]

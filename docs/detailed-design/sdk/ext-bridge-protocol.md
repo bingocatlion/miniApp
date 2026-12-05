@@ -305,7 +305,7 @@ while let Some(event) = events.next().await {
 4. 门控顺序：JS 壳本地预检 app.json（快速失败）→ 原生桥按审核集校验 → 服务端再校验。任何一层拒绝都返回 `3004`，`details.capability`。
 5. 宿主未编译该 feature：返回 `9012 SurfaceDisabled`（不是 3004），JS 壳可用 `mp.canIUse('file.upload')` 预判。
 
-一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。编译已启用且当前票据具备所需能力时，一次性调用先校验本地文件参数，再派发到处理器。暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手只检查票据和模块是否已编译，返回的模块与能力清单供小程序继续判断。
+一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。由宿主禁用的模块返回 `9012` 并附 `details.reason=disabled_by_host`。模块已启用且当前票据具备所需能力时，一次性调用先校验本地文件参数，再派发到处理器。暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手返回本实例启用的模块与票据授予的能力，供小程序继续判断。
 
 ## 8. 大载荷与路径
 

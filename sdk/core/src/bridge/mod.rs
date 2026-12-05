@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::{
     mini_updates::launch::{ticket_mismatch, LaunchPolicy},
     readiness::AccountState,
-    AppNamespace, MpSdk, SdkError,
+    AppNamespace, ModuleSet, MpSdk, SdkError, SdkModule,
 };
 
 /// Protocol version returned by a successful handshake.
@@ -97,16 +97,9 @@ fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
 /// Determines whether the event's Cargo feature is included in this artifact.
 fn feature_compiled(feature: &str) -> bool {
     match feature {
-        "file" => cfg!(feature = "file"),
-        "media" => cfg!(feature = "media"),
         "animation" => cfg!(feature = "animation"),
-        "store" => cfg!(feature = "store"),
-        "request" => cfg!(feature = "request"),
-        "updates" => cfg!(feature = "updates"),
-        "im" => cfg!(feature = "im"),
         "im-group" => cfg!(feature = "im-group"),
-        "p2p" => cfg!(feature = "p2p"),
-        _ => false,
+        name => SdkModule::named(name).is_some_and(SdkModule::is_compiled),
     }
 }
 
@@ -116,6 +109,13 @@ impl BridgeEventSpec {
         !(self.native_only && cfg!(target_arch = "wasm32"))
             && self.module_feature.is_none_or(feature_compiled)
             && self.event_feature.is_none_or(feature_compiled)
+    }
+
+    /// Checks the trusted host's immutable selection independently of ticket grants.
+    fn enabled(self, modules: ModuleSet) -> bool {
+        self.module_feature
+            .and_then(SdkModule::named)
+            .is_none_or(|module| modules.contains(module))
     }
 
     /// Identifies the module-level handshake entry.
@@ -133,9 +133,14 @@ impl BridgeEventSpec {
 
 /// Lists the extension modules supported by this host build.
 pub fn compiled_bridge_modules() -> Vec<&'static str> {
+    bridge_modules(ModuleSet::compiled())
+}
+
+/// Lists the configured extension modules for this SDK instance.
+fn bridge_modules(modules: ModuleSet) -> Vec<&'static str> {
     BRIDGE_EVENTS
         .iter()
-        .filter(|entry| entry.handshake() && entry.compiled())
+        .filter(|entry| entry.handshake() && entry.compiled() && entry.enabled(modules))
         .map(|entry| entry.module)
         .collect()
 }
@@ -144,6 +149,7 @@ pub fn compiled_bridge_modules() -> Vec<&'static str> {
 fn authorize_event(
     module: &str,
     event: Option<&str>,
+    modules: ModuleSet,
     policy: &LaunchPolicy,
     request_id: Option<Uuid>,
 ) -> Result<&'static BridgeEventSpec, BridgeError> {
@@ -151,6 +157,9 @@ fn authorize_event(
     let entry = event_spec(module, event).ok_or_else(|| rejected(Rejection::UnknownEvent))?;
     if !entry.compiled() {
         return Err(rejected(Rejection::SurfaceDisabled("not_compiled")));
+    }
+    if !entry.enabled(modules) {
+        return Err(rejected(Rejection::SurfaceDisabled("disabled_by_host")));
     }
     if let Some(&capability) = entry.capabilities.iter().find(|required| {
         !policy
@@ -397,7 +406,13 @@ impl MpSdk {
     ) -> Result<(AuthorizedBridgeCall, &'static BridgeEventSpec), BridgeError> {
         let call = self.authorize_bridge_call(data_json, platform_app_id)?;
         let request_id = Some(call.request_id);
-        let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        let entry = authorize_event(
+            module,
+            Some(event),
+            self.modules(),
+            &call.policy,
+            request_id,
+        )?;
         self.check_bridge_account(entry, request_id)?;
         self.virtual_file_prefix
             .check(entry.name, &call.parameters, &call.policy.namespace)
@@ -441,7 +456,7 @@ impl MpSdk {
                 "min_bridge_version": MIN_BRIDGE_VERSION,
                 "sdk_version": env!("CARGO_PKG_VERSION"),
                 "contract_release_id": mp_contract::CONTRACT_RELEASE_ID,
-                "modules": compiled_bridge_modules(),
+                "modules": bridge_modules(self.modules()),
                 "capabilities": call.policy.capabilities,
                 "platform": device.metadata().platform,
                 "errMsg": format!("{}:ok", entry.name),
@@ -534,7 +549,7 @@ impl MpSdk {
             .policy_for_digest(&ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         verify_container(&policy.namespace, platform_app_id, None)?;
-        let entry = authorize_event(module, None, &policy, None)?;
+        let entry = authorize_event(module, None, self.modules(), &policy, None)?;
         self.check_bridge_account(entry, None)?;
         entry.require_handler(None)?;
         let stream =

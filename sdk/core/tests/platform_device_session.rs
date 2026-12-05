@@ -1378,6 +1378,102 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
     .expect("the rejected attempt and recovery should finish");
 }
 
+/// A launch grant cannot activate Store when the trusted host has disabled it.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_deny_store_in_a_host_that_did_not_enable_it() {
+    use mp_sdk_core::{readiness::StoreState, ModuleSet, SdkModule};
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let fixture = AppBindingFixture::with_builder(|builder| {
+            builder.modules(ModuleSet::empty().with(SdkModule::Updates))
+        })
+        .await;
+        let ticket = fixture.authorize_with_capabilities(true, &["store"]).await;
+        let token = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ((), session) = tokio::join!(
+            fixture.reply_to_binding(
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": token.expose(), "expires_in": 86400,
+                    "user_ref": fixture.user_ref,
+                }}),
+            ),
+            fixture.sdk.bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(fixture.host_user.expose()),
+                },
+            ),
+        );
+        let session = session.unwrap();
+        let request = json!({"__mp": {
+            "v": 1, "appId": fixture.app_id, "ticket": ticket,
+            "rid": uuid::Uuid::now_v7(),
+        }})
+        .to_string();
+
+        let disabled = session
+            .store()
+            .err()
+            .expect("host-disabled Store must reject");
+        assert_eq!(disabled.error_code(), 9012);
+        assert_eq!(session.readiness().unwrap().store, StoreState::Disabled);
+        let hello = fixture
+            .sdk
+            .bridge_invoke("MPAuth", "MPAuth.__hello", &request, None)
+            .unwrap();
+        assert!(hello["modules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MPUpdate")));
+        assert!(!hello["modules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("MPStore")));
+        let error = fixture
+            .sdk
+            .bridge_invoke("MPStore", "MPStore.__hello", &request, None)
+            .unwrap_err();
+        assert_eq!(error.error_code(), 9012);
+        assert_eq!(
+            error.to_failure_body("MPStore.__hello")["details"]["reason"],
+            "disabled_by_host"
+        );
+    })
+    .await
+    .expect("the local binding fixture must finish");
+}
+
+/// A configured gateway and a launch grant cannot override a disabled IM module.
+#[cfg(all(feature = "updates", feature = "im"))]
+#[tokio::test]
+async fn should_refuse_wire2_credentials_when_the_host_disables_im() {
+    use mp_sdk_core::{readiness::ImState, ModuleSet, SdkModule};
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let fixture = AppBindingFixture::with_builder(|builder| {
+            builder
+                .modules(ModuleSet::empty().with(SdkModule::Updates))
+                .im_wire2("sample-host", [29; 32])
+        })
+        .await;
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let session = fixture.bind_launch(Some(&device), &["im"]).await;
+
+        let error = tokio::select! {
+            biased;
+            request = fixture.server.accept() => panic!("host-disabled IM contacted Auth: {request:?}"),
+            result = session.im() => result.err().expect("host-disabled IM must reject"),
+        };
+        assert_eq!(error.error_code(), 9012);
+        assert_eq!(session.readiness().unwrap().im, ImState::Disabled);
+    })
+    .await
+    .expect("the local binding fixture must finish");
+}
+
 /// Uses the same KV key in two applications and two independent SDK roots.
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
