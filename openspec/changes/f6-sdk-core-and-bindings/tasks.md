@@ -53,10 +53,11 @@
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 
-- [ ] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
+- [x] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
   - Foundation 与原生 Wire2 `ImClient` 已共用生命周期模型。原生 IM 连接、队列及 Dart 完成回调使用各自实例的执行器。 [原生 IM 回归](../../../docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md)
   - 旧版 `SdkClient` 持有实例运行时，认证、文件和消息对象继承相应执行器。P2P 聊天及发现各自持有执行器。兼容本地消息路径使用调用线程，绑定源码已无全局 `RUNTIME`。 [旧版实例回归](../../../docs/bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md) [消息和 P2P 回归](../../../docs/bugfix/BugFix-20261129-message-p2p-runtime-ownership.md)
   - 2026-12-05 开启 `file,updates` 后，从 SDK 自有执行器调用 shutdown 会取消等待结果的任务。未修改基准 `ab434453` 复现，重新打开本项。 [回归证据](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-download.md)
+  - 2026-12-05 修复自有执行器提前关停。自有执行器上的并发调用收到共享关闭结果，最后一个等待者返回或取消后停止执行器。实例隔离恢复通过，SQLite 重开验证未完成上传已持久化，注入的宿主执行器继续调度。默认 SDK 全量和精简配置验收通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-owned-runtime-shutdown.md)
 - [x] 3.2 消除内核 29 处 `block_on`（`file_transfer.rs`、`file/manager_transfers.rs`、`im_protocol_adapter.rs`、`im/sync/{factory,qts_confirmer,redb_storage}.rs`、`group_channel_session_impl/account_session.rs`）；验证 `grep -R block_on sdk/core/src` 零命中且相关测试绿
   - 文件传输和资源任务共享队列执行器。IM 接收循环及 QTS 确认采用跟随各自生命周期的异步执行器。Redb 存储和 CDN 校验测试直接异步等待。原生默认、IM/P2P 与 SQLite、Chrome WASM 均通过，UniFFI 的 IM 构建通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-async-local-workers.md)
 - [x] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 的异步操作改为 UniFFI `[Async]` 导出；验证四个模块 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿

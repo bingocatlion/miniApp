@@ -107,6 +107,8 @@ impl MpSdk {
 
     /// Closes this foundation. An injected host runtime stays available to its owner.
     pub async fn shutdown(self: &Arc<Self>) -> SdkResult<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _caller = self.runtime.shutdown_caller();
         crate::time::timeout(FOUNDATION_SHUTDOWN_TIMEOUT, async {
             #[cfg(all(feature = "file", feature = "updates"))]
             let mut shutdown = self
@@ -138,26 +140,26 @@ impl MpSdk {
     fn start_upload_shutdown(
         self: &Arc<Self>,
     ) -> tokio::sync::watch::Receiver<Option<SdkResult<()>>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
         let (finished, receiver) = tokio::sync::watch::channel(None);
         self.mark_stopping();
         let sdk = Arc::clone(self);
         let task = async move {
             let uploads = sdk.open_uploads.close().await;
-            let mut shutdown = {
+            let scopes = {
                 let _credential_turn = match &sdk.credential_vault {
                     Some(vault) => Some(vault.lock_for_shutdown().await),
                     None => None,
                 };
-                sdk.start_shutdown()
+                sdk.close_bound_scopes()
             };
-            let runtime = shutdown
-                .wait_for(Option::is_some)
-                .await
-                .map_err(|_| {
-                    SdkError::Internal("platform foundation shutdown worker stopped".into())
-                })
-                .and_then(|result| result.clone().expect("shutdown returned a result"));
-            finished.send_replace(Some(uploads.and(runtime)));
+            sdk.stop_runtime(
+                uploads.and(scopes),
+                finished,
+                #[cfg(not(target_arch = "wasm32"))]
+                started,
+            );
         };
         #[cfg(not(target_arch = "wasm32"))]
         self.runtime().spawn(task);
@@ -180,29 +182,39 @@ impl MpSdk {
     }
 
     /// Cancels this instance's work and starts teardown independently of the caller.
+    #[cfg(not(all(feature = "file", feature = "updates")))]
     fn start_shutdown(self: &Arc<Self>) -> tokio::sync::watch::Receiver<Option<SdkResult<()>>> {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
         let (finished, receiver) = tokio::sync::watch::channel(None);
         self.mark_stopping();
+        self.stop_runtime(
+            self.close_bound_scopes(),
+            finished,
+            #[cfg(not(target_arch = "wasm32"))]
+            started,
+        );
+        receiver
+    }
 
+    /// Closes the application's bindings and tickets once pending writes have settled.
+    fn close_bound_scopes(&self) -> SdkResult<()> {
         #[cfg(feature = "updates")]
-        let scopes = self.bindings.close().and(self.tickets.close_book());
+        return self.bindings.close().and(self.tickets.close_book());
         #[cfg(not(feature = "updates"))]
-        let scopes = Ok(());
+        Ok(())
+    }
 
+    /// Publishes closure after a bounded external stop, or leaves the physical stop to
+    /// callers currently awaiting the result on the owned executor.
+    fn stop_runtime(
+        self: &Arc<Self>,
+        scopes: SdkResult<()>,
+        finished: tokio::sync::watch::Sender<Option<SdkResult<()>>>,
+        #[cfg(not(target_arch = "wasm32"))] started: std::time::Instant,
+    ) {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.runtime.borrowed_id().is_none() {
-            let current = Handle::try_current().ok().map(|handle| handle.id());
-            if current == Some(self.runtime.handle().id()) {
-                // A task running on this executor must return before it can be joined.
-                if let Some(runtime) = self.runtime.take_owned() {
-                    runtime.shutdown_background();
-                }
-                finished.send_replace(Some(self.finish_shutdown(scopes)));
-                return receiver;
-            }
-
+        if self.runtime.borrowed_id().is_none() && !self.runtime.defer_shutdown_to_callers() {
             let sdk = Arc::clone(self);
             let worker_result = finished.clone();
             let worker_scopes = scopes.clone();
@@ -224,11 +236,10 @@ impl MpSdk {
                     format!("start platform SDK shutdown worker: {error}"),
                 )))));
             }
-            return receiver;
+            return;
         }
 
         finished.send_replace(Some(self.finish_shutdown(scopes)));
-        receiver
     }
 
     /// Releases the instance's root and publishes its final readiness.
@@ -249,7 +260,12 @@ impl MpSdk {
                 foundation: crate::readiness::FoundationState::Stopped,
                 ..Default::default()
             });
-        scopes.and(registry)
+        let result = scopes.and(registry);
+        tracing::debug!(
+            success = result.is_ok(),
+            "published SDK foundation shutdown result"
+        );
+        result
     }
 
     /// Rejects operations on a foundation after shutdown has begun.

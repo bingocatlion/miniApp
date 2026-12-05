@@ -143,6 +143,60 @@ async fn open_queue_reopens_without_the_source_and_preserves_the_file_identity()
     }).await.unwrap();
 }
 
+/// Coordinated shutdown returns to both callers on the owned executor and preserves a live upload.
+#[tokio::test]
+async fn owned_runtime_shutdown_returns_each_result_and_persists_upload() {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let mut fixture = AppBindingFixture::new().await;
+        let app = bind_files(&fixture, true).await;
+        let queue = app.open_file_queue().await.unwrap();
+        let payload = Bytes::from_static(b"unconfirmed file");
+        let task = queue
+            .enqueue_upload("pending.txt", "text/plain", payload.clone())
+            .await
+            .unwrap();
+        grant(&fixture).await;
+        let (stalled, _, _) = read_request(&fixture.server, PRESIGN).await;
+
+        let reopened_config = fixture.restart_config();
+        let sdk = fixture.sdk.clone();
+        let (first, second) = fixture
+            .sdk
+            .runtime()
+            .spawn(async move { tokio::join!(sdk.shutdown(), sdk.shutdown()) })
+            .await
+            .expect("return shutdown receipts on the SDK's executor");
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(
+            fixture.sdk.readiness().foundation,
+            mp_sdk_core::readiness::FoundationState::Stopped
+        );
+        let later = fixture.sdk.runtime().spawn(async {}).await;
+        assert!(later.unwrap_err().is_cancelled());
+        drop(stalled);
+
+        fixture.sdk = MpSdkBuilder::new(reopened_config)
+            .device("application-fixture", "ios", fixture.signer.clone())
+            .build()
+            .await
+            .unwrap();
+        let app = bind_files(&fixture, true).await;
+        let restored = app
+            .open_file_queue()
+            .await
+            .unwrap()
+            .get_task(&task.task_id)
+            .await
+            .unwrap();
+        assert_eq!(restored.status, FileTransferStatus::Paused);
+        assert_eq!(restored.total_bytes, payload.len() as u64);
+        fixture.sdk.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 /// Every authorized handle shares the app's limit, while another app has an independent queue.
 #[tokio::test]
 async fn open_queue_shares_admission_across_handles_and_isolates_applications() {

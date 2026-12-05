@@ -353,7 +353,12 @@ pub struct ReadinessVector {
 | shutdown | `Runtime::shutdown_timeout(5s)`；未完成的上传任务写回持久队列 |
 | wasm | 无 runtime，`wasm_bindgen_futures::spawn_local`；`single-threaded` feature |
 
-Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后停止本实例的宿主签名请求、应用绑定和启动票据。关闭自建运行时的等待最长 5 秒，宿主注入的执行器继续可调度。实例进入 `Stopped` 后可在同一存储根构建新实例。单独集成文件传输可调用 `FileManager::shutdown().await` 保存队列进度。
+Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后拒绝新请求，并在取消应用绑定和启动票据之前写回未完成的上传。调用等待最长 5 秒，宿主注入的执行器继续可调度。自有执行器上的关闭调用共用关闭结果，最后一个等待者返回或取消后触发执行器退出。实例进入 `Stopped` 后可在同一存储根构建新实例。单独集成文件传输可调用 `FileManager::shutdown().await` 保存队列进度。
+
+```rust,ignore
+let closing = sdk.clone();
+sdk.runtime().spawn(async move { closing.shutdown().await }).await??;
+```
 
 原生文件队列按需启动一个线程绑定的异步工作线程。该线程并发轮询上传、下载和文件资源任务，支持跨 `.await` 保存线程本地数据的传输实现。文件队列关闭时等待这些任务保存检查点，并在完成或到达截止时间后释放执行器。IM 接收循环的本地执行器随连接结束释放。QTS 批量及定时确认共享确认器的执行器，确认器释放时结束后台工作。浏览器将任务提交给浏览器事件循环。
 

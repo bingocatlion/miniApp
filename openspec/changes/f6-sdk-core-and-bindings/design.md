@@ -34,7 +34,7 @@
 - 说明：`mp-sdk-core.md` §2 布局图把小程序侧写作 `updates/`，`sdk-fork-plan.md` §2 与 proposal 写作 `mini_updates/`；目录名取 `mini_updates/` 以免与上游同名目录在合并历史时混淆，feature 名仍为 `updates`，对外 API 不受影响。
 
 ### D3. 每实例 runtime 与纯异步
-- `MpSdk` 持有 `RuntimeHolder::{Owned(Runtime), Borrowed(Handle)}`；`Owned` 由 builder 以 `min(4, cores)` 线程、线程名 `mp-sdk-{instance}` 创建；`shutdown` 对 `Owned` 调 `shutdown_timeout(5s)`，对 `Borrowed` 只取消本实例任务（`CancellationToken` + `JoinSet`）。
+- `MpSdk` 持有 `RuntimeHolder::{Owned(Runtime), Borrowed(Handle)}`。自有运行时由 builder 以 `min(4, cores)` 个线程和 `mp-sdk-{instance}` 线程名前缀创建。关闭先写回上传队列、回收应用绑定和票据。从外部关闭自有运行时时，剩余的 5 秒预算用于退出执行器。若有调用正在自有执行器上等待关闭结果，先发布共享结果，再由最后一个等待者触发后台退出。借用的执行器只取消本实例任务。
 - 绑定改造：UniFFI 0.28 的 `[Async]` 导出直接 `await` 内核 future（UniFFI 自带 foreign executor），不再经 `runtime::block_on`；需要在 SDK runtime 上执行的 future 用 `handle.spawn(...)` 后 `await` JoinHandle。Dart C ABI 改为“立即返回 + 回调 `req_id`”。
 - 删除 `runtime.rs` 的 `block_on`、`block_on_with_timeout`；`api_client.rs` 删 `SimpleHttpClient` 的 `ureq` 路径并从 `Cargo.toml` 移除 `ureq`。
 - CI：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中；`cargo tree -i ureq` 为空；debug 构建在 `tokio::runtime::Handle::try_current()` 为平台主线程标记时断言（9030）。
