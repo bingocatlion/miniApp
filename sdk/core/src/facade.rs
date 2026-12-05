@@ -667,6 +667,10 @@ impl MpSdkBuilder {
     /// Synchronous bindings use this before dispatching SDK operations on the runtime.
     pub fn build_foundation(self) -> SdkResult<Arc<MpSdk>> {
         self.modules.validate()?;
+        #[cfg(all(feature = "im", feature = "updates"))]
+        let app_im = self
+            .app_im
+            .filter(|_| self.modules.contains(crate::SdkModule::Im));
         let MpConfig {
             host_key,
             mut host_secret,
@@ -685,7 +689,7 @@ impl MpSdkBuilder {
         let virtual_file_prefix =
             crate::bridge::virtual_path::VirtualFilePrefix::new(&self.virtual_file_prefix)?;
         #[cfg(all(feature = "im", feature = "updates"))]
-        if let Some(im) = &self.app_im {
+        if let Some(im) = &app_im {
             im.validate()?;
         }
         validate_host_credentials(&host_key, &host_secret)?;
@@ -727,7 +731,7 @@ impl MpSdkBuilder {
             #[cfg(target_arch = "wasm32")]
             let same_runtime = true;
             #[cfg(all(feature = "im", feature = "updates"))]
-            let same_im = self.app_im.as_deref() == instance.app_im.as_deref();
+            let same_im = app_im.as_deref() == instance.app_im.as_deref();
             #[cfg(not(all(feature = "im", feature = "updates")))]
             let same_im = true;
             #[cfg(feature = "updates")]
@@ -856,7 +860,7 @@ impl MpSdkBuilder {
             #[cfg(feature = "updates")]
             consent_ui: self.consent_ui,
             #[cfg(all(feature = "im", feature = "updates"))]
-            app_im: self.app_im,
+            app_im,
             #[cfg(feature = "updates")]
             virtual_file_prefix,
             #[cfg(all(feature = "file", feature = "updates", not(target_arch = "wasm32")))]

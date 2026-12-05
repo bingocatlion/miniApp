@@ -128,6 +128,8 @@ interface PlatformConsentUi {
     void show_consent(ConsentPrompt prompt, ConsentCallback completion);
 };
 
+enum SdkModule { "File", "Media", "Store", "Request", "Updates", "Im", "P2p" };
+
 interface MpSdkBuilder {
     [Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
@@ -137,6 +139,9 @@ interface MpSdkBuilder {
 
     [Name=for_native_account, Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
+
+    [Throws=SdkError]
+    void set_modules(sequence<SdkModule> modules);
 
     [Throws=SdkError]
     void set_consent_ui(PlatformConsentUi ui);

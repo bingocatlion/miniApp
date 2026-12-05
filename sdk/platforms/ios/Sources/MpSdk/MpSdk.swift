@@ -9567,6 +9567,8 @@ public protocol MpSdkBuilderProtocol : AnyObject {
 
     func setMediaProcessor(processor: PlatformMediaProcessor) throws
 
+    func setModules(modules: [SdkModule]) throws
+
     func setPathResolver(resolver: VirtualPathResolver) throws
 
     func setSecureCredentialStore(store: PlatformSecureCredentialStore) throws 
@@ -9685,6 +9687,13 @@ open func setMediaCompositionProcessor(processor: PlatformMediaCompositionProces
 open func setMediaProcessor(processor: PlatformMediaProcessor)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(self.uniffiClonePointer(),
         FfiConverterTypePlatformMediaProcessor.lower(processor),$0
+    )
+}
+}
+
+open func setModules(modules: [SdkModule])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_modules(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeSdkModule.lower(modules),$0
     )
 }
 }
@@ -20206,6 +20215,105 @@ extension SdkError: Foundation.LocalizedError {
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum SdkModule {
+
+    case file
+    case media
+    case store
+    case request
+    case updates
+    case im
+    case p2p
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSdkModule: FfiConverterRustBuffer {
+    typealias SwiftType = SdkModule
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SdkModule {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .file
+
+        case 2: return .media
+
+        case 3: return .store
+
+        case 4: return .request
+
+        case 5: return .updates
+
+        case 6: return .im
+
+        case 7: return .p2p
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SdkModule, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .file:
+            writeInt(&buf, Int32(1))
+
+
+        case .media:
+            writeInt(&buf, Int32(2))
+
+
+        case .store:
+            writeInt(&buf, Int32(3))
+
+
+        case .request:
+            writeInt(&buf, Int32(4))
+
+
+        case .updates:
+            writeInt(&buf, Int32(5))
+
+
+        case .im:
+            writeInt(&buf, Int32(6))
+
+
+        case .p2p:
+            writeInt(&buf, Int32(7))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkModule_lift(_ buf: RustBuffer) throws -> SdkModule {
+    return try FfiConverterTypeSdkModule.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSdkModule_lower(_ value: SdkModule) -> RustBuffer {
+    return FfiConverterTypeSdkModule.lower(value)
+}
+
+
+
+extension SdkModule: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum StorageBackendType {
     
     case memory
@@ -21836,6 +21944,31 @@ fileprivate struct FfiConverterSequenceTypeTrustedRequestHeader: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSdkModule: FfiConverterRustBuffer {
+    typealias SwiftType = [SdkModule]
+
+    public static func write(_ value: [SdkModule], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSdkModule.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SdkModule] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SdkModule]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSdkModule.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
     public static func write(_ value: [String: String], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -23088,6 +23221,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_modules() != 21471) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955) {

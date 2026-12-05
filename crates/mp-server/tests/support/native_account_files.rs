@@ -11,7 +11,7 @@ use mp_kernel::ids::PublicIdKind;
 use mp_sdk_ffi::{
     AppSession, AuthPrompt, ConsentCallback, ConsentDecision, ConsentPrompt, FileTransferStatus,
     MpConfig, MpSdk, MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, PlatformConsentUi,
-    PlatformDeviceSigner, PlatformMediaCompositionProcessor, SdkError,
+    PlatformDeviceSigner, PlatformMediaCompositionProcessor, SdkError, SdkModule,
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -417,6 +417,39 @@ async fn should_require_the_bound_launch_file_capability_for_native_file_client(
     let restricted = bind(&sdk, &restricted_ref).await;
     assert!(matches!(restricted.file(), Err(err) if err.failure().code == 3004));
     assert!(permitted.file().is_ok());
+
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// An application grant cannot enable the file module disabled by the native host.
+#[actix_web::test]
+async fn should_reject_app_file_operations_when_only_non_file_native_modules_are_enabled() {
+    let mut stack = NativeAccountStack::start().await;
+    let sdk = open_host(&mut stack, |builder| {
+        builder
+            .set_modules(vec![SdkModule::Updates, SdkModule::Store])
+            .unwrap();
+    })
+    .await;
+    let session = bind(&sdk, &stack.app_ref).await;
+    assert_eq!(session.readiness().unwrap().capabilities, ["file"]);
+    assert!(matches!(session.file(), Err(err) if err.failure().code == 9012));
+    assert_eq!(
+        session
+            .upload_file("denied.txt".into(), MIME.into(), b"denied".to_vec())
+            .await
+            .unwrap_err()
+            .failure()
+            .code,
+        9012
+    );
+    let readiness: serde_json::Value =
+        serde_json::from_str(&sdk.readiness_json().unwrap()).unwrap();
+    let modules: Vec<String> = serde_json::from_value(readiness["modules"].clone()).unwrap();
+    assert!(modules.iter().any(|module| module == "MPUpdate"));
+    assert!(modules.iter().any(|module| module == "MPStore"));
+    assert!(!modules.iter().any(|module| module == "MPFile"));
 
     sdk.shutdown().await.unwrap();
     stack.stop().await;

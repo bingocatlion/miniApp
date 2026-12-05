@@ -418,6 +418,11 @@ pub struct AuthorizedBridgeCall {
 }
 
 impl MpSdk {
+    /// Lists the bridge modules enabled by this foundation's configuration.
+    pub fn enabled_bridge_modules(&self) -> Vec<&'static str> {
+        bridge_modules(self.modules())
+    }
+
     /// Runs a bridge operation that may need asynchronous SDK I/O.
     pub async fn bridge_invoke_async(
         self: &Arc<Self>,
@@ -519,7 +524,7 @@ impl MpSdk {
                 "min_bridge_version": MIN_BRIDGE_VERSION,
                 "sdk_version": env!("CARGO_PKG_VERSION"),
                 "contract_release_id": mp_contract::CONTRACT_RELEASE_ID,
-                "modules": bridge_modules(self.modules()),
+                "modules": self.enabled_bridge_modules(),
                 "capabilities": call.policy.capabilities,
                 "platform": device.metadata().platform,
                 "errMsg": format!("{}:ok", entry.name),

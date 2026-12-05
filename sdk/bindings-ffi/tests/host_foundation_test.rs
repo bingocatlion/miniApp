@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use mp_sdk_ffi::{
     BridgeCallError, ConsentCallback, ConsentPrompt, EventListener, LaunchCheckError, MpConfig,
     MpSdkBuilder, PlatformConsentUi, PlatformDeviceSigner, PlatformSecureCredentialStore, SdkError,
+    SdkModule,
 };
 
 struct NoNetworkSigner;
@@ -65,6 +66,81 @@ fn offline_host_config(storage_root: &std::path::Path) -> MpConfig {
         #[cfg(feature = "im")]
         im: None,
     }
+}
+
+/// Uses the selected module set for registration and freezes it at the first successful build.
+#[tokio::test]
+async fn should_advertise_only_the_selected_native_bridge_modules() {
+    let storage = tempfile::tempdir().unwrap();
+    let builder = MpSdkBuilder::new(
+        offline_host_config(storage.path()),
+        Arc::new(NoNetworkSigner),
+    )
+    .unwrap();
+    builder
+        .set_modules(vec![SdkModule::File, SdkModule::File])
+        .unwrap();
+    let sdk = builder.build().await.unwrap();
+    let readiness: serde_json::Value =
+        serde_json::from_str(&sdk.readiness_json().unwrap()).unwrap();
+    assert_eq!(
+        readiness["modules"],
+        serde_json::json!(["MPAuth", "MPFile"])
+    );
+    assert!(matches!(
+        builder.set_modules(vec![SdkModule::Store]),
+        Err(SdkError::AlreadyExists { .. })
+    ));
+    assert!(Arc::ptr_eq(&sdk, &builder.build().await.unwrap()));
+    sdk.shutdown().await.unwrap();
+}
+
+/// Rejects unsupported module configuration before creating the SDK and permits a corrected retry.
+#[tokio::test]
+async fn should_validate_native_module_selection_before_building_foundation() {
+    let temporary = tempfile::tempdir().unwrap();
+    let storage = temporary.path().join("sdk");
+    let builder =
+        MpSdkBuilder::new(offline_host_config(&storage), Arc::new(NoNetworkSigner)).unwrap();
+    builder.set_modules(vec![SdkModule::P2p]).unwrap();
+    assert!(matches!(builder.build().await, Err(err) if err.failure().code == 9012));
+    assert!(!storage.exists());
+    #[cfg(not(feature = "im"))]
+    {
+        builder.set_modules(vec![SdkModule::Im]).unwrap();
+        assert!(matches!(builder.build().await, Err(err) if err.failure().code == 9012));
+    }
+    builder.set_modules(vec![]).unwrap();
+    let sdk = builder.build().await.unwrap();
+    let readiness: serde_json::Value =
+        serde_json::from_str(&sdk.readiness_json().unwrap()).unwrap();
+    assert_eq!(readiness["modules"], serde_json::json!(["MPAuth"]));
+    sdk.shutdown().await.unwrap();
+}
+
+/// An unused Wire2 configuration does not prevent an IM-capable build from running as Store only.
+#[cfg(feature = "im")]
+#[tokio::test]
+async fn should_skip_wire2_configuration_when_native_im_is_disabled() {
+    let storage = tempfile::tempdir().unwrap();
+    let mut config = offline_host_config(storage.path());
+    config.im = Some(mp_sdk_ffi::MpWire2Config {
+        app_ref: " ".into(),
+        noise_private_key: vec![3; 32],
+    });
+    let builder = MpSdkBuilder::new(config, Arc::new(NoNetworkSigner)).unwrap();
+    builder.set_modules(vec![SdkModule::Im]).unwrap();
+    assert!(builder.build().await.is_err());
+    builder.set_modules(vec![SdkModule::Store]).unwrap();
+    let sdk = builder.build().await.unwrap();
+    let readiness: serde_json::Value =
+        serde_json::from_str(&sdk.readiness_json().unwrap()).unwrap();
+    assert_eq!(
+        readiness["modules"],
+        serde_json::json!(["MPAuth", "MPStore"])
+    );
+    assert_eq!(sdk.readiness().im, mp_sdk_ffi::ReadinessIm::Disabled);
+    sdk.shutdown().await.unwrap();
 }
 
 /// Builds, reuses, rejects incompatible configuration and closes a native foundation.
@@ -349,6 +425,14 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     let kotlin = std::fs::read_to_string(generated.join("co/mp/sdk/mp_sdk_ffi.kt"))
         .unwrap()
         .replace('`', "");
+    assert!(
+        swift.contains("func setModules(modules: [SdkModule]) throws"),
+        "Swift needs a typed host module selection"
+    );
+    assert!(
+        kotlin.contains("fun setModules(modules: List<SdkModule>)"),
+        "Kotlin needs a typed host module selection"
+    );
     assert!(
         swift.contains("func file() throws  -> AppFileClient"),
         "Swift needs the application-scoped file client"

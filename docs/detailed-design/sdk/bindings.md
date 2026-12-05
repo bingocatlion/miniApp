@@ -79,6 +79,24 @@ val readyToReadStore = appState.account == ReadinessAccount.AUTHENTICATED &&
     appState.store == ReadinessStore.READY
 ```
 
+### Swift 和 Kotlin 的宿主模块选择
+
+宿主可在 `build()` 前调用 `setModules`，为当前 SDK 实例选择 `File`、`Media`、`Store`、`Request`、`Updates`、`Im` 或 `P2p`。默认启用制品包含的模块。显式传空列表时仅注册 `MPAuth`。`readinessJson().modules` 供 Dimina 注册本实例启用的桥模块。
+
+请求制品中没有的模块，或选择 `P2p` 时缺少 `Im`，`build()` 返回 `9012`。配置可在首次成功构建前修正。模块关闭时，该模块的业务调用返回 `9012`，即使应用票据已授予相应能力。
+
+```swift
+let builder = try MpSdkBuilder(config: config, signer: deviceSigner)
+try builder.setModules(modules: [.file, .store, .updates])
+let sdk = try await builder.build()
+```
+
+```kotlin
+val builder = MpSdkBuilder(config, deviceSigner)
+builder.setModules(listOf(SdkModule.FILE, SdkModule.STORE, SdkModule.UPDATES))
+val sdk = builder.build()
+```
+
 ### Swift 和 Kotlin 的应用 OAuth
 
 已绑定的宿主通过 `AppSession.auth()` 取得当前应用的 `AuthClient`。`authorize(scopes, prompt)` 按启动票据核对作用域，按需通过构建器配置的 `PlatformConsentUi` 请求用户同意。`login()` 静默申请 `openid` 授权码。绑定失效和权限拒绝等平台错误保留编号，宿主可以据此处理。
@@ -604,12 +622,14 @@ if let peer = try await p2p.discover().first {
 dictionary MpConfig {
   string host_key; string host_secret; string base_url; string? auth_issuer; string locale; u64 store_limit_bytes;
   DeviceMetadata device; string storage_root; StorageBackendType storage_backend;
-  IdentityMode identity; sequence<string> modules; LoggingConfig logging;
+  IdentityMode identity; LoggingConfig logging;
 };
 enum IdentityMode { "Mapped", "Native" };
+enum SdkModule { "File", "Media", "Store", "Request", "Updates", "Im", "P2p" };
 
 interface MpSdkBuilder {
   constructor(MpConfig config);
+  [Throws=SdkError] void set_modules(sequence<SdkModule> modules);
   void set_secure_storage(SecureStorage storage);
   [Throws=SdkError] void set_consent_ui(PlatformConsentUi ui);
   void set_host_token_provider(HostUserTokenProvider provider);

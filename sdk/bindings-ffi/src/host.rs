@@ -6,12 +6,11 @@ use mp_sdk_core::{
     app_session::{
         AppSession as CoreAppSession, BindOptions as CoreBindOptions, HostUserTokenProvider,
     },
-    bridge::{
-        compiled_bridge_modules, qualified_bridge_event, qualified_bridge_subscription, BridgeError,
-    },
+    bridge::{qualified_bridge_event, qualified_bridge_subscription, BridgeError},
     device_session::DeviceSigner,
     native_account::NativeLoginProof as CoreLoginProof,
-    MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder, SdkError as CoreError,
+    ModuleSet, MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder,
+    SdkError as CoreError,
 };
 use zeroize::Zeroizing;
 
@@ -132,6 +131,7 @@ pub use mp_sdk_core::app_session::HostTokenRefreshReason;
 pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
 pub use mp_sdk_core::native_account::{NativeLoginIdKind, NativeOtpPurpose};
+pub use mp_sdk_core::SdkModule;
 
 /// Host configuration accepted by the native SDK.
 #[derive(Clone)]
@@ -238,6 +238,7 @@ pub struct MpSdkBuilder {
 enum HostFoundation {
     Configured {
         config: CoreConfig,
+        modules: ModuleSet,
         consent_ui: Option<Arc<NativeConsentUi>>,
         credential_store: Option<Arc<NativeCredentialStore>>,
         path_resolver: Option<Arc<NativeVirtualPathResolver>>,
@@ -275,6 +276,7 @@ impl MpSdkBuilder {
                     base_url: config.base_url,
                     storage_root: config.storage_root.into(),
                 },
+                modules: ModuleSet::compiled(),
                 consent_ui: None,
                 credential_store: None,
                 path_resolver: None,
@@ -318,6 +320,24 @@ impl MpSdkBuilder {
         Ok(builder)
     }
 
+    /// Selects the modules enabled by this instance before it is built.
+    pub fn set_modules(&self, modules: Vec<SdkModule>) -> FfiResult<()> {
+        let mut foundation = self
+            .foundation
+            .try_lock()
+            .map_err(|_| SdkError::already_exists())?;
+        let HostFoundation::Configured {
+            modules: selected, ..
+        } = &mut *foundation
+        else {
+            return Err(SdkError::already_exists());
+        };
+        *selected = modules
+            .into_iter()
+            .fold(ModuleSet::empty(), ModuleSet::with);
+        Ok(())
+    }
+
     /// Installs the trusted host's UI before initialization starts.
     pub fn set_consent_ui(&self, ui: Arc<dyn PlatformConsentUi>) -> FfiResult<()> {
         let mut foundation = self
@@ -355,6 +375,7 @@ impl MpSdkBuilder {
         let mut foundation = self.foundation.lock().await;
         let (
             config,
+            modules,
             consent_ui,
             credentials,
             path_resolver,
@@ -363,6 +384,7 @@ impl MpSdkBuilder {
         ) = match &*foundation {
             HostFoundation::Configured {
                 config,
+                modules,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -370,6 +392,7 @@ impl MpSdkBuilder {
                 composition_processor,
             } => (
                 config,
+                modules,
                 consent_ui,
                 credential_store,
                 path_resolver,
@@ -391,7 +414,8 @@ impl MpSdkBuilder {
             storage_root: config.storage_root.clone(),
         })
         .device(&self.device_id, &self.platform, self.signer.clone())
-        .identity(self.identity);
+        .identity(self.identity)
+        .modules(*modules);
         if let Some(issuer) = &self.auth_issuer {
             builder = builder.auth_issuer(issuer);
         }
@@ -638,7 +662,7 @@ impl MpSdk {
         self.core.readiness()
     }
 
-    /// Serializes readiness together with the modules included in this build.
+    /// Serializes readiness together with the bridge modules enabled by this foundation.
     pub fn readiness_json(&self) -> FfiResult<String> {
         #[derive(serde::Serialize)]
         struct HostReadiness {
@@ -649,7 +673,7 @@ impl MpSdk {
 
         serde_json::to_string(&HostReadiness {
             vector: self.readiness(),
-            modules: compiled_bridge_modules(),
+            modules: self.core.enabled_bridge_modules(),
         })
         .map_err(|_| SdkError::serialization_error())
     }

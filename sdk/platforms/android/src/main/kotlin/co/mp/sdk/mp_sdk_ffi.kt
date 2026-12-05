@@ -3015,6 +3015,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(`ptr`: Pointer,`processor`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_modules(`ptr`: Pointer,`modules`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_path_resolver(`ptr`: Pointer,`resolver`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_secure_credential_store(`ptr`: Pointer,`store`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -4090,6 +4092,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_composition_processor(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_modules(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver(
     ): Short
@@ -5382,6 +5386,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_media_processor() != 60714.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_modules() != 21471.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_set_path_resolver() != 49955.toShort()) {
@@ -18213,6 +18220,8 @@ public interface MpSdkBuilderInterface {
 
     fun `setMediaProcessor`(`processor`: PlatformMediaProcessor)
 
+    fun `setModules`(`modules`: List<SdkModule>)
+
     fun `setPathResolver`(`resolver`: VirtualPathResolver)
 
     fun `setSecureCredentialStore`(`store`: PlatformSecureCredentialStore)
@@ -18360,6 +18369,18 @@ open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_media_processor(
         it, FfiConverterTypePlatformMediaProcessor.lower(`processor`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)override fun `setModules`(`modules`: List<SdkModule>)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_set_modules(
+        it, FfiConverterSequenceTypeSdkModule.lower(`modules`),_status)
 }
     }
 
@@ -27580,6 +27601,41 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
 
 
 
+enum class SdkModule {
+
+    FILE,
+    MEDIA,
+    STORE,
+    REQUEST,
+    UPDATES,
+    IM,
+    P2P;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSdkModule: FfiConverterRustBuffer<SdkModule> {
+    override fun read(buf: ByteBuffer) = try {
+        SdkModule.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SdkModule) = 4UL
+
+    override fun write(value: SdkModule, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class StorageBackendType {
 
     MEMORY,
@@ -29272,6 +29328,34 @@ public object FfiConverterSequenceTypeTrustedRequestHeader: FfiConverterRustBuff
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeTrustedRequestHeader.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSdkModule: FfiConverterRustBuffer<List<SdkModule>> {
+    override fun read(buf: ByteBuffer): List<SdkModule> {
+        val len = buf.getInt()
+        return List<SdkModule>(len) {
+            FfiConverterTypeSdkModule.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SdkModule>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSdkModule.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SdkModule>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSdkModule.write(it, buf)
         }
     }
 }
