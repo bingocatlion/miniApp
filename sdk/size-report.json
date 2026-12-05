@@ -514,5 +514,21 @@
     "main_thread_max_ns": 9211333
    }
   }
+ },
+ "android_host_log_redaction": {
+  "base_revision": "07a4cb7f80b4377f0fb8bc5440bc6616c3710156",
+  "android_api_level": 21,
+  "features": [
+   "android",
+   "host"
+  ],
+  "baseline_bytes": 11195144,
+  "bytes": 11135904,
+  "saved_bytes": 59240,
+  "budget_bytes": 6291456,
+  "within_budget": false,
+  "dynamic_export_count": 602,
+  "sha256": "30fdd8f21c1ce6f9756b7271a7ee411f405da007b8a3d1a6b8cfa470e1c03900",
+  "receipt": "docs/gates/evidence/f6-local-android-log-redaction-20261206/receipt.json"
  }
 }

@@ -1,6 +1,7 @@
 //! Redaction for the textual portion of a native SDK trace event.
 
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 static PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
@@ -27,28 +28,37 @@ pub(super) fn sanitize(text: &str) -> String {
     if uuid::Uuid::parse_str(text.trim_matches('"')).is_ok() {
         return text.to_owned();
     }
-    let mut output = text.to_owned();
+    let mut output = Cow::Borrowed(text);
     for (pattern, replacement) in PATTERNS.iter() {
-        output = pattern.replace_all(&output, *replacement).into_owned();
+        if let Cow::Owned(redacted) = pattern.replace_all(output.as_ref(), *replacement) {
+            output = Cow::Owned(redacted);
+        }
     }
-    PHONE
-        .replace_all(&output, |captures: &regex::Captures<'_>| {
-            let candidate = &captures[0];
-            if candidate.bytes().filter(u8::is_ascii_digit).count() >= 10 {
-                "<redacted-phone>".to_owned()
-            } else {
-                candidate.to_owned()
-            }
-        })
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .collect()
+    let mut normalized = String::with_capacity(output.len());
+    let normalize = |character: char| {
+        if character.is_control() {
+            ' '
+        } else {
+            character
+        }
+    };
+    let mut copied_until = 0;
+    for candidate in PHONE.find_iter(output.as_ref()) {
+        let digit_count = candidate
+            .as_str()
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .count();
+        if digit_count < 10 {
+            continue;
+        }
+        let preceding = &output[copied_until..candidate.start()];
+        normalized.extend(preceding.chars().map(normalize));
+        normalized.push_str("<redacted-phone>");
+        copied_until = candidate.end();
+    }
+    normalized.extend(output[copied_until..].chars().map(normalize));
+    normalized
 }
 
 #[cfg(test)]
@@ -63,5 +73,14 @@ mod tests {
         assert_eq!(sanitize("πbearer token"), "πbearer token");
         assert_eq!(sanitize("附件 \"/tmp/工作目录\""), "附件 difile://…");
         assert_eq!(sanitize("name@example.test"), "<redacted-email>");
+    }
+
+    /// Keeps short numeric identifiers while masking phone spans and normalizing control characters.
+    #[test]
+    fn should_normalize_between_phone_and_credential_redactions() {
+        assert_eq!(
+            sanitize("编号 12-3456-78;\t电话 +1 (202) 555-0123\nBearer\u{2003}fixture"),
+            "编号 12-3456-78; 电话 <redacted-phone> <redacted>"
+        );
     }
 }

@@ -156,7 +156,8 @@ uuid = { workspace = true, features = ["v4","js"] }
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # SDK log redaction needs Unicode word boundaries, whitespace and case folding.
-regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+# Keep the lazy DFA, bounded backtracking, and literal search for long and short events.
+regex = { version = "1", default-features = false, features = ["std", "perf-backtrack", "perf-dfa", "perf-literal", "unicode-case", "unicode-perl"] }
 oxideav-core = { version = "0.1.43", optional = true }
 oxideav-mkv = { version = "0.0.12", optional = true }
 oxideav-pixfmt = { version = "0.1.13", optional = true }
