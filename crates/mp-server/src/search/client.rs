@@ -25,6 +25,11 @@ pub struct SearchClient {
     embedding_provider: Option<Box<dyn EmbeddingProvider>>,
 }
 
+const PROJECTION_EMBEDDING: &str = "embedding";
+const PROJECTION_SEMANTIC_WEIGHT: f32 = 0.3;
+// Stable across pages of the same query and bounded independently of the HTTP limit.
+const PROJECTION_NEIGHBORS: usize = 1_000;
+
 impl SearchClient {
     /// Builds the selected runtime client without opening a network connection.
     pub async fn configured(
@@ -281,6 +286,56 @@ impl SearchClient {
 
     pub async fn hybrid_search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
         self.adapter.hybrid_search(request).await
+    }
+
+    /// Runs a native hybrid query when the current projection and provider support it.
+    pub(crate) async fn search_vector_projection(
+        &self,
+        request: &SearchRequest,
+    ) -> SearchResult<SearchResponse> {
+        let Some(provider) = self
+            .embedding_provider
+            .as_ref()
+            .filter(|_| self.adapter.supports_hybrid_search())
+        else {
+            return self.search(request).await;
+        };
+        let Some(index) = self.get_alias(&request.index_name).await? else {
+            return self.search(request).await;
+        };
+        let mut query = request.clone();
+        // Keep capability discovery and the search on the same physical generation.
+        query.index_name = index;
+        let Some(dimension) = self
+            .adapter
+            .vector_dimension(&query.index_name, PROJECTION_EMBEDDING)
+            .await?
+        else {
+            return self.search(&query).await;
+        };
+        let vector = provider.embed_text(&query.query).await?;
+        if vector.len() != dimension {
+            return Err(SearchError::VectorDimensionMismatch {
+                expected: dimension,
+                actual: vector.len(),
+            });
+        }
+        query.vector_query = Some(VectorQuery::new(
+            PROJECTION_EMBEDDING,
+            vector,
+            PROJECTION_NEIGHBORS,
+        ));
+        query.hybrid_alpha = Some(PROJECTION_SEMANTIC_WEIGHT);
+        query.projection_ids_only = true;
+        match self.hybrid_search(&query).await {
+            // The instance switch can change between capability detection and execution.
+            Err(SearchError::UnsupportedFeature { .. }) => {
+                query.hybrid_search = false;
+                query.vector_query = None;
+                self.search(&query).await
+            }
+            result => result,
+        }
     }
 
     pub async fn add_document_with_embedding(

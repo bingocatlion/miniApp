@@ -699,3 +699,4 @@
 | 2026-12-05 | BF-20261205-SEARCH-QUERY-01 | 类型化 GET 分页参数被解析为字符串 | 搜索契约与控制台 SDK | 旧 GET 提取器手拆查询，分页解码仅处理数组 | Actix URL 解码、Rust DTO 往返、TypeScript 与 WASM 分页回归 | [详情](docs/bugfix/BugFix-20261205-search-query-dto.md) |
 | 2026-12-05 | BF-20261205-SEARCH-RUNTIME-01 | 控制台搜索被关闭路由截获 | MVP2 / 搜索服务 | 引擎关闭时，`3500` 占位路由先于控制台查询处理器注册 | 真实 API 登录后查询 PostgreSQL，验证两租户和开发者组织范围 | [阶段验收](docs/gates/evidence/mvp2-console-search-20261205/README.md) |
 | 2026-12-05 | BF-20261205-DIST-SEARCH-SORT-01 | 分发搜索分页采用了引擎默认排序 | MVP2 / 搜索适配器 | 原生请求未传排序字段，等相关度候选的页位置随引擎变化 | 两种引擎真实请求验证过滤后空页、宿主解绑状态变更及下一页顺序 | [详情](docs/bugfix/BugFix-20261205-dist-search-sort.md) |
+| 2026-12-05 | BF-20261205-DIST-HYBRID-PAGE-01 | Meilisearch 混合查询的小页丢失后续语义命中 | MVP2 / 搜索适配器 | 每页一条时原生接口先报告一个关键词命中，增大偏移才出现语义候选 | 两种引擎真实签名查询核对两页结果及宿主过滤 | [详情](docs/bugfix/BugFix-20261205-dist-hybrid-pagination.md) |

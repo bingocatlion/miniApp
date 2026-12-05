@@ -59,9 +59,9 @@ impl MiniAppSearch {
         kind: IndexKind,
         request: &SearchRequest,
     ) -> Result<ConsoleSearchPage, ErrorCode> {
-        let (result, fallback) = match self.engine_page(kind, request).await {
+        let (result, fallback) = match self.engine_page(kind, request, false).await {
             Err(ErrorCode::SearchDisabled | ErrorCode::SearchUnavailable) => {
-                let scope = validate(request)?;
+                let scope = validate(request, false)?;
                 let result = fallback::keyword(
                     pool,
                     kind,
@@ -82,7 +82,7 @@ impl MiniAppSearch {
 
     /// Executes a distribution search using only the external engine.
     pub async fn distribution(&self, request: &SearchRequest) -> Result<SearchResponse, ErrorCode> {
-        let result = self.engine_page(IndexKind::MiniApps, request).await;
+        let result = self.engine_page(IndexKind::MiniApps, request, true).await;
         self.observe_query("dist", false, &result);
         result
     }
@@ -116,9 +116,10 @@ impl MiniAppSearch {
         &self,
         kind: IndexKind,
         request: &SearchRequest,
+        allow_hybrid: bool,
     ) -> Result<SearchResponse, ErrorCode> {
         let (prefix, client) = self.engine.as_ref().ok_or(ErrorCode::SearchDisabled)?;
-        let scope = validate(request)?;
+        let scope = validate(request, allow_hybrid)?;
         let mut request = request.clone();
         request.index_name = kind.alias(prefix, scope.tenant_id());
         request.query = request.query.trim().to_owned();
@@ -127,10 +128,12 @@ impl MiniAppSearch {
             IndexKind::Versions => request.with_keyword_fields(&["version_name", "app_name"]),
             IndexKind::Orgs => request.with_keyword_fields(&["name", "org_ref"]),
         };
-        let result = client
-            .search(&request)
-            .await
-            .map_err(|error| ErrorCode::from(&error))?;
+        let result = if request.hybrid_search {
+            client.search_vector_projection(&request).await
+        } else {
+            client.search(&request).await
+        }
+        .map_err(|error| ErrorCode::from(&error))?;
         if kind == IndexKind::Versions
             && result.hits.iter().any(|hit| {
                 hit.get("org_id")
@@ -159,17 +162,18 @@ impl MiniAppSearch {
         &self,
         _kind: IndexKind,
         _request: &SearchRequest,
+        _allow_hybrid: bool,
     ) -> Result<SearchResponse, ErrorCode> {
         Err(ErrorCode::SearchDisabled)
     }
 }
 
-/// Enforces the keyword contract and checks the typed scope before either backend can see it.
-fn validate(request: &SearchRequest) -> Result<&FilterBuilder, ErrorCode> {
+/// Checks the query and scope before either backend can see it.
+fn validate(request: &SearchRequest, allow_hybrid: bool) -> Result<&FilterBuilder, ErrorCode> {
     let query = request.query.trim();
     if !(1..=64).contains(&query.chars().count())
         || query.contains('\0')
-        || request.hybrid_search
+        || (request.hybrid_search && !allow_hybrid)
         || request.vector_query.is_some()
         || !(1..=i32::MAX as usize).contains(&request.page)
         || !(1..=i32::MAX as usize).contains(&request.per_page)

@@ -31,6 +31,7 @@ pub struct MeilisearchAdapter {
     config: MeilisearchConfig,
     #[cfg(feature = "search-meilisearch")]
     client: Client,
+    http: HttpClient,
 }
 
 /// Preserves failure classification without exposing response payloads or connection details.
@@ -75,7 +76,98 @@ impl MeilisearchAdapter {
     pub fn new(config: MeilisearchConfig) -> SearchResult<Self> {
         let client = Client::new(&config.url, Some(&config.api_key))
             .map_err(|e| SearchError::ConfigError(e.to_string()))?;
-        Ok(Self { config, client })
+        Ok(Self {
+            config,
+            client,
+            http: HttpClient::new(),
+        })
+    }
+
+    /// Builds a request to a native endpoint using the configured timeout.
+    fn native_request(
+        &self,
+        method: reqwest::Method,
+        path: &[&str],
+    ) -> SearchResult<reqwest::RequestBuilder> {
+        let mut endpoint = reqwest::Url::parse(self.client.get_host())
+            .map_err(|_| SearchError::ConfigError("invalid Meilisearch endpoint".into()))?;
+        endpoint
+            .path_segments_mut()
+            .map_err(|_| SearchError::ConfigError("invalid Meilisearch endpoint path".into()))?
+            .pop_if_empty()
+            .extend(path.iter().copied());
+        Ok(self
+            .http
+            .request(method, endpoint)
+            .bearer_auth(&self.config.api_key)
+            .timeout(std::time::Duration::from_millis(self.config.timeout_ms)))
+    }
+
+    /// Maps native HTTP failures without returning engine bodies or connection details.
+    fn native_error(&self, error: reqwest::Error) -> SearchError {
+        if error.is_timeout() {
+            return SearchError::TimeoutError {
+                timeout_ms: self.config.timeout_ms,
+            };
+        }
+        if let Some(status) = error.status() {
+            return SearchError::EngineApiError {
+                code: status.as_u16(),
+                message: "Meilisearch request failed".into(),
+            };
+        }
+        if error.is_decode() {
+            return SearchError::SerializationError("invalid Meilisearch response".into());
+        }
+        SearchError::ConnectionError("Meilisearch endpoint unavailable".into())
+    }
+
+    /// Reads native vector responses, preserving the explicit disabled-feature signal.
+    async fn read_vector_response<T: serde::de::DeserializeOwned>(
+        &self,
+        response: reqwest::Response,
+    ) -> SearchResult<Option<T>> {
+        if let Err(error) = response.error_for_status_ref() {
+            if response.status() == reqwest::StatusCode::BAD_REQUEST {
+                let body: Value = response
+                    .json()
+                    .await
+                    .map_err(|error| self.native_error(error))?;
+                if body["code"] == "feature_not_enabled" {
+                    return Ok(None);
+                }
+            }
+            return Err(self.native_error(error));
+        }
+        response
+            .json()
+            .await
+            .map(Some)
+            .map_err(|error| self.native_error(error))
+    }
+
+    /// Meilisearch 1.12 can disable vector search while retaining the configured embedders.
+    async fn vector_store_disabled(&self) -> SearchResult<bool> {
+        use reqwest::StatusCode;
+        let response = self
+            .native_request(reqwest::Method::GET, &["experimental-features"])?
+            .send()
+            .await
+            .map_err(|error| self.native_error(error))?;
+        if matches!(
+            response.status(),
+            StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            // Some versions or restricted keys expose the switch only via query execution.
+            return Ok(false);
+        }
+        let flags: Value = response
+            .error_for_status()
+            .map_err(|error| self.native_error(error))?
+            .json()
+            .await
+            .map_err(|error| self.native_error(error))?;
+        Ok(flags["vectorStore"].as_bool() == Some(false))
     }
 
     /// Waits until a mutating index task is committed by the engine.
@@ -164,7 +256,10 @@ impl MeilisearchAdapter {
 
     #[cfg(not(feature = "search-meilisearch"))]
     pub fn new(config: MeilisearchConfig) -> SearchResult<Self> {
-        Ok(Self { config })
+        Ok(Self {
+            config,
+            http: HttpClient::new(),
+        })
     }
 }
 
@@ -273,6 +368,29 @@ impl SearchEngineAdapter for MeilisearchAdapter {
     /// Reads the engine's persistent alias pointer.
     async fn get_alias(&self, alias: &str) -> SearchResult<Option<String>> {
         self.read_alias(alias).await
+    }
+
+    /// Reads the named embedder from the current physical index settings.
+    async fn vector_dimension(&self, index: &str, field: &str) -> SearchResult<Option<usize>> {
+        let response = self
+            .native_request(
+                reqwest::Method::GET,
+                &["indexes", index, "settings", "embedders"],
+            )?
+            .send()
+            .await
+            .map_err(|error| self.native_error(error))?;
+        let Some(embedders) = self.read_vector_response::<Value>(response).await? else {
+            return Ok(None);
+        };
+        let dimension = embedders[field]["dimensions"]
+            .as_u64()
+            .and_then(|dimension| usize::try_from(dimension).ok())
+            .filter(|dimension| *dimension > 0);
+        if dimension.is_some() && self.vector_store_disabled().await? {
+            return Ok(None);
+        }
+        Ok(dimension)
     }
 
     #[cfg(feature = "search-meilisearch")]
@@ -415,13 +533,35 @@ impl SearchEngineAdapter for MeilisearchAdapter {
 
     #[cfg(feature = "search-meilisearch")]
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
+        let scoped;
+        let request = if request.hybrid_search && request.vector_query.is_some() {
+            scoped = request.scoped_hybrid()?;
+            &scoped
+        } else {
+            request
+        };
         let filters = render_filter(request.filters.as_ref(), SearchBackend::Meilisearch)?;
         let index = self.resolve_index(&request.index_name).await?;
         let mut query = index.search();
+        let vector = request
+            .vector_query
+            .as_ref()
+            .filter(|_| request.hybrid_search);
+        let offset = (request.page - 1) * request.per_page;
+        let candidate_window = vector
+            .filter(|_| request.projection_ids_only)
+            .map(|vector| vector.k);
 
         query.with_query(&request.query);
-        query.with_limit(request.per_page);
-        query.with_offset((request.page - 1) * request.per_page);
+        if let Some(window) = candidate_window {
+            // Meilisearch 1.12 can report one keyword hit at limit=1, then add semantic
+            // hits at offset=1. Rank a fixed bounded window of IDs before slicing it.
+            query
+                .with_limit(window)
+                .with_attributes_to_retrieve(meilisearch_sdk::search::Selectors::Some(&["id"]));
+        } else {
+            query.with_limit(request.per_page).with_offset(offset);
+        }
         // Native ranking rules already put relevance before the dynamic sort rule.
         let sort = request
             .sort_by
@@ -446,18 +586,54 @@ impl SearchEngineAdapter for MeilisearchAdapter {
             query.with_filter(filters);
         }
 
-        match query.execute().await {
-            Ok(res) => Ok(SearchResponse {
-                hits: res.hits.into_iter().map(|s| s.result).collect(),
-                total_hits: res.estimated_total_hits.unwrap_or(0),
-                page: request.page,
-                per_page: request.per_page,
-                took_ms: res.processing_time_ms as u64,
-                highlights: None,
-                vector_scores: None,
-            }),
-            Err(error) => Err(map_engine_error(error)),
-        }
+        let response: meilisearch_sdk::search::SearchResults<Value> = if let Some(vector) = vector {
+            if vector.vector.is_empty() || vector.vector.iter().any(|value| !value.is_finite()) {
+                return Err(SearchError::InvalidSchemaError(
+                    "Meilisearch hybrid requires a finite vector".into(),
+                ));
+            }
+            // The linked SDK supports the normal query parameters. Add the native hybrid fields on the wire.
+            let mut query = serde_json::to_value(query).map_err(|_| {
+                SearchError::SerializationError("could not encode Meilisearch query".into())
+            })?;
+            query["vector"] = json!(vector.vector);
+            query["hybrid"] =
+                json!({"embedder": vector.field_name, "semanticRatio": request.hybrid_weight()?});
+            let response = self
+                .native_request(reqwest::Method::POST, &["indexes", &index.uid, "search"])?
+                .json(&query)
+                .send()
+                .await
+                .map_err(|error| self.native_error(error))?;
+            self.read_vector_response(response).await?.ok_or_else(|| {
+                SearchError::UnsupportedFeature {
+                    feature: "hybrid_search".into(),
+                    engine: "meilisearch".into(),
+                }
+            })?
+        } else {
+            query.execute().await.map_err(map_engine_error)?
+        };
+        let (total_hits, skip) = if candidate_window.is_some() {
+            (response.hits.len(), offset)
+        } else {
+            (response.estimated_total_hits.unwrap_or(0), 0)
+        };
+        Ok(SearchResponse {
+            hits: response
+                .hits
+                .into_iter()
+                .skip(skip)
+                .take(request.per_page)
+                .map(|hit| hit.result)
+                .collect(),
+            total_hits,
+            page: request.page,
+            per_page: request.per_page,
+            took_ms: response.processing_time_ms as u64,
+            highlights: None,
+            vector_scores: None,
+        })
     }
 
     #[cfg(not(feature = "search-meilisearch"))]
@@ -579,68 +755,14 @@ impl SearchEngineAdapter for MeilisearchAdapter {
         }
     }
 
-    async fn hybrid_search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
-        #[cfg(feature = "search-meilisearch")]
-        {
-            let request = _request.scoped_hybrid()?;
-            render_filter(request.filters.as_ref(), SearchBackend::Meilisearch)?;
-            let mut combined: Vec<Value> = Vec::new();
-            let mut seen = std::collections::HashSet::new();
-
-            // Only do keyword search if query is not empty
-            let kw = if !request.query.is_empty() {
-                self.search(&request).await.ok()
-            } else {
-                None
-            };
-
-            let vs = if let Some(vq) = &request.vector_query {
-                self.vector_search(&request.index_name, vq).await.ok()
-            } else {
-                None
-            };
-
-            // Add vector results first (higher priority)
-            if let Some(vres) = vs {
-                for h in vres.hits.into_iter() {
-                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
-                        seen.insert(id.to_string());
-                    }
-                    combined.push(h);
-                }
-            }
-
-            // Add keyword results (excluding already-seen docs)
-            if let Some(kres) = kw {
-                for h in kres.hits.into_iter() {
-                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
-                        if !seen.contains(id) {
-                            combined.push(h);
-                        }
-                    } else {
-                        combined.push(h);
-                    }
-                }
-            }
-
-            let per_page = combined.len();
-            Ok(SearchResponse {
-                hits: combined,
-                total_hits: 0,
-                page: 1,
-                per_page,
-                took_ms: 0,
-                highlights: None,
-                vector_scores: None,
-            })
+    /// Blends keyword and vector matches in one engine request with one page and filter.
+    async fn hybrid_search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
+        let mut request = request.clone();
+        request.hybrid_search = true;
+        if request.query.trim().is_empty() {
+            request.hybrid_alpha = Some(1.0);
         }
-        #[cfg(not(feature = "search-meilisearch"))]
-        {
-            Err(SearchError::UnsupportedFeature {
-                feature: "hybrid_search".into(),
-                engine: "meilisearch".into(),
-            })
-        }
+        self.search(&request).await
     }
 
     fn backend_name(&self) -> &'static str {

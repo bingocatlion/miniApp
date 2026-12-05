@@ -42,6 +42,11 @@ pub trait SearchEngineAdapter: Send + Sync {
         })
     }
 
+    /// Reads the dimension of a named vector field on a physical index.
+    async fn vector_dimension(&self, _index: &str, _field: &str) -> SearchResult<Option<usize>> {
+        Ok(None)
+    }
+
     // Document Operations
     async fn add_document(&self, index: &str, doc: Value) -> SearchResult<String>;
     async fn add_documents(&self, index: &str, docs: Vec<Value>) -> SearchResult<Vec<String>>;

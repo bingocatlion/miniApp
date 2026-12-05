@@ -101,6 +101,10 @@ pub struct SearchRequest {
     pub per_page: usize,
     pub highlight_fields: Option<Vec<String>>,
     pub language: Option<String>,
+    /// The authoritative release lookup only consumes projection UUIDs.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    #[serde(skip)]
+    pub(crate) projection_ids_only: bool,
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(skip)]
     localized: Option<LocalizedQuery>,
@@ -124,6 +128,8 @@ impl SearchRequest {
             per_page: 10,
             highlight_fields: None,
             language: None,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            projection_ids_only: false,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             localized: None,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
@@ -185,6 +191,18 @@ impl SearchRequest {
             request.filters = scope;
         }
         Ok(request)
+    }
+
+    /// Checks the native semantic blend weight shared by both adapters.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn hybrid_weight(&self) -> SearchResult<f32> {
+        let weight = self.hybrid_alpha.unwrap_or(0.3);
+        if (0.0..=1.0).contains(&weight) {
+            return Ok(weight);
+        }
+        Err(super::error::SearchError::InvalidSchemaError(
+            "hybrid semantic weight must be between zero and one".into(),
+        ))
     }
 }
 

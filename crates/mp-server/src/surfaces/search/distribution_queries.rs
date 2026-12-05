@@ -114,6 +114,7 @@ impl Handle<DistSearch> for DistSearchRuntime {
             search_request(&query.q, tenant, host, &settings, &deps.locales, &locale)?;
         engine_query.page = page;
         engine_query.per_page = limit;
+        engine_query.hybrid_search = settings.tier == "vector";
         let result = deps
             .search
             .distribution(&engine_query)

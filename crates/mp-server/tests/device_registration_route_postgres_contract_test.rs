@@ -8,6 +8,13 @@ mod adapter_startup;
     feature = "search-typesense",
     feature = "search-meilisearch"
 ))]
+#[path = "contract/distribution_hybrid_search.rs"]
+mod distribution_hybrid_search;
+#[cfg(all(
+    feature = "miniapp-distribution",
+    feature = "search-typesense",
+    feature = "search-meilisearch"
+))]
 #[path = "support/manifest_fixture.rs"]
 #[allow(dead_code)] // Search shares release rows without issuing a device token.
 mod manifest_fixture;

@@ -136,7 +136,7 @@ fn parse_import_result(line: &str) -> SearchResult<String> {
         .ok_or_else(|| SearchError::SerializationError("Typesense import receipt has no id".into()))
 }
 
-fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
+fn build_typesense_vector_query(query: &VectorQuery, weight: Option<f32>) -> SearchResult<String> {
     ensure_typesense_identifier(&query.field_name)?;
 
     if query.vector.is_empty() {
@@ -185,6 +185,9 @@ fn build_typesense_vector_query(query: &VectorQuery) -> SearchResult<String> {
         if threshold.is_finite() && (0.0..=1.0).contains(&threshold) {
             params = format!("{params}, distance_threshold:{threshold}");
         }
+    }
+    if let Some(weight) = weight {
+        params.push_str(&format!(", alpha:{weight}"));
     }
     Ok(format!("{}:({}, {})", query.field_name, vec_str, params))
 }
@@ -391,6 +394,23 @@ impl SearchEngineAdapter for TypesenseAdapter {
             "search alias target read"
         );
         Ok(target)
+    }
+
+    /// Reads the actual vector field from the published collection generation.
+    async fn vector_dimension(&self, index: &str, field: &str) -> SearchResult<Option<usize>> {
+        let collection = CollectionsApiClient::new(self.client.clone())
+            .get_collection(GetCollectionParams {
+                collection_name: index.into(),
+            })
+            .await
+            .map_err(map_engine_error)?;
+        Ok(collection
+            .fields
+            .into_iter()
+            .find(|candidate| candidate.name == field && candidate.r#type == "float[]")
+            .and_then(|candidate| candidate.num_dim)
+            .filter(|dimension| *dimension > 0)
+            .map(|dimension| dimension as usize))
     }
 
     #[cfg(feature = "search-typesense")]
@@ -600,6 +620,20 @@ impl SearchEngineAdapter for TypesenseAdapter {
 
     #[cfg(feature = "search-typesense")]
     async fn search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
+        let scoped;
+        let request = if request.hybrid_search && request.vector_query.is_some() {
+            scoped = request.scoped_hybrid()?;
+            &scoped
+        } else {
+            request
+        };
+        let vector = request
+            .vector_query
+            .as_ref()
+            .filter(|_| request.hybrid_search);
+        let vector_query = vector
+            .map(|vector| build_typesense_vector_query(vector, Some(request.hybrid_weight()?)))
+            .transpose()?;
         let api = DocumentsApiClient::new(self.client.clone());
         let filter_by = render_filter(request.filters.as_ref(), SearchBackend::Typesense)?;
         let query_by = request
@@ -619,7 +653,11 @@ impl SearchEngineAdapter for TypesenseAdapter {
 
         let params = SearchCollectionParams {
             collection_name: request.index_name.clone(),
-            q: request.query.clone(),
+            q: if vector.is_some() && request.query.trim().is_empty() {
+                "*".into()
+            } else {
+                request.query.clone()
+            },
             query_by,
             filter_by,
             query_by_weights: None,
@@ -640,8 +678,8 @@ impl SearchEngineAdapter for TypesenseAdapter {
             group_by: None,
             group_limit: None,
             group_missing_values: None,
-            include_fields: None,
-            exclude_fields: None,
+            include_fields: request.projection_ids_only.then(|| "id".into()),
+            exclude_fields: vector.map(|vector| vector.field_name.clone()),
             highlight_full_fields: None,
             highlight_affix_num_tokens: None,
             highlight_start_tag: None,
@@ -673,7 +711,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
             cache_ttl: None,
             min_len_1typo: None,
             min_len_2typo: None,
-            vector_query: None,
+            vector_query,
             remote_embedding_timeout_ms: None,
             remote_embedding_num_tries: None,
             facet_strategy: None,
@@ -731,7 +769,7 @@ impl SearchEngineAdapter for TypesenseAdapter {
         #[cfg(feature = "search-typesense")]
         {
             // Typesense vector_query: `field:([v1,...,vN], k:K[, distance_threshold:T])`; filter via filter_by.
-            let vq = build_typesense_vector_query(_query)?;
+            let vq = build_typesense_vector_query(_query, None)?;
             let filter_by = build_typesense_vector_filter(_query)?;
 
             let api = DocumentsApiClient::new(self.client.clone());
@@ -857,69 +895,14 @@ impl SearchEngineAdapter for TypesenseAdapter {
         }
     }
 
-    async fn hybrid_search(&self, _request: &SearchRequest) -> SearchResult<SearchResponse> {
-        #[cfg(feature = "search-typesense")]
-        {
-            let request = _request.scoped_hybrid()?;
-            render_filter(request.filters.as_ref(), SearchBackend::Typesense)?;
-            // Basic hybrid: merge keyword and vector results, giving priority to vector results
-            let mut combined: Vec<Value> = Vec::new();
-            let mut seen = std::collections::HashSet::new();
-
-            // Only do keyword search if query is not empty
-            let kw = if !request.query.is_empty() {
-                self.search(&request).await.ok()
-            } else {
-                None
-            };
-
-            let vs = if let Some(vq) = &request.vector_query {
-                self.vector_search(&request.index_name, vq).await.ok()
-            } else {
-                None
-            };
-
-            // Add vector results first (higher priority)
-            if let Some(vres) = vs {
-                for h in vres.hits.into_iter() {
-                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
-                        seen.insert(id.to_string());
-                    }
-                    combined.push(h);
-                }
-            }
-
-            // Add keyword results (excluding already-seen docs)
-            if let Some(kres) = kw {
-                for h in kres.hits.into_iter() {
-                    if let Some(id) = h.get("id").and_then(|v| v.as_str()) {
-                        if !seen.contains(id) {
-                            combined.push(h);
-                        }
-                    } else {
-                        combined.push(h);
-                    }
-                }
-            }
-
-            let per_page = combined.len();
-            Ok(SearchResponse {
-                hits: combined,
-                total_hits: 0,
-                page: 1,
-                per_page,
-                took_ms: 0,
-                highlights: None,
-                vector_scores: None,
-            })
+    /// Blends keyword and vector matches in one engine request with one page and filter.
+    async fn hybrid_search(&self, request: &SearchRequest) -> SearchResult<SearchResponse> {
+        let mut request = request.clone();
+        request.hybrid_search = true;
+        if request.query.trim().is_empty() {
+            request.hybrid_alpha = Some(1.0);
         }
-        #[cfg(not(feature = "search-typesense"))]
-        {
-            Err(SearchError::UnsupportedFeature {
-                feature: "hybrid_search".into(),
-                engine: "typesense".into(),
-            })
-        }
+        self.search(&request).await
     }
 
     fn backend_name(&self) -> &'static str {
@@ -953,7 +936,7 @@ mod tests {
             .and_eq(AllowedField::Category, "electronics")
             .unwrap();
         let query = query("embedding.v1").with_filter(filter);
-        let built = build_typesense_vector_query(&query).expect("safe query should build");
+        let built = build_typesense_vector_query(&query, None).expect("safe query should build");
 
         assert_eq!(
             built,
@@ -967,7 +950,7 @@ mod tests {
 
     #[test]
     fn typesense_vector_query_rejects_field_syntax_injection() {
-        let err = build_typesense_vector_query(&query("embedding:k=100"))
+        let err = build_typesense_vector_query(&query("embedding:k=100"), None)
             .expect_err("field syntax injection must be rejected");
 
         assert!(err
@@ -989,7 +972,7 @@ mod tests {
         let mut vector_query = query("embedding");
         vector_query.vector = vec![0.1, f32::NAN];
 
-        let err = build_typesense_vector_query(&vector_query)
+        let err = build_typesense_vector_query(&vector_query, None)
             .expect_err("non-finite vector values must be rejected");
 
         assert!(err
@@ -1002,7 +985,7 @@ mod tests {
         let mut vector_query = query("embedding");
         vector_query.k = 0;
 
-        let err = build_typesense_vector_query(&vector_query)
+        let err = build_typesense_vector_query(&vector_query, None)
             .expect_err("zero result limit must be rejected");
 
         assert!(err
@@ -1015,7 +998,7 @@ mod tests {
         let mut vector_query = query("embedding");
         vector_query.k = u32::MAX as usize + 1;
 
-        let err = build_typesense_vector_query(&vector_query)
+        let err = build_typesense_vector_query(&vector_query, None)
             .expect_err("oversized result limit must be rejected");
 
         assert!(err

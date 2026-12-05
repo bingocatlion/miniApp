@@ -235,6 +235,8 @@ let replayed_through = builder.prepare(&worker_context, tenant_id, index, genera
 4. **二次校验**：结果 id 集合回查发布快照（`mp-dist` §5 缓存），剔除 `listing ≠ listed` 或未绑定本宿主的（防止索引滞后泄露下架应用，架构 §P31 风险缓解）。
 5. 返回 `items[{appId, name, icon_url, category, versionCode, highlight}]`、`next_cursor`。
 
+向量套餐按当前租户别名读出物理索引，确认其中的 `embedding` 字段或 embedder 已配置维度，再调用配置的模型生成查询向量。Typesense 用 `vector_query`，Meilisearch 用 `vector` 和 `hybrid`，语义匹配权重均为 `0.3`。两个引擎各执行一次带统一宿主和租户过滤的混合请求。Typesense 原生分页。Meilisearch 1.12 先取排名前 1,000 个候选 ID，再按游标截取，避免小页的估算总数遗漏语义候选。缺少模型配置、索引向量能力或实例关闭向量搜索时，走同一引擎的关键词路径。索引或引擎不可用时返回 `3501`。 [Typesense 27 混合查询](https://typesense.org/docs/27.0/api/vector-search.html#hybrid-search) · [Meilisearch 原生混合查询](https://www.meilisearch.com/blog/meilisearch-1-6)
+
 小程序投影查询使用与建索引相同的 locale 列表。通过 `with_localized_fields(default_locale, indexed_locales)` 绑定租户默认语言和已索引语言。显式 `language` 优先，其次是检测结果。检测无可靠结果或语言尚未建立字段时，使用租户默认语言。字段依次包括选中和默认语言的名称、描述，以及基础字段 `name`、`description`。Typesense 用 `query_by`，Meilisearch 用 `attributesToSearchOn`。只开放默认语言的调用可传入单项 locale 列表。 [Typesense 搜索参数](https://typesense.org/docs/27.1/api/search.html#search-parameters) · [Meilisearch 查询字段](https://www.meilisearch.com/blog/v1-3-release#new-feature-searchable-attributes-at-query-time)
 
 ```rust
@@ -311,6 +313,17 @@ cargo run --locked -p mp-server --features search-typesense -- serve
 ```
 
 在部署环境中注入 `SEARCH_API_KEY`，本地可沿用与引擎一致的配置文件值。非法选择、未编译的引擎和无效连接配置以退出码 2 拒绝启动。启用的搜索引擎断线时，`/api/v1/health/ready` 的 `checks.search.status` 为 `degraded`，其他必需依赖健康时返回 HTTP 200。选择 `none` 时不构造客户端，就绪检查显示 `disabled`。
+
+向量索引需要先写入使用同一模型生成的文档向量，再发布租户别名。Typesense 的 `embedding` 是带 `num_dim` 的向量字段。Meilisearch 1.12 需要开启 `vectorStore`，配置名为 `embedding` 的 `userProvided` embedder，文档向量写到 `_vectors.embedding`。现有关键词投影继续可用。运行时引擎凭据要能读别名与索引配置，以及执行查询。用本地模型服务时，可在 `config/local.toml` 设置以下参数。
+
+```toml
+[search.embedding]
+backend = "localhttp"
+
+[search.embedding.local_http]
+url = "http://127.0.0.1:8089/embed"
+timeout_ms = 1500
+```
 
 worker 从 `SEARCH_INDEX_PREFIX` 读取索引前缀。未设置时使用 `mp_{RUN_MODE}_`，其中默认开发环境为 `mp_dev_`，生产环境为 `mp_prod_`。运营查询最大并发为 16。
 
