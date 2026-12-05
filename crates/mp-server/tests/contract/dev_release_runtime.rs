@@ -380,3 +380,6 @@ fn assert_quota_scope(database_url: &str, tenant: Uuid, other_tenant: Uuid) {
 #[cfg(all(feature = "search-typesense", feature = "search-meilisearch"))]
 #[path = "dev_release_sa01.rs"]
 mod sa01;
+
+#[path = "dev_release_history_rollout.rs"]
+mod history_rollout;

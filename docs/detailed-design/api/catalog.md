@@ -69,9 +69,9 @@
 | `dev.versions.withdraw` | `POST /versions/{ver}:withdraw` | Editor+ | ✓ | 条件：提交人本人，或 Admin+ |
 | `dev.reviews.get` | `GET /versions/{ver}/reviews` | Viewer+ | | 两级结果与原因 |
 | `dev.releases.create` | `POST /apps/{app}/releases` | Admin+ | ✓ | `{version_ref, ratio, note?, expected_revision}` → 发布记录与应用修订，见 §11 |
-| `dev.releases.rollout` | `POST /releases/{rel}:rollout` | Admin+ | ✓ | `{ratio}` |
+| `dev.releases.rollout` | `POST /releases/{rel}:rollout` | Admin+ | ✓ | `{ratio}` → 当前发布与应用修订，见 §13 |
 | `dev.releases.rollback` | `POST /apps/{app}/releases:rollback` | Admin+ | ✓ | `{to_version_ref?}`（默认上一个 stable） |
-| `dev.releases.list` | `GET /apps/{app}/releases` | Viewer+ | | 含 `release_event` |
+| `dev.releases.list` | `GET /apps/{app}/releases?limit&release_cursor&event_cursor` | Viewer+ | | 发布及事件分别按游标分页，见 §13 |
 | `dev.apps.delist`、`dev.apps.relist` | `POST /apps/{app}:delist`、`POST /apps/{app}:relist` | Admin+ | ✓ | `{reason}` |
 | `dev.oauth_client.get`、`dev.oauth_client.update` | `GET /apps/{app}/oauth-client?env=`、`PATCH /apps/{app}/oauth-client?env=` | Admin+ | ✓ | `{redirect_uris[], token_endpoint_auth_method, jwks?, allowed_domains{request[],upload[],download[],socket[]}, ip_allowlist[], webhook_url?, webhook_events[], expected_revision}` |
 | `dev.oauth_client.secret.rotate` | `POST /apps/{app}/oauth-client:rotate-secret?env=` | Admin+ | ✓ | → `{client_secret}` |
@@ -416,6 +416,90 @@ curl --fail-with-body --request POST \
         "listing": { "type": "string", "enum": ["delisted"] },
         "revision": { "type": "integer" },
         "event_ref": { "type": "string", "pattern": "^[0-9]+$" }
+      }
+    }
+  }
+}
+```
+
+## 13. 发布历史与灰度放量 DTO
+
+历史接口返回所属组织的小程序发布记录和事件时间线。两条时间线均按创建时间、记录 ID 倒序。默认每条时间线最多 20 条，`limit` 可设为 1–100。把 `next_release_cursor` 或 `next_event_cursor` 回传到对应参数以继续读取该时间线。两类游标各自绑定租户、应用及账号。
+
+```sh
+curl --fail-with-body \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/apps/$MP_APP_REF/releases?limit=20" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN"
+
+curl --fail-with-body --request POST \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/releases/$MP_RELEASE_REF:rollout" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN" \
+  --header "X-Request-Id: $MP_REQUEST_ID" \
+  --header 'Content-Type: application/json' --data '{"ratio":30}'
+```
+
+放量要求活动候选发布。比例保持相等时返回当前发布，范围以外或缩量请求返回 3303。放量至 100 时沿用候选号，并将该发布晋升为稳定槽。
+
+```json catalog-dtos
+{
+  "$defs": {
+    "release": {
+      "type": "object",
+      "required": ["release_ref", "version_ref", "version_name", "version_code", "slot", "ratio", "state", "created_at"],
+      "properties": {
+        "release_ref": { "type": "string", "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+        "version_ref": { "type": "string", "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+        "version_name": { "type": "string" },
+        "version_code": { "type": "integer" },
+        "slot": { "type": "string" },
+        "ratio": { "type": "integer" },
+        "state": { "type": "string" },
+        "note": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "dev.releases.list": {
+    "request": {
+      "type": "object", "required": [],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "release_cursor": { "type": "string" },
+        "event_cursor": { "type": "string" }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["releases", "events"],
+      "properties": {
+        "releases": { "type": "array", "items": { "$ref": "#/$defs/release" } },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["event_ref", "kind", "payload", "created_at"],
+            "properties": {
+              "event_ref": { "type": "string" },
+              "release_ref": { "type": "string" },
+              "kind": { "type": "string" },
+              "payload": { "x-loose": true },
+              "created_at": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        "next_release_cursor": { "type": "string" },
+        "next_event_cursor": { "type": "string" }
+      }
+    }
+  },
+  "dev.releases.rollout": {
+    "request": {
+      "type": "object", "required": ["ratio"],
+      "properties": { "ratio": { "type": "integer", "minimum": 1, "maximum": 100 } }
+    },
+    "response": {
+      "type": "object", "required": ["release", "revision"],
+      "properties": {
+        "release": { "$ref": "#/$defs/release" },
+        "revision": { "type": "integer" }
       }
     }
   }

@@ -30,8 +30,12 @@ use crate::{
 
 use super::TenantTx;
 
+mod history;
 mod listing;
+mod rollout;
+pub(crate) use history::list_history;
 pub(crate) use listing::DelistRelease;
+pub(crate) use rollout::RolloutRelease;
 
 const PUBLISHED: &str = "release.published";
 
@@ -186,6 +190,7 @@ impl CreateRelease {
                 &app,
                 &version,
                 &check,
+                "approved",
                 verified.is_some() && verified == current_package.as_ref(),
             )?;
             retire_slots(conn, tenant, &app, ratio)?;
@@ -200,7 +205,7 @@ impl CreateRelease {
                 version_id,
                 if ratio == 100 { "online" } else { "gray" },
             )?;
-            let update = self.advance_app(conn, &app, ratio)?;
+            let update = advance_app(conn, &self.actor, &app, ratio)?;
             let response = DevReleasesCreateResponse {
                 release: DevReleasesCreateResponseRelease {
                     release_ref: PublicIdKind::Release.encode(published.id.as_u128()),
@@ -271,31 +276,6 @@ impl CreateRelease {
         })
     }
 
-    /// Advances the app revision and rechecks membership at the write boundary.
-    fn advance_app(
-        &self,
-        conn: &mut PgConnection,
-        app: &AuthorizedApp,
-        ratio: i32,
-    ) -> Result<AppUpdate, ReleaseError> {
-        diesel::sql_query(
-            "UPDATE mp_miniapp.miniapp app SET revision=revision+1,
-             listing=CASE WHEN $4=100 AND listing='unlisted' THEN 'listed' ELSE listing END
-             WHERE app.tenant_id=$1 AND app.id=$2 AND EXISTS (
-               SELECT 1 FROM mp_developer.developer_member member
-               WHERE member.org_id=app.org_id AND member.user_id=$3
-                 AND member.state='active' AND member.role IN ('owner','admin')
-             ) RETURNING revision,listing",
-        )
-        .bind::<SqlUuid, _>(self.actor.tenant)
-        .bind::<SqlUuid, _>(app.id)
-        .bind::<BigInt, _>(self.actor.user)
-        .bind::<Integer, _>(ratio)
-        .get_result::<AppUpdate>(conn)
-        .optional()?
-        .ok_or_else(|| JsonApiError::new(ErrorCode::PermissionDenied).into())
-    }
-
     /// Appends the publication event, audit and downstream intents in the write transaction.
     fn write_effects(
         &self,
@@ -356,6 +336,31 @@ impl CreateRelease {
     }
 }
 
+/// Advances the app revision and rechecks membership at the write boundary.
+fn advance_app(
+    conn: &mut PgConnection,
+    actor: &ReleaseActor,
+    app: &AuthorizedApp,
+    ratio: i32,
+) -> Result<AppUpdate, ReleaseError> {
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp app SET revision=revision+1,
+         listing=CASE WHEN $4=100 AND listing='unlisted' THEN 'listed' ELSE listing END
+         WHERE app.tenant_id=$1 AND app.id=$2 AND EXISTS (
+           SELECT 1 FROM mp_developer.developer_member member
+           WHERE member.org_id=app.org_id AND member.user_id=$3
+             AND member.state='active' AND member.role IN ('owner','admin')
+         ) RETURNING revision,listing",
+    )
+    .bind::<SqlUuid, _>(actor.tenant)
+    .bind::<SqlUuid, _>(app.id)
+    .bind::<BigInt, _>(actor.user)
+    .bind::<Integer, _>(ratio)
+    .get_result::<AppUpdate>(conn)
+    .optional()?
+    .ok_or_else(|| JsonApiError::new(ErrorCode::PermissionDenied).into())
+}
+
 /// Checks authorized replays before revision, gate or object I/O.
 fn existing_response<T>(
     conn: &mut PgConnection,
@@ -404,9 +409,23 @@ fn authorize_app(
     app_ref: &str,
     lock: bool,
 ) -> Result<AuthorizedApp, ReleaseError> {
+    let app = member_app(conn, actor, app_ref, lock)?;
+    if !matches!(app.role.as_str(), "owner" | "admin") {
+        return Err(JsonApiError::new(ErrorCode::PermissionDenied).into());
+    }
+    Ok(app)
+}
+
+/// Looks up a member's application without enforcing a mutation role.
+fn member_app(
+    conn: &mut PgConnection,
+    actor: &ReleaseActor,
+    app_ref: &str,
+    lock: bool,
+) -> Result<AuthorizedApp, ReleaseError> {
     let alias = (!app_ref.starts_with("mp_app_")).then_some(app_ref);
     let locking = if lock { " FOR UPDATE OF app" } else { "" };
-    let app = diesel::sql_query(format!(
+    diesel::sql_query(format!(
         "SELECT app.id, app.org_id, app.app_id, app.state, app.listing, app.revision,
                 app.capabilities, app.approved_scopes, app.min_dimina_version,
                 member.role, org.state AS org_state, tenant.status AS tenant_state
@@ -425,11 +444,7 @@ fn authorize_app(
     .bind::<BigInt, _>(actor.user)
     .get_result::<AuthorizedApp>(conn)
     .optional()?
-    .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?;
-    if !matches!(app.role.as_str(), "owner" | "admin") {
-        return Err(JsonApiError::new(ErrorCode::PermissionDenied).into());
-    }
-    Ok(app)
+    .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound).into())
 }
 
 #[derive(QueryableByName)]
@@ -504,6 +519,7 @@ fn check_gates(
     app: &AuthorizedApp,
     version: &VersionForRelease,
     inputs: &GateInputs,
+    expected_version_state: &str,
     verified_package: bool,
 ) -> Result<(), JsonApiError> {
     let requested_capabilities_fit = version.declared_capabilities.iter().all(|capability| {
@@ -520,8 +536,8 @@ fn check_gates(
     let gates = [
         (
             "version_approved",
-            version.state == "approved",
-            "version must be approved",
+            version.state == expected_version_state,
+            "version is not eligible for this release action",
         ),
         (
             "host_binding",
@@ -662,12 +678,38 @@ fn notify_developers(
     admins_only: bool,
 ) -> Result<(), ReleaseError> {
     let tenant = tx.tenant_id();
+    enqueue_release_webhooks(tx, app.id, kind, event, payload)?;
+    diesel::sql_query(
+        "INSERT INTO mp_notify.inbox_item (tenant_id,surface,recipient_user_id,kind,title_key,params)
+         SELECT $1,'dev',member.user_id,$3,$3,$4 FROM mp_developer.developer_member member
+          JOIN public.users account ON account.id=member.user_id AND account.tenant_id=$1
+         WHERE member.org_id=$2 AND member.state='active' AND account.is_active AND account.deleted_at IS NULL
+           AND (NOT $5 OR member.role IN ('owner','admin'))",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(app.org_id)
+    .bind::<Text, _>(kind)
+    .bind::<Jsonb, _>(payload)
+    .bind::<Bool, _>(admins_only)
+    .execute(tx.connection())?;
+    Ok(())
+}
+
+/// Queues the event for the app's subscribed webhook clients.
+fn enqueue_release_webhooks(
+    tx: &mut TenantTxConn<'_>,
+    app: Uuid,
+    kind: &str,
+    event: Uuid,
+    payload: &Value,
+) -> Result<(), ReleaseError> {
+    let tenant = tx.tenant_id();
     let clients = diesel::sql_query(
         "SELECT client_id FROM mp_auth.oauth_client WHERE tenant_id=$1 AND miniapp_id=$2
             AND webhook_disabled_at IS NULL AND webhook_url IS NOT NULL AND $3=ANY(webhook_events)",
     )
     .bind::<SqlUuid, _>(tenant)
-    .bind::<SqlUuid, _>(app.id)
+    .bind::<SqlUuid, _>(app)
     .bind::<Text, _>(kind)
     .load::<WebhookClient>(tx.connection())?;
     for client in clients {
@@ -682,18 +724,5 @@ fn notify_developers(
             },
         )?;
     }
-    diesel::sql_query(
-        "INSERT INTO mp_notify.inbox_item (tenant_id,surface,recipient_user_id,kind,title_key,params)
-         SELECT $1,'dev',member.user_id,$3,$3,$4 FROM mp_developer.developer_member member
-          JOIN public.users account ON account.id=member.user_id AND account.tenant_id=$1
-         WHERE member.org_id=$2 AND member.state='active' AND account.is_active AND account.deleted_at IS NULL
-           AND (NOT $5 OR member.role IN ('owner','admin'))",
-    )
-    .bind::<SqlUuid, _>(tenant)
-    .bind::<SqlUuid, _>(app.org_id)
-    .bind::<Text, _>(kind)
-    .bind::<Jsonb, _>(payload)
-    .bind::<Bool, _>(admins_only)
-    .execute(tx.connection())?;
     Ok(())
 }

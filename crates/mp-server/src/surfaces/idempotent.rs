@@ -165,6 +165,7 @@ fn needs_resource_authorization(surface: Surface, method: &Method, path: &str) -
         }
         if surface == Surface::Dev && *method == Method::POST {
             return matches_resource::<mp_contract::DevReleasesCreate>(path, "{app}")
+                || matches_resource::<mp_contract::DevReleasesRollout>(path, "{rel}")
                 || matches_resource::<mp_contract::DevAppsDelist>(path, "{app}");
         }
         if surface == Surface::Tenant && *method == Method::POST {

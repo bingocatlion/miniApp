@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "5de0492d",
+    "version": "c207c8fb",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -8532,6 +8532,32 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "release_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event_cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8681,7 +8707,9 @@
                     {
                       "type": "object",
                       "properties": {
-                        "data": {}
+                        "data": {
+                          "$ref": "#/components/schemas/DevReleasesRolloutResponse"
+                        }
                       }
                     }
                   ]
@@ -17655,8 +17683,114 @@
         ],
         "type": "object"
       },
+      "DevReleasesListRequest": {
+        "properties": {
+          "event_cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "release_cursor": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DevReleasesListResponse": {
-        "x-loose": true
+        "properties": {
+          "events": {
+            "items": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "event_ref": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "payload": {
+                  "x-loose": true
+                },
+                "release_ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_ref",
+                "kind",
+                "payload",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_event_cursor": {
+            "type": "string"
+          },
+          "next_release_cursor": {
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "ratio": {
+                  "type": "integer"
+                },
+                "release_ref": {
+                  "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "version_code": {
+                  "type": "integer"
+                },
+                "version_name": {
+                  "type": "string"
+                },
+                "version_ref": {
+                  "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "release_ref",
+                "version_ref",
+                "version_name",
+                "version_code",
+                "slot",
+                "ratio",
+                "state",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "releases",
+          "events"
+        ],
+        "type": "object"
       },
       "DevReleasesRollbackRequest": {
         "properties": {
@@ -17669,11 +17803,70 @@
       "DevReleasesRolloutRequest": {
         "properties": {
           "ratio": {
+            "maximum": 100,
+            "minimum": 1,
             "type": "integer"
           }
         },
         "required": [
           "ratio"
+        ],
+        "type": "object"
+      },
+      "DevReleasesRolloutResponse": {
+        "properties": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
         ],
         "type": "object"
       },

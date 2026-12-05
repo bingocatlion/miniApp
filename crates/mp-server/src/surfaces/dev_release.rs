@@ -6,7 +6,9 @@ use actix_web::{web, HttpMessage, HttpRequest};
 use mp_contract::{
     server::{mount_scoped, Handle},
     DevAppsDelist, DevAppsDelistRequest, DevAppsDelistResponse, DevReleasesCreate,
-    DevReleasesCreateRequest, DevReleasesCreateResponse, MethodSpec,
+    DevReleasesCreateRequest, DevReleasesCreateResponse, DevReleasesList, DevReleasesListRequest,
+    DevReleasesListResponse, DevReleasesRollout, DevReleasesRolloutRequest,
+    DevReleasesRolloutResponse, MethodSpec,
 };
 use uuid::Uuid;
 
@@ -15,7 +17,8 @@ use crate::{
     idempotency::TxOutcome,
     middleware::{request_id::RequestId, TenantContext},
     repository::diesel_impl::release_lifecycle::{
-        CreateRelease, DelistRelease, ReleaseActor, ReleaseError, ReleasePackage,
+        list_history, CreateRelease, DelistRelease, ReleaseActor, ReleaseError, ReleasePackage,
+        RolloutRelease,
     },
     services::snapshot_reader::SnapshotReader,
     storage::{package_integrity::matches_package_digest, ObjectKey, StorageBackend},
@@ -69,6 +72,8 @@ impl ReleaseRuntime {
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped::<DevReleasesCreate, _, _>(cfg, prefix, GuardedRelease(Create), Envelope);
     mount_scoped::<DevAppsDelist, _, _>(cfg, prefix, GuardedRelease(Delist), Envelope);
+    mount_scoped::<DevReleasesList, _, _>(cfg, prefix, GuardedRelease(History), Envelope);
+    mount_scoped::<DevReleasesRollout, _, _>(cfg, prefix, GuardedRelease(Rollout), Envelope);
 }
 
 #[derive(Clone, Copy)]
@@ -146,23 +151,14 @@ impl Handle<DevReleasesCreate> for Create {
         .await
         .map_err(|_| unavailable())?
         .map_err(public_error)?;
-        let package = match prepared {
-            TxOutcome::Done(package) => package,
-            TxOutcome::Replay(stored) => {
-                return idempotent::settle(&request, TxOutcome::Replay(stored))
-            }
-            TxOutcome::Conflict => return idempotent::settle(&request, TxOutcome::Conflict),
-        };
-        let verified = match package {
-            Some(package)
-                if runtime
-                    .verify_package(tenant.tenant_id, &state.cfg.dist.package_bucket, &package)
-                    .await =>
-            {
-                Some(package)
-            }
-            _ => None,
-        };
+        let verified = verified_package(
+            &request,
+            runtime,
+            tenant.tenant_id,
+            &state.cfg.dist.package_bucket,
+            prepared,
+        )
+        .await?;
         let audit = state.audit.clone();
         let written = web::block(move || {
             let mut conn = pool
@@ -239,6 +235,137 @@ impl Handle<DevAppsDelist> for Delist {
             TxOutcome::Replay(stored) => idempotent::settle(&request, TxOutcome::Replay(stored)),
             TxOutcome::Conflict => idempotent::settle(&request, TxOutcome::Conflict),
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct History;
+
+impl Handle<DevReleasesList> for History {
+    type Error = JsonApiError;
+
+    /// Reads the application's release and event pages within its owning organization.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        query: DevReleasesListRequest,
+    ) -> Result<DevReleasesListResponse, JsonApiError> {
+        let (_, actor) = current_actor(&request)?;
+        let app = path
+            .into_iter()
+            .next()
+            .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?;
+        let state = request
+            .app_data::<web::Data<AppState>>()
+            .ok_or_else(unavailable)?;
+        let pool = state.pool.clone().ok_or_else(unavailable)?;
+        let cursor = state.cursor.clone();
+        web::block(move || {
+            let mut conn = pool
+                .get()
+                .map_err(crate::repository::RepositoryError::from)?;
+            list_history(&mut conn, &actor, &app, &query, &cursor)
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(public_error)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rollout;
+
+impl Handle<DevReleasesRollout> for Rollout {
+    type Error = JsonApiError;
+
+    /// Revalidates the candidate package, then applies a monotonic rollout under the application lock.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: DevReleasesRolloutRequest,
+    ) -> Result<DevReleasesRolloutResponse, JsonApiError> {
+        let (tenant, actor) = current_actor(&request)?;
+        let replay = idempotent::tx_context::<DevReleasesRollout>(&request);
+        if replay
+            .as_ref()
+            .is_some_and(|ctx| ctx.key.tenant_id != tenant.tenant_id)
+        {
+            return Err(JsonApiError::new(ErrorCode::PermissionDenied));
+        }
+        let command = Arc::new(RolloutRelease {
+            actor,
+            ratio: body.ratio,
+            replay,
+            release_ref: path
+                .into_iter()
+                .next()
+                .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?,
+        });
+        let state = request
+            .app_data::<web::Data<AppState>>()
+            .ok_or_else(unavailable)?;
+        let runtime = request
+            .app_data::<web::Data<ReleaseRuntime>>()
+            .ok_or_else(unavailable)?;
+        let pool = state.pool.clone().ok_or_else(unavailable)?;
+        let reader = pool.clone();
+        let prepare = Arc::clone(&command);
+        let prepared = web::block(move || {
+            let mut conn = reader
+                .get()
+                .map_err(crate::repository::RepositoryError::from)?;
+            prepare.prepare(&mut conn)
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(public_error)?;
+        let verified = verified_package(
+            &request,
+            runtime,
+            tenant.tenant_id,
+            &state.cfg.dist.package_bucket,
+            prepared,
+        )
+        .await?;
+        let audit = state.audit.clone();
+        let written = web::block(move || {
+            let mut conn = pool
+                .get()
+                .map_err(crate::repository::RepositoryError::from)?;
+            command.commit(&mut conn, verified.as_ref(), audit.as_deref())
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(public_error)?;
+        match written {
+            TxOutcome::Done((changed, response)) => {
+                if let Some(app) = changed {
+                    runtime.snapshot.invalidate(&tenant, app).await;
+                }
+                Ok(response)
+            }
+            TxOutcome::Replay(stored) => idempotent::settle(&request, TxOutcome::Replay(stored)),
+            TxOutcome::Conflict => idempotent::settle(&request, TxOutcome::Conflict),
+        }
+    }
+}
+
+/// Settles preflight replays or verifies the authorized package in the configured store.
+async fn verified_package(
+    request: &HttpRequest,
+    runtime: &ReleaseRuntime,
+    tenant: Uuid,
+    bucket: &str,
+    prepared: TxOutcome<Option<ReleasePackage>>,
+) -> Result<Option<ReleasePackage>, JsonApiError> {
+    let package = idempotent::settle(request, prepared)?;
+    match package {
+        Some(package) if runtime.verify_package(tenant, bucket, &package).await => {
+            Ok(Some(package))
+        }
+        _ => Ok(None),
     }
 }
 

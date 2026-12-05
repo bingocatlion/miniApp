@@ -408,16 +408,74 @@
   "dev.releases.rollout": {
     "request_schema": {
       "type": "object",
-      "properties": {
-        "ratio": {
-          "type": "integer"
-        }
-      },
       "required": [
         "ratio"
-      ]
+      ],
+      "properties": {
+        "ratio": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
     },
-    "response_schema": null
+    "response_schema": {
+      "type": "object",
+      "required": [
+        "release",
+        "revision"
+      ],
+      "properties": {
+        "release": {
+          "type": "object",
+          "required": [
+            "release_ref",
+            "version_ref",
+            "version_name",
+            "version_code",
+            "slot",
+            "ratio",
+            "state",
+            "created_at"
+          ],
+          "properties": {
+            "release_ref": {
+              "type": "string",
+              "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            },
+            "version_ref": {
+              "type": "string",
+              "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+            },
+            "version_name": {
+              "type": "string"
+            },
+            "version_code": {
+              "type": "integer"
+            },
+            "slot": {
+              "type": "string"
+            },
+            "ratio": {
+              "type": "integer"
+            },
+            "state": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "created_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "revision": {
+          "type": "integer"
+        }
+      }
+    }
   },
   "tenant.reviews.list": {
     "request_schema": {
