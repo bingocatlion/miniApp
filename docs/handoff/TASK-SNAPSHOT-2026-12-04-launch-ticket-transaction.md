@@ -33,4 +33,10 @@
 
 防休眠复跑从 10:41:31 到 11:08:33，电源日志未记录进入睡眠。预热实际耗时 120.00 秒，清单实发 989.61 请求/秒，启动检查实发 495.62 请求/秒，丢弃 1,776 次，零请求失败。正式阶段记录了 142 个资源样本，最后采样于第 1,428.73 秒，之后容器因 OOM 退出。三个 API 的线程峰值均为 114。第 1,396–1,407 秒的 96 次 WAL 同步平均用时 111.13 ms。正式 k6 汇总缺失，现有基线继续保留。 [防休眠复跑回执](../gates/evidence/f3-dist-20261205-fsync-awake-oom/receipt.json)
 
+## 分离 k6 内存对照
+
+两容器共享仅启用回环接口的网络命名空间。三台 API、PostgreSQL 和 Redis 保留 5 GiB 容器限额，k6 使用独立的 2 GiB 限额。保留同一 ARM64 镜像、HTTP 阻塞线程上限和 PostgreSQL 持久化设置。主容器继续记录数据库和 API 资源，其 `processResources.k6` 字段此时采样的是启动进程，实际 k6 容器的内存和 OOM 数据由 `sidecar-resources.jsonl` 保存。
+
+5% 速率试跑完成冷测、预热和混合负载，三阶段零请求失败、零丢弃。k6 容器 27 个采样的内存峰值为 96,817,152 字节，无 OOM。试跑完成后已清理独立容器和数据卷，并启动原定速率的 60 秒冷测、120 秒预热和 1,800 秒混合负载。正式结果仍待验收。 [试跑回执](../gates/evidence/f3-dist-20261205-k6-sidecar-pilot/receipt.json)
+
 [事务设计与验证命令](../bugfix/BugFix-20261204-launch-ticket-transaction.md) · [4 GiB 短测回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-pilot/receipt.json) · [5 GiB 对照回执](../gates/evidence/f3-dist-20261204-launch-ticket-tx-5g/receipt.json) · [5 GiB 长测中断回执](../gates/evidence/f3-dist-20261205-launch-ticket-5g-oom/receipt.json)
