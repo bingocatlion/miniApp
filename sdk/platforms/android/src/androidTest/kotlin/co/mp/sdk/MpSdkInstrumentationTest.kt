@@ -1,10 +1,13 @@
 package co.mp.sdk
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -125,6 +128,48 @@ class MpSdkInstrumentationTest {
         assertEquals("completed", result.getString("status"))
         assertTrue("Native video compression output should exist", output.isFile)
         assertTrue("Native video compression output should be non-empty", output.length() > 0L)
+    }
+
+    /** Inspects a real HEVC input and the AVC/AAC output produced by the Android processor. */
+    @Test
+    fun testTranscodeHevcInputToAvcKeepsAac() {
+        val input = checkNotNull(copyInstrumentationAssetToCache("mp-transcode-hevc-aac.mp4"))
+        val output = File(tempDir, "mp-transcode-avc-aac.mp4")
+        val cover = File(tempDir, "unused-cover.jpg")
+        val options = JSONObject().put("container", "mp4").put("video_codec", "h264")
+            .put("audio_codec", "aac").put("keep_original_when_smaller", false)
+        val request = JSONObject().put("operation", "transcode").put("task_id", "android-encoder-test")
+            .put("input_local_path", input.absolutePath).put("output_video_path", output.absolutePath)
+            .put("output_cover_path", cover.absolutePath).put("transcode_options", options)
+        val processor = MpAndroidPlatformMediaProcessor(context)
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(input))
+        val result = JSONObject(processor.processVideoUploadJson(request.toString()))
+        assertEquals(setOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_AUDIO_AAC), trackFormats(output))
+        val streams = JSONObject(result.getString("video_result_json"))
+        assertEquals("h264", streams.getString("video_codec"))
+        assertEquals("aac", streams.getString("audio_codec"))
+        assertTrue("Transcode should not allocate a cover image", !cover.exists())
+
+        options.put("video_codec", "hevc")
+        try {
+            processor.processVideoUploadJson(request.toString())
+            throw AssertionError("Unsupported encoder produced a success response")
+        } catch (failure: SdkException.FileOperationException) {
+            assertEquals(9016, failure.failure.code)
+        }
+    }
+
+    /** Reads stream MIME types directly from an input or output file. */
+    private fun trackFormats(file: File): Set<String> {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            return (0 until extractor.trackCount).mapNotNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
+            }.toSet()
+        } finally {
+            extractor.release()
+        }
     }
 
     @Test

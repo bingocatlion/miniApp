@@ -278,6 +278,7 @@
   - 2026-12-05 Android 和 iOS 的 Dimina 适配器可注入沙箱映射，小程序 `MPMedia.compressImage` 复用原生图片客户端。签名票据下验收 WebP 输出及文件和权限错误。Web 图片处理、平台视频编码器和媒体任务继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-media-bridge.md)
   - 2026-12-05 原生 `MediaClient` 通过构建器注入平台编码器，可提交 MP4 压缩、按票据查询和取消任务。关闭票据停止编码并清理迟到输出。小程序视频桥接、转码和视频合成继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-tasks.md)
   - 2026-12-05 小程序 `MPMedia.compressVideo` 接入原生编码器，支持状态订阅、查询及取消。签名会话验证快任务首包、同模块多任务隔离、结构化失败和票据结束。视频转码、合成和其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-bridge.md)
+  - 2026-12-05 Swift、Kotlin 和小程序接入 MP4 转码。macOS 上的 AVFoundation 验证 H.264／HEVC 与 PCM 转 AAC，Android API 34 验证 HEVC 输入转 H.264 并保留 AAC。Android 的 HEVC 输出和非 AAC 输入音轨转码、视频合成及其余宿主端口继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-video-transcode.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

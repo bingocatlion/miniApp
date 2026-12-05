@@ -2179,6 +2179,14 @@ pub trait PlatformMediaProcessor: Send + Sync {
         request: PlatformVideoUploadProcessRequest,
     ) -> SdkResult<PlatformVideoUploadProcessResult>;
 
+    /// Encodes explicitly selected streams using the same trusted sandbox destinations.
+    async fn transcode_video(
+        &self,
+        request: PlatformVideoUploadProcessRequest,
+    ) -> SdkResult<PlatformVideoUploadProcessResult> {
+        self.process_video_upload(request).await
+    }
+
     /// Requests cancellation of a running encoder without waiting for its result callback.
     async fn cancel_media_task(&self, _task_id: &str) -> SdkResult<()> {
         Ok(())

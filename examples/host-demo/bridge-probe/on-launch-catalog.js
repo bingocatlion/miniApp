@@ -163,7 +163,7 @@ function runCatalogProbe(launch) {
           : current === 'MPAuth.authorize' ? 'invalid_scope'
           : current === 'MPRequest.request' ? 'manifest_domain_denied'
           : current === 'MPMedia.compressImage' ? 'path_resolver_unavailable'
-          : current === 'MPMedia.compressVideo' ? 'media_unsupported'
+          : current === 'MPMedia.compressVideo' || current === 'MPMedia.transcode' ? 'media_unsupported'
           : current === 'MPMedia.getTask' || current === 'MPMedia.cancelTask' ? 'media_task_missing' : null
         if (rejected) {
           if (!equals(response.failure, failure(rejected, current))) return fail(current + ':failure')

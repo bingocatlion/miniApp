@@ -114,13 +114,13 @@ fn platform_media_ffi_error(error: crate::error::SdkError) -> mp_sdk_core::SdkEr
     mp_sdk_core::SdkError::file_operation(format!("platform media processor error: {error}"))
 }
 
-#[async_trait::async_trait]
-impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
-    async fn process_video_upload(
+impl PlatformMediaProcessorAdapter {
+    /// Runs both video operations through the existing UniFFI callback signature.
+    async fn encode(
         &self,
-        request: CorePlatformVideoUploadProcessRequest,
+        request: &(impl serde::Serialize + Sync),
     ) -> mp_sdk_core::SdkResult<CorePlatformVideoUploadProcessResult> {
-        let request_json = serde_json::to_string(&request)
+        let request_json = serde_json::to_string(request)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))?;
         let processor = self.processor.clone();
         let response_json =
@@ -129,9 +129,43 @@ impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
                 .map_err(|_| {
                     mp_sdk_core::SdkError::Internal("platform video worker stopped".into())
                 })?
-                .map_err(platform_media_ffi_error)?;
+                .map_err(|error| match error.failure().code {
+                    9016 => {
+                        mp_sdk_core::SdkError::api_failure(9016, "native codecs unavailable".into())
+                    }
+                    _ => platform_media_ffi_error(error),
+                })?;
         serde_json::from_str(&response_json)
             .map_err(|err| mp_sdk_core::SdkError::serialization(err.to_string()))
+    }
+}
+
+#[async_trait::async_trait]
+impl CorePlatformMediaProcessor for PlatformMediaProcessorAdapter {
+    /// Encodes and generates a cover for an existing upload or compression caller.
+    async fn process_video_upload(
+        &self,
+        request: CorePlatformVideoUploadProcessRequest,
+    ) -> mp_sdk_core::SdkResult<CorePlatformVideoUploadProcessResult> {
+        self.encode(&request).await
+    }
+
+    /// Identifies an explicit transcode without extending the foreign callback ABI.
+    async fn transcode_video(
+        &self,
+        request: CorePlatformVideoUploadProcessRequest,
+    ) -> mp_sdk_core::SdkResult<CorePlatformVideoUploadProcessResult> {
+        #[derive(serde::Serialize)]
+        struct TranscodeRequest {
+            operation: &'static str,
+            #[serde(flatten)]
+            request: CorePlatformVideoUploadProcessRequest,
+        }
+        self.encode(&TranscodeRequest {
+            operation: "transcode",
+            request,
+        })
+        .await
     }
 
     /// Forwards cancellation on a separate worker from the blocking encoder callback.

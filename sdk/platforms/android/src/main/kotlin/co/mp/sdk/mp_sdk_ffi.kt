@@ -2117,6 +2117,8 @@ internal open class UniffiVTableCallbackInterfaceVirtualPathResolver(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2556,6 +2558,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_image(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(`ptr`: Pointer,`options`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mediaclient_transcode_video(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_mediaclient_video_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
@@ -3637,6 +3641,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_transcode_video(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message(
@@ -4695,6 +4701,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video() != 31094.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_transcode_video() != 28987.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task() != 60199.toShort()) {
@@ -12209,6 +12218,8 @@ public interface MediaClientInterface {
 
     suspend fun `compressVideo`(`options`: CompressVideoOptions): AppVideoTask
 
+    suspend fun `transcodeVideo`(`options`: TranscodeVideoOptions): AppVideoTask
+
     fun `videoTask`(`taskId`: kotlin.String): AppVideoTask
 
     companion object
@@ -12338,6 +12349,27 @@ open class MediaClient: Disposable, AutoCloseable, MediaClientInterface {
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(
                 thisPtr,
                 FfiConverterTypeCompressVideoOptions.lower(`options`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAppVideoTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `transcodeVideo`(`options`: TranscodeVideoOptions) : AppVideoTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mediaclient_transcode_video(
+                thisPtr,
+                FfiConverterTypeTranscodeVideoOptions.lower(`options`),
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -24973,6 +25005,46 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
 
 
 
+data class TranscodeVideoOptions (
+    val `path`: kotlin.String,
+    val `container`: VideoContainer,
+    val `videoCodec`: VideoCodec?,
+    val `audioCodec`: VideoAudioCodec?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTranscodeVideoOptions: FfiConverterRustBuffer<TranscodeVideoOptions> {
+    override fun read(buf: ByteBuffer): TranscodeVideoOptions {
+        return TranscodeVideoOptions(
+            FfiConverterString.read(buf),
+            FfiConverterTypeVideoContainer.read(buf),
+            FfiConverterOptionalTypeVideoCodec.read(buf),
+            FfiConverterOptionalTypeVideoAudioCodec.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TranscodeVideoOptions) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterTypeVideoContainer.allocationSize(value.`container`) +
+            FfiConverterOptionalTypeVideoCodec.allocationSize(value.`videoCodec`) +
+            FfiConverterOptionalTypeVideoAudioCodec.allocationSize(value.`audioCodec`)
+    )
+
+    override fun write(value: TranscodeVideoOptions, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterTypeVideoContainer.write(value.`container`, buf)
+            FfiConverterOptionalTypeVideoCodec.write(value.`videoCodec`, buf)
+            FfiConverterOptionalTypeVideoAudioCodec.write(value.`audioCodec`, buf)
+    }
+}
+
+
+
 data class TrustedRequestHeader (
     val `name`: kotlin.String,
     val `value`: kotlin.ByteArray
@@ -26924,6 +26996,94 @@ public object FfiConverterTypeTrustedRequestMethod: FfiConverterRustBuffer<Trust
 
 
 
+enum class VideoAudioCodec {
+
+    AAC;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVideoAudioCodec: FfiConverterRustBuffer<VideoAudioCodec> {
+    override fun read(buf: ByteBuffer) = try {
+        VideoAudioCodec.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VideoAudioCodec) = 4UL
+
+    override fun write(value: VideoAudioCodec, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class VideoCodec {
+
+    H264,
+    HEVC;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVideoCodec: FfiConverterRustBuffer<VideoCodec> {
+    override fun read(buf: ByteBuffer) = try {
+        VideoCodec.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VideoCodec) = 4UL
+
+    override fun write(value: VideoCodec, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class VideoContainer {
+
+    MP4;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVideoContainer: FfiConverterRustBuffer<VideoContainer> {
+    override fun read(buf: ByteBuffer) = try {
+        VideoContainer.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VideoContainer) = 4UL
+
+    override fun write(value: VideoContainer, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class VideoQuality {
 
     LOW,
@@ -27652,6 +27812,70 @@ public object FfiConverterOptionalTypeStorageBackendType: FfiConverterRustBuffer
         } else {
             buf.put(1)
             FfiConverterTypeStorageBackendType.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeVideoAudioCodec: FfiConverterRustBuffer<VideoAudioCodec?> {
+    override fun read(buf: ByteBuffer): VideoAudioCodec? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVideoAudioCodec.read(buf)
+    }
+
+    override fun allocationSize(value: VideoAudioCodec?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVideoAudioCodec.allocationSize(value)
+        }
+    }
+
+    override fun write(value: VideoAudioCodec?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVideoAudioCodec.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeVideoCodec: FfiConverterRustBuffer<VideoCodec?> {
+    override fun read(buf: ByteBuffer): VideoCodec? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVideoCodec.read(buf)
+    }
+
+    override fun allocationSize(value: VideoCodec?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVideoCodec.allocationSize(value)
+        }
+    }
+
+    override fun write(value: VideoCodec?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVideoCodec.write(value, buf)
         }
     }
 }

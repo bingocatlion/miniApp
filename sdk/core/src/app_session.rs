@@ -31,7 +31,10 @@ pub use media::{CompressImageOptions, CompressedImage, MediaClient, MediaImageFo
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 pub(crate) mod video;
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-pub use video::{AppVideoTask, CompressVideoOptions, VideoQuality};
+pub use video::{
+    AppVideoTask, CompressVideoOptions, TranscodeVideoOptions, VideoAudioCodec, VideoCodec,
+    VideoContainer, VideoQuality,
+};
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]
 mod virtual_files;
 #[cfg(all(feature = "file", not(target_arch = "wasm32")))]

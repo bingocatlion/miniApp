@@ -13,7 +13,8 @@ use crate::{
 use super::{AppSession, HostFoundation, MpSdkBuilder};
 
 pub use mp_sdk_core::app_session::{
-    CompressImageOptions, CompressVideoOptions, CompressedImage, MediaImageFormat, VideoQuality,
+    CompressImageOptions, CompressVideoOptions, CompressedImage, MediaImageFormat,
+    TranscodeVideoOptions, VideoAudioCodec, VideoCodec, VideoContainer, VideoQuality,
 };
 
 /// Native status snapshot. The output is a virtual path under the current application's sandbox.
@@ -79,6 +80,11 @@ impl MediaClient {
     /// Queues a new MP4 encode and returns a task ID and pending status.
     pub async fn compress_video(&self, options: CompressVideoOptions) -> FfiResult<AppVideoTask> {
         Ok(self.0.compress_video(options).await?.into())
+    }
+
+    /// Queues a transcode for the requested MP4 video and audio formats.
+    pub async fn transcode_video(&self, options: TranscodeVideoOptions) -> FfiResult<AppVideoTask> {
+        Ok(self.0.transcode_video(options).await?.into())
     }
 
     /// Queries the video job created by this launch.

@@ -313,6 +313,7 @@ impl StoreClient {
 impl MediaClient {
     pub async fn compress_image(&self, options: CompressImageOptions) -> SdkResult<CompressedImage>;
     pub async fn compress_video(&self, options: CompressVideoOptions) -> SdkResult<AppVideoTask>;
+    pub async fn transcode_video(&self, options: TranscodeVideoOptions) -> SdkResult<AppVideoTask>;
     pub fn video_task(&self, task_id: &str) -> SdkResult<AppVideoTask>;
     pub fn cancel_video_task(&self, task_id: &str) -> SdkResult<AppVideoTask>;
     pub async fn submit(&self, req: MediaTaskRequest) -> SdkResult<MediaTask>;   // [搬: media/types.rs] op ∈ compress_video | transcode | compose

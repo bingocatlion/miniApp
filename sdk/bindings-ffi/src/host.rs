@@ -37,7 +37,8 @@ pub use credential_store::PlatformSecureCredentialStore;
 pub use files::OpenFileQueue;
 pub use media::{
     AppVideoTask, CompressImageOptions, CompressVideoOptions, CompressedImage, MediaClient,
-    MediaImageFormat, VideoQuality,
+    MediaImageFormat, TranscodeVideoOptions, VideoAudioCodec, VideoCodec, VideoContainer,
+    VideoQuality,
 };
 pub use request::{
     RequestClient, TrustedRequestHeader, TrustedRequestMethod, TrustedRequestOptions,

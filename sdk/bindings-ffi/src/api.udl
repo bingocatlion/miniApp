@@ -463,6 +463,9 @@ interface MediaClient {
     [Async, Throws=SdkError]
     AppVideoTask compress_video(CompressVideoOptions options);
 
+    [Async, Throws=SdkError]
+    AppVideoTask transcode_video(TranscodeVideoOptions options);
+
     [Throws=SdkError]
     AppVideoTask video_task(string task_id);
 
@@ -477,6 +480,17 @@ dictionary CompressVideoOptions {
     VideoQuality? quality;
     u32? bitrate_kbps;
     u32? max_resolution;
+};
+
+enum VideoContainer { "Mp4" };
+enum VideoCodec { "H264", "Hevc" };
+enum VideoAudioCodec { "Aac" };
+
+dictionary TranscodeVideoOptions {
+    string path;
+    VideoContainer container;
+    VideoCodec? video_codec;
+    VideoAudioCodec? audio_codec;
 };
 
 dictionary AppVideoTask {

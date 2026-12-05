@@ -60,6 +60,7 @@ HOST_SUSPEND_METHODS = (
     ("AppSession", "toVirtualPath"),
     ("MediaClient", "compressImage"),
     ("MediaClient", "compressVideo"),
+    ("MediaClient", "transcodeVideo"),
 )
 LEGACY_CLASSES = ("SdkClient", "SdkConfig", "AuthManager", "AuthEventListener", "FileClient")
 LEGACY_SYMBOLS = {

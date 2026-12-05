@@ -10,7 +10,8 @@ use std::{
 use diesel::{sql_types::Text, RunQueryDsl};
 use mp_sdk_ffi::{
     AppVideoTask, BridgeCallError, CompressVideoOptions, EventListener, MediaClient,
-    MediaTaskStatus, MpSdk, PlatformMediaProcessor, SdkError, VideoQuality,
+    MediaTaskStatus, MpSdk, PlatformMediaProcessor, SdkError, TranscodeVideoOptions,
+    VideoContainer, VideoQuality,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
@@ -67,8 +68,23 @@ impl PlatformMediaProcessor for CodecFixture {
         };
         std::fs::write(output, content).unwrap();
         std::fs::write(cover, b"auxiliary fixture").unwrap();
+        let video_codec = if source.ends_with("wrong-codec.mp4") {
+            "h264"
+        } else {
+            request["transcode_options"]["video_codec"]
+                .as_str()
+                .unwrap()
+        };
+        let audio_codec = if source.ends_with("wrong-audio.mp4") {
+            Some("opus")
+        } else if source.ends_with("silent.mp4") {
+            None
+        } else {
+            Some("aac")
+        };
+        let video_receipt = json!({"video_codec":video_codec, "audio_codec":audio_codec});
         Ok(
-            json!({"engine":"fixture", "output_video_path":output, "output_cover_path":cover})
+            json!({"engine":"fixture", "output_video_path":output, "output_cover_path":cover, "video_result_json":video_receipt.to_string()})
                 .to_string(),
         )
     }
@@ -454,6 +470,108 @@ async fn should_stream_native_video_tasks_through_the_miniapp_bridge() {
     assert!(ends.contains(&completed["sub"]) && ends.contains(&closing["sub"]));
     await_cleanup(root.join("tmp")).await;
     drop(subscription);
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// Requires a transcode receipt for the requested streams before publishing a sandbox output.
+#[actix_web::test]
+async fn should_enforce_video_transcode_codecs_through_the_miniapp_bridge() {
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query(
+        "UPDATE mp_miniapp.miniapp SET capabilities='[\"media\"]'::jsonb WHERE app_id=$1",
+    )
+    .bind::<Text, _>(&stack.app_ref)
+    .execute(&mut stack.admin)
+    .unwrap();
+    let codec = Arc::new(CodecFixture::default());
+    let paths = Resolver::new(&stack);
+    let app_id = stack.app_ref.clone();
+    let root = paths.parent.join(&app_id);
+    std::fs::create_dir_all(root.join("usr")).unwrap();
+    for name in [
+        "source.mp4",
+        "wrong-codec.mp4",
+        "held.mp4",
+        "wrong-audio.mp4",
+        "silent.mp4",
+    ] {
+        std::fs::write(root.join("usr").join(name), SOURCE).unwrap();
+    }
+    let (sdk, _) = open_host(&mut stack, paths, Some(codec.clone())).await;
+    let ticket = sdk
+        .prepare_launch(app_id.clone())
+        .await
+        .unwrap()
+        .ticket
+        .unwrap();
+    let app = sdk
+        .bind_native_app(app_id.clone(), ticket.clone())
+        .await
+        .unwrap();
+    let media = app.media().unwrap();
+    let call = |event, args| invoke_media(&sdk, &app_id, &ticket, event, args);
+    let input = |name: &str| json!({"path":format!("{PREFIX}usr/{name}"), "container":"mp4", "video_codec":"hevc", "audio_codec":"aac"});
+
+    let success = call("transcode", input("source.mp4")).await.unwrap();
+    let success = terminal(&media, success["task_id"].as_str().unwrap()).await;
+    assert_eq!(success.status, MediaTaskStatus::Completed);
+    let destination = app
+        .resolve_virtual_path(success.output_path.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(destination).unwrap(), ENCODED);
+    let request = codec.requests.lock().unwrap()[0].clone();
+    assert_eq!(request["operation"], "transcode");
+    assert_eq!(request["transcode_options"]["video_codec"], "hevc");
+    assert_eq!(request["transcode_options"]["audio_codec"], "aac");
+    assert_eq!(request["transcode_options"]["container"], "mp4");
+    assert_eq!(
+        request["transcode_options"]["keep_original_when_smaller"],
+        false
+    );
+
+    for filename in ["wrong-codec.mp4", "wrong-audio.mp4"] {
+        let failure = call("transcode", input(filename)).await.unwrap();
+        let failure = terminal(&media, failure["task_id"].as_str().unwrap()).await;
+        assert_eq!(failure.status, MediaTaskStatus::Failed);
+        assert_eq!(failure.error_code, Some(9016));
+        assert_eq!(failure.output_path, None);
+    }
+
+    let mut invalid = input("source.mp4");
+    invalid["audio_codec"] = json!("opus");
+    assert_eq!(call("transcode", invalid).await.unwrap_err()["code"], 1001);
+    let mut invalid = input("source.mp4");
+    invalid["container"] = json!("mkv");
+    assert_eq!(call("transcode", invalid).await.unwrap_err()["code"], 1001);
+    assert_eq!(codec.requests.lock().unwrap().len(), 3);
+
+    let held = call("transcode", input("held.mp4")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), codec.started.notified())
+        .await
+        .unwrap();
+    assert_eq!(
+        call("cancelTask", held).await.unwrap()["status"],
+        "cancelled"
+    );
+    await_cleanup(root.join("tmp")).await;
+    let silent = media
+        .transcode_video(TranscodeVideoOptions {
+            path: format!("{PREFIX}usr/silent.mp4"),
+            container: VideoContainer::Mp4,
+            video_codec: None,
+            audio_codec: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        terminal(&media, &silent.task_id).await.status,
+        MediaTaskStatus::Completed
+    );
+    let last_request = codec.requests.lock().unwrap().last().unwrap().clone();
+    assert_eq!(last_request["transcode_options"]["video_codec"], "h264");
+    assert_eq!(last_request["transcode_options"]["audio_codec"], "aac");
     sdk.shutdown().await.unwrap();
     stack.stop().await;
 }

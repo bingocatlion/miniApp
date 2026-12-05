@@ -1,3 +1,5 @@
+import AudioToolbox
+import AVFoundation
 import Foundation
 
 public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
@@ -31,6 +33,10 @@ public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
         let outputVideoPath = try requireString(request["output_video_path"], "output_video_path")
         let outputCoverPath = try requireString(request["output_cover_path"], "output_cover_path")
         let transcodeOptions = request["transcode_options"] as? [String: Any] ?? [:]
+        if request["operation"] as? String == "transcode" {
+            return try transcode(taskId: taskId, input: inputPath, output: outputVideoPath,
+                                 cover: outputCoverPath, options: transcodeOptions)
+        }
         let coverOptions = request["cover_options"] as? [String: Any] ?? [:]
 
         let compressionRequest = try MpFileResourceFacade.nativeVideoCompressionRequestJson(
@@ -95,6 +101,88 @@ public final class MpIOSPlatformMediaProcessor: PlatformMediaProcessor {
                 "thumbnail": thumbnailResult,
             ]),
         ])
+    }
+
+    /// Exports MP4 with an explicit video codec and verifies both tracks before reporting success.
+    private func transcode(
+        taskId: String, input: String, output: String, cover: String, options: [String: Any]
+    ) throws -> String {
+        guard let codec = string(options["video_codec"]) else { throw unsupportedTranscode() }
+        let preset: String
+        switch codec {
+        case "h264": preset = AVAssetExportPresetHighestQuality
+        case "hevc":
+            if #available(iOS 11.0, macOS 10.13, tvOS 11.0, *) {
+                preset = AVAssetExportPresetHEVCHighestQuality
+            } else {
+                throw unsupportedTranscode()
+            }
+        default: throw unsupportedTranscode()
+        }
+        guard string(options["container"]) == "mp4", string(options["audio_codec"]) == "aac" else {
+            throw unsupportedTranscode()
+        }
+        let source = AVURLAsset(url: URL(fileURLWithPath: input))
+        guard let export = AVAssetExportSession(asset: source, presetName: preset),
+              export.supportedFileTypes.contains(.mp4) else {
+            throw unsupportedTranscode()
+        }
+        let destination = URL(fileURLWithPath: output)
+        export.outputURL = destination
+        export.outputFileType = .mp4
+        let completion = DispatchSemaphore(value: 0)
+        export.exportAsynchronously { completion.signal() }
+        let handle = MpNativeVideoCompressionHandle(taskId: taskId) { export.cancelExport() }
+        lock.lock()
+        activeTasks[taskId] = handle
+        lock.unlock()
+        defer {
+            lock.lock()
+            activeTasks.removeValue(forKey: taskId)
+            lock.unlock()
+        }
+        guard completion.wait(timeout: .now() + timeoutSeconds) == .success else {
+            handle.cancel()
+            completion.wait()
+            throw MpIOSPlatformMediaProcessorError.nativeCompressionFailed("transcode timed out")
+        }
+        guard export.status == .completed else { throw unsupportedTranscode() }
+        let asset = AVURLAsset(url: destination)
+        let videoTracks = asset.tracks(withMediaType: .video)
+        let audioTracks = asset.tracks(withMediaType: .audio)
+        let hevcInBandParameterSets: FourCharCode = 0x68657631 // "hev1"
+        let videoTypes: Set<FourCharCode> = codec == "hevc"
+            ? [kCMVideoCodecType_HEVC, hevcInBandParameterSets] : [kCMVideoCodecType_H264]
+        let audioTypes: Set<FourCharCode> = [kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2]
+        let sourceHasAudio = !source.tracks(withMediaType: .audio).isEmpty
+        guard videoTracks.count == 1, tracks(videoTracks, use: videoTypes),
+              sourceHasAudio == !audioTracks.isEmpty, tracks(audioTracks, use: audioTypes) else {
+            throw unsupportedTranscode()
+        }
+        let receipt: [String: Any] = ["video_codec": codec, "audio_codec": sourceHasAudio ? "aac" as Any : NSNull()]
+        return try jsonString([
+            "engine": "ios-avfoundation-transcode",
+            "output_video_path": output,
+            "output_cover_path": cover,
+            "video_mime_type": "video/mp4",
+            "video_result_json": jsonString(receipt),
+        ])
+    }
+
+    /// Accepts only samples whose recorded formats match the requested codec family.
+    private func tracks(_ tracks: [AVAssetTrack], use codecs: Set<FourCharCode>) -> Bool {
+        tracks.allSatisfy { track in
+            let formats = track.formatDescriptions as? [CMFormatDescription] ?? []
+            return !formats.isEmpty && formats.allSatisfy { codecs.contains(CMFormatDescriptionGetMediaSubType($0)) }
+        }
+    }
+
+    /// Returns the stable SDK media error with no AVFoundation or filesystem diagnostics.
+    private func unsupportedTranscode() -> SdkError {
+        .FileOperationError(failure: PlatformRequestFailure(
+            code: 9016, errorKey: "sdk.media_unsupported", displayMessage: "Native codecs unavailable",
+            requestId: nil, retryable: false, detailsJson: nil, retryClass: "R0"
+        ))
     }
 
     private func compressionOptions(_ options: [String: Any]) -> [String: Any] {

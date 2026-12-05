@@ -207,6 +207,12 @@ const task = sdk.media.compressVideo({ path: selectedVirtualPath, quality: 'medi
 const { path: compressedVideo } = await task
 ```
 
+显式转码使用同一种任务回执。`videoCodec` 默认 `h264`，音轨默认 AAC。设备编码能力不足时，Promise 按媒体错误码 9016 拒绝。
+
+```ts
+const { path: mp4 } = await sdk.media.transcode({ path: selectedVirtualPath, container: 'mp4', videoCodec: 'h264' })
+```
+
 ## 8. mp.store
 
 ```ts

@@ -92,8 +92,9 @@ pub use host::{
     MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder, NativeAccountError, NativeLoginIdKind,
     NativeLoginProof, NativeOtpPurpose, OpenFileQueue, PlatformConsentUi, PlatformDeviceSigner,
     PlatformHostUserTokenProvider, PlatformSecureCredentialStore, RequestClient, StoreClient,
-    Subscription, TrackClient, TrackFlushResult, TrustedRequestHeader, TrustedRequestMethod,
-    TrustedRequestOptions, TrustedRequestResponse, UserInfo, VideoQuality, VirtualPathResolver,
+    Subscription, TrackClient, TrackFlushResult, TranscodeVideoOptions, TrustedRequestHeader,
+    TrustedRequestMethod, TrustedRequestOptions, TrustedRequestResponse, UserInfo, VideoAudioCodec,
+    VideoCodec, VideoContainer, VideoQuality, VirtualPathResolver,
 };
 #[cfg(all(feature = "host", feature = "im"))]
 pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};

@@ -273,6 +273,8 @@ val thumbnail = media.compressImage(CompressImageOptions(
 
 Swift 和 Android 的 Dimina 宿主用 `MpPlatform` 初始化时，传入 `VirtualPathResolver` 会同时装配该平台的视频编码器，小程序可调用 `sdk.media.compressVideo`。自行构建 SDK 的宿主可用 `setMediaProcessor` 注册自己的编码器。 [小程序桥协议](ext-bridge-protocol.md#mpmedia-cmedia)
 
+显式转码调用 `MediaClient.transcodeVideo(TranscodeVideoOptions)`。Apple 宿主可选 `.h264` 或 `.hevc` 并生成 AAC 音轨。Android 当前可输出 H.264 并保留已有 AAC。对现有 `processVideoUploadJson` 回调，转码请求额外携带 `operation: "transcode"`。成功回执的 `video_result_json` 记录回读的 `video_codec` 和 `audio_codec`，无音轨用 `null`，两项共同决定是否发布结果。
+
 ```swift
 try builder.setMediaProcessor(processor: MpIOSPlatformMediaProcessor())
 let media = try appSession.media()
@@ -280,6 +282,9 @@ let pending = try await media.compressVideo(options: CompressVideoOptions(
     path: selectedVirtualPath, quality: .medium, bitrateKbps: 2400, maxResolution: 720
 ))
 let snapshot = try media.videoTask(taskId: pending.taskId)
+let transcode = try await media.transcodeVideo(options: TranscodeVideoOptions(
+    path: selectedVirtualPath, container: .mp4, videoCodec: .h264, audioCodec: .aac
+))
 ```
 
 ```kotlin
@@ -289,6 +294,10 @@ val pending = media.compressVideo(CompressVideoOptions(
     path = selectedVirtualPath, quality = VideoQuality.MEDIUM, bitrateKbps = 2400u, maxResolution = 720u,
 ))
 val snapshot = media.videoTask(pending.taskId)
+val transcode = media.transcodeVideo(TranscodeVideoOptions(
+    path = selectedVirtualPath, container = VideoContainer.MP4,
+    videoCodec = VideoCodec.H264, audioCodec = VideoAudioCodec.AAC,
+))
 ```
 
 ### Swift 和 Kotlin 映射账号
@@ -615,6 +624,7 @@ interface TrackClient {
 interface MediaClient {
   [Async, Throws=SdkError] CompressedImage compress_image(CompressImageOptions options);
   [Async, Throws=SdkError] AppVideoTask compress_video(CompressVideoOptions options);
+  [Async, Throws=SdkError] AppVideoTask transcode_video(TranscodeVideoOptions options);
   [Throws=SdkError] AppVideoTask video_task(string task_id);
   [Throws=SdkError] AppVideoTask cancel_video_task(string task_id);
 };

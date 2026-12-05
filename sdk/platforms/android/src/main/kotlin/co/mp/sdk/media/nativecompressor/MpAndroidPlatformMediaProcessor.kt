@@ -1,9 +1,14 @@
 package co.mp.sdk.media.nativecompressor
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import co.mp.sdk.PlatformRequestFailure
 import co.mp.sdk.PlatformMediaProcessor
 import co.mp.sdk.MpAndroidFileResourceFacade
+import co.mp.sdk.SdkException
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -30,14 +35,17 @@ class MpAndroidPlatformMediaProcessor @JvmOverloads constructor(
         val outputVideoPath = request.requireString("output_video_path")
         val outputCoverPath = request.requireString("output_cover_path")
         val transcodeOptions = request.optJSONObject("transcode_options") ?: JSONObject()
+        val sourceTracks = if (request.optString("operation") == "transcode") {
+            transcodeTracks(inputPath, transcodeOptions)
+        } else null
         val coverOptions = request.optJSONObject("cover_options") ?: JSONObject()
 
+        val compressionOptions = AndroidPlatformMediaProcessorOptions.compressionOptions(transcodeOptions)
+        if (sourceTracks != null) compressionOptions.put("keep_original_resolution", true)
         val compressionRequest = MpAndroidFileResourceFacade.createNativeVideoCompressionRequestJson(
             inputPath = inputPath,
             outputPath = outputVideoPath,
-            compressionOptionsJson = AndroidPlatformMediaProcessorOptions.compressionOptions(
-                transcodeOptions,
-            ).toString(),
+            compressionOptionsJson = compressionOptions.toString(),
         )
         val latch = CountDownLatch(1)
         var compressionResultJson = "{}"
@@ -60,10 +68,16 @@ class MpAndroidPlatformMediaProcessor @JvmOverloads constructor(
             activeTasks.remove(taskId)
         }
         val compressionResult = JSONObject(compressionResultJson)
+        if (sourceTracks != null && compressionResult.optString("status") != "completed") {
+            throw unsupportedTranscode()
+        }
         require(compressionResult.optString("status") == "completed") {
             "Native video compression failed: $compressionResultJson"
         }
         val finalVideoPath = compressionResult.optString("output_path", outputVideoPath)
+        if (sourceTracks != null) {
+            return transcodeReceipt(finalVideoPath, outputCoverPath, sourceTracks)
+        }
 
         val thumbnailRequest = MpAndroidFileResourceFacade.createNativeVideoThumbnailRequestJson(
             inputPath = finalVideoPath,
@@ -103,6 +117,58 @@ class MpAndroidPlatformMediaProcessor @JvmOverloads constructor(
             )
             .toString()
     }
+
+    /** Selects the transcode this backend can produce without relabeling incompatible tracks. */
+    private fun transcodeTracks(input: String, options: JSONObject): Tracks {
+        if (options.optString("container") != "mp4" ||
+            options.optString("video_codec") != "h264" || options.optString("audio_codec") != "aac"
+        ) throw unsupportedTranscode()
+        val source = readTracks(input)
+        if (source.audio.any { it != MediaFormat.MIMETYPE_AUDIO_AAC }) throw unsupportedTranscode()
+        return source
+    }
+
+    /** Reports the extracted track formats from the actual encoder output. */
+    private fun transcodeReceipt(output: String, cover: String, input: Tracks): String {
+        val tracks = readTracks(output)
+        if (tracks.video != listOf(MediaFormat.MIMETYPE_VIDEO_AVC) ||
+            tracks.audio.isEmpty() != input.audio.isEmpty() ||
+            tracks.audio.any { it != MediaFormat.MIMETYPE_AUDIO_AAC }
+        ) throw unsupportedTranscode()
+        return JSONObject()
+            .put("engine", "android-mediacodec-transcode")
+            .put("output_video_path", output)
+            .put("output_cover_path", cover)
+            .put("video_mime_type", "video/mp4")
+            .put("video_result_json", JSONObject()
+                .put("video_codec", "h264")
+                .put("audio_codec", if (tracks.audio.isEmpty()) JSONObject.NULL else "aac")
+                .toString())
+            .toString()
+    }
+
+    private data class Tracks(val video: List<String>, val audio: List<String>)
+
+    /** Reads stream descriptions without opening encoder resources. */
+    private fun readTracks(path: String): Tracks {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(path)
+            val formats = (0 until extractor.trackCount).mapNotNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)
+            }
+            return Tracks(formats.filter { it.startsWith("video/") }, formats.filter { it.startsWith("audio/") })
+        } catch (_: IOException) {
+            throw unsupportedTranscode()
+        } finally {
+            extractor.release()
+        }
+    }
+
+    /** Keeps codec capability failures stable across the Rust and Kotlin boundary. */
+    private fun unsupportedTranscode(): SdkException = SdkException.FileOperationException(
+        PlatformRequestFailure(9016, "sdk.media_unsupported", "Native codecs unavailable", null, false, null, "R0"),
+    )
 
     private fun JSONObject.requireString(name: String): String =
         optString(name).takeIf { it.isNotBlank() }

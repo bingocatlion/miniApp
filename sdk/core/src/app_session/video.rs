@@ -80,6 +80,69 @@ impl CompressVideoOptions {
     }
 }
 
+/// The container of an application video transcode.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoContainer {
+    Mp4,
+}
+
+/// Output video stream codec chosen at submission.
+#[derive(Clone, Copy, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCodec {
+    #[default]
+    H264,
+    Hevc,
+}
+
+impl VideoCodec {
+    /// Writes the name already used by the native media processor contract.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::Hevc => "hevc",
+        }
+    }
+}
+
+/// Output audio stream codec for an input that contains audio.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoAudioCodec {
+    Aac,
+}
+
+/// Requested MP4 format for a local application file. Omitted codecs mean H.264 and AAC.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TranscodeVideoOptions {
+    pub path: String,
+    pub container: VideoContainer,
+    pub video_codec: Option<VideoCodec>,
+    pub audio_codec: Option<VideoAudioCodec>,
+}
+
+impl TranscodeVideoOptions {
+    /// Maps the supported wire codecs to the platform request without allowing passthrough.
+    fn native_options(&self) -> VideoTranscodeOptions {
+        let container = match self.container {
+            VideoContainer::Mp4 => "mp4",
+        };
+        let audio_codec = match self.audio_codec.unwrap_or(VideoAudioCodec::Aac) {
+            VideoAudioCodec::Aac => "aac",
+        };
+        VideoTranscodeOptions {
+            policy: VideoTranscodePolicy::ForcePlatformNative,
+            video_codec: self.video_codec.unwrap_or_default().as_str().into(),
+            audio_codec: audio_codec.into(),
+            container: container.into(),
+            keep_original_when_smaller: false,
+            ..Default::default()
+        }
+    }
+}
+
 /// One video job's public snapshot. Local filenames and encoder diagnostics stay with the host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AppVideoTask {
@@ -220,14 +283,31 @@ impl VideoTask {
 impl MediaClient {
     /// Queues a native MP4 encode and returns the task's pending snapshot.
     pub async fn compress_video(&self, options: CompressVideoOptions) -> SdkResult<AppVideoTask> {
+        let native = options.native_options();
+        self.queue_video(options.path, native, None).await
+    }
+
+    /// Queues a verified H.264 or HEVC transcode, with AAC when the input has audio.
+    pub async fn transcode_video(&self, options: TranscodeVideoOptions) -> SdkResult<AppVideoTask> {
+        let native = options.native_options();
+        let codec = Some(options.video_codec.unwrap_or_default());
+        self.queue_video(options.path, Ok(native), codec).await
+    }
+
+    /// Shares launch admission, sandbox allocation and cancellation across native video jobs.
+    async fn queue_video(
+        &self,
+        path: String,
+        native: SdkResult<VideoTranscodeOptions>,
+        transcode_codec: Option<VideoCodec>,
+    ) -> SdkResult<AppVideoTask> {
         let (sdk, lifetime, tasks) = self.video_context()?;
         let processor = sdk
             .media_processor
             .clone()
             .ok_or_else(|| unsupported_error("native video processor unavailable"))?;
-        let native = options.native_options()?;
         let id = uuid::Uuid::new_v4().to_string();
-        let job = VideoJob::prepare(&self.app, id.clone(), options.path, native).await?;
+        let job = VideoJob::prepare(&self.app, id.clone(), path, native?, transcode_codec).await?;
         lifetime.check()?;
         let (task, initial) = tasks.insert(id)?;
         let app = self.app.clone();
@@ -268,6 +348,7 @@ impl MediaClient {
 struct VideoJob {
     folder: TempDir,
     request: PlatformVideoUploadProcessRequest,
+    transcode_codec: Option<VideoCodec>,
 }
 
 impl VideoJob {
@@ -277,6 +358,7 @@ impl VideoJob {
         id: String,
         path: String,
         options: VideoTranscodeOptions,
+        transcode_codec: Option<VideoCodec>,
     ) -> SdkResult<Self> {
         app.with_sandbox(move |sandbox| {
             let input = sandbox.resolve(&path)?;
@@ -293,7 +375,11 @@ impl VideoJob {
                 transcode_options: options,
                 cover_options: Default::default(),
             };
-            Ok(Self { folder, request })
+            Ok(Self {
+                folder,
+                request,
+                transcode_codec,
+            })
         })
         .await
     }
@@ -331,11 +417,21 @@ impl VideoJob {
         if task.cancelled.is_cancelled() {
             return Err(SdkError::operation_cancelled());
         }
-        let Self { folder, request } = self;
+        let Self {
+            folder,
+            request,
+            transcode_codec,
+        } = self;
         let input = PathBuf::from(&request.input_local_path);
         let output = PathBuf::from(&request.output_video_path);
         let task_id = request.task_id.clone();
-        let encode = processor.process_video_upload(request);
+        let encode = async {
+            if transcode_codec.is_some() {
+                processor.transcode_video(request).await
+            } else {
+                processor.process_video_upload(request).await
+            }
+        };
         tokio::pin!(encode);
         let result = tokio::select! {
             biased;
@@ -358,6 +454,9 @@ impl VideoJob {
             }
         };
         let result = result?;
+        if let Some(codec) = transcode_codec {
+            verify_codec(codec, result.video_result_json.as_deref())?;
+        }
         if Path::new(&result.output_video_path) != output {
             return Err(SdkError::permission_denied(
                 "video processor changed its output destination",
@@ -384,6 +483,28 @@ impl VideoJob {
         })
         .await
     }
+}
+
+/// Checks the inspected tracks reported by the trusted platform encoder before publication.
+fn verify_codec(expected: VideoCodec, receipt: Option<&str>) -> SdkResult<()> {
+    #[derive(Deserialize)]
+    struct TrackReceipt {
+        video_codec: VideoCodec,
+        audio_codec: serde_json::Value,
+    }
+
+    let matches = receipt
+        .and_then(|json| serde_json::from_str::<TrackReceipt>(json).ok())
+        .is_some_and(|tracks| {
+            tracks.video_codec == expected
+                && (tracks.audio_codec.is_null() || tracks.audio_codec.as_str() == Some("aac"))
+        });
+    if !matches {
+        return Err(unsupported_error(
+            "video processor produced unexpected codecs",
+        ));
+    }
+    Ok(())
 }
 
 /// Verifies container bytes and rejects a processor that simply copies source data.

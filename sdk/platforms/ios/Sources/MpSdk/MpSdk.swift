@@ -4986,6 +4986,8 @@ public protocol MediaClientProtocol : AnyObject {
 
     func compressVideo(options: CompressVideoOptions) async throws  -> AppVideoTask
 
+    func transcodeVideo(options: TranscodeVideoOptions) async throws  -> AppVideoTask
+
     func videoTask(taskId: String) throws  -> AppVideoTask
 
 }
@@ -5072,6 +5074,23 @@ open func compressVideo(options: CompressVideoOptions)async throws  -> AppVideoT
                 uniffi_mp_sdk_ffi_fn_method_mediaclient_compress_video(
                     self.uniffiClonePointer(),
                     FfiConverterTypeCompressVideoOptions.lower(options)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAppVideoTask.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+open func transcodeVideo(options: TranscodeVideoOptions)async throws  -> AppVideoTask {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_mediaclient_transcode_video(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeTranscodeVideoOptions.lower(options)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
@@ -16863,6 +16882,88 @@ public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer 
 }
 
 
+public struct TranscodeVideoOptions {
+    public var path: String
+    public var container: VideoContainer
+    public var videoCodec: VideoCodec?
+    public var audioCodec: VideoAudioCodec?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, container: VideoContainer, videoCodec: VideoCodec?, audioCodec: VideoAudioCodec?) {
+        self.path = path
+        self.container = container
+        self.videoCodec = videoCodec
+        self.audioCodec = audioCodec
+    }
+}
+
+
+
+extension TranscodeVideoOptions: Equatable, Hashable {
+    public static func ==(lhs: TranscodeVideoOptions, rhs: TranscodeVideoOptions) -> Bool {
+        if lhs.path != rhs.path {
+            return false
+        }
+        if lhs.container != rhs.container {
+            return false
+        }
+        if lhs.videoCodec != rhs.videoCodec {
+            return false
+        }
+        if lhs.audioCodec != rhs.audioCodec {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(path)
+        hasher.combine(container)
+        hasher.combine(videoCodec)
+        hasher.combine(audioCodec)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTranscodeVideoOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TranscodeVideoOptions {
+        return
+            try TranscodeVideoOptions(
+                path: FfiConverterString.read(from: &buf),
+                container: FfiConverterTypeVideoContainer.read(from: &buf),
+                videoCodec: FfiConverterOptionTypeVideoCodec.read(from: &buf),
+                audioCodec: FfiConverterOptionTypeVideoAudioCodec.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TranscodeVideoOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterTypeVideoContainer.write(value.container, into: &buf)
+        FfiConverterOptionTypeVideoCodec.write(value.videoCodec, into: &buf)
+        FfiConverterOptionTypeVideoAudioCodec.write(value.audioCodec, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscodeVideoOptions_lift(_ buf: RustBuffer) throws -> TranscodeVideoOptions {
+    return try FfiConverterTypeTranscodeVideoOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTranscodeVideoOptions_lower(_ value: TranscodeVideoOptions) -> RustBuffer {
+    return FfiConverterTypeTranscodeVideoOptions.lower(value)
+}
+
+
 public struct TrustedRequestHeader {
     public var name: String
     public var value: Data
@@ -19499,6 +19600,184 @@ extension TrustedRequestMethod: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum VideoAudioCodec {
+
+    case aac
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoAudioCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoAudioCodec
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoAudioCodec {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .aac
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoAudioCodec, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .aac:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoAudioCodec_lift(_ buf: RustBuffer) throws -> VideoAudioCodec {
+    return try FfiConverterTypeVideoAudioCodec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoAudioCodec_lower(_ value: VideoAudioCodec) -> RustBuffer {
+    return FfiConverterTypeVideoAudioCodec.lower(value)
+}
+
+
+
+extension VideoAudioCodec: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoCodec {
+
+    case h264
+    case hevc
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoCodec
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoCodec {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .h264
+
+        case 2: return .hevc
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoCodec, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .h264:
+            writeInt(&buf, Int32(1))
+
+
+        case .hevc:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoCodec_lift(_ buf: RustBuffer) throws -> VideoCodec {
+    return try FfiConverterTypeVideoCodec.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoCodec_lower(_ value: VideoCodec) -> RustBuffer {
+    return FfiConverterTypeVideoCodec.lower(value)
+}
+
+
+
+extension VideoCodec: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum VideoContainer {
+
+    case mp4
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVideoContainer: FfiConverterRustBuffer {
+    typealias SwiftType = VideoContainer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VideoContainer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .mp4
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VideoContainer, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .mp4:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoContainer_lift(_ buf: RustBuffer) throws -> VideoContainer {
+    return try FfiConverterTypeVideoContainer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVideoContainer_lower(_ value: VideoContainer) -> RustBuffer {
+    return FfiConverterTypeVideoContainer.lower(value)
+}
+
+
+
+extension VideoContainer: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum VideoQuality {
 
     case low
@@ -20090,6 +20369,54 @@ fileprivate struct FfiConverterOptionTypeStorageBackendType: FfiConverterRustBuf
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeStorageBackendType.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoAudioCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoAudioCodec?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoAudioCodec.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoAudioCodec.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVideoCodec: FfiConverterRustBuffer {
+    typealias SwiftType = VideoCodec?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVideoCodec.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVideoCodec.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -21288,6 +21615,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_compress_video() != 31094) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_transcode_video() != 28987) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_mediaclient_video_task() != 60199) {

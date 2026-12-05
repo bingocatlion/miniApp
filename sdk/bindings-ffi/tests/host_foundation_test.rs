@@ -388,6 +388,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "suspend fun compressVideo(options: CompressVideoOptions): AppVideoTask",
         ),
         (
+            "func transcodeVideo(options: TranscodeVideoOptions) async throws",
+            "suspend fun transcodeVideo(options: TranscodeVideoOptions): AppVideoTask",
+        ),
+        (
             "func videoTask(taskId: String) throws",
             "fun videoTask(taskId: kotlin.String): AppVideoTask",
         ),
