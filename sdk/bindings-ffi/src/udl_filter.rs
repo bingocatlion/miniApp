@@ -550,6 +550,25 @@ mod tests {
         }
     }
 
+    /// Keeps HTTP-auth constructors out of ordinary native messaging bindings.
+    #[test]
+    fn real_udl_separates_wire2_and_legacy_messaging_construction() {
+        let native = filter_api_udl(&set(&["host", "im", "im-group", "animation"])).unwrap();
+        let compatibility =
+            filter_api_udl(&set(&["host", "im", "im-group", "legacy-client"])).unwrap();
+        let native_im = native.split_once("interface MessagingClient {").unwrap().1;
+        let native_im = native_im.split_once("\n};").unwrap().0;
+        assert!(!native_im.contains("AuthManager auth_manager"));
+        assert!(native_im.contains("Name=for_wire2"));
+        assert!(native_im.contains("void join_channel_peer("));
+        assert!(native.contains("ImClient im()"));
+        assert!(compatibility.contains("interface MessagingClient {"));
+        assert!(compatibility.contains("[Name=newWithStorageConfig, Async, Throws=SdkError]"));
+        assert!(
+            compatibility.contains("constructor(string api_endpoint, AuthManager auth_manager);")
+        );
+    }
+
     /// Callers of the previous SDK can generate their compatibility artifact explicitly.
     #[test]
     fn real_udl_with_legacy_client_preserves_the_compatibility_api() {

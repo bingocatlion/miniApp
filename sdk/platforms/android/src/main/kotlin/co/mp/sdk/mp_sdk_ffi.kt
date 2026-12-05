@@ -2205,8 +2205,6 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
-
-
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2773,9 +2771,7 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,
-    ): Long
-    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,
+    fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2(`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,
     ): Long
@@ -4385,9 +4381,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create(
-    ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig(
+    fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_for_wire2(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_mapped_account(
     ): Short
@@ -5813,10 +5807,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create() != 41617.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 55147.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_for_wire2() != 20148.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_mapped_account() != 20020.toShort()) {
@@ -18681,25 +18672,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `create`(`apiEndpoint`: kotlin.String, `authManager`: AuthManager) : MessagingClient {
+     suspend fun `forWire2`(`serverUrl`: kotlin.String, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?) : MessagingClient {
         return uniffiRustCallAsync(
-        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(FfiConverterString.lower(`apiEndpoint`),FfiConverterTypeAuthManager.lower(`authManager`),),
-        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
-        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
-        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
-        // lift function
-        { FfiConverterTypeMessagingClient.lift(it) },
-        // Error FFI converter
-        SdkException.ErrorHandler,
-    )
-    }
-
-
-    @Throws(SdkException::class)
-    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
-     suspend fun `newWithStorageConfig`(`apiEndpoint`: kotlin.String, `authManager`: AuthManager, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?) : MessagingClient {
-        return uniffiRustCallAsync(
-        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(FfiConverterString.lower(`apiEndpoint`),FfiConverterTypeAuthManager.lower(`authManager`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),),
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2(FfiConverterString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),),
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
         { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },

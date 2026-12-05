@@ -1,4 +1,5 @@
 use crate::auth::AuthManager;
+use crate::runtime::InstanceRuntime;
 use crate::error::FfiResult;
 use crate::helpers::{
     CoreUpdateListenerAdapter, DialogPeerType, E2eePrivateStoreBackendType, NetworkStats,

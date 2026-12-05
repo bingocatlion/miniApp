@@ -6946,26 +6946,11 @@ open class MessagingClient:
     }
 
     
-public static func create(apiEndpoint: String, authManager: AuthManager)async throws  -> MessagingClient {
+public static func forWire2(serverUrl: String, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  -> MessagingClient {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager)
-                )
-            },
-            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
-            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
-            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
-            liftFunc: FfiConverterTypeMessagingClient.lift,
-            errorHandler: FfiConverterTypeSdkError.lift
-        )
-}
-    
-public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthManager, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  -> MessagingClient {
-    return
-        try  await uniffiRustCallAsync(
-            rustFutureFunc: {
-                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
+                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_for_wire2(FfiConverterString.lower(serverUrl),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
                 )
             },
             pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
@@ -21494,10 +21479,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create() != 41617) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 55147) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_for_wire2() != 20148) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_mapped_account() != 20020) {

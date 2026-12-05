@@ -1,7 +1,8 @@
 /// FFI wrapper for MessagingClient
 pub struct MessagingClient {
     api_endpoint: String,
-    auth_manager: Arc<AuthManager>,
+    runtime: InstanceRuntime,
+    legacy_auth: Option<Arc<AuthManager>>,
     inner: Arc<tokio::sync::RwLock<CoreMessagingClient>>,
     message_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn MessageListener>>>>,
     connection_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn ConnectionStateListener>>>>,
@@ -36,7 +37,7 @@ impl MessagingClient {
     /// Returns the executor used by the messaging handle.
     #[cfg(any(feature = "legacy-client", all(test, feature = "p2p")))]
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
-        self.auth_manager.executor()
+        self.runtime.executor()
     }
 
     /// Polls the compatibility session on an executor that supports thread-local futures.
@@ -47,8 +48,7 @@ impl MessagingClient {
         T: Send + 'static,
     {
         let (result, detail) = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local(move || async move {
                 crate::error::clear_last_error_detail();
                 let result = operation().await;
@@ -122,12 +122,48 @@ impl MessagingClient {
         preferred_storage_backend: Option<StorageBackendType>,
         storage_path: Option<String>,
     ) -> FfiResult<Self> {
+        Self::create_on_runtime(
+            api_endpoint,
+            auth_manager.runtime().clone(),
+            Some(auth_manager),
+            preferred_storage_backend,
+            storage_path,
+        )
+        .await
+    }
+
+    /// Creates an independent messaging handle whose authority comes from Wire2 configuration.
+    ///
+    /// A host can attach listeners before importing its existing protocol authorization.
+    pub async fn for_wire2(
+        server_url: String,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
+        let endpoint = resolve_protocol_ws_url(&server_url)?;
+        Self::create_on_runtime(
+            endpoint,
+            InstanceRuntime::try_new()?,
+            None,
+            preferred_storage_backend,
+            storage_path,
+        )
+        .await
+    }
+
+    /// Creates the storage and callback state on the executor owned by this handle.
+    async fn create_on_runtime(
+        api_endpoint: String,
+        runtime: InstanceRuntime,
+        legacy_auth: Option<Arc<AuthManager>>,
+        preferred_storage_backend: Option<StorageBackendType>,
+        storage_path: Option<String>,
+    ) -> FfiResult<Self> {
         let path_for_setup = storage_path.clone();
-        let runtime = auth_manager.runtime();
         runtime
             .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
             .await??;
-        tracing::debug!("initializing legacy SDK messaging client");
+        tracing::debug!("initializing native SDK messaging client");
         let endpoint_for_init = api_endpoint.clone();
         let messaging_client = runtime
             .run(async move {
@@ -144,7 +180,8 @@ impl MessagingClient {
 
         Ok(Self {
             api_endpoint,
-            auth_manager,
+            runtime,
+            legacy_auth,
             inner: Arc::new(tokio::sync::RwLock::new(messaging_client)),
             message_listener: Arc::new(tokio::sync::RwLock::new(None)),
             connection_listener: Arc::new(tokio::sync::RwLock::new(None)),
@@ -243,7 +280,7 @@ impl MessagingClient {
         };
 
         let change = self.protocol_change.clone().lock_owned().await;
-        let runtime = self.auth_manager.runtime();
+        let runtime = &self.runtime;
         let path_for_setup = storage_path.clone();
         runtime
             .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
@@ -328,8 +365,7 @@ impl MessagingClient {
         let api = self.protocol.read().await.session.as_ref().map(|session| session.api.clone());
         let update_listener = self.update_listener.clone();
         let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let _change = change;
                 let mut listener_guard = update_listener.write().await;
@@ -453,8 +489,7 @@ impl MessagingClient {
         offset: u32,
     ) -> FfiResult<mp_sdk_core::sdk_api::SdkDialogPage> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move {
                 api.get_dialogs_page(folder_id, limit as usize, offset as usize).await
             })
@@ -469,8 +504,7 @@ impl MessagingClient {
         peer_id: i64,
     ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move { api.get_dialog(peer_type, peer_id).await })
             .await?
             .map_err(map_channel_session_error)
@@ -482,8 +516,7 @@ impl MessagingClient {
         dialog_id: mp_sdk_core::dialog_id::DialogId,
     ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local(move || async move { api.get_dialog_by_id(dialog_id).await })
             .await?
             .map_err(map_channel_session_error)
@@ -493,8 +526,7 @@ impl MessagingClient {
     pub async fn trigger_updates_sync_once(&self) -> FfiResult<()> {
         let api = self.updates_api().await?;
         tracing::debug!("triggering legacy SDK updates sync");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move { api.trigger_updates_sync_once().await })
             .await?
             .map_err(map_channel_session_error)
@@ -558,8 +590,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
 
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move {
                 let mut guard = message_listener.write().await;
                 *guard = listener.clone();
@@ -582,8 +613,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
 
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move {
                 let mut guard = connection_listener.write().await;
                 *guard = listener.clone();
@@ -623,8 +653,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
         tracing::debug!("disconnecting legacy SDK messaging");
         let _ = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_to_completion(async move { inner.write().await.disconnect().await })
             .await;
     }
@@ -636,14 +665,17 @@ impl MessagingClient {
 
     /// Runs the authenticated connection change while holding the core client's write lock.
     async fn open_connection(&self, endpoint: String, reconnect: bool) -> FfiResult<()> {
-        if !self.auth_manager.is_authenticated().await {
+        let auth = self
+            .legacy_auth
+            .as_ref()
+            .ok_or_else(crate::error::SdkError::authentication_error)?;
+        if !auth.is_authenticated().await {
             return Err(crate::error::SdkError::authentication_error());
         }
 
         let inner = Arc::clone(&self.inner);
         tracing::debug!(reconnect, "opening legacy SDK messaging connection");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut client = inner.write().await;
                 if reconnect {
@@ -663,6 +695,24 @@ impl MessagingClient {
     /// Report whether the current core connection is active.
     pub async fn is_connected(&self) -> bool {
         matches!(self.get_connection_state().await, ConnectionState::Connected)
+    }
+
+    /// Identifies local replies and receipts without manufacturing a host account.
+    async fn current_user_id(&self) -> String {
+        if let Some(auth) = &self.legacy_auth {
+            return auth
+                .get_session_info()
+                .await
+                .map(|session| session.user_id)
+                .unwrap_or_default();
+        }
+        self.protocol
+            .read()
+            .await
+            .session
+            .as_ref()
+            .map(|session| session.user_id.to_string())
+            .unwrap_or_default()
     }
 
     /// Submits a text message and returns the local SDK request identifier.
@@ -690,11 +740,14 @@ impl MessagingClient {
         let sender = if let Some(session) = session.as_ref() {
             session.user_id.to_string()
         } else {
-            if !self.auth_manager.is_authenticated().await {
+            let auth = self
+                .legacy_auth
+                .as_ref()
+                .ok_or_else(crate::error::SdkError::authentication_error)?;
+            if !auth.is_authenticated().await {
                 return Err(crate::error::SdkError::authentication_error());
             }
-            self.auth_manager
-                .get_session_info()
+            auth.get_session_info()
                 .await
                 .map(|session| session.user_id)
                 .filter(|value| !value.trim().is_empty())
@@ -705,8 +758,7 @@ impl MessagingClient {
         let local_state = self.local_state.clone();
         let bytes_sent = content.len() as u64;
         tracing::debug!(bytes = bytes_sent, "submitting legacy SDK message");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 let started_at = Instant::now();
                 let result = if let Some(session) = session {
@@ -772,8 +824,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::invalid_input());
         }
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.mark_as_read(peer_type, peer_id, max_message_id).await
             })
@@ -796,8 +847,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::invalid_input());
         }
         let api = self.updates_api().await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.delete_messages(peer_type, peer_id, &message_ids, revoke)
                     .await
@@ -833,12 +883,7 @@ impl MessagingClient {
             .get_message(original_message_id.clone())
             .await?
             .ok_or_else(crate::error::SdkError::not_found)?;
-        let sender_id = self
-            .auth_manager
-            .get_session_info()
-            .await
-            .map(|session| session.user_id)
-            .unwrap_or_default();
+        let sender_id = self.current_user_id().await;
         let target_recipient = if !sender_id.is_empty() && original.sender == sender_id {
             original.recipient
         } else {
@@ -1019,8 +1064,7 @@ impl MessagingClient {
             messages = message_ids.len(),
             "reporting legacy SDK channel spam"
         );
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
                     .await
@@ -1045,8 +1089,7 @@ impl MessagingClient {
 
         let api = self.updates_api().await?;
         tracing::debug!("reporting legacy SDK channel spam false positive");
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
                     .await
@@ -1157,8 +1200,7 @@ impl MessagingClient {
         )?;
         let api = self.updates_api().await?;
         let result = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local_to_completion(move || async move {
                 api.account_set_authorization_ttl(request.authorization_ttl_days)
                     .await
@@ -1179,8 +1221,7 @@ impl MessagingClient {
         )?;
         let account = self.protocol_account().await?;
         let response = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local_to_completion(move || async move { account.init_connection(request).await })
             .await?
             .map_err(map_channel_session_error)?;
@@ -1195,8 +1236,7 @@ impl MessagingClient {
         )?;
         let account = self.protocol_account().await?;
         let response = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_local(move || async move { account.messages_get_dh_config(request).await })
             .await?
             .map_err(map_channel_session_error)?;
@@ -2178,8 +2218,7 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
         let local_state = Arc::clone(&self.local_state);
         let protocol = Arc::clone(&self.protocol);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_local_to_completion(move || async move {
                 let started_at = Instant::now();
                 let conversation_filter = conversation_id
@@ -2309,8 +2348,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
@@ -2357,8 +2395,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state.local_messages.remove(&normalized_message_id);
@@ -2387,15 +2424,9 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        let reader_user_id = self
-            .auth_manager
-            .get_session_info()
-            .await
-            .map(|session| session.user_id)
-            .unwrap_or_default();
+        let reader_user_id = self.current_user_id().await;
         let read_at = now_millis();
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
@@ -2434,8 +2465,7 @@ impl MessagingClient {
         }
         let target_ids: HashSet<String> = messages.into_iter().map(|message| message.id).collect();
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 for message_id in &target_ids {
@@ -2679,8 +2709,7 @@ impl MessagingClient {
         }
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state
@@ -2711,8 +2740,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::not_found());
         }
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 state
@@ -2905,8 +2933,7 @@ impl MessagingClient {
         let messages = self
             .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
             .await?;
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_blocking(move || {
                 let payload = serde_json::json!({
                     "version": 1,
@@ -2928,8 +2955,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::invalid_input());
         }
         let imported_messages = self
-            .auth_manager
-            .runtime()
+            .runtime
             .run_blocking(move || {
                 let raw_bytes = fs::read(normalized_path)
                     .map_err(|_| crate::error::SdkError::file_operation_error())?;
@@ -2952,8 +2978,7 @@ impl MessagingClient {
         }
 
         let local_state = Arc::clone(&self.local_state);
-        self.auth_manager
-            .runtime()
+        self.runtime
             .run_to_completion(async move {
                 let mut state = local_state.write().await;
                 for message in imported_messages {
@@ -3199,12 +3224,20 @@ mod tests {
         assert_eq!(restored.reply_to_id.as_deref(), Some("inbound-fixture"));
     }
 
-    /// Configures a legacy update transport directly from an asynchronous host.
+    /// Imports and replaces Wire2 authorization on an asynchronous host without HTTP credentials.
     #[tokio::test]
-    async fn should_configure_legacy_protocol_from_foreign_executor() {
+    async fn should_configure_wire2_protocol_from_foreign_executor() {
         let endpoint = "ws://127.0.0.1:1".to_owned();
-        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
-        let client = MessagingClient::create(endpoint, auth).await.unwrap();
+        let client = MessagingClient::for_wire2(endpoint, None, None).await.unwrap();
+        assert!(client.legacy_auth.is_none());
+        assert!(matches!(
+            client.connect().await,
+            Err(crate::error::SdkError::AuthenticationError { .. })
+        ));
+        assert!(matches!(
+            client.send_message("hello".into(), "1002".into()).await,
+            Err(crate::error::SdkError::AuthenticationError { .. })
+        ));
         struct UpdateSink;
         impl crate::helpers::SdkUpdateListener for UpdateSink {
             /// Accept updates while accounting for the registration lifetime.
@@ -3252,6 +3285,7 @@ mod tests {
         listener_cleared.unwrap();
         let session = client.protocol.read().await.session.clone().unwrap();
         assert_eq!(session.user_id, 1002);
+        assert_eq!(client.current_user_id().await, "1002");
         assert!(!Arc::ptr_eq(&previous_api, &session.api));
         assert_eq!(client.get_updates_storage_backend_name().await, "memory");
         assert_eq!(Arc::strong_count(&listener), 1);

@@ -86,10 +86,8 @@ public enum RealBackendDifferenceHarness {
             return try await runInitConnectionForbidden(config)
         }
 
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -190,10 +188,8 @@ public enum RealBackendDifferenceHarness {
     private static func runModeration501(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -235,10 +231,8 @@ public enum RealBackendDifferenceHarness {
     private static func runAuthorizationTtl(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let messagingClient = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
@@ -280,10 +274,8 @@ public enum RealBackendDifferenceHarness {
     private static func runInitConnectionForbidden(
         _ config: RealBackendDifferenceHarnessConfig
     ) async throws -> RealBackendDifferenceHarnessResult {
-        let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let client = try await MessagingClient.newWithStorageConfig(
-            apiEndpoint: config.apiEndpoint,
-            authManager: authManager,
+        let client = try await MessagingClient.forWire2(
+            serverUrl: config.apiEndpoint,
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )

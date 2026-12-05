@@ -360,6 +360,14 @@ interface ImClient {
 };
 
 interface MessagingClient {
+    [Name=for_wire2, Async, Throws=SdkError]
+    constructor(
+        string server_url,
+        StorageBackendType? preferred_storage_backend,
+        string? storage_path
+    );
+
+    // @feature(legacy-client) begin
     [Name=create, Async, Throws=SdkError]
     constructor(string api_endpoint, AuthManager auth_manager);
 
@@ -371,6 +379,7 @@ interface MessagingClient {
         StorageBackendType? preferred_storage_backend,
         string? storage_path
     );
+    // @feature(legacy-client) end
 
     // Event listeners
     [Async]

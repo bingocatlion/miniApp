@@ -8,8 +8,8 @@ class MpSdkTest {
     fun `constructor signatures are available`() {
         val authCtor: (String) -> AuthManager = ::AuthManager
         val fileCtor: (String, AuthManager) -> FileClient = ::FileClient
-        val messagingFactory: suspend (String, AuthManager) -> MessagingClient =
-            MessagingClient.Companion::create
+        val messagingFactory: suspend (String, StorageBackendType?, String?) -> MessagingClient =
+            MessagingClient.Companion::forWire2
         val platformBuilder: (MpConfig, PlatformDeviceSigner) -> MpSdkBuilder = ::MpSdkBuilder
 
         assertNotNull(authCtor)

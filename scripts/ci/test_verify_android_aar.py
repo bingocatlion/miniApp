@@ -70,10 +70,16 @@ class AndroidAarChecks(unittest.TestCase):
                 + "public interface MpSdkInterface {\n    suspend fun `bindApp`(appId: String): AppSession\n}\n"
             )
             nm = root / "llvm-nm"
-            nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS)) + " mp_sdk_ffi_create_client\n")
-            nm.chmod(0o755)
-            with self.assertRaisesRegex(ValueError, "legacy client symbols"):
-                verify_aar(aar, ("arm64-v8a",), bindings, str(nm))
+            for symbol in (
+                "mp_sdk_ffi_create_client",
+                "uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create",
+                "uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig",
+            ):
+                with self.subTest(symbol=symbol):
+                    nm.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join(sorted(HOST_SYMBOLS | {symbol})) + "\n")
+                    nm.chmod(0o755)
+                    with self.assertRaisesRegex(ValueError, f"legacy client symbols.*{symbol}"):
+                        verify_aar(aar, ("arm64-v8a",), bindings, str(nm))
 
     def test_rejects_maven_version_drift(self):
         with TemporaryDirectory() as directory:

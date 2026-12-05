@@ -265,6 +265,7 @@
   - 2026-12-05 SDK Store 持久化待推送批次和拉取游标，接入 Swift 与 Kotlin 的 `StoreClient.sync()`。原生回环和 Chrome IndexedDB 分别验收回执重放、冲突协调、删除与账号隔离。Swift 回执 ABI 和 Kotlin Release 编译通过。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-store-sync.md)
   - 2026-12-05 两个独立 SDK 实例经本地 Auth、分发、Open API 和隔离 PostgreSQL 通过同账号 Store 同步验收。核对并发版本冲突、胜出值传播与删除墓碑。旧 `AuthManager` 调用迁移由本项继续跟踪。 [实库用例](../../../crates/mp-server/tests/support/native_account_store.rs)
   - 2026-12-05 Swift 和 Kotlin 的 `AppSession` 接入应用授权上传及持久队列。实际原生宿主在本地 Auth、分发、Open API、签名对象存储及 PostgreSQL 验证直传、队列发布和重开后回执读取。现有文件及 IM 旧调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-open-file-bindings.md)
+  - 2026-12-05 标准 Swift 和 Kotlin 的独立 IM 使用 `MessagingClient.forWire2`，恢复诊断与示例已迁移。接收旧 `AuthManager` 的 IM 构造器移入 `legacy-client`，兼容生成与标准 Android 发布门禁均已核对。标准文件客户端的旧 `AuthManager` 迁移仍由本项跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-im-wire2-factory.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

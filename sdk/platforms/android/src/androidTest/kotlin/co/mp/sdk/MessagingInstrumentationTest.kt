@@ -12,8 +12,7 @@ import org.junit.runner.RunWith
 class MessagingInstrumentationTest {
     @Test
     fun scopedHistoryMetricsAndRecoveryBindingsAreReachableOnAndroid() = runBlocking {
-        val authManager = AuthManager("https://api.example.com")
-        val messagingClient = MessagingClient.create("https://api.example.com", authManager)
+        val messagingClient = MessagingClient.forWire2("ws://127.0.0.1:1/ws/integrated", null, null)
         val scopedHistory:
             suspend (MessagingClient, UInt, String?, String?) -> List<Message> =
             MessagingClient::`getMessageHistoryWithCursor`

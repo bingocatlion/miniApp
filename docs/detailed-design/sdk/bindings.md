@@ -49,6 +49,8 @@ sdk/
 
 使用 `SdkClient`、`SdkConfig`、`create_client` 或旧 Dart C ABI 的代码使用显式 `legacy-client` 原生产物。该特性启用 `im-group`，标准 Kotlin 和 Swift 平台产物也显式启用 `host,im-group`。公开的 Android 发布校验同时检查 JAR 类与每份 ABI 的旧客户端符号。
 
+平台宿主通过 `AppSession.im()` 打开 IM。独立集成已持有 Wire2 授权时，可用 `MessagingClient.forWire2` 创建独立存储和监听器，再调用 `configureProtocolRuntimeWithStorageAndAppId` 导入协议授权。Swift 和 Kotlin 的恢复诊断也使用这一入口。接收旧 HTTP `AuthManager` 的两种 IM 构造器位于 `legacy-client` 原生产物。Android 发布门禁要求标准工厂存在，并检查旧构造符号。
+
 当前 Swift 和 Kotlin 绑定的 E2EE 操作由 `e2ee` 预留特性门控。P7 前，内核会拒绝该特性的构建。显式选择 E2EE 会在设备签名和网络请求前返回 `EncryptionUnavailable` 9012。`E2eeMetricsSnapshot` 和旧客户端的只读能力快照保留诊断用途。配置为 E2EE 场景的原生差异验收工具同样在发起连接前返回 9012。
 
 ```swift

@@ -52,8 +52,8 @@ class GeneratedBindingsTest {
     @Test
     fun `messaging storage runtime api surface is reachable`() {
         val constructor:
-            suspend (String, AuthManager, StorageBackendType?, String?) -> MessagingClient =
-            MessagingClient.Companion::`newWithStorageConfig`
+            suspend (String, StorageBackendType?, String?) -> MessagingClient =
+            MessagingClient.Companion::forWire2
         val configure:
             suspend (MessagingClient, String, String, String?, StorageBackendType?, String?) -> Unit =
             MessagingClient::`configureProtocolRuntimeWithStorage`

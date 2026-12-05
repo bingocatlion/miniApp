@@ -716,3 +716,4 @@
 | 2026-12-05 | BF-20261205-SDK-STORE-SYNC-01 | Store 无法恢复未确认的云同步批次 | F6 / SDK Store | 本地值与待推送版本尚无持久化检查点 | SQLite 回环重放、冲突与账号隔离，Chrome IndexedDB 重开绑定 | [详情](docs/bugfix/BugFix-20261205-sdk-store-sync.md) |
 | 2026-12-05 | BF-20261205-SDK-STORE-LIVE-01 | 双设备验收无法经签发域请求 Open Store | F6 / 原生账号夹具 | 本地签发域代理仅转发 OAuth | 真实发码、分发授权、两个 SDK 实例同步及 PostgreSQL 墓碑回读 | [详情](docs/bugfix/BugFix-20261205-sdk-store-sync.md) |
 | 2026-12-05 | BF-20261205-NATIVE-OPEN-FILE-01 | 绑定应用的上传方法缺少 Swift 与 Kotlin 接口 | F6 / 原生文件上传 | 绑定只导出了由旧认证客户端构造的文件接口 | 生成合同先复现缺失接口，再核对挂起方法和任务队列 | [详情](docs/bugfix/BugFix-20261205-native-open-file-bindings.md) |
+| 2026-12-05 | BF-20261205-NATIVE-IM-WIRE2-FACTORY-01 | 原生独立 IM 初始化需要旧 HTTP 认证对象 | F6 / 原生 IM | 构造器将 Wire2 实例执行器绑定到旧认证对象 | 标准与兼容 UDL、导入前拒绝发送、切换 Wire2 授权及 Android 构造符号门禁 | [详情](docs/bugfix/BugFix-20261205-native-im-wire2-factory.md) |

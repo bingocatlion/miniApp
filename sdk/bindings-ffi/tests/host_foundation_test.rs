@@ -326,7 +326,12 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         kotlin.contains("class PlatformRejected("),
         cfg!(feature = "im")
     );
-    for name in ["SdkClient", "SdkConfig", "createClient("] {
+    for name in [
+        "SdkClient",
+        "SdkConfig",
+        "createClient(",
+        "newWithStorageConfig(",
+    ] {
         assert_eq!(
             swift.contains(name),
             cfg!(feature = "legacy-client"),
@@ -467,6 +472,10 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
     }
     for (swift_entry, kotlin_entry) in [
         ("class ImClient", "class ImClient"),
+        (
+            "func forWire2(serverUrl:",
+            "suspend fun forWire2(serverUrl:",
+        ),
         ("struct MpWire2Config", "class MpWire2Config"),
         ("func im() async throws", "suspend fun im(): ImClient"),
         (

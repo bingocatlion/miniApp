@@ -55,11 +55,9 @@ object RealBackendDifferenceHarness {
             return runInitConnectionForbidden(config)
         }
 
-        val authManager = AuthManager(config.apiEndpoint)
         val messagingClient =
-            MessagingClient.newWithStorageConfig(
+            MessagingClient.forWire2(
                 config.apiEndpoint,
-                authManager,
                 config.preferredStorageBackend,
                 config.storageDir,
             )
@@ -143,7 +141,6 @@ object RealBackendDifferenceHarness {
             )
         } finally {
             messagingClient.close()
-            authManager.close()
         }
     }
 
@@ -184,10 +181,8 @@ object RealBackendDifferenceHarness {
     private suspend fun runModeration501(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
-        val authManager = AuthManager(config.apiEndpoint)
-        val client = MessagingClient.newWithStorageConfig(
+        val client = MessagingClient.forWire2(
             config.apiEndpoint,
-            authManager,
             config.preferredStorageBackend,
             config.storageDir,
         )
@@ -220,17 +215,14 @@ object RealBackendDifferenceHarness {
             )
         } finally {
             client.close()
-            authManager.close()
         }
     }
 
     private suspend fun runAuthorizationTtl(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
-        val authManager = AuthManager(config.apiEndpoint)
-        val client = MessagingClient.newWithStorageConfig(
+        val client = MessagingClient.forWire2(
             config.apiEndpoint,
-            authManager,
             config.preferredStorageBackend,
             config.storageDir,
         )
@@ -273,17 +265,14 @@ object RealBackendDifferenceHarness {
             )
         } finally {
             client.close()
-            authManager.close()
         }
     }
 
     private suspend fun runInitConnectionForbidden(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
-        val authManager = AuthManager(config.apiEndpoint)
-        val client = MessagingClient.newWithStorageConfig(
+        val client = MessagingClient.forWire2(
             config.apiEndpoint,
-            authManager,
             config.preferredStorageBackend,
             config.storageDir,
         )
@@ -325,7 +314,6 @@ object RealBackendDifferenceHarness {
             )
         } finally {
             client.close()
-            authManager.close()
         }
     }
 
