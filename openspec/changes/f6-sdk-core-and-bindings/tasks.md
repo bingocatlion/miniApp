@@ -269,9 +269,9 @@
   - 进展（2026-12-02）：从同一次 ARM64 Rust 构建输出的 UDL 生成 Kotlin，发布 AAR 确认 1,181 个 UniFFI 导出及 `co.mp:mp-sdk:0.1.0` POM。Gradle Release 单测 53 项通过，1 项缺少视频夹具跳过。 [Android 产物回执](../../../docs/gates/evidence/f6-local-android-native-surface/receipt.json)
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
-- [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
-  - 决定（2026-11-02）：迁到 `sdk/c-abi-core` 时删除 `sdk/bindings-ffi/src/dart_c_abi.rs` 的旧 C ABI，统一依赖 c-abi-core，避免 `mp_sdk_ffi_free_string` 等符号重名链接失败。
-  - 2026-12-05 SDK 作业已构建并校验共享 Dart 平台库。导出使用共享 C 头与 Dart 回调运输函数作为允许清单，旧构造符号和缺少必要导出都会失败。macOS 实际库核对 27 个符号，Dart VM 启停平台宿主并通过包测试。Flutter 各平台制品接线与远端作业回执继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-abi.md)
+- [x] 7.5 把 Dart 平台绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），从平台制品移除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
+  - `mp-sdk-dart-platform` 只装配共享 C ABI 与 Dart 回调函数。现有 `SdkClient` 通过独立 `legacy-client` 制品使用 `sdk/bindings-ffi/src/dart_c_abi.rs`。iOS 每个宿主链接一种 ABI，避免 `mp_sdk_ffi_free_string` 等重复定义。
+  - 2026-12-05 标准打包入口完成接线。实际 macOS、Android、Linux 的 ARM64 制品和三个 iOS 切片均校验 27 个平台符号。iOS 设备及双架构模拟器使用 CocoaPods 配置通过链接，Linux ARM64 在离线 Docker 中加载随包库。macOS Dart VM 从包内加载，166 项通过。Linux 与 Windows 打包路径通过 CMake 夹具检查。远端路径扫描与渠道发布由 7.8、7.9 跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
 - [x] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
   - 决定（2026-11-02）：Web 宿主带不带 IM 由 feature 控制：正式产物不含 IM（`indexeddb` 存储），带 IM 的构建只在 MVP5 显式开启；`sdk-fork-plan.md` §5 已改为两行。
   - 完成（2026-11-28）：无 IM 的 `host` 产物通过 `wasm-pack test --headless --chrome` 的初始化、非法配置和关停合同。`host,client-storage-indexeddb` 产物在 Chrome、真实 OAuth 和 PG17/WSS 验证应用账号绑定、appId 不一致返回 1302、首连同步及票据结束事件。生成的 TypeScript 声明覆盖宿主端口、启动计划、就绪和回调。F7 9.1 继续跟踪 dimina 容器注册。
@@ -286,6 +286,7 @@
   - 进展（2026-12-02）：标准脚本构建完整 Swift Release xcframework。macOS ARM64、iOS 设备 ARM64 与双架构模拟器均经 lipo 核对和路径扫描，SwiftPM 本机 35 项通过、4 项跳过。macOS Cargo Release 动态库复现 LINKEDIT 加载失败，本机从同一静态归档重链后通过三项 Dart 测试。标准动态库打包、Dart Linux 与 CI 回执仍待验收。 [Apple Release 回执](../../../docs/gates/evidence/f6-local-swift-release-d163615f/receipt.json)
   - 进展（2026-12-02）：标准 Dart macOS ARM64 Release 打包已通过。包内库与修复前的 1,175 个外部定义符号一致，三个管理面路径均零命中。Dart 原生加载、认证、生命周期和 SQLite KV 共七项通过。Dart Linux 与 CI 回执仍待验收。 [Dart Release 回执](../../../docs/gates/evidence/f6-local-dart-macos-release-4ce9301e/receipt.json)
   - 进展（2026-12-02）：本机离线 Docker 按 CI 构建命令生成 Dart Linux x86-64 Release 库。C ABI 加载、三个管理面路径零命中、七项 Dart 原生测试均通过。GitHub SDK 工作流仍为手动停用，CI 门禁待验收。 [Linux Release 回执](../../../docs/gates/evidence/f6-local-dart-linux-x64-3f76a6d9/receipt.json)
+  - 进展（2026-12-05）：共享 Dart 平台库在 macOS、Android、Linux 的 ARM64 制品与三个 iOS 切片的三个管理面路径零命中。SDK 工作流改为扫描打包脚本装入的制品。远端作业回执待验收。 [本机回执](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-dart-platform-package.md)
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
   - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
   - 进展（2026-12-04）：版本预检已覆盖 Kotlin、Swift 和 Dart 所用的 Rust 组件、Android Maven 配置、Dart/Flutter、WASM 和 Web 宿主清单。本机通过 `0.1.0` 检查和版本漂移回归。SwiftPM 本地证实纯语义化标签可满足精确依赖。待验收实际渠道产物和真实请求版本头。 [回归记录](../../../docs/bugfix/BugFix-20261204-sdk-release-preflight.md)

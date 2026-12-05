@@ -1209,6 +1209,8 @@ show_usage() {
     echo "  --desktop            Build for desktop platforms (Linux, macOS, Windows)"
     echo "  --mobile             Build for mobile platforms (Android, iOS)"
     echo "  --current-only       Build only for current platform"
+    echo "  --platform-host      Build and stage the shared C ABI for MpSdk"
+    echo "  --target TRIPLE      Select a platform-host target (repeatable)"
     echo "  --flutter-plugin     Create Flutter plugin structure"
     echo "  --no-bindings        Skip Dart bindings generation"
     echo "  --generate-header    Regenerate lib/src/mp_sdk_ffi.h"
@@ -1240,6 +1242,8 @@ NO_COPY=false
 RUN_TESTS=false
 FFMPEG_LINKED=false
 REQUIRE_LIBVPX=false
+PLATFORM_HOST=false
+PLATFORM_TARGETS=()
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -1270,6 +1274,18 @@ while [[ $# -gt 0 ]]; do
             BUILD_DESKTOP=false
             BUILD_MOBILE=false
             shift
+            ;;
+        --platform-host)
+            PLATFORM_HOST=true
+            shift
+            ;;
+        --target)
+            if [[ $# -lt 2 || "$2" == --* ]]; then
+                print_error "--target requires a target triple"
+                exit 1
+            fi
+            PLATFORM_TARGETS+=("$2")
+            shift 2
             ;;
         --flutter-plugin)
             CREATE_FLUTTER_PLUGIN=true
@@ -1316,6 +1332,16 @@ done
 main() {
     # Change to workspace directory
     cd "$WORKSPACE_DIR"
+
+    if [ "$PLATFORM_HOST" = true ]; then
+        source "$SCRIPT_DIR/dart-platform-build.sh"
+        build_platform_host
+        return
+    fi
+    if [ ${#PLATFORM_TARGETS[@]} -ne 0 ]; then
+        print_error "--target requires --platform-host"
+        return 1
+    fi
     
     if [ "$VERIFY_ONLY" = true ]; then
         verify_build_outputs

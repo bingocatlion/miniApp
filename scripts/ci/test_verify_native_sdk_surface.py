@@ -79,6 +79,7 @@ class NativeSurfaceTest(unittest.TestCase):
             error = StringIO()
             with (
                 patch.object(sys, "argv", ["verify_native_sdk_surface.py", "--dart-platform", str(library)]),
+                patch.object(sys, "platform", "linux"),
                 patch("subprocess.check_output", return_value=symbols),
                 redirect_stdout(StringIO()),
                 redirect_stderr(error),
@@ -101,3 +102,33 @@ class NativeSurfaceTest(unittest.TestCase):
         with patch("subprocess.check_output", return_value=missing):
             with self.assertRaisesRegex(ValueError, "missing Dart platform export: mp_sdk_ffi_dart_free"):
                 verify_dart_platform(library)
+
+    def test_dart_platform_gate_checks_the_apple_archive_c_interface(self):
+        """Scan Rust object files with the toolchain's LLVM and check their C interface."""
+        library = Path("libmp_sdk_dart_platform.a")
+        symbols = "\n".join(["archive(object):", "_rust_internal", *(f"_{name}" for name in dart_platform_exports())])
+        with TemporaryDirectory() as directory:
+            target_libdir = Path(directory) / "lib"
+            llvm_nm = target_libdir.parent / "bin" / "llvm-nm"
+            llvm_nm.parent.mkdir()
+            llvm_nm.touch()
+            with patch("subprocess.check_output", side_effect=[f"{target_libdir}\n", symbols]) as commands:
+                verify_dart_platform(library)
+            self.assertEqual(commands.call_args_list[0].args[0][1:], ["--print", "target-libdir"])
+            self.assertEqual(commands.call_args_list[1].args[0], [
+                str(llvm_nm), "--extern-only", "--defined-only", "--format=just-symbols", str(library),
+            ])
+            for legacy in ("mp_sdk_ffi_create_client", "uakweb_sdk_ffi_create_client"):
+                with self.subTest(legacy=legacy):
+                    with patch("subprocess.check_output", side_effect=[f"{target_libdir}\n", f"{symbols}\n_{legacy}"]):
+                        with self.assertRaisesRegex(ValueError, f"unexpected Dart platform export: {legacy}"):
+                            verify_dart_platform(library)
+
+    def test_dart_platform_gate_reads_windows_export_names(self):
+        """Ignore dumpbin headings and preserve the ABI spelling in the table."""
+        library = Path("mp_sdk_dart_platform.dll")
+        names = sorted(dart_platform_exports())
+        rows = "\n".join(f"    {ordinal} {ordinal - 1:X} 0001A000 {name}" for ordinal, name in enumerate(names, 1))
+        with patch("subprocess.check_output", return_value=f"ordinal hint RVA name\n{rows}\nSummary\n") as dumpbin:
+            verify_dart_platform(library)
+        dumpbin.assert_called_once_with(["dumpbin", "/nologo", "/exports", str(library)], text=True)

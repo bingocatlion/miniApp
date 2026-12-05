@@ -34,7 +34,8 @@ This plugin uses FFI (Foreign Function Interface) to communicate with the native
   # Link against system frameworks
   s.frameworks = 'Foundation', 'AVFoundation', 'SystemConfiguration'
   
-  # Link against the Owl SDK native library
-  # The actual library will be provided by the Dart FFI layer
-  # This is just for any macOS-specific dependencies
+  platform_library = 'Libraries/libmp_sdk_dart_platform.dylib'
+  if File.file?(File.join(__dir__, platform_library))
+    s.vendored_libraries = platform_library
+  end
 end

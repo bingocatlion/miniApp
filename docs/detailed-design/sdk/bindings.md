@@ -920,7 +920,7 @@ node --test sdk/bindings-harmony/tests/secure-storage.mjs
 
 ## 7. Dart（Flutter）
 
-保留 [搬: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 的 `uakweb_sdk_ffi_*` 机制，改名前缀 `mp_sdk_ffi_*`，函数集与 §6 头文件一致（同一份 `c_abi` 模块在 bindings-ffi 与 bindings-harmony 共用，放到 `sdk/c-abi-core/`）。删除 E2EE / messaging raw / feed compat 等 40+ 个 UakWeb 专用导出。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。
+Dart 平台制品使用 `mp_sdk_ffi_*` 前缀，由 `sdk/c-abi-core/` 提供 §6 的共享接口，再加五个 Dart 回调传输函数。验收按共享 C 头比对完整导出集合，排除 E2EE、raw messaging、feed 等上游专用入口。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。
 
 F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例执行器。每次提交使用独立的完成回调。成功提交后，回调传回状态和可选的 UTF-8 字符串。Dart 读取后调用 `mp_sdk_ffi_free_string`，并将失败状态和详情映射为类型化异常。同一 `AuthManager` 按提交顺序处理会话操作；释放开始后，已提交的操作继续完成。Dart 包及原生库须配套更新。 [C 接口](../../../sdk/bindings-dart/lib/src/mp_sdk_ffi.h)
 
@@ -962,7 +962,9 @@ Dart 的平台宿主从包入口导入 `MpSdk`，通过 `await MpSdk.create(...)
 
 宿主先取得 `prepareLaunch` 的票据。`bindApp` 返回 9011 时打开登录或注册界面，再用原票据绑定。验证码发放、注册和口令或验证码登录均为 Future。应用级 IM 走 `AppSession.im()`，需要交互式授权时使用 `imWithConsent()`。发送时为每条消息提供固定 UUIDv7，使用 `sendStatus` 获取提交回执。首次会话快照与差量提交后，`AppSession.readiness()` 报告 `im=caught_up`，此时可以读取 `history`。切换账号先等待 `onHostLogout()`，销毁宿主前等待 `shutdown()`。
 
-平台原生库目标为 `mp-sdk-dart-platform`，内含共享 C ABI。Dart 先接收端口编号，再复制请求 JSON，结果 JSON 的所有权由内核移交给 Dart。关闭时先终止端口等待、排空已受理的结果，再释放 SDK 和 isolate 回调。现有 `SdkClient` 和预签发凭据入口继续使用原来的动态库，平台库与移动端 Flutter 制品的整合由 F6 7.5 跟踪。 [本机用法与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
+平台宿主从 `package:mp_sdk/platform_host.dart` 导入。`build-dart.sh --platform-host` 构建 `mp-sdk-dart-platform` 并按目标装入 Android `jniLibs`、Apple CocoaPods 路径或桌面 Flutter 打包目录。桌面 Dart VM 也可通过包 URI 定位库。iOS 的两个 Flutter isolate 从同一进程加载六个保留的运行时符号。`SdkClient` 和预签发凭据入口仍由 §2.1 的独立兼容构建提供。 [打包命令](../../../sdk/bindings-dart/README.md#platform-hosts-using-mpsdk)
+
+Dart 先接收端口编号，再复制请求 JSON，结果 JSON 的所有权由内核移交给 Dart。关闭时先终止端口等待、排空已受理的结果，再释放 SDK 和 isolate 回调。 [本机用法与复验](../../handoff/TASK-SNAPSHOT-2026-12-03-f6-dart-native-wire2.md)
 
 ### Dart 与 Harmony 映射账号
 

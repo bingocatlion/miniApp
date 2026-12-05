@@ -27,6 +27,44 @@ flutter pub get
 
 ## Platform Setup
 
+### Platform hosts using `MpSdk`
+
+New platform hosts can import `package:mp_sdk/platform_host.dart` for `MpSdk`,
+application sessions, and the trusted host ports.
+
+When consuming this checkout directly, stage the shared native SDK before
+building the Flutter app. The build command accepts repeated target triples.
+Android builds require `cargo-ndk` and the Android NDK. Windows builds use Git
+Bash and the Visual Studio C++ tools, including `dumpbin` on `PATH`.
+
+```bash
+# Desktop Dart or Flutter on this host
+bash sdk/scripts/build-dart.sh --platform-host --current-only
+
+# Android release slices
+bash sdk/scripts/build-dart.sh --platform-host \
+  --target aarch64-linux-android --target armv7-linux-androideabi \
+  --target x86_64-linux-android --target i686-linux-android
+
+# iOS device and simulator slices, on a macOS host with Xcode
+rustup component add llvm-tools
+bash sdk/scripts/build-dart.sh --platform-host \
+  --target aarch64-apple-ios --target aarch64-apple-ios-sim \
+  --target x86_64-apple-ios
+```
+
+Flutter uses Android `jniLibs`, CocoaPods on Apple platforms, and the plugin's
+bundled-library list on Linux and Windows. Desktop Dart also resolves the
+matching library from `package:mp_sdk/native/`. Use `MP_SDK_PLATFORM_LIB_PATH`
+to test a separately built library, or add `--run-tests` to verify a staged
+desktop build with Dart. The existing `SdkClient` interface uses the
+compatibility build from `build-dart.sh` without `--platform-host`. Use separate
+staging directories for platform-host and compatibility iOS builds. The iOS
+plugin links one static ABI per app.
+
+For a minimal example that opens a packaged `MpSdk` and awaits shutdown, see
+the [native lifecycle test](test/native_library_env_loader_test.dart).
+
 ### Android
 
 The plugin automatically handles Android setup. The native libraries are bundled with the plugin.

@@ -167,7 +167,7 @@ class MpSdk {
     PlatformWire2Config? im,
   }) async {
     final sdk = MpSdk._(
-      PlatformHostBindings.load(),
+      await PlatformHostBindings.load(),
       signDevice,
       consentUi,
       hostUserTokenProvider,
@@ -541,8 +541,8 @@ String _encodeKey(Uint8List bytes) =>
 
 /// Transfers just the options and listener address to the initialization isolate.
 Future<int> _openFoundation(Map<String, Object?> config, int portAddress) =>
-    Isolate.run(() {
-      final bindings = PlatformHostBindings.load();
+    Isolate.run(() async {
+      final bindings = await PlatformHostBindings.load();
       final payload = jsonEncode(config).toNativeUtf8();
       final error = calloc<ffi.Pointer<ffi.Char>>();
       try {

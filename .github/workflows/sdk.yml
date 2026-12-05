@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/ci/static-checks.test.mjs scripts/ci/source-workflows.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/verify-feature-matrix.test.mjs
+      - run: node --test scripts/ci/static-checks.test.mjs scripts/ci/source-workflows.test.mjs sdk/scripts/toolchain-env.test.mjs sdk/scripts/verify-feature-matrix.test.mjs sdk/scripts/build-dart.test.mjs
       - run: node scripts/ci/sdk-static.mjs
       - run: python3 -m unittest discover -s scripts/ci -p test_verify_native_sdk_surface.py
       - run: python3 -m unittest discover -s scripts/ci -p test_stage_android_jitpack_release.py
@@ -240,11 +240,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
-      - name: Build and verify the shared Dart platform library
+      - name: Build and stage the shared Dart platform library
         run: |
-          cargo build --locked --release -p mp-sdk-dart-platform --lib
+          bash sdk/scripts/build-dart.sh --platform-host --target x86_64-unknown-linux-gnu
           python3 scripts/ci/verify_native_sdk_surface.py --dart-platform \
-            target/release/libmp_sdk_dart_platform.so
+            sdk/bindings-dart/lib/native/linux-x64/libmp_sdk_dart_platform.so
       - name: Scan the compatibility Dart library for management endpoints
         run: |
           cargo build --locked --release -p mp-sdk-ffi --lib --no-default-features \

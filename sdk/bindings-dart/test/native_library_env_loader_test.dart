@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:mp_sdk/platform_host.dart';
 import 'package:test/test.dart';
 import 'package:mp_sdk/src/library_loader.dart';
-import 'package:mp_sdk/src/platform_host.dart';
 
 void main() {
   test('loads native SDK library from MP_SDK_FFI_LIB_PATH', () {
@@ -29,8 +29,10 @@ void main() {
     final libraryPath = configured.isNotEmpty
         ? configured
         : Platform.environment['MP_SDK_PLATFORM_LIB_PATH'];
-    if (libraryPath == null || libraryPath.isEmpty) {
-      markTestSkipped('MP_SDK_PLATFORM_LIB_PATH is not set');
+    final usePackage =
+        Platform.environment['MP_SDK_TEST_PLATFORM_PACKAGE'] == '1';
+    if (!usePackage && (libraryPath == null || libraryPath.isEmpty)) {
+      markTestSkipped('No shared Dart platform library fixture is configured');
       return;
     }
     final directory = await Directory.systemTemp.createTemp('mp-dart-host-');
