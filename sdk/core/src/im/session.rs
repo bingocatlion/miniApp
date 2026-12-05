@@ -884,7 +884,11 @@ impl BoundImExchange {
                 |proof| async move { signer.sign(&proof).await.map_err(im_error) },
             )
             .await;
-        if matches!(&outcome, Err(ImError::Api { code: 3801, .. })) && self.lease.check().is_ok() {
+        if outcome
+            .as_ref()
+            .is_err_and(|error| error.error_code() == 3801)
+            && self.lease.check().is_ok()
+        {
             self.watches.publish_im_denied();
         }
         outcome

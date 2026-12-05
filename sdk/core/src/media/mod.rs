@@ -40,6 +40,14 @@ pub fn unsupported_message() -> String {
     "media operation is not implemented by the linked FFmpeg engine".to_string()
 }
 
+/// Reports an execution capability that this SDK or device does not have.
+pub(crate) fn unsupported_error(message: impl Into<String>) -> crate::SdkError {
+    crate::SdkError::Api {
+        code: 9016,
+        message: message.into(),
+    }
+}
+
 #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
 pub fn unsupported_message() -> String {
     "native FFmpeg media processing requires ffmpeg-linked".to_string()

@@ -32,8 +32,11 @@ impl RetryClass {
         }
     }
 
-    /// Finds the server code's recovery policy. Unknown codes use R0.
+    /// Finds the recovery policy for a server or SDK-local code. Unknown codes use R0.
     pub fn for_code(code: i32) -> Self {
+        if let Some(info) = crate::LocalErrorInfo::for_code(code) {
+            return info.retry_class;
+        }
         code_metadata(code).map_or(Self::R0, |(_, _, class)| class)
     }
 }

@@ -1,3 +1,4 @@
+import { SDK_ERROR_MESSAGES } from './generated-sdk-errors';
 import type { ERROR_MESSAGE_KEYS } from './generated-keys';
 import { languageIndex } from './languages';
 import type { WebLocale } from './languages';
@@ -5,6 +6,7 @@ import type { WebLocale } from './languages';
 type Translation = readonly [zh: string, en: string, ja: string];
 
 const errors = {
+  ...SDK_ERROR_MESSAGES,
   'error.general': ['操作未能完成。请稍后重试。', 'The operation could not be completed. Try again later.', '操作を完了できませんでした。時間を置いて再試行してください。'],
   'error.params.invalid': ['请检查输入参数。', 'Check the submitted values.', '入力内容を確認してください。'],
   'error.resource.not_found': ['找不到此资源。', 'Resource not found.', 'リソースが見つかりません。'],
@@ -80,22 +82,6 @@ const errors = {
   'error.request.conflict': ['请求与已有操作冲突。', 'This request conflicts with an existing operation.', 'このリクエストは既存の操作と競合しています。'],
   'error.request.revision': ['数据已被其他人修改，请查看最新版本。', 'Someone else changed this data. Load the latest revision.', '他のユーザーがデータを変更しました。最新版を読み込んでください。'],
   'error.request.second_approval': ['申请已登记，等待另一位审批人处理。', 'The request is awaiting a second approver.', '申請済みです。別の担当者の承認を待っています。'],
-  'sdk.network_unreachable': ['网络连接不可用，请检查网络。', 'The network is unreachable. Check your connection.', 'ネットワークに接続できません。接続状況を確認してください。'],
-  'sdk.timeout': ['请求超时。', 'The request timed out.', 'リクエストがタイムアウトしました。'],
-  'sdk.cancelled': ['操作已取消。', 'The operation was cancelled.', '操作をキャンセルしました。'],
-  'sdk.not_initialized': ['客户端尚未就绪。', 'The client is not ready.', 'クライアントの準備ができていません。'],
-  'sdk.account_not_bound': ['当前设备尚未绑定账号。', 'This device is not linked to an account.', 'このデバイスはアカウントに紐付けられていません。'],
-  'sdk.surface_disabled': ['当前客户端未启用所需功能。', 'The required feature is disabled in this client.', 'このクライアントで必要な機能が有効になっていません。'],
-  'sdk.bridge_event_unknown': ['当前宿主不支持此事件。', 'This host does not support the event.', '現在のホストはこのイベントに対応していません。'],
-  'sdk.bridge_too_old': ['宿主版本过旧，请更新后重试。', 'Update the host app and try again.', 'ホストアプリを更新してから再試行してください。'],
-  'sdk.event_overflow': ['事件队列已满。请刷新以重新同步。', 'The event queue is full. Refresh to synchronize again.', 'イベントキューがいっぱいです。再読み込みして同期し直してください。'],
-  'sdk.media_unsupported': ['当前设备不支持此媒体处理方式。', 'This device does not support the media operation.', 'このデバイスはこのメディア操作に対応していません。'],
-  'sdk.offline_queue_full': ['离线上传队列已满，请等待已有文件上传。', 'The offline upload queue is full. Wait for queued uploads to finish.', 'オフラインアップロードの待ち行列がいっぱいです。登録済みのアップロードが完了するまでお待ちください。'],
-  'sdk.launch_refused': ['此小程序暂时无法启动。', 'This mini app cannot be opened right now.', '現在このミニアプリを開けません。'],
-  'sdk.storage_error': ['无法访问本地存储。', 'Local storage could not be accessed.', 'ローカルストレージにアクセスできませんでした。'],
-  'sdk.store_lease_conflict': ['本地存储正由另一实例使用。', 'Another instance is using local storage.', '別のインスタンスがローカルストレージを使用しています。'],
-  'sdk.store_epoch_fenced': ['此实例已失去本地存储写入权限。', 'This instance no longer has write access to local storage.', 'このインスタンスはローカルストレージに書き込めなくなりました。'],
-  'sdk.binding_thread': ['当前线程无法执行此操作。', 'This operation cannot run on the current thread.', '現在のスレッドではこの操作を実行できません。']
 } as const satisfies Record<(typeof ERROR_MESSAGE_KEYS)[number], Translation>;
 
 /** Selects local user-facing error strings for the active language. */

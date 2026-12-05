@@ -1600,6 +1600,66 @@ async fn should_page_only_live_store_entries_with_a_literal_prefix() {
     ));
 }
 
+/// Store writes through a previous binding cannot mutate a newer generation's data.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_return_9022_for_store_writes_through_a_replaced_binding() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let first = fixture.bind_launch(Some(&device), &["store"]).await;
+    let stale = first.store().unwrap();
+    stale
+        .set("draft", b"original".to_vec(), None)
+        .await
+        .unwrap();
+    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    assert_eq!(stale.delete("draft").await.unwrap_err().error_code(), 9010);
+
+    let second = fixture.bind_launch(None, &["store"]).await;
+    assert!(second.epoch() > first.epoch());
+    let current = second.store().unwrap();
+    for error in [
+        stale
+            .set("draft", b"stale".to_vec(), None)
+            .await
+            .unwrap_err(),
+        stale.delete("draft").await.unwrap_err(),
+        stale.clear().await.unwrap_err(),
+    ] {
+        assert_eq!(error.error_code(), 9022);
+        let info = error.local_error().unwrap();
+        assert_eq!(info.error_key, "sdk.store_epoch_fenced");
+        assert!(!info.retryable);
+    }
+    assert_eq!(stale.get("draft").await.unwrap_err().error_code(), 9010);
+    assert_eq!(
+        current.get("draft").await.unwrap().as_deref(),
+        Some(b"original".as_slice())
+    );
+    fixture.sdk.shutdown().await.unwrap();
+}
+
+/// A corrupt database produces local storage metadata and leaves the bytes available for recovery.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_return_local_storage_metadata_when_the_database_is_corrupt() {
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let session = fixture.bind_launch(Some(&device), &["store"]).await;
+    let directory = session.namespace().file_dir(fixture.sdk.storage_root());
+    std::fs::create_dir_all(&directory).unwrap();
+    let database = directory.join("app-kv.sqlite3");
+    let invalid_database = b"fixture database with invalid header";
+    std::fs::write(&database, invalid_database).unwrap();
+    let error = session.store().unwrap().get("key").await.unwrap_err();
+    let info = error.local_error().unwrap();
+    assert_eq!(info.code, 9020);
+    assert_eq!(info.error_key, "sdk.storage_error");
+    assert!(!info.retryable);
+    assert_eq!(std::fs::read(&database).unwrap(), invalid_database);
+    fixture.sdk.shutdown().await.unwrap();
+}
+
 /// Clears all records for one app, with existing handles for other apps still usable.
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]

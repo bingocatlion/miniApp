@@ -46,6 +46,9 @@ pub struct MediaTask {
     pub output_local_path: Option<String>,
     pub result_json: Option<String>,
     pub error: Option<String>,
+    /// SDK-local failure code when the task encountered a catalogued error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<i32>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -62,6 +65,7 @@ impl MediaTask {
             output_local_path: None,
             result_json: None,
             error: None,
+            error_code: None,
             created_at_ms: now_ms,
             updated_at_ms: now_ms,
         }
@@ -71,8 +75,17 @@ impl MediaTask {
         self.status = MediaTaskStatus::Failed;
         self.progress = 1.0;
         self.error = Some(message.into());
+        self.error_code = None;
         self.updated_at_ms = now_ms;
         self
+    }
+
+    /// Adds a stable local failure code to the display text stored with the task.
+    pub(crate) fn fail_sdk(self, error: crate::SdkError, now_ms: i64) -> Self {
+        let code = error.local_error().map(|info| info.code);
+        let mut failed = self.fail(error.to_string(), now_ms);
+        failed.error_code = code;
+        failed
     }
 
     pub fn complete(
@@ -87,6 +100,7 @@ impl MediaTask {
         self.output_file_id = output_file_id;
         self.output_local_path = output_local_path;
         self.result_json = result_json;
+        self.error_code = None;
         self.updated_at_ms = now_ms;
         self
     }
@@ -95,6 +109,7 @@ impl MediaTask {
         self.status = MediaTaskStatus::Cancelled;
         self.progress = 1.0;
         self.error = Some(message.into());
+        self.error_code = Some(9003);
         self.updated_at_ms = now_ms;
         self
     }

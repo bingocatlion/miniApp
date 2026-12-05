@@ -95,6 +95,8 @@ mod foundation_modules;
 pub mod im;
 #[cfg(feature = "im")]
 pub mod integrated_sdk;
+mod local_error;
+mod local_error_codes;
 pub mod lock;
 /// Console management surfaces (wasm32 only; one `management-*` feature per artifact).
 #[cfg(any(
@@ -226,6 +228,7 @@ pub use group_channel_session::{ChannelSession, GroupSession, PeerSession};
 pub use im_protocol_adapter::{
     FileProtocolRpcTransport, FileProtocolRuntime, FileRuntimeDiagnostic,
 };
+pub use local_error::LocalErrorInfo;
 pub use media::{MediaTask, MediaTaskInput, MediaTaskRequest, MediaTaskStatus};
 #[cfg(feature = "im")]
 pub use messaging_client::{ClientDeviceInfo, Message as MessagingMessage};

@@ -1,5 +1,7 @@
 //! Persistent Store operations owned by the application binding.
 
+use std::sync::Arc;
+
 #[cfg(not(target_arch = "wasm32"))]
 use crate::storage::RusqliteSdkStorage as StoreBackend;
 use crate::{
@@ -20,6 +22,22 @@ type StoreTask<'a, T> = futures::future::LocalBoxFuture<'a, SdkResult<T>>;
 
 const DEFAULT_PAGE_SIZE: u32 = 50;
 const MAX_PAGE_SIZE: u32 = 100;
+
+#[derive(Clone, Copy)]
+enum StoreAccess {
+    Read,
+    Write,
+}
+
+impl StoreAccess {
+    /// Applies the Store capability and the binding fence required by this operation.
+    fn authorize(self, session: &AppSession) -> SdkResult<Arc<MpSdk>> {
+        match self {
+            Self::Read => session.require_capability("store"),
+            Self::Write => session.require_store_write(),
+        }
+    }
+}
 
 /// KV facade authorized for one application and one launch ticket.
 #[derive(Clone)]
@@ -51,7 +69,7 @@ impl StoreClient {
     /// Retrieves an unexpired value for this application.
     pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
         let key = key.to_owned();
-        self.execute(move |storage, app| {
+        self.execute(StoreAccess::Read, move |storage, app| {
             Box::pin(async move { AppKv::from_backend(storage, app).get(&key).await })
         })
         .await
@@ -60,7 +78,7 @@ impl StoreClient {
     /// Persists a value for this application with an optional TTL in seconds.
     pub async fn set(&self, key: &str, value: Vec<u8>, ttl_secs: Option<u64>) -> SdkResult<()> {
         let key = key.to_owned();
-        self.execute(move |storage, app| {
+        self.execute(StoreAccess::Write, move |storage, app| {
             Box::pin(async move {
                 let kv = AppKv::from_backend(storage, app);
                 if let Some(ttl) = ttl_secs {
@@ -76,7 +94,7 @@ impl StoreClient {
     /// Removes a value from this application's storage.
     pub async fn delete(&self, key: &str) -> SdkResult<()> {
         let key = key.to_owned();
-        self.execute(move |storage, app| {
+        self.execute(StoreAccess::Write, move |storage, app| {
             Box::pin(async move { AppKv::from_backend(storage, app).delete(&key).await })
         })
         .await
@@ -86,7 +104,7 @@ impl StoreClient {
     pub async fn query(&self, prefix: &str, limit: u32, cursor: Option<&str>) -> SdkResult<KvPage> {
         let prefix = prefix.to_owned();
         let cursor = cursor.map(str::to_owned);
-        self.execute(move |storage, app| {
+        self.execute(StoreAccess::Read, move |storage, app| {
             Box::pin(
                 async move { query_page(storage, app, &prefix, limit, cursor.as_deref()).await },
             )
@@ -96,7 +114,7 @@ impl StoreClient {
 
     /// Deletes all records in the bound Store and returns the number removed, including expired rows.
     pub async fn clear(&self) -> SdkResult<u64> {
-        self.execute(move |storage, app| {
+        self.execute(StoreAccess::Write, move |storage, app| {
             Box::pin(async move { Ok(storage.clear_store_rows(&app.kv_prefix()).await?) })
         })
         .await
@@ -105,23 +123,24 @@ impl StoreClient {
     /// Lets accepted storage work finish before unbind may clear the app.
     async fn execute<T: Send + 'static>(
         &self,
+        access: StoreAccess,
         operation: impl for<'a> FnOnce(&'a StoreBackend, &'a AppNamespace) -> StoreTask<'a, T>
             + Send
             + 'static,
     ) -> SdkResult<T> {
-        let sdk = self.session.require_capability("store")?;
+        let sdk = access.authorize(&self.session)?;
         let session = self.session.clone();
         #[cfg(not(target_arch = "wasm32"))]
         let runtime = sdk.runtime().clone();
         let operation = async move {
             let _turn = sdk.bindings.device_gate().lock_owned().await;
-            session.require_capability("store")?;
+            access.authorize(&session)?;
             let slot = sdk.bindings.store_slot(&session)?;
             let namespace = session.namespace();
             let storage = slot
                 .get_or_try_init(|| open_backend(&sdk, namespace))
                 .await?;
-            session.require_capability("store")?;
+            access.authorize(&session)?;
             tracing::debug!(
                 app_id = namespace.app_id(),
                 "executing application Store operation"

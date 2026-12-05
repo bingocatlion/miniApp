@@ -680,20 +680,37 @@ fn object(value: &impl Serialize) -> Result<JsValue, JsValue> {
 
 /// Maps state errors without emitting raw configuration or host credentials.
 fn failure(code: i32, message: &str) -> JsValue {
-    serde_wasm_bindgen::to_value(&HostError { code, message }).unwrap_or(JsValue::NULL)
+    let local = mp_sdk_core::LocalErrorInfo::for_code(code);
+    serde_wasm_bindgen::to_value(&HostError {
+        code,
+        message,
+        error_key: local.map(|info| info.error_key),
+        retryable: local.map(|info| info.retryable),
+        retry_class: local.map(|info| info.retry_class.as_str()),
+    })
+    .unwrap_or(JsValue::NULL)
 }
 
 #[derive(Serialize)]
 struct HostError<'a> {
     code: i32,
     message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_key: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retryable: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_class: Option<&'static str>,
 }
 
 /// Preserves core platform error codes at the JS boundary.
 fn sdk_failure(error: SdkError) -> JsValue {
-    match error {
-        SdkError::NotInitialized => stopped(),
-        other => failure(other.error_code(), "platform host operation failed"),
+    if matches!(error, SdkError::Parse(_) | SdkError::SerializationError(_)) {
+        return failure(1000, "platform host operation failed");
+    }
+    match error.local_error() {
+        Some(info) => failure(info.code, info.message("en-US")),
+        None => failure(error.error_code(), "platform host operation failed"),
     }
 }
 

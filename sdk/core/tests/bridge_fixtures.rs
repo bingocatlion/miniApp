@@ -758,6 +758,31 @@ async fn should_return_9001_from_the_bound_request_when_tls_is_unavailable() {
     assert_eq!(failure["error_key"], "sdk.network_unreachable");
     assert_eq!(failure["request_id"], json!(rid));
     assert_eq!(failure["retryable"], true);
+    let mut timeout_request: Value =
+        serde_json::from_str(&bridge(format!("https://localhost:{port}/"), json!({}))).unwrap();
+    timeout_request["timeout_ms"] = json!(250);
+    let timeout_request = timeout_request.to_string();
+    let expires = fixture.sdk.bridge_invoke_async(
+        "MPRequest",
+        "MPRequest.request",
+        &timeout_request,
+        Some(&fixture.app_id),
+    );
+    let hold_tls_open = async {
+        let (mut stream, _) = developer.accept().await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), 0x16);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(stream);
+    };
+    let (expired, ()) = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::join!(expires, hold_tls_open)
+    })
+    .await
+    .unwrap();
+    let failure = expired.unwrap_err().to_failure_body("MPRequest.request");
+    assert_eq!(failure["code"], 9002);
+    assert_eq!(failure["error_key"], "sdk.timeout");
+    assert_eq!(failure["retryable"], true);
     let task_id = uuid::Uuid::now_v7();
     let mut pending: serde_json::Value =
         serde_json::from_str(&bridge(format!("https://localhost:{port}/"), json!({}))).unwrap();

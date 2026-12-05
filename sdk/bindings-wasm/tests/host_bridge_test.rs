@@ -60,6 +60,16 @@ async fn should_release_the_browser_host_on_shutdown() {
         field(&sdk.readiness().unwrap_err(), "code").as_f64(),
         Some(9010.0)
     );
+    let stopped = sdk.readiness().unwrap_err();
+    assert_eq!(
+        field(&stopped, "error_key").as_string().as_deref(),
+        Some("sdk.not_initialized")
+    );
+    assert_eq!(
+        field(&stopped, "retry_class").as_string().as_deref(),
+        Some("R0")
+    );
+    assert_eq!(field(&stopped, "retryable").as_bool(), Some(false));
 }
 
 /// Uses the optional legacy mailbox on the browser event loop that created it.

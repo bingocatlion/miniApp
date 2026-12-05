@@ -193,13 +193,26 @@ impl SdkError {
     /// Check if this is a retryable error
     pub fn is_retryable(&self) -> bool {
         match self {
-            Self::NetworkError(_) | Self::Timeout | Self::Internal(_) => true,
-            Self::Api {
-                code: 9001 | 9002, ..
-            } => true,
+            Self::Internal(_) => true,
             Self::Platform(error) => error.retryable,
-            _ => false,
+            error => error.local_error().is_some_and(|info| info.retryable),
         }
+    }
+
+    /// Resolves a known SDK-local failure to its canonical code and display metadata.
+    /// The `error_code` method also serves legacy callers with earlier numeric assignments.
+    pub fn local_error(&self) -> Option<&'static crate::LocalErrorInfo> {
+        let code = match self {
+            Self::NetworkError(_) => 9001,
+            Self::Timeout => 9002,
+            Self::OperationCancelled => 9003,
+            Self::NotInitialized => 9010,
+            Self::StorageError(_) => 9020,
+            Self::AlreadyInitialized => 9021,
+            Self::Api { code, .. } => *code,
+            _ => return None,
+        };
+        crate::LocalErrorInfo::for_code(code)
     }
 
     /// Returns the platform error record when the HTTP endpoint supplied one.

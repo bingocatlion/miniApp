@@ -858,6 +858,18 @@ Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-
 | 9022 | StoreEpochFenced | `sdk.store_epoch_fenced` | 否 | 旧 epoch 写入被栅栏拒绝 |
 | 9030 | BindingThreadViolation | `sdk.binding_thread` | 否 | 绑定层在禁止线程同步等待（debug 构建断言，release 记录后返回） |
 
+`gen-sdk.mjs` 读取此表及 `sdk/locales/error-messages.json`，生成 Rust 和 TypeScript 的本地错误目录。三语词条在生成时校验，并随 Rust SDK 与 Web 词条一同分发。Rust 调用方通过 `SdkError::local_error()` 读取本地错误目录项。
+
+```rust
+fn localized_sdk_error(error: &mp_sdk_core::SdkError, locale: &str) -> Option<&'static str> {
+    error.local_error().map(|info| info.message(locale))
+}
+```
+
+同一应用建立新绑定后，前一代的 Store 句柄执行 `set`、`delete` 或 `clear` 时返回 `9022`。Store 在进入写入前于设备绑定门闩下复核代次。应用已解绑且尚无新代次时，旧句柄按生命周期返回 `9010`。
+
+查询失败的媒体任务时，如果当前 SDK 或设备缺少所需处理能力，任务快照的 `error_code` 为 `9016`，并保留 `error` 文案。旧任务在反序列化时将缺少的 `error_code` 视为无目录码。
+
 [搬: acp/crates/uakweb-sdk-core/src/error.rs] 的变体 `NetworkError/AuthenticationError/FileOperationError/...` 全部折叠进上述码；绑定层用 `SdkError` 单一错误类型（UDL `[Error] interface SdkError`）。
 
 Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allowed()`。拒绝由 `LaunchRefused` 携带已知的规范 `app_id` 和平台的 `details.reason`、`details.action`。宿主按 `action` 处理本地包，并向自己的调用方返回 `LaunchRefused::CODE` 和 `LaunchRefused::ERROR_KEY`。

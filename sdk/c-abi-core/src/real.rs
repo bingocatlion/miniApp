@@ -675,8 +675,16 @@ fn sdk_error(error: SdkError) -> FfiError {
         SdkError::ConfigurationError(_) | SdkError::InvalidInput(_) => {
             FfiError::invalid_with_reason("invalid_config")
         }
-        SdkError::Timeout => FfiError::new(9002, "operation timed out"),
+        SdkError::Parse(_) | SdkError::SerializationError(_) => {
+            FfiError::new(1000, "platform SDK operation failed")
+        }
         error if error.error_code() == 1302 => FfiError::ticket_mismatch(),
-        error => FfiError::new(error.error_code(), "platform SDK operation failed"),
+        error => match error.local_error() {
+            Some(info) => FfiError {
+                retryable: info.retryable,
+                ..FfiError::new(info.code, info.message("en-US"))
+            },
+            None => FfiError::new(error.error_code(), "platform SDK operation failed"),
+        },
     }
 }

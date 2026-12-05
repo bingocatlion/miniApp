@@ -16,6 +16,7 @@ import { renderContractTest } from './contract/gen-contract-test.mjs';
 import { renderConsoleWasm, renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
 import { renderTypes, renderNamespace, renderPermissions, renderErrorCodes, renderFallback, renderPermCodes } from './contract/gen-ts.mjs';
 import { renderLocaleKeys } from './contract/gen-locale-keys.mjs';
+import { loadSdkLocalErrors, renderSdkLocalErrorsRust, renderSdkLocalErrorsTs, renderSdkLocalMessagesTs, SDK_LOCAL_ERRORS_RUST } from './contract/sdk-local-errors.mjs';
 import { renderFormRules } from './contract/gen-form-rules.mjs';
 import { build as buildLogFields, LOG_FIELDS_JSON } from './dd/gen-log-fields.mjs';
 
@@ -31,6 +32,7 @@ export function renderAll() {
   const records = loadCatalog();
   const { doc } = buildCatalog(records);
   const errors = loadErrorCodes();
+  const sdkLocal = loadSdkLocalErrors();
   // dev/tenant permission entries are hand-maintained in permissions.json (seeded from user-stories appendix A)
   const handwritten = loadPermissions() ?? appendixSkeleton();
   const permissions = buildPermissions(records, handwritten, readFileSync(CATALOG_MD, 'utf8').split('\n'), doc.contract_hash);
@@ -39,6 +41,7 @@ export function renderAll() {
     [LOG_FIELDS_JSON, buildLogFields(doc)],
     [ERROR_CODES_JSON, JSON.stringify({ contract_hash: doc.contract_hash, ...errors }, null, 2) + '\n'],
     [SDK_ERROR_CODES, renderSdkErrorCodes(errors)],
+    [SDK_LOCAL_ERRORS_RUST, renderSdkLocalErrorsRust(sdkLocal)],
     [PERMISSIONS_JSON, JSON.stringify(permissions, null, 2) + '\n'],
     ['crates/mp-server/src/repository/casbin_catalog_generated.rs', renderCasbinSeeds(permissions)],
     [RUST_GENERATED, renderRust(doc)],
@@ -57,10 +60,12 @@ export function renderAll() {
     [`${TS_GEN_DIR}/ops.ts`, renderNamespace(doc, 'admin')],
     [`${TS_GEN_DIR}/permissions.ts`, renderPermissions(doc)],
     [`${TS_GEN_DIR}/error-codes.ts`, renderErrorCodes(doc, errors)],
+    [`${TS_GEN_DIR}/local-error-codes.ts`, renderSdkLocalErrorsTs(sdkLocal)],
     ['sdk/console-sdk/src/fallback/management.ts', renderFallback(doc)],
     ['web/packages/shared/src/perm-codes.ts', renderPermCodes(doc)],
     ['web/packages/shared/src/form-rules.ts', renderFormRules(doc)],
-    ['web/packages/locales/src/generated-keys.ts', renderLocaleKeys(doc, errors)],
+    ['web/packages/locales/src/generated-keys.ts', renderLocaleKeys(doc, errors, sdkLocal.entries)],
+    ['web/packages/locales/src/generated-sdk-errors.ts', renderSdkLocalMessagesTs(sdkLocal)],
   ];
 }
 

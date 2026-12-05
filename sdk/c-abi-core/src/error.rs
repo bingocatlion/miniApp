@@ -33,6 +33,10 @@ pub mod codes {
 ///
 /// Input: an error code. Output: the stable i18n key.
 pub fn error_key_for(code: i32) -> &'static str {
+    #[cfg(feature = "real-kernel")]
+    if let Some(info) = mp_sdk_core::LocalErrorInfo::for_code(code) {
+        return info.error_key;
+    }
     match code {
         codes::INVALID_PARAMS => "error.params.invalid",
         codes::TENANT_ACCESS_DENIED => "error.tenant.access_denied",

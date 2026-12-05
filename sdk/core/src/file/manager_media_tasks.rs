@@ -199,7 +199,7 @@ impl FileManager {
         match request.op.as_str() {
             "probe" => match self.execute_probe_media_task(&request).await {
                 Ok(result_json) => task.complete(None, None, Some(result_json), crate::media::now_ms()),
-                Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                Err(error) => task.fail_sdk(error, crate::media::now_ms()),
             },
             "extract_thumbnail" => {
                 match self.execute_extract_thumbnail_media_task(&request, cancellation_token).await {
@@ -210,7 +210,7 @@ impl FileManager {
                         crate::media::now_ms(),
                     ),
                     Err(SdkError::OperationCancelled) => task.cancel("media task cancelled", crate::media::now_ms()),
-                    Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                    Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                 }
             }
             "decode_webm_first_frame_png" => {
@@ -222,7 +222,7 @@ impl FileManager {
                             None,
                             crate::media::now_ms(),
                         ),
-                        Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                        Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                     },
                     None => task.fail("cached file input.file_id is required", crate::media::now_ms()),
                 }
@@ -246,7 +246,7 @@ impl FileManager {
                                 Some(result_json),
                                 crate::media::now_ms(),
                             ),
-                            Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                            Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                         }
                     }
                     None => task.fail("cached file input.file_id is required", crate::media::now_ms()),
@@ -281,7 +281,7 @@ impl FileManager {
                                 Some(result_json),
                                 crate::media::now_ms(),
                             ),
-                            Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                            Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                         }
                     }
                     None => task.fail("cached file input.file_id is required", crate::media::now_ms()),
@@ -305,7 +305,7 @@ impl FileManager {
                     Err(SdkError::OperationCancelled) => {
                         task.cancel("media task cancelled", crate::media::now_ms())
                     }
-                    Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                    Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                 }
             }
             "compose" | "export_composition" => {
@@ -326,7 +326,7 @@ impl FileManager {
                     Err(SdkError::OperationCancelled) => {
                         task.cancel("media task cancelled", crate::media::now_ms())
                     }
-                    Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
+                    Err(error) => task.fail_sdk(error, crate::media::now_ms()),
                 }
             }
             _ => task.fail(
@@ -349,7 +349,9 @@ impl FileManager {
         #[cfg(not(feature = "ffmpeg-linked"))]
         {
             let _ = (request, cancellation_token);
-            Err(SdkError::file_operation(crate::media::unsupported_message()))
+            Err(crate::media::unsupported_error(
+                crate::media::unsupported_message(),
+            ))
         }
         #[cfg(feature = "ffmpeg-linked")]
         {
@@ -494,7 +496,9 @@ impl FileManager {
         #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
         {
             let _ = request;
-            Err(SdkError::file_operation(crate::media::unsupported_message()))
+            Err(crate::media::unsupported_error(
+                crate::media::unsupported_message(),
+            ))
         }
         #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
         {
@@ -651,7 +655,7 @@ impl FileManager {
             "source_file_ids": summary.source_file_ids,
         })
         .to_string();
-        Err(SdkError::file_operation(result_json))
+        Err(crate::media::unsupported_error(result_json))
     }
 
     /// Executes platform native media composition.
@@ -664,7 +668,7 @@ impl FileManager {
         {
             let _ = request;
             let _ = summary;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: PlatformMediaCompositionProcessor is native-only",
             ))
         }
@@ -676,7 +680,7 @@ impl FileManager {
                 .await
                 .clone()
                 .ok_or_else(|| {
-                    SdkError::file_operation(
+                    crate::media::unsupported_error(
                         "UnsupportedMediaCompositionEngine: platform_media_composition_processor_not_registered",
                     )
                 })?;
@@ -870,7 +874,7 @@ impl FileManager {
             let _ = single_video;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: single-video composition requires ffmpeg-linked or a registered PlatformMediaCompositionProcessor",
             ))
         }
@@ -1123,7 +1127,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: video+audio composition requires ffmpeg-linked",
             ))
         }
@@ -1389,7 +1393,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: audio_mix_policy=mix requires ffmpeg-linked",
             ))
         }
@@ -1634,7 +1638,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: video+image overlay composition requires ffmpeg-linked",
             ))
         }
@@ -1840,7 +1844,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: video+webm overlay composition requires ffmpeg-linked",
             ))
         }
@@ -2067,7 +2071,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: video+tgs overlay composition requires ffmpeg-linked and animation-rlottie",
             ))
         }
@@ -2088,7 +2092,7 @@ impl FileManager {
             let _ = composition;
             let _ = progress_listener;
             let _ = cancellation_token;
-            Err(SdkError::file_operation(
+            Err(crate::media::unsupported_error(
                 "UnsupportedMediaCompositionEngine: video+multi-overlay composition requires ffmpeg-linked",
             ))
         }
@@ -2375,7 +2379,9 @@ impl FileManager {
         #[cfg(not(feature = "ffmpeg-linked"))]
         {
             let _ = (request, progress_listener, cancellation_token);
-            Err(SdkError::file_operation(crate::media::unsupported_message()))
+            Err(crate::media::unsupported_error(
+                crate::media::unsupported_message(),
+            ))
         }
         #[cfg(feature = "ffmpeg-linked")]
         {

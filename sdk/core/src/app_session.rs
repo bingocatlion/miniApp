@@ -134,9 +134,26 @@ impl AppSession {
     /// Rechecks a module's capability against the exact approved launch.
     #[cfg(feature = "store")]
     pub(crate) fn require_capability(&self, capability: &'static str) -> SdkResult<Arc<MpSdk>> {
+        self.require_capability_for_generation(capability, false)
+    }
+
+    /// Rejects writes from a generation that was replaced while the SDK remained open.
+    #[cfg(feature = "store")]
+    pub(crate) fn require_store_write(&self) -> SdkResult<Arc<MpSdk>> {
+        self.require_capability_for_generation("store", true)
+    }
+
+    /// Authorizes a capability for the current generation of the bound application.
+    #[cfg(feature = "store")]
+    fn require_capability_for_generation(
+        &self,
+        capability: &'static str,
+        store_write: bool,
+    ) -> SdkResult<Arc<MpSdk>> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
         sdk.ensure_open()?;
-        sdk.bindings.user(&self.namespace, self.epoch)?;
+        sdk.bindings
+            .bound_user(&self.namespace, self.epoch, store_write)?;
         let approved = sdk.tickets.with_digest(
             &self.ticket,
             self.namespace.app_id(),
@@ -682,8 +699,20 @@ impl ApplicationBindings {
 
     /// Return the bound user only if this application's generation is current.
     fn user(&self, app: &AppNamespace, epoch: u64) -> SdkResult<String> {
+        self.bound_user(app, epoch, false)
+    }
+
+    /// Looks up the account under the same lock that observes the binding generation.
+    fn bound_user(&self, app: &AppNamespace, epoch: u64, store_write: bool) -> SdkResult<String> {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
-        if state.epochs.get(app).map(|binding| binding.epoch) != Some(epoch) {
+        let binding = state.epochs.get(app).ok_or_else(inactive_session)?;
+        if store_write && binding.epoch > epoch {
+            return Err(SdkError::Api {
+                code: 9022,
+                message: "store writer belongs to a previous application binding".into(),
+            });
+        }
+        if binding.epoch != epoch {
             return Err(inactive_session());
         }
         state.account.clone().ok_or_else(inactive_session)
