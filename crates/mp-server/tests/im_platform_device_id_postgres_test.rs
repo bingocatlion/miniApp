@@ -1091,10 +1091,18 @@ async fn should_reconnect_bound_native_im_over_wss() {
 async fn should_reconnect_bound_swift_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_swift_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_SWIFT",
-            runtime: "SWIFT",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::SwiftSdk)),
+    )
+    .await;
+}
+
+/// Runs the iOS demo adapter over the same real transport as the SDK probe.
+#[actix_web::test]
+#[ignore = "requires a native iOS host demo probe built with the Swift SDK"]
+async fn should_reconnect_bound_swift_host_demo_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_swift_host_demo_im_over_wss",
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::SwiftHostDemo)),
     )
     .await;
 }
@@ -1105,10 +1113,7 @@ async fn should_reconnect_bound_swift_im_over_wss() {
 async fn should_reconnect_bound_kotlin_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_kotlin_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_KOTLIN",
-            runtime: "KOTLIN",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Kotlin)),
     )
     .await;
 }
@@ -1119,10 +1124,7 @@ async fn should_reconnect_bound_kotlin_im_over_wss() {
 async fn should_reconnect_bound_android_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_android_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F6_IM_ANDROID",
-            runtime: "ANDROID",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Android)),
     )
     .await;
 }
@@ -1133,10 +1135,7 @@ async fn should_reconnect_bound_android_im_over_wss() {
 async fn should_reconnect_bound_harmony_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_harmony_im_over_wss",
-        Some(BoundAppCase::GeneratedIm {
-            program_env: "MP_TEST_F7_IM_HARMONY",
-            runtime: "HARMONY_NAPI",
-        }),
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::Harmony)),
     )
     .await;
 }
@@ -1183,10 +1182,7 @@ enum BoundAppCase {
     LoadGate,
     NativeBinding,
     PushTokens(GatewayRepository),
-    GeneratedIm {
-        program_env: &'static str,
-        runtime: &'static str,
-    },
+    GeneratedIm(GeneratedImProbe),
     PeerRegistration(GatewayRepository),
     BrowserHost,
     Resume,
@@ -1195,6 +1191,49 @@ enum BoundAppCase {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// Selects the capabilities and transcript of a generated SDK or demo probe.
+#[derive(Clone, Copy)]
+enum GeneratedImProbe {
+    SwiftSdk,
+    SwiftHostDemo,
+    Kotlin,
+    Android,
+    Harmony,
+}
+
+impl GeneratedImProbe {
+    /// Names the environment variable containing the selected executable.
+    fn program_env(self) -> &'static str {
+        match self {
+            Self::SwiftSdk => "MP_TEST_F6_IM_SWIFT",
+            Self::SwiftHostDemo => "MP_TEST_F7_IM_SWIFT_DEMO",
+            Self::Kotlin => "MP_TEST_F6_IM_KOTLIN",
+            Self::Android => "MP_TEST_F6_IM_ANDROID",
+            Self::Harmony => "MP_TEST_F7_IM_HARMONY",
+        }
+    }
+
+    /// Returns the native probe's standard input/output protocol name.
+    fn runtime(self) -> &'static str {
+        match self {
+            Self::SwiftSdk | Self::SwiftHostDemo => "SWIFT",
+            Self::Kotlin => "KOTLIN",
+            Self::Android => "ANDROID",
+            Self::Harmony => "HARMONY_NAPI",
+        }
+    }
+
+    /// Enables developer authorization routes for probes that exercise their lifecycle.
+    fn developer_auth(self) -> bool {
+        matches!(self, Self::SwiftSdk | Self::Kotlin)
+    }
+
+    /// Enables the local Store fixture for the SDK probe that exercises it.
+    fn store(self) -> bool {
+        matches!(self, Self::SwiftSdk)
+    }
 }
 
 /// Selects the gateway's native repository backend independently of platform identity.
@@ -1336,6 +1375,8 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
+                || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
+                || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
                 || line.starts_with("BOUND_SWIFT_STORE_PASS ")
                 || line.starts_with("BOUND_SWIFT_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
@@ -1984,7 +2025,7 @@ async fn exercise_bound_platform_credentials(
     };
     let interrupted_link = if matches!(
         bound_app,
-        Some(BoundAppCase::Resume | BoundAppCase::GeneratedIm { .. })
+        Some(BoundAppCase::Resume | BoundAppCase::GeneratedIm(_))
     ) {
         Some(InterruptedWssLink::relay(&tls_gateway.as_ref().unwrap().0).await)
     } else {
@@ -2009,7 +2050,7 @@ async fn exercise_bound_platform_credentials(
             Some(
                 BoundAppCase::Resume
                 | BoundAppCase::LoadGate
-                | BoundAppCase::GeneratedIm { .. }
+                | BoundAppCase::GeneratedIm(_)
                 | BoundAppCase::BrowserHost
                 | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
@@ -2051,12 +2092,7 @@ async fn exercise_bound_platform_credentials(
     let host_config =
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
     let (developer_auth, swift_store) = match bound_app {
-        Some(BoundAppCase::GeneratedIm {
-            runtime: "SWIFT", ..
-        }) => (true, true),
-        Some(BoundAppCase::GeneratedIm {
-            runtime: "KOTLIN", ..
-        }) => (true, false),
+        Some(BoundAppCase::GeneratedIm(probe)) => (probe.developer_auth(), probe.store()),
         _ => (false, false),
     };
     if developer_auth {
@@ -2431,16 +2467,13 @@ async fn exercise_bound_platform_credentials(
                     "bridge_request_id": Uuid::now_v7(),
                 })
             };
-            if let Some(BoundAppCase::GeneratedIm {
-                program_env,
-                runtime,
-            }) = bound_app
-            {
+            if let Some(BoundAppCase::GeneratedIm(probe)) = bound_app {
+                let program_env = probe.program_env();
                 let program = std::env::var_os(program_env)
                     .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
                 let (other_config, other_signer, other_token) = peer.unwrap();
                 verify_bound_generated_im(
-                    (&program, runtime),
+                    (&program, probe),
                     native_fixture(
                         config_secret,
                         device_signer,
@@ -2450,8 +2483,7 @@ async fn exercise_bound_platform_credentials(
                     native_fixture(other_config, other_signer, &other_token, [0x7b; 32]),
                     &protocol,
                     interrupted_link.as_ref().unwrap(),
-                    &mut seed,
-                    tenant,
+                    (&mut seed, tenant, app_id),
                 )
                 .await;
                 gateway.stop(false).await;
@@ -6064,24 +6096,24 @@ impl NativeHostProbe {
 
 /// Checks real callbacks, physical bearer loss, resume and history through generated FFI.
 async fn verify_bound_generated_im(
-    (program, runtime): (&std::ffi::OsStr, &str),
+    (program, probe): (&std::ffi::OsStr, GeneratedImProbe),
     first: serde_json::Value,
     second: serde_json::Value,
     protocol: &mp_server::messaging::protocol_server::ProtocolServer,
     link: &InterruptedWssLink,
-    seed: &mut PgConnection,
-    tenant: Uuid,
+    (seed, tenant, app_id): (&mut PgConnection, Uuid, i64),
 ) {
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use serde_json::{json, Value};
     use std::sync::Arc;
 
+    let runtime = probe.runtime();
     let marker = |event| format!("{runtime}_IM_{event} ");
     let ready = marker("READY");
     let sent = marker("SENT");
     let message = marker("MESSAGE");
     let developer = first["app_id"].as_str().unwrap().to_owned();
-    let developer_auth = matches!(runtime, "SWIFT" | "KOTLIN");
+    let developer_auth = probe.developer_auth();
     let mut left = NativeHostProbe::start(program, &[], first).await;
     let left_grants = if developer_auth {
         let grants = left.read(&marker("DEVELOPER_AUTH")).await;
@@ -6089,7 +6121,7 @@ async fn verify_bound_generated_im(
     } else {
         None
     };
-    if runtime == "SWIFT" {
+    if probe.store() {
         left.read(&marker("STORE")).await;
     }
     left.read(&ready).await;
@@ -6099,7 +6131,7 @@ async fn verify_bound_generated_im(
         let right_grants = serde_json::from_str::<Vec<String>>(&grants).unwrap();
         verify_native_developer_grants(seed, tenant, &developer, [&left_grants, &right_grants]);
     }
-    if runtime == "SWIFT" {
+    if probe.store() {
         right.read(&marker("STORE")).await;
     }
     right.read(&ready).await;
@@ -6171,6 +6203,13 @@ async fn verify_bound_generated_im(
         history,
         (second_seq + 1..=second_seq + 5).rev().collect::<Vec<_>>()
     );
+    verify_message_journal(
+        seed,
+        tenant,
+        app_id,
+        &conversation,
+        first_seq..=second_seq + 5,
+    );
     if developer_auth {
         left.write(json!({"action": "revoke"})).await;
         left.read(&marker("AUTHORIZATION_REVOKED")).await;
@@ -6200,14 +6239,52 @@ async fn verify_bound_generated_im(
             "BOUND_{runtime}_DEVELOPER_AUTH_PASS hosts=2 grants=4 revocations=1 logout_closes=1"
         );
     }
-    if runtime == "SWIFT" {
+    if probe.store() {
         left.read(&marker("STORE_CLOSED")).await;
         println!("BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1");
     }
     left.read(&marker("LOGOUT")).await;
     left.finish().await;
     right.finish().await;
-    println!("BOUND_{runtime}_IM_PASS hosts=2 online=2 offline=5 history=5");
+    let receipt = if matches!(probe, GeneratedImProbe::SwiftHostDemo) {
+        "SWIFT_HOST_DEMO"
+    } else {
+        runtime
+    };
+    println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");
+}
+
+/// Correlates the SDK receipts and replay with the gateway's durable message positions.
+fn verify_message_journal(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    conversation: &str,
+    expected: std::ops::RangeInclusive<i64>,
+) {
+    #[derive(QueryableByName)]
+    struct MessagePosition {
+        #[diesel(sql_type = BigInt)]
+        conv_seq: i64,
+    }
+
+    let rows = diesel::sql_query(
+        "SELECT conv_seq FROM ab_im.im_messages
+         WHERE tenant_id = $1 AND app_id = $2 AND conversation_id = $3
+         ORDER BY conv_seq",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<Text, _>(conversation)
+    .load::<MessagePosition>(seed)
+    .unwrap();
+    let positions = rows.iter().map(|row| row.conv_seq).collect::<Vec<_>>();
+    let (first, last) = (*expected.start(), *expected.end());
+    assert_eq!(positions, expected.collect::<Vec<_>>());
+    println!(
+        "BOUND_IM_MESSAGE_JOURNAL_PASS rows={} first={first} last={last}",
+        positions.len()
+    );
 }
 
 /// Matches each native verifier's public S256 challenge against the actual issuer rows.

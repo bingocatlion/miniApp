@@ -100,12 +100,19 @@ swiftc examples/host-demo/ios/Sources/PrivateConversation.swift \
 /tmp/mp-private-conversation-tests
 ```
 
-要复验演示适配器，请按 SDK 私聊合同生成 Swift 源文件和静态库。将合同构建命令的 Swift 探针源替换为以下三个源文件，再用得到的可执行文件运行原合同。
+要复验演示适配器，请按 SDK 私聊合同生成 Swift 源文件和静态库。将合同构建命令的 Swift 探针源替换为以下三个源文件，再运行演示专用合同。
 
 ```text
 examples/host-demo/ios/Sources/UUIDv7.swift
 examples/host-demo/ios/Sources/HostImSession.swift
 examples/host-demo/ios/Tests/HostImDemoProbe.swift
+```
+
+```sh
+MP_TEST_F7_IM_SWIFT_DEMO="$probe_dir/ImPlatformProbe" \
+  cargo test --locked -p mp-server --features im \
+  --test im_platform_device_id_postgres_test \
+  -- --exact should_reconnect_bound_swift_host_demo_im_over_wss --ignored --nocapture
 ```
 
 复验会通过适配器绑定两份真实宿主授权，验证双向收发、断线后的五条消息补齐、历史位置以及退出后旧会话失效。就绪订阅的桥请求 ID 和发件箱消息 ID 均使用 UUIDv7。 [Swift 私聊实库合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
@@ -117,7 +124,7 @@ export SIMCTL_CHILD_SSL_CERT_FILE="$SSL_CERT_FILE"
 exec xcrun simctl spawn "$simulator_id" "$simulator_probe" "$@"
 ```
 
-将该脚本路径传给 `MP_TEST_F6_IM_SWIFT`。现有合同通过标准输入发送临时授权材料，模拟器探针只输出动作回执。
+将该脚本路径传给 `MP_TEST_F7_IM_SWIFT_DEMO`。合同通过标准输入发送临时授权材料，模拟器探针只输出动作回执。
 
 ## P2P 发现、直连与离线邮箱
 
@@ -201,7 +208,7 @@ MP_F7_IOS_TEST_LOG="$demo_build/im-ui.log" \
 python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 ```
 
-脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。
+脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_host_demo_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。服务端按租户、宿主和会话读取 PostgreSQL 的消息位置，确认两条在线消息和五条补齐消息都与 SDK 一致。
 
 ## Dimina 发布启动与一次性桥合同
 

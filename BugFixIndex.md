@@ -701,3 +701,4 @@
 | 2026-12-05 | BF-20261205-DIST-SEARCH-SORT-01 | 分发搜索分页采用了引擎默认排序 | MVP2 / 搜索适配器 | 原生请求未传排序字段，等相关度候选的页位置随引擎变化 | 两种引擎真实请求验证过滤后空页、宿主解绑状态变更及下一页顺序 | [详情](docs/bugfix/BugFix-20261205-dist-search-sort.md) |
 | 2026-12-05 | BF-20261205-DIST-HYBRID-PAGE-01 | Meilisearch 混合查询的小页丢失后续语义命中 | MVP2 / 搜索适配器 | 每页一条时原生接口先报告一个关键词命中，增大偏移才出现语义候选 | 两种引擎真实签名查询核对两页结果及宿主过滤 | [详情](docs/bugfix/BugFix-20261205-dist-hybrid-pagination.md) |
 | 2026-12-05 | BF-20261205-CATALOG-NULLABLE-TYPE-01 | API 兼容检查误报未变化的可空字段 | 契约生成与兼容检查 | 单独解析的 JSON Schema 类型数组按对象引用比较 | 分别解析的目录、类型顺序变换和真实类型变更测试 | [详情](docs/bugfix/BugFix-20261205-catalog-nullable-type.md) |
+| 2026-12-05 | BF-20261205-SWIFT-HOST-IM-01 | Swift 演示私聊合同等待 SDK 综合回执 | F6 / F7 双宿主联调 | 两个 Swift 探针共用运行时名称，夹具由该名称启用 OAuth 与 Store 断言 | 本机 Auth、Wire2、PG17 双账号在线互发、断线补齐七条位置核对 | [详情](docs/bugfix/BugFix-20261205-swift-host-im-contract.md) |

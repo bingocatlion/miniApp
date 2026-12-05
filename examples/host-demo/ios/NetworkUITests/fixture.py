@@ -223,10 +223,10 @@ def run_ui_contract():
                     assert armed.wait(60), "XCUITest did not open the IM tab"
                     backend = subprocess.run(
                         [os.environ["MP_F7_IOS_BACKEND"], "--exact",
-                         "should_reconnect_bound_swift_im_over_wss", "--ignored", "--nocapture"],
+                         "should_reconnect_bound_swift_host_demo_im_over_wss", "--ignored", "--nocapture"],
                         env={
                             **os.environ, "MP_HOST_IM_UI_FIXTURE": base,
-                            "MP_TEST_F6_IM_SWIFT": str(Path(__file__).resolve()),
+                            "MP_TEST_F7_IM_SWIFT_DEMO": str(Path(__file__).resolve()),
                         },
                         timeout=180, check=False,
                     )

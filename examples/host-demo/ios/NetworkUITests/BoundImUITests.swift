@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 
 final class BoundImUITests: XCTestCase {
-    /// Exercises one visible host against a different simulator SDK account on the real gateway.
+    /// Exercises one visible host against an independent native SDK account on the real gateway.
     @MainActor
     func testPrivateChatWithBoundPeer() async throws {
         let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["MP_HOST_IM_UI_FIXTURE"])
@@ -27,6 +27,8 @@ final class BoundImUITests: XCTestCase {
         XCTAssertTrue(app.textFields["host-im-draft"].waitForExistence(timeout: 5))
         try await post("ready", to: base)
 
+        // The message row can be below the fold on narrow simulators.
+        app.swipeUp()
         let received = app.staticTexts["left-online"]
         XCTAssertTrue(received.waitForExistence(timeout: 8), "the online peer message must be visible")
         let sequence = try XCTUnwrap(Int64(received.identifier.replacingOccurrences(of: "host-im-message-", with: "")))

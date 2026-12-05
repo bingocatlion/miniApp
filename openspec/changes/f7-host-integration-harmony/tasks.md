@@ -207,6 +207,7 @@
   - 2026-12-02 iOS 私聊屏完成 Swift 模拟器目标类型检查。演示适配器通过本机 PG17、Auth 和 Wire2 WSS 的两宿主合同，在线互发两条、重连补齐五条，并核对历史及退出后句柄失效。随后用同批 `host,im` 切片在 iOS 27.2 模拟器安装启动演示，并在两个模拟器进程中复验该合同。界面双账号操作和物理设备待验。 [iOS 模拟器回执](../../../docs/gates/evidence/f7-local-ios-host-im/receipt.json)
   - 2026-12-02 Android 宿主双账号在本机 Auth、PG17 和 WSS 上在线互发两条，断开后补收五条，历史页序号一致。退出后清空界面。物理双设备和其余原生验收继续跟踪。 [Android 回执](../../../docs/gates/evidence/f7-local-android-host-im-6b195e17/receipt.json)
   - 2026-12-02 iOS 27.2 XCUITest 用真实私聊界面和独立模拟器 Swift 对端双向在线收发。界面另发五条，断线对端重连后补齐并核对历史。XCUITest 1 项通过，关闭后回到配置导入。双可视界面及物理双设备待验。 [iOS 界面合同](../../../docs/gates/evidence/f7-local-ios-host-im-ui/receipt.json)
+  - 2026-12-05 iOS 27.2 模拟器使用演示专用验收入口，实际滚动到消息区并核对界面收发。断线对端重连补齐五条，服务端回执确认消息位置 1–7。四端界面和物理双设备验收继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-f7-swift-host-im.md)
   - 2026-12-02 Harmony 宿主已接通异步 `bindApp`。本机经实际 NAPI 和 Rust 核对设备签名、账号身份、跨 App 拒绝、同 App 两份票据的独立关闭及退出。Harmony 会话 IM、ArkTS/Hvigor 及设备双账号收发待验收。 [账号绑定回执](../../../docs/gates/evidence/f7-local-harmony-app-session-8f7744f9/receipt.json)
   - 2026-12-02 Harmony 宿主的可选 IM 切片已接通 `AppSession.im()`。两个本机 Node 宿主通过实际 Harmony NAPI、Auth、隔离 PG17 和 Wire2 WSS 在线互发两条，网络中断后补齐五条，历史序号一致，宿主退出后旧句柄失效。OHOS API 13 下 `arm64-v8a` 与 `x86_64` 均通过交叉链接。Harmony HAR、真机界面与物理双设备收发待验收。 [双宿主和双架构回执](../../../docs/gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
   - 2026-12-02 Harmony demo 的实际私聊控制器通过严格 TypeScript 和四项生命周期用例。真 Auth、PG17 与 Wire2 复验双控制器私聊、断线补齐、历史和退出清理。 [控制器回执](../../../docs/gates/evidence/f7-local-harmony-demo-controller-b4819ed0/receipt.json)

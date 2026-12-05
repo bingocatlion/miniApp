@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-05",
+  "tasks": ["F6 12.1", "F7 12.1"],
+  "sourceBase": "fcf3bc9dba39",
+  "environment": {
+    "postgres": "17.12 in disposable local Docker",
+    "transport": "real Auth credential exchange and loopback TLS Wire2",
+    "launchAndDeviceRegistration": "local fixture with verified device challenge signature",
+    "xcode": "27.2 (27B48)",
+    "simulator": "iPhone 17e, iOS 27.2"
+  },
+  "rustAndSwiftContracts": {
+    "passed": 3,
+    "failed": 0,
+    "durationSeconds": 63.94,
+    "swiftSdk": "BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "swiftDemo": "BOUND_SWIFT_HOST_DEMO_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "canonicalPositions": [1, 2, 3, 4, 5, 6, 7]
+  },
+  "freshSimulatorSdk": {
+    "target": "aarch64-apple-ios-sim",
+    "features": ["host", "im", "bundled-sqlite", "client-storage-sqlite", "rustls-tls"],
+    "staticLibrarySha256": "a8b2f011b930b5b0f8bcc2135609df645fa9fec16d7127aa2364c76dc4ec0666"
+  },
+  "xctest": {
+    "name": "BoundImUITests/testPrivateChatWithBoundPeer",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "durationSeconds": 39.696,
+    "actors": "iOS demo UI and independent Swift process, both using the rebuilt simulator SDK",
+    "messageJournal": "BOUND_IM_MESSAGE_JOURNAL_PASS rows=7 first=1 last=7",
+    "backendResult": "BOUND_SWIFT_HOST_DEMO_IM_PASS hosts=2 online=2 offline=5 history=5",
+    "backendDurationSeconds": 31.07
+  },
+  "remaining": ["F7 11.1 real distribution bootstrap on four demo hosts", "F7 12.1 complete platform and physical device coverage"]
+}

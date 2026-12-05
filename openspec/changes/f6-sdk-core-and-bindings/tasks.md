@@ -399,6 +399,7 @@
   - Kotlin/JVM 两个独立进程通过生成绑定和本机原生库运行同一合同。JNA 设备签名、双向收发、真实 TCP 断链后五条回调和历史页均已核验，退出拒绝旧句柄。Android 设备和预发仍待验收。 [Kotlin 合同](../../../docs/detailed-design/sdk/bindings.md#kotlin-jvm-私聊实库合同)
   - API 34 Android 模拟器内的两个独立 SDK 实例使用生成 Kotlin 绑定。Auth 验证设备签名并签发 Wire2 凭据。本地 WSS 核验双向收发、断线重连、五条离线私聊回补和退出拒绝旧句柄。真机宿主演示及预发仍待验收。 [Android 合同](../../../docs/detailed-design/sdk/bindings.md#android-私聊实库合同)
   - 2026-12-03 移除旧集成客户端构造入口后，两个新生成的 Swift 宿主进程通过本机 Auth、Wire2 WSS 和隔离 PG17.12 复验。在线双向发送两条，重连后补齐五条并核对历史，退出后拒绝旧句柄。 [回归回执](../../../docs/gates/evidence/f6-local-native-platform-client/receipt.json)
+  - 2026-12-05 分别复验 Swift SDK 综合探针和 iOS 演示适配器。两条本机合同均核对双向两条、断线补齐五条、历史页及登出，服务端同租户、宿主和会话的持久位置为 1–7。四端分发接入仍由 F7 11.1 跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-f7-swift-host-im.md)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
   - 2026-12-01 本机两个独立 SDK 进程在平台真实凭据、WSS 与 PG17 上复验认证直连、离线邮箱接收及确认前重拉。另通过真实回环 Iroh Relay 的 relay-only 证书握手和 1 KiB 消息回归。正式双设备记录待验收。 [本地联调与采集](../../../docs/gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
