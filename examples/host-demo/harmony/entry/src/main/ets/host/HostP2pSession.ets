@@ -70,14 +70,19 @@ export class HostP2pSession {
     return this.client.onPeer(listener);
   }
 
-  /** Changes the selected connection after the new target is authenticated. */
+  /** Commits a new target after authentication and release of the previous handle. */
   async connect(peer: P2pPeerId): Promise<void> {
     this.ensureOpen();
     const connection = await this.client.connect(peer);
-    this.ensureOpen();
-    const previous = this.connection;
+    try {
+      this.ensureOpen();
+      await this.connection?.close();
+      this.ensureOpen();
+    } catch (error) {
+      await connection.close();
+      throw error;
+    }
     this.connection = connection;
-    await previous?.close();
   }
 
   /** Sends the exact ciphertext using the active connection or its mailbox fallback. */

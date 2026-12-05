@@ -76,4 +76,6 @@ TSC="$tsc" MP_TEST_HARMONY_APPS=1 MP_TEST_HARMONY_EXPECT_IM=1 MP_TEST_HARMONY_EX
   bash sdk/bindings-harmony/scripts/test-napi-async-port.sh "$p2p_host_archive"
 ```
 
-设置 `MP_TEST_HARMONY_P2P_DEMO=1` 可用同一真实合同复验演示会话适配器。两个探针限制回环连接；设备页面和物理设备的 P2P 验收另行执行。
+设置 `MP_TEST_HARMONY_P2P_DEMO=1` 可复验演示会话适配器。设置 `MP_TEST_HARMONY_P2P_PANEL=1` 用同一合同驱动 ArkUI 页面的控制器和快照。两份独立授权会话分别发现和连接对端，双向核对各 1 KiB 密文。关闭对端后检查设备消失，继续发送并确认离线投递。重新绑定后两次读取同一邮箱项，确认之后再次读取为空，PostgreSQL 核实记录删除。
+
+回环验收使用在临时源码目录应用 [Iroh 回环补丁](../ios/Tests/Fixtures/iroh-loopback-simulator.patch) 后构建的 macOS 静态库。Node 探针限制在回环内。ArkUI 页面需要 DevEco/Hvigor 构建及实际 Harmony 运行环境验收。

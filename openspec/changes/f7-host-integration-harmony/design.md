@@ -74,6 +74,8 @@ Android P2P 本机双界面验收在同一模拟器安装两个调试应用 ID�
 
 iOS 双界面验收同样使用两个独立应用 ID。单个 XCUITest 依次激活当前操作的应用，凭据由回环夹具按角色在内存交接。两个应用各持有自己的 Keychain 访问组和运行目录。生产导入继续使用系统文件选择器。
 
+Harmony 的 P2P 界面通过会话控制器映射实际 SDK 操作和界面快照。发现行按端点更新，页面退出后丢弃未完成操作的界面结果。两份真实 NAPI 会话在本机运行同一控制器，验证双向收发、离线投递及确认。ArkUI 渲染、HAR/HAP 构建和物理设备仍以设备验收为准。
+
 ### D9. JS 壳只交付最小集
 `@mp/miniapp-sdk` 在 F 交付 `bridge.ts`、`case.ts`、`errors.ts`、`compat.ts`、`capability.ts`、`index.ts`（`mp.ready` / `env` / `canIUse`）和 `wx-compat.ts` 骨架；各模块 facade（`file.ts` 等）只放类型与调用转发，业务结果依赖宿主（F 中为 9012）。体积门禁按 `miniapp-js-api.md` §1（核心 ≤ 8 KB gzip）。
 

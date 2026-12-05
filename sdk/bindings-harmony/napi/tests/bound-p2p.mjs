@@ -49,6 +49,98 @@ async function pullMailbox(client, demoModule) {
   return demoModule ? client.syncMailbox() : (await client.mailboxSync(10)).items()
 }
 
+/** Drives the same controller as ArkUI using observations from its published presentation. */
+async function drivePanel(messages, session, panelModule) {
+  const { HostP2pController } = require(panelModule)
+  let view
+  const panel = new HostP2pController(session, next => { view = next })
+
+  /** Enters the ciphertext and checks the route shown by the real panel controller. */
+  async function send(payload, delivery) {
+    panel.setDraft(payload)
+    assert.equal(view.draft, payload)
+    await panel.send()
+    assert.equal(view.receipt?.delivery, delivery, view.status)
+    assert.equal(view.draft, '')
+    return view.receipt.trace_id
+  }
+
+  await panel.listen()
+  assert.ok(view.listener, view.status)
+  const listener = view.listener
+  await panel.listen()
+  assert.deepEqual(view.listener, listener)
+  report('LISTENER', JSON.stringify(listener.endpoint_id))
+  for await (const line of messages) {
+    const command = decode(line)
+    const payload = Buffer.alloc(1024, command.payload_byte ?? 0x6e).toString('base64')
+    switch (command.action) {
+      case 'peer_event': {
+        await panel.discover()
+        assert.equal(view.status, `发现 ${view.peers.length} 台设备`)
+        const found = view.peers.some(item => item.id.endpoint_id === command.peer.endpoint_id)
+        assert.equal(found, command.found)
+        report('PEER_EVENT', String(found))
+        break
+      }
+      case 'send': {
+        const selected = view.peers.find(item => item.id.endpoint_id === command.peer.endpoint_id)
+        assert.ok(selected && !selected.same_user)
+        assert.deepEqual(selected.id, command.peer)
+        await panel.connect(selected.id)
+        assert.deepEqual(view.connected, selected.id, view.status)
+        report('SENT', await send(payload, 'sent'))
+        break
+      }
+      case 'receive': {
+        const row = await waitFor(async () => {
+          await panel.receive()
+          return view.direct.find(item => item.trace_id === command.trace_id)
+        }, 'panel direct message')
+        assert.equal(row.endpoint_id, command.peer.endpoint_id)
+        assert.equal(row.encrypted_payload_b64, payload)
+        report('RECEIVED', row.trace_id)
+        break
+      }
+      case 'send_offline':
+        report('QUEUED', await send(offlinePayload, 'queued'))
+        break
+      case 'check_mailbox_empty':
+        await panel.syncMailbox()
+        assert.deepEqual(view.mailbox, [])
+        assert.equal(view.status, '待处理 0 条')
+        report('MAILBOX_EMPTY', '')
+        break
+      case 'sync_mailbox': {
+        await panel.syncMailbox()
+        assert.equal(view.status, '待处理 1 条')
+        const first = view.mailbox
+        assert.equal(first.length, 1)
+        assert.equal(first[0].trace_id, command.trace_id)
+        assert.equal(first[0].encrypted_payload_b64, offlinePayload)
+        await panel.syncMailbox()
+        assert.deepEqual(view.mailbox, first)
+        await panel.acknowledgeMailbox()
+        assert.equal(view.status, '已确认 1 条')
+        assert.deepEqual(view.mailbox, [])
+        await panel.syncMailbox()
+        assert.equal(view.status, '待处理 0 条')
+        assert.deepEqual(view.mailbox, [])
+        report('MAILBOX_SYNC', first[0].trace_id)
+        break
+      }
+      case 'unbind':
+        panel.dispose()
+        session.close()
+        await assert.rejects(session.discover(), /P2P session is closed/)
+        return
+      default:
+        assert.fail('unexpected Harmony P2P panel command')
+    }
+  }
+  assert.fail('Harmony P2P panel command stream ended before close')
+}
+
 /** Exercises direct Iroh and real mailbox replay using one bound app and independent device. */
 async function drive() {
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
@@ -82,6 +174,7 @@ async function drive() {
   })
   try {
     const demoModule = process.env.MP_TEST_HARMONY_P2P_DEMO_MODULE
+    const panelModule = process.env.MP_TEST_HARMONY_P2P_PANEL_MODULE
     let launch
     let client
     if (demoModule) {
@@ -96,6 +189,7 @@ async function drive() {
       })
       client = await app.p2p()
     }
+    if (panelModule) return await drivePanel(messages, client, panelModule)
     const peer = await client.listen()
     assert.deepEqual(await client.listen(), peer)
     report('LISTENER', encodePeer(peer))

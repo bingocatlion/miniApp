@@ -12,6 +12,7 @@ const source = new URL('../entry/src/main/ets/host/', import.meta.url)
 const require = createRequire(import.meta.url)
 let stage
 let HostP2pSession
+let HostP2pController
 
 before(async () => {
   stage = await mkdtemp(join(tmpdir(), 'mp-harmony-p2p-session-'))
@@ -19,6 +20,7 @@ before(async () => {
   await mkdir(join(stage, 'node_modules/libmp_sdk_napi.so'), { recursive: true })
   await Promise.all([
     copyFile(new URL('HostP2pSession.ets', source), join(stage, 'HostP2pSession.ts')),
+    copyFile(new URL('HostP2pController.ets', source), join(stage, 'HostP2pController.ts')),
     copyFile(new URL('HostP2pPayload.ets', source), join(stage, 'HostP2pPayload.ts')),
     copyFile(new URL('sdk/bindings-harmony/ets/MpSdk.ets', root), join(stage, 'MpSdk.ts')),
     copyFile(new URL('sdk/bindings-harmony/ets/types/libmp_sdk_napi/index.d.ts', root),
@@ -29,8 +31,9 @@ before(async () => {
   ])
   const tsc = process.env.TSC ?? fileURLToPath(new URL('sdk/platforms/web/node_modules/.bin/tsc', root))
   execFileSync(tsc, ['--strict', '--target', 'ES2022', '--module', 'commonjs', '--esModuleInterop',
-    '--outDir', 'build', 'HostP2pSession.ts'], { cwd: stage, stdio: 'inherit' })
+    '--outDir', 'build', 'HostP2pController.ts'], { cwd: stage, stdio: 'inherit' })
   HostP2pSession = require(join(stage, 'build/HostP2pSession.js')).HostP2pSession
+  HostP2pController = require(join(stage, 'build/HostP2pController.js')).HostP2pController
 })
 
 after(async () => {
@@ -112,4 +115,105 @@ test('pulling does not acknowledge and a failed acknowledgement keeps the exact 
   assert.deepEqual(await session.acknowledgeMailbox(), { deleted_item_ids: ['queued-item'], missing_item_ids: [] })
   await assert.rejects(session.acknowledgeMailbox(), /No pending mailbox batch/)
   assert.deepEqual(calls.at(-1), ['ack', 'queued-item'])
+})
+
+test('panel registration publishes the certified listener and exact endpoint', async () => {
+  const { sdk, peer } = fixture()
+  const session = await HostP2pSession.bind(sdk, 'demo_harmony', 'fixture-user')
+  const views = []
+  const panel = new HostP2pController(session, view => views.push(view))
+  await panel.listen()
+  assert.equal(views[0].busy, true)
+  assert.equal(views.at(-1).busy, false)
+  assert.deepEqual(views.at(-1).listener, peer)
+  assert.equal(views.at(-1).status, `本机设备 ${peer.device_id} 已登记`)
+})
+
+test('panel discovery replaces a rotated endpoint and sending preserves the draft until acceptance', async () => {
+  const { sdk, client, calls, peer } = fixture()
+  let advertised = peer
+  const rotated = { ...peer, endpoint_id: 'rotated-listener' }
+  const receipt = { trace_id: 'mailbox-trace', delivery: 'queued' }
+  let rejectSend = true
+  client.discover = async () => [{ id: advertised, display_name: 'Fixture peer', same_user: false }]
+  client.connect = async selected => {
+    calls.push(['connect', selected])
+    return {
+      async send(payload) {
+        calls.push(['send', payload])
+        if (rejectSend) throw Object.assign(new Error('temporary rejection'), { code: 9010 })
+        return receipt
+      },
+    }
+  }
+  const session = await HostP2pSession.bind(sdk, 'demo_harmony', 'fixture-user')
+  let view
+  const panel = new HostP2pController(session, value => { view = value })
+  await panel.discover()
+  const previous = view
+  advertised = rotated
+  await panel.discover()
+  assert.deepEqual(previous.peers.map(item => item.id), [peer])
+  assert.deepEqual(view.peers.map(item => item.id), [rotated])
+  await panel.connect(view.peers[0].id)
+  assert.equal(view.connected.endpoint_id, rotated.endpoint_id)
+  assert.deepEqual(calls.at(-1), ['connect', rotated])
+  panel.setDraft('QQ==')
+  await panel.send()
+  assert.equal(view.status, '操作失败（9010）')
+  assert.equal(view.draft, 'QQ==')
+  assert.equal(view.receipt, null)
+  rejectSend = false
+  await panel.send()
+  assert.equal(view.draft, '')
+  assert.deepEqual(view.receipt, receipt)
+  assert.deepEqual(calls.slice(-2), [['send', 'QQ=='], ['send', 'QQ==']])
+})
+
+test('disposing a busy panel prevents its response from updating a later presentation', async () => {
+  const { sdk, client, peer } = fixture()
+  let complete
+  const pending = new Promise(resolve => { complete = resolve })
+  let lifetime = 0
+  client.listen = () => { lifetime++; return pending }
+  const session = await HostP2pSession.bind(sdk, 'demo_harmony', 'fixture-user')
+  const views = []
+  const panel = new HostP2pController(session, value => views.push(value))
+  const operation = panel.listen()
+  await panel.listen()
+  assert.equal(lifetime, 1)
+  assert.equal(views.at(-1).busy, true)
+  panel.dispose()
+  complete(peer)
+  await operation
+  assert.equal(views.length, 1)
+  await panel.listen()
+  assert.equal(lifetime, 1)
+  assert.equal(views[0].listener, null)
+})
+
+test('a failed peer switch keeps the displayed target and the actual send target aligned', async () => {
+  const { sdk, client, peer, calls } = fixture()
+  const other = { ...peer, device_id: '9007199254740995', endpoint_id: 'other-node' }
+  client.connect = async target => ({
+    async close() {
+      calls.push(['release', target.endpoint_id])
+      if (target === peer) throw Object.assign(new Error('release was interrupted'), { code: 4010 })
+    },
+    async send(payload) {
+      calls.push(['send-to', target.endpoint_id, payload])
+      return { trace_id: 'sent-trace', delivery: 'sent' }
+    },
+  })
+  const session = await HostP2pSession.bind(sdk, 'demo_harmony', 'fixture-user')
+  let view
+  const panel = new HostP2pController(session, value => { view = value })
+  await panel.connect(peer)
+  await panel.connect(other)
+  assert.equal(view.status, '操作失败（4010）')
+  assert.equal(view.connected.endpoint_id, peer.endpoint_id)
+  panel.setDraft('QQ==')
+  await panel.send()
+  assert.deepEqual(calls.at(-1), ['send-to', peer.endpoint_id, 'QQ=='])
+  assert.deepEqual(calls.filter(call => call[0] === 'release'), [['release', peer.endpoint_id], ['release', other.endpoint_id]])
 })

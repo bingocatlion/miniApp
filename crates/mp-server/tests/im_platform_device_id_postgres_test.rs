@@ -1437,6 +1437,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_ANDROID_P2P_RECEIVER_UI_PASS ")
                 || line.starts_with("BOUND_ANDROID_P2P_DUAL_UI_PASS ")
                 || line.starts_with("BOUND_IOS_P2P_DUAL_UI_PASS ")
+                || line.starts_with("BOUND_HARMONY_P2P_PANEL_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_SWIFT_HOST_DEMO_IM_PASS ")
                 || line.starts_with("BOUND_IM_MESSAGE_JOURNAL_PASS ")
@@ -6068,9 +6069,12 @@ async fn verify_bound_p2p_link(
         == Some(std::ffi::OsStr::new("1"));
     let ios_dual_screen = std::env::var_os("MP_TEST_F7_IOS_P2P_DUAL_SCREEN").as_deref()
         == Some(std::ffi::OsStr::new("1"));
+    let harmony_panel = std::env::var_os("MP_TEST_F7_HARMONY_P2P_PANEL").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
     assert!(!(ios_dual_screen && android_receiver_screen));
-    let dual_screen = android_dual_screen || ios_dual_screen;
-    let receiver_screen = android_receiver_screen || ios_dual_screen;
+    assert!(!(harmony_panel && (ios_dual_screen || android_receiver_screen)));
+    let dual_presentation = android_dual_screen || ios_dual_screen || harmony_panel;
+    let receiver_presentation = android_receiver_screen || ios_dual_screen || harmony_panel;
     if android_dual_screen {
         assert!(
             android_receiver_screen,
@@ -6088,7 +6092,7 @@ async fn verify_bound_p2p_link(
     }
     let mut left = NativeHostProbe::start(probe, &args, first).await;
     // The two applications on a single device need separate foreground launches.
-    let left_screen_listener = if dual_screen {
+    let left_screen_listener = if android_dual_screen || ios_dual_screen {
         Some(left.read("BOUND_P2P_LISTENER ").await)
     } else {
         None
@@ -6101,8 +6105,8 @@ async fn verify_bound_p2p_link(
             right.read("BOUND_P2P_LISTENER ")
         ),
     };
-    let left_peer = read_bound_p2p_peer(seed, &left_peer, app_id, dual_screen);
-    let right_peer = read_bound_p2p_peer(seed, &right_peer, app_id, receiver_screen);
+    let left_peer = read_bound_p2p_peer(seed, &left_peer, app_id, dual_presentation);
+    let right_peer = read_bound_p2p_peer(seed, &right_peer, app_id, receiver_presentation);
     assert_eq!(left_peer.app_id, app_id);
     assert_eq!(right_peer.app_id, app_id);
     assert_ne!(left_peer.account_id, right_peer.account_id);
@@ -6112,7 +6116,7 @@ async fn verify_bound_p2p_link(
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "true");
     let sent =
         verify_direct_p2p_payload(&mut left, &left_peer, &mut right, &right_peer, 0x6e).await;
-    if dual_screen {
+    if dual_presentation {
         right
             .write(json!({"action": "peer_event", "peer": left_peer, "found": true}))
             .await;
@@ -6163,7 +6167,8 @@ async fn verify_bound_p2p_link(
     left.finish().await;
     let mut restarted = NativeHostProbe::start(probe, &args, second).await;
     let restarted_listener = restarted.read("BOUND_P2P_LISTENER ").await;
-    let restarted_peer = read_bound_p2p_peer(seed, &restarted_listener, app_id, receiver_screen);
+    let restarted_peer =
+        read_bound_p2p_peer(seed, &restarted_listener, app_id, receiver_presentation);
     assert_eq!(restarted_peer.device_id, right_peer.device_id);
     assert_ne!(restarted_peer.endpoint_id, right_peer.endpoint_id);
     restarted
@@ -6171,7 +6176,7 @@ async fn verify_bound_p2p_link(
         .await;
     assert_eq!(restarted.read("BOUND_P2P_MAILBOX_SYNC ").await, queued);
     restarted.finish().await;
-    if receiver_screen {
+    if receiver_presentation {
         #[derive(QueryableByName)]
         struct RemainingMailboxItems {
             #[diesel(sql_type = BigInt)]
@@ -6190,7 +6195,9 @@ async fn verify_bound_p2p_link(
     if android_receiver_screen {
         println!("BOUND_ANDROID_P2P_RECEIVER_UI_PASS direct_bytes=1024 mailbox_bytes=1024 replayed=1 acknowledged=1");
     }
-    if ios_dual_screen {
+    if harmony_panel {
+        println!("BOUND_HARMONY_P2P_PANEL_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
+    } else if ios_dual_screen {
         println!("BOUND_IOS_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");
     } else if android_dual_screen {
         println!("BOUND_ANDROID_P2P_DUAL_UI_PASS direct_messages=2 bytes_each=1024 peers_discovered=2 peers_disappeared=1 queued=1 acknowledged=1");

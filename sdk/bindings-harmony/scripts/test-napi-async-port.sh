@@ -61,14 +61,20 @@ if [[ -n "${TSC:-}" ]]; then
       "$MP_TEST_HARMONY_WSS_TEST" --ignored --exact should_reconnect_bound_harmony_im_over_wss --nocapture
   fi
   if [[ -n "${MP_TEST_HARMONY_P2P_TEST:-}" ]]; then
-    if [[ "${MP_TEST_HARMONY_P2P_DEMO:-}" == 1 ]]; then
+    if [[ "${MP_TEST_HARMONY_P2P_DEMO:-}" == 1 || "${MP_TEST_HARMONY_P2P_PANEL:-}" == 1 ]]; then
       mkdir -p "$stage/ts/node_modules/@mp/sdk"
       printf "export * from '../../../MpSdk'\n" > "$stage/ts/node_modules/@mp/sdk/index.d.ts"
       demo_host="$here/../../examples/host-demo/harmony/entry/src/main/ets/host"
       cp "$demo_host/HostP2pSession.ets" "$stage/ts/HostP2pSession.ts"
       cp "$demo_host/HostP2pPayload.ets" "$stage/ts/HostP2pPayload.ts"
+      demo_module="HostP2pSession.ts"
+      if [[ "${MP_TEST_HARMONY_P2P_PANEL:-}" == 1 ]]; then
+        cp "$demo_host/HostP2pController.ets" "$stage/ts/HostP2pController.ts"
+        demo_module="HostP2pController.ts"
+        export MP_TEST_HARMONY_P2P_PANEL_MODULE="$stage/ts/build/HostP2pController.js"
+      fi
       "$TSC" --strict --target ES2022 --module commonjs --esModuleInterop \
-        --outDir "$stage/ts/build" "$stage/ts/HostP2pSession.ts"
+        --outDir "$stage/ts/build" "$stage/ts/$demo_module"
       export MP_TEST_HARMONY_P2P_DEMO_MODULE="$stage/ts/build/HostP2pSession.js"
     fi
     cat > "$stage/loopback.sb" <<'POLICY'
@@ -85,6 +91,7 @@ PROBE
     MP_TEST_HARMONY_SDK_MODULE="$stage/ts/build/MpSdk.js" \
       MP_TEST_HARMONY_P2P_SANDBOX="$stage/loopback.sb" \
       MP_TEST_HARMONY_P2P_PROBE="$here/napi/tests/bound-p2p.mjs" \
+      MP_TEST_F7_HARMONY_P2P_PANEL="${MP_TEST_HARMONY_P2P_PANEL:-0}" \
       MP_TEST_F6_P2P_LISTENER="$stage/p2p-probe" \
       "$MP_TEST_HARMONY_P2P_TEST" --exact should_register_a_certified_p2p_endpoint_from_the_bound_sdk --nocapture
   fi
