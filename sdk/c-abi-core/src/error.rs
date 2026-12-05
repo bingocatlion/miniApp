@@ -64,6 +64,8 @@ pub struct FfiError {
     pub details: Option<Value>,
     /// Whether retrying the same call may succeed.
     pub retryable: bool,
+    #[cfg(feature = "real-kernel")]
+    sdk_record: Option<Box<mp_sdk_core::SdkErrorRecord>>,
 }
 
 impl FfiError {
@@ -74,11 +76,18 @@ impl FfiError {
             phrase: phrase.into(),
             details: None,
             retryable: false,
+            #[cfg(feature = "real-kernel")]
+            sdk_record: None,
         }
     }
 
     /// Attaches `details`.
     pub fn with_details(mut self, details: Value) -> Self {
+        #[cfg(feature = "real-kernel")]
+        if let Some(record) = &mut self.sdk_record {
+            record.details = Some(details);
+            return self;
+        }
         self.details = Some(details);
         self
     }
@@ -130,6 +139,10 @@ impl FfiError {
     /// Plain error body for non-bridge calls (`create`, `prepare_launch`, `shutdown`):
     /// `{code, error_key, message, retryable, details}`.
     pub fn to_json(&self) -> String {
+        #[cfg(feature = "real-kernel")]
+        if let Some(record) = &self.sdk_record {
+            return record.to_json();
+        }
         json!({
             "code": self.code,
             "error_key": error_key_for(self.code),
@@ -146,16 +159,47 @@ impl FfiError {
     /// `qualified_event` is the wire event name `<Module>.<event>`; `request_id` is `__mp.rid`
     /// when known.
     pub fn to_bridge_fail_json(&self, qualified_event: &str, request_id: Option<&str>) -> String {
+        let (key, request_id, details) = self.bridge_fields(request_id);
         json!({
             "errCode": self.code,
             "errMsg": format!("{qualified_event}:fail {}", self.phrase),
             "code": self.code,
-            "error_key": error_key_for(self.code),
+            "error_key": key,
             "request_id": request_id,
             "retryable": self.retryable,
-            "details": self.details,
+            "details": details,
         })
         .to_string()
+    }
+
+    /// Selects canonical response metadata while preserving the bridge call's request identifier.
+    fn bridge_fields<'a>(
+        &'a self,
+        request_id: Option<&'a str>,
+    ) -> (&'a str, Option<&'a str>, Option<&'a Value>) {
+        #[cfg(feature = "real-kernel")]
+        if let Some(record) = &self.sdk_record {
+            return (
+                &record.error_key,
+                request_id.or(record.request_id.as_deref()),
+                record.details.as_ref(),
+            );
+        }
+        (error_key_for(self.code), request_id, self.details.as_ref())
+    }
+}
+
+#[cfg(feature = "real-kernel")]
+impl From<mp_sdk_core::SdkErrorRecord> for FfiError {
+    /// Keeps the real kernel's error record for response bodies and a short phrase for diagnostics.
+    fn from(record: mp_sdk_core::SdkErrorRecord) -> Self {
+        Self {
+            code: record.code,
+            phrase: "platform SDK operation failed".into(),
+            details: None,
+            retryable: record.retryable,
+            sdk_record: Some(Box::new(record)),
+        }
     }
 }
 

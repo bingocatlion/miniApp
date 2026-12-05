@@ -41,7 +41,8 @@ impl SdkError {
 /// Convert core SDK error to a JavaScript-friendly error object.
 ///
 /// The returned value is a `js_sys::Error` with additional structured fields:
-/// `type`, `name`, `message`, `code`, and optional `apiCode`.
+/// `type`, `name`, `message`, `code`, and optional `apiCode`. Platform responses also retain the
+/// full SDK error record.
 pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
     use js_sys::{Error as JsError, Object, Reflect};
 
@@ -85,6 +86,11 @@ pub fn sdk_error_to_js_value(error: mp_sdk_core::errors::SdkError) -> JsValue {
             &JsValue::from_str("apiCode"),
             &JsValue::from_f64(code as f64),
         );
+    }
+    if let mp_sdk_core::errors::SdkError::Platform(record) = &error {
+        if let Ok(data) = js_sys::JSON::parse(&record.to_json()) {
+            Object::assign(&js_object, &Object::from(data));
+        }
     }
 
     js_value

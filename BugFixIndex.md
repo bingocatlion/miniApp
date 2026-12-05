@@ -705,3 +705,4 @@
 | 2026-12-05 | BF-20261205-SDK-OAUTH-ERROR-01 | SDK 将标准 OAuth 拒绝误判为网络故障 | F6 / SDK HTTP 与 IM 凭据 | 旧解码要求错误体包含数字码 | SC-07 全码契约、标准 OAuth 错误名与 IM 凭据回环 | [详情](docs/bugfix/BugFix-20261205-sdk-oauth-error-mapping.md) |
 | 2026-12-05 | BF-20261205-NATIVE-IM-ERROR-01 | 原生 IM 凭据错误丢失平台记录 | F6 / Swift、Kotlin 绑定 | SDK 错误进入 UniFFI 前被转换成通用错误分类 | 回环 `slow_down` 与 UniFFI 记录读回，启动分类 `1206` | [详情](docs/bugfix/BugFix-20261205-native-im-platform-error-details.md) |
 | 2026-12-05 | BF-20261205-SDK-LOCAL-ERROR-01 | SDK 本地码与运行时错误状态不完整 | F6 / SDK 错误、Store、媒体、IM | 手工本地词典缺码，写入代次与媒体任务丢失分类，IM 回调只识别旧变体 | 全量本地码与三语词条、Store 代次、媒体任务回读及 IM 拒绝事件 | [详情](docs/bugfix/BugFix-20261205-sdk-local-error-catalog.md) |
+| 2026-12-05 | BF-20261205-SDK-ERROR-RECORD-01 | C ABI 与 WASM 丢失服务端错误记录 | F6 / SDK 绑定 | 跨语言转换逐层重建错误响应并丢弃服务端字段 | 审批拒绝、设备登记拒绝与旧 JS Error 包装器 | [详情](docs/bugfix/BugFix-20261205-sdk-error-record-boundaries.md) |

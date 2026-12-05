@@ -835,6 +835,8 @@ fn platform_retry_class(error: &mp_sdk_core::SdkError) -> Option<mp_sdk_core::Re
 }
 ```
 
+从平台或 IM 协议错误生成对外响应时，Rust 可以调用 `SdkErrorRecord::from(error)`。服务端记录保留原有字段，本地错误通过目录生成稳定错误键和显示文案。C ABI 与 WASM Host 共同使用此记录。旧的 WASM `Error` 对象也携带平台响应里的请求 ID、详情和恢复类别。
+
 Rust 的 `codes.rs` 和 `docs/contracts/error-codes.json` 由 `node scripts/gen-sdk.mjs` 生成。OAuth 错误名对应多个码时，无数字字段的响应使用词典同一行的首个码，例如 `invalid_client` 对应 `3410`，`invalid_grant` 对应 `3411`。有数字字段时保留具体的服务端码。未知数字码保留原值，恢复类别为 R0。
 
 **SDK 本地错误码（`error-codes.md` 保留段 9000–9099 的唯一定义处）**；均不经服务端，i18n key 前缀 `sdk.`，三语言词条随 SDK 发布：

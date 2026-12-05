@@ -1,12 +1,10 @@
 //! Error records shared by the platform HTTP clients.
 
-use std::fmt;
-
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{value::RawValue, Value};
 
 /// Recovery policy from the platform error dictionary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum RetryClass {
     /// Return the error to the caller.
     R0,
@@ -41,47 +39,11 @@ impl RetryClass {
     }
 }
 
-/// A rejected platform request with its display and recovery metadata.
-#[derive(Clone)]
-pub struct PlatformError {
-    /// Numeric platform code, even when it is newer than this SDK.
-    pub code: i32,
-    /// Localization key, copied from the envelope when present.
-    pub error_key: String,
-    /// Server-provided text for display.
-    pub message: String,
-    /// Server request identifier for support and correlation.
-    pub request_id: Option<String>,
-    /// Structured server-provided context.
-    pub details: Option<Value>,
-    /// The dictionary's retryable flag, subject to request-level replay rules.
-    pub retryable: bool,
-    /// The dictionary's recovery policy.
-    pub retry_class: RetryClass,
-}
-
-impl fmt::Display for PlatformError {
-    /// Writes a safe summary for logs and error chains.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "platform request rejected (code {})", self.code)
-    }
-}
-
-impl fmt::Debug for PlatformError {
-    /// Omits all server-provided strings and details from diagnostic output.
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("PlatformError")
-            .field("code", &self.code)
-            .field("retry_class", &self.retry_class)
-            .finish_non_exhaustive()
-    }
-}
-
-impl std::error::Error for PlatformError {}
+/// Compatibility name for the SDK error record returned by a platform HTTP endpoint.
+pub type PlatformError = crate::SdkErrorRecord;
 
 /// Looks up an SDK-known server code without copying metadata.
-fn code_metadata(code: i32) -> Option<(&'static str, bool, RetryClass)> {
+pub(crate) fn code_metadata(code: i32) -> Option<(&'static str, bool, RetryClass)> {
     let codes = crate::codes::CODES;
     let index = codes.binary_search_by_key(&code, |entry| entry.0).ok()?;
     let (_, key, retryable, class) = codes[index];

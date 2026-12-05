@@ -13,7 +13,7 @@ use mp_sdk_core::{
     developer_auth::{ConsentDecision, ConsentPrompt, ConsentUi},
     device_session::DeviceSigner,
     native_account::{NativeLoginIdKind, NativeLoginProof, NativeOtpPurpose},
-    MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
+    MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError, SdkErrorRecord,
 };
 use send_wrapper::SendWrapper;
 use serde::{Deserialize, Serialize};
@@ -71,6 +71,15 @@ export interface HostLaunchPlan {
     entry_path: string | null;
     from_cache?: boolean;
     version_code?: number;
+}
+export interface HostErrorRecord {
+    code: number;
+    error_key: string;
+    message: string;
+    retryable: boolean;
+    retry_class: 'R0' | 'R1' | 'R2' | 'R3' | 'R4';
+    request_id?: string;
+    details?: unknown;
 }
 export interface HostReadiness {
     foundation: 'cold' | 'ready' | 'stopping' | 'stopped';
@@ -680,38 +689,20 @@ fn object(value: &impl Serialize) -> Result<JsValue, JsValue> {
 
 /// Maps state errors without emitting raw configuration or host credentials.
 fn failure(code: i32, message: &str) -> JsValue {
-    let local = mp_sdk_core::LocalErrorInfo::for_code(code);
-    serde_wasm_bindgen::to_value(&HostError {
-        code,
-        message,
-        error_key: local.map(|info| info.error_key),
-        retryable: local.map(|info| info.retryable),
-        retry_class: local.map(|info| info.retry_class.as_str()),
+    serialize_failure(SdkErrorRecord {
+        message: message.into(),
+        ..SdkErrorRecord::from_code(code)
     })
-    .unwrap_or(JsValue::NULL)
 }
 
-#[derive(Serialize)]
-struct HostError<'a> {
-    code: i32,
-    message: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_key: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    retryable: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    retry_class: Option<&'static str>,
+/// Serializes nested error details with JSON object semantics for JavaScript clients.
+fn serialize_failure(record: SdkErrorRecord) -> JsValue {
+    js_sys::JSON::parse(&record.to_json()).unwrap_or(JsValue::NULL)
 }
 
-/// Preserves core platform error codes at the JS boundary.
+/// Projects core failures through the shared SDK record at the JavaScript boundary.
 fn sdk_failure(error: SdkError) -> JsValue {
-    if matches!(error, SdkError::Parse(_) | SdkError::SerializationError(_)) {
-        return failure(1000, "platform host operation failed");
-    }
-    match error.local_error() {
-        Some(info) => failure(info.code, info.message("en-US")),
-        None => failure(error.error_code(), "platform host operation failed"),
-    }
+    serialize_failure(error.into())
 }
 
 /// Reports that a host handle has already been closed.

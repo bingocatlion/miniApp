@@ -78,6 +78,7 @@ pub mod data_models;
 pub mod developer_auth;
 pub mod device_session;
 pub mod error;
+mod error_record;
 pub mod errors;
 pub mod facade;
 pub mod file;
@@ -185,6 +186,7 @@ pub use conversations::{
 #[cfg(feature = "im")]
 pub use dialog_id::{DialogId, PeerType as DialogPeerType};
 pub use error::{SdkError, SdkResult};
+pub use error_record::SdkErrorRecord;
 #[cfg(feature = "updates")]
 pub use facade::HostIdentity;
 pub use facade::{MpConfig, MpSdk, MpSdkBuilder};

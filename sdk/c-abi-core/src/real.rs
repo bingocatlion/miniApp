@@ -17,7 +17,7 @@ use mp_sdk_core::{
     device_session::DeviceSigner,
     mini_updates::launch::LaunchOptions,
     runtime::RuntimeHolder,
-    HostIdentity, MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkResult,
+    HostIdentity, MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkErrorRecord, SdkResult,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -668,23 +668,60 @@ impl SdkKernel for RealKernel {
     }
 }
 
-/// Maps non-bridge failures without leaking paths, credentials or platform error text.
+/// Maps native-specific reasons and carries service rejections to the completion callback.
 fn sdk_error(error: SdkError) -> FfiError {
-    match error {
-        SdkError::NotInitialized => FfiError::not_initialized(),
-        SdkError::ConfigurationError(_) | SdkError::InvalidInput(_) => {
-            FfiError::invalid_with_reason("invalid_config")
-        }
-        SdkError::Parse(_) | SdkError::SerializationError(_) => {
-            FfiError::new(1000, "platform SDK operation failed")
-        }
-        error if error.error_code() == 1302 => FfiError::ticket_mismatch(),
-        error => match error.local_error() {
-            Some(info) => FfiError {
-                retryable: info.retryable,
-                ..FfiError::new(info.code, info.message("en-US"))
-            },
-            None => FfiError::new(error.error_code(), "platform SDK operation failed"),
+    let record = match error {
+        SdkError::ConfigurationError(_) | SdkError::InvalidInput(_) => SdkErrorRecord {
+            message: "invalid config".into(),
+            details: Some(json!({"reason": "invalid_config"})),
+            ..SdkErrorRecord::from_code(1001)
         },
+        SdkError::Api { code: 1302, .. } => SdkErrorRecord {
+            message: "ticket mismatch".into(),
+            details: Some(json!({"reason": "ticket_mismatch"})),
+            ..SdkErrorRecord::from_code(1302)
+        },
+        error => error.into(),
+    };
+    record.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The real kernel returns the issuer's failure record to the C ABI consumer.
+    #[test]
+    fn preserves_platform_rejection_in_the_c_abi_response() {
+        let error = SdkError::from(Box::new(mp_sdk_core::PlatformError {
+            code: 3902,
+            error_key: "fixture.approval_pending".into(),
+            message: "Approval has been submitted".into(),
+            request_id: Some("fixture-c-abi-request".into()),
+            details: Some(serde_json::json!({"approval_id":"fixture-approval"})),
+            retryable: false,
+            retry_class: mp_sdk_core::RetryClass::R4,
+        }));
+        let error = sdk_error(error);
+        let response: serde_json::Value = serde_json::from_str(&error.to_json()).unwrap();
+        assert_eq!(response["code"], 3902);
+        assert_eq!(response["error_key"], "fixture.approval_pending");
+        assert_eq!(response["message"], "Approval has been submitted");
+        assert_eq!(response["request_id"], "fixture-c-abi-request");
+        assert_eq!(response["details"]["approval_id"], "fixture-approval");
+        assert_eq!(response["retryable"], false);
+        assert_eq!(response["retry_class"], "R4");
+
+        let bridge: serde_json::Value = serde_json::from_str(
+            &error.to_bridge_fail_json("MPIM.connect", Some("bridge-request-id")),
+        )
+        .unwrap();
+        assert_eq!(bridge["request_id"], "bridge-request-id");
+        assert_eq!(bridge["error_key"], "fixture.approval_pending");
+        assert_eq!(bridge["details"], response["details"]);
+        assert_eq!(
+            bridge["errMsg"],
+            "MPIM.connect:fail platform SDK operation failed"
+        );
     }
 }
