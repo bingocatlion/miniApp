@@ -32,9 +32,11 @@ use super::TenantTx;
 
 mod history;
 mod listing;
+mod rollback;
 mod rollout;
 pub(crate) use history::list_history;
-pub(crate) use listing::DelistRelease;
+pub(crate) use listing::{ChangeListing, ListingAction, ListingResponse};
+pub(crate) use rollback::RollbackRelease;
 pub(crate) use rollout::RolloutRelease;
 
 const PUBLISHED: &str = "release.published";

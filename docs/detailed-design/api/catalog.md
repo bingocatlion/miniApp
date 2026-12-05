@@ -70,7 +70,7 @@
 | `dev.reviews.get` | `GET /versions/{ver}/reviews` | Viewer+ | | 两级结果与原因 |
 | `dev.releases.create` | `POST /apps/{app}/releases` | Admin+ | ✓ | `{version_ref, ratio, note?, expected_revision}` → 发布记录与应用修订，见 §11 |
 | `dev.releases.rollout` | `POST /releases/{rel}:rollout` | Admin+ | ✓ | `{ratio}` → 当前发布与应用修订，见 §13 |
-| `dev.releases.rollback` | `POST /apps/{app}/releases:rollback` | Admin+ | ✓ | `{to_version_ref?}`（默认上一个 stable） |
+| `dev.releases.rollback` | `POST /apps/{app}/releases:rollback` | Admin+ | ✓ | `{to_version_ref?}` → 新稳定发布与应用修订，见 §14 |
 | `dev.releases.list` | `GET /apps/{app}/releases?limit&release_cursor&event_cursor` | Viewer+ | | 发布及事件分别按游标分页，见 §13 |
 | `dev.apps.delist`、`dev.apps.relist` | `POST /apps/{app}:delist`、`POST /apps/{app}:relist` | Admin+ | ✓ | `{reason}` |
 | `dev.oauth_client.get`、`dev.oauth_client.update` | `GET /apps/{app}/oauth-client?env=`、`PATCH /apps/{app}/oauth-client?env=` | Admin+ | ✓ | `{redirect_uris[], token_endpoint_auth_method, jwks?, allowed_domains{request[],upload[],download[],socket[]}, ip_allowlist[], webhook_url?, webhook_events[], expected_revision}` |
@@ -500,6 +500,60 @@ curl --fail-with-body --request POST \
       "properties": {
         "release": { "$ref": "#/$defs/release" },
         "revision": { "type": "integer" }
+      }
+    }
+  },
+  "dev.releases.rollback": {
+    "request": {
+      "type": "object", "required": [],
+      "properties": {
+        "to_version_ref": { "type": "string", "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$" }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["release", "revision"],
+      "properties": {
+        "release": { "$ref": "#/$defs/release" },
+        "revision": { "type": "integer" }
+      }
+    }
+  }
+}
+```
+
+## 14. 回滚与重新上架
+
+回滚默认撤销活动灰度并恢复当前稳定包。没有灰度时，默认恢复最近曾全量发布的可回滚稳定包。可指定本小程序的 `to_version_ref`。回滚创建新的稳定发布和更新后的版本号。
+
+重新上架要求应用由组织主动下架并处于 `delisted`。服务端校验非空原因，清除当前下架原因并按原活动槽恢复稳定或候选版本，版本号保持原值。
+
+```sh
+curl --fail-with-body --request POST \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/apps/$MP_APP_REF/releases:rollback" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN" \
+  --header "X-Request-Id: $MP_ROLLBACK_REQUEST_ID" \
+  --header 'Content-Type: application/json' --data '{}'
+
+curl --fail-with-body --request POST \
+  "$MP_CONSOLE_ORIGIN/api/v1/dev/apps/$MP_APP_REF:relist" \
+  --header "Authorization: Bearer $MP_DEV_TOKEN" \
+  --header "X-Request-Id: $MP_RELIST_REQUEST_ID" \
+  --header 'Content-Type: application/json' --data '{"reason":"恢复对外分发"}'
+```
+
+```json catalog-dtos
+{
+  "dev.apps.relist": {
+    "request": {
+      "type": "object", "required": ["reason"],
+      "properties": { "reason": { "type": "string", "minLength": 1 } }
+    },
+    "response": {
+      "type": "object", "required": ["listing", "revision", "event_ref"],
+      "properties": {
+        "listing": { "type": "string", "enum": ["listed"] },
+        "revision": { "type": "integer" },
+        "event_ref": { "type": "string", "pattern": "^[0-9]+$" }
       }
     }
   }

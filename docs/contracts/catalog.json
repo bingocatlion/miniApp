@@ -1,5 +1,5 @@
 {
-  "contract_hash": "c207c8fb",
+  "contract_hash": "75672254",
   "methods": [
     {
       "http": {
@@ -3516,10 +3516,39 @@
       "idempotent": true,
       "paginated": false,
       "request_schema": {
-        "x-loose": true
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
       },
       "response_schema": {
-        "x-loose": true
+        "properties": {
+          "event_ref": {
+            "pattern": "^[0-9]+$",
+            "type": "string"
+          },
+          "listing": {
+            "enum": [
+              "listed"
+            ],
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "listing",
+          "revision",
+          "event_ref"
+        ],
+        "type": "object"
       },
       "revisioned": false,
       "roles": [
@@ -4630,13 +4659,70 @@
       "request_schema": {
         "properties": {
           "to_version_ref": {
+            "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
             "type": "string"
           }
         },
         "required": [],
         "type": "object"
       },
-      "response_schema": null,
+      "response_schema": {
+        "properties": {
+          "release": {
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "integer"
+              },
+              "release_ref": {
+                "pattern": "^mp_rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              },
+              "slot": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "version_code": {
+                "type": "integer"
+              },
+              "version_name": {
+                "type": "string"
+              },
+              "version_ref": {
+                "pattern": "^mp_ver_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "release_ref",
+              "version_ref",
+              "version_name",
+              "version_code",
+              "slot",
+              "ratio",
+              "state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "release",
+          "revision"
+        ],
+        "type": "object"
+      },
       "revisioned": false,
       "roles": [
         "Admin+"

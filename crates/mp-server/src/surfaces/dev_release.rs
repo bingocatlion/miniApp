@@ -5,10 +5,11 @@ use std::{sync::Arc, time::Duration};
 use actix_web::{web, HttpMessage, HttpRequest};
 use mp_contract::{
     server::{mount_scoped, Handle},
-    DevAppsDelist, DevAppsDelistRequest, DevAppsDelistResponse, DevReleasesCreate,
-    DevReleasesCreateRequest, DevReleasesCreateResponse, DevReleasesList, DevReleasesListRequest,
-    DevReleasesListResponse, DevReleasesRollout, DevReleasesRolloutRequest,
-    DevReleasesRolloutResponse, MethodSpec,
+    DevAppsDelist, DevAppsDelistRequest, DevAppsDelistResponse, DevAppsRelist,
+    DevAppsRelistRequest, DevAppsRelistResponse, DevReleasesCreate, DevReleasesCreateRequest,
+    DevReleasesCreateResponse, DevReleasesList, DevReleasesListRequest, DevReleasesListResponse,
+    DevReleasesRollback, DevReleasesRollbackRequest, DevReleasesRollbackResponse,
+    DevReleasesRollout, DevReleasesRolloutRequest, DevReleasesRolloutResponse, MethodSpec,
 };
 use uuid::Uuid;
 
@@ -17,8 +18,8 @@ use crate::{
     idempotency::TxOutcome,
     middleware::{request_id::RequestId, TenantContext},
     repository::diesel_impl::release_lifecycle::{
-        list_history, CreateRelease, DelistRelease, ReleaseActor, ReleaseError, ReleasePackage,
-        RolloutRelease,
+        list_history, ChangeListing, CreateRelease, ListingAction, ListingResponse, ReleaseActor,
+        ReleaseError, ReleasePackage, RollbackRelease, RolloutRelease,
     },
     services::snapshot_reader::SnapshotReader,
     storage::{package_integrity::matches_package_digest, ObjectKey, StorageBackend},
@@ -72,6 +73,8 @@ impl ReleaseRuntime {
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped::<DevReleasesCreate, _, _>(cfg, prefix, GuardedRelease(Create), Envelope);
     mount_scoped::<DevAppsDelist, _, _>(cfg, prefix, GuardedRelease(Delist), Envelope);
+    mount_scoped::<DevAppsRelist, _, _>(cfg, prefix, GuardedRelease(Relist), Envelope);
+    mount_scoped::<DevReleasesRollback, _, _>(cfg, prefix, GuardedRelease(Rollback), Envelope);
     mount_scoped::<DevReleasesList, _, _>(cfg, prefix, GuardedRelease(History), Envelope);
     mount_scoped::<DevReleasesRollout, _, _>(cfg, prefix, GuardedRelease(Rollout), Envelope);
 }
@@ -193,23 +196,113 @@ impl Handle<DevAppsDelist> for Delist {
         path: Vec<String>,
         body: DevAppsDelistRequest,
     ) -> Result<DevAppsDelistResponse, JsonApiError> {
+        apply_listing::<DevAppsDelist>(request, path, body.reason, ListingAction::Delist).await
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Relist;
+
+impl Handle<DevAppsRelist> for Relist {
+    type Error = JsonApiError;
+
+    /// Restores the original release slots when the organization previously delisted the app.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: DevAppsRelistRequest,
+    ) -> Result<DevAppsRelistResponse, JsonApiError> {
+        apply_listing::<DevAppsRelist>(request, path, body.reason, ListingAction::Relist).await
+    }
+}
+
+/// Executes the shared listing transaction and invalidates the committed snapshot.
+async fn apply_listing<M>(
+    request: HttpRequest,
+    path: Vec<String>,
+    reason: String,
+    action: ListingAction,
+) -> Result<M::Resp, JsonApiError>
+where
+    M: MethodSpec,
+    M::Resp: From<ListingResponse> + Send + 'static,
+{
+    let (tenant, actor) = current_actor(&request)?;
+    let replay = idempotent::tx_context::<M>(&request);
+    if replay
+        .as_ref()
+        .is_some_and(|ctx| ctx.key.tenant_id != tenant.tenant_id)
+    {
+        return Err(JsonApiError::new(ErrorCode::PermissionDenied));
+    }
+    let command = ChangeListing {
+        action,
+        actor,
+        app_ref: path
+            .into_iter()
+            .next()
+            .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?,
+        reason,
+        replay,
+    };
+    let state = request
+        .app_data::<web::Data<AppState>>()
+        .ok_or_else(unavailable)?;
+    let runtime = request
+        .app_data::<web::Data<ReleaseRuntime>>()
+        .ok_or_else(unavailable)?;
+    let pool = state.pool.clone().ok_or_else(unavailable)?;
+    let audit = state.audit.clone();
+    let written = web::block(move || {
+        let mut conn = pool
+            .get()
+            .map_err(crate::repository::RepositoryError::from)?;
+        command.commit::<M::Resp>(&mut conn, audit.as_deref())
+    })
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(public_error)?;
+    match written {
+        TxOutcome::Done((app, response)) => {
+            runtime.snapshot.invalidate(&tenant, app).await;
+            Ok(response)
+        }
+        TxOutcome::Replay(stored) => idempotent::settle(&request, TxOutcome::Replay(stored)),
+        TxOutcome::Conflict => idempotent::settle(&request, TxOutcome::Conflict),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rollback;
+
+impl Handle<DevReleasesRollback> for Rollback {
+    type Error = JsonApiError;
+
+    /// Verifies the chosen historical package before applying a stable rollback.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: DevReleasesRollbackRequest,
+    ) -> Result<DevReleasesRollbackResponse, JsonApiError> {
         let (tenant, actor) = current_actor(&request)?;
-        let replay = idempotent::tx_context::<DevAppsDelist>(&request);
+        let replay = idempotent::tx_context::<DevReleasesRollback>(&request);
         if replay
             .as_ref()
             .is_some_and(|ctx| ctx.key.tenant_id != tenant.tenant_id)
         {
             return Err(JsonApiError::new(ErrorCode::PermissionDenied));
         }
-        let command = DelistRelease {
+        let command = Arc::new(RollbackRelease {
             actor,
+            to_version_ref: body.to_version_ref,
+            replay,
             app_ref: path
                 .into_iter()
                 .next()
                 .ok_or_else(|| JsonApiError::new(ErrorCode::MiniAppNotFound))?,
-            reason: body.reason,
-            replay,
-        };
+        });
         let state = request
             .app_data::<web::Data<AppState>>()
             .ok_or_else(unavailable)?;
@@ -217,12 +310,31 @@ impl Handle<DevAppsDelist> for Delist {
             .app_data::<web::Data<ReleaseRuntime>>()
             .ok_or_else(unavailable)?;
         let pool = state.pool.clone().ok_or_else(unavailable)?;
+        let reader = pool.clone();
+        let prepare = Arc::clone(&command);
+        let prepared = web::block(move || {
+            let mut conn = reader
+                .get()
+                .map_err(crate::repository::RepositoryError::from)?;
+            prepare.prepare(&mut conn)
+        })
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(public_error)?;
+        let verified = verified_package(
+            &request,
+            runtime,
+            tenant.tenant_id,
+            &state.cfg.dist.package_bucket,
+            prepared,
+        )
+        .await?;
         let audit = state.audit.clone();
         let written = web::block(move || {
             let mut conn = pool
                 .get()
                 .map_err(crate::repository::RepositoryError::from)?;
-            command.commit(&mut conn, audit.as_deref())
+            command.commit(&mut conn, verified.as_ref(), audit.as_deref())
         })
         .await
         .map_err(|_| unavailable())?
