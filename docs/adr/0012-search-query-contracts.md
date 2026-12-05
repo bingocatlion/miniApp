@@ -12,7 +12,7 @@ changes: [mvp2-search-backend, mvp2-web-pages]
 
 ## 决定
 
-- 目录为三条搜索路由定义查询及结果 DTO。控制台结果通过 `kind` 区分，版本命中同时提供应用引用。`highlight` 是依次呈现的纯文本片段，每段带 `matched` 标记。
+- 目录为三条搜索路由定义查询及结果 DTO。控制台结果通过 `kind` 区分，版本命中提供版本和应用引用。`version_code` 是最近分配的发布版号，未发布时为 `null`。`highlight` 是依次呈现的纯文本片段，每段带 `matched` 标记。
 - 控制台响应的 `data` 含 `items` 与 `fallback`，`pagination` 位于信封顶层。SDK 将三者提供在同一个返回对象中。分发响应的 `data` 含 `items` 与 `next_cursor`，结束时 `next_cursor` 为 `null`。分发应用缺少图标或类目时，对应字段为 `null`。
 
 ## 后果

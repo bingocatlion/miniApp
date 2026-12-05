@@ -992,6 +992,158 @@ async fn public_branding_uses_only_active_console_domains() {
     captcha.stop(true).await;
 }
 
+/// The process serves both console searches even when the external index is disabled.
+#[cfg(feature = "miniapp-distribution")]
+#[actix_web::test]
+async fn console_search_uses_postgres_and_keeps_the_authenticated_scope() {
+    use mp_kernel::ids::PublicIdKind;
+
+    let (database_url, mut db, tenant) = fixture();
+    let runtime = reqwest::Url::parse(&database_url).unwrap();
+    let writer = runtime.username();
+    let rival = Uuid::new_v4();
+    let own_org = Uuid::new_v4();
+    let other_org = Uuid::new_v4();
+    let rival_org = Uuid::new_v4();
+    let own_org_ref = PublicIdKind::DeveloperOrg.encode(own_org.as_u128());
+    let other_org_ref = PublicIdKind::DeveloperOrg.encode(other_org.as_u128());
+    let rival_org_ref = PublicIdKind::DeveloperOrg.encode(rival_org.as_u128());
+    let app_id = PublicIdKind::MiniApp.encode(1);
+    let other_app = PublicIdKind::MiniApp.encode(2);
+    let rival_app = PublicIdKind::MiniApp.encode(3);
+    db.batch_execute(&format!(
+        "GRANT mp_developer_app, mp_miniapp_app, mp_release_app TO {writer};
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{rival}','Rival','search-rival.invalid');
+         INSERT INTO public.casbin_rule (ptype,v0,v1,v2) VALUES
+            ('g','u:81','developer_account','{tenant}'), ('g','u:83','tenant_auditor','{tenant}');
+         INSERT INTO mp_developer.developer_org(id,tenant_id,org_ref,name,owner_user_id,state) VALUES
+            ('{own_org}','{tenant}','{own_org_ref}','Weather own organization',81,'active'),
+            ('{other_org}','{tenant}','{other_org_ref}','Weather other organization',83,'active'),
+            ('{rival_org}','{rival}','{rival_org_ref}','Weather rival organization',83,'active');
+         INSERT INTO mp_developer.developer_member(org_id,user_id,role,state) VALUES ('{own_org}',81,'viewer','active');
+         INSERT INTO mp_miniapp.miniapp(tenant_id,org_id,app_id,name,description) VALUES
+            ('{tenant}','{own_org}','{app_id}','Weather cartography','private fixture data'),
+            ('{tenant}','{other_org}','{other_app}','Weather station',NULL),
+            ('{rival}','{rival_org}','{rival_app}','Weather radar',NULL);
+         INSERT INTO mp_miniapp.package_artifact
+             (tenant_id,miniapp_id,storage_key,sha256,size_bytes,main_size_bytes,file_count,app_config,pages,uploaded_by)
+         SELECT tenant_id,id,app_id,decode(repeat('ab',32),'hex'),100,100,1,'{{}}','{{}}',81 FROM mp_miniapp.miniapp;
+         INSERT INTO mp_miniapp.miniapp_version(tenant_id,miniapp_id,package_id,version_name,submitted_by)
+         SELECT tenant_id,miniapp_id,id,'Weather 100% draft',81 FROM mp_miniapp.package_artifact;
+         INSERT INTO mp_release.release(tenant_id,miniapp_id,version_id,version_code,slot,created_by)
+         SELECT v.tenant_id,v.miniapp_id,v.id,1043,'stable',81 FROM mp_miniapp.miniapp_version v
+         JOIN mp_miniapp.miniapp a ON a.id=v.miniapp_id WHERE a.app_id='{other_app}';"
+    )).unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let (mut server, captcha, client, origin) =
+        running_console(&database_url, directory.path()).await;
+    let developer = post(
+        &client,
+        &origin,
+        "dev/auth/login",
+        None,
+        json!({"username":"dev@fixture.invalid","password":PASSWORD,"captcha":"fixture-accepted"}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    let staff = post(
+        &client,
+        &origin,
+        "tenant/auth/login",
+        None,
+        json!({"username":"fixture-staff","password":PASSWORD}),
+        StatusCode::OK,
+        0,
+    )
+    .await;
+    for (surface, session, mut expected) in [
+        ("dev", &developer, vec![app_id.clone()]),
+        ("tenant", &staff, vec![app_id.clone(), other_app.clone()]),
+    ] {
+        let (status, body) = get_console(
+            &client,
+            &origin,
+            &format!("{surface}/search?q=+Weather+&type=apps&page_size=50"),
+            session["access_token"].as_str().unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{surface} {body}");
+        assert_eq!(body["code"], 0);
+        assert_eq!(body["data"]["fallback"], true);
+        assert_eq!(body["pagination"]["page_size"], 20);
+        assert_eq!(body["pagination"]["total"], expected.len());
+        let mut actual: Vec<_> = body["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                assert_eq!(item["kind"], "app");
+                assert_eq!(
+                    item["highlight"][0],
+                    json!({"matched":true,"text":"Weather"})
+                );
+                assert!(item.get("description").is_none());
+                assert!(item.get("org_id").is_none());
+                item["app_id"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        actual.sort();
+        expected.sort();
+        assert_eq!(actual, expected);
+
+        let (status, body) = get_console(
+            &client,
+            &origin,
+            &format!("{surface}/search?q=%25&type=versions&page_size=50"),
+            session["access_token"].as_str().unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{surface} {body}");
+        assert_eq!(body["data"]["fallback"], true);
+        assert_eq!(body["pagination"]["page_size"], 20);
+        let mut versions: Vec<_> = body["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                assert_eq!(item["kind"], "version");
+                assert!(PublicIdKind::Version
+                    .decode(item["version_id"].as_str().unwrap())
+                    .is_some());
+                let app = item["app_id"].as_str().unwrap().to_owned();
+                let code = if app == app_id {
+                    Value::Null
+                } else {
+                    json!(1043)
+                };
+                assert_eq!(item.get("version_code"), Some(&code));
+                app
+            })
+            .collect();
+        versions.sort();
+        assert_eq!(versions, expected);
+    }
+    let (status, organizations) = get_console(
+        &client,
+        &origin,
+        "tenant/search?q=Weather&type=orgs&page_size=1&page=2",
+        staff["access_token"].as_str().unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{organizations}");
+    assert_eq!(organizations["pagination"]["total"], 2);
+    assert_eq!(organizations["pagination"]["page"], 2);
+    assert_eq!(organizations["data"]["items"].as_array().unwrap().len(), 1);
+    let organization = organizations["data"]["items"][0]["org_id"]
+        .as_str()
+        .unwrap();
+    assert!([own_org_ref.as_str(), other_org_ref.as_str()].contains(&organization));
+    server.kill().await.unwrap();
+    captcha.stop(true).await;
+}
+
 /// Developer profile retains per-organization roles and excludes other tenants and inactive memberships.
 #[actix_web::test]
 async fn developer_user_info_keeps_roles_per_org() {

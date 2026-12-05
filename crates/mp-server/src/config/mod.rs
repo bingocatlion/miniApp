@@ -552,6 +552,29 @@ impl Default for SearchSelectConfig {
 }
 
 impl SearchSelectConfig {
+    /// Resolves the same validated index namespace for serving and projecting search documents.
+    pub fn projection_prefix(&self, mode: &str) -> std::io::Result<String> {
+        let prefix = self.index_prefix.clone().unwrap_or_else(|| {
+            let namespace = match mode {
+                "development" => "dev",
+                "production" => "prod",
+                other => other,
+            };
+            format!("mp_{namespace}_")
+        });
+        if prefix.is_empty()
+            || !prefix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid SEARCH_INDEX_PREFIX",
+            ));
+        }
+        Ok(prefix)
+    }
+
     /// Returns the bounded number of outbox rows selected per tick.
     pub fn indexer_batch(&self) -> usize {
         self.indexer_batch

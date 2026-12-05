@@ -50,6 +50,17 @@ test('publishes typed search queries and the distinct cursor and console page wi
   assert.deepEqual(properties.items.items.required, ['appId', 'name', 'icon_url', 'category', 'versionCode', 'highlight']);
 });
 
+test('keeps unreleased versions visible without a release code', () => {
+  const { components: { schemas } } = renderOpenApi(catalog, loadErrorCodes());
+  for (const name of ['DevSearchResponse', 'TenantSearchResponse']) {
+    const version = schemas[name].properties.items.items.oneOf.find((item) => item.properties.kind.const === 'version');
+    assert.ok(version.required.includes('version_id'));
+    assert.ok(version.required.includes('version_code'));
+    assert.deepEqual(version.properties.version_code.type, ['integer', 'null']);
+  }
+  assert.equal(schemas.DistSearchResponse.properties.items.items.properties.versionCode.type, 'integer');
+});
+
 test('declares the actual credential options on catalog routes', () => {
   const api = renderOpenApi(catalog, loadErrorCodes());
   const auth = (path, method) => api.paths[path][method].security ?? api.security;

@@ -94,7 +94,8 @@ fn should_project_migrated_rows_with_optional_and_joined_fields() {
     assert_eq!(app["version_name"], "1.2.3");
 
     let version = sql_query(
-        "SELECT v.id, v.tenant_id, v.miniapp_id, a.app_id, a.name AS app_name, v.version_name,
+        "SELECT v.id, v.tenant_id, v.miniapp_id, a.org_id, a.app_id, a.name AS app_name, v.version_name,
+                (SELECT max(r.version_code) FROM mp_release.release r WHERE r.tenant_id=v.tenant_id AND r.version_id=v.id) AS version_code,
                 v.state, v.submitted_by, v.submitted_at, v.updated_at, (a.state = 'tombstoned') AS app_tombstoned
          FROM mp_miniapp.miniapp_version v
          JOIN mp_miniapp.miniapp a ON a.id = v.miniapp_id AND a.tenant_id = v.tenant_id
@@ -221,6 +222,41 @@ fn should_scan_rebuild_source_keys_and_load_latest_intents() {
     }
 }
 
+/// A version document carries its parent organization and any assigned release code.
+#[test]
+fn version_projection_supports_organization_filters_and_unreleased_versions() {
+    let pool = pg_test_db::fresh_pool("search_version_scope", 1);
+    let mut conn = pool.get().unwrap();
+    conn.batch_execute(FIXTURE).unwrap();
+    conn.batch_execute(
+        "INSERT INTO mp_miniapp.miniapp_version(id,tenant_id,miniapp_id,package_id,version_name,submitted_by)
+         VALUES ('b4000000-0000-0000-0000-00000000000a','b4000000-0000-0000-0000-000000000001',
+                 'b4000000-0000-0000-0000-000000000003','b4000000-0000-0000-0000-000000000004','2.0.0',840001);
+         INSERT INTO mp_release.release(tenant_id,miniapp_id,version_id,version_code,slot,state,created_by)
+         VALUES ('b4000000-0000-0000-0000-000000000001','b4000000-0000-0000-0000-000000000003',
+                 'b4000000-0000-0000-0000-000000000005',1043,'stable','superseded',840001);
+         SET ROLE mp_search_worker;",
+    ).unwrap();
+    let tenant_id = Uuid::from_u128(0xb4000000_0000_0000_0000_000000000001);
+    let keys = [5, 10].map(|suffix| ProjectionKey {
+        tenant_id,
+        doc_id: Uuid::from_u128(0xb4000000_0000_0000_0000_000000000000 + suffix),
+    });
+    let documents: Vec<_> = projection::versions(&mut conn, &keys)
+        .unwrap()
+        .into_iter()
+        .map(|row| payload(DocBuilder::version(row, 1).unwrap()))
+        .collect();
+    for (name, code) in [("1.2.3", json!(1043)), ("2.0.0", Value::Null)] {
+        let document = documents
+            .iter()
+            .find(|doc| doc["version_name"] == name)
+            .unwrap();
+        assert_eq!(document["org_id"], "b4000000-0000-0000-0000-000000000002");
+        assert_eq!(document.get("version_code"), Some(&code));
+    }
+}
+
 /// The worker reads its batch by tenant and document key without receiving source table grants.
 #[test]
 fn should_read_a_scoped_projection_batch_as_the_search_worker() {
@@ -297,6 +333,8 @@ fn should_read_a_scoped_projection_batch_as_the_search_worker() {
                 has_function_privilege('mp_search_worker', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE') AND
                 NOT has_function_privilege('mp_search_app', 'mp_search.read_miniapps(uuid[],uuid[])', 'EXECUTE') AND
                 NOT has_function_privilege('mp_dist_app', 'mp_search.read_versions(uuid[],uuid[])', 'EXECUTE') AND
+                has_function_privilege('mp_search_worker', 'mp_search.read_versions_with_scope(uuid[],uuid[])', 'EXECUTE') AND
+                NOT has_function_privilege('mp_search_app', 'mp_search.read_versions_with_scope(uuid[],uuid[])', 'EXECUTE') AND
                 NOT has_function_privilege('mp_search_readonly', 'mp_search.read_orgs(uuid[],uuid[])', 'EXECUTE')
                 AS worker_only",
     ).get_result::<Allowed>(&mut conn).unwrap();

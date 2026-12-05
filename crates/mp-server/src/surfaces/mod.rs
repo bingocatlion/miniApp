@@ -208,7 +208,8 @@ pub fn configure(
                 if *surface == Surface::Oauth && *prefix == "/oauth2" && chains.features.im {
                     im_credentials::mount(c, prefix);
                 }
-                mount(*surface, prefix, c)
+                mount(*surface, prefix, c);
+                disabled::mount_search_fallback(*surface, prefix, c, &chains.features);
             })
             .default_service(web::to(not_mounted));
         match surface {
@@ -348,10 +349,16 @@ pub fn collect_routes(chains: &SurfaceChains) -> serde_json::Value {
         RoleSurface::Open,
         RoleSurface::Health,
     ]);
+    #[cfg(feature = "miniapp-distribution")]
+    let search = search::ConsoleSearchRuntime::offline();
     let _ = actix_web::App::new().configure(|cfg| {
         #[cfg(feature = "diesel-backend")]
         console_login::mount_routes(cfg);
-        configure(cfg, &all, chains, mount_all);
+        configure(cfg, &all, chains, |surface, prefix, cfg| {
+            mount_all(surface, prefix, cfg);
+            #[cfg(feature = "miniapp-distribution")]
+            search.mount(cfg, surface, prefix, chains.console.permissions.clone());
+        });
     });
     mounted_routes_json()
 }

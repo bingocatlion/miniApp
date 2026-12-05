@@ -265,7 +265,8 @@ Webhook 载荷：`{event_id, event, occurred_at, tenant_ref, app_id, data{…}}`
       "type": "object", "required": ["kind", "app_id", "version_id", "version_code", "name", "highlight"],
       "properties": {
         "kind": { "type": "string", "const": "version" }, "app_id": { "$ref": "#/$defs/app_id" },
-        "version_id": { "type": "string", "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$" }, "version_code": { "type": "integer" },
+        "version_id": { "type": "string", "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "version_code": { "type": ["integer", "null"], "description": "最近分配的发布版号，未发布时为 null" },
         "name": { "type": "string" }, "highlight": { "$ref": "#/$defs/highlight" }
       }
     }

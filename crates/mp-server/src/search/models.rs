@@ -104,6 +104,9 @@ pub struct SearchRequest {
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     #[serde(skip)]
     localized: Option<LocalizedQuery>,
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    #[serde(skip)]
+    keyword_fields: Option<&'static [&'static str]>,
 }
 
 impl SearchRequest {
@@ -123,6 +126,8 @@ impl SearchRequest {
             language: None,
             #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
             localized: None,
+            #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+            keyword_fields: None,
         }
     }
 
@@ -148,12 +153,23 @@ impl SearchRequest {
         Ok(self)
     }
 
-    /// Selects the backend-neutral keyword fields when projection locales are bound.
+    /// Binds a fixed list of text fields for a console projection.
+    #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+    pub(crate) fn with_keyword_fields(mut self, fields: &'static [&'static str]) -> Self {
+        self.keyword_fields = Some(fields);
+        self
+    }
+
+    /// Selects the backend-neutral keyword fields for the selected projection.
     #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
     pub(crate) fn search_fields(&self) -> Option<Vec<String>> {
         self.localized
             .as_ref()
             .map(|locales| locales.fields(&self.query, self.language.as_deref()))
+            .or_else(|| {
+                self.keyword_fields
+                    .map(|fields| fields.iter().map(|field| (*field).to_owned()).collect())
+            })
     }
 
     /// Applies the same tenant and optional conditions to both hybrid branches.

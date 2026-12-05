@@ -89,12 +89,16 @@ pub struct VersionRow {
     pub tenant_id: Uuid,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = SqlUuid))]
     pub miniapp_id: Uuid,
+    #[cfg_attr(feature = "diesel-backend", diesel(sql_type = SqlUuid))]
+    pub org_id: Uuid,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Text))]
     pub app_id: String,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Text))]
     pub app_name: String,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Text))]
     pub version_name: String,
+    #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Nullable<BigInt>))]
+    pub version_code: Option<i64>,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = Text))]
     pub state: String,
     #[cfg_attr(feature = "diesel-backend", diesel(sql_type = BigInt))]

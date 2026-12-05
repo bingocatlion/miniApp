@@ -35,8 +35,13 @@ fn preserves_search_queries_and_public_results_by_surface() {
     round_trip::<<DevSearch as MethodSpec>::Resp>(
         json!({"items":[app,version], "fallback":false, "pagination":pagination}),
     );
+    let mut draft = version.clone();
+    draft["version_code"] = Value::Null;
+    round_trip::<<DevSearch as MethodSpec>::Resp>(
+        json!({"items":[draft], "fallback":true, "pagination":pagination}),
+    );
     round_trip::<<TenantSearch as MethodSpec>::Resp>(
-        json!({"items":[org], "fallback":true, "pagination":pagination}),
+        json!({"items":[org,draft], "fallback":true, "pagination":pagination}),
     );
     assert!(serde_json::from_value::<<DevSearch as MethodSpec>::Resp>(
         json!({"items":[org], "fallback":true, "pagination":pagination})

@@ -17,6 +17,7 @@ use crate::search_index::IndexKind;
 enum FieldAccess {
     Stored,
     Text,
+    TextFilter,
     Filter,
     Sort,
 }
@@ -29,7 +30,7 @@ pub fn projection_schema(
     generation: u64,
     locales: &[String],
 ) -> SearchResult<IndexSchema> {
-    use FieldAccess::{Filter, Sort, Stored, Text};
+    use FieldAccess::{Filter, Sort, Stored, Text, TextFilter};
     use FieldType::{Float, Int64, String, StringArray};
 
     let mut fields = vec![
@@ -57,14 +58,16 @@ pub fn projection_schema(
         ],
         IndexKind::Versions => &[
             ("miniapp_id", String, Filter, false),
+            ("org_id", String, Filter, false),
             ("app_id", String, Filter, false),
             ("app_name", String, Text, false),
             ("version_name", String, Text, false),
+            ("version_code", Int64, Stored, true),
             ("submitted_by", Int64, Stored, false),
             ("submitted_at", Int64, Sort, true),
         ],
         IndexKind::Orgs => &[
-            ("org_ref", String, Filter, false),
+            ("org_ref", String, TextFilter, false),
             ("name", String, Text, false),
             ("owner_name", String, Text, false),
             ("company", String, Text, true),
@@ -112,8 +115,8 @@ fn field(
     FieldDefinition {
         name: name.into(),
         field_type,
-        searchable: matches!(access, FieldAccess::Text),
-        filterable: matches!(access, FieldAccess::Filter),
+        searchable: matches!(access, FieldAccess::Text | FieldAccess::TextFilter),
+        filterable: matches!(access, FieldAccess::Filter | FieldAccess::TextFilter),
         sortable: matches!(access, FieldAccess::Sort),
         optional,
         vector_config: None,

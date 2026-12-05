@@ -106,7 +106,11 @@ pub fn versions(
     conn: &mut PgConnection,
     keys: &[ProjectionKey],
 ) -> Result<Vec<VersionRow>, RepositoryError> {
-    read_rows(conn, keys, "SELECT * FROM mp_search.read_versions($1, $2)")
+    read_rows(
+        conn,
+        keys,
+        "SELECT * FROM mp_search.read_versions_with_scope($1, $2)",
+    )
 }
 
 /// Reads the requested organizations with their public projection fields.

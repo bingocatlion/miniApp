@@ -697,3 +697,4 @@
 | 2026-12-05 | BF-20261205-F4-ADAPTER-IDENTITY-01 | 本地适配器 API 探针在 Casbin 启动时退出 | F4 / analytics-parity | 受限测试登录缺少启动目录查询需要的身份角色成员关系 | 真实 Docker API 就绪与恢复合同、双分析后端共有 22 项通过 | [详情](docs/bugfix/BugFix-20261205-adapter-probe-identity-role.md) |
 | 2026-12-05 | BF-20261205-F2-SEARCH-ALERT-01 | 搜索回退缺少计数且主动关闭会触发故障告警 | F2 / CT-30 | 搜索层缺少执行结果记录，规则未区分配置关闭 | 双引擎与 PG17 合同、无引擎编译和 Prometheus 阈值验证 | [详情](docs/bugfix/BugFix-20261205-search-fallback-alert.md) |
 | 2026-12-05 | BF-20261205-SEARCH-QUERY-01 | 类型化 GET 分页参数被解析为字符串 | 搜索契约与控制台 SDK | 旧 GET 提取器手拆查询，分页解码仅处理数组 | Actix URL 解码、Rust DTO 往返、TypeScript 与 WASM 分页回归 | [详情](docs/bugfix/BugFix-20261205-search-query-dto.md) |
+| 2026-12-05 | BF-20261205-SEARCH-RUNTIME-01 | 控制台搜索被关闭路由截获 | MVP2 / 搜索服务 | 引擎关闭时，`3500` 占位路由先于控制台查询处理器注册 | 真实 API 登录后查询 PostgreSQL，验证两租户和开发者组织范围 | [阶段验收](docs/gates/evidence/mvp2-console-search-20261205/README.md) |

@@ -105,6 +105,119 @@ async fn should_reject_stale_generations_and_preserve_deletions(#[case] backend:
     search_generation::assert_generation_delivery(client, context, "mp_search_matrix_").await;
 }
 
+/// Both live engines enforce the tenant alias and organization filter for console projections.
+#[cfg(all(feature = "diesel-backend", feature = "search-meilisearch"))]
+#[rstest]
+#[case::typesense(SearchBackend::Typesense)]
+#[case::meilisearch(SearchBackend::Meilisearch)]
+#[tokio::test]
+async fn should_search_the_selected_console_index_and_authorized_orgs(
+    #[case] backend: SearchBackend,
+) {
+    use mp_server::search::{
+        client::SearchClient,
+        config::SearchConfig,
+        filter_builder::{AllowedField, FilterBuilder},
+        models::SearchRequest,
+        query::MiniAppSearch,
+    };
+    use std::sync::Arc;
+
+    let (env, _) = engine_names(backend);
+    let (url, key) = fixture(env);
+    let client = Arc::new(
+        SearchClient::configured(SearchConfig::default(), backend, Some(&url), Some(&key))
+            .await
+            .unwrap(),
+    );
+    let pool = pg_test_db::fresh_pool("console_index_matrix", 1);
+    let tenant = Uuid::new_v4();
+    let other_tenant = Uuid::new_v4();
+    let member = Uuid::new_v4();
+    let nonmember = Uuid::new_v4();
+    let prefix = "mp_console_scope_";
+    let service = MiniAppSearch::with_engine(prefix, client.clone());
+    for kind in [IndexKind::MiniApps, IndexKind::Versions, IndexKind::Orgs] {
+        let mut physical = Vec::new();
+        for (target, id) in [(tenant, "own"), (other_tenant, "foreign")] {
+            let schema = projection_schema(kind, prefix, target, 0, &["en-US".into()]).unwrap();
+            client.create_index(&schema).await.unwrap();
+            let documents: Vec<_> = [(member, id), (nonmember, "other-org")].into_iter().map(|(org, id)| {
+                let mut row = json!({"id":id, "tenant_id":target, "state":"active", "updated_at":1, "generation":1});
+                let fields = match kind {
+                    IndexKind::MiniApps => json!({"app_id":id,"org_id":org,"name":"Weather", "name_en":"Weather", "listing":"listed", "tags":[], "host_app_ids":[], "launch_30d":0}),
+                    IndexKind::Versions => json!({"app_id":id,"org_id":org,"app_name":"Weather", "miniapp_id":id,"version_name":"Draft", "submitted_by":1}),
+                    IndexKind::Orgs => json!({"org_ref":format!("mp_org_{id}"), "name":"Weather", "owner_name":"Fixture"}),
+                };
+                row.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+                row
+            }).collect();
+            client.add_documents(&schema.name, documents).await.unwrap();
+            client
+                .swap_alias(&kind.alias(prefix, target), &schema.name)
+                .await
+                .unwrap();
+            physical.push(schema.name);
+        }
+        let filter = FilterBuilder::new(tenant);
+        let request = SearchRequest::new("foreign", "Weather").with_filter(filter.clone());
+        let page = service.console_index(&pool, kind, &request).await.unwrap();
+        assert!(!page.fallback, "{backend:?} {kind:?}");
+        assert_eq!(page.result.hits.len(), 2, "{backend:?} {kind:?}");
+        assert!(page
+            .result
+            .hits
+            .iter()
+            .all(|hit| hit["tenant_id"] == tenant.to_string() && hit["id"] != "foreign"));
+        if kind != IndexKind::Orgs {
+            let scope = filter
+                .and_any_of(AllowedField::OrgId, &[&member.to_string()])
+                .unwrap();
+            let request = request.clone().with_filter(scope);
+            let page = service.console_index(&pool, kind, &request).await.unwrap();
+            assert!(!page.fallback, "{backend:?} {kind:?}");
+            assert_eq!(page.result.hits.len(), 1, "{backend:?} {kind:?}");
+            assert_eq!(page.result.hits[0]["id"], "own");
+        }
+        if kind == IndexKind::Versions {
+            let mut legacy = projection_schema(kind, prefix, tenant, 99, &[]).unwrap();
+            legacy
+                .fields
+                .retain(|field| !matches!(field.name.as_str(), "org_id" | "version_code"));
+            client.create_index(&legacy).await.unwrap();
+            client
+                .add_documents(
+                    &legacy.name,
+                    vec![json!({
+                        "id":"legacy", "tenant_id":tenant, "miniapp_id":"app", "app_id":"app",
+                        "app_name":"Weather", "version_name":"Released", "state":"active",
+                        "updated_at":1, "generation":1, "submitted_by":1,
+                    })],
+                )
+                .await
+                .unwrap();
+            let alias = kind.alias(prefix, tenant);
+            client.swap_alias(&alias, &legacy.name).await.unwrap();
+            let page = service.console_index(&pool, kind, &request).await.unwrap();
+            assert!(
+                page.fallback,
+                "{backend:?} should use PostgreSQL for a legacy version document"
+            );
+            client.swap_alias(&alias, &physical[0]).await.unwrap();
+            let page = service.console_index(&pool, kind, &request).await.unwrap();
+            assert!(
+                !page.fallback,
+                "{backend:?} should resume indexed queries after alias replacement"
+            );
+            assert_eq!(page.result.hits.len(), 2);
+            client.delete_index(&legacy.name).await.unwrap();
+        }
+        for index in physical {
+            client.delete_index(&index).await.unwrap();
+        }
+    }
+}
+
 /// Healthy distribution searches route via the verified tenant alias and advance pages.
 #[cfg(feature = "diesel-backend")]
 #[tokio::test]

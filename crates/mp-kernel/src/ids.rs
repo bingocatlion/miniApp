@@ -19,6 +19,8 @@ pub enum PublicIdKind {
     DeviceKey,
     /// The public identifier of a mini-app.
     MiniApp,
+    /// The public identifier of a mini-app version.
+    Version,
     ImConversation,
 }
 
@@ -32,6 +34,7 @@ impl PublicIdKind {
             Self::Host => "mp_host_",
             Self::DeviceKey => "mp_dk_",
             Self::MiniApp => "mp_app_",
+            Self::Version => "mp_ver_",
             Self::ImConversation => "conv_",
         }
     }

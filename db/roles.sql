@@ -181,6 +181,13 @@ GRANT EXECUTE ON FUNCTION mp_search.read_miniapps(uuid[], uuid[]),
   mp_search.read_versions(uuid[], uuid[]), mp_search.read_orgs(uuid[], uuid[]),
   mp_search.scan_rebuild_keys(uuid, text, uuid, integer)
 TO mp_search_worker;
+DO $$ BEGIN
+  IF to_regprocedure('mp_search.read_versions_with_scope(uuid[],uuid[])') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_search.read_versions_with_scope(uuid[], uuid[])
+      FROM PUBLIC, mp_search_app, mp_search_readonly;
+    GRANT EXECUTE ON FUNCTION mp_search.read_versions_with_scope(uuid[], uuid[]) TO mp_search_worker;
+  END IF;
+END $$;
 
 -- Distribution snapshots join only the columns used by manifest and launch decisions.
 -- These column grants leave the joined rows subject to RLS and preserve ownership of writes.

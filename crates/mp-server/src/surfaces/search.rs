@@ -1,5 +1,8 @@
 //! Search route authorization before any engine or fallback request.
 
+mod console_queries;
+pub use console_queries::ConsoleSearchRuntime;
+
 use std::sync::Arc;
 
 use actix_web::{middleware::from_fn, web, HttpMessage, HttpRequest, HttpResponse, ResponseError};
@@ -38,6 +41,19 @@ pub fn mount_dev<H>(
     cfg: &mut web::ServiceConfig,
     prefix: &str,
     pool: DbPool,
+    permissions: Arc<dyn PermissionChecker>,
+    handler: H,
+) where
+    H: Handle<DevSearch, Error = JsonApiError>,
+{
+    mount_dev_with_pool(cfg, prefix, Some(pool), permissions, handler);
+}
+
+/// Shares route construction with the dependency-free catalog inspector.
+fn mount_dev_with_pool<H>(
+    cfg: &mut web::ServiceConfig,
+    prefix: &str,
+    pool: Option<DbPool>,
     permissions: Arc<dyn PermissionChecker>,
     handler: H,
 ) where
@@ -123,7 +139,7 @@ where
 
 #[derive(Clone)]
 struct Developer<H> {
-    pool: DbPool,
+    pool: Option<DbPool>,
     handler: H,
 }
 
@@ -166,7 +182,7 @@ where
         let (tenant_id, actor) = console_scope(&request)?;
         let (page, page_size) = console_keyword(&mut query.q, query.page, query.page_size)?;
         (query.page, query.page_size) = (Some(page), Some(page_size));
-        let pool = self.pool.clone();
+        let pool = self.pool.clone().ok_or_else(unavailable)?;
         let org_ids = web::block(move || {
             let mut conn = pool.get().map_err(RepositoryError::from)?;
             search_scope::developer_orgs(&mut conn, tenant_id, actor)

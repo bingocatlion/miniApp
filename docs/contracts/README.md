@@ -30,7 +30,7 @@ import { PERM } from '@mp/web-shared';
 
 ## 搜索契约
 
-两个控制台通过类型化的查询对象调用搜索。SDK 返回 `{ items, fallback, pagination }`。`fallback` 表示本次查询使用了 PostgreSQL。各项通过 `kind` 分辨，版本项用 `app_id` 和 `version_id` 导航，组织项用 `org_id` 导航。以纯文本渲染 `highlight`，再根据 `matched` 设置命中样式。
+两个控制台通过类型化的查询对象调用搜索。SDK 返回 `{ items, fallback, pagination }`。`fallback` 表示本次查询使用了 PostgreSQL，分页大小以响应的 `pagination.page_size` 为准，兜底时每页最多 20 项。各项通过 `kind` 分辨，版本项用 `app_id` 和 `version_id` 导航，未发布版本的 `version_code` 为 `null`。组织项用 `org_id` 导航。以纯文本渲染 `highlight`，再根据 `matched` 设置命中样式。
 
 ```ts
 const page = await sdk.management.search({ q: '天气预报', type: 'versions', page: 1 });

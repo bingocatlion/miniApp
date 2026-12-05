@@ -1,5 +1,5 @@
 {
-  "contract_hash": "87525d42",
+  "contract_hash": "c2269d10",
   "methods": [
     {
       "http": {
@@ -4668,7 +4668,11 @@
                       "type": "string"
                     },
                     "version_code": {
-                      "type": "integer"
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "version_id": {
                       "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -9479,7 +9483,11 @@
                       "type": "string"
                     },
                     "version_code": {
-                      "type": "integer"
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "version_id": {
                       "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",

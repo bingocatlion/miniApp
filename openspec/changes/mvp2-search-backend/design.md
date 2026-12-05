@@ -4,7 +4,7 @@
 
 搜索请求的目录和行为来源是 [API 目录](../../../docs/detailed-design/api/catalog.md)、[搜索服务](../../../docs/detailed-design/services/mp-search.md) §7–§8、[分发服务](../../../docs/detailed-design/services/mp-dist.md) §7 与 [API 约定](../../../docs/detailed-design/_conventions/api-conventions.md) §4。F4 的 [索引规格](../f4-platform-adapters/specs/platform/search-index/spec.md) 约束查询和投影使用的租户别名及过滤。
 
-三个方法的查询与公开结果由目录 DTO 定义。启动流程已构建外部引擎客户端并接入就绪探针。底层 `MiniAppSearch` 当前查询小程序关键词，控制台有受限 PG 兜底。`surfaces/search.rs` 提供三条目录路由的授权挂载入口，开发者组织范围从当前数据库成员关系读取。应用启动时还需装配对应查询处理器。 [ADR-0012](../../../docs/adr/0012-search-query-contracts.md) · [请求边界验收](../../../docs/gates/evidence/mvp2-search-scope-20261205/README.md)
+三个方法的查询与公开结果由目录 DTO 定义。应用启动会装配开发者和租户查询处理器，由 `MiniAppSearch` 按结果类型查询外部索引或 PostgreSQL。控制台权限和开发者组织范围在查询前解析。分发授权挂载入口已就绪，分发查询与发布校验由阶段 3 装配。 [ADR-0012](../../../docs/adr/0012-search-query-contracts.md) · [请求边界验收](../../../docs/gates/evidence/mvp2-search-scope-20261205/README.md)
 
 ## Goals / Non-Goals
 
@@ -22,7 +22,7 @@
 
 将目录中的 `apps`、`versions`、`orgs` 映射到 F4 已建的三个索引种类。查询层从认证范围生成租户别名和 `FilterBuilder`，开发者附带允许的组织集合。完成租户及组织过滤后，从类型化结果生成控制台应用、版本或组织项目，保留用于导航的公开引用。按 [前端阶段设计](../mvp2-web-pages/design.md) 的 D2.2、T2.4 接入查询字段与跳转。
 
-当前版本投影缺少用于开发者过滤的 `org_id`。版本查询接入时补齐投影和物理索引 schema，并验证旧索引重建后的组织过滤。`version_code` 在发布时分配，未发布版本也在版本查询范围内。版本结果的契约需要允许该字段为 `null`，跳转始终使用 `version_id`。 [版本投影](../../../crates/mp-server/src/search/document.rs) · [索引 schema](../../../crates/mp-server/src/search/schema.rs) · [发布表](../../../db/migrations/core/2026-10-30-000007_0007_mp_release/up.sql)
+迁移 0094 补齐版本投影的 `org_id` 和最近发布版号。旧版本索引命中缺少组织字段时走 PostgreSQL，替换租户索引别名后恢复索引查询。未发布版本的 `version_code` 为 `null`，跳转始终使用 `version_id`。组织索引重建后可同时按公开引用和名称查询。 [版本投影](../../../crates/mp-server/src/search/document.rs) · [索引 schema](../../../crates/mp-server/src/search/schema.rs) · [发布表](../../../db/migrations/core/2026-10-30-000007_0007_mp_release/up.sql)
 
 ### 3. 分发用当前发布事实生成响应
 

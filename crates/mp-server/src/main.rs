@@ -501,6 +501,11 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
+    #[cfg(all(
+        feature = "diesel-backend",
+        any(feature = "search-typesense", feature = "search-meilisearch")
+    ))]
+    let search_run_mode = env::var("RUN_MODE").unwrap_or_else(|_| "development".into());
 
     // 从命令行参数获取服务器配置
     let (host, port) = match &cli.command {
@@ -940,7 +945,6 @@ async fn main() -> std::io::Result<()> {
 
                 let redis_url =
                     env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-                let mode = env::var("RUN_MODE").unwrap_or_else(|_| "development".into());
                 let keys = config::redis_cache_keyspace()
                     .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?;
                 #[cfg(feature = "redis-cache")]
@@ -969,24 +973,7 @@ async fn main() -> std::io::Result<()> {
                         "invalid REDIS_URL for search indexer",
                     )
                 })?;
-                let prefix = app_config.search.index_prefix.clone().unwrap_or_else(|| {
-                    let namespace = match mode.as_str() {
-                        "development" => "dev",
-                        "production" => "prod",
-                        other => other,
-                    };
-                    format!("mp_{namespace}_")
-                });
-                if prefix.is_empty()
-                    || !prefix
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                {
-                    return Err(std::io::Error::new(
-                        ErrorKind::InvalidInput,
-                        "invalid SEARCH_INDEX_PREFIX",
-                    ));
-                }
+                let prefix = app_config.search.projection_prefix(&search_run_mode)?;
                 available.push(Arc::new(
                     search::indexer::SearchIndexer::new(
                         engine.clone(),
@@ -1210,6 +1197,22 @@ async fn main() -> std::io::Result<()> {
         },
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
+    };
+    #[cfg(feature = "miniapp-distribution")]
+    let console_search = if let Some(pool) = db_pool.clone().filter(|_| business_routes_enabled) {
+        let query = search::query::MiniAppSearch::disabled();
+        #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
+        let query = if let Some(client) = &search_client {
+            search::query::MiniAppSearch::with_engine(
+                app_config.search.projection_prefix(&search_run_mode)?,
+                client.clone(),
+            )
+        } else {
+            query
+        };
+        Some(surfaces::search::ConsoleSearchRuntime::new(pool, query))
+    } else {
+        None
     };
     #[cfg(feature = "diesel-backend")]
     let host_signature_verifier = if serves_dist || serves_oauth {
@@ -1642,7 +1645,23 @@ async fn main() -> std::io::Result<()> {
             })
             // 七个面的 scope（在上游路由之后注册，上游同前缀路由先匹配）；未挂载方法 → 404 / 1002
             .configure(|cfg| {
-                surfaces::configure(cfg, &served_surfaces, &surface_chains, surfaces::mount_all)
+                surfaces::configure(
+                    cfg,
+                    &served_surfaces,
+                    &surface_chains,
+                    |surface, prefix, cfg| {
+                        surfaces::mount_all(surface, prefix, cfg);
+                        #[cfg(feature = "miniapp-distribution")]
+                        if let Some(search) = &console_search {
+                            search.mount(
+                                cfg,
+                                surface,
+                                prefix,
+                                surface_chains.console.permissions.clone(),
+                            );
+                        }
+                    },
+                )
             })
             .configure(|cfg| im_http.configure_http(cfg))
             // 健康面：GET /api/v1/version（所有角色）

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "87525d42",
+    "version": "c2269d10",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17696,7 +17696,11 @@
                       "type": "string"
                     },
                     "version_code": {
-                      "type": "integer"
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "version_id": {
                       "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -19338,7 +19342,11 @@
                       "type": "string"
                     },
                     "version_code": {
-                      "type": "integer"
+                      "description": "最近分配的发布版号，未发布时为 null",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "version_id": {
                       "pattern": "^mp_ver_[0-9A-HJKMNP-TV-Z]{26}$",
