@@ -161,7 +161,8 @@ function runCatalogProbe(launch) {
         const response = await invoke(module, event.event, request)
         const rejected = !event.implemented ? 'not_implemented'
           : current === 'MPAuth.authorize' ? 'invalid_scope'
-          : current === 'MPRequest.request' ? 'manifest_domain_denied' : null
+          : current === 'MPRequest.request' ? 'manifest_domain_denied'
+          : current === 'MPMedia.compressImage' ? 'path_resolver_unavailable' : null
         if (rejected) {
           if (!equals(response.failure, failure(rejected, current))) return fail(current + ':failure')
         } else if (event.event === '__hello') {

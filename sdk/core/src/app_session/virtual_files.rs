@@ -225,7 +225,7 @@ fn check_local_path(path: &Path) -> SdkResult<()> {
 fn path_error(error: std::io::Error) -> SdkError {
     match error.kind() {
         std::io::ErrorKind::NotFound => {
-            SdkError::api_failure(1601, "virtual file not found".into())
+            SdkError::api_failure(1600, "virtual file not found".into())
         }
         _ => denied(),
     }

@@ -21,6 +21,7 @@ import co.mp.sdk.MpSdk;
 import co.mp.sdk.MpSdkBuilder;
 import co.mp.sdk.PlatformConsentUi;
 import co.mp.sdk.PlatformDeviceSigner;
+import co.mp.sdk.VirtualPathResolver;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -96,6 +97,12 @@ public final class MpPlatform implements AutoCloseable {
     /** Installs the trusted consent callback before starting the SDK runtime. */
     public static void init(Context context, MpConfig config, PlatformDeviceSigner signer,
         PlatformConsentUi consent, InitCallback callback) {
+        init(context, config, signer, consent, null, callback);
+    }
+
+    /** Installs the trusted Dimina sandbox mapping before starting the SDK runtime. */
+    public static void init(Context context, MpConfig config, PlatformDeviceSigner signer,
+        PlatformConsentUi consent, VirtualPathResolver pathResolver, InitCallback callback) {
         Context application = context.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
         ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -108,6 +115,7 @@ public final class MpPlatform implements AutoCloseable {
                 MpSdkBuilder builder = new MpSdkBuilder(config, signer);
                 try {
                     if (consent != null) builder.setConsentUi(consent);
+                    if (pathResolver != null) builder.setPathResolver(pathResolver);
                 } catch (Exception | LinkageError failure) {
                     builder.close();
                     throw failure;

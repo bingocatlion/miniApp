@@ -63,7 +63,7 @@ async function openNativeBrowser(t, origin, { host, secret }) {
 }
 
 if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs in and signs out with a native account', { timeout: 30_000 }, async t => {
-  const fixture = await startNativeAccountFixture({ servePage: nativeAssets() })
+  const fixture = await startNativeAccountFixture({ servePage: nativeAssets(), capabilities: ['media'] })
   t.after(fixture.close)
   const { browserName, browser, page } = await openNativeBrowser(t, fixture.origin, nativeAccountSample)
   const sdkVersion = await page.evaluate(async () => (await import('/wasm/mp_sdk_wasm.js')).sdk_version())
@@ -94,6 +94,15 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
       const launch = await sdk.prepareLaunch(app)
       const session = await sdk.bindApp(app, launch.ticket)
       const bound = session.readiness().account
+      let imageFailure
+      try {
+        await sdk.bridgeInvoke('MPMedia', 'MPMedia.compressImage', JSON.stringify({
+          __mp: { v: 1, appId: app, ticket: launch.ticket, rid: '0193fc00-0000-7000-8000-000000000001' },
+          path: 'difile://tmp/avatar.png', quality: 0.8,
+        }), app)
+      } catch (error) {
+        imageFailure = { code: error?.code, reason: error?.details?.reason }
+      }
       await sdk.onHostLogout()
       const stale = await errorCode(() => session.readiness())
       session.free()
@@ -101,7 +110,8 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
       const loginTtl = await sdk.requestNativeOtp(login, 'login')
       const authenticated = await sdk.loginNativeAccount(login, { otp: '032145' })
       await sdk.onHostLogout()
-      return { invalid, throttled, registerTtl, registered, bound, stale, mfa, loginTtl, authenticated, after: sdk.readiness().account }
+      return { invalid, throttled, registerTtl, registered, bound, imageFailure, stale, mfa, loginTtl,
+        authenticated, after: sdk.readiness().account }
     } finally {
       await sdk.shutdown()
       sdk.free()
@@ -109,7 +119,8 @@ if (!process.env.MP_TEST_NATIVE_DIST_ORIGIN) test('the Web host registers, signs
   }, nativeAccountSample)
   assert.deepEqual(result, {
     invalid: [1001, 1001, 1001, 1001, 1001], throttled: 1005, registerTtl: 600, registered: nativeAccountSample.user,
-    bound: 'authenticated', stale: 9010, mfa: 1104, loginTtl: 600, authenticated: nativeAccountSample.user, after: 'unbound',
+    bound: 'authenticated', imageFailure: { code: 9012, reason: 'not_compiled' },
+    stale: 9010, mfa: 1104, loginTtl: 600, authenticated: nativeAccountSample.user, after: 'unbound',
   })
   const requests = fixture.assertComplete()
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))

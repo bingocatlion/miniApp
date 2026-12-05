@@ -30,7 +30,7 @@ pub(super) async fn authorize(
     let args: AuthorizeArgs = serde_json::from_value(Value::Object(call.parameters))
         .map_err(|_| BridgeError::new(Rejection::InvalidField("scopes"), request_id))?;
     let app = sdk
-        .bound_bridge_auth(&call.policy.namespace, call.ticket)
+        .bound_bridge_session(&call.policy.namespace, call.ticket)
         .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
     let scopes: Vec<&str> = args.scopes.iter().map(String::as_str).collect();
     let grant = app.authorize(&scopes, args.prompt).await.map_err(|cause| {

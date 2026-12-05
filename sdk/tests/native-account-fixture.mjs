@@ -24,7 +24,7 @@ const routes = [
 export const nativeAccountSample = Object.freeze({ app, user, login, password, host, secret })
 
 /** Starts a fresh, signed test authority and optionally serves browser assets on the same origin. */
-export async function startNativeAccountFixture({ servePage } = {}) {
+export async function startNativeAccountFixture({ servePage, capabilities = [] } = {}) {
   let index = 0
   let publicKey, challenge, session, fixtureError
 
@@ -89,7 +89,7 @@ export async function startNativeAccountFixture({ servePage } = {}) {
           return issue(true)
         case '/v1/dist/launch:check':
           return ok({ allowed: true, app_id: app, path: 'pages/index', launch_ticket: token('mplt'),
-            ticket_expires_at: expiresAfter(86400), scopes: [], capabilities: [],
+            ticket_expires_at: expiresAfter(86400), scopes: [], capabilities,
             allowed_domains: { request: [], upload: [], download: [], socket: [] } })
         case '/oauth2/session:logout':
           assert.deepEqual(body, {})

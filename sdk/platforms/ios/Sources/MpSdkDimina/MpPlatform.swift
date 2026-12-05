@@ -18,8 +18,17 @@ public enum MpPlatform {
     public static func initialize(
         config: MpConfig, signer: PlatformDeviceSigner, consent: PlatformConsentUi?
     ) async throws -> MpSdk {
+        try await initialize(config: config, signer: signer, consent: consent, pathResolver: nil)
+    }
+
+    /// Installs the host's Dimina sandbox mapping before starting its native SDK.
+    public static func initialize(
+        config: MpConfig, signer: PlatformDeviceSigner, consent: PlatformConsentUi?,
+        pathResolver: VirtualPathResolver?
+    ) async throws -> MpSdk {
         let builder = try MpSdkBuilder(config: config, signer: signer)
         if let consent { try builder.setConsentUi(ui: consent) }
+        if let pathResolver { try builder.setPathResolver(resolver: pathResolver) }
         let sdk = try await builder.build()
         do {
             try registerExtModules(sdk: sdk)

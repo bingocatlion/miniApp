@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import co.mp.sdk.FfiConverterTypeLaunchCheckError;
 import co.mp.sdk.LaunchCheckException;
 import co.mp.sdk.LaunchPlan;
+import co.mp.sdk.PlatformRequestFailure;
 import co.mp.sdk.SdkException;
 import com.didi.dimina.bean.MiniProgram;
 import java.nio.ByteBuffer;
@@ -68,8 +69,10 @@ public class LaunchPreparationTest {
         MpPlatform.LaunchFailure platform = LaunchPreparation.checkFailure(new LaunchCheckException.Platform(3400));
         assertEquals(3400, platform.code);
         assertEquals("launch_check_failed", platform.reason);
+        PlatformRequestFailure details = new PlatformRequestFailure(
+            1000, "error.general", "backend returned 9001", null, false, null, "R0");
         MpPlatform.LaunchFailure local = LaunchPreparation.checkFailure(
-            new LaunchCheckException.Sdk(new SdkException.ApiException("backend returned 9001")));
+            new LaunchCheckException.Sdk(new SdkException.ApiException(details)));
         assertEquals(1000, local.code);
         assertEquals("launch_check_failed", local.reason);
     }

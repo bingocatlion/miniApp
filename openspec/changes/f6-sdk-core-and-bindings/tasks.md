@@ -275,6 +275,7 @@
   - 2026-12-05 Swift 和 Kotlin 提供 `AppSession.track()`、强类型事件入队和单批签名上报。本机 PostgreSQL 验证 SDK 重启后恢复队列、服务端接收与丢弃回执，以及票据绑定的发布版本。应用媒体、其余宿主端口及启用 IM 的 Web 构建兼容导出继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-track.md)
   - 2026-12-05 Swift 和 Kotlin 接入 `VirtualPathResolver`，由应用会话校验票据、虚拟路径、真实文件和反向映射。强类型媒体处理和平台编码器接入继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-virtual-files.md)
   - 2026-12-05 Swift 和 Kotlin 的 `AppSession.media()` 支持在已授权应用沙箱内缩放及重新编码 JPEG、PNG 和 WebP，返回新的虚拟路径和尺寸。平台视频编码器、媒体任务和小程序桥接继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-image-compression.md)
+  - 2026-12-05 Android 和 iOS 的 Dimina 适配器可注入沙箱映射，小程序 `MPMedia.compressImage` 复用原生图片客户端。签名票据下验收 WebP 输出及文件和权限错误。Web 图片处理、平台视频编码器和媒体任务继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-native-media-bridge.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

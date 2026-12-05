@@ -3,6 +3,8 @@
 mod auth;
 mod envelope;
 mod events;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod media;
 mod subscription;
 mod update_events;
 pub(crate) mod virtual_path;
@@ -185,6 +187,12 @@ enum Rejection {
     NotInitialized,
     CapabilityNotDeclared(&'static str),
     InvalidVirtualPath,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    FileNotFound,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaLimitExceeded,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    MediaUnsupported,
     SurfaceDisabled(&'static str),
     UnknownEvent,
     RequestDomain,
@@ -221,7 +229,12 @@ impl BridgeError {
 
     /// Preserves local authority errors without returning internal SDK messages.
     fn from_sdk(error: SdkError, request_id: Option<Uuid>) -> Self {
-        let rejection = match error.error_code() {
+        Self::from_sdk_code(error.error_code(), request_id)
+    }
+
+    /// Maps known SDK codes without publishing their original diagnostics.
+    fn from_sdk_code(code: i32, request_id: Option<Uuid>) -> Self {
+        let rejection = match code {
             1302 => Rejection::TicketMismatch,
             3416 => Rejection::RequestDomain,
             9001 => Rejection::RequestNetwork,
@@ -244,6 +257,12 @@ impl BridgeError {
             Rejection::TicketMismatch => 1302,
             Rejection::CapabilityNotDeclared(_) => 3004,
             Rejection::InvalidVirtualPath => 1103,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::FileNotFound => 1600,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaLimitExceeded => 1304,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaUnsupported => 9016,
             Rejection::BridgeTooOld => 9014,
             Rejection::AccountNotBound => 9011,
             Rejection::NotInitialized => 9010,
@@ -303,6 +322,20 @@ impl BridgeError {
                 "error.permission.denied",
                 "invalid virtual path",
                 json!({"reason":"invalid_virtual_path"}),
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::FileNotFound => ("error.file.not_found", "file not found", Value::Null),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaLimitExceeded => (
+                "error.tenant.quota_exceeded",
+                "image exceeds processing limits",
+                Value::Null,
+            ),
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            Rejection::MediaUnsupported => (
+                "sdk.media_unsupported",
+                "media format unsupported",
+                Value::Null,
             ),
             Rejection::SurfaceDisabled(reason) => (
                 "sdk.surface_disabled",
@@ -385,6 +418,11 @@ impl MpSdk {
             "MPUpdate.flush" => {
                 let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
                 return update_events::flush(self, call).await;
+            }
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            "MPMedia.compressImage" => {
+                let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+                return media::compress_image(self, call).await;
             }
             _ => {}
         }

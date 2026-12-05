@@ -226,7 +226,7 @@ val delivery = tracker.flush()
 
 原生宿主在 `build()` 前通过 `setPathResolver` 注入 `VirtualPathResolver`。`sandboxRoot(appId)` 返回以该应用 ID 命名的现存沙箱目录。`resolve` 按 Dimina 的规则读取虚拟路由，`toVirtual` 把沙箱内的真实文件映射回虚拟路由。回调在 SDK 阻塞工作线程执行，必须支持并发调用。真实路径供受信宿主内部使用。小程序继续使用 `virtualFilePrefix` 下的虚拟路径。
 
-`AppSession.resolveVirtualPath` 和 `toVirtualPath` 都需要仍有效的绑定和已批准的 `file` 或 `media` 能力。SDK 校验真实文件的归属，反向转换后还会检查虚拟路径确实指向同一个文件。找不到文件时返回 1601，目录逃逸或无效路径返回 1103。
+`AppSession.resolveVirtualPath` 和 `toVirtualPath` 都需要仍有效的绑定和已批准的 `file` 或 `media` 能力。SDK 校验真实文件的归属，反向转换后还会检查虚拟路径确实指向同一个文件。找不到文件时返回 1600，目录逃逸或无效路径返回 1103。
 
 ```swift
 try builder.setPathResolver(resolver: diminaResolver)
@@ -245,6 +245,8 @@ val virtualPath = appSession.toVirtualPath(localPath)
 `AppSession.media()` 需要当前启动票据批准 `media`。配置 Dimina 路径解析器后，`compressImage` 可将 JPEG、PNG 或 WebP 文件按比例缩小并重新编码。省略格式时沿用输入格式。JPEG 的质量范围为 0 到 1，PNG 和 WebP 使用无损编码并保留透明度。SDK 读取图片方向后再计算缩放尺寸，输入文件保持原样。
 
 入口接受当前应用的虚拟路径，返回应用 `tmp` 下的新虚拟路径、宽度、高度和字节数。输入上限为 32 MiB、单边 8192 像素及总计 2400 万像素。超过上限返回 1304。文件必须符合当前应用的沙箱映射，SDK 会清理由未完成操作生成的临时文件。
+
+使用 Dimina 适配器启动时，iOS 可通过 `MpPlatform.initialize(config:signer:consent:pathResolver:)` 注入解析器，Android 使用 `MpPlatform.init(context, config, signer, consent, pathResolver, callback)`。绑定应用后，小程序调用 `sdk.media.compressImage` 走同一套编码和沙箱校验。宿主未提供解析器时，桥返回 9012 和 `details.reason=path_resolver_unavailable`。
 
 ```swift
 let media = try appSession.media()

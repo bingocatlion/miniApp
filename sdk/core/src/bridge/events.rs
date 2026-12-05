@@ -26,7 +26,7 @@ pub static BRIDGE_EVENTS: &[BridgeEventSpec] = &[
     BridgeEventSpec { name: "MPFile.unwatch", module: "MPFile", module_feature: Some("file"), event_feature: None, capabilities: &["file"], implemented: true, native_only: false, stream: false },
     BridgeEventSpec { name: "MPFile.onEvent", module: "MPFile", module_feature: Some("file"), event_feature: None, capabilities: &["file"], implemented: true, native_only: false, stream: true },
     BridgeEventSpec { name: "MPMedia.__hello", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &[], implemented: true, native_only: false, stream: false },
-    BridgeEventSpec { name: "MPMedia.compressImage", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },
+    BridgeEventSpec { name: "MPMedia.compressImage", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: true, native_only: true, stream: false },
     BridgeEventSpec { name: "MPMedia.compressVideo", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPMedia.transcode", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPMedia.compose", module: "MPMedia", module_feature: Some("media"), event_feature: None, capabilities: &["media"], implemented: false, native_only: false, stream: false },

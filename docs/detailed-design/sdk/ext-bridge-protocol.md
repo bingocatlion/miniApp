@@ -200,6 +200,8 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `stickerPacks` `[C:animation]` | `{cursor?}` | `{items:[{pack_id, title, items:[{id, thumb_url, format}]}], next_cursor}` |
 | `onEvent` | — | `{kind:"task", task_id, status, progress, output_path?}`、`{kind:"frame", player_id, frame, width, height, frame_b64}`（`[C:animation]`，≤ 256×256） |
 
+配置沙箱解析器的 Swift 和 Kotlin 宿主可通过小程序的 `sdk.media.compressImage` 调用原生图片编码。入口检查当前票据的 `media` 能力、应用绑定和文件归属，回执只包含输出虚拟路径及图片元数据。输入缺失返回 1600，格式不支持返回 9016，超限返回 1304。Web 的画布处理接入前，WASM 对此原生入口返回 9012 和 `details.reason=not_compiled`。 [宿主配置与示例](bindings.md#swift-和-kotlin-的应用图片压缩)
+
 视频处理走 `PlatformMediaProcessor`（`bindings.md` §7）；无编码器 → 9016 `MediaUnsupported`，不得复制原文件冒充结果（与 dimina `compressVideo` 规则一致）。
 
 ### MPStore `[C:store]`

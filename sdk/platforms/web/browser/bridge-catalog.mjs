@@ -397,6 +397,7 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
     return {
       name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
       request, success, implemented: event.implemented, feature: event.feature,
+      nativeOnly: module.native_only || event.native_only === true,
       available: metadata.modules.includes(event.module),
       missingCapability: event.event === '__hello' ? undefined
         : [module.capability, event.capability].find(required => required && !capabilities.includes(required)),
@@ -445,7 +446,9 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
 
   for (const [index, entry] of workerEntries.entries()) {
     const response = workerResponses[index]
-    if (entry.missingCapability) {
+    if (entry.nativeOnly) {
+      assert.deepEqual(response, { failure: failure('surface_disabled', entry) }, entry.name)
+    } else if (entry.missingCapability) {
       assert.deepEqual(response, { failure: capabilityFailure(entry) }, entry.name)
     } else if (!entry.implemented) {
       assert.deepEqual(response, { failure: failure('not_implemented', entry) }, entry.name)
@@ -468,7 +471,7 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   for (const [index, entry] of hostEntries.entries()) {
     const response = hostResponses[index]
     // The WASM IM feature includes its group operations.
-    const compiled = entry.available && (!entry.feature || entry.feature === 'im-group')
+    const compiled = entry.available && !entry.nativeOnly && (!entry.feature || entry.feature === 'im-group')
     const name = compiled ? 'not_implemented' : 'surface_disabled'
     const expected = compiled && entry.missingCapability
       ? capabilityFailure(entry) : failure(name, entry)

@@ -39,6 +39,7 @@ impl MediaImageFormat {
 
 /// Input options for resizing and encoding an existing Dimina image.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompressImageOptions {
     pub path: String,
     pub quality: f64,

@@ -12,9 +12,10 @@ use diesel::{sql_types::Text, RunQueryDsl};
 use ed25519_dalek::SigningKey;
 use mp_kernel::ids::PublicIdKind;
 use mp_sdk_ffi::{
-    AppSession, CompressImageOptions, MediaImageFormat, MpConfig, MpSdk, MpSdkBuilder,
-    NativeLoginIdKind, NativeOtpPurpose, SdkError, VirtualPathResolver,
+    AppSession, BridgeCallError, CompressImageOptions, MediaImageFormat, MpConfig, MpSdk,
+    MpSdkBuilder, NativeLoginIdKind, NativeOtpPurpose, SdkError, VirtualPathResolver,
 };
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{seed_manifest_release, FixtureSigner, NativeAccountStack, CONTACT, PASSWORD};
@@ -173,7 +174,7 @@ async fn should_resolve_existing_virtual_files_only_for_the_bound_application() 
             .unwrap_err()
             .failure()
             .code,
-        1601
+        1600
     );
     assert_eq!(
         app.resolve_virtual_path(format!("{PREFIX}tmp/misrouted.png"))
@@ -365,6 +366,145 @@ async fn should_compress_images_in_the_bound_application_sandbox() {
             .failure()
             .code,
         9010
+    );
+    sdk.shutdown().await.unwrap();
+    stack.stop().await;
+}
+
+/// Calls the public native bridge using the same flattened frame as the mini-program SDK.
+async fn invoke_image(
+    sdk: &MpSdk,
+    app: &str,
+    ticket: &str,
+    mut args: Value,
+) -> Result<Value, Value> {
+    args["__mp"] = json!({
+        "appId": app,
+        "ticket": ticket,
+        "v": 1,
+        "rid": "0193fc00-0000-7000-8000-000000000001",
+    });
+    match sdk
+        .bridge_invoke_with_details(
+            "MPMedia".into(),
+            "MPMedia.compressImage".into(),
+            args.to_string(),
+            Some(app.into()),
+        )
+        .await
+    {
+        Ok(value) => Ok(serde_json::from_str(&value).unwrap()),
+        Err(BridgeCallError::Rejected { failure_json }) => {
+            Err(serde_json::from_str(&failure_json).unwrap())
+        }
+        Err(error) => panic!("bridge runtime failed: {error}"),
+    }
+}
+
+/// Exercises image encoding through an authorized native bridge and verifies redacted failures.
+#[actix_web::test]
+async fn should_compress_images_through_the_native_bridge() {
+    let mut stack = NativeAccountStack::start().await;
+    diesel::sql_query("UPDATE mp_miniapp.miniapp SET capabilities='[\"media\"]' WHERE app_id=$1")
+        .bind::<Text, _>(&stack.app_ref)
+        .execute(&mut stack.admin)
+        .unwrap();
+    let resolver = Resolver::new(&stack);
+    let root = resolver.parent.join(&stack.app_ref);
+    std::fs::create_dir_all(root.join("usr")).unwrap();
+    image::RgbaImage::from_pixel(24, 12, image::Rgba([30, 70, 40, 90]))
+        .save(root.join("usr/input.png"))
+        .unwrap();
+    std::fs::write(root.join("usr/unsupported.gif"), b"GIF89a").unwrap();
+    std::fs::File::create(root.join("usr/oversized.png"))
+        .unwrap()
+        .set_len(32 * 1024 * 1024 + 1)
+        .unwrap();
+    let (sdk, _) = open_host(&mut stack, resolver).await;
+    let ticket = sdk
+        .prepare_launch(stack.app_ref.clone())
+        .await
+        .unwrap()
+        .ticket
+        .unwrap();
+    let args = json!({"path":format!("{PREFIX}usr/input.png"), "quality":0.7, "max_width":8, "format":"webp"});
+    let unbound = invoke_image(&sdk, &stack.app_ref, &ticket, args.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(unbound["code"], 9011, "{unbound}");
+    let app = sdk
+        .bind_native_app(stack.app_ref.clone(), ticket.clone())
+        .await
+        .unwrap();
+    let encoded = invoke_image(&sdk, &stack.app_ref, &ticket, args.clone())
+        .await
+        .unwrap();
+    assert_eq!(encoded["width"], 8);
+    assert_eq!(encoded["height"], 4);
+    let virtual_path = encoded["path"].as_str().unwrap().to_string();
+    assert!(virtual_path.starts_with(&format!("{PREFIX}tmp/mp-image-")));
+    let decoded = std::fs::read(app.resolve_virtual_path(virtual_path).await.unwrap()).unwrap();
+    assert_eq!(encoded["size"], decoded.len());
+    assert_eq!(
+        image::guess_format(&decoded).unwrap(),
+        image::ImageFormat::WebP
+    );
+    assert_eq!(
+        image::load_from_memory(&decoded)
+            .unwrap()
+            .to_rgba8()
+            .get_pixel(3, 2)
+            .0[3],
+        90
+    );
+
+    for (path, code, key) in [
+        (
+            format!("{PREFIX}usr/missing-secret.png"),
+            1600,
+            "error.file.not_found",
+        ),
+        (
+            format!("{PREFIX}usr/%2e%2e/private-secret.png"),
+            1103,
+            "error.permission.denied",
+        ),
+        (
+            format!("{PREFIX}usr/unsupported.gif"),
+            9016,
+            "sdk.media_unsupported",
+        ),
+        (
+            format!("{PREFIX}usr/oversized.png"),
+            1304,
+            "error.tenant.quota_exceeded",
+        ),
+    ] {
+        let mut request = args.clone();
+        request["path"] = json!(path);
+        let body = invoke_image(&sdk, &stack.app_ref, &ticket, request)
+            .await
+            .unwrap_err();
+        assert_eq!(body["code"], code);
+        assert_eq!(body["error_key"], key);
+        assert_eq!(body["request_id"], "0193fc00-0000-7000-8000-000000000001");
+        assert!(!body.to_string().contains("secret.png"));
+    }
+    let mut invalid = args.clone();
+    invalid["quality"] = json!(2);
+    assert_eq!(
+        invoke_image(&sdk, &stack.app_ref, &ticket, invalid)
+            .await
+            .unwrap_err()["code"],
+        1001
+    );
+    sdk.close_launch_ticket(ticket.clone(), stack.app_ref.clone())
+        .unwrap();
+    assert_eq!(
+        invoke_image(&sdk, &stack.app_ref, &ticket, args)
+            .await
+            .unwrap_err()["code"],
+        1302
     );
     sdk.shutdown().await.unwrap();
     stack.stop().await;
