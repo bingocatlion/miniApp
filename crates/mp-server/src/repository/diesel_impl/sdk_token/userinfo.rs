@@ -318,7 +318,7 @@ fn access(
     }))
 }
 
-/// An active OAuth file-write principal and the exact app granted to it.
+/// An active OAuth file principal and the exact app granted to it.
 pub(crate) struct FileAccess {
     pub(crate) app: Uuid,
     pub(crate) user: Option<Uuid>,
@@ -332,12 +332,20 @@ pub(crate) enum FileAccessDenial {
     Scope,
 }
 
+/// The file capability required by an Open API operation.
+#[derive(Clone, Copy)]
+pub(crate) enum FileAccessScope {
+    Read,
+    Write,
+}
+
 /// Checks a user or persisted confidential client bearer within the issuer transaction.
 pub(crate) fn load_file_access(
     conn: &mut PgConnection,
     tenant: Uuid,
     digest: &[u8; 32],
     now: DateTime<Utc>,
+    scope: FileAccessScope,
 ) -> Result<Result<FileAccess, FileAccessDenial>, RepositoryError> {
     let Some(row) = access_row(conn, tenant, digest, now, " FOR SHARE OF a")? else {
         return Ok(Err(FileAccessDenial::Revoked));
@@ -353,7 +361,11 @@ pub(crate) fn load_file_access(
     if row.expires_at <= now {
         return Ok(Err(FileAccessDenial::Expired));
     }
-    if !row.scopes.iter().any(|scope| scope == "file.write") {
+    let required = match scope {
+        FileAccessScope::Read => "file.read",
+        FileAccessScope::Write => "file.write",
+    };
+    if !row.scopes.iter().any(|scope| scope == required) {
         return Ok(Err(FileAccessDenial::Scope));
     }
     Ok(Ok(FileAccess {

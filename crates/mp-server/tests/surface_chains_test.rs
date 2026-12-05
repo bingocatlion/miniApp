@@ -262,6 +262,8 @@ fn route_catalog_applies_the_miniapp_features() {
         "oauth.native.register",
         "open.authorizations.list",
         "open.authorizations.revoke",
+        "open.files.get",
+        "open.files.download",
     ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-sdk-oauth"), "{id}");
     }

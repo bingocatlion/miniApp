@@ -479,6 +479,119 @@ async fn should_publish_once_for_a_live_file_write_grant_within_the_plan() {
         completed,
         test::read_body_json::<serde_json::Value, _>(second).await
     );
+    let read_token = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let client_reader = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let other_reader = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let other_app_reader = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let other_user = Uuid::new_v4();
+    let other_app = Uuid::new_v4();
+    let other_tenant = Uuid::new_v4();
+    let other_app_ref = PublicIdKind::MiniApp.encode(other_app.as_u128());
+    database_owner.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain)
+             VALUES ('{other_tenant}','Other file issuer','other-files.fixture.test');
+         INSERT INTO mp_saas.tenant_domain (tenant_id, kind, domain, state, verify_token)
+             VALUES ('{other_tenant}','auth_issuer','other-files.fixture.test','active','fixture');
+         UPDATE mp_miniapp.miniapp SET approved_scopes=ARRAY['file.read','file.write'] WHERE id='{app}';
+         UPDATE mp_auth.consent SET scopes=ARRAY['file.read','file.write']
+             WHERE tenant_id='{tenant}' AND miniapp_id='{app}' AND user_id='{user}';
+         INSERT INTO mp_miniapp.miniapp (id, tenant_id, org_id, app_id, name, state, approved_scopes)
+             VALUES ('{other_app}','{tenant}','{org}','{other_app_ref}','Other application','active',ARRAY['file.read']);
+         INSERT INTO mp_auth.mp_user (id, tenant_id, user_ref, source)
+             VALUES ('{other_user}','{tenant}','another-file-user','native');
+         INSERT INTO mp_auth.consent (tenant_id, miniapp_id, user_id, scopes) VALUES
+             ('{tenant}','{app}','{other_user}',ARRAY['file.read']),
+             ('{tenant}','{other_app}','{user}',ARRAY['file.read']);
+         INSERT INTO mp_auth.access_token (token_hash, tenant_id, kind, client_id, user_id, scopes, expires_at) VALUES
+             (decode('{}','hex'),'{tenant}','user','{app_ref}.sdk','{user}',ARRAY['file.read'],now()+interval '1 hour'),
+             (decode('{}','hex'),'{tenant}','client','files-fixture-client',NULL,ARRAY['file.read'],now()+interval '1 hour'),
+             (decode('{}','hex'),'{tenant}','user','{app_ref}.sdk','{other_user}',ARRAY['file.read'],now()+interval '1 hour'),
+             (decode('{}','hex'),'{tenant}','user','{other_app_ref}.sdk','{user}',ARRAY['file.read'],now()+interval '1 hour');",
+        hex::encode(read_token.hash()),
+        hex::encode(client_reader.hash()),
+        hex::encode(other_reader.hash()),
+        hex::encode(other_app_reader.hash()),
+    )).unwrap();
+    let file_ref = completed["data"]["file_ref"].as_str().unwrap();
+    let resource = format!("/v1/open/files/{file_ref}");
+    let download_path = format!("{resource}:download");
+    let open_get = |host: &str, bearer: &OpaqueToken, path: &str| {
+        test::TestRequest::get()
+            .uri(path)
+            .insert_header(("Host", host))
+            .insert_header(("Authorization", format!("Bearer {}", bearer.expose())))
+            .to_request()
+    };
+    let download = test::call_service(&http, open_get(HOST, &read_token, &download_path)).await;
+    assert_eq!(
+        download.status().as_u16(),
+        302,
+        "the Open file download route must issue a redirect"
+    );
+    assert_eq!(download.headers().get("cache-control").unwrap(), "no-store");
+    assert_eq!(
+        download.headers().get("referrer-policy").unwrap(),
+        "no-referrer"
+    );
+    let signed = download
+        .headers()
+        .get("location")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let signed: actix_web::http::Uri = signed.parse().unwrap();
+    let body = test::call_and_read_body(
+        &http,
+        test::TestRequest::get()
+            .uri(signed.path_and_query().unwrap().as_str())
+            .to_request(),
+    )
+    .await;
+    assert_eq!(body.as_ref(), b"http");
+    let metadata: serde_json::Value =
+        test::call_and_read_body_json(&http, open_get(HOST, &read_token, &resource)).await;
+    assert_eq!(metadata["data"]["file_ref"], file_ref);
+    assert_eq!(metadata["data"]["filename"], "note.txt");
+    assert_eq!(metadata["data"]["size"], 4);
+    assert_eq!(metadata["data"]["content_type"], "text/plain");
+    assert!(metadata["data"].get("storage_path").is_none());
+    let app_download =
+        test::call_service(&http, open_get(HOST, &client_reader, &download_path)).await;
+    assert_eq!(app_download.status().as_u16(), 302);
+    for (issuer, token, code) in [
+        (HOST, &user_token, 3419),
+        (HOST, &other_reader, 1002),
+        (HOST, &other_app_reader, 1002),
+        ("other-files.fixture.test", &read_token, 3414),
+        ("unregistered.fixture.test", &read_token, 3414),
+    ] {
+        let denied = test::call_service(&http, open_get(issuer, token, &download_path)).await;
+        assert!(!denied.headers().contains_key("location"));
+        let failure: serde_json::Value = test::read_body_json(denied).await;
+        assert_eq!(failure["code"], code);
+    }
+    database_owner
+        .batch_execute(&format!(
+            "UPDATE public.files SET deleted_at=now() WHERE file_id='{file_ref}';",
+        ))
+        .unwrap();
+    let deleted: serde_json::Value =
+        test::call_and_read_body_json(&http, open_get(HOST, &read_token, &resource)).await;
+    assert_eq!(deleted["code"], 1002);
+    let deleted: serde_json::Value =
+        test::call_and_read_body_json(&http, open_get(HOST, &read_token, &download_path)).await;
+    assert_eq!(deleted["code"], 1002);
+    database_owner
+        .batch_execute(&format!(
+            "UPDATE public.files SET deleted_at=NULL WHERE file_id='{file_ref}';
+         UPDATE mp_auth.consent SET scopes=ARRAY['file.write']
+             WHERE tenant_id='{tenant}' AND miniapp_id='{app}' AND user_id='{user}';",
+        ))
+        .unwrap();
+    let revoked: serde_json::Value =
+        test::call_and_read_body_json(&http, open_get(HOST, &read_token, &download_path)).await;
+    assert_eq!(revoked["code"], 3419);
+
     let bad: serde_json::Value = test::call_and_read_body_json(
         &http,
         http_request(

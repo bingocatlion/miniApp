@@ -469,6 +469,8 @@ Open 完成路径使用 `UploadSessionService::complete_file_by_ref(scope, file_
 
 应用文件使用 `scope='miniapp_user'` 和 `owner_user_id`，机密客户端拥有的文件将用户列留空。该作用域允许省略旧上传账号和 MD5，旧文件仓储按作用域隔离读写。迁移 `0099` 的回滚在存在缺少旧字段的应用文件时由 PostgreSQL 阻止，以保护已发布记录。
 
+`GET /v1/open/files/{file}` 返回 `file_ref`、`filename`、`size`、`content_type` 和 `created_at`。`GET /v1/open/files/{file}:download` 返回 302，`Location` 携带最长有效 600 秒的签名 GET 地址。调用方从该地址获取内容时使用独立请求。两条路由均要求当前有效的 `file.read`。查询在签发租户的事务中限定应用、文件用途和完成状态。用户令牌进一步限定文件所有者，机密客户端令牌可读取其应用内的文件。已删除、未完成或越权的文件统一返回 1002。不返回存储桶和对象路径。下载重定向使用 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。
+
 `upload_session` 过期由 `upload_session_reaper` 处理（state-machines §9）。
 
 回收器由 `MP_ROLE=worker` 或 `all` 启动，使用配置中的存储桶和 `mp_file_worker` 角色。未满批时每分钟轮询，满批后立即继续。单批选择最多 1,000 条开放会话，跳过正在完成或取消的行。在每条会话的受租约保护事务中取消底层上传，并清理该会话预留的未发布对象，成功后写入 `expired`。存储失败的会话留待退避重试。

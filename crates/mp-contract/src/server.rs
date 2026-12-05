@@ -87,6 +87,27 @@ fn scoped_resource<M: MethodSpec>(scope_prefix: &str) -> actix_web::Resource {
     web::resource(path).guard(guard::Method(actix_method(M::METHOD)))
 }
 
+/// Mounts a catalog method with a custom HTTP response, preserving its route identity.
+pub fn mount_scoped_http_response<M, F, Fut, R>(
+    cfg: &mut web::ServiceConfig,
+    scope_prefix: &str,
+    handler: F,
+    configure: impl FnOnce(actix_web::Resource) -> R,
+) where
+    M: MethodSpec,
+    F: Fn(HttpRequest) -> Fut + Clone + 'static,
+    Fut: Future + 'static,
+    Fut::Output: Responder + 'static,
+    R: HttpServiceFactory + 'static,
+{
+    let resource =
+        scoped_resource::<M>(scope_prefix).route(web::route().to(move |request: HttpRequest| {
+            request.extensions_mut().insert(MountedMethod(M::ID));
+            handler(request)
+        }));
+    cfg.service(configure(resource));
+}
+
 /// Mounts a catalog resource for a bounded, URL-encoded form.
 pub fn mount_scoped_form<M, H, W, R>(
     cfg: &mut web::ServiceConfig,

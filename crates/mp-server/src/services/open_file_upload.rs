@@ -1,6 +1,7 @@
 //! Authorized presigning for the Open API's user and client file uploads.
 
 mod publication;
+mod read;
 
 use std::sync::Arc;
 
@@ -25,7 +26,9 @@ use crate::{
     },
     repository::{
         diesel_impl::{
-            sdk_token::userinfo::{active_issuer, load_file_access, FileAccessDenial},
+            sdk_token::userinfo::{
+                active_issuer, load_file_access, FileAccessDenial, FileAccessScope,
+            },
             subject_mapping::{SubjectMappingRepository, SubjectTarget},
             upload_session::UploadPurpose,
             TenantTx,
@@ -51,6 +54,7 @@ const GIB: u64 = 1 << 30;
 pub struct OpenFileUploadService {
     pool: DbPool,
     uploads: UploadSessionService,
+    storage: Arc<dyn StorageBackend>,
     bucket: String,
     mode: StorageModeConfig,
     keys: Arc<TenantKeyService>,
@@ -123,8 +127,9 @@ impl OpenFileUploadService {
         base_domain: Option<String>,
     ) -> Self {
         Self {
-            uploads: UploadSessionService::new(pool.clone(), storage),
+            uploads: UploadSessionService::new(pool.clone(), storage.clone()),
             pool,
+            storage,
             bucket,
             mode,
             keys,
@@ -170,9 +175,15 @@ impl OpenFileUploadService {
                 request.etags,
                 context,
                 move |conn, session, object| {
-                    let verified = load_file_access(conn, grant.tenant, &digest, clock.now())
-                        .map_err(|_| unavailable())?
-                        .map_err(access_error)?;
+                    let verified = load_file_access(
+                        conn,
+                        grant.tenant,
+                        &digest,
+                        clock.now(),
+                        FileAccessScope::Write,
+                    )
+                    .map_err(|_| unavailable())?
+                    .map_err(access_error)?;
                     if verified.app != grant.app || verified.user != grant.user {
                         return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
                     }
@@ -356,7 +367,7 @@ impl OpenFileUploadService {
                 return Ok(Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)));
             }
             TenantTx::run(&mut conn, tenant, |conn| {
-                let access = match load_file_access(conn, tenant, &digest, clock.now())? {
+                let access = match load_file_access(conn, tenant, &digest, clock.now(), FileAccessScope::Write)? {
                     Ok(access) => access,
                     Err(denial) => return Ok(Err(access_error(denial))),
                 };
