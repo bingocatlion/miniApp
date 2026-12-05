@@ -754,3 +754,4 @@
 | 2026-12-06 | BF-20261206-NATIVE-LOG-SINK-01 | 原生宿主无法按实例接收脱敏 SDK 日志 | F6 / UniFFI 与 Rust | 原有订阅器按进程初始化，宿主构造器无日志端口 | 两实例分发、签名请求日志、文件路径保护及 Swift Kotlin 验证 | [详情](docs/bugfix/BugFix-20261206-native-log-sink.md) |
 | 2026-12-06 | BF-20261206-NATIVE-SECURE-STORAGE-01 | Swift、Kotlin 缺少按键安全存储入口，旧 Keychain 适配器使用过期错误签名 | F6 / UniFFI、Keychain、Keystore | 原生回调只接收命名空间，Swift 构造器仍传入字符串错误 | 旧槽位兼容、返回 9020、重开读取、关闭保留及退出按键清理 | [详情](docs/bugfix/BugFix-20261206-native-secure-storage.md) |
 | 2026-12-06 | BF-20261206-WEB-IM-SURFACE-01 | 标准 Web IM 构建导出旧客户端与认证接口 | F6 / WASM 与 npm 包 | 历史客户端由 `im` 一并启用，包入口指向手写声明 | 浏览器导出、npm ESM 与 CommonJS、TypeScript、标准 IM 与显式兼容构建 | [详情](docs/bugfix/BugFix-20261206-web-im-surface.md) |
+| 2026-12-06 | BF-20261206-F7-IOS-DEMO-SOURCES-01 | iOS 宿主演示构建缺少 Keychain 与媒体实现 | F7 / iOS 演示 | 演示包只编译生成绑定，旧 Xcode 工程保留已移除文件 | 实际 Xcode 构建、Android 与 iOS 双界面 Wire2 收发和 PG 日志校验 | [详情](docs/bugfix/BugFix-20261206-f7-ios-demo-shared-platform-sources.md) |

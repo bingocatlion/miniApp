@@ -20,6 +20,7 @@ TEST_APP = "co.mp.sdk.test"
 TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
 IM_RUST_CASE = "should_reconnect_bound_android_im_over_wss"
 P2P_RUST_CASE = "should_register_a_certified_p2p_endpoint_from_the_bound_sdk"
+IOS_FIXTURE = Path(__file__).resolve().parents[2] / "examples/host-demo/ios/NetworkUITests/fixture.py"
 
 
 def adb(*args, check=True):
@@ -111,6 +112,12 @@ def run_device(args):
     if args.demo_app_apk:
         adb("install", "-r", str(args.demo_app_apk))
     adb("install", "-r", str(args.apk))
+    actions = [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"]
+    host_count = []
+    if args.with_ios_ui:
+        actions = [sys.executable, str(IOS_FIXTURE), "--run-with-android"]
+        host_count = ["-e", "mp.im.host_count", "1"]
+
     with tempfile.TemporaryDirectory(prefix="mp-android-host-probe-") as directory:
         root = Path(directory)
         log = root / "instrumentation.log"
@@ -120,7 +127,7 @@ def run_device(args):
         with log.open("wb") as instrument_log:
             instrument = subprocess.Popen(
                 [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
-                 "-e", "class", test_class, test_runner],
+                 "-e", "class", test_class, *host_count, test_runner],
                 stdout=instrument_log, stderr=subprocess.STDOUT,
             )
         try:
@@ -131,9 +138,10 @@ def run_device(args):
                 "MP_ANDROID_PROBE_FORWARD": forwarded.removeprefix("tcp:"),
                 "MP_ANDROID_PROBE_REVERSES": str(reverses),
             }
+            if args.with_ios_ui:
+                env["MP_F7_IOS_BACKEND"] = str(args.test_binary.resolve())
             subprocess.run(
-                [str(args.test_binary.resolve()), "--exact", rust_case, "--include-ignored", "--nocapture"],
-                check=True, env=env, timeout=150,
+                actions, check=True, env=env, timeout=260 if args.with_ios_ui else 150,
             )
             if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
                 raise RuntimeError("Android instrumentation did not finish successfully")
@@ -163,10 +171,14 @@ def main():
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--test-binary", type=Path, required=True)
     parser.add_argument("--demo-app-apk", type=Path, help="Verify the Android host demo screen instead of F6 SDK")
-    parser.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--p2p", action="store_true", help="Run the opt-in native P2P host probe")
+    mode.add_argument("--with-ios-ui", action="store_true", help="Pair the Android demo screen with an iOS XCUITest host")
     args = parser.parse_args()
     if args.p2p and args.demo_app_apk is None:
         parser.error("--p2p requires --demo-app-apk")
+    if args.with_ios_ui and args.demo_app_apk is None:
+        parser.error("--with-ios-ui requires --demo-app-apk")
     run_device(args)
 
 

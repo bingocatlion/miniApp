@@ -20,6 +20,13 @@ def prepare_resources(archive: Path, compiled_zip: Path) -> None:
     generated.mkdir(parents=True, exist_ok=True)
     if hashlib.sha256(archive.read_bytes()).hexdigest() != DIMINA_ARCHIVE_SHA256:
         raise ValueError("expected the official Dimina v1.8.0 source archive")
+    # Compile the shared platform ports in the same module as the generated bindings.
+    bindings = generated / "Bindings"
+    bindings.mkdir(exist_ok=True)
+    swift_sdk = project.parents[2] / "sdk/platforms/ios/Sources/MpSdk"
+    for name in ("KeychainSecureStorage.swift", "MpFileResourceFacade.swift"):
+        shutil.copy2(swift_sdk / name, bindings)
+    shutil.copytree(swift_sdk / "NativeMedia", bindings / "NativeMedia", dirs_exist_ok=True)
     with tarfile.open(archive, "r:gz") as tagged_source:
         tagged_source.extractall(generated)
     checkout = generated / "dimina-1.8.0"

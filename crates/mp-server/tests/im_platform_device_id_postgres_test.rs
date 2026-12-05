@@ -1129,6 +1129,17 @@ async fn should_reconnect_bound_android_im_over_wss() {
     .await;
 }
 
+/// Validates the real Android and iOS demo screens against the same Wire2 message journal.
+#[actix_web::test]
+#[ignore = "requires the Android demo instrumentation and iOS Network UI test bundle"]
+async fn should_exchange_bound_android_and_ios_host_im_over_wss() {
+    run_platform_wss_case(
+        "should_exchange_bound_android_and_ios_host_im_over_wss",
+        Some(BoundAppCase::GeneratedIm(GeneratedImProbe::AndroidIos)),
+    )
+    .await;
+}
+
 /// Drives the Harmony ArkTS host API and real N-API addon in two local Node processes.
 #[actix_web::test]
 #[ignore = "requires the Harmony real-kernel IM addon and typed host probe"]
@@ -1200,6 +1211,7 @@ enum GeneratedImProbe {
     SwiftHostDemo,
     Kotlin,
     Android,
+    AndroidIos,
     Harmony,
 }
 
@@ -1210,7 +1222,7 @@ impl GeneratedImProbe {
             Self::SwiftSdk => "MP_TEST_F6_IM_SWIFT",
             Self::SwiftHostDemo => "MP_TEST_F7_IM_SWIFT_DEMO",
             Self::Kotlin => "MP_TEST_F6_IM_KOTLIN",
-            Self::Android => "MP_TEST_F6_IM_ANDROID",
+            Self::Android | Self::AndroidIos => "MP_TEST_F6_IM_ANDROID",
             Self::Harmony => "MP_TEST_F7_IM_HARMONY",
         }
     }
@@ -1220,8 +1232,16 @@ impl GeneratedImProbe {
         match self {
             Self::SwiftSdk | Self::SwiftHostDemo => "SWIFT",
             Self::Kotlin => "KOTLIN",
-            Self::Android => "ANDROID",
+            Self::Android | Self::AndroidIos => "ANDROID",
             Self::Harmony => "HARMONY_NAPI",
+        }
+    }
+
+    /// Selects the receiving platform. Single-platform contracts use the same probe twice.
+    fn right(self) -> Self {
+        match self {
+            Self::AndroidIos => Self::SwiftHostDemo,
+            _ => self,
         }
     }
 
@@ -1382,6 +1402,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
                 || line.starts_with("BOUND_KOTLIN_DEVELOPER_AUTH_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_IOS_IM_PASS ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
@@ -6115,6 +6136,9 @@ async fn verify_bound_generated_im(
 
     let runtime = probe.runtime();
     let marker = |event| format!("{runtime}_IM_{event} ");
+    let right_probe = probe.right();
+    let right_runtime = right_probe.runtime();
+    let right_marker = |event| format!("{right_runtime}_IM_{event} ");
     let ready = marker("READY");
     let sent = marker("SENT");
     let message = marker("MESSAGE");
@@ -6131,16 +6155,19 @@ async fn verify_bound_generated_im(
         left.read(&marker("STORE")).await;
     }
     left.read(&ready).await;
-    let mut right = NativeHostProbe::start(program, &[], second).await;
+    let right_env = right_probe.program_env();
+    let right_program = std::env::var_os(right_env)
+        .unwrap_or_else(|| panic!("{right_env} must point to the receiving IM probe"));
+    let mut right = NativeHostProbe::start(&right_program, &[], second).await;
     if let Some(left_grants) = left_grants {
-        let grants = right.read(&marker("DEVELOPER_AUTH")).await;
+        let grants = right.read(&right_marker("DEVELOPER_AUTH")).await;
         let right_grants = serde_json::from_str::<Vec<String>>(&grants).unwrap();
         verify_native_developer_grants(seed, tenant, &developer, [&left_grants, &right_grants]);
     }
     if probe.store() {
-        right.read(&marker("STORE")).await;
+        right.read(&right_marker("STORE")).await;
     }
-    right.read(&ready).await;
+    right.read(&right_marker("READY")).await;
     let users = diesel::sql_query(
         "SELECT im_user_id FROM mp_im.user_map WHERE tenant_id = $1 ORDER BY im_user_id",
     )
@@ -6148,7 +6175,7 @@ async fn verify_bound_generated_im(
     .load::<ProtocolUserId>(seed)
     .unwrap();
     let [lo, hi] = users.as_slice() else {
-        panic!("expected two independent {runtime} accounts authenticated through Auth");
+        panic!("expected two independent accounts authenticated through Auth");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
     let consumer = protocol
@@ -6167,13 +6194,15 @@ async fn verify_bound_generated_im(
     left.write(command("left-online")).await;
     let first_seq: i64 = left.read(&sent).await.parse().unwrap();
     assert!(consumer.consume_once_async(32).await > 0);
-    let incoming: Value = serde_json::from_str(&right.read(&message).await).unwrap();
+    let incoming: Value =
+        serde_json::from_str(&right.read(&right_marker("MESSAGE")).await).unwrap();
     assert_eq!(
         incoming,
         json!({"conversation": conversation, "seq": first_seq, "text": "left-online"})
     );
     right.write(command("right-online")).await;
-    let second_seq: i64 = right.read(&sent).await.parse().unwrap();
+    let right_sent = right_marker("SENT");
+    let second_seq: i64 = right.read(&right_sent).await.parse().unwrap();
     assert_eq!(second_seq, first_seq + 1);
     assert!(consumer.consume_once_async(32).await > 0);
     let incoming: Value = serde_json::from_str(&left.read(&message).await).unwrap();
@@ -6186,7 +6215,7 @@ async fn verify_bound_generated_im(
     left.read(&marker("OFFLINE")).await;
     for index in 1..=5 {
         right.write(command(&format!("offline-{index}"))).await;
-        let received: i64 = right.read(&sent).await.parse().unwrap();
+        let received: i64 = right.read(&right_sent).await.parse().unwrap();
         assert_eq!(received, second_seq + index);
     }
     assert!(consumer.consume_once_async(32).await > 0);
@@ -6252,10 +6281,10 @@ async fn verify_bound_generated_im(
     left.read(&marker("LOGOUT")).await;
     left.finish().await;
     right.finish().await;
-    let receipt = if matches!(probe, GeneratedImProbe::SwiftHostDemo) {
-        "SWIFT_HOST_DEMO"
-    } else {
-        runtime
+    let receipt = match probe {
+        GeneratedImProbe::SwiftHostDemo => "SWIFT_HOST_DEMO",
+        GeneratedImProbe::AndroidIos => "ANDROID_IOS",
+        _ => runtime,
     };
     println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");
 }

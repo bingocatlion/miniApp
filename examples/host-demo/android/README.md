@@ -78,6 +78,23 @@ TEST_DATABASE_URL="$TEST_DATABASE_URL" scripts/test/android-im-probe.py \
 
 回执 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5` 表示两个 Android 宿主界面已在本机联调通过，包含退出后的界面清理。物理双设备和四端合并验收由 F7 12.1 继续跟踪。
 
+### Android 与 iOS 跨端界面
+
+保留本机 PostgreSQL、Android 演示 APK、测试 APK 和 Rust 合同二进制。另准备 iOS 的签名模拟器探针、网络界面测试配置和专用模拟器。两个账号由同一次服务端夹具签发授权。 [iOS 测试构建](../ios/README.md#模拟器界面收发合同)
+
+```sh
+TEST_DATABASE_URL="$TEST_DATABASE_URL" \
+MP_F7_IOS_SIMULATOR="$simulator_id" MP_F7_IOS_NATIVE_PEER="$simulator_probe_runner" \
+MP_F7_IOS_XCTESTRUN="$network_xctestrun" MP_F7_IOS_RESULT="$demo_build/cross-im.xcresult" \
+MP_F7_IOS_TEST_LOG="$demo_build/cross-im-ios.log" \
+scripts/test/android-im-probe.py --with-ios-ui \
+  --serial "$ANDROID_SERIAL" --test-binary "$IM_PLATFORM_TEST_BINARY" \
+  --demo-app-apk examples/host-demo/android/app/build/outputs/apk/debug/app-debug.apk \
+  --apk examples/host-demo/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+```
+
+回执 `BOUND_ANDROID_IOS_IM_PASS` 需要 Android 和 iOS 两个界面在线互发消息。合同切断 Android 的 Wire2 连接，由 iOS 发送五条消息，Android 重连后核对消息回补、历史位置和退出时清理。服务端按同一会话核对持久位置。
+
 ## 宿主 P2P
 
 使用 `MP_P2P_IROH=true` 构建与当前源码匹配的 Android SDK AAR，再显式启用演示的 P2P 入口。 [SDK 构建](../../../sdk/platforms/android/README.md)

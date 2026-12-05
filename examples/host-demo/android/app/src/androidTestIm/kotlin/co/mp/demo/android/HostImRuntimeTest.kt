@@ -29,10 +29,12 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class HostImRuntimeTest {
-    /** Drives two isolated Activities with the existing real Auth, PostgreSQL and Wire2 fixture. */
+    /** Drives isolated Activities with the real Auth, PostgreSQL and Wire2 fixture. */
     @Test
     fun shouldExchangeOnlineAndOfflineMessagesThroughHostScreens() = runBlocking(Dispatchers.IO) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val hostCount = InstrumentationRegistry.getArguments().getString("mp.im.host_count")?.toInt() ?: 2
+        require(hostCount in 1..2)
         val root = File(instrumentation.targetContext.cacheDir, "im-ca-${UUID.randomUUID()}")
         val originalTrust = Os.getenv("SSL_CERT_FILE")
         try {
@@ -42,7 +44,7 @@ class HostImRuntimeTest {
                     putString("MP_ANDROID_IM_PROBE_PORT", server.localPort.toString())
                 })
                 coroutineScope {
-                    repeat(2) {
+                    repeat(hostCount) {
                         val socket = server.accept().apply { soTimeout = 45_000 }
                         launch {
                             socket.use { serveHost(instrumentation, it, root) }

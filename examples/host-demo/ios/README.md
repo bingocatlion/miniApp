@@ -4,7 +4,7 @@
 
 ## 本机构建
 
-使用完整 Xcode、iOS 16 及以上模拟器或设备和 XcodeGen。使用同一 SDK 构建生成的 `MpSdk.swift` 和 `MpSdk.xcframework`，两个产物须同时提供 `host,im` 接口和原生 SQLite 存储。演示的 SwiftPM 包只编译生成的绑定和对应原生切片。
+使用完整 Xcode、iOS 16 及以上模拟器或设备和 XcodeGen。使用同一 SDK 构建生成的 `MpSdk.swift` 和 `MpSdk.xcframework`，两个产物须同时提供 `host,im` 接口和原生 SQLite 存储。演示的 SwiftPM 包在生成的绑定模块中编译 SDK 的共享 Keychain 和原生媒体实现，并沿用 SDK 的 Lottie 4.3.4 依赖。
 
 ```sh
 mkdir -p examples/host-demo/ios/Generated/Bindings
@@ -12,7 +12,7 @@ cp "$generated_swift/MpSdk.swift" examples/host-demo/ios/Generated/Bindings/
 cp -R "$generated_native/MpSdk.xcframework" examples/host-demo/ios/Generated/
 ```
 
-从官方 v1.8.0 标签取得 DiminaKit 源码，再按本地分发服务说明编译示例 ZIP。准备脚本校验 DiminaKit 源码包，复制同一标签的 JSSDK 资源，并为示例补齐原生安装需要的 `config.json`。脚本在 `Generated/` 装配该标签的 Dimina、WAMR 和 WasmBridge 核心 SwiftPM 目标及示例 ZIP。原版 SDK 源码由生成的依赖直接引用。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0) [编译示例小程序](../mock-dist/README.md)
+从官方 v1.8.0 标签取得 DiminaKit 源码，再按本地分发服务说明编译示例 ZIP。准备脚本校验 DiminaKit 源码包，复制同一标签的 JSSDK 资源，并为示例补齐原生安装需要的 `config.json`。脚本在 `Generated/` 装配该标签的 Dimina、WAMR 和 WasmBridge 核心 SwiftPM 目标、共享平台实现及示例 ZIP。 [DiminaKit v1.8.0](https://github.com/didi/dimina/releases/tag/v1.8.0) [编译示例小程序](../mock-dist/README.md)
 
 ```sh
 dimina_archive="$demo_build/dimina-1.8.0.tar.gz"
@@ -210,6 +210,8 @@ python3 examples/host-demo/ios/NetworkUITests/fixture.py --run
 ```
 
 脚本先让 XCUITest 打开 IM 页，再运行 Rust 的 `should_reconnect_bound_swift_host_demo_im_over_wss` 合同。设备凭据经一次性回环地址在内存交接，使用 `Cache-Control: no-store`。应用的测试状态保存在独立临时目录，关闭宿主会话时清理。该合同检查界面收到在线消息、从输入框发回在线消息，并在另一账号断线时提交五条消息。对端重连后核对历史位置和退出后旧句柄失效。服务端按租户、宿主和会话读取 PostgreSQL 的消息位置，确认两条在线消息和五条补齐消息都与 SDK 一致。
+
+要让这一 iOS 界面与 Android 演示收发，可使用 Android 运行器的 `--with-ios-ui` 选项。保留上面的 iOS 测试包、模拟器和 Swift 探针配置。 [Android 与 iOS 跨端运行命令](../android/README.md#android-与-ios-跨端界面)
 
 ## Dimina 发布启动与一次性桥合同
 

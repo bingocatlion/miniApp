@@ -213,6 +213,7 @@
   - 2026-12-02 Harmony 宿主的可选 IM 切片已接通 `AppSession.im()`。两个本机 Node 宿主通过实际 Harmony NAPI、Auth、隔离 PG17 和 Wire2 WSS 在线互发两条，网络中断后补齐五条，历史序号一致，宿主退出后旧句柄失效。OHOS API 13 下 `arm64-v8a` 与 `x86_64` 均通过交叉链接。Harmony HAR、真机界面与物理双设备收发待验收。 [双宿主和双架构回执](../../../docs/gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
   - 2026-12-02 Harmony demo 的实际私聊控制器通过严格 TypeScript 和四项生命周期用例。真 Auth、PG17 与 Wire2 复验双控制器私聊、断线补齐、历史和退出清理。 [控制器回执](../../../docs/gates/evidence/f7-local-harmony-demo-controller-b4819ed0/receipt.json)
   - 2026-12-02 Harmony ArkUI 增加配置导入、私聊界面、收发状态、断开恢复与退出。配置和控制器共七项本机用例通过，Harmony 系统签名调用和设备界面收发待验。 [演示文档](../../../examples/host-demo/harmony/README.md)
+  - 2026-12-06 Android API 34 和 iOS 27.2 两个独立模拟器的演示界面，通过同一本机 Auth、Wire2 WSS 和 Docker PostgreSQL 在线互发两条。Android 断开后由 iOS 发送五条，重连按序补齐并核对历史、退出清理及服务端位置 1–7。Harmony NEXT 界面及物理双设备仍待验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-im.md)
 - [ ] 12.2 原生三端 demo 的 P2P 屏：发现、直连、发送与邮箱同步；依赖：f6 任务 10.1–10.5（P2P 客户端运行态）、f5 任务 8.3；验证：两台设备直连收发 E2E 用例通过
   - 2026-12-02 修复锁定的 Darwin 依赖在 iOS 的编译失败。`aarch64-apple-ios-sim` 含 `p2p-iroh` 的原生静态库成功构建，应用会话、发现、监听和邮箱符号已核对。独立 IM 源码包的宿主与网关锁定依赖图通过。 [构建回执](../../../docs/gates/evidence/f7-local-ios-iroh-dependencies/receipt.json)
   - 2026-12-02 iOS P2P 屏使用匹配的 Iroh SDK 静态库通过 ARM64 iOS Simulator 27.2 Release 构建。同一 Swift 演示适配器在本机两个独立进程经真实签名 Auth、PG17、Wire2 WSS 和 Iroh 验证 1 KiB 直连、设备发现、离线邮箱入库及重启后同步和确认。iOS 模拟器 Iroh 界面收发及物理双设备待验。 [iOS Swift 回执](../../../docs/gates/evidence/f7-local-ios-p2p-demo/receipt.json)

@@ -131,7 +131,7 @@ def right_peer(first, probe):
             return
 
 
-def run_ui_contract():
+def run_ui_contract(with_android=False):
     """Start XCUITest before opening the two signed backend fixture accounts."""
     database = urlsplit(os.environ["TEST_DATABASE_URL"])
     if database.hostname not in ("127.0.0.1", "localhost", "::1"):
@@ -221,9 +221,12 @@ def run_ui_contract():
                 ui = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
                 try:
                     assert armed.wait(60), "XCUITest did not open the IM tab"
+                    case = (
+                        "should_exchange_bound_android_and_ios_host_im_over_wss" if with_android
+                        else "should_reconnect_bound_swift_host_demo_im_over_wss"
+                    )
                     backend = subprocess.run(
-                        [os.environ["MP_F7_IOS_BACKEND"], "--exact",
-                         "should_reconnect_bound_swift_host_demo_im_over_wss", "--ignored", "--nocapture"],
+                        [os.environ["MP_F7_IOS_BACKEND"], "--exact", case, "--ignored", "--nocapture"],
                         env={
                             **os.environ, "MP_HOST_IM_UI_FIXTURE": base,
                             "MP_TEST_F7_IM_SWIFT_DEMO": str(Path(__file__).resolve()),
@@ -243,6 +246,8 @@ def main():
     """Dispatch the two seeded peers using their separate fixture keys."""
     if sys.argv[1:] == ["--run"]:
         return run_ui_contract()
+    if sys.argv[1:] == ["--run-with-android"]:
+        return run_ui_contract(with_android=True)
     first = sys.stdin.buffer.readline()
     if not first:
         raise RuntimeError("native test fixture missing")
