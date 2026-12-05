@@ -1,6 +1,6 @@
 # f4 分析存储任务快照
 
-本机交接路径中的 UakWeb 和上游服务目录不存在，当前仓库各引用的历史也未找到 `duckdb_impl.rs` 或 `clickhouse_impl.rs`。按 f4 设计 D-7 从 DuckDB schema 恢复实现。10.1 的来源说明待纳入 PR。
+本机交接路径中的 UakWeb 和上游服务目录不存在。复查 `miniApp` 的新增历史与 `zymi-windows` 本机检出，确认当前适配器文件从 F4 重写提交加入。ADR-0009 已记录 D4 的来源核对及 PR 说明草稿，10.1 的 PR 记录仍待验收。 [来源说明](../adr/0009-analytics-backends-reimplementation.md#pr-来源说明草稿)
 
 11.1 在 `analytics-duckdb` 下提供 `DuckDbAnalyticsStore`。本机用锁定 DuckDB 2.0.0 的动态库运行验证。初始化事务创建 `events`、`_meta` 和租户时间索引；读取通过同实例的独立连接和数据库只读事务执行。
 
