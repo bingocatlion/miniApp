@@ -55,7 +55,7 @@
 - [x] 5.4 读写失败回落与 `mp_cache_errors_total{op}` 指标；验证：L2 Redis 断开时读取发布快照类数据成功且计数增加
   - 真实 Redis 断连时，冷读返回 PostgreSQL 的最新值并记录一次 `op="get"`。Redis 在已确认未命中、PostgreSQL 查询仍进行时断开，也能返回数据库快照并记录一次 `op="set"`。
 - [x] 5.5 三模式契约测试 `tests/contract/cache.rs`（依赖：f2 任务 4.3）（GET / SET EX / SET NX EX / DEL / EXPIRE / INCR / PUBLISH-SUBSCRIBE / 无永久键巡检）；验证：`test-env.sh run -- cargo test --features redis-cache --test cache_contract_test` 三模式全绿
-  - `test-env.sh run` 的原生 Redis 7.4、8.12 两轮各通过三拓扑契约，覆盖全部 cluster 主节点和跨节点发布订阅。容器执行已接入 CI，当前 Docker daemon 无响应且远端 Rust 工作流处于手动禁用状态，容器执行仍待实跑。
+  - `test-env.sh run` 的原生 Redis 7.4、8.12 两轮各通过三拓扑契约，覆盖全部 cluster 主节点和跨节点发布订阅。2026-12-05 使用本机 Docker Redis 7.4.12 复验，standalone、sentinel、cluster 各一项通过，无忽略或筛除。 [容器回执](../../../docs/gates/evidence/f4-cache-redis-docker-20261205/receipt.json)
 
 ## 6. 消息总线（第 12 周，BE2）
 - [x] 6.1 `MQ_BACKEND` 选择与 `mq-nats` 校验接入 `adapters::validate`，NATS 不可达就绪 degraded；验证：L2 未编译 `mq-nats` 配置 nats 启动失败
