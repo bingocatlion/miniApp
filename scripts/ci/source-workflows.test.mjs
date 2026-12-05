@@ -112,3 +112,21 @@ test('the Dart native job verifies the actual shared platform artifact', () => {
   assert.match(section, /bash sdk\/scripts\/build-dart\.sh --platform-host --target x86_64-unknown-linux-gnu/);
   assert.match(section, /verify_native_sdk_surface\.py --dart-platform\s+\\\s+sdk\/bindings-dart\/lib\/native\/linux-x64\/libmp_sdk_dart_platform\.so/);
 });
+
+test('the SDK workflow measures both native hosts and publishes the combined size report even on failure', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const native = workflow.split('\n  sdk-native-size:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  const summary = workflow.split('\n  sdk-size:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(native && summary, 'the native measurements and SDK size summary must be wired');
+  assert.match(native, /measure-android-host-size\.sh/);
+  assert.match(native, /measure-ios-host-ipa\.sh/);
+  assert.match(native, /sdk-native-size-\$\{\{ matrix\.platform \}\}-\$\{\{ github\.sha \}\}/);
+  assert.match(summary, /needs: \[sdk-native-size, sdk-wasm\]/);
+  assert.match(summary, /host-wasm-size-\$\{\{ github\.sha \}\}/);
+  assert.match(summary, /console-wasm-report-\$\{\{ github\.sha \}\}/);
+  assert.match(summary, /report_directory="\$RUNNER_TEMP\/sdk-size-output\/sdk"[\s\S]*?check-size-report\.mjs[\s\S]*?--output "\$report_directory\/size-report\.json"/);
+  const upload = summary.match(/\n      - uses: actions\/upload-artifact@v4\n((?: {8}[^\n]*\n)+)/)?.[1];
+  assert.ok(upload, 'the summary job needs a report upload');
+  assert.match(upload, /if: \$\{\{ !cancelled\(\) && steps\.size_report\.outcome != 'skipped' \}\}/);
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/sdk-size-output\/sdk\/size-report\.json/);
+});

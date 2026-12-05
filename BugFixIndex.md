@@ -760,3 +760,4 @@
 | 2026-12-06 | BF-20261206-F6-COMPREHENSIVE-01 | 综合测试入口误拒绝本机 PostgreSQL | F6 / 综合合同 | 非特殊 URL 协议中的 IPv4 被解析为域名 | 回环 IPv4、IPv6、localhost 通过；外部地址和主机重定向被拒绝 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-comprehensive-sdk.md) |
 | 2026-12-06 | BF-20261206-ANDROID-APK-SURFACE-01 | Android SDK 发布门禁漏扫安装 APK | F6 / Android 发布 | SDK 工作流只扫描了 AAR，staging 夹具未跟进 Kotlin suspend 合同 | APK 路径扫描、三 ABI 字节一致性、缺失或不同 ABI 拒绝发布 | [详情](docs/bugfix/BugFix-20261206-android-apk-surface-gate.md) |
 | 2026-12-06 | BF-20261206-OPEN-MIGRATION-LOCK-01 | Open Store 与 Open File 新迁移阻断启动 | core 0100、0101 / 迁移器 | 四份正向和回退 SQL 未写入迁移锁 | 锁清单、嵌入文件合同、基于迁移器的独立网关建库 | [详情](docs/bugfix/BugFix-20261206-open-store-file-migration-lock.md) |
+| 2026-12-06 | BF-20261206-SDK-ARTIFACT-SIZE-01 | SDK PR 缺少原生体积检查与六项汇总 | F6 / SDK CI | 原生测量只提供本机脚本，CI 单独保留各项 WASM 报告 | 阻断上限边界、制品配置与源码版本、失败报告留存 | [详情](docs/bugfix/BugFix-20261206-sdk-artifact-size-gate.md) |

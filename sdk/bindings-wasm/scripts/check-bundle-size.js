@@ -140,6 +140,7 @@ function checkHostSize(directory) {
   const passed = files.every(file => file.bytes > 0) && gzipBytes <= MAX_SIZE_BYTES;
   console.log(JSON.stringify({
     artifact: 'wasm-host',
+    sourceRevision: process.env.GITHUB_SHA,
     gzip: { level, zlib: process.versions.zlib },
     files,
     gzipBytes,

@@ -72,6 +72,7 @@ function main() {
     positionals[0], surface, target, { grouped: values.grouped, sizeBudgetEnforced }
   ));
   const report = {
+    sourceRevision: process.env.GITHUB_SHA,
     passed: surfaces.every(item => item.passed),
     sizeBudgetEnforced,
     gzip: { level: gzipLevel, zlib: process.versions.zlib },
