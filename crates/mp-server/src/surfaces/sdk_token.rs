@@ -3,6 +3,7 @@
 pub(super) mod authorizations;
 mod developer;
 mod identity;
+pub(super) mod store_sync;
 pub(super) mod userinfo;
 pub use identity::IdTokenRuntime;
 

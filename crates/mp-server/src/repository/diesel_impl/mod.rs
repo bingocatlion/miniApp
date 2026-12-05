@@ -111,6 +111,8 @@ pub(crate) mod sdk_token;
 pub(crate) mod search_scope;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
+#[cfg(feature = "miniapp-sdk-oauth")]
+pub(crate) mod store_sync;
 #[cfg(feature = "diesel-backend")]
 pub mod subject_mapping;
 #[cfg(feature = "diesel-backend")]

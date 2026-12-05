@@ -280,6 +280,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
     #[cfg(feature = "miniapp-sdk-oauth")]
     if surface == Surface::Open {
         sdk_token::authorizations::mount(_cfg, scope_prefix);
+        sdk_token::store_sync::mount(_cfg, scope_prefix);
         open_files::mount(_cfg, scope_prefix);
         return;
     }

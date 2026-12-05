@@ -483,7 +483,11 @@ Open 完成路径使用 `UploadSessionService::complete_file_by_ref(scope, file_
 
 ### 14.2 KV 同步 `store`（`open.store.sync.push/pull`，可选能力，P5）
 
-表 `mp_file.store_kv`（`db/schema.md` §11）。算法：`push{items[{key, value|null, base_version}]}`：逐键 `UPDATE … SET value, version = nextval, deleted = (value IS NULL) WHERE key AND version = base_version`，不匹配的键放入 `conflicts[{key, server_value, server_version}]` 不写入（客户端以服务端值合并后重推）；单次 ≤ 100 键、单值 ≤ 64 KiB。`pull?since=<version>` 返回 `version > since` 的键（含 `deleted`），按 `version` 升序游标分页。
+`mp_file.store_kv` 在租户事务内按 OAuth 授权的应用和账号定位。先校验实时 `store.sync` 授权，再读取已提交的重放记录。写入批次与重放回执一起提交。每个账号的应用 Store 用事务级锁串行分配版本，确保一次读取推进游标后，同一 Store 中版本更早的写入已经提交。
+
+`push{items[{key,value,base_version}]}` 逐键比较当前版本。版本 `0` 表示未创建，`value: null` 写墓碑。请求返回 `applied[{key,version}]` 和 `conflicts[{key,server_value,server_version}]`。冲突键保持当前版本，由客户端使用返回的版本合并后重推。每批最多 100 个不同的键，每个 JSON 值最多 64 KiB。
+
+`pull?since=<version>` 按 `version` 升序返回最多 100 条当前记录，保留墓碑。客户端使用 `next_since` 继续拉取，并依据 `has_more` 判断当页后是否还有记录。 [请求与响应](../api/catalog.md#15-open-store-增量同步)
 
 ### 14.3 贴纸 `open.stickers.packs.list`
 

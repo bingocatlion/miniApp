@@ -261,6 +261,7 @@
   - 2026-12-03 R1 应用级撤销接口已接通。PostgreSQL 合同覆盖真实 SDK 令牌、跨应用拒绝、并发撤销、旧授权码拒绝及 webhook 入队失败时回滚。原生撤销方法及本地凭据清理继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-r1-revocation.md)
   - 2026-12-03 Rust `AppSession::revoke_authorization` 与 Swift、Kotlin `AuthClient.revokeAuthorization()` 已接通应用级 R1。两个 Swift 和两个 Kotlin/JVM 宿主经本机 Auth、Wire2 和 PG17 分别完成撤销及退出。SDK 合同覆盖并发续期、受保护存储的删除重试及其他应用隔离。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f6-native-r1-revocation.md)
   - 2026-12-03 已建立的 Wire2 连接通过 R1 专项验收。撤销后收到加密终态和策略关闭，旧协议凭据和恢复票据均失效。 [服务端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-03-f5-r1-online-revocation.md)
+  - 2026-12-05 完成 Store 云同步的 Open API 服务端阶段。有效的 `store.sync` 用户授权可推送版本变更、读取分页和删除墓碑，冲突返回当前服务端版本，重复请求在实时授权通过后回放已提交结果。隔离 PostgreSQL 验证并发写入、租户／应用／用户边界、批次限制及禁用 scope 后拒绝回放。SDK 本地变更日志、游标与冲突处理、Swift/Kotlin `StoreClient.sync()` 和旧 `AuthManager` 调用迁移继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-open-store-sync.md)
 - [x] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 Android SDK Gradle `:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

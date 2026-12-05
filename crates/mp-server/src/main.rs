@@ -1533,7 +1533,7 @@ async fn main() -> std::io::Result<()> {
         .clone()
         .filter(|_| {
             served_surfaces.contains(&roles::Surface::WellKnown)
-                || (serves_oauth && cfg!(feature = "miniapp-sdk-oauth"))
+                || ((serves_oauth || serves_open) && cfg!(feature = "miniapp-sdk-oauth"))
         })
         .map(|pool| {
             web::Data::new(surfaces::oauth_jwks::JwksRuntime::new(

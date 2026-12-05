@@ -419,6 +419,8 @@ CREATE TABLE mp_file.upload_session (id uuid PRIMARY KEY DEFAULT mp_platform.uui
   state text NOT NULL DEFAULT 'open' CHECK (state IN ('open','completed','aborted','expired')));
 ```
 
+Store 云同步从 `mp_file.store_kv_version_seq` 分配版本。`store_kv_scope_version` 在租户、应用和账号的作用域内约束版本唯一，并供增量读取使用。服务端串行提交同一作用域的写入，保留删除墓碑用于同步。 [迁移](../../../db/migrations/core/2026-12-05-000100_0100_open_store_sync/up.sql)
+
 ## 12. RLS 与角色
 
 - 执行顺序：`mp-migrate up` → `roles.sql` → `rls.sql` [搬]。

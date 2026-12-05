@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "3b5371d8",
+    "version": "f983484f",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -12023,7 +12023,8 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "minimum": 0,
+              "type": "integer"
             }
           }
         ],
@@ -19172,16 +19173,138 @@
         "x-loose": true
       },
       "OpenStoreSyncPullRequest": {
-        "x-loose": true
+        "properties": {
+          "since": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
       },
       "OpenStoreSyncPullResponse": {
-        "x-loose": true
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "properties": {
+                "deleted": {
+                  "type": "boolean"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "value": {
+                  "x-loose": true
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "version",
+                "deleted"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_since": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_since",
+          "has_more"
+        ],
+        "type": "object"
       },
       "OpenStoreSyncPushRequest": {
-        "x-loose": true
+        "properties": {
+          "items": {
+            "items": {
+              "properties": {
+                "base_version": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "key": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "x-loose": true
+                }
+              },
+              "required": [
+                "key",
+                "value",
+                "base_version"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
       },
       "OpenStoreSyncPushResponse": {
-        "x-loose": true
+        "properties": {
+          "applied": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "conflicts": {
+            "items": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "server_value": {
+                  "x-loose": true
+                },
+                "server_version": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "key",
+                "server_value",
+                "server_version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "conflicts"
+        ],
+        "type": "object"
       },
       "OpenUsersGetResponse": {
         "x-loose": true

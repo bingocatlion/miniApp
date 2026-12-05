@@ -559,3 +559,65 @@ curl --fail-with-body --request POST \
   }
 }
 ```
+
+## 15. Open Store 增量同步
+
+服务端从有效的用户 Bearer 确定租户、应用和账号，按实时有效的 `store.sync` scope 放行。写入携带 `X-Request-Id`，相同请求成功后可重放。单批最多 100 个不同的键，键最长 1024 个 UTF-8 字节，每个 JSON 值序列化后最多 64 KiB。
+
+`base_version: 0` 表示尚无服务端记录，`value: null` 表示删除。写入返回成功更新的键和版本，以及不匹配的当前服务端版本与值。删除保留版本和墓碑。首次读取可以省略 `since`，后续使用返回的 `next_since`，按 `has_more` 继续分页。
+
+```json catalog-dtos
+{
+  "open.store.sync.push": {
+    "request": {
+      "type": "object", "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "maxItems": 100, "items": {
+          "type": "object", "required": ["key", "value", "base_version"],
+          "properties": {
+            "key": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "value": { "x-loose": true },
+            "base_version": { "type": "integer", "minimum": 0 }
+          }
+        } }
+      }
+    },
+    "response": {
+      "type": "object", "required": ["applied", "conflicts"],
+      "properties": {
+        "applied": { "type": "array", "items": {
+          "type": "object", "required": ["key", "version"],
+          "properties": { "key": { "type": "string" }, "version": { "type": "integer" } }
+        } },
+        "conflicts": { "type": "array", "items": {
+          "type": "object", "required": ["key", "server_value", "server_version"],
+          "properties": {
+            "key": { "type": "string" }, "server_value": { "x-loose": true },
+            "server_version": { "type": "integer" }
+          }
+        } }
+      }
+    }
+  },
+  "open.store.sync.pull": {
+    "request": {
+      "type": "object", "required": [],
+      "properties": { "since": { "type": "integer", "minimum": 0 } }
+    },
+    "response": {
+      "type": "object", "required": ["items", "next_since", "has_more"],
+      "properties": {
+        "items": { "type": "array", "items": {
+          "type": "object", "required": ["key", "value", "version", "deleted"],
+          "properties": {
+            "key": { "type": "string" }, "value": { "x-loose": true },
+            "version": { "type": "integer" }, "deleted": { "type": "boolean" }
+          }
+        } },
+        "next_since": { "type": "integer" },
+        "has_more": { "type": "boolean" }
+      }
+    }
+  }
+}
+```
