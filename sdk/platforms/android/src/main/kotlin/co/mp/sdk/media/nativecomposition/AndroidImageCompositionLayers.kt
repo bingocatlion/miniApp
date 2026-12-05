@@ -20,7 +20,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-/** Places application image tracks over the fitted output canvas on the Media3 render thread. */
+/** Places visual tracks over the fitted output canvas on the Media3 render thread. */
 @OptIn(UnstableApi::class)
 internal object AndroidImageCompositionLayers {
     private const val TAG = "MpAndroidComposition"
@@ -30,10 +30,10 @@ internal object AndroidImageCompositionLayers {
     /** Prepares GPU texture overlays in ascending z-order, preserving input order when levels tie. */
     fun effects(tracks: List<JSONObject>, width: Int, height: Int, durationUs: Long): List<OverlayEffect> {
         if (tracks.isEmpty()) return emptyList()
-        Log.d(TAG, "Preparing ${tracks.size} image tracks for ${width}x$height ($durationUs us)")
+        Log.d(TAG, "Preparing ${tracks.size} overlay tracks for ${width}x$height ($durationUs us)")
         val overlays = tracks.map { ImageLayer(it, width, height, durationUs) }.sortedBy { it.zIndex }
         return overlays.chunked(OVERLAYS_PER_PASS).map { OverlayEffect(ImmutableList.copyOf<TextureOverlay>(it)) }.also {
-            Log.d(TAG, "Prepared ${overlays.size} image tracks in ${it.size} effect passes")
+            Log.d(TAG, "Prepared ${overlays.size} overlay tracks in ${it.size} effect passes")
         }
     }
 
@@ -46,7 +46,9 @@ internal object AndroidImageCompositionLayers {
         private val keyframes: List<Keyframe>
         private val startUs: Long
         private val endUs: Long
-        private val bitmap: Bitmap
+        private val textureWidth: Int
+        private val textureHeight: Int
+        private val frameAt: (Long) -> Bitmap
         val zIndex: Long
         private lateinit var canvas: Size
 
@@ -64,17 +66,26 @@ internal object AndroidImageCompositionLayers {
             keyframes = keyframes(track, base)
             val time = track.optJSONObject("time") ?: JSONObject()
             val start = time.optLong("start_ms", 0)
-            if (start !in 0 until durationUs / 1_000 || time.optLong("source_start_ms", 0) < 0) throw unsupported()
+            val sourceStartMs = time.optLong("source_start_ms", 0)
+            if (start !in 0 until durationUs / 1_000 || sourceStartMs < 0) throw unsupported()
             startUs = start * 1_000
             val remaining = (durationUs - startUs) / 1_000
             val duration = time.optLong("duration_ms", remaining).coerceAtMost(remaining)
             if (duration <= 0) throw unsupported()
             endUs = startUs + duration * 1_000
-            val targetWidth = (width * widthFraction).roundToInt().coerceAtLeast(1)
-            val targetHeight = (height * heightFraction).roundToInt().coerceAtLeast(1)
+            textureWidth = (width * widthFraction).roundToInt().coerceAtLeast(1)
+            textureHeight = (height * heightFraction).roundToInt().coerceAtLeast(1)
             val path = track.optJSONObject("source")?.optString("local_path")?.takeIf(String::isNotEmpty)
                 ?: throw unsupported()
-            bitmap = decode(File(path), targetWidth, targetHeight)
+            frameAt = if (track.getString("kind") == "tgs") {
+                val render = track.optJSONObject("render") ?: JSONObject()
+                val background = render.optString("background").trim().ifEmpty { "transparent" }
+                if (!background.equals("transparent", ignoreCase = true)) {
+                    throw unsupported()
+                }
+                AndroidTgsCompositionFrames(File(path), textureWidth, textureHeight, sourceStartMs,
+                    render.opt("loop") as? Boolean ?: true)::frameAt
+            } else decode(File(path), textureWidth, textureHeight).let { bitmap -> { _: Long -> bitmap } }
         }
 
         /** Uses the post-fit video size supplied by Media3. */
@@ -82,8 +93,9 @@ internal object AndroidImageCompositionLayers {
             canvas = videoSize
         }
 
-        /** Reuses the same decoded bitmap and GL texture through the entire export. */
-        override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+        /** Selects source pixels by track-local time and reuses the current texture when possible. */
+        override fun getBitmap(presentationTimeUs: Long): Bitmap =
+            frameAt(if (presentationTimeUs in startUs until endUs) presentationTimeUs - startUs else 0L)
 
         /** Converts the timeline's top-left anchors and clockwise angle to GL coordinates. */
         override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
@@ -92,8 +104,8 @@ internal object AndroidImageCompositionLayers {
             return OverlaySettings.Builder()
                 .setBackgroundFrameAnchor(toNdc(pose.center.x), -toNdc(pose.center.y))
                 .setOverlayFrameAnchor(toNdc(anchor.x), -toNdc(anchor.y))
-                .setScale((pose.scale * widthFraction * canvas.width / bitmap.width).toFloat(),
-                    (pose.scale * heightFraction * canvas.height / bitmap.height).toFloat())
+                .setScale((pose.scale * widthFraction * canvas.width / textureWidth).toFloat(),
+                    (pose.scale * heightFraction * canvas.height / textureHeight).toFloat())
                 .setRotationDegrees((-(pose.rotation % 360)).toFloat())
                 .setAlphaScale(pose.opacity.toFloat())
                 .build()
@@ -188,12 +200,17 @@ internal object AndroidImageCompositionLayers {
         if (!scaled.isPremultiplied || !scaled.hasAlpha()) return scaled
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
             setPremultiplied(false)
-            val row = IntArray(width)
-            for (y in 0 until height) {
-                scaled.getPixels(row, 0, width, 0, y, width, 1)
-                setPixels(row, 0, width, 0, y, width, 1)
-            }
+            copyStraightAlpha(scaled, this, IntArray(width))
             scaled.recycle()
+        }
+    }
+
+    /** Reads the Canvas pixels as straight-alpha RGBA for Media3's blend shader. */
+    fun copyStraightAlpha(source: Bitmap, texture: Bitmap, row: IntArray) {
+        val width = source.width
+        for (y in 0 until source.height) {
+            source.getPixels(row, 0, width, 0, y, width, 1)
+            texture.setPixels(row, 0, width, 0, y, width, 1)
         }
     }
 

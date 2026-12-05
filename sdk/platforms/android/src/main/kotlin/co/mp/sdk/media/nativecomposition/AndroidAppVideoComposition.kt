@@ -38,8 +38,8 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         val tracks = timeline.getJSONArray("tracks").let { values -> (0 until values.length()).map(values::getJSONObject) }
         val track = tracks.singleOrNull { it.getString("kind") == "video" } ?: throw unsupported()
         val extraAudio = tracks.filter { it.getString("kind") == "audio" }
-        val images = tracks.filter { it.getString("kind") == "image" }
-        if (tracks.size != 1 + extraAudio.size + images.size ||
+        val overlays = tracks.filter { it.getString("kind") in setOf("image", "tgs") }
+        if (tracks.size != 1 + extraAudio.size + overlays.size ||
             !usesDefaultTransform(track.optJSONObject("transform"))
         ) throw unsupported()
         val output = request.getJSONObject("output")
@@ -107,7 +107,7 @@ internal class AndroidAppVideoComposition(request: JSONObject, audioScratch: Fil
         } else {
             emptyList()
         }
-        val imageEffects = AndroidImageCompositionLayers.effects(images, width, height, durationUs)
+        val imageEffects = AndroidImageCompositionLayers.effects(overlays, width, height, durationUs)
         val item = EditedMediaItem.Builder(clippedMediaItem(source, sourceStartMs, readEndMs))
             .setRemoveAudio(!originalHasAudio || needsLookahead)
             .setEffects(Effects(emptyList(), listOf(

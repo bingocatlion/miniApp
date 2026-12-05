@@ -737,3 +737,4 @@
 | 2026-12-06 | BF-20261206-IOS-COMPOSITION-IMAGE-01 | iOS 应用合成拒绝图片轨 | F6 / AVFoundation | 默认渲染器只接受视频和音频，初版 QuartzCore 图层在 iOS 模拟器的 IOSurface 分配中崩溃 | 解码带透明图片和关键帧的 MP4，核对像素、旋转、帧率和层级 | [详情](docs/bugfix/BugFix-20261206-ios-image-composition.md) |
 | 2026-12-06 | BF-20261206-ANDROID-COMPOSITION-IMAGE-01 | Android 应用合成拒绝图片轨 | F6 / Media3 | 默认应用合成器只接受视频和音频，未安装图片纹理处理 | API 34 实际回读竖屏 MP4，验证透明度、时间、跨渲染批次层级和关键帧 | [详情](docs/bugfix/BugFix-20261206-android-image-composition.md) |
 | 2026-12-06 | BF-20261206-ANDROID-COMPOSITION-CLOCK-01 | Android 应用合成裁切缺尾帧并拒绝指定帧率 | F6 / Android Media3 与小程序 | 解码顺序与显示顺序不同，默认封装时间基对部分帧率逐帧舍入，JS 丢弃 `fps` | 250 毫秒 HEVC 尾帧回读、固定帧率样本时间、图片轨与音频合成 | [详情](docs/bugfix/BugFix-20261206-android-composition-clock.md) |
+| 2026-12-06 | BF-20261206-ANDROID-COMPOSITION-TGS-01 | Android 应用合成拒绝 TGS 动态图层 | F6 / Android Media3 | 宿主渲染器仅接收静态图像 | API 34 回读 TGS 源偏移、透明像素、循环、单次播放结束和坏文件清理 | [详情](docs/bugfix/BugFix-20261206-android-tgs-composition.md) |

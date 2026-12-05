@@ -259,6 +259,19 @@ const imageTrack = {
 }
 ```
 
+### Android TGS 动态素材
+
+Android 宿主可将已上传的 TGS 素材作为图层。以下示例从素材第 120 毫秒开始播放一次，并沿用图片示例的图层变换。
+
+```ts
+const stickerTrack = {
+  ...imageTrack,
+  id: 'sticker', kind: 'tgs', source: { file_id: uploadedTgsRef },
+  time: { start_ms: 300, duration_ms: 1000, source_start_ms: 120 },
+  render: { loop: false, background: 'transparent' },
+}
+```
+
 ## 8. mp.store
 
 ```ts

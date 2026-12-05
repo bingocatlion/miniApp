@@ -25,6 +25,8 @@ Run the legacy HTTP logout instrumentation with the matching compatibility bindi
 - Kotlin 1.8+
 - Coroutines 1.7+
 
+Application video composition uses Airbnb Lottie Android 6.7.1 to rasterize TGS tracks. The dependency is listed in the SDK's Maven publication and uses the Apache License 2.0. [Lottie Android license](https://github.com/airbnb/lottie-android/blob/v6.7.1/LICENSE)
+
 ## Installation
 
 ### Gradle (build.gradle.kts)

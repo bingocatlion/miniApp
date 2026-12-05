@@ -23,6 +23,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.zip.GZIPOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class MpAndroidImageCompositionTest {
@@ -77,12 +78,12 @@ class MpAndroidImageCompositionTest {
         }
     }
 
-    /** Reports image and audio tracks for app sessions, while preserving legacy capability discovery. */
+    /** Reports visual tracks for app sessions, while preserving legacy capability discovery. */
     @Test
     fun reportsApplicationImageTracks() {
         val capabilities = JSONObject(MpAndroidPlatformMediaCompositionProcessor(context).probeCompositionCapabilitiesJson())
         val app = capabilities.getJSONObject("app_session")
-        assertEquals("[\"video\",\"audio\",\"image\"]", app.getJSONArray("tracks").toString())
+        assertEquals("[\"video\",\"audio\",\"image\",\"tgs\"]", app.getJSONArray("tracks").toString())
         assertEquals("[\"linear\",\"hold\"]", app.getJSONArray("image_keyframe_interpolation").toString())
         assertEquals("[\"video\"]", capabilities.getJSONArray("tracks").toString())
     }
@@ -112,6 +113,70 @@ class MpAndroidImageCompositionTest {
             assertTrue(Color.red(colorAt(reader, 233, x = 180)) < 30)
         } finally {
             reader.release()
+        }
+    }
+
+    /** Verifies native TGS pixels, trim, loop, transparency and the surrounding output timeline. */
+    @Test
+    fun rendersTgsFramesWithTrimAndLoop() {
+        val sticker = makeTgs()
+        val once = overlay("once", sticker, 35, 225, 0.28, 1.0, 1).put("kind", "tgs")
+            .put("render", JSONObject().put("loop", false).put("background", "transparent"))
+        once.getJSONObject("time").put("source_start_ms", 110)
+        val looping = overlay("loop", sticker, 35, 225, 0.28, 1.0, 0).put("kind", "tgs")
+        looping.getJSONObject("transform").put("center", point(0.68, 0.15))
+        looping.getJSONObject("time").put("source_start_ms", 110)
+        val output = export(350, once, looping)
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(output.absolutePath)
+            assertTrue("The sticker is hidden before its timeline start", Color.green(colorAt(reader, 0)) < 30)
+            assertTrue("The offset starts the non-looping sticker on a green picture", Color.green(colorAt(reader, 66)) > 180)
+            assertTrue("The loop has the same independent source offset", Color.green(colorAt(reader, 66, x = 163)) > 180)
+            val clearPixel = colorAt(reader, 66, x = 42)
+            assertTrue("Pixels outside the sticker vector remain transparent",
+                Color.red(clearPixel) < 30 && Color.green(clearPixel) < 30 && Color.blue(clearPixel) < 30)
+            val finished = colorAt(reader, 133)
+            assertTrue("The non-looping track disappears at the end of its source",
+                Color.red(finished) < 30 && Color.green(finished) < 30)
+            assertTrue("The looping track restarts from its red frame", Color.red(colorAt(reader, 133, x = 163)) > 195)
+            assertTrue("The looping track advances to green again", Color.green(colorAt(reader, 233, x = 163)) > 180)
+            assertTrue("The looping track also respects the timeline end", Color.green(colorAt(reader, 266, x = 163)) < 30)
+        } finally {
+            reader.release()
+        }
+    }
+
+    /** Rejects a malformed compressed source without publishing or leaving a draft. */
+    @Test
+    fun rejectsMalformedTgsWithoutPublishingVideo() {
+        val corrupt = File(folder, "corrupt.tgs").apply { writeText("not a gzip sticker") }
+        val track = overlay("bad", corrupt, 0, 100, 0.28, 1.0, 0).put("kind", "tgs")
+        try {
+            export(350, track)
+            throw AssertionError("Malformed TGS returned success")
+        } catch (error: SdkException.FileOperationException) {
+            assertEquals(9016, error.failure.code)
+        }
+        assertTrue(!File(folder, "output.mp4").exists())
+        assertTrue(checkNotNull(folder.list()).none { it.startsWith(".mp-compose-") })
+    }
+
+    /** Creates an original gzip Lottie sticker with two colored vector frames over a transparent background. */
+    private fun makeTgs(): File {
+        fun layer(index: Int, start: Int, end: Int, rgb: String): String = """
+            {"ddd":0,"ind":$index,"ty":4,"nm":"disc-$index","sr":1,"ip":$start,"op":$end,"st":0,"bm":0,
+             "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[0,0,0]},
+                   "a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},
+             "shapes":[{"ty":"el","d":1,"p":{"a":0,"k":[256,256]},"s":{"a":0,"k":[320,320]}},
+                       {"ty":"fl","c":{"a":0,"k":[$rgb,1]},"o":{"a":0,"k":100},"r":1}]}
+        """.trimIndent()
+        val json = """
+            {"v":"5.7.0","tgs":1,"fr":60,"ip":0,"op":12,"w":512,"h":512,"assets":[],
+             "layers":[${layer(1, 0, 6, "1,0,0")},${layer(2, 6, 12, "0,1,0")}]}
+        """.trimIndent()
+        return File(folder, "sample.tgs").apply {
+            GZIPOutputStream(outputStream()).use { it.write(json.toByteArray(Charsets.UTF_8)) }
         }
     }
 
