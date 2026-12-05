@@ -26,6 +26,7 @@ const AVERROR_EOF: c_int = -541_478_725;
 const SWS_BILINEAR: c_int = 2;
 const DEFAULT_WEBM_FRAME_DURATION_MS: u32 = 33;
 const MAX_WEBM_FRAME_SEQUENCE_FRAMES: usize = 120;
+const AV_CODEC_ID_VP8: c_int = 139;
 const AV_CODEC_ID_VP9: c_int = 167;
 const AV_CODEC_ID_H264: c_int = 27;
 const AV_CODEC_ID_AAC: c_int = 86018;
@@ -74,6 +75,12 @@ struct AVIOContext {
 #[repr(C)]
 struct AVDictionary {
     _private: [u8; 0],
+}
+
+#[repr(C)]
+struct AVDictionaryEntry {
+    key: *mut c_char,
+    value: *mut c_char,
 }
 
 #[repr(C)]
@@ -343,9 +350,16 @@ unsafe extern "C" {
     fn avcodec_configuration() -> *const c_char;
     fn avcodec_license() -> *const c_char;
     fn avcodec_find_decoder(id: c_int) -> *const AVCodec;
+    fn avcodec_find_decoder_by_name(name: *const c_char) -> *const AVCodec;
     fn avcodec_find_encoder(id: c_int) -> *const AVCodec;
     fn avcodec_find_encoder_by_name(name: *const c_char) -> *const AVCodec;
     fn avcodec_get_name(id: c_int) -> *const c_char;
+    fn av_dict_get(
+        m: *const AVDictionary,
+        key: *const c_char,
+        previous: *const AVDictionaryEntry,
+        flags: c_int,
+    ) -> *mut AVDictionaryEntry;
     fn av_dict_set(
         pm: *mut *mut AVDictionary,
         key: *const c_char,
@@ -835,6 +849,7 @@ pub struct WebmRgbaFrame {
     pub byte_count: usize,
 }
 
+/// Decodes WebM into straight RGBA frames for the overlay renderer and cache consumers.
 pub fn decode_webm_frame_sequence_rgba(
     source_path: &Path,
     output_dir: &Path,
@@ -879,13 +894,14 @@ pub fn decode_webm_frame_sequence_rgba(
             return Err(ffmpeg_error("find webm video stream", stream_index));
         }
 
-        let codec_context = CodecContext::new(decoder)?;
         let stream = *(*format_context.0).streams.add(stream_index as usize);
         if stream.is_null() || (*stream).codecpar.is_null() {
             return Err(SdkError::file_operation(
                 "ffmpeg found webm video stream without codec parameters",
             ));
         }
+        let decoder = select_webm_alpha_decoder(stream, decoder)?;
+        let codec_context = CodecContext::new(decoder)?;
         check_ffmpeg(
             avcodec_parameters_to_context(codec_context.0, (*stream).codecpar),
             "copy webm codec parameters",
@@ -909,6 +925,34 @@ pub fn decode_webm_frame_sequence_rgba(
         )?;
         Ok((frame_duration_ms, frames))
     }
+}
+
+/// Selects a decoder that consumes the Matroska alpha payload for VP8 and VP9.
+///
+/// # Safety
+/// The caller must supply a live stream with codec parameters from the same FFmpeg build.
+unsafe fn select_webm_alpha_decoder(
+    stream: *const AVStream,
+    default: *const AVCodec,
+) -> SdkResult<*const AVCodec> {
+    let name = match (*(*stream).codecpar).codec_id {
+        AV_CODEC_ID_VP8 => c"libvpx",
+        AV_CODEC_ID_VP9 => c"libvpx-vp9",
+        _ => return Ok(default),
+    };
+    let mode = av_dict_get((*stream).metadata, c"alpha_mode".as_ptr(), ptr::null(), 0);
+    if mode.is_null() || CStr::from_ptr((*mode).value) != c"1" {
+        return Ok(default);
+    }
+    let decoder = avcodec_find_decoder_by_name(name.as_ptr());
+    if decoder.is_null() {
+        return Err(crate::media::unsupported_error(format!(
+            "transparent WebM requires the {} decoder",
+            name.to_string_lossy()
+        )));
+    }
+    tracing::debug!(decoder = ?name, "Using the WebM alpha decoder");
+    Ok(decoder)
 }
 
 pub fn run_video_editor_task(
@@ -3329,10 +3373,40 @@ fn even_dimension(value: i64) -> SdkResult<c_int> {
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_video_dimensions, rotated_rgba_sample_offset,
+        decode_webm_frame_sequence_rgba, resolve_video_dimensions, rotated_rgba_sample_offset,
         should_copy_source_for_selected_quality, target_bitrate_for_quality, QualityCopyDecision,
         VideoQualityPreset,
     };
+
+    #[test]
+    fn should_preserve_straight_rgba_when_decoding_transparent_webm() {
+        let output = tempfile::tempdir().unwrap();
+        for filename in ["alpha-vp8.webm", "alpha-vp9.webm"] {
+            let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/media")
+                .join(filename);
+            let decoded = output.path().join(filename);
+
+            let (_, frames) = decode_webm_frame_sequence_rgba(&source, &decoded, 2).unwrap();
+
+            assert_eq!(frames.len(), 2, "{filename}");
+            for (frame, expected) in frames.iter().zip([[88, 36, 156, 128], [38, 142, 78, 128]]) {
+                assert_eq!((frame.width, frame.height), (16, 16), "{filename}");
+                let rgba = std::fs::read(decoded.join(&frame.filename)).unwrap();
+                let left = (8 * 16 + 2) * 4;
+                let right = (8 * 16 + 12) * 4;
+                assert!(rgba[left + 3] <= 4, "{filename} lost its transparent area");
+                let color = &rgba[right..right + 4];
+                assert!(
+                    color
+                        .iter()
+                        .zip(expected)
+                        .all(|(&actual, want)| actual.abs_diff(want) <= 10),
+                    "{filename} expected straight RGBA {expected:?}, got {color:?}",
+                );
+            }
+        }
+    }
 
     #[test]
     fn resolution_preset_limits_video_to_named_max_bounds() {
@@ -4795,8 +4869,8 @@ unsafe fn receive_rgba_frame_sequence(
             if frames.len() >= max_frames {
                 return Ok(());
             }
-            let (width, height, mut rgba) = convert_frame_to_rgba(frame)?;
-            unpremultiply_rgba(&mut rgba);
+            // The decoded WebM alpha plane and YUV colors are already independent.
+            let (width, height, rgba) = convert_frame_to_rgba(frame)?;
             let filename = format!("{:04}.rgba", frames.len());
             let byte_count = rgba.len();
             std::fs::write(output_dir.join(&filename), rgba).map_err(map_io_error)?;

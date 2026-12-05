@@ -8885,8 +8885,13 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
 
 #[cfg(feature = "ffmpeg-linked")]
 #[tokio::test]
-async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
-    let fixture_path = std::path::Path::new("/Volumes/KIOXIA/Mp/demos/WEBM_AgADLT8AAgiT0Uk.webm");
+async fn test_transparent_webm_fixture_derives_render_frames() {
+    let fixture_path = std::env::var_os("MP_TEST_CUSTOM_EMOJI_WEBM")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/media/alpha-vp9.webm")
+        });
     assert!(
         fixture_path.is_file(),
         "custom emoji WebM fixture must exist at {}",
@@ -8900,7 +8905,7 @@ async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
 
     let src_file_id = "custom-emoji-real-webm-1";
     let src_path = cache_dir.join("custom-emoji-real-webm-1.webm");
-    std::fs::copy(fixture_path, &src_path).expect("copy custom emoji fixture");
+    std::fs::copy(&fixture_path, &src_path).expect("copy custom emoji fixture");
 
     let auth = AuthManager::new("https://api.example.com".to_string())
         .await
