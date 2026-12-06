@@ -793,3 +793,4 @@
 | 2026-12-06 | BF-20261206-F6-ANDROID-UPLOAD-SIZE-01 | 文件上传重复生成异步传输代码 | F6 / SDK 文件上传 | 同一上传流程为每种进度回调类型生成独立状态机 | 双制品同配置体积对照、上传与续传回归、签名 APK 本机联调 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-upload-size.md) |
 | 2026-12-06 | BF-20261206-F5-STANDALONE-PUSH-METRICS-01 | 独立 IM 网关缺少推送凭据拒绝指标 | F5 / IM 网关 | 供应商结果只通过终态记录和通知处理，独立 HTTP 服务没有采集路由 | 进程采集 404 → 200、供应商归类、双网关联调与停机排空 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-standalone-push-metrics.md) |
 | 2026-12-06 | BF-20261206-F5-DURABLE-OFFLINE-DISPATCH-01 | 独立网关首次离线推送可在队列满或进程退出时丢失 | F5 / IM 网关 | 私聊提交后只尝试写入进程内有界队列 | 同事务持久化、租约恢复、300 条积压接管、幂等重放和租户隔离 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-durable-offline-dispatch.md) |
+| 2026-12-06 | BF-20261206-F2-CONCURRENT-INDEX-01 | 并发索引通过静态门禁后在验证事务内失败 | F2 / 核心及 IM 迁移 | 静态检查、哈希锁和本机脚本忽略 Diesel 事务配置 | 并发索引单语句校验、配置篡改拒绝、Docker 迁移往返 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f2-concurrent-index-migrations.md) |

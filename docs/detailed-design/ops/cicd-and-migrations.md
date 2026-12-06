@@ -104,7 +104,7 @@ psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
 
 | 规则 | 内容 |
 |---|---|
-| lock 文件 | `db/migrations.lock.json` 记录每个文件 sha256；已锁文件被改 → `Changed`，新增未锁 → `Unlocked`，锁内文件缺失 → `Missing`（`lock.rs` [搬]）；新增迁移用 `node scripts/migrate/lock.mjs add` 写锁 |
+| lock 文件 | `db/migrations.lock.json` 记录 `up.sql`、`down.sql` 和可选 `metadata.toml` 的 SHA-256。已锁文件变更报 `Changed`，未锁文件报 `Unlocked`，锁内文件缺失报 `Missing`。新增迁移用 `node scripts/migrate/lock.mjs add` 写锁 |
 | expand-only | 同一发布内只允许：`CREATE`、`ADD COLUMN`（可空或带默认）、`CREATE INDEX CONCURRENTLY`、新 CHECK `NOT VALID` + 后续 `VALIDATE`；禁止 `DROP`、`RENAME`、`ALTER TYPE`、`SET NOT NULL`（无默认）；CI 正则 + `pg_query` 解析检查 |
 | contract 阶段 | 删除 / 重命名放到独立迁移，标 `-- contract`，需在应用不再引用后的下一个列车发布 |
 | 回滚 | 不在生产执行 `down.sql`（只用于本地 / CI 验证可逆）；生产以前滚修复；不可逆迁移在 lock 中标 `irreversible` |
@@ -115,6 +115,10 @@ psql "$MIGRATOR_URL" -v ON_ERROR_STOP=1 -f db/rls.sql
 | 大表回填 | 回填放 worker 任务（每批 1000 行，`ids-time-config.md` §2），不放迁移事务 |
 | 分区 | 分区由 `partition_maintainer` worker 预建；迁移只建父表与首批分区（月分区 3 个、`access_token` / `device_session` 日分区 8 个） |
 | 测试 | 每个迁移附 `tests/migration_<seq>_contract_test.rs`：空库 up、上一快照 up、RLS 生效、`down` 可逆（若非 irreversible） |
+
+已有表的并发索引使用独立迁移目录。`up.sql` 只写一条 `CREATE INDEX CONCURRENTLY`，`down.sql` 可用一条对应的 `DROP INDEX CONCURRENTLY`。同目录的 `metadata.toml` 写入 `run_in_transaction = false`，创建目录时一并锁定。普通迁移可省略这个文件并沿用事务执行。显式配置文件需包含一个布尔值设置。
+
+Diesel 和本机迁移验证按该配置执行。`expand-only --base` 会检查事务配置或回滚 SQL 发生变化的迁移。并发创建失败时，重试前先检查 `pg_index.indisvalid`，确认并处理可能留下的无效索引。
 
 ### 6.3 生产执行
 

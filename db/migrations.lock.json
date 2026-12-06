@@ -1,5 +1,5 @@
 {
-  "$comment": "sha256 of every db/migrations/{core,im}/<dir>/{up,down}.sql (diesel_migrations; diesel records versions in __diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.",
+  "$comment": "sha256 of up.sql, down.sql and optional metadata.toml under db/migrations/{core,im}/<dir> (diesel_migrations; diesel records versions in __diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.",
   "irreversible": [],
   "files": {
     "core/2026-10-30-000000_0000_mp_platform/down.sql": "f6c7bf7fd0cb9a691740c0062a21cba16984449b6ba555704d3d95f339ef3322",

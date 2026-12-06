@@ -244,12 +244,23 @@ up() {
 
 # apply_dir <dir>: apply every <dir>/*/up.sql in order to the throwaway database.
 apply_dir() {
-  local dir="$1" m
+  local dir="$1" m mode sql
+  local psql_args=(-h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 -q)
   log "applying $(ls -d "${dir}"/*/ | wc -l | tr -d ' ') migrations from ${dir#"${ROOT}"/}"
   for m in $(ls -d "${dir}"/*/ | sort); do
     [[ -f "${m}up.sql" ]] || continue
-    docker exec -i "${PG_NAME}" psql -h 127.0.0.1 -U postgres -d "${PG_DB}" -v ON_ERROR_STOP=1 --single-transaction -q < "${m}up.sql" >/dev/null \
-      || { log "migration failed: $(basename "$m")"; exit 1; }
+    mode=transactional
+    if [[ -f "${m}metadata.toml" ]]; then
+      mode="$(node "${ROOT}/scripts/migrate/transaction-mode.mjs" "${m}up.sql")" || return 1
+    fi
+    if [[ "${mode}" == standalone ]]; then
+      sql="$(cat "${m}up.sql")" || return 1
+      docker exec "${PG_NAME}" psql "${psql_args[@]}" -c "${sql}" >/dev/null \
+        || { log "migration failed: $(basename "$m")"; return 1; }
+    else
+      docker exec -i "${PG_NAME}" psql "${psql_args[@]}" -1 -f - < "${m}up.sql" >/dev/null \
+        || { log "migration failed: $(basename "$m")"; return 1; }
+    fi
   done
 }
 

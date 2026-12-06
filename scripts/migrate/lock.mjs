@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Migration hash lock (f2 task 6.8, ops/cicd-and-migrations.md §6.2): db/migrations.lock.json records the sha256 of
-// every db/migrations/{core,im}/<dir>/{up,down}.sql and lists as `irreversible` every migration without down.sql.
+// each up.sql, down.sql and optional metadata.toml and lists as `irreversible` every migration without down.sql.
 // mp-migrations embeds the same files and refuses to run on Changed / Unlocked / Missing (lock.rs, CT-28).
 //
 //   node scripts/migrate/lock.mjs add     # lock new files; refuses when an already locked file changed
@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SETS = ['core', 'im'];
-const COMMENT = 'sha256 of every db/migrations/{core,im}/<dir>/{up,down}.sql (diesel_migrations; diesel records versions in '
+const COMMENT = 'sha256 of up.sql, down.sql and optional metadata.toml under db/migrations/{core,im}/<dir> (diesel_migrations; diesel records versions in '
   + '__diesel_schema_migrations, this lock adds the content-hash gate). Written only by `node scripts/migrate/lock.mjs add`. '
   + 'A locked file is never edited: changes ship as a new migration directory. irreversible = migrations without down.sql.';
 
@@ -27,7 +27,7 @@ export function scan(root) {
     if (!existsSync(base)) continue;
     for (const dir of readdirSync(base).sort()) {
       if (!statSync(join(base, dir)).isDirectory()) continue;
-      for (const f of ['up.sql', 'down.sql']) {
+      for (const f of ['up.sql', 'down.sql', 'metadata.toml']) {
         const p = join(base, dir, f);
         if (existsSync(p)) files[`${set}/${dir}/${f}`] = sha256(readFileSync(p));
       }
@@ -65,14 +65,17 @@ export function readLock(root) {
 /** Runs a command; returns { code, lines }. */
 export function run(cmd, root) {
   const current = scan(root);
-  const diff = compare(current, readLock(root));
+  const lock = readLock(root);
+  const diff = compare(current, lock);
   if (cmd === 'check') {
     return diff.length
       ? { code: 1, lines: diff.map((d) => `${d.kind}: ${d.name}`) }
       : { code: 0, lines: [`lock ok: ${Object.keys(current.files).length} files`] };
   }
   if (cmd === 'add') {
-    const refused = diff.filter((d) => d.kind === 'Changed' || d.kind === 'Missing');
+    const refused = diff.filter(({ kind, name }) => kind === 'Changed' || kind === 'Missing'
+      || (kind === 'Unlocked' && name.endsWith('/metadata.toml')
+        && Object.hasOwn(lock.files ?? {}, `${dirname(name)}/up.sql`)));
     if (refused.length) {
       return { code: 1, lines: [...refused.map((d) => `${d.kind}: ${d.name}`), 'refused: a locked migration is never edited or removed; add a new migration directory'] };
     }

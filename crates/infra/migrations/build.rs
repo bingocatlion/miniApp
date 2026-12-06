@@ -1,4 +1,4 @@
-//! Embeds every `db/migrations/{core,im}/<dir>/{up,down}.sql` byte-for-byte (for the migrations.lock.json hash gate,
+//! Embeds every migration's SQL and optional `metadata.toml` byte-for-byte (for the migrations.lock.json hash gate,
 //! which always covers both sets, whatever the `im` feature), `db/{migrations.lock.json,roles.sql,rls.sql}` and the
 //! RLS exemption contract `docs/detailed-design/db/rls-exempt.json`. diesel's `embed_migrations!` embeds the same
 //! directories for running (`im` only with the `im` feature).
@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = root.join("db");
     track_source(&root, &db)?;
     let mut out = String::from(
-        "/// Every migration file of both sets as `(\"<set>/<dir>/<file>\", bytes)`, sorted.\npub static EMBEDDED_FILES: &[(&str, &[u8])] = &[\n",
+        "/// Every migration file of both sets as `(\"<set>/<dir>/<file>\", bytes)`, in set and migration directory order.\npub static EMBEDDED_FILES: &[(&str, &[u8])] = &[\n",
     );
     for set in ["core", "im"] {
         let base = db.join("migrations").join(set);
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dirs.sort();
         for d in &dirs {
             track_source(&root, &base.join(d))?;
-            for f in ["up.sql", "down.sql"] {
+            for f in ["up.sql", "down.sql", "metadata.toml"] {
                 let p = base.join(d).join(f);
                 if p.exists() {
                     let suffix = track_source(&root, &p)?;

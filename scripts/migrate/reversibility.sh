@@ -7,7 +7,7 @@
 #
 # On a scratch database (dropped at the end) of the throwaway server in DATABASE_URL (superuser):
 #   [snapshot] up of the previous release's migrations, when MP_PREV_RELEASE_REF names one
-#   up (every migration of the set, in order, each in one transaction, as mp_migrator) → roles.sql + rls.sql twice
+#   up (every migration in order, as mp_migrator, honoring Diesel transaction mode) → roles.sql + rls.sql twice
 #   (`\dp` and pg_policies must be identical) → down of every migration in reverse order, skipping the ones listed in
 #   db/migrations.lock.json `irreversible` (reported) → up again → roles.sql + rls.sql → the schema fingerprint must
 #   equal the one after the first up.
@@ -46,8 +46,22 @@ fi
 admin "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mp_migrator') THEN CREATE ROLE mp_migrator NOLOGIN CREATEROLE; END IF; END \$\$" >/dev/null
 admin "CREATE DATABASE ${DB} OWNER mp_migrator" >/dev/null
 
-# as_migrator <file|->: run one SQL file in one transaction as mp_migrator.
-as_migrator() { { echo 'SET ROLE mp_migrator; SET client_min_messages = warning;'; cat "$1"; } | psql "${URL}" -1 -q -v ON_ERROR_STOP=1 -f - >/dev/null; }
+# as_migrator <file>: apply one SQL file as mp_migrator with the same transaction mode as Diesel.
+as_migrator() {
+  local mode=transactional sql
+  if [[ -f "$(dirname "$1")/metadata.toml" ]]; then
+    mode="$(node "${ROOT}/scripts/migrate/transaction-mode.mjs" "$1")" || return 1
+  fi
+  if [[ "${mode}" == standalone ]]; then
+    # Send the whole file as one batch, like Diesel. SET ROLE is a separate batch on the same session.
+    sql="$(cat "$1")" || return 1
+    psql "${URL}" -q -v ON_ERROR_STOP=1 -c 'SET ROLE mp_migrator; SET client_min_messages = warning;' \
+      -c "${sql}" >/dev/null
+  else
+    { echo 'SET ROLE mp_migrator; SET client_min_messages = warning;'; cat "$1"; } \
+      | psql "${URL}" -1 -q -v ON_ERROR_STOP=1 -f - >/dev/null
+  fi
+}
 
 # migrations <migrations dir>: print "<set>/<dir>" of the selected sets, in version order.
 migrations() {
