@@ -130,5 +130,61 @@
       "registeredDevicesAfterDisconnect": 0,
       "sampleCount": 50
     }
+  },
+  "currentStandaloneGateway": {
+    "scope": "local_single_instance",
+    "sourceRevision": "ce9a30b4c3435e0b7904489f96f09647b2af59c5",
+    "environment": {
+      "hostModel": "Mac16,8",
+      "architecture": "arm64",
+      "macOS": "27.2.1",
+      "logicalCpuCount": 12,
+      "memoryBytes": 25769803776,
+      "postgresVersion": "17.12",
+      "redisVersion": "7.4.12",
+      "postgresImageId": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+      "redisImageId": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+      "rustcVersion": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "buildProfile": "dev",
+      "debugSymbols": false,
+      "softFileDescriptorLimit": 65536
+    },
+    "fixture": {
+      "gateway": "mp-im-gateway",
+      "wire2Gateways": 1,
+      "wire2GatewayWorkers": 12,
+      "authProcesses": 1,
+      "transport": "WSS Noise XK",
+      "authorization": "platform OAuth im.credentials",
+      "authHttpRequestsPerWindow": 10032,
+      "eventBus": "local committed PTS queue with Redis peer relay",
+      "pushEnqueueScope": "local WebSocket outbound queue",
+      "fullSdkConnections": 2,
+      "backgroundReaderThreads": 4,
+      "rampParallelism": 16,
+      "p2pEnabled": false,
+      "targetHoldSeconds": 30
+    },
+    "artifactSha256": {
+      "mp-im-gateway": "19d8e3320e85e3a350941959a80e159311c1cd089504cbccb341cbb7f48a4a61",
+      "mp-server": "4411c184533b500e50e68569dff192474a99501a6b7c986f13e5754ae2d79a9d",
+      "g3_im": "f324678ac5438f3d2dd659b01589f11155470986fe78c9201d174a2a81b753a4"
+    },
+    "receipt": {
+      "appId": 714,
+      "authFixtureHttpRateLimit": 10032,
+      "authenticatedConnections": 10000,
+      "checkedAt": "2026-12-05T21:13:29.590888+00:00",
+      "deliveryP95Ms": 31.350083,
+      "gate": "im-load",
+      "gatewayWorkers": 12,
+      "holdSeconds": 30.006729792,
+      "peakRegisteredDevices": 10000,
+      "pushEnqueueP95Ms": 0.275,
+      "pushEnqueueSamples": 100,
+      "rampSeconds": 48.289333958,
+      "registeredDevicesAfterDisconnect": 0,
+      "sampleCount": 50
+    }
   }
 }
