@@ -8,6 +8,7 @@
   - 2026-11-28 共 80 个限定事件与 12 个失败样本。五端产物包含同一组限定名，连续生成字节相等，手改产物的负例由测试捕获。Rust/WASM 错误名称与 Web `MPUpdate` 注册已消费生成目录。
 - [ ] 1.4 把 fixture 校验与生成漂移检查接入 f1 的 CI 工作流；依赖：f1 任务 2.9（`sdk.yml`）；验证：故意改动生成物的 PR 在 CI 失败
   - 已加入独立 `sdk-bridge-fixtures` 作业。按工作流命令完成本地正负验证，故意漂移的远端 PR 验收待执行。
+  - 2026-12-06 重启 SDK 工作流后，功能分支远端作业通过 fixture、生成物一致性和故障对照用例。保持追踪含刻意漂移提交的 PR 验收。 [远端作业](https://github.com/bingocatlion/miniApp/actions/runs/47586682018/job/145883236586)
 
 ## 2. @mp/miniapp-sdk 最小集（第 2–4 周，C2）
 
@@ -28,9 +29,10 @@
   - `media`、`p2p` 和 `track` 已接入。媒体流验证任务归属、输出和迟到 ID 取消；P2P 验证 Native 映射和 Web 关闭；埋点验证写入后刷新。新增 `MPIM.groupOpen` 并保留 `im-group` 门控，群会话 JS 夹具使用宿主回传的会话 ID。宿主业务处理器按对应业务任务交付。
 - [x] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
   - Vitest 覆盖七个原方法回退、普通设备 scope、平台错误及权限合并。Chrome 真实 worker 与 QuickJS 共同验证兼容入口和主 SDK 只握手一次，`MpError` 类型及字段保持一致。实际发码兑换由 JS-06 及 BR-05 业务任务跟踪。
-- [ ] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）
+- [x] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）
   - CI 作业对 ESM、CommonJS 各自检查 8192 / 18432 字节并发布作业摘要。用例验证两种超限时报告 FAIL 且退出 1。File 子路径构建图只含 file 和共享运行时，QuickJS 实跑共享实例。
   - 本地验收通过。GitHub Actions 的 `sdk.yml` 状态为 `disabled_manually`，推送 `166c9c99` 后没有该提交的运行记录，远端作业验收尚待执行。
+  - 2026-12-06 恢复工作流后，`9de73712` 的 `sdk-miniapp-js` 作业通过两类超限对照。实际 gzip 报告中，ESM 核心、全量为 4,134、15,976 字节，CommonJS 核心、全量为 4,270、17,609 字节，全部低于预算。 [远端作业](https://github.com/bingocatlion/miniApp/actions/runs/47586682018/job/145883236764)
 
 ## 3. demo 宿主外壳与 mock 分发服务（第 2–5 周，C2）
 

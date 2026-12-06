@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 2.8 / JS-05 mini-program SDK gzip budgets",
+  "commit": "9de7371262b961e7fe6df9701b50ba839e6fca0c",
+  "workflow_run": "https://github.com/bingocatlion/miniApp/actions/runs/47586682018",
+  "job": "https://github.com/bingocatlion/miniApp/actions/runs/47586682018/job/145883236764",
+  "job_conclusion": "success",
+  "negative_budget_contract": "exceeding either budget returns failure and produces a summary",
+  "budgets": [
+    {
+      "format": "ESM",
+      "bundle": "core",
+      "gzip_bytes": 4134,
+      "limit_bytes": 8192
+    },
+    {
+      "format": "ESM",
+      "bundle": "full",
+      "gzip_bytes": 15976,
+      "limit_bytes": 18432
+    },
+    {
+      "format": "CommonJS",
+      "bundle": "core",
+      "gzip_bytes": 4270,
+      "limit_bytes": 8192
+    },
+    {
+      "format": "CommonJS",
+      "bundle": "full",
+      "gzip_bytes": 17609,
+      "limit_bytes": 18432
+    }
+  ],
+  "scope": "This receipt covers the sdk-miniapp-js job. Native SDK jobs run independently."
+}
