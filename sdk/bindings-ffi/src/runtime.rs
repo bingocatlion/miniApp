@@ -1,5 +1,6 @@
 //! Executor ownership for legacy binding instances.
 
+use futures::future::{BoxFuture, LocalBoxFuture};
 use mp_sdk_core::runtime::RuntimeHolder;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
@@ -19,6 +20,9 @@ struct InstanceExecutors {
     local: OnceLock<LocalPoolHandle>,
     logs: OnceLock<tracing::Dispatch>,
 }
+
+/// A factory remains sendable while its future is created on the pinned worker.
+type LocalFutureFactory<T> = Box<dyn FnOnce() -> LocalBoxFuture<'static, T> + Send>;
 
 impl InstanceRuntime {
     /// Starts an owned instance runtime and reports a startup failure to the caller.
@@ -49,6 +53,8 @@ impl InstanceRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
+        // Share Tokio's task implementation among binding calls that return the same type.
+        let future: BoxFuture<'static, F::Output> = Box::pin(future);
         Self::wait(self.executor().spawn(future)).await
     }
 
@@ -59,7 +65,7 @@ impl InstanceRuntime {
         Fut: Future + 'static,
         Fut::Output: Send + 'static,
     {
-        Self::wait(self.spawn_local(spawn)).await
+        Self::wait(self.spawn_local(Box::new(move || Box::pin(spawn())))).await
     }
 
     /// Shares the foundation's dispatch after a successful host build.
@@ -79,20 +85,20 @@ impl InstanceRuntime {
         Fut::Output: Send + 'static,
     {
         let owner = self.clone();
-        self.spawn_local(move || async move {
-            let _owner = owner;
-            spawn().await
-        })
+        self.spawn_local(Box::new(move || {
+            Box::pin(async move {
+                let _owner = owner;
+                spawn().await
+            })
+        }))
         .await
         .map_err(Self::worker_error)
     }
 
     /// Shares the instance trace scope with cancellable and durable pinned operations.
-    fn spawn_local<F, Fut>(&self, spawn: F) -> JoinHandle<Fut::Output>
+    fn spawn_local<T>(&self, spawn: LocalFutureFactory<T>) -> JoinHandle<T>
     where
-        F: FnOnce() -> Fut + Send + 'static,
-        Fut: Future + 'static,
-        Fut::Output: Send + 'static,
+        T: Send + 'static,
     {
         let local = self.0.local.get_or_init(|| LocalPoolHandle::new(1));
         let logs = self.0.logs.get().cloned();
@@ -113,6 +119,7 @@ impl InstanceRuntime {
         F: FnOnce() -> T + Send + 'static,
         T: Send + 'static,
     {
+        let work: Box<dyn FnOnce() -> T + Send> = Box::new(work);
         Self::wait(self.executor().spawn_blocking(work)).await
     }
 
@@ -123,6 +130,7 @@ impl InstanceRuntime {
         F::Output: Send + 'static,
     {
         let owner = self.clone();
+        let future: BoxFuture<'static, F::Output> = Box::pin(future);
         self.executor()
             .spawn(async move {
                 let _owner = owner;
