@@ -9,7 +9,7 @@ use im_protocol::protocol::{
 use mp_sdk_core::{
     app_session::AppSession,
     im::session::{AppImMessageEvent, AppImSession, AppOutboxStatus},
-    MpSdkBuilder,
+    MpSdkBuilder, PushTokenProvider,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -74,7 +74,35 @@ enum Request {
         conversation: String,
         limit: i32,
     },
+    RegisterPushToken {
+        provider: PushProvider,
+        token: String,
+    },
+    ResolvePrivatePushPeer {
+        session_ref: String,
+    },
     Disconnect,
+}
+
+/// Wire names for the notification providers accepted by the shared app IM runtime.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PushProvider {
+    Apns,
+    ApnsSandbox,
+    Fcm,
+    Harmony,
+}
+
+impl From<PushProvider> for PushTokenProvider {
+    fn from(provider: PushProvider) -> Self {
+        match provider {
+            PushProvider::Apns => Self::Apns,
+            PushProvider::ApnsSandbox => Self::ApnsSandbox,
+            PushProvider::Fcm => Self::Fcm,
+            PushProvider::Harmony => Self::Harmony,
+        }
+    }
 }
 
 impl RealKernel {
@@ -86,6 +114,7 @@ impl RealKernel {
     /// Runs protocol operations on one instance-owned pinned worker.
     pub(super) fn invoke_im(&self, session_id: String, request_json: String, done: Completion) {
         let state = self.state.clone();
+        let request_json = Zeroizing::new(request_json);
         self.protocol_worker().spawn_pinned(move || async move {
             let result = tokio::select! {
                 biased;
@@ -229,6 +258,19 @@ async fn execute(state: &State, id: &str, request: &str) -> Result<Value, FfiErr
                 .map(history_message)
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(json!({ "messages": messages, "top_conv_seq": page.top_conv_seq.to_string() }))
+        }
+        Request::RegisterPushToken { provider, token } => {
+            im.register_push_token(provider.into(), token)
+                .await
+                .map_err(sdk_error)?;
+            Ok(json!({}))
+        }
+        Request::ResolvePrivatePushPeer { session_ref } => {
+            let peer = im
+                .resolve_private_push_peer(&session_ref)
+                .await
+                .map_err(sdk_error)?;
+            Ok(json!(peer.map(|user_id| user_id.to_string())))
         }
         Request::Disconnect => {
             im.disconnect().await.map_err(sdk_error)?;

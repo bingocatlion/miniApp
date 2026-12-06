@@ -241,12 +241,23 @@ interface ImOpenResult {
   user_id: string;
 }
 
+/** Provider and environment for a token obtained by the trusted host. */
+export enum ImPushTokenProvider {
+  Apns = 'apns',
+  ApnsSandbox = 'apns_sandbox',
+  Fcm = 'fcm',
+  Harmony = 'harmony',
+}
+
 interface ImRequest {
   method: string;
   conversation?: string;
   client_message_id?: string;
   text?: string;
   limit?: number;
+  provider?: ImPushTokenProvider;
+  token?: string;
+  session_ref?: string;
 }
 
 /** One application-scoped committed message listener. */
@@ -302,6 +313,16 @@ export class AppImClient {
   /** Reads the latest page from the admitted conversation's verified history. */
   async history(conversation: string, limit: number): Promise<ImHistoryPage> {
     return JSON.parse(await this.invoke({ method: 'history', conversation: conversation, limit: limit })) as ImHistoryPage;
+  }
+
+  /** Registers the current verified device's system notification token. */
+  async registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void> {
+    await this.invoke({ method: 'register_push_token', provider: provider, token: token });
+  }
+
+  /** Returns the exact peer ID for a visible private notification, or null if it cannot be found. */
+  async resolvePrivatePushPeer(sessionRef: string): Promise<string | null> {
+    return JSON.parse(await this.invoke({ method: 'resolve_private_push_peer', session_ref: sessionRef })) as string | null;
   }
 
   /** Suspends the current connection. Call AppSession.im() to reopen the same launch. */

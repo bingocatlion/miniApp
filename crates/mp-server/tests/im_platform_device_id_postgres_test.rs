@@ -1467,6 +1467,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("ANDROID_SDK_PERF_RECEIPT ")
                 || line.starts_with("IOS_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
+                || line.starts_with("BOUND_HARMONY_PUSH_SDK_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
     {
@@ -6548,6 +6549,20 @@ async fn verify_bound_generated_im(
         &conversation,
         first_seq..=second_seq + 5,
     );
+    let harmony_push_account = if matches!(probe, GeneratedImProbe::Harmony)
+        && std::env::var_os("MP_TEST_HARMONY_DEMO_MODULE").is_none()
+    {
+        Some(
+            verify_harmony_push_sdk(
+                &mut left,
+                (seed, tenant, app_id),
+                [lo.im_user_id, hi.im_user_id],
+            )
+            .await,
+        )
+    } else {
+        None
+    };
     let push_recipient = match probe {
         GeneratedImProbe::SwiftHostDemo
             if std::env::var_os("MP_TEST_F7_IOS_PUSH_HARNESS").is_some() =>
@@ -6664,6 +6679,10 @@ async fn verify_bound_generated_im(
         println!("BOUND_SWIFT_STORE_PASS hosts=2 logout_closes=1");
     }
     left.read(&marker("LOGOUT")).await;
+    if let Some(account) = harmony_push_account {
+        assert!(harmony_push_hashes(seed, tenant, app_id, account).is_empty());
+        println!("BOUND_HARMONY_PUSH_SDK_PASS resolved=1 unknown=1 wrong_kind=1 rotated=1 logout_cleared=1");
+    }
     left.finish().await;
     right.finish().await;
     let receipt = match probe {
@@ -6672,6 +6691,78 @@ async fn verify_bound_generated_im(
         _ => runtime,
     };
     println!("BOUND_{receipt}_IM_PASS hosts=2 online=2 offline=5 history=5");
+}
+
+/// Resolves an actual private notification and rotates the Harmony device endpoint.
+async fn verify_harmony_push_sdk(
+    probe: &mut NativeHostProbe,
+    (seed, tenant, app_id): (&mut PgConnection, Uuid, i64),
+    [low, high]: [i64; 2],
+) -> i64 {
+    use serde_json::json;
+
+    let session_ref = native_push_reference(seed, tenant, app_id, low, high);
+    let unknown_ref = mp_kernel::ids::PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128());
+    probe
+        .write(json!({
+            "action": "verify-push",
+            "session_ref": session_ref,
+            "unknown_ref": unknown_ref,
+            "participants": [low.to_string(), high.to_string()],
+            "token": format!("harmony-fixture-{}", Uuid::now_v7()),
+        }))
+        .await;
+    assert_eq!(
+        probe.read("HARMONY_NAPI_IM_PUSH_API ").await,
+        "true",
+        "Harmony AppImClient must expose registration and private notification lookup"
+    );
+    let account = probe
+        .read("HARMONY_NAPI_IM_PUSH_REGISTERED ")
+        .await
+        .parse::<i64>()
+        .unwrap();
+    assert!([low, high].contains(&account));
+    let initial = harmony_push_hashes(seed, tenant, app_id, account);
+    assert_eq!(initial.len(), 1);
+
+    probe
+        .write(json!({
+            "action": "rotate-push",
+            "token": format!("harmony-fixture-{}", Uuid::now_v7()),
+        }))
+        .await;
+    probe.read("HARMONY_NAPI_IM_PUSH_ROTATED ").await;
+    let rotated = harmony_push_hashes(seed, tenant, app_id, account);
+    assert_eq!(rotated.len(), 1);
+    assert_ne!(rotated, initial);
+    account
+}
+
+/// Reads only endpoint hashes to verify durable ownership without exposing the device token.
+fn harmony_push_hashes(
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+    user: i64,
+) -> Vec<String> {
+    #[derive(QueryableByName)]
+    struct TokenHash {
+        #[diesel(sql_type = Text)]
+        token_hash: String,
+    }
+    diesel::sql_query(
+        "SELECT token_hash FROM ab_im.device_token_endpoint_owners
+         WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND token_type = 13",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(user)
+    .load::<TokenHash>(seed)
+    .unwrap()
+    .into_iter()
+    .map(|row| row.token_hash)
+    .collect()
 }
 
 /// Reads the opaque notification reference from the actual committed private conversation.

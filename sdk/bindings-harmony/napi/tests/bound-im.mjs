@@ -105,6 +105,7 @@ async function drive() {
     assert.match(client.userId(), /^[1-9][0-9]*$/)
     await waitFor(() => app.readiness().im === 'caught_up' ? true : undefined, 'initial catch-up')
     report('READY')
+    let pushReference
     readinessTimer = setInterval(() => {
       const health = app.readiness()
       if (health.connection === 'offline' && health.im === 'recovering') {
@@ -133,12 +134,33 @@ async function drive() {
         client = await app.im()
         await waitFor(() => app.readiness().im === 'caught_up' ? true : undefined, 'explicit reconnect')
         report('HISTORY', JSON.stringify(page.messages.map(message => fixtureSeq(message.conv_seq))))
+      } else if (action.action === 'verify-push') {
+        const available = typeof client.registerPushToken === 'function'
+          && typeof client.resolvePrivatePushPeer === 'function'
+        report('PUSH_API', String(available))
+        if (!available) continue
+        pushReference = action.session_ref
+        const user = client.userId()
+        assert.ok(action.participants.includes(user))
+        const peer = action.participants.find(id => id !== user)
+        assert.equal(await client.resolvePrivatePushPeer(pushReference), peer)
+        assert.equal(await client.resolvePrivatePushPeer(action.unknown_ref), null)
+        await assert.rejects(client.resolvePrivatePushPeer('mp_ses_wrong_kind'))
+        await client.registerPushToken('harmony', action.token)
+        report('PUSH_REGISTERED', user)
+      } else if (action.action === 'rotate-push') {
+        await client.registerPushToken('harmony', action.token)
+        report('PUSH_ROTATED')
       } else if (action.action === 'logout') {
         clearInterval(readinessTimer)
         await sdk.onHostLogout()
         await assert.rejects(client.history(action.conversation, 5), { code: 9010 })
         assert.throws(() => client.userId(), { code: 9010 })
         assert.throws(() => app.subscribeImMessages(() => {}), { code: 9010 })
+        if (pushReference !== undefined) {
+          await assert.rejects(client.resolvePrivatePushPeer(pushReference), { code: 9010 })
+          await assert.rejects(client.registerPushToken('harmony', 'after-logout'), { code: 9010 })
+        }
         report('LOGOUT')
       } else if (action.action === 'unbind') {
         clearInterval(readinessTimer)

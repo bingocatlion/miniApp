@@ -1291,6 +1291,15 @@ subscription.cancel();
 
 通过 `MP_TEST_HARMONY_WSS_TEST` 指向编译好的 `im_platform_device_id_postgres_test` 可在 Node 跑真实 Auth 与 Wire2 双宿主合同。测试需要本机隔离 `TEST_DATABASE_URL`，同时设置 `TSC` 和 `MP_TEST_HARMONY_APPS=1`。 [Wire2 回执](../../gates/evidence/f7-local-harmony-wire2-2c714f4d/receipt.json)
 
+Harmony 宿主从系统 Push Kit 获取 token 后，通过当前应用绑定的 `AppImClient.registerPushToken(ImPushTokenProvider.Harmony, token)` 登记或轮换。登出由 SDK 注销当前设备登记。系统通知点击携带 `session_ref` 时，宿主应先恢复 IM 连接并等待 `caught_up`，再用 `resolvePrivatePushPeer(sessionRef)` 获取当前账号可访问的对端。成功时返回保留完整精度的十进制字符串，未知引用返回 `null`，错误种类或失效会话会拒绝调用。
+
+```typescript
+const client = await appSession.im()
+await client.registerPushToken(ImPushTokenProvider.Harmony, systemToken)
+// After IM readiness reaches caught_up, resolve the reference from the tapped notification.
+const peerId: string | null = await client.resolvePrivatePushPeer(sessionRef)
+```
+
 Harmony 演示可通过 `stage-demo.py` 组装独立 `@mp/sdk` HAR、`@mp/sdk-dimina` HAR 和 ArkUI 宿主。设置 `MP_TEST_HARMONY_DEMO=1` 可让上述本机 Wire2 合同使用演示控制器。 [Harmony 宿主演示](../../../examples/host-demo/harmony/README.md)
 
 ### 宿主 P2P
