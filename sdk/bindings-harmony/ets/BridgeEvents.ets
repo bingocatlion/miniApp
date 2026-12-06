@@ -84,3 +84,5 @@ export class BridgeEvents {
     "MPP2P.onEvent",
   ];
 }
+
+// Intentional generated artifact drift for the CI acceptance check.

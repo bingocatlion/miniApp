@@ -236,3 +236,10 @@ mod tests {
         .unwrap();
     }
 }
+
+/// Intentional test-only violation for the SDK static CI acceptance check.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[allow(dead_code)]
+fn gate_acceptance_negative_probe(runtime: &Runtime) {
+    runtime.block_on(async {});
+}
