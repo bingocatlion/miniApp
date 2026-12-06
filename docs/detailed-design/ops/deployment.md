@@ -360,7 +360,7 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 独立进程合同启动单台 `mp-im-gateway`、单独的 Auth、PostgreSQL 和 Redis。SDK 确认 10,000 条 Noise 会话持续认证。夹具按设备数为回环 Auth 进程配置请求窗口，容纳同一客户端的凭据交换。独立网关记录设备登记峰值、断开后设备数和本机 WebSocket 入队耗时。可通过 `RUST_LOG=info,mp_im::gateway_telemetry=debug` 开启同一组观测。成功入队计时从构造账号更新包开始，到本机 WebSocket 出站队列接受更新结束。
 
-同批回执的 `offlineDispatchEnqueueP95Ms` 从已提交的私聊更新通过入站筛选后开始计时，直到离线派发队列接受消息。派发 worker 随后判断设备是否离线并选择通道。只有入队成功的样本参与该分位数。合同要求每条采样消息恰有一个入队样本。
+同批回执的 `offlineDispatchEnqueueP95Ms` 计量消息事务内成功插入 PostgreSQL 推送意图的耗时，标注 `offlineDispatchEnqueueScope=postgres_intent_insert`。派发 worker 在提交后判断设备是否离线并选择通道。合同要求每条采样消息恰有一个插入样本。早期回执计量的是进程内队列，保留原始口径。
 
 ```sh
 cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway

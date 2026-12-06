@@ -23,9 +23,24 @@ pub fn message_handlers(
     check_quota: impl Fn(i64) -> ProtocolResult<()> + Send + Sync + 'static,
     publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
 ) -> [Box<dyn RpcHandler>; 3] {
+    message_handlers_with_durable_dispatch(pool, check_quota, publish, false)
+}
+
+/// Optionally stores first-push intents in the same transaction as canonical messages.
+pub(crate) fn message_handlers_with_durable_dispatch(
+    pool: PgPool,
+    check_quota: impl Fn(i64) -> ProtocolResult<()> + Send + Sync + 'static,
+    publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
+    durable: bool,
+) -> [Box<dyn RpcHandler>; 3] {
     let [get_inbox, ack_inbox] = inbox_handlers(pool.clone());
     [
-        Box::new(send::MessagesSendHandler::new(pool, check_quota, publish)),
+        Box::new(send::MessagesSendHandler::new(
+            pool,
+            check_quota,
+            publish,
+            durable,
+        )),
         get_inbox,
         ack_inbox,
     ]

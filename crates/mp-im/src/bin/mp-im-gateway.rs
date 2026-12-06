@@ -55,7 +55,7 @@ use std::future::Future;
 use std::io::{self, BufReader, Read};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 #[path = "mp-im-gateway/metrics.rs"]
@@ -65,7 +65,6 @@ mod rpc_policy;
 
 type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
 type PushWrapping = Option<(Arc<dyn KmsEnvelope>, String)>;
-const OFFLINE_PUSH_QUEUE_CAPACITY: usize = 256;
 const SHUTDOWN_DRAIN_WINDOW: Duration = Duration::from_secs(5);
 
 struct Settings {
@@ -396,7 +395,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         mailbox_service.clone(),
     );
     let updates = settings.updates;
-    let (push_tx, push_events) = tokio::sync::mpsc::channel(OFFLINE_PUSH_QUEUE_CAPACITY);
+    let dispatch_wake = Arc::new(tokio::sync::Notify::new());
     let (gateway, relay) = Gateway::new(
         server,
         auth,
@@ -406,6 +405,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             ..Default::default()
         },
     )
+    .with_durable_offline_dispatch()
     .with_signed_keyset(settings.signed_keyset)
     .with_redis_envelope_observer(
         pool.clone(),
@@ -413,25 +413,12 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         |_| Ok(()),
         settings.cache.clone(),
         settings.node_id,
-        move |message: &UpdateMessage| {
-            if plain_dm::incoming(&message.update, message.user_id, message.pts).is_none() {
-                return;
-            }
-            let started =
-                tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG)
-                    .then(Instant::now);
-            if push_tx.try_send(message.clone()).is_err() {
-                tracing::warn!(
-                    app_id = message.app_id,
-                    pts = message.pts,
-                    "IM offline push queue unavailable"
-                );
-            } else if let Some(started) = started {
-                tracing::debug!(
-                    target: "mp_im::gateway_telemetry",
-                    offline_dispatch_enqueue_us = started.elapsed().as_secs_f64() * 1_000_000.0,
-                    "IM offline dispatch enqueued"
-                );
+        {
+            let wake = Arc::clone(&dispatch_wake);
+            move |message: &UpdateMessage| {
+                if plain_dm::incoming(&message.update, message.user_id, message.pts).is_some() {
+                    wake.notify_one();
+                }
             }
         },
     );
@@ -667,10 +654,17 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             ));
         }
         let shutdown = worker_shutdown.subscribe();
+        let dispatch_hosts = settings
+            .hosts
+            .iter()
+            .map(|host| (host.tenant_id, host.app_id))
+            .collect();
         background.push((
             "offline push delivery",
             tokio::spawn(async move {
-                dispatcher.run_until_shutdown(push_events, shutdown).await;
+                dispatcher
+                    .run_durable(dispatch_hosts, dispatch_wake, shutdown)
+                    .await;
             }),
         ));
     }

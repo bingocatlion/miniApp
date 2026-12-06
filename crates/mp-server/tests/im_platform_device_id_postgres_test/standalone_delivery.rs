@@ -1401,28 +1401,47 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
-    Box::pin(exercise_separate_im_processes(false, None)).await;
+    Box::pin(exercise_separate_im_processes(OfflineExit::Continue, None)).await;
 }
 
 /// Interrupts the real gateway while the database is holding an offline provider lookup.
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_finish_offline_push_when_the_gateway_stops() {
-    Box::pin(exercise_separate_im_processes(true, None)).await;
+    Box::pin(exercise_separate_im_processes(OfflineExit::Drain, None)).await;
 }
 
 /// Delegates endpoint settlements to a broker without dropping locally committed alerts.
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_finish_offline_push_with_external_endpoint_broker() {
-    Box::pin(exercise_separate_im_processes(true, Some("nats"))).await;
+    Box::pin(exercise_separate_im_processes(
+        OfflineExit::Drain,
+        Some("nats"),
+    ))
+    .await;
+}
+
+/// Replays the gateway's unacknowledged intents when another process claims the expired lease.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_recover_offline_intents_after_a_gateway_crashes() {
+    Box::pin(exercise_separate_im_processes(OfflineExit::Crash, None)).await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OfflineExit {
+    Continue,
+    Drain,
+    Crash,
 }
 
 /// Runs the common Auth, WSS and Redis contract until the selected offline delivery check.
 async fn exercise_separate_im_processes(
-    drain_shutdown: bool,
+    offline_exit: OfflineExit,
     sender_event_bus_backend: Option<&str>,
 ) {
+    let drain_shutdown = offline_exit != OfflineExit::Continue;
     let transit = (!drain_shutdown).then(TransitFixture::from_env).flatten();
     let p2p_enabled = !drain_shutdown
         && (transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1"));
@@ -1523,6 +1542,7 @@ async fn exercise_separate_im_processes(
                 } else {
                     None
                 },
+                heartbeat_interval_seconds: (offline_exit == OfflineExit::Crash).then_some(1),
             },
         )
     };
@@ -2220,6 +2240,38 @@ async fn exercise_separate_im_processes(
             #[diesel(sql_type = diesel::sql_types::Bool)]
             present: bool,
         }
+        let durable_queue: Flag = diesel::sql_query(
+            "SELECT to_regclass('ab_im.im_offline_push_intents') IS NOT NULL AS present",
+        )
+        .get_result(&mut db)
+        .unwrap();
+        assert!(
+            durable_queue.present,
+            "committed offline messages require a durable dispatch queue"
+        );
+        #[derive(diesel::QueryableByName)]
+        struct IntentCount {
+            #[diesel(sql_type = BigInt)]
+            total: i64,
+        }
+        let count_intents = |conn: &mut PgConnection| {
+            diesel::sql_query(
+                "SELECT count(*) AS total FROM ab_im.im_offline_push_intents
+                 WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(local.pts)
+            .get_result::<IntentCount>(conn)
+            .unwrap()
+            .total
+        };
+        assert_eq!(
+            count_intents(&mut db),
+            5,
+            "one durable intent per committed message"
+        );
         tokio::time::timeout(Duration::from_secs(4), async {
             loop {
                 let waiting: Flag = diesel::sql_query(
@@ -2238,6 +2290,85 @@ async fn exercise_separate_im_processes(
         })
         .await
         .expect("first offline attempt must be waiting for the provider lookup");
+        if offline_exit == OfflineExit::Crash {
+            for (request_id, first) in (60..).zip((7..=301).step_by(25)) {
+                let last = (first + 24).min(301);
+                let sent: MessagesSendResponse = rpc(
+                    &mut send_socket,
+                    &send_wire,
+                    request_id,
+                    ApiMethodId::ApiMessagesSend,
+                    batch(sender_id, receiver_id, first..=last),
+                )
+                .await;
+                assert_eq!(sent.results.len(), (last - first + 1) as usize);
+            }
+            let replay: MessagesSendResponse = rpc(
+                &mut send_socket,
+                &send_wire,
+                99,
+                ApiMethodId::ApiMessagesSend,
+                batch(sender_id, receiver_id, 2..=6),
+            )
+            .await;
+            assert_eq!(replay.results.len(), 5);
+            assert!(replay.results.iter().all(|entry| entry.duplicate));
+            assert_eq!(
+                count_intents(&mut db),
+                300,
+                "every new message has one intent"
+            );
+            left.process.kill().await.unwrap();
+            drop(send_socket);
+            lock.batch_execute("COMMIT").unwrap();
+            assert_eq!(
+                count_intents(&mut db),
+                300,
+                "a killed process cannot acknowledge intents"
+            );
+            let expired = diesel::sql_query(
+                "UPDATE ab_im.im_offline_push_intents
+                    SET next_attempt_at=now() - interval '1 second'
+                  WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4
+                    AND claim_id IS NOT NULL AND next_attempt_at>now()",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(local.pts)
+            .execute(&mut db)
+            .unwrap();
+            assert_eq!(expired, 5, "the interrupted gateway leased the full batch");
+            let mut replacement = start(0x83, false);
+            replacement.wait_ready(&https).await;
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while count_intents(&mut db) != 0 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .expect("the replacement gateway must settle the full recovered backlog");
+            let outcome: Flag = diesel::sql_query(
+                "SELECT EXISTS (SELECT FROM ab_im.external_push_failures
+                   WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3
+                     AND device_id=$4 AND next_retry_at_or_status='terminal:provider_unavailable'
+                     AND endpoint_identity IS NOT NULL) AS present",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(receiver_device)
+            .get_result(&mut db)
+            .unwrap();
+            assert!(
+                outcome.present,
+                "recovery must dispatch to the offline endpoint"
+            );
+            replacement.stop().await;
+            vault_handle.stop(false).await;
+            println!("STANDALONE_OFFLINE_INTENT_RECOVERY_PASS expired=5 settled=300");
+            return;
+        }
         send_socket.send(Ws::Close(None)).await.unwrap();
         drop(send_socket);
         let stop = left.stop();
@@ -2276,6 +2407,38 @@ async fn exercise_separate_im_processes(
         assert!(
             recorded.present,
             "shutdown must finish the first offline push attempt"
+        );
+        let has_claims: Flag = diesel::sql_query(
+            "SELECT EXISTS (SELECT FROM ab_im.im_offline_push_intents
+               WHERE tenant_id=$1 AND app_id=$2 AND user_id=$3 AND pts>$4
+                 AND claim_id IS NOT NULL) AS present",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(APP_ID)
+        .bind::<BigInt, _>(receiver_id)
+        .bind::<BigInt, _>(local.pts)
+        .get_result(&mut db)
+        .unwrap();
+        assert!(
+            !has_claims.present,
+            "shutdown must settle or release every claim"
+        );
+        if count_intents(&mut db) > 0 {
+            let mut replacement = start(0x83, false);
+            replacement.wait_ready(&https).await;
+            tokio::time::timeout(Duration::from_secs(12), async {
+                while count_intents(&mut db) != 0 {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .expect("a replacement gateway must finish any delayed intents");
+            replacement.stop().await;
+        }
+        assert_eq!(
+            count_intents(&mut db),
+            0,
+            "all intents are settled after shutdown and any needed recovery"
         );
         vault_handle.stop(false).await;
         println!("STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1");

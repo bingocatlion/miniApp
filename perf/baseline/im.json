@@ -279,5 +279,35 @@
       "failed": 0,
       "reopenContractRunSeparately": true
     }
+  },
+  "standaloneDurableOfflineDispatch": {
+    "fixture": {
+      "gateways": 1,
+      "authProcesses": 1,
+      "pushIntentMigration": "0190",
+      "postgres": "17",
+      "redis": "7",
+      "offlineDispatchEnqueueScope": "Insertion of the recipient push intent inside the message transaction. Does not include transaction commit or provider delivery."
+    },
+    "load": {
+      "appId": 714,
+      "authFixtureHttpRateLimit": 10032,
+      "authenticatedConnections": 10000,
+      "checkedAt": "2026-12-06T04:40:16.684138+00:00",
+      "deliveryP95Ms": 29.610833,
+      "gate": "im-load",
+      "gatewayWorkers": 12,
+      "holdSeconds": 30.003958708,
+      "offlineDispatchEnqueueP95Ms": 1.343625,
+      "offlineDispatchEnqueueSamples": 50,
+      "offlineDispatchEnqueueScope": "postgres_intent_insert",
+      "peakRegisteredDevices": 10000,
+      "pushEnqueueP95Ms": 0.164792,
+      "pushEnqueueSamples": 100,
+      "rampSeconds": 43.223185791,
+      "registeredDevicesAfterDisconnect": 0,
+      "sampleCount": 50
+    },
+    "evidence": "docs/gates/evidence/f5-durable-offline-dispatch-20261206/receipt.json"
   }
 }

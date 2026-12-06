@@ -20,15 +20,17 @@ pub(super) struct MessagesSendHandler<Q, P> {
     pool: PgPool,
     check_quota: Q,
     publish: P,
+    durable_dispatch: bool,
 }
 
 impl<Q, P> MessagesSendHandler<Q, P> {
     /// Receives the host quota policy and post-commit delivery adapter.
-    pub(super) fn new(pool: PgPool, check_quota: Q, publish: P) -> Self {
+    pub(super) fn new(pool: PgPool, check_quota: Q, publish: P, durable_dispatch: bool) -> Self {
         Self {
             pool,
             check_quota,
             publish,
+            durable_dispatch,
         }
     }
 }
@@ -55,7 +57,8 @@ where
             .pool
             .get()
             .map_err(|_| rpc_error(503, "IM_SEND_UNAVAILABLE"))?;
-        let outcome = send_plain_dm(&mut conn, &scope, &batch).map_err(repository_error)?;
+        let outcome = send_plain_dm(&mut conn, &scope, &batch, self.durable_dispatch)
+            .map_err(repository_error)?;
         drop(conn);
         let (results, updates) = match outcome {
             PlainSendOutcome::Sent { results, updates } => (results, updates),

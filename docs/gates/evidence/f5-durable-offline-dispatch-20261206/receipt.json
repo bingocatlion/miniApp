@@ -1,0 +1,74 @@
+{
+  "checkedDate": "2026-12-06",
+  "task": "F5 8.2/8.5 standalone durable first dispatch",
+  "candidateBaseRevision": "f7f0fd72a96f1802f438a3818d3ffaf232ee5c88",
+  "red": "The previous gateway committed the batch but provided no durable dispatch queue.",
+  "storage": {
+    "migration": "0190",
+    "coreImMigrations": 141,
+    "schemaReproducedOnUpDownUp": true,
+    "intentRlsVisibleInTenant": 1,
+    "intentRlsCrossTenantDeletes": 0
+  },
+  "contract": {
+    "nativeGatewayProcessesPassed": 4,
+    "normalDrainCases": 2,
+    "crashBacklogSettled": 300,
+    "expiredClaimsRecovered": 5,
+    "duplicateRequestAddedIntents": 0,
+    "fixtureHeartbeatIntervalSeconds": 1,
+    "fixtureClaimExpiryAdvancedInDatabase": true
+  },
+  "testResults": {
+    "mpImLibraryPassed": 917,
+    "gatewayBinaryPassed": 1,
+    "gatewayStartupPassed": 2,
+    "preExistingExpandOnlyViolations": [
+      "ix_search_outbox_due",
+      "ix_analytics_outbox_due"
+    ]
+  },
+  "artifacts": {
+    "gatewaySha256": "f5ebcef1008d11d053bf938d254189f0cd8607cbabd3e5b6f14f05dcaf08468a",
+    "migrationToolSha256": "1eca18ab0b3622c5ce09369576e65bc798dfd3f2b572ad16b900a6f71de7318c",
+    "mpServerSha256": "b8f6071785949fcc70394c2882478f946581cb1302d29657c6b5c58e028ba6a3"
+  },
+  "shortLoad": {
+    "appId": 714,
+    "authFixtureHttpRateLimit": 120,
+    "authenticatedConnections": 2,
+    "checkedAt": "2026-12-06T04:29:52.559239+00:00",
+    "deliveryP95Ms": 22.494792,
+    "gate": "im-load",
+    "gatewayWorkers": 12,
+    "holdSeconds": 2.001191708,
+    "offlineDispatchEnqueueP95Ms": 0.649541,
+    "offlineDispatchEnqueueSamples": 3,
+    "offlineDispatchEnqueueScope": "postgres_intent_insert",
+    "peakRegisteredDevices": 2,
+    "pushEnqueueP95Ms": 0.3085,
+    "pushEnqueueSamples": 6,
+    "rampSeconds": 0.048862375,
+    "registeredDevicesAfterDisconnect": 0,
+    "sampleCount": 3
+  },
+  "load": {
+    "appId": 714,
+    "authFixtureHttpRateLimit": 10032,
+    "authenticatedConnections": 10000,
+    "checkedAt": "2026-12-06T04:40:16.684138+00:00",
+    "deliveryP95Ms": 29.610833,
+    "gate": "im-load",
+    "gatewayWorkers": 12,
+    "holdSeconds": 30.003958708,
+    "offlineDispatchEnqueueP95Ms": 1.343625,
+    "offlineDispatchEnqueueSamples": 50,
+    "offlineDispatchEnqueueScope": "postgres_intent_insert",
+    "peakRegisteredDevices": 10000,
+    "pushEnqueueP95Ms": 0.164792,
+    "pushEnqueueSamples": 100,
+    "rampSeconds": 43.223185791,
+    "registeredDevicesAfterDisconnect": 0,
+    "sampleCount": 50
+  }
+}

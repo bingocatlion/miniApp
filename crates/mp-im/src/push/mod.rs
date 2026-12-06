@@ -23,6 +23,8 @@ pub mod external_push_policy;
 pub mod fcm;
 #[cfg(feature = "external-push")]
 pub mod harmony;
+#[cfg(feature = "postgres")]
+pub(crate) mod offline_outbox;
 #[cfg(feature = "external-push")]
 pub mod plain_dm;
 #[cfg(all(feature = "external-push", feature = "postgres"))]

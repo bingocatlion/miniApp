@@ -170,6 +170,9 @@ PY
         standalone_process::standalone_delivery::should_finish_offline_push_with_external_endpoint_broker \
         STANDALONE_OFFLINE_PUSH_DRAIN_PASS --ignored
     run_runtime_case \
+        standalone_process::standalone_delivery::should_recover_offline_intents_after_a_gateway_crashes \
+        'STANDALONE_OFFLINE_INTENT_RECOVERY_PASS expired=5 settled=300' --ignored
+    run_runtime_case \
         standalone_process::standalone_delivery::readiness::should_report_not_ready_when_gateway_database_permissions_are_lost \
         'STANDALONE_DATABASE_READINESS_PASS permission_loss=2 recovered=2' --ignored
     run_runtime_case \

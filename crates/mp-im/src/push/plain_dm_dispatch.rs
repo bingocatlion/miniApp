@@ -143,14 +143,100 @@ impl PlainDmPushDispatcher {
         .await;
     }
 
-    /// Re-reads ownership, unread state and presence before handing off a vendor alert.
+    /// Processes leased intents and keeps already claimed work running during shutdown.
+    #[cfg(feature = "gateway-bin")]
+    pub async fn run_durable(
+        &self,
+        hosts: Vec<(uuid::Uuid, i64)>,
+        wake: Arc<tokio::sync::Notify>,
+        mut shutdown: broadcast::Receiver<()>,
+    ) {
+        use super::offline_outbox::worker::{claim, settle};
+        use std::time::Duration;
+        use tokio::sync::broadcast::error::TryRecvError;
+
+        let mut tick = tokio::time::interval(Duration::from_millis(250));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_host = 0;
+        loop {
+            tokio::select! {
+                biased;
+                _ = shutdown.recv() => return,
+                _ = wake.notified() => {},
+                _ = tick.tick() => {},
+            }
+            let mut batch = Vec::with_capacity(MAX_IN_FLIGHT_EVENTS);
+            let mut more_may_be_ready = false;
+            let mut stopping = false;
+            for remaining_hosts in (1..=hosts.len()).rev() {
+                if !matches!(shutdown.try_recv(), Err(TryRecvError::Empty)) {
+                    stopping = true;
+                    break;
+                }
+                let remaining_capacity = MAX_IN_FLIGHT_EVENTS - batch.len();
+                if remaining_capacity == 0 {
+                    break;
+                }
+                let (tenant_id, app_id) = hosts[next_host];
+                next_host = (next_host + 1) % hosts.len();
+                let limit = remaining_capacity.div_ceil(remaining_hosts);
+                match claim(self.pool.clone(), tenant_id, app_id, limit as i64).await {
+                    Ok(intents) => {
+                        more_may_be_ready |= intents.len() == limit;
+                        batch.extend(
+                            intents
+                                .into_iter()
+                                .map(|intent| (tenant_id, app_id, intent)),
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!(app_id, %error, "IM offline intent claim unavailable");
+                    }
+                }
+            }
+            stream::iter(batch)
+                .for_each_concurrent(MAX_IN_FLIGHT_EVENTS, |(tenant_id, app_id, intent)| async move {
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(45),
+                        self.deliver_position(app_id, intent.user_id, intent.pts),
+                    )
+                    .await
+                    .unwrap_or(Err("provider dispatch deadline elapsed"));
+                    if let Err(reason) = result {
+                        tracing::debug!(app_id, pts = intent.pts, reason, "IM offline intent deferred");
+                    }
+                    if let Err(error) =
+                        settle(self.pool.clone(), tenant_id, app_id, intent, result.is_ok()).await
+                    {
+                        tracing::warn!(app_id, %error, "IM offline intent settlement unavailable");
+                    }
+                })
+                .await;
+            if stopping {
+                return;
+            }
+            if more_may_be_ready {
+                wake.notify_one();
+            }
+        }
+    }
+
+    /// Validates that the update describes an incoming canonical message.
     pub async fn deliver(&self, update: &UpdateMessage) -> Result<(), &'static str> {
-        let app_id = update.app_id;
-        let user_id = update.user_id;
-        let pts = update.pts;
-        if incoming(&update.update, user_id, pts).is_none() {
+        if incoming(&update.update, update.user_id, update.pts).is_none() {
             return Ok(());
         }
+        self.deliver_position(update.app_id, update.user_id, update.pts)
+            .await
+    }
+
+    /// Re-reads ownership, unread state and presence before handing off a vendor alert.
+    async fn deliver_position(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        pts: i64,
+    ) -> Result<(), &'static str> {
         let Some(route) = read_route(self.pool.clone(), app_id, user_id, pts)
             .await
             .map_err(|_| "push route unavailable")?
@@ -164,6 +250,7 @@ impl PlainDmPushDispatcher {
             .presence
             .online_devices(&self.registry, app_id, user_id)
             .await?;
+        let mut candidates = Vec::new();
         for device_id in route
             .device_ids
             .into_iter()
@@ -172,14 +259,9 @@ impl PlainDmPushDispatcher {
             let active = self
                 .authority
                 .has_active_push_owner(route.tenant_id, app_id, user_id, device_id)
-                .await;
-            if !matches!(active, Ok(true)) {
-                tracing::debug!(
-                    app_id,
-                    pts,
-                    authority_available = active.is_ok(),
-                    "IM offline push owner inactive"
-                );
+                .await
+                .map_err(|_| "push owner lookup unavailable")?;
+            if !active {
                 continue;
             }
             let owner = DeviceTokenEndpointOwnerScope {
@@ -187,21 +269,21 @@ impl PlainDmPushDispatcher {
                 app_id,
                 owner: DeviceTokenOwnerRelation { user_id, device_id },
             };
-            let Ok(endpoints) = self
-                .targets
-                .list_for_notification(owner, PushDeliveryClass::Visible)
-                .await
-            else {
-                tracing::warn!(app_id, pts, "IM offline push endpoints unavailable");
-                continue;
-            };
-            for endpoint in endpoints {
-                if let Err(reason) = self.send(&endpoint, &route.payload, pts).await {
-                    tracing::warn!(app_id, pts, reason, "IM offline push outcome unavailable");
-                }
+            candidates.extend(
+                self.targets
+                    .list_for_notification(owner, PushDeliveryClass::Visible)
+                    .await
+                    .map_err(|_| "push endpoints unavailable")?,
+            );
+        }
+        let mut outcome = Ok(());
+        for endpoint in candidates {
+            if let Err(reason) = self.send(&endpoint, &route.payload, pts).await {
+                tracing::warn!(app_id, pts, reason, "IM offline push outcome unavailable");
+                outcome = Err("one or more push outcomes unavailable");
             }
         }
-        Ok(())
+        outcome
     }
 
     /// Dispatches and persists the provider outcome under the endpoint's version.

@@ -3,7 +3,8 @@
 use super::Wire2WebSocketGateway;
 use crate::envelope::activity::spawn_online_envelope_activity;
 use crate::envelope::rpc::{
-    message_handlers, read_handlers, read_receipt_handler, sync_handlers, PgPool,
+    message_handlers_with_durable_dispatch, read_handlers, read_receipt_handler, sync_handlers,
+    PgPool,
 };
 use crate::updates::computation::push_builder::build_updates_packet;
 use crate::updates::config::UpdatesConfig;
@@ -14,6 +15,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
+    /// Enables transactional first-push intents for a host running a durable dispatch worker.
+    pub fn with_durable_offline_dispatch(mut self) -> Self {
+        self.durable_offline_dispatch = true;
+        self
+    }
+
     /// Starts periodic activity maintenance for authorized v2 connections on this gateway.
     pub async fn start_online_envelope_activity(&self) -> Option<crate::PeriodicTask> {
         let pool = self.envelope_pool.clone()?;
@@ -32,10 +39,15 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         let rpc = self.server.get_mut().rpc_server_mut();
         let publish = Arc::new(publish);
         let publish_receipt = Arc::clone(&publish);
-        for handler in message_handlers(pool.clone(), check_quota, move |message| publish(message))
-            .into_iter()
-            .chain(sync_handlers(pool.clone(), config))
-            .chain(read_handlers(pool.clone()))
+        for handler in message_handlers_with_durable_dispatch(
+            pool.clone(),
+            check_quota,
+            move |message| publish(message),
+            self.durable_offline_dispatch,
+        )
+        .into_iter()
+        .chain(sync_handlers(pool.clone(), config))
+        .chain(read_handlers(pool.clone()))
         {
             rpc.register_handler(handler);
         }

@@ -275,6 +275,7 @@ async fn should_measure_standalone_gateway_with_authenticated_wire2_connections(
     assert!(websocket_p95 > 0.0);
     receipt["pushEnqueueP95Ms"] = json!(websocket_p95);
     receipt["offlineDispatchEnqueueSamples"] = json!(observed.offline_dispatch_enqueue_us.len());
+    receipt["offlineDispatchEnqueueScope"] = json!("postgres_intent_insert");
     let offline_p95 = enqueue_p95_ms(&mut observed.offline_dispatch_enqueue_us);
     assert!(offline_p95.is_finite() && offline_p95 > 0.0);
     receipt["offlineDispatchEnqueueP95Ms"] = json!(offline_p95);

@@ -442,6 +442,7 @@
   - 2026-12-02 `541c1194` 的搬移源码包与同提交的 SDK 测试程序再次通过八项本机合同。独立和 ScyllaDB 兼容网关的双 SDK 均验证在线位置 1–2、重连位置 3–7、PTS 增量 5。 [源码包回执](../../../docs/gates/evidence/f5-local-source-541c1194/receipt.json)
   - 2026-12-02 `d8798f8b` 的搬移源码包与同提交的 SDK 测试程序复验八项合同。独立和 ScyllaDB 兼容网关均验证在线 2 条、断线补齐 5 条，PTS 增量 5。 [最新源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
+  - 2026-12-06 独立网关把首次派发意图与私聊消息同事务写入 PostgreSQL。两种端点结算配置复验停机排空，并用独立进程接管强制退出后留下的 300 条任务。原请求重放未增加意图，租户隔离通过。三通道真机送达和时延继续验收。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-durable-offline-dispatch.md)
   - 2026-12-02 F6 9.7 的 SDK 令牌登记、换绑和登出清理通过 PostgreSQL 与 ScyllaDB 本机合同。三端供应商通知及送达时延待真机验收。 [SDK 前置回执](../../../docs/gates/evidence/f6-local-push-6185a3a8/receipt.json)
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
@@ -456,6 +457,7 @@
   - 2026-12-06 从 `ce9a30b4` 复测独立网关。单实例维持 10,000 条认证连接 30.007 秒，50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms，全部断开后设备登记归零。使用本机 Docker 的 PostgreSQL 17.12 与 Redis 7.4.12。基线评审仍待完成。 [复测快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-load.md)
   - 2026-12-06 将上述复测加入性能基线评审 PR #2。远端确认最新提交 `e3e4d463`，评审范围为 `perf/baseline/im.json`，草稿等待评审。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
   - 2026-12-06 补测独立网关离线派发队列与 PostgreSQL 持久重试。10,000 条认证连接保持 30.006 秒，50 条私聊送达 p95 为 23.972 ms，离线派发入队 p95 为 0.0405 ms。另测 100 条持久重试的提交 p95 为 1.8145 ms，独立 worker 逐条读回。基线评审继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-enqueue.md)
+  - 2026-12-06 首次派发持久化后复测单网关 10,000 条已认证连接，持续 30.004 秒。50 条私聊送达 p95 为 29.611 ms，同事务首次派发意图插入 p95 为 1.344 ms。新旧计量口径分别记录，基线评审继续跟踪。 [本机回执](../../../docs/gates/evidence/f5-durable-offline-dispatch-20261206/receipt.json)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
   - 2026-12-06 专用 IM CI 增加 Wire2 v2 收件箱和同步实库门禁，使用 PostgreSQL 与 Redis 执行两套完整用例。服务端信封测试和独立 Wire2 测试目录的变更会触发门禁。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-envelope-gate.md)
   - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)

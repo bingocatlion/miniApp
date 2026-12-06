@@ -234,6 +234,7 @@ pub(crate) fn send_plain_dm(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     batch: &PlainDmBatch,
+    durable_dispatch: bool,
 ) -> Result<PlainSendOutcome, EnvelopeStorageError> {
     with_envelope_scope(conn, scope, |tx| {
         if !has_sync_baseline_in_scope(tx, scope)? {
@@ -291,7 +292,8 @@ pub(crate) fn send_plain_dm(
                 envelope: Some(envelope),
                 ..Default::default()
             };
-            let sender_pts = append_account_updates(tx, scope, batch, &message, &mut updates)?;
+            let sender_pts =
+                append_account_updates(tx, scope, batch, &message, &mut updates, durable_dispatch)?;
             store_message_and_receipt(
                 tx,
                 scope,
@@ -485,6 +487,7 @@ fn append_account_updates(
     batch: &PlainDmBatch,
     message: &StoredMessage,
     updates: &mut Vec<UpdateMessage>,
+    durable_dispatch: bool,
 ) -> Result<i64, EnvelopeStorageError> {
     let mut sender_pts = None;
     for user in batch.participants() {
@@ -523,6 +526,9 @@ fn append_account_updates(
             unreachable!("the PTS event builder returns WritePts");
         };
         append_pts_message_on(tx, key, &written)?;
+        if durable_dispatch && !out {
+            crate::push::offline_outbox::enqueue(tx, scope.tenant_id, scope.app_id, user, pts)?;
+        }
         updates.push(written);
     }
     sender_pts.ok_or_else(|| EnvelopeStorageError::Internal("sender PTS missing".into()))
