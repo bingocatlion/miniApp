@@ -40,7 +40,9 @@
         "bytes": 17674,
         "limit": 18432
       }
-    ]
+    ],
+    "platform_route_contracts_passed": 4,
+    "im_g2_workflow_trigger_contracts_passed": 19
   },
   "sdk_workflow_state_after_enable": "active",
   "performance_review": {
@@ -50,5 +52,9 @@
       "perf/baseline/im.json"
     ],
     "isDraft": true
+  },
+  "workflow_trigger": {
+    "missing_path": "crates/mp-server/src/main.rs",
+    "regression": "the shared host startup path assertion failed until the trigger was updated"
   }
 }

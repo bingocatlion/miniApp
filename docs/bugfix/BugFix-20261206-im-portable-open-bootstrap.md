@@ -5,3 +5,5 @@
 将服务面选择放到 Diesel 的共同编译范围。JWKS 仍按独立的 WellKnown 服务面搭建，平台 OAuth 和 Open 对 JWKS 的依赖仍由 `miniapp-sdk-oauth` 启用。IM 便携构建继续只注册所选的设备、凭据和 IM 入口。 [启动代码](../../crates/mp-server/src/main.rs)
 
 本机用 `diesel-backend,im` 复现编译失败。修复后，真实 CLI 路由目录和 OAuth feature 合同 4 项通过。以 `diesel-backend,im,mq-nats` 运行 IM 兼容宿主账号合同 29 项通过，覆盖 G2 的另一处失败入口。便携依赖门禁通过。 [验收回执](../gates/evidence/f5-local-im-portable-open-bootstrap-20261206/receipt.json)
+
+首次推送启动修复时，IM G2 的路径过滤遗漏了 `crates/mp-server/src/main.rs`，因此没有触发该工作流。补充精准的启动入口路径。现有工作流合同扩展后在旧配置上失败，修复后 19 项合同通过。 [触发条件](../../.github/workflows/im-g2.yml)

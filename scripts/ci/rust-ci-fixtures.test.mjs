@@ -93,6 +93,7 @@ test('the dedicated F5 gate covers shared wire and host startup changes with exe
     'crates/mp-server/src/messaging/**',
     'crates/mp-server/src/im_bootstrap.rs',
     'crates/mp-server/src/im_bootstrap/**',
+    'crates/mp-server/src/main.rs',
     'crates/mp-server/tests/im_*.rs',
     'scripts/test/im-host-dependency-boundary.sh',
   ]) {

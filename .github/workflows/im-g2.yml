@@ -20,6 +20,7 @@ on:
       - 'crates/mp-server/scylla/migrations/**'
       - 'crates/mp-server/src/im_bootstrap.rs'
       - 'crates/mp-server/src/im_bootstrap/**'
+      - 'crates/mp-server/src/main.rs'
       - 'crates/mp-server/src/messaging/**'
       - 'crates/mp-server/src/p2p/**'
       - 'crates/mp-server/src/updates/**'
