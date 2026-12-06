@@ -1,0 +1,39 @@
+{
+  "checkedDate": "2026-12-06",
+  "sourceRevision": "15e513a7826eebed1c9937ec934cf2dfe32ed9ae",
+  "services": {
+    "postgresql": "17.12",
+    "redis": "local Docker",
+    "wire2AndAuth": "local independent processes"
+  },
+  "firstDispatch": {
+    "maxEndpointsPerMessage": 4,
+    "maxEndpointsPerProcess": 16,
+    "serialBaselineTimedOutWaitingForSecondEndpoint": true,
+    "eligibleSecondEndpointFinishedWhileFirstWaited": true,
+    "retryRecords": 1
+  },
+  "postgresqlRace": {
+    "clients": 32,
+    "plannedTransactions": 12800,
+    "controlCompletedBeforeAbort": 12403,
+    "controlConstraint": "uq_push_failure_race_scope",
+    "candidateCompleted": 12800,
+    "candidateStoredTotal": 12800,
+    "candidateAverageMs": 4.422,
+    "finalProcessScopeConflicts": 0
+  },
+  "passed": {
+    "mpImLibrary": 919,
+    "redisContracts": 4,
+    "standaloneProcessContracts": 4
+  },
+  "processReceipts": [
+    "STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2",
+    "STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5",
+    "STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1",
+    "STANDALONE_OFFLINE_PUSH_DRAIN_PASS provider_outcome=1",
+    "STANDALONE_OFFLINE_INTENT_RECOVERY_PASS expired=5 settled=300"
+  ],
+  "gatewayBinarySha256": "2ceaa13aa7e8bf0d44503ccdea51645ffe67316ec47808f4219fe8ffd930c8c9"
+}

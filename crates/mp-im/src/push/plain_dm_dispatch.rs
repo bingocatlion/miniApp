@@ -22,9 +22,10 @@ use crate::updates::types::{PushType, UpdateMessage};
 use futures_util::{stream, StreamExt};
 use mp_kernel::im_push::DevicePushProvider;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, Semaphore};
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
+const MAX_TARGETS_PER_MESSAGE: usize = 4;
 type CredentialRejectionObserver = dyn Fn(DevicePushProvider) + Send + Sync;
 
 /// Result of revalidating a persisted route and, where eligible, contacting the provider.
@@ -44,6 +45,7 @@ pub struct PlainDmPushDispatcher {
     authority: PlatformSessionAuthenticator,
     presence: Arc<ClusterDevicePresence>,
     registry: SharedClusterRegistry,
+    endpoint_permits: Semaphore,
     credential_rejections: Option<Arc<CredentialRejectionObserver>>,
     retry_delay: i64,
 }
@@ -76,6 +78,7 @@ impl PlainDmPushDispatcher {
             authority,
             presence,
             registry,
+            endpoint_permits: Semaphore::new(MAX_IN_FLIGHT_EVENTS),
             credential_rejections: None,
             retry_delay: ExternalPushRetryWorkerConfig::from_env()
                 .base_backoff_seconds
@@ -276,9 +279,31 @@ impl PlainDmPushDispatcher {
                     .map_err(|_| "push endpoints unavailable")?,
             );
         }
+        self.send_targets(candidates, &route.payload, app_id, pts)
+            .await
+    }
+
+    /// Sends to every eligible endpoint, bounded per message and across first attempts.
+    async fn send_targets(
+        &self,
+        candidates: Vec<ResolvedDeviceTokenEndpoint>,
+        payload: &PushPayload,
+        app_id: i64,
+        pts: i64,
+    ) -> Result<(), &'static str> {
+        let mut sends = stream::iter(candidates)
+            .map(|endpoint| async move {
+                let _permit = self
+                    .endpoint_permits
+                    .acquire()
+                    .await
+                    .expect("the dispatcher never closes the endpoint semaphore");
+                self.send(&endpoint, payload, pts).await
+            })
+            .buffer_unordered(MAX_TARGETS_PER_MESSAGE);
         let mut outcome = Ok(());
-        for endpoint in candidates {
-            if let Err(reason) = self.send(&endpoint, &route.payload, pts).await {
+        while let Some(result) = sends.next().await {
+            if let Err(reason) = result {
                 tracing::warn!(app_id, pts, reason, "IM offline push outcome unavailable");
                 outcome = Err("one or more push outcomes unavailable");
             }
@@ -467,6 +492,7 @@ mod tests {
     };
     use diesel::r2d2::{ConnectionManager, Pool};
     use std::collections::HashSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use uuid::Uuid;
 
     struct Offline;
@@ -479,8 +505,12 @@ mod tests {
         }
     }
 
-    #[derive(Debug)]
-    struct FixtureProvider(PushResult);
+    #[derive(Clone, Debug)]
+    enum FixtureProvider {
+        Immediate(PushResult),
+        SlowAndFast(Arc<tokio::sync::Notify>),
+        CountAndWait(Arc<AtomicUsize>),
+    }
 
     #[async_trait::async_trait]
     impl ExternalPushProvider for FixtureProvider {
@@ -491,11 +521,30 @@ mod tests {
 
         /// Checks that the endpoint was opened inside delivery and that the alert is generic.
         async fn send(&self, token: &str, payload: &PushPayload) -> PushResult {
-            assert_eq!(token, "fixture-offline-token");
             assert_eq!(payload.title.as_deref(), Some("New message"));
             assert!(payload.body.is_none());
             assert_eq!(payload.data.len(), 3);
-            self.0.clone()
+            match self {
+                Self::Immediate(result) => {
+                    assert_eq!(token, "fixture-offline-token");
+                    result.clone()
+                }
+                Self::SlowAndFast(fast_finished) => match token {
+                    "fixture-offline-token" => {
+                        fast_finished.notified().await;
+                        PushResult::Transient("HTTP 503".into())
+                    }
+                    "fixture-fast-token" => {
+                        fast_finished.notify_one();
+                        PushResult::Sent
+                    }
+                    _ => panic!("unexpected endpoint in provider fixture"),
+                },
+                Self::CountAndWait(started) => {
+                    started.fetch_add(1, Ordering::Relaxed);
+                    std::future::pending().await
+                }
+            }
         }
 
         /// Makes the provider selectable in its configured host.
@@ -515,7 +564,7 @@ mod tests {
         ) -> Result<HostPushProvider, CredentialSourceError> {
             assert_eq!(provider, DevicePushProvider::Fcm);
             Ok(HostPushProvider::Configured {
-                provider: Arc::new(Self(self.0.clone())),
+                provider: Arc::new(self.clone()),
                 credential: HostPushCredentialScope {
                     tenant_id,
                     app_id,
@@ -529,7 +578,7 @@ mod tests {
 
     /// Provides a scoped vendor and in-memory failure store without contacting the database.
     fn dispatcher_fixture(
-        outcome: PushResult,
+        provider: FixtureProvider,
     ) -> (PlainDmPushDispatcher, Arc<InMemoryExternalPushFailureStore>) {
         let pool = Pool::builder()
             .min_idle(Some(0))
@@ -538,13 +587,80 @@ mod tests {
         let dispatcher = PlainDmPushDispatcher::new(
             pool.clone(),
             Arc::new(UnavailableDeviceTokenEnvelopeKeyProvider),
-            Arc::new(FixtureProvider(outcome)),
+            Arc::new(provider),
             failures.clone(),
             PlatformSessionAuthenticator::new(pool, &[0x51; 32], chrono::Utc::now),
             Arc::new(ClusterDevicePresence::new(1, Arc::new(Offline), |_| Ok(()))),
             Arc::new(InMemoryClusterRegistry::new(1, "fixture".into(), 1)),
         );
         (dispatcher, failures)
+    }
+
+    /// A stuck provider request must not prevent another device from receiving the alert.
+    #[tokio::test]
+    async fn should_send_to_a_second_endpoint_while_the_first_waits() {
+        // given
+        let provider = FixtureProvider::SlowAndFast(Arc::new(tokio::sync::Notify::new()));
+        let (dispatcher, failures) = dispatcher_fixture(provider);
+        let (slow, payload) = alert_fixture();
+        let slow_identity = ExternalPushEndpointIdentity::new(slow.key.clone(), slow.version);
+        let fast = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+            DevicePushProvider::Fcm,
+            "fixture-fast-token",
+            "fixture-fast-hash",
+            5,
+        );
+
+        // when
+        tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            dispatcher.send_targets(vec![slow, fast], &payload, 1, 42),
+        )
+        .await
+        .expect("the fast endpoint must be contacted while the slow request is in flight")
+        .expect("the transient failure must be persisted before settling the intent");
+
+        // then
+        let pending = failures.list_due(i64::MAX, 4).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].endpoint_identity, Some(slow_identity));
+    }
+
+    /// Counts actual provider calls while all eligible endpoints are held in flight.
+    #[tokio::test]
+    async fn should_bound_first_push_attempts_per_message_and_across_messages() {
+        // given
+        let started = Arc::new(AtomicUsize::new(0));
+        let (dispatcher, _) = dispatcher_fixture(FixtureProvider::CountAndWait(started.clone()));
+        let (_, payload) = alert_fixture();
+        let targets = || {
+            (0..8)
+                .map(|index| {
+                    ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+                        DevicePushProvider::Fcm,
+                        "fixture-offline-token",
+                        &format!("fixture-hash-{index}"),
+                        1,
+                    )
+                })
+                .collect()
+        };
+
+        // when
+        {
+            let single = dispatcher.send_targets(targets(), &payload, 1, 42);
+            tokio::pin!(single);
+            assert!(futures_util::poll!(single.as_mut()).is_pending());
+            assert_eq!(started.swap(0, Ordering::Relaxed), 4);
+        }
+        let batch = futures_util::future::join_all(
+            (43..48).map(|pts| dispatcher.send_targets(targets(), &payload, 1, pts)),
+        );
+        tokio::pin!(batch);
+
+        // then
+        assert!(futures_util::poll!(batch.as_mut()).is_pending());
+        assert_eq!(started.load(Ordering::Relaxed), 16);
     }
 
     /// Uses a protected FCM endpoint and an alert carrying conversation routing metadata.
@@ -573,7 +689,9 @@ mod tests {
     /// Verifies the first attempt queues a short-lived vendor failure with opaque version fencing.
     #[tokio::test]
     async fn should_schedule_transient_first_attempt_with_endpoint_identity() {
-        let (dispatcher, failures) = dispatcher_fixture(PushResult::Transient("HTTP 503".into()));
+        let (dispatcher, failures) = dispatcher_fixture(FixtureProvider::Immediate(
+            PushResult::Transient("HTTP 503".into()),
+        ));
         let dispatcher = dispatcher.with_credential_rejection_observer(|provider| {
             panic!("transient failure counted as credential rejection for {provider:?}")
         });
@@ -595,7 +713,8 @@ mod tests {
     #[tokio::test]
     async fn should_observe_provider_when_credentials_are_rejected() {
         // given
-        let (dispatcher, failures) = dispatcher_fixture(PushResult::CredentialRejected);
+        let (dispatcher, failures) =
+            dispatcher_fixture(FixtureProvider::Immediate(PushResult::CredentialRejected));
         let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
         let dispatcher = dispatcher.with_credential_rejection_observer({
             let observed = Arc::clone(&observed);

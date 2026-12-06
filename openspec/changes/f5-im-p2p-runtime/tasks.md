@@ -443,6 +443,7 @@
   - 2026-12-02 `541c1194` 的搬移源码包与同提交的 SDK 测试程序再次通过八项本机合同。独立和 ScyllaDB 兼容网关的双 SDK 均验证在线位置 1–2、重连位置 3–7、PTS 增量 5。 [源码包回执](../../../docs/gates/evidence/f5-local-source-541c1194/receipt.json)
   - 2026-12-02 `d8798f8b` 的搬移源码包与同提交的 SDK 测试程序复验八项合同。独立和 ScyllaDB 兼容网关均验证在线 2 条、断线补齐 5 条，PTS 增量 5。 [最新源码包回执](../../../docs/gates/evidence/f5-local-source-d8798f8b/receipt.json)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
+  - 2026-12-06 独立网关最多并发派发同一消息的 4 个离线端点，首发进程上限为 16。慢端点不再阻塞同批其他端点，暂时失败仍按端点版本入队。PostgreSQL 按失败记录键串行写入，32 客户端的 12,800 次写入无冲突。真机送达和时延继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-push-endpoint-concurrency.md)
   - 2026-12-06 独立网关把首次派发意图与私聊消息同事务写入 PostgreSQL。两种端点结算配置复验停机排空，并用独立进程接管强制退出后留下的 300 条任务。原请求重放未增加意图，租户隔离通过。三通道真机送达和时延继续验收。 [本机验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-durable-offline-dispatch.md)
   - 2026-12-02 F6 9.7 的 SDK 令牌登记、换绑和登出清理通过 PostgreSQL 与 ScyllaDB 本机合同。三端供应商通知及送达时延待真机验收。 [SDK 前置回执](../../../docs/gates/evidence/f6-local-push-6185a3a8/receipt.json)
   - 2026-12-02 独立网关选择 NATS 端点派发时也处理本机提交的首次推送。Basu 与 NATS 端点配置的本机停机合同通过，复验跨节点收发、断线补齐和离线重试。 [本机回归](../../../docs/bugfix/BugFix-20261202-standalone-im-offline-broker.md)

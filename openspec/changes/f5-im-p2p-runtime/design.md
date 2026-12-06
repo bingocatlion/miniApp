@@ -370,6 +370,7 @@ P2P 证书复核、精确版本失效和事件编码由 `mp-im` 提供。独立�
 - 2026-11-27 用户确认普通 PLAIN V2 私聊使用独立 `conv_…` 引用，经 `session_ref` 下发。引用来自会话 UUID，首次发送和重试按已提交的账号 PTS 读取未读数。客服和通知会话的 `mp_ses_…` 格式见服务设计 §3。
 - 通知点击路径使用已认证的 Wire2 连接。完成同步基线后，`messages.getPeerDialogs` 以独立的 `session_ref` 选择单个普通私聊，按当前租户、宿主和账号限制结果。Rust SDK 返回可直接导航的 `DialogId`。
 - NATS 集群共用 Redis 在线视图，并按消息事件与推送端点原子领取首次供应商调用。领取记录保留七天。
+- 独立网关为同一条私聊同时派发最多 4 个已核验的离线端点，进程内首次派发最多 16 路。每个端点独立结算，供应商暂时失败沿用带端点版本的持久重试。
 - 外推重试复用首次投递的设备在线视图。已重新在线的端点结束重试。在线视图未确认时，本轮沿用有限次数的指数退避。
 - `tenant.host_apps.push_credentials.put/delete` 的路由归属 `mp-identity`（`mp-server.md` §12），f3 未包含，由 BE3 在本 change 中实现于 `mp-identity` crate；`mp-im` 只读该表。
 

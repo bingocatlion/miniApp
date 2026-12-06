@@ -954,6 +954,10 @@ if let Some(dialog_id) = dialog {
 
 若供应商首次响应 503，重试任务保存接收方的 64 位账号 PTS 作为事件标识。重试重新读取持久会话和已读位置。例如一批两条消息首次外推时未读数为 2，重试前读掉第一条后只外推第二条，未读数为 1，会话引用保持相同。消息正文不会进入供应商载荷或重试任务。
 
+独立网关对同一条消息最多并行派发 4 个已核验的离线端点，每个网关进程的首次派发上限为 16 路。慢端点等待供应商时，同批其他端点可以完成。各端点的结果独立处理，暂时失败按端点版本写入重试队列。
+
+PostgreSQL 推送失败记录的主键与逻辑范围均有唯一约束。写入在已绑定租户的事务内按失败记录键串行，避免同一记录的并发写入落到另一个唯一索引后报冲突。不同记录独立写入。
+
 重试发送前使用与首次投递相同的设备在线查询。若设备 1002 在首次 503 后连上另一 Redis 节点，任务以 `device_online` 结束。在线视图不可确认时，本轮按原有指数退避处理，默认最多三轮。在线复核不影响已提交消息的实时投递或补差。
 
 供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)

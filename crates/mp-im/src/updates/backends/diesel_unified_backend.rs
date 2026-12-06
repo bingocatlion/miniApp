@@ -2453,6 +2453,13 @@ impl DieselUpdatesBackend {
             record.app_id,
             ScopedUpdatesWriteError::UnboundApp,
             |conn, _| {
+                // Contending inserts must serialize across the primary key and scope unique index.
+                sql_query(
+                    "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+                        'ab_im.external_push_failures:' || $1, 0))",
+                )
+                .bind::<Text, _>(&failure_id)
+                .execute(conn)?;
                 sql_query(sql)
                     .bind::<Text, _>(&failure_id)
                     .bind::<BigInt, _>(record.app_id)
