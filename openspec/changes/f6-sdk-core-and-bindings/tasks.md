@@ -11,6 +11,7 @@
 - [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
   - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
+  - 2026-12-06 已把共享门禁接入 SDK CI 的独立作业。工作流和扫描器共 16 项本地合同通过，待远端作业验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md)
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
   - 2026-12-05 修复 `sdk-core` 在原生 runner 启用 WASM 管理 feature 导致测试步骤退出的问题。原生默认与动画套件分别执行，三种管理 feature 通过矩阵独立验证预期拒绝。实际工作流 shell 的正反回归已在本机通过，远端作业验收仍待执行。 [回归记录](../../../docs/bugfix/BugFix-20261205-sdk-native-ci-management.md)
   - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)

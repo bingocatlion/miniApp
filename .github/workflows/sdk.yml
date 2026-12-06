@@ -6,6 +6,16 @@ on:
   pull_request:
 
 jobs:
+  sdk-brand-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/ci/repo-hygiene.test.mjs
+      - run: node scripts/ci/brand-check.mjs
+
   sdk-static:
     runs-on: ubuntu-24.04
     steps:

@@ -138,6 +138,15 @@ test('the Dart native job verifies the actual shared platform artifact', () => {
   assert.match(section, /verify_native_sdk_surface\.py --dart-platform\s+\\\s+sdk\/bindings-dart\/lib\/native\/linux-x64\/libmp_sdk_dart_platform\.so/);
 });
 
+test('the SDK workflow runs the shared SDK branding gate independently of Rust CI', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  sdk-brand-check:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(section, 'sdk.yml must define the branding job');
+  assert.doesNotMatch(section, /continue-on-error\s*:/);
+  assert.match(section, /^      - run: node --test scripts\/ci\/repo-hygiene\.test\.mjs$/m);
+  assert.match(section, /^      - run: node scripts\/ci\/brand-check\.mjs$/m);
+});
+
 test('the SDK workflow measures both native hosts and publishes the combined size report even on failure', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const native = workflow.split('\n  sdk-native-size:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
