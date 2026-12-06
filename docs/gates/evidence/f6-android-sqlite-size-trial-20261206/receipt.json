@@ -1,0 +1,72 @@
+{
+  "source_revision": "07179876cfb9b4ff1c0d5933acf9faf5af572421",
+  "target": "aarch64-linux-android",
+  "android_ndk": "27.2.12479018",
+  "android_api_level": 21,
+  "features": [
+    "android",
+    "host"
+  ],
+  "sqlite_cflags_candidate": [
+    "-USQLITE_ENABLE_DBSTAT_VTAB",
+    "-USQLITE_ENABLE_FTS3",
+    "-USQLITE_ENABLE_FTS3_PARENTHESIS",
+    "-USQLITE_ENABLE_FTS5",
+    "-USQLITE_ENABLE_RTREE"
+  ],
+  "experiment_only": true,
+  "baseline": {
+    "bytes": 11133088,
+    "sha256": "53ff97dec3e4beb14d99b05fe0f5e306d1f17b5d77c8dec264b437ad255c12e8",
+    "linked_symbols": {
+      "fts3": 168,
+      "fts5": 265,
+      "rtree": 42
+    },
+    "api34_sdk_test": {
+      "bindStoreRounds": 20,
+      "coldBuildNs": 48929167,
+      "coldMainMaxNs": 407208,
+      "coldMainSlices": 2,
+      "frameMaxNs": 25084759,
+      "frameMetricDrops": 0,
+      "frames": 28,
+      "workMainMaxNs": 5556500,
+      "workMainSlices": 81
+    }
+  },
+  "candidate": {
+    "bytes": 10867000,
+    "sha256": "158103152d1e29fd62e6cf73bbdfb73896e977a25151d73ccf7c9c6f0d0dfd36",
+    "linked_symbols": {
+      "fts3": 0,
+      "fts5": 0,
+      "rtree": 0
+    },
+    "api34_sdk_test": {
+      "bindStoreRounds": 20,
+      "coldBuildNs": 53459375,
+      "coldMainMaxNs": 369917,
+      "coldMainSlices": 2,
+      "frameMaxNs": 25046240,
+      "frameMetricDrops": 0,
+      "frames": 28,
+      "workMainMaxNs": 5932708,
+      "workMainSlices": 81
+    }
+  },
+  "savings_bytes": 266088,
+  "budget_bytes": 6291456,
+  "dynamic_exports": 602,
+  "dynamic_exports_sha256": "997b1652e7aa84ac2294bf59b35191bdf6572a9d1ec8af88a3a84188303039ae",
+  "udl_sha256": "2ffb01f1ceb545003ef3d2540480d3c09da0cd2d58aabdebeecc6f03350fe01a",
+  "minimum_load_alignment": 16384,
+  "dynamic_dependencies": [
+    "libc.so",
+    "libdl.so",
+    "libm.so"
+  ],
+  "apk_library_hashes_match": true,
+  "runtime_test": "should_measure_android_host_sdk_cold_start_and_store",
+  "test_application_removed": true
+}
