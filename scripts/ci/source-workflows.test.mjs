@@ -112,6 +112,19 @@ test('the SDK core job runs strict Clippy for IM, group, P2P and animation toget
   assert.match(section, /run: cargo clippy --locked -p mp-sdk-core --lib --features im,im-group,p2p,animation -- -D warnings$/m);
 });
 
+test('the SDK workflow selects all four required G2 compile targets', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const section = workflow.split('\n  sdk-feature-matrix:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  assert.ok(section, 'sdk.yml must define the four-target compile job');
+  assert.deepEqual([...section.matchAll(/^          - target: (.+)$/gm)].map(([, target]) => target), [
+    'host', 'aarch64-linux-android', 'aarch64-apple-ios', 'wasm32-unknown-unknown',
+  ]);
+  assert.match(section, /MATRIX_TARGET: \$\{\{ matrix\.target \}\}/);
+  assert.match(section, /MATRIX_REQUIRED: '1'/);
+  assert.match(section, /bash sdk\/scripts\/verify-feature-matrix\.sh/);
+  assert.doesNotMatch(section, /continue-on-error\s*:/);
+});
+
 test('the Android release job builds and verifies the installable SDK APK', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const section = workflow.split('\n  sdk-android:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];

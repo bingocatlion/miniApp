@@ -18,6 +18,7 @@
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
   - 2026-12-06 复现并清理 Rust 1.96 默认宿主库的 55 条严格 lint 诊断，`sdk-core` 已接入同一命令。默认配置本机通过，启用 IM 的严格检查和完整流水线继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md)
   - 2026-12-06 修复群聊 CDN 令牌选择和其余 IM 组合严格诊断。本机启用 `im,im-group,p2p,animation` 的严格 Clippy 通过并接入 `sdk-core`。完整四目标及远端验收继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md)
+  - 2026-12-06 SDK 工作流加入独立的四目标必跑 `cargo check` 矩阵。缺少工具链、零个匹配行及错误的反查失败都能阻断 CI。完整远端结果继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md)
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）
 
@@ -53,6 +54,7 @@
   - 进展（2026-12-04）：完成基础 Web 宿主及选配 IM 的实际 WASM 编译与依赖核对，原生三个管理 feature 均通过禁用反向编译。SC-04 现在对 Cargo 依赖图读取失败报错。完整移动端和控制台矩阵仍待验收。 [矩阵回归](../../../docs/bugfix/BugFix-20261204-sdk-feature-matrix.md)
   - 2026-12-05 本机完整矩阵退出 0。32 个编译组合、5 条预期拒绝断言和 15 项依赖图检查通过，合计 52 项，无跳过。G2 的远端 CI 回执由 2.10 继续跟踪。 [完整矩阵回执](../../../docs/gates/evidence/f6-sdk-feature-matrix-20261205/receipt.json)
 - [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
+  - 2026-12-06 `sdk-feature-matrix` 使用锁定依赖执行四个目标的完整编译和反向依赖行。待 CI 四项均通过后勾选。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md)
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 

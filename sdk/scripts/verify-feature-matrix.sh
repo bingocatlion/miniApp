@@ -12,6 +12,8 @@
 #
 # Usage: bash sdk/scripts/verify-feature-matrix.sh            (from anywhere)
 #        MATRIX_ONLY=<substring> bash ...                      (run matching rows only)
+#        MATRIX_TARGET=<host|target-triple> MATRIX_REQUIRED=1 bash ...
+#        Required runs fail on missing prerequisites or an empty selection.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,12 +29,20 @@ FAILED_ROWS=""
 log() { echo "[FEATURE-MATRIX] $*"; }
 
 selected() {
-    [[ -z "${MATRIX_ONLY:-}" || "$1" == *"${MATRIX_ONLY}"* ]]
+    [[ -z "${MATRIX_ONLY:-}" || "$1" == *"${MATRIX_ONLY}"* ]] &&
+        [[ -z "${MATRIX_TARGET:-}" || "$2" == "$MATRIX_TARGET" ]]
 }
 
 record_pass() { PASS=$((PASS + 1)); log "PASS    $1"; }
 record_fail() { FAIL=$((FAIL + 1)); FAILED_ROWS="${FAILED_ROWS}  - $1"$'\n'; log "FAIL    $1"; }
-record_skip() { SKIP=$((SKIP + 1)); log "SKIP    $1 ($2)"; }
+record_skip() {
+    if [[ "${MATRIX_REQUIRED:-0}" == 1 ]]; then
+        record_fail "$1 ($2)"
+    else
+        SKIP=$((SKIP + 1))
+        log "SKIP    $1 ($2)"
+    fi
+}
 
 target_installed() {
     [[ "$1" == "host" ]] && return 0
@@ -70,7 +80,7 @@ toolchain_missing_reason() {
 check() {
     local name="$1" target="$2"
     shift 3
-    selected "$name" || return 0
+    selected "$name" "$target" || return 0
     if ! target_installed "$target"; then
         record_skip "$name" "rustup target $target not installed"
         return 0
@@ -82,8 +92,8 @@ check() {
     fi
     local target_args=()
     [[ "$target" != "host" ]] && target_args=(--target "$target")
-    log "RUN     $name: cargo check ${target_args[*]:-} $*"
-    if cargo check ${target_args[@]+"${target_args[@]}"} "$@"; then
+    log "RUN     $name: cargo check --locked ${target_args[*]:-} $*"
+    if cargo check --locked ${target_args[@]+"${target_args[@]}"} "$@"; then
         record_pass "$name"
     else
         record_fail "$name"
@@ -94,16 +104,16 @@ check() {
 check_fails() {
     local name="$1" expected="$2" target="$3"
     shift 4
-    selected "$name" || return 0
+    selected "$name" "$target" || return 0
     if ! target_installed "$target"; then
         record_skip "$name" "rustup target $target not installed"
         return 0
     fi
     local target_args=()
     [[ "$target" != "host" ]] && target_args=(--target "$target")
-    log "RUN     $name (must fail): cargo check ${target_args[*]:-} $*"
+    log "RUN     $name (must fail): cargo check --locked ${target_args[*]:-} $*"
     local out
-    if out="$(cargo check ${target_args[@]+"${target_args[@]}"} "$@" 2>&1)"; then
+    if out="$(cargo check --locked ${target_args[@]+"${target_args[@]}"} "$@" 2>&1)"; then
         echo "$out" | tail -5
         record_fail "$name (compiled, expected a compile_error)"
     elif grep -qF "$expected" <<<"$out"; then
@@ -118,31 +128,33 @@ check_fails() {
 no_im_protocol() {
     local name="$1" target="$2" package="$3"
     shift 4
-    selected "$name" || return 0
+    selected "$name" "$target" || return 0
     if ! target_installed "$target"; then
         record_skip "$name" "rustup target $target not installed"
         return 0
     fi
     local target_args=()
     [[ "$target" != "host" ]] && target_args=(--target "$target")
-    log "RUN     $name: cargo tree -p $package ${target_args[*]:-} $* -i mp-im-protocol"
+    log "RUN     $name: cargo tree --locked -p $package ${target_args[*]:-} $* -i mp-im-protocol"
     local out status
-    out="$(cargo tree -q -p "$package" ${target_args[@]+"${target_args[@]}"} "$@" -i mp-im-protocol 2>&1)"
+    out="$(cargo tree --locked --color never -q -p "$package" ${target_args[@]+"${target_args[@]}"} "$@" -i mp-im-protocol 2>&1)"
     status=$?
-    if grep -q 'did not match any packages' <<<"$out" || [[ $status -eq 0 && -z "$out" ]]; then
+    if grep -qxF 'error: package ID specification `mp-im-protocol` did not match any packages' <<<"$out" ||
+        [[ $status -eq 0 && -z "$out" ]]; then
         record_pass "$name"
     else
         echo "$out" | head -20
-        record_fail "$name (mp-im-protocol is in the graph)"
+        record_fail "$name (could not verify that mp-im-protocol is absent)"
     fi
 }
 
+WASM=wasm32-unknown-unknown
 log "repo: ${REPO_DIR}"
 cd "${REPO_DIR}" || exit 1
 df -h / | tail -1 | sed 's/^/[FEATURE-MATRIX] disk: /'
 
 # wasm C toolchain (sqlite-wasm rows) — keep the upstream helper when present.
-if [[ -f "$SCRIPT_DIR/setup-wasm-toolchain.sh" ]]; then
+if [[ "${MATRIX_TARGET:-$WASM}" == "$WASM" && -f "$SCRIPT_DIR/setup-wasm-toolchain.sh" ]]; then
     # shellcheck source=/dev/null
     source "$SCRIPT_DIR/setup-wasm-toolchain.sh"
     if declare -f setup_wasm_toolchain >/dev/null 2>&1; then
@@ -151,7 +163,6 @@ if [[ -f "$SCRIPT_DIR/setup-wasm-toolchain.sh" ]]; then
 fi
 
 NON_IM_CORE="file,media,store,updates,request"
-WASM=wasm32-unknown-unknown
 
 # ---- core, host ----------------------------------------------------------------------------
 check "core/host/default" host -- -p mp-sdk-core
@@ -191,15 +202,15 @@ no_im_protocol "tree/ohos/non-im" aarch64-unknown-linux-ohos mp-sdk-core -- --no
 no_im_protocol "tree/wasm/non-im" "$WASM" mp-sdk-core -- --no-default-features --features "$NON_IM_CORE,indexeddb,js"
 no_im_protocol "tree/wasm/console-dev" "$WASM" mp-sdk-core -- --no-default-features --features management-dev,js
 # Control: the assertion must see mp-im-protocol when `im` is on.
-if selected "tree/host/im-control"; then
-    if cargo tree -q -p mp-sdk-core --features im -i mp-im-protocol 2>/dev/null | grep -q '^mp-im-protocol'; then
+if selected "tree/host/im-control" host; then
+    if cargo tree --locked -q -p mp-sdk-core --features im -i mp-im-protocol 2>/dev/null | grep -q '^mp-im-protocol'; then
         record_pass "tree/host/im-control"
     else
         record_fail "tree/host/im-control (im build does not show mp-im-protocol)"
     fi
 fi
 # F6 10.1 exercises the optional carrier on both sides of the target boundary.
-if selected "tree/p2p-carrier"; then
+if selected "tree/p2p-carrier" host; then
     carrier_args=(--locked -p mp-sdk-core --no-default-features --features p2p-iroh,updates --prefix none -e normal)
     if native_tree="$(cargo tree "${carrier_args[@]}")" &&
         wasm_tree="$(cargo tree "${carrier_args[@]}" --target "$WASM")" &&
@@ -211,7 +222,7 @@ if selected "tree/p2p-carrier"; then
     fi
 fi
 # SC-04: native default feature graph has no management feature.
-if selected "tree/host/no-management (SC-04)"; then
+if selected "tree/host/no-management (SC-04)" host; then
     if ! native_features="$(cargo tree --locked -q -p mp-sdk-core -e features -i mp-sdk-core 2>&1)"; then
         printf '%s\n' "$native_features"
         record_fail "tree/host/no-management (SC-04): Cargo could not resolve the feature graph"
@@ -243,6 +254,9 @@ for console in console-dev console-tenant console-ops; do
     no_im_protocol "tree/bindings-wasm/$console" "$WASM" mp-sdk-wasm -- --no-default-features --features "$console"
 done
 END_TS="$(date +%s)"
+if [[ "${MATRIX_REQUIRED:-0}" == 1 && $((PASS + FAIL)) -eq 0 ]]; then
+    record_fail "no matrix rows matched the requested target and filter"
+fi
 log "summary: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped in $((END_TS - START_TS))s"
 if [[ $FAIL -ne 0 ]]; then
     log "failed rows:"
