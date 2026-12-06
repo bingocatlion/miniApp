@@ -1,5 +1,8 @@
+use prost::Message;
+use prost_types::{DescriptorProto, FileDescriptorSet};
 use std::{
-    env,
+    collections::{HashMap, HashSet},
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -27,7 +30,9 @@ fn main() {
         .compile_protos(&PROTO_FILES, &[PROTO_INCLUDE])
         .expect("Failed to compile protobuf files");
     if env::var_os("CARGO_FEATURE_DESCRIPTOR_SET").is_some() {
-        generate_reflection_descriptor(&out_dir.join("im-protocol-reflection.bin"));
+        let reflection_path = out_dir.join("im-protocol-reflection.bin");
+        generate_reflection_descriptor(&reflection_path);
+        write_history_descriptor(&reflection_path, &out_dir.join("im-history-reflection.bin"));
     }
 }
 
@@ -52,4 +57,85 @@ fn generate_reflection_descriptor(path: &Path) {
         "Failed to generate reflection descriptors: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+const HISTORY_ROOTS: [&str; 2] = [".im.protocol.StoredMessage", ".im.protocol.MessageContent"];
+
+/// Writes a descriptor bundle for ProtoJSON history while retaining the original file imports.
+fn write_history_descriptor(reflection_path: &Path, history_path: &Path) {
+    let source = fs::read(reflection_path).expect("read generated reflection descriptor");
+    let mut schema =
+        FileDescriptorSet::decode(source.as_slice()).expect("decode reflection descriptor");
+    let retained = history_type_owners(&schema);
+    for file in &mut schema.file {
+        let package = file.package().to_owned();
+        file.message_type
+            .retain(|message| retained.contains(&qualified(&package, message.name())));
+        file.enum_type
+            .retain(|enumeration| retained.contains(&qualified(&package, enumeration.name())));
+        file.service.clear();
+    }
+    fs::write(history_path, schema.encode_to_vec()).expect("write history reflection descriptor");
+}
+
+/// Follows protobuf references and retains a nested type together with its enclosing message.
+fn history_type_owners(schema: &FileDescriptorSet) -> HashSet<String> {
+    let mut owners = HashMap::new();
+    let mut pending = HISTORY_ROOTS.to_vec();
+    for file in &schema.file {
+        for message in &file.message_type {
+            owners.insert(qualified(file.package(), message.name()), Some(message));
+        }
+        for enumeration in &file.enum_type {
+            owners.insert(qualified(file.package(), enumeration.name()), None);
+        }
+        for extension in &file.extension {
+            pending.extend(
+                [
+                    extension.extendee.as_deref(),
+                    extension.type_name.as_deref(),
+                ]
+                .into_iter()
+                .flatten(),
+            );
+        }
+    }
+
+    let mut retained = HashSet::new();
+    while let Some(reference) = pending.pop() {
+        let (owner, message) = std::iter::successors(Some(reference), |name| {
+            name.rsplit_once('.').map(|(parent, _)| parent)
+        })
+        .find_map(|name| owners.get_key_value(name))
+        .unwrap_or_else(|| panic!("missing history descriptor reference: {reference}"));
+        if retained.insert(owner.clone()) {
+            if let Some(message) = message {
+                append_references(message, &mut pending);
+            }
+        }
+    }
+    retained
+}
+
+/// Collects type references from the complete definition, including nested messages and map entries.
+fn append_references<'a>(message: &'a DescriptorProto, pending: &mut Vec<&'a str>) {
+    for field in message.field.iter().chain(&message.extension) {
+        pending.extend(
+            [field.type_name.as_deref(), field.extendee.as_deref()]
+                .into_iter()
+                .flatten(),
+        );
+    }
+    for nested in &message.nested_type {
+        append_references(nested, pending);
+    }
+}
+
+/// Matches the absolute type names emitted by protoc.
+fn qualified(package: &str, name: &str) -> String {
+    if package.is_empty() {
+        format!(".{name}")
+    } else {
+        format!(".{package}.{name}")
+    }
 }

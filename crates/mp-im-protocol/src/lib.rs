@@ -178,6 +178,11 @@ pub const PROTOCOL_DESCRIPTOR_SET: &[u8] =
 pub const PROTOCOL_REFLECTION_DESCRIPTOR_SET: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-reflection.bin"));
 
+/// Protobuf descriptors used for native and browser message history.
+#[cfg(feature = "descriptor-set")]
+pub const PROTOCOL_HISTORY_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/im-history-reflection.bin"));
+
 // 核心共享模块
 pub mod codec;
 pub mod constants;

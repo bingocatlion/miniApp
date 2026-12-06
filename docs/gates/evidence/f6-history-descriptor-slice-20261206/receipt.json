@@ -1,0 +1,153 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 11.1 SDK history descriptor size",
+  "scope": "Android ARM64 IM library size and local message history contracts",
+  "descriptor": {
+    "fullReflectionBytes": 617106,
+    "historyBytes": 17009,
+    "savedBytes": 600097,
+    "historySha256": "417e69bc53cd2d195bfde0df9cc4a01be14e0a078dd8d35dd70e5ee6963fcf42",
+    "matchingBuilds": [
+      "android-arm64",
+      "native-macos-arm64",
+      "wasm32"
+    ]
+  },
+  "androidIm": {
+    "configuration": {
+      "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "android_api_level": 21,
+      "android_ndk": "27.2.12479018",
+      "target": "aarch64-linux-android",
+      "features": [
+        "android",
+        "host",
+        "im"
+      ],
+      "default_features": false,
+      "profile_overrides": {
+        "opt_level": "z",
+        "lto": "fat",
+        "codegen_units": 1,
+        "outliner_benefit_bytes": 32
+      },
+      "linker_flags": [
+        "-z,max-page-size=16384",
+        "--icf=safe",
+        "-O2",
+        "--pack-dyn-relocs=none"
+      ],
+      "sqlite_cflags": "-USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE",
+      "native_compiler_flags_sha256": "52192d831351fc1160b9364e51963daed5f05e4d2575c7682ceeb99db04c006c",
+      "minimum_load_alignment": 16384,
+      "needed": [
+        "libc.so",
+        "libdl.so",
+        "libm.so"
+      ]
+    },
+    "control": {
+      "source_revision": "c2b3e6307406981bc6ea492ca05aa89c371b14fa",
+      "bytes": 16605976,
+      "sha256": "589dba03cbdbe9292a85d9ca517af24aef1a06142353d7c876fb206616518ee3",
+      "dynamic_export_count": 931,
+      "sections": {
+        ".note.android.ident": 152,
+        ".dynsym": 25752,
+        ".gnu.version": 2146,
+        ".gnu.version_r": 96,
+        ".gnu.hash": 6716,
+        ".hash": 8592,
+        ".dynstr": 59351,
+        ".rela.dyn": 777504,
+        ".rela.plt": 3192,
+        ".gcc_except_table": 1275596,
+        ".rodata": 1776724,
+        ".eh_frame_hdr": 398644,
+        ".eh_frame": 1492196,
+        ".text": 10154672,
+        ".plt": 2160,
+        ".data.rel.ro": 585648,
+        ".fini_array": 16,
+        ".dynamic": 400,
+        ".got": 136,
+        ".got.plt": 1088,
+        ".relro_padding": 2120,
+        ".data": 29744,
+        ".bss": 3752
+      }
+    },
+    "candidate": {
+      "source_revision": "bb76e912179b9eb930674bc24fd162a33661902c",
+      "bytes": 16002320,
+      "sha256": "8115e02c7b8bba0dfbb84760daad327289be515f3a53e5cd3ba54b650664982d",
+      "dynamic_export_count": 931,
+      "sections": {
+        ".note.android.ident": 152,
+        ".dynsym": 25752,
+        ".gnu.version": 2146,
+        ".gnu.version_r": 96,
+        ".gnu.hash": 6716,
+        ".hash": 8592,
+        ".dynstr": 59351,
+        ".rela.dyn": 777504,
+        ".rela.plt": 3192,
+        ".gcc_except_table": 1275432,
+        ".rodata": 1178708,
+        ".eh_frame_hdr": 398476,
+        ".eh_frame": 1491484,
+        ".text": 10149936,
+        ".plt": 2160,
+        ".data.rel.ro": 585640,
+        ".fini_array": 16,
+        ".dynamic": 400,
+        ".got": 136,
+        ".got.plt": 1088,
+        ".relro_padding": 3664,
+        ".data": 29744,
+        ".bss": 3752
+      }
+    },
+    "savedBytes": 603656,
+    "matchingBindingSha256": [
+      {
+        "file": "api.udl",
+        "sha256": "d05584c7e6a0bb0b6a20f0b425f0a6b5344efe849a61b8f9e6f355bf4415e0d7"
+      },
+      {
+        "file": "exports.txt",
+        "sha256": "e905ca53a691da98176a2e326a712e64f77ed69f821db429d4ed913abc6508f1"
+      },
+      {
+        "file": "kotlin/co/mp/sdk/mp_sdk_ffi.kt",
+        "sha256": "70608f9d9e327db9e9ce012cf4db98e963df2433b211733bcfbf6ae19033ec2c"
+      }
+    ],
+    "previousHostBytes": 9746112,
+    "imIncrementOverPreviousHostBytes": 6256208,
+    "imIncrementMaximumBytes": 2400000
+  },
+  "verification": {
+    "controlFailure": "expected a history-only bundle, got 617106 of 617106 descriptor bytes",
+    "protocolTestsPassed": 13,
+    "nativeBindingTestsPassed": 170,
+    "browser": {
+      "chromeVersion": "158.0.8127.108",
+      "historyAttachmentTestsPassed": 1
+    },
+    "android": {
+      "apiLevel": 34,
+      "signedApkSha256": "2d2538d9ec3835966fc452ac03d7bd213fd94db250e6b9f8920ac2e946437afb",
+      "apkElfMatchesMeasurement": true,
+      "instrumentationTestsPassed": 1,
+      "boundHosts": 2,
+      "onlineMessages": 2,
+      "recoveredMessages": 5,
+      "historyMessages": 5,
+      "postgresPositions": [
+        1,
+        7
+      ]
+    }
+  }
+}

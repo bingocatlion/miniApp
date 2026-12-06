@@ -652,5 +652,16 @@
   "sha256": "cece5a31921975c18aa0e774f3fbd1abb9bc5f5826d13ba3a7577d11d3b894fd",
   "descriptor_bytes": 617106,
   "evidence": "docs/gates/evidence/f6-reflection-descriptor-20261206/receipt.json"
+ },
+ "android_im_history_descriptor": {
+  "candidate_base_revision": "bb76e912179b9eb930674bc24fd162a33661902c",
+  "features": "android,host,im",
+  "android_api_level": 21,
+  "control_bytes": 16605976,
+  "candidate_bytes": 16002320,
+  "saved_bytes": 603656,
+  "sha256": "8115e02c7b8bba0dfbb84760daad327289be515f3a53e5cd3ba54b650664982d",
+  "descriptor_bytes": 17009,
+  "evidence": "docs/gates/evidence/f6-history-descriptor-slice-20261206/receipt.json"
  }
 }

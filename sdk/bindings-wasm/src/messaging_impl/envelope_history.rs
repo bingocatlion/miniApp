@@ -138,7 +138,7 @@ pub(super) fn read_response(response: MessagesReadHistoryResponse) -> Result<JsV
 fn proto_json(content: &MessageContent) -> Result<Value, String> {
     static CONTENT_DESCRIPTOR: OnceCell<MessageDescriptor> = OnceCell::new();
     let descriptor = CONTENT_DESCRIPTOR.get_or_try_init(|| {
-        DescriptorPool::decode(im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET)
+        DescriptorPool::decode(im_protocol::PROTOCOL_HISTORY_DESCRIPTOR_SET)
             .map_err(|error| error.to_string())?
             .get_message_by_name("im.protocol.MessageContent")
             .ok_or_else(|| "missing MessageContent descriptor".to_string())

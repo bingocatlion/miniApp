@@ -547,7 +547,7 @@ let page = try await im.history(conversation: conversation, query: query)
 
 Swift 和 Kotlin 保留完整的 64 位会话序号和消息 ID。`text` 提供编辑后的显示文本。`messageJson` 使用 Wire2 `StoredMessage` 的 ProtoJSON，保留位置、附件、回复和注解等字段。
 
-原生和 WASM 的历史消息转换使用 `mp_im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET`。它包含 ProtoJSON 所需的完整字段、类型和导入。需要源码位置和注释的工具可以继续用 `PROTOCOL_DESCRIPTOR_SET`，两者均由 `descriptor-set` feature 提供。
+原生和 WASM 的历史消息转换使用 `mp_im_protocol::PROTOCOL_HISTORY_DESCRIPTOR_SET`。构建从 `StoredMessage` 和 `MessageContent` 跟踪递归类型依赖，保留所需的字段、枚举、嵌套定义和 proto 文件导入。`descriptor-set` 同时提供全量反射常量 `PROTOCOL_REFLECTION_DESCRIPTOR_SET`，以及带源码位置和注释的 `PROTOCOL_DESCRIPTOR_SET`。
 
 宿主可以在连接前调用 `AppSession.subscribeImMessages`，接收当前应用的私聊消息。消息写入本地事务后，回调提供会话引用、64 位会话位置、作者和可用的文本。应用通过同一票据重连时继续使用原订阅。已存在的消息通过 `history` 读取。
 
