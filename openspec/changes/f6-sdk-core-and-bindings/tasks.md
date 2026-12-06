@@ -8,10 +8,10 @@
 - [x] 1.2 按 `sdk-fork-plan.md` §2 移除 SDK 的 `bin/`、`src/bin/`、`examples/*_harness` 与 `sdk-difference-harness` feature，`integrated_sdk`、`sdk_api`、`file_protocol_client` 和 `storage_legacy` 仅随 `im` 编译；核对 Cargo 构建目标并验证三种配置编译
   - 2026-12-05 核对源码和 Cargo metadata，旧工具源文件与 feature 均已移除。无默认、默认和启用 IM 的原生检查通过。非 IM 依赖图排除 `mp-im-protocol`，IM 构建保留绑定调用所需模块。 [分叉验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-05-f6-sdk-fork-cleanup.md)
 - [x] 1.3 复制 `sdk/bindings-ffi`（crate `mp-sdk-ffi`）、`sdk/bindings-wasm`（`mp-sdk-wasm` / `@mp/sdk-wasm`）、`sdk/bindings-dart`、`sdk/platforms/{android,ios,desktop,flutter}`，改 `uniffi.toml`（`co.mp.sdk`、`mp_sdk_ffi`、`MpSdk`、`MpSdkFFI`），删除 `plugin_package_crypto.rs` 与提交入库的 `*.db` / `*.sqlite` 并加 `.gitignore`；验证 `cargo check -p mp-sdk-ffi -p mp-sdk-wasm` 通过
-- [ ] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
+- [x] 1.4 品牌清零：`rg -i 'uakweb|vben|agent-base' sdk/` 为空（第三方 license 除外），环境变量 `UAKWEB_SDK_*` 改 `MP_SDK_*`；验证 CI 品牌扫描 job 绿
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
   - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
-  - 2026-12-06 已把共享门禁接入 SDK CI 的独立作业。工作流和扫描器共 16 项本地合同通过，待远端作业验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md)
+  - 2026-12-06 本机工作流和扫描器合同通过 16 项。远端 `sdk-brand-check` 在 `b8d3493d` 上通过六项用例并返回 `brand-check: clean`。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md)
 - [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
   - 2026-12-05 修复 `sdk-core` 在原生 runner 启用 WASM 管理 feature 导致测试步骤退出的问题。原生默认与动画套件分别执行，三种管理 feature 通过矩阵独立验证预期拒绝。实际工作流 shell 的正反回归已在本机通过，远端作业验收仍待执行。 [回归记录](../../../docs/bugfix/BugFix-20261205-sdk-native-ci-management.md)
   - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)

@@ -6,6 +6,6 @@ F6 1.4 要求 SDK 源码没有上游品牌残留，并由 CI 实际扫描。现�
 
 - 新工作流合同在接入前因缺少作业而失败。接入后，工作流合同与扫描器合同共 16 项通过。
 - 跟踪的 SDK 文件没有命中三种旧品牌，实际共享命令返回 `brand-check: clean`。
-- F6 1.4 等待 `sdk-brand-check` 远端完成后勾选。
+- 远端 `sdk-brand-check` 在提交 `b8d3493d7c86034eea999e221acd33192bfffccd` 上通过全部六项门禁用例，实际扫描返回 `brand-check: clean`。F6 1.4 已验收。 [远端作业](https://github.com/bingocatlion/miniApp/actions/runs/47587899719/job/145887180846)
 
 [SDK 工作流](../../.github/workflows/sdk.yml) · [共享扫描器](../../scripts/ci/brand-check.mjs)
