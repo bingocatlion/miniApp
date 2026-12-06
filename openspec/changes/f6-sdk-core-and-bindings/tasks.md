@@ -319,6 +319,7 @@
 - [x] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
   - 2026-12-02 本机三套独立制品均通过实际字符串扫描、目录漂移检查及 Chrome 回环验证。三种构建的依赖图均排除 IM，原生默认依赖图排除管理面。SDK CI 已配置构建扫描，发布体积和 F8 的 TS 接入各自继续验收。 [任务快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-02-f6-console-wasm.md)
 - [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
+  - 2026-12-06 恢复 SDK CI 后修复 Dart 在 Linux 下提前退出、Android 工具链未初始化和 iOS 运行器退役。离线 Linux Dart 合同及 SDK 静态工作流本机通过。原生制品扫描继续跟踪远端作业。 [启动修复](../../../docs/bugfix/BugFix-20261206-sdk-native-ci-bootstrap.md)
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。
   - 进展（2026-12-02）：产物扫描在最近的 Android APK、AAR 和 iOS 模拟器 xcframework 中复现三个管理面前缀。宿主签名与清单路径现于编译期选定分发和 OAuth 路由。Android 发布 AAR、Swift xcframework 和 Dart Linux 库已接入扫描步骤，目标 CI 结果继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261202-native-sdk-management-paths.md)
   - 进展（2026-12-02）：新编译的 macOS ARM64 Dart 动态库扫描三个管理面路径均为零，真实 Dart 加载后通过原生生命周期和 KV 等五项测试。

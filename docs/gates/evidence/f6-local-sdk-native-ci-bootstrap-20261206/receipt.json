@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-06",
+  "task": "F6 SDK native CI bootstrap regression",
+  "base_revision": "8a23db699a2ff5df8739757f5537eb73291e1fad",
+  "remote_failure_run": "https://github.com/bingocatlion/miniApp/actions/runs/47586682018",
+  "remote_diagnostics": {
+    "sdk_static": "Dart build output verification exited after the first library",
+    "android_release_and_size": "sdkmanager was not found",
+    "ios_release_and_size": "macos-14-arm64-us-default is unsupported"
+  },
+  "verification": {
+    "macos_sdk_static_contracts_passed": 20,
+    "linux_docker_sdk_static_contracts_passed": 20,
+    "offline_linux_dart_contracts_passed": 2,
+    "android_sdk_setup_ref": "138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3",
+    "ios_runner": "macos-15"
+  }
+}

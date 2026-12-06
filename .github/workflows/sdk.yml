@@ -182,7 +182,7 @@ jobs:
             runner: ubuntu-24.04
             target: aarch64-linux-android
           - platform: ios
-            runner: macos-14
+            runner: macos-15
             target: aarch64-apple-ios
     env:
       ANDROID_NDK_VERSION: '27.2.12479018'
@@ -197,6 +197,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        if: ${{ matrix.platform == 'android' }}
+        with:
+          packages: ''
       - name: Measure the non-IM Android ARM64 host at API 21
         if: ${{ matrix.platform == 'android' }}
         run: |
@@ -276,6 +280,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+        with:
+          packages: ''
       - name: Install Android build tools
         run: |
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;$ANDROID_NDK_VERSION"
@@ -313,7 +320,7 @@ jobs:
           path: ${{ runner.temp }}/mp-sdk-jitpack
 
   sdk-ios:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

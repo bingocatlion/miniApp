@@ -39,11 +39,17 @@ test('Dart packaging finds Cargo libraries in default and caller-selected target
     const result = verify(override)
     assert.equal(result.status, 0, result.stderr || result.stdout)
     assert.match(result.stdout, /x86_64-unknown-linux-gnu library: libmp_sdk_ffi\.so/)
+    assert.match(result.stdout, /All build outputs verified successfully/)
   }
 
+  rmSync(join(dart, 'lib', 'src', 'mp_sdk_ffi.h'))
+  rmSync(join(dart, 'lib', 'src', 'bindings.dart'))
   const missing = verify('missing target')
   assert.equal(missing.status, 1)
   assert.match(missing.stdout, /No FFI libraries found/)
+  assert.match(missing.stdout, /C header file not found/)
+  assert.match(missing.stdout, /Dart FFI bindings not found/)
+  assert.match(missing.stdout, /Build verification failed with 3 errors/)
 })
 
 test('the platform host build stages the shared Android library in Flutter jniLibs', t => {

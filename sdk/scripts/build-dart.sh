@@ -1090,13 +1090,13 @@ verify_build_outputs() {
         if [ -f "$lib_path" ]; then
             local size=$(stat -f%z "$lib_path" 2>/dev/null || stat -c%s "$lib_path" 2>/dev/null)
             print_status "✅ $target library: $(basename "$lib_path") (${size} bytes)"
-            ((lib_count++))
+            ((++lib_count))
         fi
     done
     
     if [ $lib_count -eq 0 ]; then
         print_error "❌ No FFI libraries found"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check C header
@@ -1105,7 +1105,7 @@ verify_build_outputs() {
         print_status "✅ C header file exists"
     else
         print_error "❌ C header file not found: $header_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check Dart bindings
@@ -1114,7 +1114,7 @@ verify_build_outputs() {
         print_status "✅ Dart FFI bindings generated"
     else
         print_error "❌ Dart FFI bindings not found: $bindings_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check pubspec.yaml
@@ -1123,7 +1123,7 @@ verify_build_outputs() {
         print_status "✅ pubspec.yaml exists"
     else
         print_error "❌ pubspec.yaml not found: $pubspec_path"
-        ((errors++))
+        ((++errors))
     fi
     
     # Check API wrapper files

@@ -105,6 +105,31 @@ test('the Android release job builds and verifies the installable SDK APK', () =
   assert.match(section, /stage_android_jitpack_release\.py \\[\s\S]*?--apk sdk\/platforms\/android\/build\/outputs\/apk\/androidTest\/debug\/[^\s]+\.apk/);
 });
 
+test('the Android SDK jobs initialize command-line tools before invoking sdkmanager', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  for (const job of ['sdk-native-size', 'sdk-android']) {
+    const section = workflow.split(`\n  ${job}:\n`)[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+    assert.ok(section, `sdk.yml must define ${job}`);
+    const install = section.indexOf('sdkmanager --install');
+    const setup = section.search(/uses: android-actions\/setup-android@[0-9a-f]{40}\b/);
+    assert.ok(setup >= 0 && install > setup, `${job} must initialize Android command-line tools before installing packages`);
+    if (job === 'sdk-native-size') {
+      assert.match(section.slice(setup, install), /uses: android-actions\/setup-android@[^\n]+\n\s+if: \$\{\{ matrix\.platform == 'android' \}\}/);
+    }
+  }
+});
+
+test('both iOS SDK jobs use the same active macOS ARM64 runner label', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
+  const native = workflow.split('\n  sdk-native-size:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  const ios = workflow.split('\n  sdk-ios:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
+  const sizeRunner = native?.match(/platform: ios\n\s+runner: (macos-[0-9]+)$/m)?.[1];
+  const releaseRunner = ios?.match(/runs-on: (macos-[0-9]+)$/m)?.[1];
+  assert.ok(sizeRunner, 'the iOS size matrix must select a macOS runner');
+  assert.equal(releaseRunner, sizeRunner);
+  assert.notEqual(sizeRunner, 'macos-14', 'GitHub retired the macOS 14 ARM64 runner');
+});
+
 test('the Dart native job verifies the actual shared platform artifact', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const section = workflow.split('\n  sdk-dart-native-surface:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];
