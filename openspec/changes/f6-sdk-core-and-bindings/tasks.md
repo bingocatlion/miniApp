@@ -142,8 +142,8 @@
   - `SdkClient::shutdown` 的文件队列等待上限为 5 秒。SQLite 与实际 HTTP PUT 验证关停前写回、重开后只发送未完成分片并沿用原会话和 ETag。`MpSdk` Foundation 的实例关闭及注入 runtime 验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-upload-shutdown.md)
   - `MpSdk::shutdown` 支持关闭自建运行时和保留注入的宿主运行时。实际 HTTP 验证共享运行时上另一个实例仍可设备登记，关闭实例的连接被取消。 [回归记录](../../../docs/bugfix/BugFix-20261129-foundation-instance-shutdown.md)
   - `should_persist_pending_uploads_when_shutdown`、无响应上传 5 秒截止以及 Foundation 实例隔离均通过。默认 SDK 365 项、原生 IM/P2P 与 SQLite 1,493 项、Chrome WASM 19 项通过。
-- [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
-  - 全 SDK 本地门禁零命中。SDK 工作流执行正反进程用例，违规样本的命令以 1 退出并定位到文件行。远端 `sdk.yml` 状态为 `disabled_manually`，测试 PR 运行验收待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-sdk-static-async-properties.md)
+- [x] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
+  - 2026-12-06 基线 `sdk-static` 作业通过。草稿 PR #4 的 SDK 扫描定位测试代码中的调用并以 1 退出。探针只存在于已关闭的草稿分支。 [正反验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-sdk-pr-negative-gates.md)
 - [x] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过
   - C ABI 端口使用当前构建的线程策略。两种构建均在调用宿主回调前拒绝等待。debug 触发 BD-04，release 返回不可重试的 `9030 sdk.binding_thread`，包含端口名。
 

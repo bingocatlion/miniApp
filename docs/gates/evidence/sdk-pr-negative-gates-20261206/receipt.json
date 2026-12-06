@@ -1,0 +1,38 @@
+{
+  "baseline_commit": "364dc855036dc7eb6a9d91ae76a47d8bbd69148a",
+  "baseline_run": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620",
+  "probe": {
+    "pr": "https://github.com/bingocatlion/miniApp/pull/4",
+    "base_ref": "feature/f2-server-skeleton-acceptance",
+    "head_commit": "b10a79fff3c99fd0f69b106aa2c413103431b45c",
+    "checked_out_merge_commit": "e13d0d600eaaba28959af321264551e31b2a3baa",
+    "run": "https://github.com/bingocatlion/miniApp/actions/runs/47587759337",
+    "event": "pull_request",
+    "final_pr_state": "CLOSED",
+    "merged_at": null
+  },
+  "checks": [
+    {
+      "task": "F6 3.8",
+      "job": "sdk-static",
+      "baseline_job": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593868",
+      "baseline_conclusion": "success",
+      "probe_job": "https://github.com/bingocatlion/miniApp/actions/runs/47587759337/job/145886715087",
+      "probe_conclusion": "failure",
+      "probe_exit_code": 1,
+      "diagnostic": "sdk/core/src/runtime.rs:244: block_on 禁止出现在 SDK 中"
+    },
+    {
+      "task": "F7 1.4",
+      "job": "sdk-bridge-fixtures",
+      "baseline_job": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593803",
+      "baseline_conclusion": "success",
+      "probe_job": "https://github.com/bingocatlion/miniApp/actions/runs/47587759337/job/145886715058",
+      "probe_conclusion": "failure",
+      "probe_exit_code": 1,
+      "diagnostic": "stale bridge catalog artifact: sdk/bindings-harmony/ets/BridgeEvents.ets",
+      "events": 81,
+      "failure_fixtures": 21
+    }
+  ]
+}

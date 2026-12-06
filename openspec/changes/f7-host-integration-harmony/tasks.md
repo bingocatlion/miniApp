@@ -6,9 +6,8 @@
 - [x] 1.2 录入框架级失败样本（1302 ticket_mismatch、3004、9012 surface / not_implemented、9013、9014、1001 payload_too_large、9015 溢出事件），每个样本的 `errMsg` 符合 `"<Module>.<event>:fail <短语>"`；验证：schema 校验脚本对 errMsg 正则与“不含 token / 路径”规则全部通过
 - [x] 1.3 编写事件表生成器 `sdk/tests/bridge-fixtures/gen.mjs`，产出 Rust `bridge/events.rs`、Kotlin `BridgeEvents.kt`、Swift `BridgeEvents.swift`、ArkTS `BridgeEvents.ets`、TS `bridgeEvents.ts`；验证：生成两次结果字节一致，CI `gen --check` 对手改生成物报漂移
   - 2026-11-28 共 80 个限定事件与 12 个失败样本。五端产物包含同一组限定名，连续生成字节相等，手改产物的负例由测试捕获。Rust/WASM 错误名称与 Web `MPUpdate` 注册已消费生成目录。
-- [ ] 1.4 把 fixture 校验与生成漂移检查接入 f1 的 CI 工作流；依赖：f1 任务 2.9（`sdk.yml`）；验证：故意改动生成物的 PR 在 CI 失败
-  - 已加入独立 `sdk-bridge-fixtures` 作业。按工作流命令完成本地正负验证，故意漂移的远端 PR 验收待执行。
-  - 2026-12-06 重启 SDK 工作流后，功能分支远端作业通过 fixture、生成物一致性和故障对照用例。保持追踪含刻意漂移提交的 PR 验收。 [远端作业](https://github.com/bingocatlion/miniApp/actions/runs/47586682018/job/145883236586)
+- [x] 1.4 把 fixture 校验与生成漂移检查接入 f1 的 CI 工作流；依赖：f1 任务 2.9（`sdk.yml`）；验证：故意改动生成物的 PR 在 CI 失败
+  - 2026-12-06 基线作业通过 fixture 与生成物检查。草稿 PR #4 通过真实 `gen.mjs --check` 检出 Harmony 生成文件漂移并使作业失败。 [正反验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-sdk-pr-negative-gates.md)
 
 ## 2. @mp/miniapp-sdk 最小集（第 2–4 周，C2）
 
