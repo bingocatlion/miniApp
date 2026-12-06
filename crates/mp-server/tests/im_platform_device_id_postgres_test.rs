@@ -1468,6 +1468,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("IOS_SDK_PERF_RECEIPT ")
                 || line.starts_with("BOUND_HARMONY_NAPI_IM_PASS ")
                 || line.starts_with("BOUND_HARMONY_PUSH_SDK_PASS ")
+                || line.starts_with("BOUND_HARMONY_PUSH_CONTROLLER_PASS ")
                 || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
     {
@@ -6574,6 +6575,9 @@ async fn verify_bound_generated_im(
         {
             Some((&mut left, &mut right, runtime, right_runtime, "android"))
         }
+        GeneratedImProbe::Harmony if std::env::var_os("MP_TEST_HARMONY_DEMO_MODULE").is_some() => {
+            Some((&mut left, &mut right, runtime, right_runtime, "harmony"))
+        }
         _ => None,
     };
     if let Some((recipient, sender, recipient_runtime, sender_runtime, platform)) = push_recipient {
@@ -6638,9 +6642,18 @@ async fn verify_bound_generated_im(
             &conversation,
             first_seq..=previous + 5,
         );
+        let (receipt, event) = match platform {
+            "harmony" => (
+                "BOUND_HARMONY_PUSH_CONTROLLER_PASS".to_owned(),
+                "notification_route",
+            ),
+            _ => (
+                format!("BOUND_{}_PUSH_OPEN_PASS", platform.to_uppercase()),
+                "notification_tap",
+            ),
+        };
         println!(
-            "BOUND_{}_PUSH_OPEN_PASS backgrounded=1 notification_tap=1 history=5 first={} last={}",
-            platform.to_uppercase(),
+            "{receipt} backgrounded=1 {event}=1 history=5 first={} last={}",
             previous + 1,
             previous + 5
         );

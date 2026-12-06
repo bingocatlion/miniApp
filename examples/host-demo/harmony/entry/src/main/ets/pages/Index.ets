@@ -1,6 +1,8 @@
 import { DMPApp, DMPPage, DMPPhotoPreview } from '@didi-dimina/dimina';
 import { common } from '@kit.AbilityKit';
-import { MpSdk } from '@mp/sdk';
+import { notificationManager } from '@kit.NotificationKit';
+import { pushService } from '@kit.PushKit';
+import { ImPushTokenProvider, MpSdk } from '@mp/sdk';
 import { MpMiniProgramHost, MpMiniProgramLaunch, registerMpExtModules } from '@mp/sdk-dimina';
 import { HostImController, HostImRow, HostImSnapshot } from '../host/HostImController';
 import { importProfile, newDemoMessageId, openProfile } from '../host/HostDemoKit';
@@ -27,7 +29,11 @@ struct Index {
   private operation: Promise<void> | undefined;
   private detaching: Promise<void> | undefined;
   private polling: Promise<void> | undefined;
+  private backgroundRequested: boolean = false;
+  private registeredPushToken: string = '';
 
+  @StorageProp('hostImAbilityForeground') @Watch('onAbilityForegroundChanged') private abilityForeground: boolean = false;
+  @StorageLink('hostImNotificationRef') @Watch('drainNotifications') private notificationRef: string = '';
   @State private appId: string = '';
   @State private hasP2p: boolean = false;
   @State private p2pOpen: boolean = false;
@@ -51,8 +57,81 @@ struct Index {
     const task = latest.then(action).catch((error: HostFailure): void => this.failure(error)).finally((): void => {
       this.operation = undefined;
       this.busy = false;
+      this.drainNotifications();
     });
     this.operation = task;
+  }
+
+  /** Records a background transition even if a host action is still settling. */
+  private onAbilityForegroundChanged(): void {
+    if (!this.abilityForeground && this.chat !== undefined) this.backgroundRequested = true;
+    this.drainNotifications();
+  }
+
+  /** Serializes transport suspension and notification entry with other host actions. */
+  private drainNotifications(): void {
+    if (this.operation !== undefined || this.disposed) return;
+    const chat = this.chat;
+    if (this.backgroundRequested) {
+      this.backgroundRequested = false;
+      if (chat !== undefined && this.view.userId && this.view.connection !== 'offline') {
+        this.perform((): Promise<void> => chat.disconnect());
+        return;
+      }
+    }
+    if (!this.abilityForeground || chat === undefined || !this.notificationRef) return;
+    const reference = this.notificationRef;
+    this.perform((): Promise<void> => this.openNotifiedConversation(chat, reference));
+    this.notificationRef = '';
+  }
+
+  /** Returns to the host and opens the conversation admitted by the SDK. */
+  private async openNotifiedConversation(chat: HostImController, reference: string): Promise<void> {
+    await this.closeP2p();
+    const launch = this.launch;
+    this.launch = undefined;
+    if (launch !== undefined) {
+      this.paths.clear();
+      await launch.containerDidClose();
+    }
+    const peer = await chat.openPushConversation(reference);
+    if (peer === null) {
+      this.notice = '该通知对应的会话不可用。';
+      return;
+    }
+    this.peer = peer;
+    await this.refreshPushIfAllowed();
+    if (!this.notice) this.notice = '已打开通知中的私聊。';
+  }
+
+  /** Requests OS permission only in response to the notification button. */
+  private async enableNotifications(): Promise<void> {
+    const context = getContext(this) as common.UIAbilityContext;
+    if (!await notificationManager.isNotificationEnabled()) {
+      await notificationManager.requestEnableNotification(context);
+    }
+    if (await this.syncPushToken()) this.notice = '系统通知已启用。';
+  }
+
+  /** Fetches the current Push Kit token after permission and updates its SDK registration. */
+  private async syncPushToken(): Promise<boolean> {
+    const chat = this.chat;
+    if (chat === undefined || !await notificationManager.isNotificationEnabled()) return false;
+    const token = await pushService.getToken();
+    if (token !== this.registeredPushToken) {
+      await chat.registerPushToken(ImPushTokenProvider.Harmony, token);
+      this.registeredPushToken = token;
+    }
+    return true;
+  }
+
+  /** Refreshes an allowed provider token without interrupting the IM connection. */
+  private async refreshPushIfAllowed(): Promise<void> {
+    try {
+      await this.syncPushToken();
+    } catch (_error) {
+      this.notice = '通知登记未确认，可重新启用系统通知。';
+    }
   }
 
   /** Imports test credentials and constructs both clients with the same configured SDK. */
@@ -118,6 +197,7 @@ struct Index {
   private resumeHost(): void {
     this.shown = true;
     void this.retireDetached().catch((error: HostFailure): void => this.failure(error));
+    this.drainNotifications();
     if (this.timer < 0) {
       this.timer = setInterval((): void => {
         if (this.busy || this.polling !== undefined || this.chat === undefined || !this.view.userId) return;
@@ -147,6 +227,7 @@ struct Index {
     this.sdk = undefined;
     this.bindP2p = undefined;
     this.hasP2p = false;
+    this.registeredPushToken = '';
     this.appId = '';
     this.view = new HostImSnapshot();
     this.peer = '';
@@ -238,6 +319,7 @@ struct Index {
         if (!this.view.userId) {
           Button('连接私聊').enabled(!this.busy).onClick((): void => this.perform(async (): Promise<void> => {
             await this.chat?.open();
+            await this.refreshPushIfAllowed();
           }))
         } else {
           this.chatPanel()
@@ -254,13 +336,19 @@ struct Index {
   chatPanel() {
     Text(`账号 ${this.view.userId} · ${this.view.connection} / ${this.view.im}`).fontSize(13)
     Row({ space: 8 }) {
-      Button('恢复连接').onClick((): void => this.perform(async (): Promise<void> => { await this.chat?.reconnect(); }))
+      Button('恢复连接').onClick((): void => this.perform(async (): Promise<void> => {
+        await this.chat?.reconnect();
+        await this.refreshPushIfAllowed();
+      }))
       Button('断开').onClick((): void => this.perform(async (): Promise<void> => { await this.chat?.disconnect(); }))
       Button('退出').onClick((): void => this.perform(async (): Promise<void> => {
         await this.chat?.logout();
+        this.notificationRef = '';
         await this.releaseSdk();
       }))
     }.enabled(!this.busy)
+    Button('启用系统通知').enabled(!this.busy && this.view.connection === 'online')
+      .onClick((): void => this.perform((): Promise<void> => this.enableNotifications()))
     Row({ space: 8 }) {
       TextInput({ text: this.peer, placeholder: '对方的 Wire2 用户 ID' })
         .type(InputType.Number).layoutWeight(1).maxLength(19).onChange((value: string): void => { this.peer = value; })

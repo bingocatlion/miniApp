@@ -146,6 +146,7 @@ def stage_entry(project):
             "pages": "$profile:main_pages",
             "abilities": [{
                 "name": "EntryAbility",
+                "launchType": "singleton",
                 "srcEntry": "./ets/entryability/EntryAbility.ets",
                 "label": "$string:app_name",
                 "icon": "$media:app_icon",

@@ -46,6 +46,14 @@ python3 examples/host-demo/harmony/scripts/stage-demo.py \
 3. 一端断开，另一端继续发。恢复连接后比较历史及收发顺序，再点击「刷新历史」检查去重。
 4. 点击「退出」，检查宿主回到配置导入状态。
 
+## 后台通知与私聊恢复
+
+在 AppGallery Connect 为与演示包名一致的应用开启 Push Kit，并为设备安装签名应用。连接私聊后点击「启用系统通知」。系统授权成功后，宿主获取 Push Kit token，并通过绑定的 IM 会话登记当前设备。之后连接或恢复私聊时，宿主读取当前 token，发现变化就更新登记。 [Push Kit 配置](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V14/push-config-setting-V14/) [通知授权](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides-V5/notification-enable-V5) [获取 token](https://developer.huawei.com/consumer/en/doc/harmonyos-references/push-pushservice/)
+
+应用退到后台后暂停 Wire2。点击通知时，单实例 `EntryAbility` 从 `Want.parameters` 读取普通私聊引用。宿主恢复连接并等待同步，再从当前账号可见的会话读取消息。如果系统重新启动了宿主进程，通知引用保留到本次会话导入测试账号配置后处理。 [点击数据传递](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/push-send-alert/)
+
+本机验证复用下方的 `MP_TEST_HARMONY_DEMO=1` Wire2 合同。它在两个 Node 进程运行真实绑定和演示控制器，在接收者断开后提交五条离线消息，再向同一个私聊解析入口传入 PostgreSQL 中的通知引用，核对五条消息及顺序。系统通知栏、签名 HAP 和 Push Kit 送达需在 Harmony 设备环境验证。
+
 ## 本机下架与断网验收
 
 在 `scripts/migrate/test-env.sh run --` 创建的一次性 Docker 环境中启动分发服务，发布示例 ZIP 并保留种子回执。提供 `MP_TEST_BR11_DIST_ORIGIN`、`MP_TEST_BR11_CDN_ORIGIN`、`MP_TEST_BR11_SEED` 与 `MP_TEST_BR11_PSQL`。分发和包服务使用带显式端口的 HTTP 回环地址。 [发布夹具](../web/README.md#清单令牌轮换与下架验收)

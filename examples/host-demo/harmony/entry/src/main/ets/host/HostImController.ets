@@ -1,4 +1,5 @@
-import { AppImClient, AppSession, ImHistoryMessage, ImMessageEvent, ImMessageSubscription, ImSendStatus, MpSdk } from '@mp/sdk';
+import { AppImClient, AppSession, ImHistoryMessage, ImMessageEvent, ImMessageSubscription, ImPushTokenProvider,
+  ImSendStatus, MpSdk } from '@mp/sdk';
 
 /** One visible private message, using its full-width Wire2 position. */
 export class HostImRow {
@@ -49,6 +50,11 @@ function privateConversation(own: string, peer: string): string {
     throw new Error('Invalid peer Wire2 user ID');
   }
   return compareDecimal(own, peer) < 0 ? `dm:${own}:${peer}` : `dm:${peer}:${own}`;
+}
+
+/** Reads the locator from a Push Kit click action without accepting identity or credentials. */
+export function privateImNotificationReference(type: Object | undefined, reference: Object | undefined): string {
+  return type === 'im' && typeof reference === 'string' && /^conv_[0-9A-Za-z]{26}$/.test(reference) ? reference : '';
 }
 
 /** Owns the signed application session displayed by the Harmony host IM panel. */
@@ -183,14 +189,41 @@ export class HostImController {
     await this.refresh();
   }
 
+  /** Registers a token from the host notification provider on the current admitted device. */
+  async registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void> {
+    await this.requireOpen().client!.registerPushToken(provider, token);
+  }
+
+  /** Resolves a notification only after the authorized session is connected and synchronized. */
+  async openPushConversation(reference: string): Promise<string | null> {
+    await this.open();
+    const launch = this.requireOpen();
+    if (launch.session!.readiness().connection !== 'online') await this.reopen(launch);
+    const deadline = Date.now() + 10000;
+    while (this.active === launch && launch.session!.readiness().im !== 'caught_up') {
+      if (Date.now() >= deadline) throw new Error('IM catch-up timed out');
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 50); });
+    }
+    if (this.active !== launch) return null;
+    const peer = await launch.client!.resolvePrivatePushPeer(reference);
+    if (peer === null || this.active !== launch) return null;
+    await this.selectPeer(peer);
+    return this.active === launch ? peer : null;
+  }
+
   /** Reopens the same session and refreshes the selected history on a live lease. */
   async reconnect(): Promise<void> {
     const launch = this.requireOpen();
+    await this.reopen(launch);
+    if (this.active === launch) await this.reloadHistory();
+  }
+
+  /** Reuses the application's current grant while replacing only its transport handle. */
+  private async reopen(launch: ChatLaunch): Promise<void> {
     const client = await launch.session!.im();
     if (this.active !== launch) return;
     launch.client = client;
     await this.refresh();
-    if (this.active === launch) await this.reloadHistory();
   }
 
   /** Cancels callbacks and invalidates only the exact demo ticket. */

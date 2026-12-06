@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 
 /** Drives the production demo controller as the existing two-host WSS fixture's client. */
-export async function driveDemo(HostImController, sdk, fixture, messages, { report, fixtureSeq, waitFor }) {
+export async function driveDemo(HostImController, sdk, fixture, messages, {
+  report, fixtureSeq, waitFor, privateImNotificationReference,
+}) {
   let view
   let clientMessageId
   let timer
@@ -64,6 +66,17 @@ export async function driveDemo(HostImController, sdk, fixture, messages, { repo
         await controller.reconnect()
         await waitForHealth('online', 'caught_up')
         report('HISTORY', JSON.stringify(sequences))
+      } else if (action.action === 'background-for-push') {
+        await controller.disconnect()
+        await waitForHealth('offline', 'recovering')
+        report('PUSH_BACKGROUNDED')
+      } else if (action.action === 'open-push') {
+        const reference = privateImNotificationReference('im', action.session_ref)
+        assert.ok(reference)
+        assert.ok(await controller.openPushConversation(reference))
+        const latest = view.messages.slice(-5)
+        assert.deepEqual(latest.map(row => row.text), [1, 2, 3, 4, 5].map(index => `harmony-offline-${index}`))
+        report('PUSH_OPENED', JSON.stringify(latest.map(row => fixtureSeq(row.sequence))))
       } else if (action.action === 'logout') {
         clearInterval(timer)
         await controller.logout()

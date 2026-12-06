@@ -79,8 +79,10 @@ async function drive() {
   try {
     if (process.env.MP_TEST_HARMONY_DEMO_MODULE) {
       const { driveDemo } = await import('../../../../examples/host-demo/harmony/tests/drive-wss.mjs')
-      const { HostImController } = require(process.env.MP_TEST_HARMONY_DEMO_MODULE)
-      await driveDemo(HostImController, sdk, fixture, messages, { report, fixtureSeq, waitFor })
+      const { HostImController, privateImNotificationReference } = require(process.env.MP_TEST_HARMONY_DEMO_MODULE)
+      await driveDemo(HostImController, sdk, fixture, messages, {
+        report, fixtureSeq, waitFor, privateImNotificationReference,
+      })
       return
     }
     const launch = await sdk.prepareLaunch(fixture.app_id)

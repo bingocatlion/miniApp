@@ -16,6 +16,7 @@ const peer = '9007199254740993'
 const messageId = '018f2be1-9a70-7000-8000-000000000001'
 let stage
 let HostImController
+let privateImNotificationReference
 
 before(async () => {
   stage = await mkdtemp(join(tmpdir(), 'mp-harmony-demo-controller-'))
@@ -35,7 +36,9 @@ before(async () => {
     '--strict', '--target', 'ES2022', '--module', 'commonjs', '--esModuleInterop',
     '--outDir', 'build', 'HostImController.ts',
   ], { cwd: stage, stdio: 'inherit' })
-  HostImController = require(join(stage, 'build/HostImController.js')).HostImController
+  const host = require(join(stage, 'build/HostImController.js'))
+  HostImController = host.HostImController
+  privateImNotificationReference = host.privateImNotificationReference
 })
 
 after(async () => {
@@ -163,4 +166,46 @@ test('reopens the existing binding and rejects malformed peer IDs without readin
   assert.equal(calls.filter(([action]) => action === 'bind').length, 1)
   await controller.logout()
   assert.equal(calls.at(-1)[0], 'logout')
+})
+
+test('reopens the bound private conversation from a notification and loads committed history', async () => {
+  const { controller, client, sdk, snapshots } = fixture()
+  const originalBind = sdk.bindApp
+  let connection = 'offline'
+  let openCount = 0
+  sdk.bindApp = async (...args) => {
+    const app = await originalBind(...args)
+    app.readiness = () => ({ connection, im: connection === 'online' ? 'caught_up' : 'recovering' })
+    app.im = async () => {
+      openCount++
+      connection = 'online'
+      return client
+    }
+    return app
+  }
+  client.disconnect = async () => { connection = 'offline' }
+  const reference = 'conv_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
+  assert.equal(privateImNotificationReference('im', reference), reference)
+  assert.equal(privateImNotificationReference('other', reference), '')
+  assert.equal(privateImNotificationReference('im', 'mp_ses_wrong_kind'), '')
+  assert.equal(privateImNotificationReference('im', 42), '')
+  client.resolvePrivatePushPeer = async received => {
+    assert.equal(connection, 'online')
+    assert.equal(received, reference)
+    return peer
+  }
+  const conversation = `dm:${peer}:${ownId}`
+  client.history = async requested => {
+    assert.equal(requested, conversation)
+    return { messages: [{ conv_seq: '8', outgoing: false, text: 'Offline' }], top_conv_seq: '8' }
+  }
+
+  await controller.open()
+  await controller.disconnect()
+  assert.equal(typeof controller.openPushConversation, 'function')
+  assert.equal(await controller.openPushConversation(reference), peer)
+  assert.equal(openCount, 2)
+  assert.equal(snapshots.at(-1).conversation, conversation)
+  assert.deepEqual(snapshots.at(-1).messages.map(row => row.text), ['Offline'])
+  await controller.close()
 })

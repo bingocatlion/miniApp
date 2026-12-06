@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-06",
+  "task": "F7 12.3 Harmony host notification routing and offline catch-up",
+  "base_revision": "d8e43f22472b2babc8e70b47e189b60e68caf610",
+  "runtime": "two macOS Node N-API hosts, real local Auth and Wire2, Docker PostgreSQL 17",
+  "notification_input": "persisted private conversation reference supplied to the same controller and click payload parser as the ArkUI host",
+  "verification": {
+    "controller_red": "previous demo did not expose a notification conversation handler",
+    "host_unit_tests_passed": 17,
+    "harmony_wire2_contract_seconds": 4.49,
+    "android_system_notification_regression_seconds": 14.73,
+    "ios_system_notification_regression_seconds": 65.15,
+    "ios_regression_diagnostics": "XCTest passed. Xcode could not collect ancillary simulator diagnostics through default xcrun.",
+    "online_accounts_before_background_during_background_after_route": [
+      2,
+      1,
+      2
+    ],
+    "offline_history_positions": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "persisted_conversation_positions": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ]
+  },
+  "source_project": {
+    "native_sdk": "OpenHarmony Native SDK 5.0.1",
+    "elf_sha256_by_abi": {
+      "arm64-v8a": "9baaf5544725a8b3ea738693b19e200b32721f1521f76374ba4c7933f744d875",
+      "x86_64": "f19c7cf393baeff8bfa4c07f6f9a503f76f9ba2c09b11c520b9ccfbf2cc7c3f0"
+    },
+    "napi_module_registration_export": "RegisterMpSdkNapiModule",
+    "modules": [
+      "dimina",
+      "mp_sdk",
+      "mp_sdk_dimina",
+      "entry"
+    ],
+    "ability_launch_type": "singleton"
+  },
+  "pending": [
+    "ArkTS/Hvigor compile and signed Harmony HAP on a connected device",
+    "Harmony system notification shade click and provider delivery",
+    "APNs and FCM physical device delivery"
+  ]
+}

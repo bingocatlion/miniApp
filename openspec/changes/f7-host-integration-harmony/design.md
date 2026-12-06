@@ -78,6 +78,8 @@ iOS 演示从宿主窗口的生命周期暂停后台 IM 连接，并由 `UNUserN
 
 Android 演示在用户开启系统通知后启动 FCM token 获取和更新回调，由绑定的 IM 会话登记当前设备。整个应用进入后台时暂停 Wire2，前台 Activity 切换沿用连接。后台 `notification + data` 由系统展示，用户点击后，启动 Activity 仅向私有 IM Activity 转交 `session_ref`。SDK 在完成重连与同步后验证引用并读取当前账号可见的历史。
 
+Harmony 演示从通知授权和 Push Kit 获取 token，使用当前应用绑定登记。单实例 `EntryAbility` 在冷启动和已有实例收到通知时读取 `Want.parameters`，仅传递合法形状的私聊引用。Ability 进入后台暂停 Wire2，用户点击后恢复并等待 SDK 同步，再解析会话和加载历史。若进程重建，演示在当次重新导入测试配置后处理待打开引用。 [Push Kit 点击数据](https://developer.huawei.com/consumer/en/doc/HarmonyOS-Guides/push-send-alert/)
+
 Harmony 的 P2P 界面通过会话控制器映射实际 SDK 操作和界面快照。发现行按端点更新，页面退出后丢弃未完成操作的界面结果。两份真实 NAPI 会话在本机运行同一控制器，验证双向收发、离线投递及确认。ArkUI 渲染、HAR/HAP 构建和物理设备仍以设备验收为准。
 
 ### D9. JS 壳只交付最小集
