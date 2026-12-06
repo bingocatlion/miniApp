@@ -12,13 +12,14 @@
   - 进展（2026-11-02）：已实现，`rg -i 'uakweb|vben|agent-base' sdk/` 为 0，`UAKWEB_SDK_*` 改为 `MP_SDK_*`，包名改为 `co.mp.sdk` / `@mp/sdk-wasm`，本地 `brand-check: clean`；CI 品牌扫描 job 恢复后勾选。
   - 进展（2026-12-04）：共享门禁在 `sdk/` 增加 Vben 检查，SDK 跟踪文件无三种旧品牌命中。全仓品牌扫描与六项本机回归通过，远程 `rust.yml` 处于手动停用状态。 [修复回执](../../../docs/bugfix/BugFix-20261204-wire2-brand-gate.md)
   - 2026-12-06 本机工作流和扫描器合同通过 16 项。远端 `sdk-brand-check` 在 `b8d3493d` 上通过六项用例并返回 `brand-check: clean`。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md)
-- [ ] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
+- [x] 1.5 建立 SDK CI 骨架（主机单测、四目标 `cargo check`、clippy `-D warnings`）；验证 PR 上 SDK job 运行。依赖：f1 任务 2.9（`sdk.yml`）
   - 2026-12-05 修复 `sdk-core` 在原生 runner 启用 WASM 管理 feature 导致测试步骤退出的问题。原生默认与动画套件分别执行，三种管理 feature 通过矩阵独立验证预期拒绝。实际工作流 shell 的正反回归已在本机通过，远端作业验收仍待执行。 [回归记录](../../../docs/bugfix/BugFix-20261205-sdk-native-ci-management.md)
   - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
   - 2026-12-06 复现并清理 Rust 1.96 默认宿主库的 55 条严格 lint 诊断，`sdk-core` 已接入同一命令。默认配置本机通过，启用 IM 的严格检查和完整流水线继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md)
   - 2026-12-06 修复群聊 CDN 令牌选择和其余 IM 组合严格诊断。本机启用 `im,im-group,p2p,animation` 的严格 Clippy 通过并接入 `sdk-core`。完整四目标及远端验收继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md)
   - 2026-12-06 SDK 工作流加入独立的四目标必跑 `cargo check` 矩阵。缺少工具链、零个匹配行及错误的反查失败都能阻断 CI。完整远端结果继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md)
+  - 完成（2026-12-06）：GitHub PR #5 的 Linux 主机默认和动画套件分别通过 445 与 466 项，各有 51 项既有 ignored。默认和 IM 配置两条严格 Clippy 通过。同一 PR 合并构建的四个编译作业也已通过。 [SDK CI 作业](https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994557) [回执](../../../docs/gates/evidence/f6-remote-sdk-compile-matrix-20261206/receipt.json)
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）
 
@@ -53,8 +54,8 @@
   - 进展（2026-11-29）：原生 FFI 无 IM 的编译与 `mp-im-protocol` 依赖树反向断言均通过。本条继续跟踪移动端与 console 构建矩阵。
   - 进展（2026-12-04）：完成基础 Web 宿主及选配 IM 的实际 WASM 编译与依赖核对，原生三个管理 feature 均通过禁用反向编译。SC-04 现在对 Cargo 依赖图读取失败报错。完整移动端和控制台矩阵仍待验收。 [矩阵回归](../../../docs/bugfix/BugFix-20261204-sdk-feature-matrix.md)
   - 2026-12-05 本机完整矩阵退出 0。32 个编译组合、5 条预期拒绝断言和 15 项依赖图检查通过，合计 52 项，无跳过。G2 的远端 CI 回执由 2.10 继续跟踪。 [完整矩阵回执](../../../docs/gates/evidence/f6-sdk-feature-matrix-20261205/receipt.json)
-- [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
-  - 2026-12-06 `sdk-feature-matrix` 使用锁定依赖执行四个目标的完整编译和反向依赖行。待 CI 四项均通过后勾选。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md)
+- [x] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
+  - 完成（2026-12-06）：PR #5 的同一次合并构建在主机、Android ARM64、iOS ARM64 与 WASM 分别通过 25、3、3、19 项，零失败、零跳过。WASM 覆盖带和不带 IM 的宿主与三个控制台。 [G2 检查表](../../../docs/gates/G2-f2.md#f6-sdk-编译门禁) [CI 运行](https://github.com/bingocatlion/miniApp/actions/runs/47589722471)
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 

@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "scope": "F6 1.5 SDK pull-request CI and F6 2.10 G2 compile matrix",
+  "pull_request": 5,
+  "run_id": 47589722471,
+  "run_url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471",
+  "pull_request_head": "07179876cfb9b4ff1c0d5933acf9faf5af572421",
+  "base_revision": "6ab5630b29071f7d6fbcbe3e588efe04bd156f54",
+  "tested_merge_revision_short": "043cc53",
+  "matrix_jobs": [
+    {
+      "job_id": 145892994481,
+      "name": "sdk-feature-matrix (host, x86_64-unknown-linux-gnu, ubuntu-24.04)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994481",
+      "conclusion": "success",
+      "completed_at": "2026-12-06T00:55:49Z",
+      "log_sha256": "31e9bc39950442101f6390fc51f435bdde5cd135eb984b60a40abe338816fc07",
+      "target": "x86_64-unknown-linux-gnu",
+      "passed": 25,
+      "failed": 0,
+      "skipped": 0,
+      "rows": [
+        "core/host/default",
+        "core/host/minimal-native-tls",
+        "core/host/minimal-rustls-tls",
+        "core/host/file-only",
+        "core/host/updates-only",
+        "core/host/im+im-group+p2p+animation",
+        "core/host/im+client-storage-redb",
+        "core/host/im+client-storage-sqlite",
+        "core/host/management-dev-must-fail",
+        "core/host/management-tenant-must-fail",
+        "core/host/management-ops-must-fail",
+        "core/host/e2ee-must-fail",
+        "tree/host/default",
+        "tree/host/non-im",
+        "tree/host/im-control",
+        "tree/p2p-carrier",
+        "tree/host/no-management (SC-04)",
+        "bindings-ffi/host/default",
+        "bindings-ffi/host/non-im",
+        "tree/bindings-ffi/host/non-im",
+        "bindings-ffi/host/im-only",
+        "bindings-ffi/host/im-group",
+        "bindings-ffi/host/e2ee-must-fail",
+        "bindings-ffi/host/client-storage-redb",
+        "bindings-ffi/host/client-storage-sqlite"
+      ]
+    },
+    {
+      "job_id": 145892994607,
+      "name": "sdk-feature-matrix (aarch64-linux-android, aarch64-linux-android, ubuntu-24.04)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994607",
+      "conclusion": "success",
+      "completed_at": "2026-12-06T00:52:33Z",
+      "log_sha256": "e07226f9dee0bb17235dfdc4b8cd9d7c7f30d795bc8e7435d79c55697eab2348",
+      "target": "aarch64-linux-android",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "rows": [
+        "core/android",
+        "tree/android/non-im",
+        "bindings-ffi/android"
+      ]
+    },
+    {
+      "job_id": 145892994592,
+      "name": "sdk-feature-matrix (aarch64-apple-ios, aarch64-apple-ios, macos-15)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994592",
+      "conclusion": "success",
+      "completed_at": "2026-12-06T01:19:29Z",
+      "log_sha256": "61bdf02db37b76fcfa28595be974a503de177e1fbf6a0507dbbb48bc1d065732",
+      "target": "aarch64-apple-ios",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "rows": [
+        "core/ios",
+        "tree/ios/non-im",
+        "bindings-ffi/ios"
+      ]
+    },
+    {
+      "job_id": 145892994661,
+      "name": "sdk-feature-matrix (wasm32-unknown-unknown, wasm32-unknown-unknown, ubuntu-24.04)",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994661",
+      "conclusion": "success",
+      "completed_at": "2026-12-06T00:54:50Z",
+      "log_sha256": "0ad3da7f5b06ea91d17f863a8db37bb96bbfddcc7a052be2cbfff68f36e8ad0e",
+      "target": "wasm32-unknown-unknown",
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "rows": [
+        "core/wasm/console-dev",
+        "core/wasm/console-tenant",
+        "core/wasm/console-ops",
+        "core/wasm/management-all",
+        "core/wasm/host-im",
+        "core/wasm/host-non-im",
+        "tree/wasm/non-im",
+        "tree/wasm/console-dev",
+        "bindings-wasm/default",
+        "bindings-wasm/host-non-im",
+        "tree/bindings-wasm/host-non-im",
+        "bindings-wasm/host-im",
+        "bindings-wasm/js+indexeddb+client-storage-indexeddb",
+        "bindings-wasm/console-dev",
+        "tree/bindings-wasm/console-dev",
+        "bindings-wasm/console-tenant",
+        "tree/bindings-wasm/console-tenant",
+        "bindings-wasm/console-ops",
+        "tree/bindings-wasm/console-ops"
+      ]
+    }
+  ],
+  "host_job": {
+    "job_id": 145892994557,
+    "name": "sdk-core",
+    "url": "https://github.com/bingocatlion/miniApp/actions/runs/47589722471/job/145892994557",
+    "conclusion": "success",
+    "completed_at": "2026-12-06T00:54:00Z",
+    "log_sha256": "5011dd7c33b043c8f0dd566feb43bc625413add17cacf9d514aedf2ea5f1d852",
+    "test_suites": [
+      {
+        "configuration": "default",
+        "passed": 445,
+        "failed": 0,
+        "ignored": 51
+      },
+      {
+        "configuration": "animation",
+        "passed": 466,
+        "failed": 0,
+        "ignored": 51
+      }
+    ],
+    "strict_clippy_commands": [
+      "cargo clippy --locked -p mp-sdk-core --lib -- -D warnings",
+      "cargo clippy --locked -p mp-sdk-core --lib --features im,im-group,p2p,animation -- -D warnings"
+    ]
+  },
+  "matrix_summary": {
+    "passed": 50,
+    "failed": 0,
+    "skipped": 0
+  }
+}
