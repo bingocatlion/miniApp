@@ -165,6 +165,7 @@ AR_aarch64_linux_android="$ndk_bin/llvm-ar" \
 CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
 cargo rustc --locked -p mp-sdk-ffi --lib --crate-type cdylib --release \
   --target aarch64-linux-android --no-default-features --features android,host -- \
+  -Cllvm-args=-outliner-benefit-threshold=32 \
   -Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,--icf=safe -Clink-arg=-Wl,-O2
 "$ndk_bin/llvm-strip" --strip-all -o "$stripped_library" target/aarch64-linux-android/release/libmp_sdk_ffi.so
 wc -c "$stripped_library"
@@ -172,7 +173,9 @@ wc -c "$stripped_library"
 
 2026-12-06 的对照记录包含原构建、仅修改链接参数的构建，以及调整正则依赖后的构建。三份均保留相同的非 IM 宿主 UDL。 [实测数据](../../../sdk/size-report.json)
 
-Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。第三个参数可指定较高的 API 下限。API 23 起可使用 Android 压缩重定位，脚本按下限选择编码并核对 ELF 标记。报告按实际的 API 下限记录。 [Android NDK 构建系统指南](https://android.googlesource.com/platform/ndk/+/ndk-r28-release/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)
+Android 测量脚本默认使用 SDK AAR 的 API 21 下限，输出剥离后的库、ELF 段、导出名称、UDL 和 JSON 报告。ARM64 体积构建把 LLVM 重复指令提取的最小收益设为 32 字节，并记录在 `profile_overrides`。同配置用于宿主和动画增量两组。对照测量中，减少短函数的异常展开条目让整库缩小 380,592 字节。 [构建与设备回执](../../gates/evidence/f6-android-arm64-outlining-20261206/receipt.json)
+
+第三个参数可指定较高的 API 下限。API 23 起可使用 Android 压缩重定位，脚本按下限选择编码并核对 ELF 标记。报告按实际的 API 下限记录。 [Android NDK 构建系统指南](https://android.googlesource.com/platform/ndk/+/ndk-r28-release/docs/BuildSystemMaintainers.md#relr-and-relocation-packing)
 
 ## 7. 验收清单
 

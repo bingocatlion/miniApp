@@ -175,6 +175,13 @@ test('the SDK workflow runs the shared SDK branding gate independently of Rust C
   assert.match(section, /^      - run: node scripts\/ci\/brand-check\.mjs$/m);
 });
 
+test('the Android ARM64 size build applies and records the measured outliner threshold', () => {
+  const builder = readFileSync(new URL('../../sdk/scripts/measure-android-host-size.sh', import.meta.url), 'utf8');
+  assert.match(builder, /^outliner_benefit_bytes=32$/m);
+  assert.match(builder, /cargo rustc[\s\S]*?"-Cllvm-args=-outliner-benefit-threshold=\$outliner_benefit_bytes"/);
+  assert.match(builder, /"outliner_benefit_bytes": outliner_benefit_bytes/);
+});
+
 test('the SDK workflow measures both native hosts and publishes the combined size report even on failure', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   const native = workflow.split('\n  sdk-native-size:\n')[1]?.split(/\n {2}[a-z][a-z0-9-]+:\n/)[0];

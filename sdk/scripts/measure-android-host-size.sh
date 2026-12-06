@@ -34,6 +34,8 @@ export CC_aarch64_linux_android="$clang"
 export CXX_aarch64_linux_android="${clang}++"
 export AR_aarch64_linux_android="$bin/llvm-ar"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+# Small outlined functions save instructions but still carry exception-unwind entries.
+outliner_benefit_bytes=32
 flags=("-z,max-page-size=16384" --icf=safe -O2)
 if (( api >= 23 )); then
     flags+=(--pack-dyn-relocs=android)
@@ -48,6 +50,7 @@ done
 package="$(cargo pkgid --locked -p mp-sdk-ffi)"
 cargo rustc --locked -p mp-sdk-ffi --lib --crate-type cdylib --target aarch64-linux-android \
     --release --no-default-features --features "$features" --message-format=json-render-diagnostics -- \
+    "-Cllvm-args=-outliner-benefit-threshold=$outliner_benefit_bytes" \
     "${link_args[@]}" "-Clink-arg=-Wl,-Map=$output/link.map" > "$output/cargo.jsonl"
 library="$(jq -er --arg package "$package" '
     select(.reason == "compiler-artifact" and .package_id == $package and .target.name == "mp_sdk_ffi")
@@ -64,7 +67,7 @@ artifact="$output/libmp_sdk_ffi.so"
 "$bin/llvm-size" -A "$artifact" > "$output/sections.txt"
 python3 scripts/ci/verify_native_sdk_surface.py "$artifact"
 
-PYTHONPATH=scripts/ci python3 - "$output" "$ndk" "$api" "$features" "${flags[@]}" <<'PY'
+PYTHONPATH=scripts/ci python3 - "$output" "$ndk" "$api" "$features" "$outliner_benefit_bytes" "${flags[@]}" <<'PY'
 import hashlib
 import json
 import os
@@ -78,6 +81,7 @@ from verify_android_aar import verify_elf_header
 output, ndk = map(Path, sys.argv[1:3])
 api = int(sys.argv[3])
 features = sys.argv[4].split(",")
+outliner_benefit_bytes = int(sys.argv[5])
 library = (output / "libmp_sdk_ffi.so").read_bytes()
 verify_elf_header(library[:20], "arm64-v8a")
 exports_file = (output / "exports.txt").read_bytes()
@@ -114,8 +118,13 @@ result = {
     "target": "aarch64-linux-android",
     "features": features,
     "default_features": False,
-    "profile_overrides": {"opt_level": "z", "lto": "fat", "codegen_units": 1},
-    "linker_flags": sys.argv[5:],
+    "profile_overrides": {
+        "opt_level": "z",
+        "lto": "fat",
+        "codegen_units": 1,
+        "outliner_benefit_bytes": outliner_benefit_bytes,
+    },
+    "linker_flags": sys.argv[6:],
     "sqlite_cflags": os.getenv("LIBSQLITE3_FLAGS", ""),
     "bytes": len(library),
     "budget_bytes": None if animation else budget,

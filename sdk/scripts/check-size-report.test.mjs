@@ -11,7 +11,7 @@ const revision = 'c'.repeat(40);
 const androidBudget = 6 * 1024 * 1024;
 const androidBuild = {
   rustc: 'rustc 1.96.0', android_ndk: '27.2.12479018',
-  profile_overrides: { opt_level: 'z', lto: 'fat', codegen_units: 1 },
+  profile_overrides: { opt_level: 'z', lto: 'fat', codegen_units: 1, outliner_benefit_bytes: 32 },
   linker_flags: ['-z,max-page-size=16384', '--icf=safe', '-O2', '--pack-dyn-relocs=none'],
   minimum_load_alignment: 16384, packed_relocations: false, sqlite_cflags: '',
 };
@@ -129,19 +129,24 @@ test('animation fails outside the inclusive 20 percent estimate interval', t => 
 });
 
 test('animation measurements from mismatched builds fail without losing total sizes', t => {
-  const f = fixture(t);
-  Object.assign(f.measurements.android, androidBuild);
-  f.measurements['android-animation'] = {
-    ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
-    sqlite_cflags: '-USQLITE_ENABLE_FTS5',
-  };
-  const result = f.run();
-  assert.equal(result.status, 1, result.stderr || result.stdout);
-  const { artifacts, featureDeltas, problems } = result.report();
-  assert.equal(artifacts.length, 6);
-  assert.ok(artifacts.every(artifact => artifact.passed));
-  assert.equal(featureDeltas[0].measuredDeltaBytes, null);
-  assert.ok(problems.includes('animation needs comparable Android host builds with and without the feature'));
+  for (const changedBuild of [
+    { sqlite_cflags: '-USQLITE_ENABLE_FTS5' },
+    { profile_overrides: { ...androidBuild.profile_overrides, outliner_benefit_bytes: 64 } },
+  ]) {
+    const f = fixture(t);
+    Object.assign(f.measurements.android, androidBuild);
+    f.measurements['android-animation'] = {
+      ...f.measurements.android, features: ['android', 'host', 'animation'], bytes: androidBudget + 1_000_000,
+      ...changedBuild,
+    };
+    const result = f.run();
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    const { artifacts, featureDeltas, problems } = result.report();
+    assert.equal(artifacts.length, 6);
+    assert.ok(artifacts.every(artifact => artifact.passed));
+    assert.equal(featureDeltas[0].measuredDeltaBytes, null);
+    assert.ok(problems.includes('animation needs comparable Android host builds with and without the feature'));
+  }
 });
 
 test('the requested animation report fails closed when the artifact is missing', t => {
