@@ -2,7 +2,7 @@
 
 IM G2 的便携路由和兼容宿主作业均在编译时报告 `E0425`。本机用同一组 `diesel-backend,im` 复现。修复后，Open 服务面选择随 Diesel 装配编译，平台 Open 和 OAuth 路由继续由 `miniapp-sdk-oauth` 控制。 [故障与处理](../bugfix/BugFix-20261206-im-portable-open-bootstrap.md)
 
-便携路由 4 项、兼容宿主认证 29 项通过。IM 宿主与独立网关的迁移依赖边界通过。 [机器回执](../gates/evidence/f5-local-im-portable-open-bootstrap-20261206/receipt.json)
+便携和默认平台路由各 4 项通过。使用相同 feature 构建的宿主测试二进制复跑兼容作业的全部 9 组过滤，402 项通过，无跳过。IM 宿主与独立网关的迁移依赖边界通过。 [机器回执](../gates/evidence/f5-local-im-portable-open-bootstrap-20261206/receipt.json)
 
 IM G2 过滤规则补齐 `crates/mp-server/src/main.rs`。新增断言在旧工作流上复现漏触发，更新后工作流合同 19 项通过。
 

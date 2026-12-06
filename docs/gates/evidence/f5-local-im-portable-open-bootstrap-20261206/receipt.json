@@ -42,7 +42,9 @@
       }
     ],
     "platform_route_contracts_passed": 4,
-    "im_g2_workflow_trigger_contracts_passed": 19
+    "im_g2_workflow_trigger_contracts_passed": 19,
+    "compatibility_workflow_test_groups": 9,
+    "compatibility_workflow_bin_passed": 402
   },
   "sdk_workflow_state_after_enable": "active",
   "performance_review": {
