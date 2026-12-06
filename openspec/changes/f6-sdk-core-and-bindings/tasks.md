@@ -17,6 +17,7 @@
   - 2026-12-05 定向清理 `mp-contract` 的 dev 制品后，在 macOS ARM64 执行 SDK 工作流的两条实际命令。默认套件 396 项通过，动画套件 410 项通过，均零失败，各有 51 项既有 ignored。PR 上的 SDK 作业仍待验收。 [原生测试回执](../../../docs/gates/evidence/f6-sdk-native-suites-20261205/receipt.json)
   - 决定（2026-11-02）：建 SDK CI 时一并清理 clippy：`--features im` 下上游 `group_channel_session_impl/common.rs:1125` 的拒绝级 `never_loop` 与 116 个警告、默认构建 52 个上游警告，清理后开 `-D warnings`。
   - 2026-12-06 复现并清理 Rust 1.96 默认宿主库的 55 条严格 lint 诊断，`sdk-core` 已接入同一命令。默认配置本机通过，启用 IM 的严格检查和完整流水线继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md)
+  - 2026-12-06 修复群聊 CDN 令牌选择和其余 IM 组合严格诊断。本机启用 `im,im-group,p2p,animation` 的严格 Clippy 通过并接入 `sdk-core`。完整四目标及远端验收继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md)
 
 ## 2. feature 矩阵与模块门控（第 2–6 周，C1）
 

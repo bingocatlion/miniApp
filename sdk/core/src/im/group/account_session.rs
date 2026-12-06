@@ -9747,8 +9747,8 @@ fn data_json_value(raw: String) -> DataJson {
 fn decode_assistant_response_data_json(data: Option<DataJson>) -> Result<AssistantCommandResponse> {
     let raw = data
         .and_then(|value| value.kind)
-        .and_then(|kind| match kind {
-            data_json::Kind::DataJson(inner) => Some(inner.data),
+        .map(|kind| match kind {
+            data_json::Kind::DataJson(inner) => inner.data,
         })
         .ok_or_else(|| SdkError::Serialization("missing bots.sendCustomRequest result".into()))?;
 

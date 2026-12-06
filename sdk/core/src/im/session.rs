@@ -578,11 +578,7 @@ impl PeerCertificate {
     async fn verify_local(&self, sdk: &MpSdk) -> SdkResult<crate::p2p::P2pCertificateIdentity> {
         let keys = sdk.auth().device_issuer_jwks(sdk.runtime()).await?;
         let signer = sdk.device_sessions()?.signer();
-        Ok(crate::p2p::P2pCertificateIdentity::from_issuer_response(
-            self.wire.clone(),
-            signer,
-            &keys,
-        )?)
+        crate::p2p::P2pCertificateIdentity::from_issuer_response(self.wire.clone(), signer, &keys)
     }
 }
 

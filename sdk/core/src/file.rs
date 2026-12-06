@@ -547,7 +547,12 @@ impl FileClient {
         ))
     }
 
+    /// Generates the V5 ID with the explicit file and media variant fields.
     #[cfg(feature = "im")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Forwards the V5 media fields to the shared ID encoder"
+    )]
     async fn generate_client_file_id_with_media(
         &self,
         encrypt_type: Option<i32>,
@@ -1397,9 +1402,7 @@ impl FileClient {
 
     #[cfg(feature = "im")]
     fn metadata_hint_from_download_response(response: &FileDownloadResponse) -> FileMetadataHint {
-        let mut hint = FileMetadataHint::default();
-        hint.mime_type = response.content_type.clone();
-        hint.media_metadata_json = response.media_metadata.as_ref().map(|metadata| {
+        let media_metadata_json = response.media_metadata.as_ref().map(|metadata| {
             serde_json::json!({
                 "duration_ms": metadata.duration_ms,
                 "width": metadata.width,
@@ -1413,7 +1416,7 @@ impl FileClient {
             })
             .to_string()
         });
-        hint.media_relation_json = response.media_relation.as_ref().map(|relation| {
+        let media_relation_json = response.media_relation.as_ref().map(|relation| {
             serde_json::json!({
                 "media_role": relation.media_role,
                 "relation_flags": relation.relation_flags,
@@ -1426,7 +1429,12 @@ impl FileClient {
             })
             .to_string()
         });
-        hint
+        FileMetadataHint {
+            mime_type: response.content_type.clone(),
+            media_metadata_json,
+            media_relation_json,
+            ..Default::default()
+        }
     }
 
     fn build_range_header(range_start: Option<i64>, range_end: Option<i64>) -> Option<String> {

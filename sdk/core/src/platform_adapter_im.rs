@@ -387,8 +387,8 @@ fn pick_im_dc_option(snapshot: &DcOptionsSnapshot) -> Option<im_protocol::protoc
 }
 
 fn normalize_dc_snapshot_from_config(config: Option<Config>) -> Option<DcOptionsSnapshot> {
-    let ctor = config?.kind.and_then(|kind| match kind {
-        im_protocol::protocol::config::Kind::Config(value) => Some(value),
+    let ctor = config?.kind.map(|kind| match kind {
+        im_protocol::protocol::config::Kind::Config(value) => value,
     })?;
     let now = crate::time::utc_now().timestamp();
     Some(DcOptionsSnapshot {
@@ -1001,7 +1001,7 @@ fn message_matches_read_rule(message: &Message, rule: &MessageReadRule) -> bool 
         .is_some_and(|max_timestamp_ms| message.timestamp <= max_timestamp_ms)
 }
 
-fn apply_message_read_rules(messages: &mut Vec<Message>, rules: &[MessageReadRule]) {
+fn apply_message_read_rules(messages: &mut [Message], rules: &[MessageReadRule]) {
     if rules.is_empty() {
         return;
     }
@@ -1205,10 +1205,10 @@ fn message_from_uk_message(message: &UkMessage, current_user_id: i64) -> Option<
 }
 
 fn text_with_entities_text(value: Option<&TextWithEntities>) -> Option<String> {
-    match value?.kind.as_ref() {
-        Some(text_with_entities::Kind::TextWithEntities(inner)) => Some(inner.text.clone()),
-        None => None,
-    }
+    value?
+        .kind
+        .as_ref()
+        .map(|text_with_entities::Kind::TextWithEntities(inner)| inner.text.clone())
 }
 
 fn message_from_encrypted_message(
@@ -1644,6 +1644,13 @@ pub trait PlatformTransport: Send + Sync {
 pub struct NativePlatformAdapter {
     config: Option<PlatformConfig>,
     initialized: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for NativePlatformAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -3894,6 +3901,12 @@ pub struct InMemoryStorage {
     session_data: Arc<RwLock<HashMap<String, Vec<u8>>>>,
 }
 
+impl Default for InMemoryStorage {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl InMemoryStorage {
     pub fn new() -> Self {
         Self {
@@ -3979,6 +3992,13 @@ pub struct NativeTcpTransport {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl Default for NativeTcpTransport {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl NativeTcpTransport {
     pub fn new() -> Self {
         Self { connected: false }
@@ -4034,6 +4054,13 @@ impl PlatformTransport for NativeTcpTransport {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct NativeWebSocketTransport {
     connected: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for NativeWebSocketTransport {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

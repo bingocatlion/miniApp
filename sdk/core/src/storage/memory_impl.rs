@@ -102,7 +102,7 @@ impl SdkStorage for MemorySdkStorage {
             })
             .map(|(_, message)| message.clone())
             .collect();
-        result.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        result.sort_by_key(|message| std::cmp::Reverse(message.timestamp));
         result.truncate(limit);
         Ok(result)
     }
@@ -201,7 +201,7 @@ impl SdkStorage for MemorySdkStorage {
             })
             .map(|(_, message)| message.clone())
             .collect();
-        result.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+        result.sort_by_key(|message| std::cmp::Reverse(message.timestamp));
         result.truncate(limit);
         Ok(result)
     }

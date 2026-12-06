@@ -363,12 +363,14 @@ impl SdkClient {
         // Initialize storage manager with runtime backend preference support.
         #[cfg(not(target_arch = "wasm32"))]
         let storage_manager: Arc<dyn StorageManager> = {
-            let mut storage_config = StorageConfig::default();
-            storage_config.app_id = self.config.app_id.max(0);
+            let mut storage_config = StorageConfig {
+                app_id: self.config.app_id.max(0),
+                preferred_backend: self.config.storage_backend.clone(),
+                ..Default::default()
+            };
             if let Some(layout) = storage_layout.as_ref() {
                 storage_config.storage_path = Some(layout.messaging_db_path());
             }
-            storage_config.preferred_backend = self.config.storage_backend.clone();
 
             if matches!(
                 self.config.storage_backend.as_ref(),
@@ -425,8 +427,8 @@ impl SdkClient {
                 "placeholder rpc transport is disabled; initialize with initialize_with_protocol_runtime()/initialize_with_rpc_transport(), or explicitly enable allow_placeholder_rpc_transport in SdkConfig",
             ));
         }
-        let rpc_transport: Arc<dyn SessionRpcTransport> = rpc_transport_override
-            .unwrap_or_else(|| Arc::new(SdkClientLocalRpcTransport::default()));
+        let rpc_transport: Arc<dyn SessionRpcTransport> =
+            rpc_transport_override.unwrap_or_else(|| Arc::new(SdkClientLocalRpcTransport));
         if use_local_rpc_placeholder {
             tracing::warn!(
                 "SDK initialized without explicit RPC transport; sdk_api RPC calls will fail fast until transport is wired via initialize_with_protocol_runtime()/initialize_with_rpc_transport()/rewire_sdk_api_with_protocol_runtime()"

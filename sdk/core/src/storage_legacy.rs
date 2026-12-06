@@ -957,8 +957,7 @@ impl RusqliteStorage {
 
         let message_ids = message_ids.to_vec();
         self.with_connection(move |conn| {
-            let placeholders = std::iter::repeat("?")
-                .take(message_ids.len())
+            let placeholders = std::iter::repeat_n("?", message_ids.len())
                 .collect::<Vec<_>>()
                 .join(", ");
             let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);
@@ -1055,8 +1054,7 @@ impl RusqliteStorage {
 
                 if ids.len() > *limit {
                     let to_delete = &ids[*limit..];
-                    let placeholders = std::iter::repeat("?")
-                        .take(to_delete.len())
+                    let placeholders = std::iter::repeat_n("?", to_delete.len())
                         .collect::<Vec<_>>()
                         .join(", ");
                     let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);

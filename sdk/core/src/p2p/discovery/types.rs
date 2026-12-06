@@ -70,6 +70,10 @@ impl P2pDiscoveryPeer {
 }
 
 /// State transition produced by inserting or expiring a LAN advertisement.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Preserves the public event payload types"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum P2pDiscoveryCacheEvent {
     Discovered {

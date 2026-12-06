@@ -3765,10 +3765,8 @@ fn collect_channel_ids_from_update(update: &UkUpdate, target: &mut HashSet<i64>)
                 target.insert(value.channel_id);
             }
         }
-        Some(uk_update::Kind::UpdateChannelTooLong(value)) => {
-            if value.channel_id > 0 {
-                target.insert(value.channel_id);
-            }
+        Some(uk_update::Kind::UpdateChannelTooLong(value)) if value.channel_id > 0 => {
+            target.insert(value.channel_id);
         }
         _ => {}
     }

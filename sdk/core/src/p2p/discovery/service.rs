@@ -51,7 +51,6 @@ where
 /// SDK discovery service that validates backend events and owns the peer cache.
 #[derive(Clone)]
 pub struct P2pDiscoveryService<B> {
-    app_id: i64,
     local_advertisement: P2pDiscoveryAdvertisement,
     backend: B,
     cache: Arc<Mutex<P2pDiscoveryCache>>,
@@ -64,7 +63,6 @@ where
     /// Create a discovery service for one app scope.
     pub fn new(app_id: i64, local_advertisement: P2pDiscoveryAdvertisement, backend: B) -> Self {
         Self {
-            app_id,
             local_advertisement,
             backend,
             cache: Arc::new(Mutex::new(P2pDiscoveryCache::new(app_id))),
@@ -118,8 +116,6 @@ where
     pub fn list_peers(&self, app_id: i64) -> Vec<P2pDiscoveryPeer> {
         if let Ok(cache) = self.cache.try_lock() {
             cache.list_peers(app_id)
-        } else if app_id == self.app_id {
-            Vec::new()
         } else {
             Vec::new()
         }

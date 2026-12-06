@@ -79,7 +79,7 @@ impl Submission {
         validate_client_id(id)?;
         match envelope.payload.as_ref() {
             Some(message_envelope::Payload::Plain(_)) => {}
-            Some(message_envelope::Payload::Sealed(_)) => return Err(encryption_disabled().into()),
+            Some(message_envelope::Payload::Sealed(_)) => return Err(encryption_disabled()),
             None => return Err(SdkError::InvalidInput("message payload is required".into())),
         }
         let digest = Sha256::digest(id.as_bytes());
@@ -157,7 +157,7 @@ async fn send(
                 },
             ..
         }) => Ok((None, Some(code))),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 

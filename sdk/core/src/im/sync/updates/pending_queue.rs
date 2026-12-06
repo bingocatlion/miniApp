@@ -14,6 +14,12 @@ pub struct PendingUpdateQueue {
     pub channel_queues: std::collections::HashMap<i64, Vec<PendingUpdate>>,
 }
 
+impl Default for PendingUpdateQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PendingUpdateQueue {
     pub fn new() -> Self {
         Self::with_limit(usize::MAX)

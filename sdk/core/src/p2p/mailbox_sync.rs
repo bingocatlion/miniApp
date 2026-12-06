@@ -250,7 +250,7 @@ where
                 target_device_id: signal.target_device_id,
                 signal_type: call_signal_type_from_protocol(signal.signal_type),
                 encrypted_signal: signal.encrypted_signal,
-                created_at: signal.created_at.min(i64::MAX) as u64,
+                created_at: signal.created_at as u64,
             })
             .await
     }

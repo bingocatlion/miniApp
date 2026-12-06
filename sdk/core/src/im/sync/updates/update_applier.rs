@@ -981,9 +981,7 @@ async fn delete_grouped_messages(
 }
 
 fn extract_quick_reply_summary(quick_reply_value: &QuickReply) -> Option<(i32, i32)> {
-    let quick_reply = match quick_reply_value.kind.as_ref()? {
-        quick_reply::Kind::QuickReply(value) => value,
-    };
+    let quick_reply::Kind::QuickReply(quick_reply) = quick_reply_value.kind.as_ref()?;
     if quick_reply.shortcut_id <= 0 {
         return None;
     }
@@ -3725,9 +3723,7 @@ fn extract_notify_settings_mute_until(
 }
 
 fn extract_folder_peer_assignment(folder_peer_value: &FolderPeer) -> Option<(i32, i64, i32)> {
-    let inner = match folder_peer_value.kind.as_ref()? {
-        folder_peer::Kind::FolderPeer(value) => value,
-    };
+    let folder_peer::Kind::FolderPeer(inner) = folder_peer_value.kind.as_ref()?;
     let (peer_type, peer_id) = extract_peer_coords(inner.peer.as_ref())?;
     Some((peer_type, peer_id, inner.folder_id))
 }
@@ -4463,10 +4459,7 @@ async fn resolve_local_request_id_from_random_id(
 
     let pending_requests = storage.get_pending_requests().await?;
     for pending_request in pending_requests {
-        if pending_request_random_ids(&pending_request)
-            .iter()
-            .any(|current| *current == random_id)
-        {
+        if pending_request_random_ids(&pending_request).contains(&random_id) {
             return Ok(Some(pending_request.local_request_id));
         }
     }
@@ -4872,9 +4865,7 @@ fn local_message_from_group_call_update(
         return None;
     }
     let message = update.message.as_ref()?;
-    let group_call_message = match message.kind.as_ref()? {
-        group_call_message::Kind::GroupCallMessage(value) => value,
-    };
+    let group_call_message::Kind::GroupCallMessage(group_call_message) = message.kind.as_ref()?;
 
     let (from_id_type, from_id) =
         extract_peer_coords(group_call_message.from_id.as_ref()).unwrap_or_default();
@@ -4927,6 +4918,11 @@ fn local_message_from_group_call_encrypted_update(
     ))
 }
 
+/// Initializes a synthetic message from the protocol event's original fields.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keeps the message and sender fields explicit across four event constructors"
+)]
 fn make_synthetic_local_message(
     peer_type: i32,
     peer_id: i64,

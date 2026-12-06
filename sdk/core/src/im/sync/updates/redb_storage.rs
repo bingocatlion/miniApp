@@ -1605,7 +1605,7 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 }
                 messages.push(Self::decode::<LocalMessage>(value.value())?);
             }
-            messages.sort_by(|a, b| b.message_id.cmp(&a.message_id));
+            messages.sort_by_key(|message| std::cmp::Reverse(message.message_id));
             messages.truncate(limit);
             return Ok(messages);
         }
@@ -1649,7 +1649,7 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                 }
                 messages.push(Self::decode::<LocalMessage>(value.value())?);
             }
-            messages.sort_by(|a, b| a.message_id.cmp(&b.message_id));
+            messages.sort_by_key(|a| a.message_id);
             messages.truncate(limit);
             return Ok(messages);
         }
@@ -3211,7 +3211,7 @@ impl UpdatesStorage for RedbUpdatesStorageScope<'_, '_> {
                             .push((key.clone(), message.message_id));
                     }
                     for rows in rows_by_peer.values_mut() {
-                        rows.sort_by(|a, b| b.1.cmp(&a.1));
+                        rows.sort_by_key(|row| std::cmp::Reverse(row.1));
                         if rows.len() <= limit {
                             continue;
                         }

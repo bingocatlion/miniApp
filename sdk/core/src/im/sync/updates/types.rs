@@ -500,20 +500,19 @@ impl LocalUser {
 }
 
 /// 用户在线状态
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub enum UserStatus {
+    #[default]
     Empty,
-    Online { expires: i64 },
-    Offline { was_online: i64 },
+    Online {
+        expires: i64,
+    },
+    Offline {
+        was_online: i64,
+    },
     Recently,
     LastWeek,
     LastMonth,
-}
-
-impl Default for UserStatus {
-    fn default() -> Self {
-        Self::Empty
-    }
 }
 
 // ---------------------------------------------------------------------------

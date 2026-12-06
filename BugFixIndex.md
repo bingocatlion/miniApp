@@ -776,3 +776,4 @@
 | 2026-12-06 | BF-20261206-HARMONY-DELIST-FIXTURE-01 | Harmony 冷启动断网夹具误返回 HTTP 502 | F7 / 分发验收 | 重开 SDK 会先登记设备，夹具只对启动检查断开连接 | 分别切断已登记实例的启动检查和重开实例的设备登记，三次返回持久化的 9018 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-harmony-delisted.md) |
 | 2026-12-06 | BF-20261206-SDK-BRAND-CI-01 | SDK CI 未执行品牌扫描 | F6 / SDK CI | 共享扫描只挂在停用的 Rust 工作流 | 工作流接入红绿对照、六项扫描器合同和实际源码扫描 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-brand-ci.md) |
 | 2026-12-06 | BF-20261206-SDK-CORE-CLIPPY-01 | SDK CI 缺少默认宿主严格 Clippy | F6 / SDK CI | 工作流只跑原生测试，默认库的 lint 诊断未进入门禁 | Rust 1.96 严格检查、遥测原因边界和工作流接入回归 | [详情](docs/bugfix/BugFix-20261206-sdk-core-strict-clippy.md) |
+| 2026-12-06 | BF-20261206-SDK-IM-CLIPPY-01 | IM 配置无法通过 SDK 严格 Clippy | F6 / SDK CI | 群聊 CDN 令牌用单次返回的循环选候选值，IM 构建另有存储和传输告警 | IM 组合严格检查、原生库测试及 WASM 编译 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-im-strict-clippy.md) |

@@ -847,20 +847,12 @@ fn normalize_cdn_file_id_candidate(raw_token: &str) -> Option<String> {
         return Some(file_id);
     }
 
-    for decoded in [
-        decode_token_candidate_as_utf8(raw, |v| BASE64_URL_SAFE_NO_PAD.decode(v)),
-        decode_token_candidate_as_utf8(raw, |v| BASE64_STANDARD.decode(v)),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if let Some(file_id) = extract_file_id_from_web_url(&decoded) {
-            return Some(file_id);
-        }
-        return Some(decoded);
-    }
-
-    Some(raw.to_string())
+    let decoded = decode_token_candidate_as_utf8(raw, |value| BASE64_URL_SAFE_NO_PAD.decode(value))
+        .or_else(|| decode_token_candidate_as_utf8(raw, |value| BASE64_STANDARD.decode(value)));
+    Some(match decoded {
+        Some(decoded) => extract_file_id_from_web_url(&decoded).unwrap_or(decoded),
+        None => raw.to_owned(),
+    })
 }
 
 fn normalize_cdn_file_token(method: &str, file_token: &[u8]) -> Result<Vec<u8>> {
@@ -919,6 +911,7 @@ fn ensure_e2ee_key_len(method: &str, field: &str, data: &[u8], expected: usize) 
 }
 
 /// Preserves the stable diagnostic for a group or channel recall rejected by the local window.
+#[cfg(feature = "im-group")]
 fn recall_window_expired() -> SdkError {
     const CONTEXT: &str = "cannot recall message: 2 minute window has expired";
     SdkError::InternalError(CONTEXT.into()).with_debug_context(CONTEXT)
@@ -1111,9 +1104,7 @@ fn extract_message_view_counts(
         .ok_or_else(|| {
             SdkError::InternalError("missing messages.getMessagesViews result".into())
         })?;
-    let inner = match result {
-        protocol::messages_message_views::Kind::MessagesMessageViews(inner) => inner,
-    };
+    let protocol::messages_message_views::Kind::MessagesMessageViews(inner) = result;
 
     Ok(inner
         .views
@@ -1138,9 +1129,7 @@ fn extract_message_views_summary(
         .ok_or_else(|| {
             SdkError::InternalError("missing messages.getMessagesViews result".into())
         })?;
-    let inner = match result {
-        protocol::messages_message_views::Kind::MessagesMessageViews(inner) => inner,
-    };
+    let protocol::messages_message_views::Kind::MessagesMessageViews(inner) = result;
 
     Ok(requested_message_ids
         .iter()
@@ -1364,9 +1353,7 @@ fn extract_discussion_unread_count(
         .ok_or_else(|| {
             SdkError::InternalError("missing messages.getDiscussionMessage result".into())
         })?;
-    let inner = match result {
-        protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,
-    };
+    let protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) = result;
     Ok(inner.unread_count)
 }
 
@@ -1388,9 +1375,7 @@ fn extract_discussion_summary(
         .ok_or_else(|| {
             SdkError::InternalError("missing messages.getDiscussionMessage result".into())
         })?;
-    let inner = match result {
-        protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) => inner,
-    };
+    let protocol::messages_discussion_message::Kind::MessagesDiscussionMessage(inner) = result;
     let message_ids = inner
         .messages
         .iter()
@@ -1484,9 +1469,7 @@ fn extract_read_mentions_pts(response: MessagesReadMentionsResponse) -> Result<i
         .result
         .and_then(|value| value.kind)
         .ok_or_else(|| SdkError::InternalError("missing messages.readMentions result".into()))?;
-    let inner = match result {
-        protocol::messages_affected_history::Kind::MessagesAffectedHistory(inner) => inner,
-    };
+    let protocol::messages_affected_history::Kind::MessagesAffectedHistory(inner) = result;
     Ok(inner.pts)
 }
 
@@ -1587,8 +1570,8 @@ fn extract_peer_settings_summary(
                 .settings
                 .as_ref()
                 .and_then(|value| value.kind.as_ref());
-            let ctor = settings.and_then(|value| match value {
-                protocol::peer_settings::Kind::PeerSettings(inner) => Some(inner),
+            let ctor = settings.map(|value| match value {
+                protocol::peer_settings::Kind::PeerSettings(inner) => inner,
             });
             Ok(PeerSettingsSummary {
                 related_chats_count: i32::try_from(inner.chats.len()).unwrap_or(i32::MAX),
@@ -1802,9 +1785,7 @@ fn extract_suggested_dialog_filters_summary(
         .result
         .iter()
         .filter_map(|item| {
-            let inner = match item.kind.as_ref()? {
-                protocol::dialog_filter_suggested::Kind::DialogFilterSuggested(inner) => inner,
-            };
+            let protocol::dialog_filter_suggested::Kind::DialogFilterSuggested(inner) = item.kind.as_ref()?;
             let filter = summarize_dialog_filter(inner.filter.as_ref()?)?;
             Some(SuggestedDialogFilterSummary {
                 description: inner.description.clone(),
@@ -2154,9 +2135,7 @@ fn recent_sticker_emoticons_for_document(
         let Some(pack_kind) = pack.kind.as_ref() else {
             continue;
         };
-        let inner = match pack_kind {
-            sticker_pack::Kind::StickerPack(inner) => inner,
-        };
+        let sticker_pack::Kind::StickerPack(inner) = pack_kind;
         if !inner.documents.contains(&document_id) {
             continue;
         }

@@ -104,6 +104,8 @@ jobs:
           cargo test --locked -p mp-sdk-core --features animation
       - name: Check the default SDK core with strict Clippy
         run: cargo clippy --locked -p mp-sdk-core --lib -- -D warnings
+      - name: Check the IM SDK core with strict Clippy
+        run: cargo clippy --locked -p mp-sdk-core --lib --features im,im-group,p2p,animation -- -D warnings
 
   sdk-wasm:
     runs-on: ubuntu-24.04

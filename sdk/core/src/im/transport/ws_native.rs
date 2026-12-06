@@ -25,25 +25,25 @@ impl WsIoSocket {
 }
 
 pub enum WsIo {
-    TCP(WsIoSocket),
+    Tcp(WsIoSocket),
 }
 
 impl WsIo {
     fn ws_stream(&mut self) -> &mut Underlying {
         match self {
-            WsIo::TCP(socket) => &mut socket.ws,
+            WsIo::Tcp(socket) => &mut socket.ws,
         }
     }
 
     fn read_buffer(&self) -> &Bytes {
         match self {
-            WsIo::TCP(socket) => &socket.read_buffer,
+            WsIo::Tcp(socket) => &socket.read_buffer,
         }
     }
 
     fn read_buffer_mut(&mut self) -> &mut Bytes {
         match self {
-            WsIo::TCP(socket) => &mut socket.read_buffer,
+            WsIo::Tcp(socket) => &mut socket.read_buffer,
         }
     }
 }
@@ -76,7 +76,7 @@ fn poll_ws_read(
                 io::ErrorKind::InvalidData,
                 "Only binary wire2 frames are supported",
             ))),
-            Poll::Ready(Some(Err(e))) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
+            Poll::Ready(Some(Err(e))) => Poll::Ready(Err(io::Error::other(e))),
             Poll::Pending => Poll::Pending,
         };
     }
@@ -106,12 +106,12 @@ fn poll_ws_write(socket: &mut WsIo, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io
         Poll::Ready(Ok(())) => match Pin::new(socket.ws_stream()).start_send(msg) {
             Ok(()) => match Pin::new(socket.ws_stream()).poll_flush(cx) {
                 Poll::Ready(Ok(())) => Poll::Ready(Ok(buf.len())),
-                Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
+                Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::other(e))),
                 Poll::Pending => Poll::Pending,
             },
-            Err(e) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
+            Err(e) => Poll::Ready(Err(io::Error::other(e))),
         },
-        Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
+        Poll::Ready(Err(e)) => Poll::Ready(Err(io::Error::other(e))),
         Poll::Pending => Poll::Pending,
     }
 }
@@ -119,13 +119,13 @@ fn poll_ws_write(socket: &mut WsIo, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io
 fn poll_ws_flush(socket: &mut WsIo, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
     Pin::new(socket.ws_stream())
         .poll_flush(cx)
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+        .map_err(io::Error::other)
 }
 
 fn poll_ws_close(socket: &mut WsIo, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
     Pin::new(socket.ws_stream())
         .poll_close(cx)
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+        .map_err(io::Error::other)
 }
 
 impl AsyncRead for WsIo {
@@ -134,7 +134,7 @@ impl AsyncRead for WsIo {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        poll_ws_read(&mut *self, cx, buf)
+        poll_ws_read(&mut self, cx, buf)
     }
 }
 
@@ -144,15 +144,15 @@ impl AsyncWrite for WsIo {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        poll_ws_write(&mut *self, cx, buf)
+        poll_ws_write(&mut self, cx, buf)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        poll_ws_flush(&mut *self, cx)
+        poll_ws_flush(&mut self, cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        poll_ws_close(&mut *self, cx)
+        poll_ws_close(&mut self, cx)
     }
 }
 
@@ -172,7 +172,7 @@ impl NetStream {
         let (ws_stream, _) = connect_async(address).await.map_err(|err| {
             crate::errors::SdkError::network(format!("failed to connect to websocket: {}", err))
         })?;
-        Ok(Self(WsIo::TCP(WsIoSocket::new(ws_stream))))
+        Ok(Self(WsIo::Tcp(WsIoSocket::new(ws_stream))))
     }
 }
 

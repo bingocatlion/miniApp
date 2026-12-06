@@ -1,0 +1,45 @@
+{
+  "task": "F6 1.5",
+  "baseline_revision": "8c61865c09109e47f095ce99e978d7ad02493a0c",
+  "toolchain": "1.96.0",
+  "host": "aarch64-apple-darwin",
+  "features": [
+    "im",
+    "im-group",
+    "p2p",
+    "animation"
+  ],
+  "baseline_strict_diagnostics": 72,
+  "strict_clippy_exit_codes": {
+    "im_group_p2p_animation": 0,
+    "default": 0
+  },
+  "native_library_tests": {
+    "passed": 1158,
+    "failed": 0,
+    "ignored": 7
+  },
+  "integration_tests": {
+    "passed": 56,
+    "failed": 0,
+    "ignored": 0,
+    "targets": [
+      "file_transfer_queue_test",
+      "p2p_discovery_service_tests",
+      "p2p_mailbox_sync_tests"
+    ]
+  },
+  "cdn_normalization_regressions": [
+    "normalize_cdn_file_token_accepts_download_url",
+    "normalize_cdn_file_token_accepts_plain_file_id",
+    "upload_get_cdn_file_rejects_non_utf8_token"
+  ],
+  "wasm": {
+    "matrix_row": "core/wasm/host-im",
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "workflow_and_static_contract_tests_passed": 16
+}

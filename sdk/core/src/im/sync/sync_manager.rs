@@ -195,7 +195,7 @@ pub struct SyncResponse {
 }
 
 /// Synchronization statistics
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SyncStats {
     /// Total number of syncs performed
     pub total_syncs: u64,
@@ -220,21 +220,6 @@ pub struct SyncStats {
 
     /// Average sync duration in milliseconds
     pub avg_sync_duration_ms: u64,
-}
-
-impl Default for SyncStats {
-    fn default() -> Self {
-        Self {
-            total_syncs: 0,
-            successful_syncs: 0,
-            failed_syncs: 0,
-            total_updates_received: 0,
-            total_updates_applied: 0,
-            conflicts_resolved: 0,
-            last_sync_timestamp: 0,
-            avg_sync_duration_ms: 0,
-        }
-    }
 }
 
 /// Synchronization Manager trait

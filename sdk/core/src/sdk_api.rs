@@ -459,6 +459,12 @@ struct HistoryFetchKey {
     operation: &'static str,
 }
 
+impl Default for SdkApi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SdkApi {
     /// 创建未接线的 API 壳层（兼容旧调用方）
     pub fn new() -> Self {
@@ -1462,7 +1468,6 @@ impl SdkApi {
                 range_min,
                 range_max,
                 request,
-                range_max,
                 "get_messages_backward",
             )
             .await?;
@@ -1541,7 +1546,6 @@ impl SdkApi {
                 range_min,
                 range_max,
                 request,
-                range_max,
                 "get_messages_forward",
             )
             .await?;
@@ -1594,7 +1598,6 @@ impl SdkApi {
                 range_min,
                 range_max,
                 request,
-                range_max,
                 "get_messages_around",
             )
             .await?;
@@ -1761,7 +1764,6 @@ impl SdkApi {
         range_min: i64,
         range_max: i64,
         request: MessagesGetHistoryRequest,
-        empty_done_max_id: i64,
         operation: &'static str,
     ) -> std::result::Result<(), SdkError> {
         let key = HistoryFetchKey {
@@ -1790,13 +1792,7 @@ impl SdkApi {
         }
 
         let result = self
-            .fetch_history_and_update_holes(
-                peer_type,
-                peer_id,
-                request,
-                empty_done_max_id,
-                operation,
-            )
+            .fetch_history_and_update_holes(peer_type, peer_id, request, range_max, operation)
             .await;
         {
             let mut in_flight = self.in_flight_history_fetches.lock();
@@ -3308,9 +3304,11 @@ impl SdkApi {
         let payload = response
             .result
             .as_ref()
-            .and_then(|value| match value.kind.as_ref() {
-                Some(users_user_full::Kind::UsersUserFull(inner)) => Some(inner),
-                None => None,
+            .and_then(|value| {
+                value
+                    .kind
+                    .as_ref()
+                    .map(|users_user_full::Kind::UsersUserFull(inner)| inner)
             })
             .ok_or_else(|| {
                 SdkError::Serialization(
@@ -4450,8 +4448,8 @@ fn extract_password_srp_params(
         .result
         .as_ref()
         .and_then(|value| value.kind.as_ref())
-        .and_then(|kind| match kind {
-            account_password::Kind::AccountPassword(value) => Some(value),
+        .map(|kind| match kind {
+            account_password::Kind::AccountPassword(value) => value,
         })
         .ok_or_else(|| {
             SdkError::Serialization(
@@ -5058,16 +5056,15 @@ fn extract_message_reactions_from_update_list(
         })
 }
 
+type HistoryPayload = (
+    Vec<im_protocol::protocol::UkMessage>,
+    Vec<im_protocol::protocol::User>,
+    Vec<im_protocol::protocol::Chat>,
+);
+
 fn extract_history_payload(
     response: &MessagesGetHistoryResponse,
-) -> std::result::Result<
-    (
-        Vec<im_protocol::protocol::UkMessage>,
-        Vec<im_protocol::protocol::User>,
-        Vec<im_protocol::protocol::Chat>,
-    ),
-    SdkError,
-> {
+) -> std::result::Result<HistoryPayload, SdkError> {
     let result = response.result.as_ref().ok_or_else(|| {
         SdkError::Serialization("messages.getHistory response is missing payload".into())
     })?;
@@ -5287,15 +5284,14 @@ fn local_contact_from_uk_contact(contact_value: &Contact) -> Option<crate::updat
     }
 }
 
+type ContactsPayload = (
+    Vec<crate::updates::LocalContact>,
+    Vec<crate::updates::LocalUser>,
+);
+
 fn extract_contacts_payload(
     response: &ContactsGetContactsResponse,
-) -> std::result::Result<
-    Option<(
-        Vec<crate::updates::LocalContact>,
-        Vec<crate::updates::LocalUser>,
-    )>,
-    SdkError,
-> {
+) -> std::result::Result<Option<ContactsPayload>, SdkError> {
     let Some(contacts_result) = response.result.as_ref() else {
         return Err(SdkError::Serialization(
             "get_contacts response is missing contacts payload".into(),
@@ -5341,12 +5337,15 @@ fn extract_import_contacts_result(
     let imported_contacts = payload
         .imported
         .iter()
-        .filter_map(|item| match item.kind.as_ref() {
-            Some(imported_contact::Kind::ImportedContact(value)) => Some(SdkImportedContact {
-                user_id: value.user_id,
-                client_id: value.client_id,
-            }),
-            None => None,
+        .filter_map(|item| {
+            item.kind
+                .as_ref()
+                .map(
+                    |imported_contact::Kind::ImportedContact(value)| SdkImportedContact {
+                        user_id: value.user_id,
+                        client_id: value.client_id,
+                    },
+                )
         })
         .collect();
     let users = payload
@@ -5504,9 +5503,8 @@ fn extract_local_chat_from_create_chat_response(
     response: &MessagesCreateChatResponse,
 ) -> Option<crate::updates::LocalChat> {
     let invited_users = response.result.as_ref()?;
-    let invited = match invited_users.kind.as_ref()? {
-        messages_invited_users::Kind::MessagesInvitedUsers(value) => value,
-    };
+    let messages_invited_users::Kind::MessagesInvitedUsers(invited) =
+        invited_users.kind.as_ref()?;
     let updates = invited.updates.as_ref()?;
     extract_local_chat_from_updates(updates)
 }
@@ -6120,23 +6118,24 @@ fn extract_authorizations(
     Ok(data
         .authorizations
         .iter()
-        .filter_map(|item| match item.kind.as_ref() {
-            Some(authorization::Kind::Authorization(value)) => Some(SdkAuthorization {
-                session_id: value.hash,
-                device_model: value.device_model.clone(),
-                platform: value.platform.clone(),
-                system_version: value.system_version.clone(),
-                app_name: value.app_name.clone(),
-                app_version: value.app_version.clone(),
-                ip: value.ip.clone(),
-                country: value.country.clone(),
-                region: value.region.clone(),
-                api_id: value.api_id,
-                is_current: value.current.unwrap_or(false),
-                date_created: value.date_created,
-                date_active: value.date_active,
-            }),
-            None => None,
+        .filter_map(|item| {
+            item.kind.as_ref().map(
+                |authorization::Kind::Authorization(value)| SdkAuthorization {
+                    session_id: value.hash,
+                    device_model: value.device_model.clone(),
+                    platform: value.platform.clone(),
+                    system_version: value.system_version.clone(),
+                    app_name: value.app_name.clone(),
+                    app_version: value.app_version.clone(),
+                    ip: value.ip.clone(),
+                    country: value.country.clone(),
+                    region: value.region.clone(),
+                    api_id: value.api_id,
+                    is_current: value.current.unwrap_or(false),
+                    date_created: value.date_created,
+                    date_active: value.date_active,
+                },
+            )
         })
         .collect())
 }
@@ -6145,9 +6144,7 @@ fn extract_local_user_from_get_full_user_response(
     response: &UsersGetFullUserResponse,
 ) -> Option<crate::updates::LocalUser> {
     let user_full = response.result.as_ref()?;
-    let payload = match user_full.kind.as_ref()? {
-        users_user_full::Kind::UsersUserFull(value) => value,
-    };
+    let users_user_full::Kind::UsersUserFull(payload) = user_full.kind.as_ref()?;
     payload.users.iter().find_map(local_user_from_uk_user)
 }
 
