@@ -801,3 +801,4 @@
 | 2026-12-06 | BF-20261206-F5-PUSH-ENDPOINT-CONCURRENCY-01 | 慢端点阻塞同一消息的其他离线推送 | F5 / 独立 IM 网关 | 首发串行派发，失败结算在双唯一索引下存在并发竞争 | 慢端点对照、单消息及全局并发上限、12,800 次写入和进程回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-push-endpoint-concurrency.md) |
 | 2026-12-06 | BF-20261206-F5-OFFLINE-COMMIT-TIMING-01 | IM 基线缺少首次派发意图的事务提交耗时 | F5 / 独立 IM 网关 | 原观测点只统计事务内的 INSERT | 两连接红绿对照，tmpfs 与 Docker 卷各一万认证连接，按 50 条提交测量 p95 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-commit-perf.md) |
 | 2026-12-06 | BF-20261206-F6-HISTORY-DESCRIPTOR-SLICE-01 | 历史消息嵌入全协议反射描述符 | F6 / IM SDK | 两个历史消息入口链接完整 RPC 描述符 | 描述符体积负对照、源定义逐项核对、原生和浏览器历史回归、Android 制品体积对照 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-history-descriptor-slice.md) |
+| 2026-12-06 | BF-20261206-F7-WEB-DEFERRED-STREAM-01 | WebKit 流注册处理器偶尔超过 1 ms | F7 / Web 宿主 | 在 Dimina 同步扩展处理器内挂载 WASM 订阅 | 取消前后、绑定隔离、首帧、错误及双浏览器 BR-06、BR-10 回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-deferred-stream.md) |

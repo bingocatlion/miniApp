@@ -80,21 +80,35 @@ function bridgeFailure(event: string, cause: unknown) {
   return { errMsg: `${event}:fail bridge unavailable`, code: typeof result.code === 'number' ? result.code : 1000 }
 }
 
-/** Gives dimina ownership of a Rust callback until off or container destruction. */
-function subscribe(sdk: HostBridge, module: string, context: Required<LaunchContext>, call: ExtCall): (() => void) | void {
+/** Returns dimina's teardown callback before attaching the WASM subscription. */
+function subscribe(sdk: HostBridge, module: string, context: Required<LaunchContext>, call: ExtCall): () => void {
   let active = true
-  try {
-    const handle = sdk.bridgeSubscribe(module, context.ticket, json => {
-      if (active) call.success?.(JSON.parse(json))
-    }, context.appId)
-    return () => {
-      if (!active) return
-      active = false
-      handle.cancel()
-      handle.free()
+  let release: (() => void) | undefined
+  queueMicrotask(() => {
+    if (!active) return
+    try {
+      const handle = sdk.bridgeSubscribe(module, context.ticket, json => {
+        if (active) call.success?.(JSON.parse(json))
+      }, context.appId)
+      const cleanup = () => {
+        try {
+          handle.cancel()
+        } finally {
+          handle.free()
+        }
+      }
+      // The host callback may have closed the container while the SDK attached the stream.
+      if (active) release = cleanup
+      else cleanup()
+    } catch (error) {
+      if (active) call.fail?.(bridgeFailure(`${module}.onEvent`, error))
     }
-  } catch (error) {
-    call.fail?.(bridgeFailure(`${module}.onEvent`, error))
+  })
+  return () => {
+    active = false
+    const cleanup = release
+    release = undefined
+    cleanup?.()
   }
 }
 

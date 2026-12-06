@@ -242,6 +242,7 @@
 
 - [ ] 13.1 真机矩阵（Android API 26 / 34、iOS 16 / 18、Harmony NEXT、Chrome / Safari）跑 BR-01–BR-11、JS-01–JS-08、BD-02–BD-04；验证：矩阵报告全绿并归档
 - [ ] 13.2 `grep -R "block_on" sdk/bindings-*/src` 与 BR-06 性能基线记录到性能基线文档；验证：零命中，基线文件已提交
+  - 2026-12-06 WebKit 复测 `MPAuth.onEvent` 同步注册 p99 为 1.140 ms。将 WASM 订阅挂载延后到微任务后，Chrome 与 WebKit 的处理器 p99 分别为 0.010 ms 和 0.020 ms。16 项宿主单测及两个引擎各 8 项实际浏览器合同通过，包含 IM 凭据拒绝和溢出恢复。静态扫描零命中，Safari 应用及 Harmony NEXT ArkTS 线程继续验收。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-deferred-stream.md)
   - 2026-12-06 专用 IM G2 新增 Chromium BR-06 门禁和日志归档。当前 WASM 在 Chrome 和 Playwright WebKit 上各对四条路径取样 1,000 次，最高 p99 分别为 0.150 ms 和 0.080 ms。2 ms 对照触发门禁，绑定静态扫描零命中。 [复验回执](../../../docs/gates/evidence/f7-local-web-br06-ci-20261206/receipt.json)
   - 2026-12-02 静态扫描零命中。Chrome 的真实 Dimina 主线程处理器对握手、发布元数据和票据拒绝各采集 256 次，p99 均为 0.1 ms。原生与 Safari 待验。 [基线与复验命令](../../../perf/baseline/sdk-bridge-br06.md)
   - 2026-12-02 补测 Chrome 真实 worker 的 `MPAuth.onEvent`。256 次建立订阅均核对首帧和取消，主线程同步注册 p99 为 0.2 ms。 [流式订阅基线](../../../perf/baseline/sdk-bridge-br06.md)

@@ -45,7 +45,7 @@ F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`w
 ### D4. 订阅绑定持有票据的容器
 `onEvent` 注册时 data 为空。Android 将 `<Module>_onEvent` 注册为标准 API，通过 Dimina 提供的实际 Activity 和 appId 找到宿主准入票据。回调由该 Activity 的生命周期管理。iOS 的公开扩展回调没有容器身份，宿主为每次准入生成私有 `__mpStream`，JS 使用 `onEvent_<标识>` 注册，只能关联签发该标识的 SDK 实例、启动票据和规范 appId。关闭启动时删除该路由，Dimina 负责取消原生监听。Harmony 用注册闭包的 appId 解析本次票据。
 - 文件、媒体和原生 P2P 的订阅控制复用同一注册、取消与终止逻辑。文件和媒体校验 `task_id`。这些模块的事件由业务处理器产生，尚无事件时订阅等待，票据关闭、到期或解除绑定时发送 `end`。
-- Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。随后复用容器同步扩展派发，由 dimina 负责 `extOffBridge` 和销毁时调用取消函数。
+- Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。扩展处理器返回取消函数后，经微任务把同一 App 和票据交给 WASM 挂载订阅。dimina 可在挂载前阻止注册，也可在挂载后取消并释放句柄。WASM 错误仍通过原调用的失败回调返回。
 - 备选：在 `onEvent` 中推送全部 sub 由 JS 过滤。否决：跨小程序泄漏事件。
 
 ### D5. 各端启动接口按 R49 核实签名，不照搬 DD 示意代码
