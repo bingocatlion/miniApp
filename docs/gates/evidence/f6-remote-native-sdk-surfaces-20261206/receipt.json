@@ -1,0 +1,53 @@
+{
+  "source_revision": "364dc855036dc7eb6a9d91ae76a47d8bbd69148a",
+  "run": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620",
+  "forbidden_path_prefixes": [
+    "/api/v1/admin",
+    "/api/v1/tenant",
+    "/api/v1/dev"
+  ],
+  "jobs": [
+    {
+      "job": "sdk-dart-native-surface",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593797",
+      "conclusion": "success",
+      "verified_steps": [
+        "Build and stage the shared Dart platform library",
+        "Scan the compatibility Dart library for management endpoints"
+      ]
+    },
+    {
+      "job": "sdk-android",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593871",
+      "conclusion": "success",
+      "verified_steps": [
+        "Verify and stage the Android release for JitPack"
+      ]
+    },
+    {
+      "job": "sdk-ios",
+      "url": "https://github.com/bingocatlion/miniApp/actions/runs/47587414620/job/145885593960",
+      "conclusion": "success",
+      "verified_steps": [
+        "Build and verify the Swift xcframework"
+      ]
+    }
+  ],
+  "android": {
+    "instrumentation_apk_scanned": true,
+    "verified_abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86_64"
+    ],
+    "uniffi_exports_per_abi": 1062
+  },
+  "ios": {
+    "artifact": "MpSdk.xcframework",
+    "all_declared_libraries_scanned": true
+  },
+  "dart": {
+    "shared_linux_x64_library_scanned": true,
+    "compatibility_linux_library_scanned": true
+  }
+}
