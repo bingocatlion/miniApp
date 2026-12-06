@@ -186,5 +186,98 @@
       "registeredDevicesAfterDisconnect": 0,
       "sampleCount": 50
     }
+  },
+  "standaloneOfflineEnqueue": {
+    "scope": "Local standalone IM gateway with 10,000 authenticated Wire2 connections and a separate PostgreSQL retry enqueue benchmark.",
+    "baseRevision": "b49c9f68dd67c17c48b8b34d2b73a15807bb8309",
+    "environment": {
+      "hostModel": "Mac16,8",
+      "architecture": "arm64",
+      "macOS": "27.2.1",
+      "logicalCpuCount": 12,
+      "memoryBytes": 25769803776,
+      "postgresVersion": "17.12",
+      "redisVersion": "7.4.12",
+      "postgresImageId": "sha256:8863731f8ef4e6d1c38f279ece767fba693ae7bb3adac60492b7f390299d07f4",
+      "redisImageId": "sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738",
+      "rustcVersion": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+      "buildProfile": "dev",
+      "debugSymbols": false,
+      "softFileDescriptorLimit": 65536
+    },
+    "migrationCount": 140,
+    "artifactSha256": {
+      "controlGateway": "19d8e3320e85e3a350941959a80e159311c1cd089504cbccb341cbb7f48a4a61",
+      "candidateGateway": "5fdd3d5e172f2a65508831e353bf4146e318494142c119c1ca2ff12ffceed346",
+      "mp-server": "4411c184533b500e50e68569dff192474a99501a6b7c986f13e5754ae2d79a9d",
+      "migrate": "db105fb5d745f8b51528c9065572a9afc377f18d068219b3136c736c0d450db6",
+      "sdkProbe": "e51e78ec763f81931ed86cc0062e721f6cccc219b9faadc9857525bdd2b45770"
+    },
+    "fixture": {
+      "gateways": 1,
+      "authProcesses": 1,
+      "gatewayTelemetry": "mp_im::gateway_telemetry=debug",
+      "websocketEnqueueScope": "Local WebSocket outbound queue.",
+      "offlineDispatchEnqueueScope": "Successful admission of an eligible committed incoming DM to the local dispatch queue before offline device selection.",
+      "durableRetryEnqueueScope": "Separate benchmark from PostgreSQL enqueue_retry entry through commit, using prebuilt transient retry records with writer role ab_im_app and independent worker read-back."
+    },
+    "load": {
+      "appId": 714,
+      "authFixtureHttpRateLimit": 10032,
+      "authenticatedConnections": 10000,
+      "checkedAt": "2026-12-06T03:16:20.505359+00:00",
+      "deliveryP95Ms": 23.972292,
+      "gate": "im-load",
+      "gatewayWorkers": 12,
+      "holdSeconds": 30.006198167,
+      "offlineDispatchEnqueueP95Ms": 0.0405,
+      "offlineDispatchEnqueueSamples": 50,
+      "peakRegisteredDevices": 10000,
+      "pushEnqueueP95Ms": 0.174709,
+      "pushEnqueueSamples": 100,
+      "rampSeconds": 69.959370375,
+      "registeredDevicesAfterDisconnect": 0,
+      "sampleCount": 50
+    },
+    "twoConnectionCandidate": {
+      "appId": 714,
+      "authFixtureHttpRateLimit": 120,
+      "authenticatedConnections": 2,
+      "checkedAt": "2026-12-06T03:12:21.009352+00:00",
+      "deliveryP95Ms": 18.456084,
+      "gate": "im-load",
+      "gatewayWorkers": 12,
+      "holdSeconds": 2.001576167,
+      "offlineDispatchEnqueueP95Ms": 0.04708300000000001,
+      "offlineDispatchEnqueueSamples": 3,
+      "peakRegisteredDevices": 2,
+      "pushEnqueueP95Ms": 0.322083,
+      "pushEnqueueSamples": 6,
+      "rampSeconds": 0.048717541,
+      "registeredDevicesAfterDisconnect": 0,
+      "sampleCount": 3
+    },
+    "twoConnectionControl": {
+      "expectedOfflineDispatchSamples": 3,
+      "observedOfflineDispatchSamples": 0,
+      "diagnostic": "offline dispatch sample count assertion failed"
+    },
+    "durableRetry": {
+      "p95Ms": 1.8145,
+      "samples": 100,
+      "verifiedPending": 100,
+      "backoffSeconds": 60,
+      "pendingAttempts": 0,
+      "readerRole": "ab_im_worker"
+    },
+    "offlineShutdown": {
+      "savedProviderOutcomes": 1,
+      "fixture": "Unconfigured provider with blocked credential read, then gateway shutdown and released lock."
+    },
+    "postgresRuntimeTests": {
+      "passed": 21,
+      "failed": 0,
+      "reopenContractRunSeparately": true
+    }
   }
 }
