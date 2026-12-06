@@ -122,6 +122,23 @@ test('changing a shared P2P certificate vector or its verifier triggers the inde
   assert.match(gate, /--label im-p2p-postgres[\s\S]*--test p2p_peer_certificate_postgres_contract_test/);
 });
 
+test('the dedicated IM gate exercises canonical envelopes against PostgreSQL and Redis', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const path of [
+    'crates/mp-server/tests/message_envelope_*.rs',
+    'crates/mp-server/tests/message_envelope_sync_postgres_test/**',
+  ]) {
+    assert.ok(pushPaths.includes(`- '${path}'`), `IM G2 must run when ${path} changes`);
+  }
+  const step = gate.split('name: Run the canonical IM envelope contracts')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh/);
+  assert.match(step, /cargo test --locked -p mp-server --features im,redis-cache/);
+  assert.match(step, /--test message_envelope_inbox_postgres_test --test message_envelope_sync_postgres_test/);
+  assert.match(step, /-- --include-ignored --nocapture --test-threads=1/);
+});
+
 test('the IM PostgreSQL job prepares actual browser artifacts before including Web OAuth', () => {
   const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
   const prepare = gate.indexOf('bash sdk/scripts/prepare-web-auth-test.sh');

@@ -37,6 +37,8 @@ on:
       - 'crates/mp-server/tests/device_token_*_contract_test.rs'
       - 'crates/mp-server/tests/im_*.rs'
       - 'crates/mp-server/tests/im_*/**'
+      - 'crates/mp-server/tests/message_envelope_*.rs'
+      - 'crates/mp-server/tests/message_envelope_sync_postgres_test/**'
       - 'crates/mp-server/tests/p2p_peer_certificate_postgres_contract_test.rs'
       - 'crates/mp-server/tests/protocol_message_migration_contract_test.rs'
       - 'crates/mp-server/tests/rpc_stub_inventory_contract_test.rs'
@@ -126,6 +128,14 @@ jobs:
             cargo test --locked -p mp-server "${args[@]}" \
             --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
             --test feature_disabled_codes_test --test updates_write_storage_contract_test \
+            -- --include-ignored --nocapture --test-threads=1
+      - name: Run the canonical IM envelope contracts
+        if: matrix.name == 'im'
+        run: |
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh \
+            --label im-envelope-postgres --skip-pattern '[Ss]kipping|^running 0 tests$' -- \
+            cargo test --locked -p mp-server --features im,redis-cache \
+            --test message_envelope_inbox_postgres_test --test message_envelope_sync_postgres_test \
             -- --include-ignored --nocapture --test-threads=1
       - uses: pnpm/action-setup@v4
         if: matrix.name == 'im'
