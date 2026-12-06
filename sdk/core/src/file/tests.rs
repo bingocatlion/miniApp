@@ -5328,7 +5328,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_multipart_ini
     };
 
     let result = file_manager
-        .upload_large_file_with_media::<TestProgressCallback>(
+        .upload_large_file_with_media(
             Bytes::from_static(b"abcdef"),
             "video.mp4",
             None,
@@ -5501,7 +5501,7 @@ async fn test_file_manager_large_upload_forwards_media_metadata_in_presigned_ini
     };
 
     let result = file_manager
-        .upload_large_file_with_media::<TestProgressCallback>(
+        .upload_large_file_with_media(
             Bytes::from_static(b"abcdef"),
             "video.mp4",
             None,

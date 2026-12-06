@@ -47,19 +47,16 @@ impl FileManager {
         Ok(())
     }
 
-    /// Upload file in chunks
-    pub(super) async fn upload_chunked_with_options<P>(
+    /// Uploads a file in chunks and advances the caller's progress after each part.
+    pub(super) async fn upload_chunked_with_options(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!("Starting chunked upload for: {}", filename);
 
         #[cfg(feature = "im")]

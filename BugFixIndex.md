@@ -790,3 +790,4 @@
 | 2026-12-06 | BF-20261206-F5-OFFLINE-ENQUEUE-BASELINE-01 | IM 基线缺少离线派发和持久重试入队数据 | F5 / 独立网关 | 原测量只覆盖 WebSocket 出站队列 | 独立网关对照及候选回执，100 条重试提交和独立 worker 读回 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-enqueue.md) |
 | 2026-12-06 | BF-20261206-F6-ANDROID-IM-FEATURE-DELTAS-01 | SDK 体积门禁缺少 IM 和 P2P 增量 | F6 / SDK CI | 汇总只接收动画制品 | 同源五份 Android 制品、四项偏差及缺少先决报告回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-feature-deltas.md) |
 | 2026-12-06 | BF-20261206-F6-IM-REFLECTION-SIZE-01 | IM SDK 反射描述符占用体积偏高 | F6 / 原生与 WASM | 历史消息反射把源码位置和注释嵌入发布库 | 逐项核对协议定义，Chrome 附件历史回归和 Android 签名 AAR 合同，ARM64 库减少 1,388,544 字节 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-reflection-descriptor.md) |
+| 2026-12-06 | BF-20261206-F6-ANDROID-UPLOAD-SIZE-01 | 文件上传重复生成异步传输代码 | F6 / SDK 文件上传 | 同一上传流程为每种进度回调类型生成独立状态机 | 双制品同配置体积对照、上传与续传回归、签名 APK 本机联调 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-upload-size.md) |

@@ -418,24 +418,21 @@ impl FileManager {
             encrypt_type,
             encryption_key,
             None,
-            progress_listener,
+            progress_listener.map(|callback| Box::new(callback) as Box<dyn ProgressCallback>),
         )
         .await
     }
 
-    /// Uploads large file with media.
-    pub(super) async fn upload_large_file_with_media<P>(
+    /// Uploads and caches a large file, sharing the transfer state machine across callbacks.
+    pub(super) async fn upload_large_file_with_media(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!(
             "Uploading large file: {} ({} bytes)",
             filename,
@@ -463,30 +460,8 @@ impl FileManager {
             self.file_client.ensure_http_file_transport().await?;
             None
         };
-        let file_id = if let Some(multipart_threshold) = protocol_multipart_threshold {
-            if file_data.len() > multipart_threshold {
-                self.upload_chunked_with_options(
-                    file_data,
-                    filename,
-                    encrypt_type,
-                    encryption_key,
-                    media,
-                    progress_listener,
-                )
-                .await?
-            } else {
-                self.file_client
-                    .upload_with_progress_with_media(
-                        file_data,
-                        filename,
-                        encrypt_type,
-                        encryption_key,
-                        media,
-                        progress_listener,
-                    )
-                    .await?
-            }
-        } else if file_data.len() > 10 * 1024 * 1024 {
+        let multipart_threshold = protocol_multipart_threshold.unwrap_or(10 * 1024 * 1024);
+        let file_id = if file_data.len() > multipart_threshold {
             self.upload_chunked_with_options(
                 file_data,
                 filename,

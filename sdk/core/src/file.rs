@@ -819,23 +819,21 @@ impl FileClient {
             encrypt_type,
             encryption_key,
             None,
-            progress_listener,
+            progress_listener.map(|callback| Box::new(callback) as Box<dyn ProgressCallback>),
         )
         .await
     }
 
-    async fn upload_with_progress_with_media<P>(
+    /// Shares the upload state machine across the bindings' different progress callback types.
+    async fn upload_with_progress_with_media(
         &self,
         file_data: Bytes,
         filename: &str,
         encrypt_type: Option<i32>,
         encryption_key: Option<String>,
         media: Option<FileProtocolUploadMetadata>,
-        progress_listener: Option<P>,
-    ) -> SdkResult<String>
-    where
-        P: ProgressCallback + 'static,
-    {
+        progress_listener: Option<Box<dyn ProgressCallback>>,
+    ) -> SdkResult<String> {
         tracing::info!("Uploading file: {} ({} bytes)", filename, file_data.len());
 
         // Check authentication

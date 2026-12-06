@@ -543,7 +543,7 @@ impl FileManager {
                             .flatten()
                     }),
                 media,
-                progress_listener,
+                progress_listener.map(|callback| Box::new(callback) as Box<dyn ProgressCallback>),
             )
             .await?;
 
