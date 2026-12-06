@@ -254,6 +254,8 @@ jobs:
         run: bash scripts/test/im-host-dependency-boundary.sh
       - name: Run the Wire2 server protocol unit tests
         run: cargo test --locked -p mp-im-protocol --no-default-features --features server --lib
+      - name: Verify the Wire2 envelope and reflection descriptors
+        run: cargo test --locked -p mp-im-protocol --no-default-features --features descriptor-set --test message_envelope_contract_test
       - name: Run shared IM and gateway process tests
         env:
           MP_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/

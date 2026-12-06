@@ -642,5 +642,15 @@
    }
   ],
   "evidence": "docs/gates/evidence/f6-android-im-feature-deltas-20261206/receipt.json"
+ },
+ "android_im_reflection_descriptor": {
+  "candidate_base_revision": "1df03efa23c371f6a2f705b7a58110f40e3d2d68",
+  "features": "android,host,im-group",
+  "control_bytes": 18700936,
+  "candidate_bytes": 17312392,
+  "saved_bytes": 1388544,
+  "sha256": "cece5a31921975c18aa0e774f3fbd1abb9bc5f5826d13ba3a7577d11d3b894fd",
+  "descriptor_bytes": 617106,
+  "evidence": "docs/gates/evidence/f6-reflection-descriptor-20261206/receipt.json"
  }
 }

@@ -9,6 +9,31 @@ use prost_types::{DescriptorProto, EnumDescriptorProto, FieldDescriptorProto, Fi
 
 const SCHEMA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
 
+/// Only code-generation metadata is omitted from the SDK's reflection descriptors.
+#[cfg(feature = "descriptor-set")]
+#[test]
+fn reflection_preserves_schema_without_source_info() {
+    let mut full = FileDescriptorSet::decode(mp_im_protocol::PROTOCOL_DESCRIPTOR_SET).unwrap();
+    assert!(full.file.iter().any(|file| file.source_code_info.is_some()));
+
+    let reflection =
+        FileDescriptorSet::decode(mp_im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET).unwrap();
+    assert!(
+        reflection
+            .file
+            .iter()
+            .all(|file| file.source_code_info.is_none()),
+        "runtime reflection includes source locations and comments"
+    );
+    for file in &mut full.file {
+        file.source_code_info = None;
+    }
+    assert!(
+        full == reflection,
+        "runtime reflection changed the wire schema"
+    );
+}
+
 /// The response shape understood by clients before the v2 position field was added.
 #[derive(Clone, PartialEq, Message)]
 struct LegacyGetStateResponse {

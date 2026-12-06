@@ -124,7 +124,7 @@ fn project(message: StoredMessage) -> FfiResult<ImHistoryMessage> {
 fn stored_message_json(message: &StoredMessage) -> FfiResult<String> {
     static DESCRIPTOR: OnceCell<MessageDescriptor> = OnceCell::new();
     let descriptor = DESCRIPTOR.get_or_try_init(|| {
-        DescriptorPool::decode(im_protocol::PROTOCOL_DESCRIPTOR_SET)
+        DescriptorPool::decode(im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET)
             .map_err(|_| SdkError::serialization_error())?
             .get_message_by_name("im.protocol.StoredMessage")
             .ok_or_else(SdkError::serialization_error)

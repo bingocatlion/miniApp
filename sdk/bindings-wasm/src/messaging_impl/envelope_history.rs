@@ -138,7 +138,7 @@ pub(super) fn read_response(response: MessagesReadHistoryResponse) -> Result<JsV
 fn proto_json(content: &MessageContent) -> Result<Value, String> {
     static CONTENT_DESCRIPTOR: OnceCell<MessageDescriptor> = OnceCell::new();
     let descriptor = CONTENT_DESCRIPTOR.get_or_try_init(|| {
-        DescriptorPool::decode(im_protocol::PROTOCOL_DESCRIPTOR_SET)
+        DescriptorPool::decode(im_protocol::PROTOCOL_REFLECTION_DESCRIPTOR_SET)
             .map_err(|error| error.to_string())?
             .get_message_by_name("im.protocol.MessageContent")
             .ok_or_else(|| "missing MessageContent descriptor".to_string())
@@ -263,5 +263,67 @@ pub(super) fn history_error(error: mp_sdk_core::errors::SdkError) -> JsValue {
             ..
         } => to_js_sdk_error("NotConnected", message),
         other => map_core_error(other),
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    use super::*;
+    use im_protocol::protocol::{
+        message_content, FileRef, MediaContent, MediaType, MessageEnvelope,
+    };
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    /// Preserves nested 64-bit attachment fields when a history page crosses into JavaScript.
+    #[wasm_bindgen_test]
+    fn history_preserves_nested_attachment_protojson() {
+        let sequence = (1_i64 << 53) + 1;
+        let stored = StoredMessage {
+            key: Some(MessageKey {
+                conv_seq: sequence,
+                author_user_id: 7,
+                random_id: i64::MIN,
+                ..Default::default()
+            }),
+            envelope: Some(MessageEnvelope {
+                sender_user_id: 7,
+                sender_kind: SenderKind::Human as i32,
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Media(MediaContent {
+                        r#type: MediaType::File as i32,
+                        file: Some(FileRef {
+                            file_id: "fixture.pdf".into(),
+                            size: sequence,
+                            mime_type: "application/pdf".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let page = MessagesGetHistoryResponse {
+            messages: vec![stored],
+            top_conv_seq: sequence,
+            ..Default::default()
+        };
+
+        let value = response("dm:7:8", page).unwrap();
+        let result: Value = serde_wasm_bindgen::from_value(value).unwrap();
+        let message = &result["messages"][0];
+        assert_eq!(result["topConvSeq"], sequence.to_string());
+        assert_eq!(message["ref"]["randomId"], i64::MIN.to_string());
+        assert_eq!(message["content"]["media"]["type"], "MEDIA_TYPE_FILE");
+        assert_eq!(
+            message["content"]["media"]["file"]["size"],
+            sequence.to_string()
+        );
+        assert_eq!(
+            message["content"]["media"]["file"]["mimeType"],
+            "application/pdf"
+        );
     }
 }

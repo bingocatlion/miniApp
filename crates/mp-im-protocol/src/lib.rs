@@ -168,10 +168,15 @@ pub mod protocol {
     }
 }
 
-/// Generated protobuf descriptors for clients that need the standard ProtoJSON view.
+/// Full generated protobuf descriptors, including source positions and comments.
 #[cfg(feature = "descriptor-set")]
 pub const PROTOCOL_DESCRIPTOR_SET: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-descriptor.bin"));
+
+/// Generated protobuf descriptors for ProtoJSON reflection without source positions or comments.
+#[cfg(feature = "descriptor-set")]
+pub const PROTOCOL_REFLECTION_DESCRIPTOR_SET: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/im-protocol-reflection.bin"));
 
 // 核心共享模块
 pub mod codec;
