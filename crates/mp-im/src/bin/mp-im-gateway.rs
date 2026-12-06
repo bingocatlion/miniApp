@@ -55,7 +55,7 @@ use std::future::Future;
 use std::io::{self, BufReader, Read};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 #[path = "mp-im-gateway/rpc_policy.rs"]
@@ -412,13 +412,23 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         settings.cache.clone(),
         settings.node_id,
         move |message: &UpdateMessage| {
-            if plain_dm::incoming(&message.update, message.user_id, message.pts).is_some()
-                && push_tx.try_send(message.clone()).is_err()
-            {
+            if plain_dm::incoming(&message.update, message.user_id, message.pts).is_none() {
+                return;
+            }
+            let started =
+                tracing::enabled!(target: "mp_im::gateway_telemetry", tracing::Level::DEBUG)
+                    .then(Instant::now);
+            if push_tx.try_send(message.clone()).is_err() {
                 tracing::warn!(
                     app_id = message.app_id,
                     pts = message.pts,
                     "IM offline push queue unavailable"
+                );
+            } else if let Some(started) = started {
+                tracing::debug!(
+                    target: "mp_im::gateway_telemetry",
+                    offline_dispatch_enqueue_us = started.elapsed().as_secs_f64() * 1_000_000.0,
+                    "IM offline dispatch enqueued"
                 );
             }
         },

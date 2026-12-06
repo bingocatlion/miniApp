@@ -4,13 +4,14 @@ use super::*;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
-/// Captures the latest registered count, its peak, and successful WebSocket enqueue timings.
+/// Captures device counts and timing samples from both gateway queues.
 #[derive(Default)]
 struct Observations {
     workers: Option<usize>,
     registered: Option<usize>,
     peak_registered: usize,
     enqueue_us: Vec<f64>,
+    offline_dispatch_enqueue_us: Vec<f64>,
 }
 
 impl Observations {
@@ -31,15 +32,20 @@ impl Observations {
             if let Some(elapsed) = field.strip_prefix("push_enqueue_us=") {
                 observations.enqueue_us.push(elapsed.parse().unwrap());
             }
+            if let Some(elapsed) = field.strip_prefix("offline_dispatch_enqueue_us=") {
+                observations
+                    .offline_dispatch_enqueue_us
+                    .push(elapsed.parse().unwrap());
+            }
         }
         observations
     }
+}
 
-    /// Returns the nearest-rank latency percentile in the baseline's millisecond unit.
-    fn enqueue_p95_ms(&mut self) -> f64 {
-        self.enqueue_us.sort_by(f64::total_cmp);
-        self.enqueue_us[(95 * self.enqueue_us.len()).div_ceil(100) - 1] / 1000.0
-    }
+/// Returns the nearest-rank queue latency percentile in milliseconds.
+fn enqueue_p95_ms(samples: &mut [f64]) -> f64 {
+    samples.sort_by(f64::total_cmp);
+    samples[(95 * samples.len()).div_ceil(100) - 1] / 1000.0
 }
 
 /// Passes the disposable device fixture to an existing SDK operator command.
@@ -242,6 +248,11 @@ async fn should_measure_standalone_gateway_with_authenticated_wire2_connections(
         initial.enqueue_us.len() >= sample_count,
         "independent gateway must report successful WebSocket enqueue timings"
     );
+    assert_eq!(
+        initial.offline_dispatch_enqueue_us.len(),
+        sample_count,
+        "independent gateway must report one successful offline dispatch enqueue per committed incoming message"
+    );
     let mut observed = tokio::time::timeout(Duration::from_secs(20), async {
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         loop {
@@ -260,9 +271,13 @@ async fn should_measure_standalone_gateway_with_authenticated_wire2_connections(
     receipt["peakRegisteredDevices"] = json!(observed.peak_registered);
     receipt["registeredDevicesAfterDisconnect"] = json!(observed.registered);
     receipt["pushEnqueueSamples"] = json!(observed.enqueue_us.len());
-    let enqueue_p95_ms = observed.enqueue_p95_ms();
-    assert!(enqueue_p95_ms > 0.0);
-    receipt["pushEnqueueP95Ms"] = json!(enqueue_p95_ms);
+    let websocket_p95 = enqueue_p95_ms(&mut observed.enqueue_us);
+    assert!(websocket_p95 > 0.0);
+    receipt["pushEnqueueP95Ms"] = json!(websocket_p95);
+    receipt["offlineDispatchEnqueueSamples"] = json!(observed.offline_dispatch_enqueue_us.len());
+    let offline_p95 = enqueue_p95_ms(&mut observed.offline_dispatch_enqueue_us);
+    assert!(offline_p95.is_finite() && offline_p95 > 0.0);
+    receipt["offlineDispatchEnqueueP95Ms"] = json!(offline_p95);
     fixture.stop().await;
     println!("STANDALONE_IM_LOAD_RECEIPT {receipt}");
 }

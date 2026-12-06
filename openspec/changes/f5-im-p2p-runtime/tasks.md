@@ -455,6 +455,7 @@
   - 2026-12-01 三组基线与原始运行回执核对一致，归档 SHA-256 和包内 `SOURCE_REVISION` 一致。基线评审 PR #2 的唯一改动是 `perf/baseline/im.json`，GitHub 文件指纹与功能分支一致。草稿已建立，评审结果待登记。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
   - 2026-12-06 从 `ce9a30b4` 复测独立网关。单实例维持 10,000 条认证连接 30.007 秒，50 条私聊送达 p95 为 31.350 ms，100 次本机 WebSocket 入队 p95 为 0.275 ms，全部断开后设备登记归零。使用本机 Docker 的 PostgreSQL 17.12 与 Redis 7.4.12。基线评审仍待完成。 [复测快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-load.md)
   - 2026-12-06 将上述复测加入性能基线评审 PR #2。远端确认最新提交 `e3e4d463`，评审范围为 `perf/baseline/im.json`，草稿等待评审。 [性能基线评审](https://github.com/bingocatlion/miniApp/pull/2)
+  - 2026-12-06 补测独立网关离线派发队列与 PostgreSQL 持久重试。10,000 条认证连接保持 30.006 秒，50 条私聊送达 p95 为 23.972 ms，离线派发入队 p95 为 0.0405 ms。另测 100 条持久重试的提交 p95 为 1.8145 ms，独立 worker 逐条读回。基线评审继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-enqueue.md)
 - [ ] 8.5 G4 闸口：两个宿主用户经平台身份完成 IM 收发、推送送达、P2P 直连（F 退出标准第 7 条），24 个上游测试与 P2P 测试在 CI 全绿；验证 G4 检查表 f5 项全部勾选并附证据链接。依赖：f6 任务 12.1、12.2、12.3
   - 2026-12-06 专用 IM CI 增加 Wire2 v2 收件箱和同步实库门禁，使用 PostgreSQL 与 Redis 执行两套完整用例。服务端信封测试和独立 Wire2 测试目录的变更会触发门禁。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-envelope-gate.md)
   - 2026-12-01 恢复后的远端 G2 在提交 `c2d5fd1f` 上 7 个作业全部通过，包含两种运行态组合和共享 IM 门禁。预发、真机推送和双设备联调继续跟踪。 [G2 验收](https://github.com/bingocatlion/miniApp/actions/runs/46589573106)

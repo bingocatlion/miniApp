@@ -360,6 +360,8 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 独立进程合同启动单台 `mp-im-gateway`、单独的 Auth、PostgreSQL 和 Redis。SDK 确认 10,000 条 Noise 会话持续认证。夹具按设备数为回环 Auth 进程配置请求窗口，容纳同一客户端的凭据交换。独立网关记录设备登记峰值、断开后设备数和本机 WebSocket 入队耗时。可通过 `RUST_LOG=info,mp_im::gateway_telemetry=debug` 开启同一组观测。成功入队计时从构造账号更新包开始，到本机 WebSocket 出站队列接受更新结束。
 
+同批回执的 `offlineDispatchEnqueueP95Ms` 从已提交的私聊更新通过入站筛选后开始计时，直到离线派发队列接受消息。派发 worker 随后判断设备是否离线并选择通道。只有入队成功的样本参与该分位数。合同要求每条采样消息恰有一个入队样本。
+
 ```sh
 cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway
 MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/debug/mp-im-gateway" \
@@ -371,6 +373,13 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 ```
 
 复测可迁移源码包时，仍从原工作区运行同一压测合同。把 `MP_TEST_STANDALONE_GATEWAY_BIN`、`MP_TEST_STANDALONE_AUTH_BIN` 和 `MP_TEST_MIGRATE_BIN` 分别指向从同一导出工作区构建的 `mp-im-gateway`、`mp-server` 和 `mp-migrate`。`MP_TEST_STANDALONE_AUTH_SOURCE_DIR` 指向解包目录中的 `crates/mp-server`，用于加载语言资源和 Casbin 配置。源码包性能回执记录源提交和归档 SHA-256。 [源码包构建](../services/mp-server.md#postgresql-im-源码迁移)
+
+PostgreSQL 重试基线测量 `enqueue_retry` 接收一条待重试记录到提交返回的耗时。夹具使用 `ab_im_app` 写入 100 条不同事件，再通过独立的 `ab_im_worker` 连接核对所有键、待重试状态和 60 秒退避。供应商通知送达时延由 F5 8.2 验收。
+
+```sh
+scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
+  --test updates_postgres_runtime_test -- postgres_measures_durable_push_retry_enqueue --exact --nocapture
+```
 
 本地 PG17.12 兼容网关保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
 

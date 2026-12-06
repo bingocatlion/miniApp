@@ -787,3 +787,4 @@
 | 2026-12-06 | BF-20261206-F7-WEB-BR06-CI-01 | Web 桥 BR-06 只在手动运行时测量 | F7 / IM G2 | 专用工作流准备了浏览器夹具，但未启用性能合同 | 实际 Chrome 和 WebKit 各四条路径千次采样，加入超预算对照与必需执行回执 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-br06-ci.md) |
 | 2026-12-06 | BF-20261206-F6-NATIVE-TASK-SIZE-01 | 绑定执行器为大量异步调用生成重复任务代码 | F6 / 原生绑定 | Tokio 调度器按每个具体 future 和工厂实例化 | ARM64 实测减少 402,752 字节，两份签名 APK 各通过 20 轮绑定和 SQLite 合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-async-erasure.md) |
 | 2026-12-06 | BF-20261206-F6-UNIFFI-FUTURE-SIZE-01 | ARM64 Android 异步绑定体积偏高 | F6 / UniFFI | 每个生成的异步封装各自实例化轮询和取消流程 | 库实测减少 318,376 字节，验证返回值、取消提醒、两份签名 APK 及绑定兼容性 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-uniffi-erasure.md) |
+| 2026-12-06 | BF-20261206-F5-OFFLINE-ENQUEUE-BASELINE-01 | IM 基线缺少离线派发和持久重试入队数据 | F5 / 独立网关 | 原测量只覆盖 WebSocket 出站队列 | 独立网关对照及候选回执，100 条重试提交和独立 worker 读回 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-offline-enqueue.md) |
