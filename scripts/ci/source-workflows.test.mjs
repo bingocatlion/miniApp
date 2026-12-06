@@ -133,6 +133,47 @@ test('the Android release job builds and verifies the installable SDK APK', () =
   assert.match(section, /stage_android_jitpack_release\.py \\[\s\S]*?--apk sdk\/platforms\/android\/build\/outputs\/apk\/androidTest\/debug\/[^\s]+\.apk/);
 });
 
+test('the Android release build configures the ARM64 profile without leaking it to other ABIs', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'miniapp-android-build-profile-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, 'api.udl'), 'namespace profile_fixture {};\n');
+  const builder = readFileSync(new URL('../../sdk/scripts/build-android.sh', import.meta.url), 'utf8');
+  const script = builder.replace(/^main "\$@"$/m, [
+    'FFI_DIR="$PWD"',
+    'FFI_PACKAGE_ID=profile-fixture',
+    'export_android_target_toolchain() { return 0; }',
+    'cargo() {',
+    '    echo "PROFILE $target [$CARGO_PROFILE_RELEASE_OPT_LEVEL] [$CARGO_PROFILE_RELEASE_LTO] [$CARGO_PROFILE_RELEASE_CODEGEN_UNITS]" >&2',
+    '    echo "ARGS $*" >&2',
+    '    jq -cn --arg dir "$PWD" \'{reason:"build-script-executed",package_id:"profile-fixture",out_dir:$dir}\'',
+    '}',
+    'unset CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS',
+    'build_target aarch64-linux-android',
+    'build_target armv7-linux-androideabi',
+    'build_target x86_64-linux-android',
+    'export CARGO_PROFILE_RELEASE_OPT_LEVEL=2 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=8',
+    'build_target aarch64-linux-android',
+    'unset CARGO_PROFILE_RELEASE_LTO CARGO_PROFILE_RELEASE_CODEGEN_UNITS',
+    'build_target aarch64-linux-android',
+  ].join('\n'));
+  assert.notEqual(script, builder, 'the fixture must replace the real entry point');
+  const fixture = join(cwd, 'build-android.sh');
+  writeFileSync(fixture, script);
+  const result = spawnSync('bash', [fixture], { cwd, encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const lines = result.stderr.trim().split('\n');
+  assert.deepEqual(lines.filter(line => line.startsWith('PROFILE ')), [
+    'PROFILE aarch64-linux-android [z] [fat] [1]',
+    'PROFILE armv7-linux-androideabi [] [] []',
+    'PROFILE x86_64-linux-android [] [] []',
+    'PROFILE aarch64-linux-android [2] [thin] [8]',
+    'PROFILE aarch64-linux-android [2] [] []',
+  ]);
+  assert.deepEqual(lines.filter(line => line.startsWith('ARGS ')).map(line =>
+    line.includes('-Cllvm-args=-outliner-benefit-threshold=32')), [true, false, false, false, false]);
+});
+
 test('the Android SDK jobs initialize command-line tools before invoking sdkmanager', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/sdk.yml', import.meta.url), 'utf8');
   for (const job of ['sdk-native-size', 'sdk-android']) {

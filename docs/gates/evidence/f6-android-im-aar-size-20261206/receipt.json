@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scope": "Standard Android IM SDK Release AAR, one ARM64 ABI, installed APK and local two-host Wire2 contract",
+  "source_revision": "f2d78073bcf8df57b048ca6b349b84f1883159d6",
+  "artifact_coordinate": "co.mp:mp-sdk:0.1.0",
+  "target": "aarch64-linux-android",
+  "android_api": 21,
+  "android_ndk": "27.2.12479018",
+  "rust": "1.96.0",
+  "install_validation": "Local Android API 34 ARM64 emulator with isolated Docker PostgreSQL and local Auth/Wire2",
+  "features": [
+    "android",
+    "host",
+    "im-group",
+    "animation"
+  ],
+  "default_cargo_features": false,
+  "optimized_profile": {
+    "opt_level": "z",
+    "lto": "fat",
+    "codegen_units": 1,
+    "outliner_benefit_bytes": 32
+  },
+  "standard_build_entry_produced_identical_optimized_elf": true,
+  "dynamic_exports": 1069,
+  "dynamic_exports_sha256": "18610d35f942a34fe68981af331d129935bec427047dae60ea698906ca688834",
+  "udl_sha256": "573514d42b4b50c1429112637ad58d54313702a38e217309a12111f0400e198a",
+  "generated_kotlin_sha256": "2e4d69d6d8c758dc15f32fb5e0a515ae40610c1047c098f0035100e89ea9d83a",
+  "control": {
+    "stripped_library_bytes": 52869424,
+    "stripped_library_sha256": "c18b1743e7a203981a69c39f5aa309187a1924019adcddf9691f9b13654fb711",
+    "packaged_library_bytes": 52869928,
+    "packaged_library_sha256": "453204d9e07f32d30111c13e59d1761022c80af4edd049b993067b21b2c7fc69",
+    "apk_contains_same_library": true,
+    "aar_bytes": 22242955,
+    "aar_sha256": "2221108e9dea84ace73a3bcbe9a193e40ebc4506723e561edae0e95f10849ac0",
+    "instrumentation_apk_sha256": "f739326ef960efd62971ef03c1384aa6bc068dc88a0307328aee1649e12e4731",
+    "instrumentation_apk_v2_signature_verified": true,
+    "minimum_elf_load_alignment": 16384,
+    "elf_needed": [
+      "libc.so",
+      "libdl.so",
+      "libm.so"
+    ],
+    "unit_tests": {
+      "testDebugUnitTest": {
+        "passed": 58,
+        "tests": 59,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1
+      },
+      "testReleaseUnitTest": {
+        "passed": 58,
+        "tests": 59,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1
+      }
+    },
+    "android_sdk_runtime": {
+      "hosts": 2,
+      "online_messages": 2,
+      "offline_messages_caught_up": 5,
+      "queried_history_count": 5,
+      "journal_positions": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "passed": true,
+      "log_sha256": "cd4a193a1a3e14ff01e7d503a7a0a98e8ba07f35fe788243190a99cf0f4d94e1"
+    }
+  },
+  "optimized": {
+    "stripped_library_bytes": 21143944,
+    "stripped_library_sha256": "d9c983108fe44d455066c6a644c4c030aa8537ad32b9f6b32a2f71c3c20c6a33",
+    "packaged_library_bytes": 21144448,
+    "packaged_library_sha256": "4310d1801d1c8d4bfb4fab7745226582c98a8e6015f5075dd9f619f01d851cd0",
+    "apk_contains_same_library": true,
+    "aar_bytes": 13219241,
+    "aar_sha256": "27ba288c5050e1244283e90fb1eba114f2886cb8d3ea8a25a8a73a67a102071f",
+    "instrumentation_apk_sha256": "d09e300ff1e044292c4d49578e08efe73ebda35f85da463a71db311f04a5bc50",
+    "instrumentation_apk_v2_signature_verified": true,
+    "minimum_elf_load_alignment": 16384,
+    "elf_needed": [
+      "libc.so",
+      "libdl.so",
+      "libm.so"
+    ],
+    "unit_tests": {
+      "testDebugUnitTest": {
+        "passed": 58,
+        "tests": 59,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1
+      },
+      "testReleaseUnitTest": {
+        "passed": 58,
+        "tests": 59,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 1
+      }
+    },
+    "android_sdk_runtime": {
+      "hosts": 2,
+      "online_messages": 2,
+      "offline_messages_caught_up": 5,
+      "queried_history_count": 5,
+      "journal_positions": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "passed": true,
+      "log_sha256": "9d493b8f17224f7c7e395043b1713df2e58778257e15b44125a63d36ad4d4e94"
+    }
+  },
+  "saved_packaged_library_bytes": 31725480,
+  "saved_single_abi_aar_bytes": 9023714,
+  "measurements_outside_scope": [
+    "Other ABI binaries",
+    "Non-IM Android host budget",
+    "Group and media end-to-end device flows"
+  ]
+}

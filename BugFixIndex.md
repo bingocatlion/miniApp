@@ -780,3 +780,4 @@
 | 2026-12-06 | BF-20261206-SDK-COMPILE-MATRIX-01 | SDK 四目标编译缺少独立的 CI 结果 | F6 / SDK CI | 可选跳过与过宽的反查错误匹配会掩盖缺少目标或 SDK 包 | 必跑矩阵合同、缺少依赖负例和四目标编译 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-sdk-compile-matrix.md) |
 | 2026-12-06 | BF-20261206-SDK-ANIMATION-SIZE-01 | SDK 体积汇总缺少动画增量校验 | F6 / SDK CI | 只检查各平台总量，未构建同配置的动画对照库 | 双库导出核验、区间边界及缺失或不一致的构建元数据 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-animation-size-delta.md) |
 | 2026-12-06 | BF-20261206-SDK-ANDROID-OUTLINING-01 | ARM64 体积构建的短函数异常展开开销偏高 | F6 / SDK CI | 增加重复指令提取消减代码段的同时生成更多异常展开条目 | 四组同源对照、实际 ELF 和两份签名 APK 的 SQLite 合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-arm64-outlining.md) |
+| 2026-12-06 | BF-20261206-SDK-ANDROID-IM-AAR-SIZE-01 | 标准 IM AAR 的 ARM64 库体积偏高 | F6 / Android SDK | 打包入口未应用 ARM64 体积配置 | ARM64 参数隔离、签名 APK 与 AAR 库一致及真实双宿主断线补齐 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-aar-size.md) |

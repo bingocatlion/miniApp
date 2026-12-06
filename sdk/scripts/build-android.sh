@@ -285,9 +285,16 @@ build_target() {
     local out_dir
     if ! out_dir=$(
         set -o pipefail
+        local rustc_args=(-Clink-arg=-Wl,-z,max-page-size=16384)
+        local caller_profile="${CARGO_PROFILE_RELEASE_OPT_LEVEL+x}${CARGO_PROFILE_RELEASE_LTO+x}${CARGO_PROFILE_RELEASE_CODEGEN_UNITS+x}"
+        # Scope the measured ARM64 defaults to this Cargo invocation.
+        if [ "$target" = aarch64-linux-android ] && [ -z "$caller_profile" ]; then
+            export CARGO_PROFILE_RELEASE_OPT_LEVEL=z CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+            rustc_args+=("-Cllvm-args=-outliner-benefit-threshold=32")
+        fi
         cargo rustc --locked --lib --crate-type cdylib --target "$target" --release \
             --no-default-features --features "$(build_features)" \
-            --message-format=json-render-diagnostics -- -Clink-arg=-Wl,-z,max-page-size=16384 |
+            --message-format=json-render-diagnostics -- "${rustc_args[@]}" |
             jq -er --arg package "$FFI_PACKAGE_ID" \
                 'select(.reason == "build-script-executed" and .package_id == $package) | .out_dir'
     ); then

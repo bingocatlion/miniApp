@@ -14,6 +14,8 @@ Run the legacy HTTP logout instrumentation with the matching compatibility bindi
 
 Run the SDK build and release checks from the repository root with Java 17 and the Android NDK configured. Use the same NDK for both Gradle packages.
 
+ARM64 release builds use Rust size optimization, fat LTO, and one codegen unit by default. The size profile raises LLVM's minimum outlining benefit to 32 bytes to reduce the exception-unwind table overhead. The SDK build accepts explicit Cargo release profile overrides, and each ABI is configured independently.
+
 ```sh
 sdk/scripts/build-android.sh --all-abis
 (

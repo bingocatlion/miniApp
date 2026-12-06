@@ -468,6 +468,7 @@
   - 2026-12-06 同一源码的 Android API 21 SQLite 选项对照节省 266,088 字节，候选库为 10,867,000 字节。602 个导出与 UDL 一致，两份 APK 分别经过本机 API 34 模拟器的 20 轮签名绑定及 SQLite 写后读。继续跟踪 6 MiB 预算及逐 feature 增量门禁。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sqlite-size-trial.md)
   - 2026-12-06 SDK CI 接入 Android `animation` 增量门禁。同源 API 21 制品从 11,133,088 增至 11,228,896 字节，增加 95,808 字节，低于原估值允许的 800,000 字节下限。本机汇总按预期记录偏差并失败。远端复验、剩余 feature 和 Android 宿主总预算继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-animation-size-delta.md)
   - 2026-12-06 ARM64 体积构建提高 LLVM 重复指令提取门槛后，从 11,133,088 降到 10,752,496 字节。602 个导出、UDL、动态依赖与 16 KiB 对齐一致。两份签名 APK 各通过本机 20 轮签名绑定与 SQLite 写后读。剩余体积、逐 feature 和远端复验继续跟踪。 [阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-arm64-outlining.md)
+  - 2026-12-06 将实测体积配置接入标准 IM AAR 的 ARM64 构建。真实 AAR 的 ARM64 SDK 库从 52,869,928 降至 21,144,448 字节，1,069 个导出、UDL 和动态依赖一致。两份安装包各通过双宿主 IM 合同。6 MiB 非 IM 预算和其余 feature 增量继续跟踪。 [AAR 回执](../../../docs/gates/evidence/f6-android-im-aar-size-20261206/receipt.json)
 - [x] 11.2 Android / iOS 示例采集主线程阻塞与 SDK 冷启动耗时，写 `sdk/perf-baseline.json`（SC-05、`E-PERF`）；验证主线程无 >16 ms SDK 阻塞且基线文件入库
   - 2026-12-06 Android API 34 复现首次 SDK 构建在主 Looper 占用 87.267 ms。把演示初始化移到后台后，三个新进程各 20 轮签名启动、绑定及 SQLite 写后读通过 16 ms SDK 同步片段门禁。冷启动耗时和 `FrameMetrics` 单独入库。iOS 冷启动与 signpost 采集继续跟踪。 [验收快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-sdk-perf.md)
   - 完成（2026-12-06）：iOS 27.2 的三个新进程各 20 轮绑定与 SQLite 写后读，冷启动总耗时 49.935–149.647 ms，最长主 RunLoop 活跃片段 13.757 ms。统一日志核对六个 signpost 区间，35 ms 阻塞负对照被门禁拒绝。Android 与 iOS 的本机基线均已入库，原 iOS 私聊界面回归通过。 [双端验收](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-mobile-sdk-perf.md)
@@ -477,6 +478,7 @@
 ## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
 
 - [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
+  - 2026-12-06 标准 Android IM AAR 采用 ARM64 体积配置后的 APK 通过双宿主回归。本地 Auth 和 Wire2 核对双向两条、断线补齐五条、重连历史及 PostgreSQL 位置 1–7。四端分发仍由 F7 11.1 跟踪。 [AAR 阶段快照](../../../docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-im-aar-size.md)
   - 两名正式种子账号已通过原生 Rust、实际 Auth、受限 PG17 与本地 WSS 完成互发和离线补齐。启动与设备登记使用测试夹具。宿主 demo 和预发 F5 侧联调仍由本项验收。
   - Swift 与 Kotlin 生成异步 `AppSession.im()`。两个原生绑定实例经本地 Auth、PG17 和 WSS 获得会话，验证双向发送回执、断线入队、同绑定重开后的重放和幂等。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
   - Swift 与 Kotlin 的 `ImClient.history` 已接入。同一双宿主合同通过原生接口读取重连前的五条离线私聊，以及暂停连接后已覆盖的同一页。移动宿主演示与预发仍待联调。 [历史读取合同](../../../docs/bugfix/BugFix-20261129-native-im-history.md)
