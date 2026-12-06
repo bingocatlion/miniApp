@@ -7,6 +7,18 @@
 #![allow(unused_qualifications, clippy::new_without_default)]
 #![allow(clippy::empty_line_after_doc_comments)]
 
+// UniFFI's generated wrappers call `::uniffi::rust_future_new` by absolute path.
+// Route that constructor through the ARM64 Android size optimization; keep the
+// upstream definitions for the generated ABI and all other UniFFI operations.
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+extern crate self as uniffi;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+extern crate uniffi as uniffi_runtime;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+pub(crate) use uniffi_future::rust_future_new;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+pub(crate) use uniffi_runtime::{deps, *};
+
 #[cfg(feature = "animation")]
 mod animation;
 #[cfg(feature = "p2p")]
@@ -36,6 +48,8 @@ mod runtime;
 /// UDL composition and feature filtering shared with build.rs.
 #[allow(dead_code)]
 mod udl_filter;
+#[cfg(any(test, all(target_os = "android", target_arch = "aarch64")))]
+mod uniffi_future;
 
 // Property-based tests (only in test builds)
 #[cfg(test)]

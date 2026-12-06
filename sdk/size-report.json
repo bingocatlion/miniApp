@@ -160,6 +160,20 @@
    "evidence": "docs/gates/evidence/f6-android-async-erasure-20261206/receipt.json"
   },
   {
+   "name": "Android ARM64 non-IM host (API 21, shared UniFFI futures, Release, stripped)",
+   "measured_at": "2026-12-06",
+   "features": "android,host",
+   "default_features": false,
+   "android_api_level": 21,
+   "bytes": 10031368,
+   "baseline_bytes": 10349744,
+   "budget_bytes": 6291456,
+   "budget_applies": true,
+   "within_budget": false,
+   "sha256": "b5044e74603f89aaa7176c20277fd11e79557fbc7794a1322591ab02fe8d152c",
+   "evidence": "docs/gates/evidence/f6-android-uniffi-erasure-20261206/receipt.json"
+  },
+  {
    "name": "Android ARM64 non-IM host (API 24, APS2, Release, stripped)",
    "measured_at": "2026-12-06",
    "features": "android,host",

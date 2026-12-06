@@ -786,3 +786,4 @@
 | 2026-12-06 | BF-20261206-F6-P2P-ISSUER-01 | P2P 证书换钥拒绝返回协议层诊断 | F6 / 应用会话 | 证书校验返回时缺少宿主错误转换 | 真实签发与 Wire2 验证公钥可用、撤下拒绝、恢复通过，专用 IM G2 新增回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-p2p-issuer.md) |
 | 2026-12-06 | BF-20261206-F7-WEB-BR06-CI-01 | Web 桥 BR-06 只在手动运行时测量 | F7 / IM G2 | 专用工作流准备了浏览器夹具，但未启用性能合同 | 实际 Chrome 和 WebKit 各四条路径千次采样，加入超预算对照与必需执行回执 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-br06-ci.md) |
 | 2026-12-06 | BF-20261206-F6-NATIVE-TASK-SIZE-01 | 绑定执行器为大量异步调用生成重复任务代码 | F6 / 原生绑定 | Tokio 调度器按每个具体 future 和工厂实例化 | ARM64 实测减少 402,752 字节，两份签名 APK 各通过 20 轮绑定和 SQLite 合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-async-erasure.md) |
+| 2026-12-06 | BF-20261206-F6-UNIFFI-FUTURE-SIZE-01 | ARM64 Android 异步绑定体积偏高 | F6 / UniFFI | 每个生成的异步封装各自实例化轮询和取消流程 | 库实测减少 318,376 字节，验证返回值、取消提醒、两份签名 APK 及绑定兼容性 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-android-uniffi-erasure.md) |
