@@ -35,6 +35,19 @@ Chrome 同批两项测试通过，事件目录 81 项，21 项经 Dimina worker�
 
 两个引擎各通过四项浏览器用例，覆盖真实 Dimina 加载与票据销毁、81 项事件、IM 凭据拒绝及订阅溢出恢复。WebKit 使用本机 Playwright 构建。Safari 应用的 WebDriver 会话因远程自动化设置未启用而未启动，Safari 验收继续跟踪。 [双引擎回执](../../docs/gates/evidence/f7-local-web-bridge-1000/receipt.json)
 
+### CI 构建复验
+
+2026-12-06 用 `7d88d5c0` 的 `host,js,single-threaded` WASM 和关闭调试信息的 dev 配置复验。Chrome 158.0.8127.108 与 Playwright WebKit 27.2 各执行 81 项桥目录验证。四条路径仍各测量 1,000 次。
+
+| 操作 | Chrome p99（ms） | WebKit p99（ms） |
+| --- | ---: | ---: |
+| `MPAuth.__hello` 成功 | 0.025 | 0.020 |
+| `MPUpdate.getLaunchInfo` 成功 | 0.035 | 0.020 |
+| `MPUpdate.getLaunchInfo` 返回 1302 | 0.010 | 0.020 |
+| `MPAuth.onEvent` 建立订阅 | 0.150 | 0.080 |
+
+握手处理器加入 2 ms 同步等待后，Chrome 的 p99 为 2.035 ms，门禁按预期失败。专用 IM G2 使用 Chromium 执行该合同并归档 TAP 日志。 [本次回执](../../docs/gates/evidence/f7-local-web-br06-ci-20261206/receipt.json) [CI 工作流](../../.github/workflows/im-g2.yml)
+
 ## iOS Simulator
 
 2026-12-02 在 Apple M4 Pro、macOS 27.2.1、Xcode 27.2 与 iOS 27.2 iPhone 17e 模拟器运行 Release XCTest。宿主使用 DiminaKit v1.8.0 和 `32160e72` 构建的原生 Swift SDK。小程序通过本机分发夹具安装，真实 Dimina JavaScriptCore 运行时发起 `wx.extBridge`，1,032 次均收到成功握手。预热 32 次后使用单调时钟记录两处同步耗时。

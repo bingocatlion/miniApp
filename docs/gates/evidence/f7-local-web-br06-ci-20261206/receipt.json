@@ -1,0 +1,30 @@
+{
+  "checkedDate": "2026-12-06",
+  "baseRevision": "7d88d5c0",
+  "wasmFeatures": ["host", "js", "single-threaded"],
+  "wasmProfile": "dev with debug information disabled",
+  "wasmSha256": "08b5331b29e5f88ae1efe1d3abe69cbace352a6e1dabc573d19068b17f4d545f",
+  "diminaRevision": "b61ace74ae15555e981c31b910d899d0b281ddeb",
+  "crossOriginIsolated": true,
+  "warmupsPerOperation": 32,
+  "samplesPerOperation": 1000,
+  "catalog": {"worker": 21, "wasmHost": 60},
+  "chrome": {
+    "version": "158.0.8127.108",
+    "hello": {"p50Ms": 0.01, "p95Ms": 0.015, "p99Ms": 0.025},
+    "launchInfo": {"p50Ms": 0.01, "p95Ms": 0.015, "p99Ms": 0.035},
+    "ticketMismatch": {"p50Ms": 0, "p95Ms": 0.005, "p99Ms": 0.01},
+    "authStream": {"p50Ms": 0.08, "p95Ms": 0.105, "p99Ms": 0.15}
+  },
+  "playwrightWebKit": {
+    "version": "27.2",
+    "hello": {"p50Ms": 0, "p95Ms": 0.02, "p99Ms": 0.02},
+    "launchInfo": {"p50Ms": 0, "p95Ms": 0.02, "p99Ms": 0.02},
+    "ticketMismatch": {"p50Ms": 0, "p95Ms": 0.02, "p99Ms": 0.02},
+    "authStream": {"p50Ms": 0.06, "p95Ms": 0.08, "p99Ms": 0.08}
+  },
+  "negativeControl": {"injectedDelayMs": 2, "helloP99Ms": 2.035, "budgetRejected": true},
+  "sdkBlockOnHits": 0,
+  "workflowAndStaticChecksPassed": 32,
+  "pending": ["remote workflow execution", "Safari application", "Harmony NEXT ArkTS thread"]
+}

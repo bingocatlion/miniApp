@@ -784,3 +784,4 @@
 | 2026-12-06 | BF-20261206-F5-ENVELOPE-GATE-01 | 专用 IM CI 缺少消息信封实库同步 | F5 / IM G2 | 信封关闭时的 RPC 合同已接入，收件箱、同步及独立 Wire2 实库用例缺少执行步骤与触发路径 | 配置红绿回归、真实 PostgreSQL 与 Redis 上的跨节点恢复和收件箱合同 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f5-im-envelope-gate.md) |
 | 2026-12-06 | BF-20261206-F7-P2P-CROSS-SIM-01 | Swift P2P 探针无法使用当前宿主配置和命令行凭据存储 | F7 / 原生 P2P 验收 | 配置新增字段，命令行探针缺少应用 Keychain 权限，跨模拟器 UDP 子进程需隔离标准输入 | Swift 探针编译、跨模拟器双向证书直连、Android 重启后邮箱重复拉取及确认删除 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-android-ios-p2p.md) |
 | 2026-12-06 | BF-20261206-F6-P2P-ISSUER-01 | P2P 证书换钥拒绝返回协议层诊断 | F6 / 应用会话 | 证书校验返回时缺少宿主错误转换 | 真实签发与 Wire2 验证公钥可用、撤下拒绝、恢复通过，专用 IM G2 新增回归 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f6-p2p-issuer.md) |
+| 2026-12-06 | BF-20261206-F7-WEB-BR06-CI-01 | Web 桥 BR-06 只在手动运行时测量 | F7 / IM G2 | 专用工作流准备了浏览器夹具，但未启用性能合同 | 实际 Chrome 和 WebKit 各四条路径千次采样，加入超预算对照与必需执行回执 | [详情](docs/handoff/TASK-SNAPSHOT-2026-12-06-f7-web-br06-ci.md) |

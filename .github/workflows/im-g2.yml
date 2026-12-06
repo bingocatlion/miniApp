@@ -69,6 +69,7 @@ on:
       - 'sdk/platforms/web/**'
       - 'sdk/scripts/prepare-web-auth-test.sh'
       - 'sdk/scripts/setup-wasm-toolchain.sh'
+      - 'sdk/tests/bridge-fixtures/**'
   workflow_dispatch:
 
 permissions:
@@ -173,6 +174,23 @@ jobs:
             echo "MP_TEST_DIMINA_APP=$artifacts/miniapp"
             echo "MP_TEST_BROWSER=chromium"
           } >> "$GITHUB_ENV"
+      - name: Measure the Web bridge with Chromium
+        id: web_bridge_perf
+        if: matrix.name == 'im'
+        env:
+          MP_TEST_BRIDGE_PERF: '1'
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap --test-name-pattern='^routes the generated bridge catalog through' \
+            sdk/platforms/web/browser/launch-contract.mjs 2>&1 | tee "$RUNNER_TEMP/im-web-bridge-br06.log"
+          grep -Fq '# BR-06 {' "$RUNNER_TEMP/im-web-bridge-br06.log"
+      - name: Save the Web bridge latency report
+        if: ${{ !cancelled() && (steps.web_bridge_perf.outcome == 'success' || steps.web_bridge_perf.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: im-web-bridge-br06-${{ github.sha }}
+          path: ${{ runner.temp }}/im-web-bridge-br06.log
+          if-no-files-found: error
       - name: Run P2P and SDK OAuth contracts with PostgreSQL
         if: matrix.name == 'im'
         run: |

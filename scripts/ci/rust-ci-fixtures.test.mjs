@@ -168,6 +168,27 @@ test('the IM PostgreSQL job prepares actual browser artifacts before including W
   }
 });
 
+test('the dedicated IM gate enforces and archives the Web bridge latency baseline', () => {
+  const gate = readFileSync(new URL('../../.github/workflows/im-g2.yml', import.meta.url), 'utf8');
+  const pushPaths = gate.split('\n    paths:\n')[1]?.split('\n  workflow_dispatch:')[0] ?? '';
+  for (const sourcePath of ['sdk/platforms/web/**', 'sdk/tests/bridge-fixtures/**']) {
+    assert.ok(pushPaths.includes(`- '${sourcePath}'`), `IM G2 must run when ${sourcePath} changes`);
+  }
+  const prepare = gate.indexOf('name: Prepare Chromium, WASM and Dimina for the OAuth contract');
+  const measurement = gate.indexOf('name: Measure the Web bridge with Chromium');
+  assert.ok(prepare >= 0 && measurement > prepare, 'the latency run must follow real browser fixture preparation');
+  const step = gate.slice(measurement).split('\n      - ')[0];
+  assert.match(step, /if: matrix\.name == 'im'/);
+  assert.match(step, /MP_TEST_BRIDGE_PERF: '1'/);
+  assert.match(step, /node --test --test-reporter=tap[\s\S]*sdk\/platforms\/web\/browser\/launch-contract\.mjs/);
+  assert.match(step, /set -o pipefail/);
+  assert.match(step, /grep -Fq '# BR-06 \{' "\$RUNNER_TEMP\/im-web-bridge-br06\.log"/);
+  const upload = gate.split('name: Save the Web bridge latency report')[1]?.split('\n      - ')[0] ?? '';
+  assert.match(upload, /actions\/upload-artifact@v4/);
+  assert.match(upload, /path: \$\{\{ runner\.temp \}\}\/im-web-bridge-br06\.log/);
+  assert.match(upload, /if-no-files-found: error/);
+});
+
 test('the platform device contract only links external gateway fixtures when Redis is enabled', () => {
   const url = new URL('../../crates/mp-server/tests/im_platform_device_id_postgres_test.rs', import.meta.url);
   const contract = readFileSync(url, 'utf8');
